@@ -69,16 +69,16 @@ TypeScript monorepo (pnpm workspaces + Turborepo):
 
 Run from the repository root:
 
-| Command | What it does |
-| --- | --- |
-| `pnpm install --frozen-lockfile` | Install every workspace's dependencies from the lockfile |
-| `pnpm dev` | Run all apps in watch mode (web on 3000, api on 3001) |
-| `pnpm build` | Build every app through Turborepo |
-| `pnpm test` | Run every test once with Vitest (one shared run, each workspace is a project) |
-| `pnpm typecheck` | Type-check every workspace (`tsc --noEmit`; web runs `next typegen` first) |
-| `pnpm lint` | Lint every workspace with the shared ESLint config |
-| `pnpm format` / `pnpm format:check` | Write or check Prettier formatting |
-| `pnpm db:migrate` | Apply database migrations (added by task M0.8) |
+| Command                             | What it does                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`    | Install every workspace's dependencies from the lockfile                      |
+| `pnpm dev`                          | Run all apps in watch mode (web on 3000, api on 3001)                         |
+| `pnpm build`                        | Build every app through Turborepo                                             |
+| `pnpm test`                         | Run every test once with Vitest (one shared run, each workspace is a project) |
+| `pnpm typecheck`                    | Type-check every workspace (`tsc --noEmit`; web runs `next typegen` first)    |
+| `pnpm lint`                         | Lint every workspace with the shared ESLint config                            |
+| `pnpm format` / `pnpm format:check` | Write or check Prettier formatting                                            |
+| `pnpm db:migrate`                   | Apply database migrations (added by task M0.8)                                |
 
 Run one workspace's script with `pnpm --filter @sp/<name> <script>`, for example `pnpm --filter @sp/api dev`.
 
