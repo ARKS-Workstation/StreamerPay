@@ -4,6 +4,32 @@
  * log redaction, session tokens and the CSRF check.
  */
 export { canonicalEmail, normalizeEmail } from './email';
+export { CsvError, parseCsv, type CsvRecord } from './csv';
+export {
+  channelUrlHint,
+  channelUrlInText,
+  checkLeadRow,
+  countOutcomes,
+  decideLeads,
+  isEmailSyntaxOk,
+  LEAD_COLUMNS,
+  LeadImportError,
+  addressesToLookUp,
+  domainsToCheck,
+  mapColumns,
+  OUTCOME_TEXT,
+  parseFormDate,
+  readLeadFile,
+  type CheckedLead,
+  type ColumnMapping,
+  type DateOrder,
+  type KnownAddresses,
+  type LeadColumn,
+  type LeadDecision,
+  type LeadOutcome,
+  type MailDomain,
+  type RawLead,
+} from './lead-import';
 export { isUuidv7, uuidv7, uuidv7Time } from './ids';
 export {
   accountHashCandidates,

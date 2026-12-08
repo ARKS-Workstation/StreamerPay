@@ -1,0 +1,26 @@
+Lead import: leads.csv (dry run, nothing written)
+Rows: 11
+  New                                             4
+  Already a lead                                  1
+  Already a creator                               1
+  Unsubscribed, bounced or complained before      1
+  Same address as an earlier row                  1
+  The domain takes no mail                        1
+  Not an email address                            1
+  No email address                                1
+
+Not imported:
+  line 5: No email address
+  line 6: Not an email address: maya at example.com
+  line 7: Same address as an earlier row: mayaplays+form@googlemail.com
+  line 8: Unsubscribed, bounced or complained before: gone@example.com
+  line 9: Already a creator: creatorstreams@example.com
+  line 10: Already a lead: oldlead@example.com
+  line 11: The domain takes no mail: someone@nomail.example
+
+Imported with a note:
+  line 3: ash@example.com: "my website" is not a Twitch or YouTube channel
+  line 12: kim@slowdns.example: mail check for slowdns.example failed; kept
+  line 13: lee@example.com: form date "11/8/2026" not understood
+
+Run again with --commit to import the 4 new leads.

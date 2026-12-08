@@ -68,3 +68,4 @@ export {
   type SpacesConfig,
   type StoredObject,
 } from './storage';
+export { createMailDomainChecker, type MailDomainChecker, type MailResolver } from './mx';

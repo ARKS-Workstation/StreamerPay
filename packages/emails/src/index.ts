@@ -4,13 +4,7 @@
 export { BaseLayout, type BaseLayoutProps } from './base-layout';
 export { Details, InlineLink, MonoBlock, Paragraph, PrimaryButton, Title } from './parts';
 export { renderEmail, type RenderedEmail } from './render';
-export {
-  EMAIL_SAMPLES,
-  emailSamples,
-  SAMPLE_COMPANY,
-  SAMPLE_ORIGIN,
-  type EmailSample,
-} from './samples';
+export { emailSamples, SAMPLE_COMPANY, SAMPLE_ORIGIN, type EmailSample } from './samples';
 export { EMAIL_FONT_FILES, emailFontUrl } from './styles';
 export { CODE_PREHEADER, CODE_SUBJECT, CodeEmail, type CodeEmailProps } from './templates/code';
 export { ConfirmEmail, type ConfirmEmailProps } from './templates/confirm';

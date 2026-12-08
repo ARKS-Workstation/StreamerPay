@@ -3,7 +3,7 @@ import { emailColors } from '@sp/ui/tokens.email';
 import { describe, expect, it } from 'vitest';
 
 import { CodeEmail, ConfirmEmail, NoteEmail, renderEmail } from './index';
-import { EMAIL_SAMPLES, SAMPLE_COMPANY, SAMPLE_ORIGIN } from './samples';
+import { emailSamples, SAMPLE_COMPANY, SAMPLE_ORIGIN } from './samples';
 
 /** Every colour the tokens allow in email, either theme (design 10.1, 12.1). */
 const TOKEN_COLOURS = new Set(
@@ -13,7 +13,7 @@ const TOKEN_COLOURS = new Set(
 );
 
 const rendered = Promise.all(
-  EMAIL_SAMPLES.map(async (sample) => ({ ...sample, ...(await renderEmail(sample.element)) })),
+  emailSamples().map(async (sample) => ({ ...sample, ...(await renderEmail(sample.element)) })),
 );
 
 describe('email templates (design 10)', () => {

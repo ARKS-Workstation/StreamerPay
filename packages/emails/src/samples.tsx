@@ -134,6 +134,3 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     },
   ];
 }
-
-/** The samples as the snapshot tests render them. */
-export const EMAIL_SAMPLES: readonly EmailSample[] = emailSamples();

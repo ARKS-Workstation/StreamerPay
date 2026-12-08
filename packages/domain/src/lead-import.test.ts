@@ -1,0 +1,217 @@
+import { describe, expect, it } from 'vitest';
+
+import { CsvError, parseCsv } from './csv';
+import {
+  channelUrlHint,
+  channelUrlInText,
+  checkLeadRow,
+  countOutcomes,
+  decideLeads,
+  isEmailSyntaxOk,
+  LeadImportError,
+  addressesToLookUp,
+  domainsToCheck,
+  mapColumns,
+  parseFormDate,
+  readLeadFile,
+  type RawLead,
+} from './lead-import';
+
+describe('CSV (plan 11.1)', () => {
+  it('reads quoted fields with commas, quotes and line breaks, CRLF, a BOM and a last line', () => {
+    const text = '﻿email,notes\r\n"a@x.com","Hi, I ""stream""\nevery day"\r\n\r\nb@x.com,plain';
+    expect(parseCsv(text)).toEqual([
+      { line: 1, fields: ['email', 'notes'] },
+      { line: 2, fields: ['a@x.com', 'Hi, I "stream"\nevery day'] },
+      { line: 5, fields: ['b@x.com', 'plain'] },
+    ]);
+    expect(parseCsv('a,b\n')).toEqual([{ line: 1, fields: ['a', 'b'] }]);
+    expect(parseCsv('a,,\n')).toEqual([{ line: 1, fields: ['a', '', ''] }]);
+  });
+
+  it('names the line of a quote that never ends, or a stray quote', () => {
+    expect(() => parseCsv('a\n"b,c\n')).toThrow(new CsvError('a quoted field never ends', 2));
+    expect(() => parseCsv('a\nb"c\n')).toThrow(/Line 2: a quote inside an unquoted field/);
+  });
+});
+
+describe('lead columns (plan 11.1)', () => {
+  it('finds the columns by their usual headers, or by the header given', () => {
+    expect(mapColumns(['Timestamp', 'Your name', 'Email Address', 'Twitch', 'Comments'])).toEqual({
+      formDate: 0,
+      name: 1,
+      email: 2,
+      channelUrl: 3,
+      notes: 4,
+    });
+    expect(mapColumns(['Contact', 'When'], { email: 'Contact', formDate: 'When' })).toEqual({
+      email: 0,
+      formDate: 1,
+    });
+  });
+
+  it('needs an email column, a header that exists, and one field per column', () => {
+    expect(() => mapColumns(['name'])).toThrow(LeadImportError);
+    expect(() => mapColumns(['email'], { name: 'Nope' })).toThrow(/No column is headed "Nope"/);
+    expect(() => mapColumns(['email', 'x'], { name: 'email' })).toThrow(/same column/);
+  });
+});
+
+describe('lead rows (plan 11.1)', () => {
+  const raw = (fields: Partial<RawLead>): RawLead => ({
+    line: 2,
+    email: '',
+    name: '',
+    formDate: '',
+    channelUrl: '',
+    notes: '',
+    ...fields,
+  });
+
+  it('checks the address and normalizes it', () => {
+    for (const ok of [
+      'maya@example.com',
+      'Maya.Streams+leads@Gmail.com',
+      "o'neil@sub.example.co",
+    ]) {
+      expect({ ok, valid: isEmailSyntaxOk(ok) }).toEqual({ ok, valid: true });
+    }
+    for (const bad of [
+      'maya',
+      'maya@',
+      '@x.com',
+      'a b@x.com',
+      'a..b@x.com',
+      'a@x',
+      'a@-x.com',
+      '.a@x.com',
+    ]) {
+      expect({ bad, valid: isEmailSyntaxOk(bad) }).toEqual({ bad, valid: false });
+    }
+    const checked = checkLeadRow(raw({ email: ' Maya.Streams+leads@GMAIL.com ', name: 'Maya' }));
+    expect(checked).toMatchObject({
+      ok: true,
+      lead: {
+        email: 'maya.streams+leads@gmail.com',
+        emailNormalized: 'mayastreams@gmail.com',
+        domain: 'gmail.com',
+        name: 'Maya',
+      },
+    });
+    expect(checkLeadRow(raw({}))).toEqual({ ok: false, line: 2, reason: 'missing_email' });
+    expect(checkLeadRow(raw({ email: 'not an address' }))).toEqual({
+      ok: false,
+      line: 2,
+      reason: 'bad_syntax',
+    });
+  });
+
+  it('reads ISO dates always, and slashed dates only with the file’s order', () => {
+    expect(parseFormDate('2026-11-08')).toBe('2026-11-08');
+    expect(parseFormDate('2026-11-08T14:03:22Z')).toBe('2026-11-08');
+    expect(parseFormDate('11/8/2026')).toBeNull();
+    expect(parseFormDate('11/8/2026 14:03:22', 'mdy')).toBe('2026-11-08');
+    expect(parseFormDate('11/8/2026', 'dmy')).toBe('2026-08-11');
+    expect(parseFormDate('2026-02-30')).toBeNull();
+    expect(parseFormDate('yesterday', 'mdy')).toBeNull();
+    const checked = checkLeadRow(raw({ email: 'a@x.com', formDate: '3/4/2026' }));
+    expect(checked).toMatchObject({ ok: true, lead: { formDate: null } });
+    expect(checked.ok && checked.lead.warnings).toEqual(['form date "3/4/2026" not understood']);
+  });
+
+  it('keeps a Twitch or YouTube channel link as https, from its column or the notes', () => {
+    expect(channelUrlHint('twitch.tv/maya_plays')).toBe('https://twitch.tv/maya_plays');
+    expect(channelUrlHint('http://www.youtube.com/@MayaPlays/')).toBe(
+      'https://www.youtube.com/@MayaPlays',
+    );
+    expect(channelUrlHint('https://www.youtube.com/channel/UC1234567890abcdefghijkl')).toBe(
+      'https://www.youtube.com/channel/UC1234567890abcdefghijkl',
+    );
+    expect(channelUrlHint('https://example.com/maya')).toBeNull();
+    expect(channelUrlHint('https://www.youtube.com/watch?v=abc')).toBeNull();
+    expect(channelUrlInText('I stream at twitch.tv/maya_plays most nights')).toBe(
+      'https://twitch.tv/maya_plays',
+    );
+    const fromNotes = checkLeadRow(
+      raw({ email: 'a@x.com', channelUrl: 'my site', notes: 'see youtube.com/@MayaPlays' }),
+    );
+    expect(fromNotes).toMatchObject({
+      ok: true,
+      lead: { channelUrlHint: 'https://youtube.com/@MayaPlays' },
+    });
+    expect(fromNotes.ok && fromNotes.lead.warnings).toEqual([
+      '"my site" is not a Twitch or YouTube channel',
+    ]);
+  });
+});
+
+describe('deciding each row (plan 11.1, design 7.2 CSV import)', () => {
+  const text = [
+    'email,name',
+    'new@ok.com,New',
+    ',No email',
+    'nope,Bad',
+    'New+again@ok.com,Repeat',
+    'gone@ok.com,Suppressed',
+    'streamer@ok.com,Creator',
+    'lead@ok.com,Lead',
+    'who@nomail.example,No mail',
+    'maybe@slow.example,Lookup failed',
+  ].join('\n');
+  const { rows } = readLeadFile(text);
+  const known = {
+    leads: new Set(['lead@ok.com']),
+    creators: new Set(['streamer@ok.com']),
+    suppressed: new Set(['gone@ok.com']),
+  };
+  const mail = new Map([
+    ['ok.com', 'ok' as const],
+    ['nomail.example', 'no_mail' as const],
+    ['slow.example', 'unknown' as const],
+  ]);
+
+  it('gives every row one outcome, with its line', () => {
+    const decisions = decideLeads(rows, known, mail);
+    expect(decisions.map((d) => [d.line, d.outcome])).toEqual([
+      [2, 'new'],
+      [3, 'missing_email'],
+      [4, 'bad_syntax'],
+      [5, 'duplicate_in_file'],
+      [6, 'suppressed'],
+      [7, 'already_a_creator'],
+      [8, 'already_a_lead'],
+      [9, 'bad_domain'],
+      [10, 'new'],
+    ]);
+    expect(decisions[0]?.lead).toMatchObject({ email: 'new@ok.com', mxOk: true });
+    // A failed lookup keeps the lead, marked, and says so.
+    expect(decisions[8]?.lead).toMatchObject({ email: 'maybe@slow.example', mxOk: false });
+    expect(decisions[8]?.warnings).toEqual(['mail check for slow.example failed; kept']);
+    expect(countOutcomes(decisions)).toEqual({
+      new: 2,
+      missing_email: 1,
+      bad_syntax: 1,
+      duplicate_in_file: 1,
+      already_a_lead: 1,
+      already_a_creator: 1,
+      suppressed: 1,
+      bad_domain: 1,
+    });
+  });
+
+  it('asks about each address once, and checks mail only for rows that could still be new', () => {
+    expect(addressesToLookUp(rows)).toEqual([
+      'new@ok.com',
+      'gone@ok.com',
+      'streamer@ok.com',
+      'lead@ok.com',
+      'who@nomail.example',
+      'maybe@slow.example',
+    ]);
+    expect(domainsToCheck(rows, known)).toEqual(['ok.com', 'nomail.example', 'slow.example']);
+    // A file whose ok.com rows are all known needs no ok.com lookup.
+    expect(domainsToCheck(readLeadFile('email\ngone@ok.com\nlead@ok.com\n').rows, known)).toEqual(
+      [],
+    );
+  });
+});
