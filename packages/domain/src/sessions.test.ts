@@ -60,5 +60,22 @@ describe('session tokens and the session cookie (plan 3.4 Auth)', () => {
     expect(
       readSessionCookie(`${SESSION_COOKIE_NAME}=; ${SESSION_COOKIE_NAME}=${token}`),
     ).toBeNull();
+    expect(readSessionCookie(`\t${SESSION_COOKIE_NAME} =${token} `)).toBe(token);
+  });
+
+  it('ignores look-alike names a sibling subdomain could set, as browsers do', () => {
+    const real = newSessionToken();
+    const planted = newSessionToken();
+    // Browsers trim only spaces and tabs, so none of these is the __Host- cookie to them.
+    for (const lookAlike of ['\u00a0', '\u000b', '\u000c', '\ufeff', '\u2003']) {
+      expect(readSessionCookie(`${lookAlike}${SESSION_COOKIE_NAME}=${planted}`)).toBeNull();
+      // Nor does one lock the real cookie out as a duplicate.
+      expect(
+        readSessionCookie(
+          `${SESSION_COOKIE_NAME}=${real}; ${lookAlike}${SESSION_COOKIE_NAME}=${planted}`,
+        ),
+      ).toBe(real);
+    }
+    expect(readSessionCookie(`${SESSION_COOKIE_NAME}=\u00a0${real}`)).toBeNull();
   });
 });

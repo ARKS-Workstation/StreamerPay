@@ -63,9 +63,15 @@ export function clearSessionCookie(): string {
   return `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 }
 
+/** Browsers trim only spaces and tabs around a cookie's name and value (RFC 6265bis). */
+const trimCookieSpace = (value: string): string => value.replace(/^[\t ]+|[\t ]+$/g, '');
+
 /**
  * The session token in a Cookie header, or null. A header with the cookie twice, or with a value
  * that is not a token, gives null: neither comes from a browser that obeyed the prefix rules.
+ * Names are compared exactly as browsers store them: a cookie whose name only looks like ours
+ * after wider trimming (such as a leading no-break space, which a sibling subdomain could set)
+ * is someone else's cookie, not ours.
  */
 export function readSessionCookie(cookieHeader: string | null | undefined): string | null {
   if (!cookieHeader) return null;
@@ -73,9 +79,9 @@ export function readSessionCookie(cookieHeader: string | null | undefined): stri
   for (const part of cookieHeader.split(';')) {
     const separator = part.indexOf('=');
     if (separator === -1) continue;
-    if (part.slice(0, separator).trim() !== SESSION_COOKIE_NAME) continue;
+    if (trimCookieSpace(part.slice(0, separator)) !== SESSION_COOKIE_NAME) continue;
     if (found !== null) return null;
-    found = part.slice(separator + 1).trim();
+    found = trimCookieSpace(part.slice(separator + 1));
   }
   return isSessionToken(found) ? found : null;
 }

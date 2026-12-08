@@ -47,9 +47,12 @@ export interface SessionStore {
    * at most once a minute, and never past the absolute limit.
    */
   read(token: string | null | undefined): Promise<Session | null>;
-  /** Signs a session out. True if it was live. */
+  /** Signs a session out. True if it was live (read() would have accepted it). */
   revoke(token: string | null | undefined): Promise<boolean>;
-  /** Signs every session of an account out (account deletion, bank-detail change). */
+  /**
+   * Signs every session of an account out (account deletion, bank-detail change). Returns how
+   * many were live.
+   */
   revokeAllForUser(userId: string): Promise<number>;
 }
 
@@ -172,18 +175,26 @@ export function createSessionStore(
 
     async revoke(token) {
       if (!isSessionToken(token)) return false;
-      const revoked = await sql`
-        UPDATE sessions SET revoked_at = ${clock()}
-        WHERE token_hash = ${hashSessionToken(token)} AND revoked_at IS NULL
+      const now = clock();
+      // Expired rows are revoked too (harmless), but only a session read() would accept counts.
+      const revoked = await sql<{ live: boolean }[]>`
+        UPDATE sessions s SET revoked_at = ${now}
+        FROM users u
+        WHERE s.token_hash = ${hashSessionToken(token)} AND s.revoked_at IS NULL AND u.id = s.user_id
+        RETURNING (s.idle_expires_at > ${now} AND s.absolute_expires_at > ${now}
+                   AND u.deleted_at IS NULL) AS live
       `;
-      return revoked.count > 0;
+      return revoked.some((row) => row.live);
     },
 
     async revokeAllForUser(userId) {
-      const revoked = await sql`
-        UPDATE sessions SET revoked_at = ${clock()} WHERE user_id = ${userId} AND revoked_at IS NULL
+      const now = clock();
+      const revoked = await sql<{ live: boolean }[]>`
+        UPDATE sessions SET revoked_at = ${now}
+        WHERE user_id = ${userId} AND revoked_at IS NULL
+        RETURNING (idle_expires_at > ${now} AND absolute_expires_at > ${now}) AS live
       `;
-      return revoked.count;
+      return revoked.filter((row) => row.live).length;
     },
   };
 }

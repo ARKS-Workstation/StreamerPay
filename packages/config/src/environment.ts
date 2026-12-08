@@ -22,28 +22,38 @@ export const serviceEnvironmentSchema = z
      */
     PUBLIC_ORIGIN: z
       .url({ protocol: /^https?$/ })
-      .refine(
-        (value) => new URL(value).origin === value,
-        'an origin, with no path or trailing slash',
-      )
+      .refine((value) => URL.canParse(value) && new URL(value).origin === value, {
+        message: 'an origin, with no path or trailing slash',
+        // Only once it is a URL at all, so a bad value gets one message and never a crash.
+        when: (payload) => payload.issues.length === 0,
+      })
       .optional(),
   })
-  .superRefine((env, context) => {
-    if (env.APP_ENV !== 'staging' && env.APP_ENV !== 'production') return;
-    if (!env.PUBLIC_ORIGIN) {
-      context.addIssue({
-        code: 'custom',
-        path: ['PUBLIC_ORIGIN'],
-        message: 'required on staging and production',
-      });
-    } else if (!env.PUBLIC_ORIGIN.startsWith('https://')) {
-      context.addIssue({
-        code: 'custom',
-        path: ['PUBLIC_ORIGIN'],
-        message: 'must be https on staging and production',
-      });
-    }
-  });
+  .superRefine(
+    (env, context) => {
+      if (env.APP_ENV !== 'staging' && env.APP_ENV !== 'production') return;
+      if (!env.PUBLIC_ORIGIN) {
+        context.addIssue({
+          code: 'custom',
+          path: ['PUBLIC_ORIGIN'],
+          message: 'required on staging and production',
+        });
+      } else if (!env.PUBLIC_ORIGIN.startsWith('https://')) {
+        context.addIssue({
+          code: 'custom',
+          path: ['PUBLIC_ORIGIN'],
+          message: 'must be https on staging and production',
+        });
+      }
+    },
+    {
+      // Checked even when other variables are wrong, so every problem is named at once.
+      when: (payload) =>
+        !payload.issues.some((issue) =>
+          ['APP_ENV', 'PUBLIC_ORIGIN'].includes(String(issue.path?.[0])),
+        ),
+    },
+  );
 
 /** The origin development and test use when PUBLIC_ORIGIN is not set: the web app's dev server. */
 export const DEV_PUBLIC_ORIGIN = 'http://localhost:3000';

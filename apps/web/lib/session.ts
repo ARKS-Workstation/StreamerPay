@@ -48,11 +48,19 @@ export async function endSession(
   return clearSessionCookie();
 }
 
-/** Adds a Set-Cookie header to a response; responses that set cookies are never cached. */
+/**
+ * The response with a Set-Cookie header added; responses that set cookies are never cached. It
+ * builds a new Response, because some (`Response.redirect()`) have headers that cannot change.
+ */
 export function withCookie(response: Response, setCookie: string): Response {
-  response.headers.append('Set-Cookie', setCookie);
-  response.headers.set('Cache-Control', 'no-store');
-  return response;
+  const headers = new Headers(response.headers);
+  headers.append('Set-Cookie', setCookie);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 export interface SessionGuardOptions {
@@ -64,8 +72,9 @@ export interface SessionGuardOptions {
 
 /**
  * Wraps a Next.js route handler: it runs only for a signed-in request, and gets the session.
- * Otherwise the answer is 401 in the api's error format, and a cookie naming no live session is
- * deleted.
+ * Otherwise the answer is 401 in the api's error format. A dead cookie is left alone: a request
+ * still in flight when the person signed in again carries the old cookie, and deleting it would
+ * delete the new one.
  */
 export function withSession<Context>(
   handler: (request: Request, context: Context, session: Session) => Response | Promise<Response>,
@@ -76,7 +85,7 @@ export function withSession<Context>(
     if (session && (!options.methods || options.methods.includes(session.method))) {
       return handler(request, context, session);
     }
-    const refused = Response.json(
+    return Response.json(
       {
         error: {
           code: 'unauthorized',
@@ -86,7 +95,5 @@ export function withSession<Context>(
       },
       { status: 401, headers: { 'Cache-Control': 'no-store' } },
     );
-    const presented = readSessionCookie(request.headers.get('cookie'));
-    return !session && presented ? withCookie(refused, clearSessionCookie()) : refused;
   };
 }

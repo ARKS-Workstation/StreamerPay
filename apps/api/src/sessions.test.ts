@@ -183,7 +183,7 @@ describe('sessions and CSRF on the api (plan 3.4 Auth)', () => {
     ).toBe(401);
   });
 
-  it('answers 401 and clears the cookie once a session has expired', async () => {
+  it('answers 401 once a session has expired, without touching the cookie', async () => {
     const server = build();
     now = new Date('2027-04-02T09:00:00Z');
     const signIn = await server.inject({
@@ -201,11 +201,42 @@ describe('sessions and CSRF on the api (plan 3.4 Auth)', () => {
     const expired = await server.inject({ method: 'GET', url: '/t/me', headers: { cookie } });
     expect(expired.statusCode).toBe(401);
     expect(expired.json().error).toMatchObject({ code: 'unauthorized' });
-    expect(String(expired.headers['set-cookie'])).toMatch(/Max-Age=0/);
-    // No cookie at all: 401, and nothing to clear.
+    expect(expired.headers['cache-control']).toBe('no-store');
+    expect(expired.headers['set-cookie']).toBeUndefined();
     const anonymous = await server.inject({ method: 'GET', url: '/t/me' });
     expect(anonymous.statusCode).toBe(401);
     expect(anonymous.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('does not let a request still carrying the old cookie delete the new one', async () => {
+    const server = build();
+    now = new Date('2027-04-02T12:00:00Z');
+    const old = cookieOf(
+      (
+        await server.inject({
+          method: 'POST',
+          url: '/t/sign-in',
+          payload: { method: 'email_code' },
+          headers: sameOrigin,
+        })
+      ).headers['set-cookie'],
+    );
+    // The person signs in again (a passkey step-up) while a poll with the old cookie is in flight.
+    const fresh = await server.inject({
+      method: 'POST',
+      url: '/t/sign-in',
+      payload: { method: 'passkey' },
+      headers: { ...sameOrigin, cookie: old },
+    });
+    const late = await server.inject({ method: 'GET', url: '/t/me', headers: { cookie: old } });
+    expect(late.statusCode).toBe(401);
+    // Had this answer carried a delete, a browser applying it last would lose the new cookie.
+    expect(late.headers['set-cookie']).toBeUndefined();
+    const newCookie = cookieOf(fresh.headers['set-cookie']);
+    expect(
+      (await server.inject({ method: 'GET', url: '/t/me', headers: { cookie: newCookie } }))
+        .statusCode,
+    ).toBe(200);
   });
 
   it('keeps console routes to passkey sessions', async () => {

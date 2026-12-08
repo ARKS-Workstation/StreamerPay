@@ -162,10 +162,23 @@ describe('cookie sessions (plan 3.4 Auth)', () => {
     expect(await store.read(b.token)).toBeNull();
     expect(await store.read(c.token)).toBeNull();
 
+    // An expired session is revoked too, but does not count as signed out.
+    const other = await newUser();
+    const { store: clocked, advance } = storeAt('2027-03-06T09:00:00Z');
+    const stale = await clocked.signIn({ userId: other, method: 'passkey' });
+    const staleToo = await clocked.signIn({ userId: other, method: 'passkey' });
+    const fresh = await clocked.signIn({ userId: other, method: 'email_code' });
+    advance(2 * DAY);
+    expect(await clocked.revoke(stale.token)).toBe(false);
+    expect(await clocked.revokeAllForUser(other)).toBe(1);
+    expect(await clocked.read(fresh.token)).toBeNull();
+    expect(await clocked.read(staleToo.token)).toBeNull();
+
     const gone = await newUser();
     const live = await store.signIn({ userId: gone, method: 'email_code' });
     await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${gone}`;
     expect(await store.read(live.token)).toBeNull();
+    expect(await store.revoke(live.token)).toBe(false);
     await expect(store.signIn({ userId: gone, method: 'email_code' })).rejects.toBeInstanceOf(
       SessionUserError,
     );

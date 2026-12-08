@@ -101,7 +101,7 @@ describe('cookie sessions in web route handlers (plan 3.4 Auth)', () => {
     expect(await currentSession(new Headers({ cookie: rotated }), store)).toBeNull();
   });
 
-  it('answers 401 when signed out or expired, and deletes a dead cookie', async () => {
+  it('answers 401 when signed out or expired, leaving the cookie alone', async () => {
     const anonymous = await me(request(), {});
     expect(anonymous.status).toBe(401);
     expect(await anonymous.json()).toEqual({
@@ -119,7 +119,21 @@ describe('cookie sessions in web route handlers (plan 3.4 Auth)', () => {
     now = new Date('2027-05-09T09:00:01Z');
     const expired = await me(request(cookie), {});
     expect(expired.status).toBe(401);
-    expect(expired.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    // A late answer for an old cookie must never delete a newer one the browser holds.
+    expect(expired.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('sets the cookie on any response, redirects included', async () => {
+    now = new Date('2027-05-11T09:00:00Z');
+    const { setCookie } = await startSession(request(), { userId, method: 'email_code' }, store);
+    const redirect = withCookie(Response.redirect(`${ORIGIN}/library`, 303), setCookie);
+    expect(redirect.status).toBe(303);
+    expect(redirect.headers.get('location')).toBe(`${ORIGIN}/library`);
+    expect(redirect.headers.get('set-cookie')).toBe(setCookie);
+    expect(redirect.headers.get('cache-control')).toBe('no-store');
+    const body = withCookie(Response.json({ ok: true }, { status: 201 }), setCookie);
+    expect(body.status).toBe(201);
+    expect(await body.json()).toEqual({ ok: true });
   });
 
   it('keeps passkey-only handlers to passkey sessions', async () => {

@@ -9,8 +9,9 @@ ALTER TABLE sessions
   ADD CONSTRAINT sessions_rotated_from_hash CHECK (rotated_from IS NULL OR rotated_from ~ '^[0-9a-f]{64}$'),
   ADD CONSTRAINT sessions_rotated_from_other CHECK (rotated_from IS DISTINCT FROM token_hash);
 --> statement-breakpoint
--- The application can record use and revoke, but never move the absolute limit, the owner, the
--- method or the token: a stolen database role cannot stretch a session past its absolute expiry.
+-- An UPDATE by the application can record use and revoke, but never move the absolute limit, the
+-- owner, the method or the token. (sp_app still inserts sessions at sign-in and deletes ended
+-- ones, so these grants guard against application bugs, not against a stolen sp_app login.)
 REVOKE UPDATE ON sessions FROM sp_app;
 --> statement-breakpoint
 GRANT UPDATE (last_seen_at, idle_expires_at, revoked_at) ON sessions TO sp_app;

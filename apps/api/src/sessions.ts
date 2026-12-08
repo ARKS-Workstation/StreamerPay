@@ -84,15 +84,14 @@ export function installSessions(
 
 /**
  * A preHandler that answers 401 unless the request is signed in, by one of `methods` if given
- * (the console takes passkey sessions only). A cookie that names no live session is cleared.
+ * (the console takes passkey sessions only). A dead cookie is left alone: a request still in
+ * flight when the person signed in again carries the old cookie, and deleting it would delete
+ * the new one. It names nothing live and is replaced at the next sign-in.
  */
 export function requireSession(methods?: readonly SessionMethod[]) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const session = await request.session();
     if (session && (!methods || methods.includes(session.method))) return;
-    if (!session && readSessionCookie(firstHeader(request.headers.cookie))) {
-      reply.header('set-cookie', clearSessionCookie());
-    }
     reply.header('cache-control', 'no-store');
     throw new ApiError(401, 'unauthorized', 'Sign in to continue.');
   };

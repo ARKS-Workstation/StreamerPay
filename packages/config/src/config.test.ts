@@ -160,6 +160,18 @@ describe('environment', () => {
       /PUBLIC_ORIGIN is malformed: an origin/,
     );
     expect(problems({ APP_ENV: 'production', PUBLIC_ORIGIN: 'https://shop.example' })).toEqual([]);
+    // A value that is not a URL at all is named, never echoed, and never crashes start-up.
+    for (const value of ['streamerpay.com', '', 'ftp://shop.example']) {
+      const named = problems({ APP_ENV: 'development', PUBLIC_ORIGIN: value });
+      expect(named.length).toBeGreaterThan(0);
+      expect(named.every((problem) => problem.startsWith('PUBLIC_ORIGIN is malformed'))).toBe(true);
+      if (value) expect(named.join(' ')).not.toContain(value);
+    }
+    // The staging and production rule is reported alongside every other problem.
+    expect(problems({ APP_ENV: 'production', LOG_LEVEL: 'loud' })).toEqual([
+      expect.stringMatching(/^LOG_LEVEL is malformed/),
+      'PUBLIC_ORIGIN is missing',
+    ]);
     const dev = loadEnvironment(serviceEnvironmentSchema, { APP_ENV: 'development' });
     expect(publicOrigin(dev)).toBe(DEV_PUBLIC_ORIGIN);
     // The rule carries into every app's extended schema.
