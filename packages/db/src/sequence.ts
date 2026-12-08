@@ -38,21 +38,28 @@ export const SEQUENCE_STOP_CANCEL_REASON: Readonly<
 const STOPS = new Set<string>(Object.keys(SEQUENCE_STOP_CANCEL_REASON));
 
 /**
- * Why the lead's sequence has stopped, or null while it runs. Locks the lead row for share, so a
- * sign-up or status change that updates the lead waits for the caller's transaction (a send) to
- * finish, rather than slipping in between the check and the send.
+ * Why the lead's sequence has stopped, or null while it runs. Locks the lead row for share first,
+ * then asks in a second statement, so the answer is read after any transaction that was changing
+ * the lead (a sign-up linking it, a reply marking it engaged or "not a streamer", an unsubscribe)
+ * has committed: under READ COMMITTED each statement reads what was committed when it started,
+ * and a function in the locking statement would still read the snapshot from before the wait.
+ * A stop recorded without touching the lead row (a creator signing up with the same address, a
+ * `lead.engaged` event) is seen if it committed before the second statement; its writers should
+ * also update the lead (M1a.22, the reply job) so that they wait for a send in progress.
  */
 export async function leadSequenceStop(
   tx: postgres.TransactionSql,
   leadId: string,
 ): Promise<SequenceStop | null> {
+  const locked = await tx`SELECT 1 FROM leads WHERE id = ${leadId} FOR SHARE`;
+  if (locked.length === 0) return 'suppressed';
   const [row] = await tx<{ stop: string | null }[]>`
-    SELECT lead_sequence_stop(id) AS stop FROM leads WHERE id = ${leadId} FOR SHARE
+    SELECT lead_sequence_stop(${leadId}::uuid) AS stop
   `;
-  if (!row) return 'suppressed';
-  if (row.stop === null) return null;
+  const stop = row?.stop ?? null;
+  if (stop === null) return null;
   // A status this code does not know still stops the sequence; it is reported as a founder's stop.
-  return STOPS.has(row.stop) ? (row.stop as SequenceStop) : 'suppressed';
+  return STOPS.has(stop) ? (stop as SequenceStop) : 'suppressed';
 }
 
 /**
@@ -77,53 +84,125 @@ export async function createLeadWave(
   return { id: wave.id, leadIds: joined.map((row) => row.id) };
 }
 
+/** The dated steps the sequence job starts: E1 on the wave's day 0, E2 after E1. */
+export type DatedStep = 1 | 2;
+
 /** A lead whose next sequence email is due. */
 export interface DueStep {
   leadId: string;
   email: string;
-  step: 1 | 2;
+  step: DatedStep;
   /** The lead's form date (YYYY-MM-DD), for E1's `{{form_date}}`. */
   formDate: string | null;
+  /** This try at the step: 1, or more after refused tries. */
+  attempt: number;
+}
+
+export interface DueInput {
+  now: Date;
+  e2AfterE1Days: number;
+  /** Tries at a step before the lead is given up on (refused tries count). */
+  maxAttempts: number;
 }
 
 /**
- * The leads whose next step is due at `now`, oldest wave first, at most `limit` of them, locked
- * for the caller's transaction (rows another tick holds are skipped, and so are `skip`):
- * - E1 once the lead's wave has started, unless the lead has had one;
- * - E2 once E1 was sent `e2AfterE1Days` ago, unless the lead has had one;
- * - never E3: it waits for a new-value moment (M3a.25), never a date;
- * - never to a lead whose sequence has stopped.
+ * The leads a step is due for at `now`, as a FROM and WHERE: E1 once the lead's wave has started,
+ * E2 once E1 was sent `e2AfterE1Days` ago; never a step the lead has had (a refused try does not
+ * count) or has been refused `maxAttempts` times; never a lead whose sequence has stopped. E3 is
+ * never due by date: it waits for a new-value moment (M3a.25).
  */
-export async function dueSequenceSteps(
+const dueLeads = (tx: postgres.TransactionSql, step: DatedStep, input: DueInput) => {
+  const notHad = tx`
+    NOT EXISTS (
+      SELECT 1 FROM messages m
+      WHERE m.lead_id = l.id AND m.sequence_step = ${step}
+        AND m.cancel_reason IS DISTINCT FROM 'refused'
+    )
+    AND (
+      SELECT count(*) FROM messages m WHERE m.lead_id = l.id AND m.sequence_step = ${step}
+    ) < ${input.maxAttempts}
+    AND lead_sequence_stop(l.id) IS NULL
+  `;
+  return step === 1
+    ? tx`
+        FROM leads l JOIN lead_waves w ON w.id = l.wave_id
+        WHERE w.starts_at <= ${input.now} AND l.status IN ('imported', 'in_sequence') AND ${notHad}
+      `
+    : tx`
+        FROM leads l
+        JOIN messages m1 ON m1.lead_id = l.id AND m1.sequence_step = 1 AND m1.sent_at IS NOT NULL
+        WHERE m1.sent_at <= ${input.now}::timestamptz - make_interval(days => ${input.e2AfterE1Days})
+          AND l.status = 'in_sequence' AND ${notHad}
+      `;
+};
+
+/**
+ * Up to `limit` leads due `step` at `now`, first tries first and then the oldest, locked for the
+ * caller's transaction (rows another run holds are skipped). With `withFormDate`, only leads that
+ * have a form date: when every approved variant of the step quotes it.
+ */
+export async function dueSequenceLeads(
   tx: postgres.TransactionSql,
-  input: { now: Date; e2AfterE1Days: number; limit: number; skip?: readonly string[] },
+  step: DatedStep,
+  input: DueInput & { limit: number; withFormDate: boolean },
 ): Promise<DueStep[]> {
-  const skip = [...(input.skip ?? [])];
-  const e1 = await tx<DueStep[]>`
-    SELECT l.id AS "leadId", l.email, 1 AS step, l.form_date::text AS "formDate"
-    FROM leads l JOIN lead_waves w ON w.id = l.wave_id
-    WHERE w.starts_at <= ${input.now} AND l.status = 'imported' AND l.id <> ALL(${skip}::uuid[])
-      AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.lead_id = l.id AND m.sequence_step = 1)
-      AND lead_sequence_stop(l.id) IS NULL
-    ORDER BY w.starts_at, l.id
+  const order = step === 1 ? tx`w.starts_at` : tx`m1.sent_at`;
+  return tx<DueStep[]>`
+    SELECT l.id AS "leadId", l.email, ${step}::int AS step, l.form_date::text AS "formDate",
+           (SELECT count(*)::int + 1 FROM messages m
+            WHERE m.lead_id = l.id AND m.sequence_step = ${step}) AS attempt
+    ${dueLeads(tx, step, input)}
+      AND (${!input.withFormDate} OR l.form_date IS NOT NULL)
+    ORDER BY attempt, ${order}, l.id
     LIMIT ${input.limit}
     FOR UPDATE OF l SKIP LOCKED
   `;
-  const room = input.limit - e1.length;
-  if (room <= 0) return e1;
-  const e2 = await tx<DueStep[]>`
-    SELECT l.id AS "leadId", l.email, 2 AS step, l.form_date::text AS "formDate"
-    FROM leads l JOIN messages m1 ON m1.lead_id = l.id AND m1.sequence_step = 1
-    WHERE m1.sent_at IS NOT NULL
-      AND m1.sent_at <= ${input.now}::timestamptz - make_interval(days => ${input.e2AfterE1Days})
-      AND l.status = 'in_sequence' AND l.id <> ALL(${skip}::uuid[])
-      AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.lead_id = l.id AND m.sequence_step = 2)
-      AND lead_sequence_stop(l.id) IS NULL
-    ORDER BY m1.sent_at, l.id
-    LIMIT ${room}
-    FOR UPDATE OF l SKIP LOCKED
+}
+
+/**
+ * How many leads are due `step` but cannot get it for want of a variant: all of them when the
+ * step has no approved variant, or those without a form date when every approved one quotes it.
+ */
+export async function waitingSequenceLeads(
+  tx: postgres.TransactionSql,
+  step: DatedStep,
+  input: DueInput & { only: 'all' | 'without_form_date' },
+): Promise<number> {
+  const [row] = await tx<{ count: number }[]>`
+    SELECT count(*)::int AS count
+    ${dueLeads(tx, step, input)}
+      AND (${input.only === 'all'} OR l.form_date IS NULL)
   `;
-  return [...e1, ...e2];
+  return row?.count ?? 0;
+}
+
+/**
+ * Whether the sequence job may queue a template now, after its last refusal (a broken template, or
+ * Resend refusing our key or domain): one refusal holds the step, so a fault cannot spend a whole
+ * wave's tries. While the last message that finished was refused, it waits `probeMinutes` after
+ * that refusal, then sends one lead as a probe, and nothing more while that probe is on its way.
+ * A probe that goes out opens the step again, and the leads refused meanwhile are tried again.
+ */
+export async function sequenceStepGate(
+  tx: postgres.TransactionSql,
+  templateId: string,
+  input: { now: Date; probeMinutes: number },
+): Promise<'open' | 'probe' | 'held'> {
+  const [last] = await tx<{ refused: boolean; at: Date }[]>`
+    SELECT cancel_reason = 'refused' AS refused, coalesce(sent_at, cancelled_at) AS at
+    FROM messages
+    WHERE template_id = ${templateId} AND (sent_at IS NOT NULL OR cancel_reason = 'refused')
+    ORDER BY coalesce(sent_at, cancelled_at) DESC, id DESC
+    LIMIT 1
+  `;
+  if (!last?.refused) return 'open';
+  if (last.at.getTime() > input.now.getTime() - input.probeMinutes * 60_000) return 'held';
+  const [pending] = await tx`
+    SELECT 1 FROM messages
+    WHERE template_id = ${templateId} AND sent_at IS NULL AND cancelled_at IS NULL
+    LIMIT 1
+  `;
+  return pending ? 'held' : 'probe';
 }
 
 /** A lead whose E1 is queued is in the sequence. */

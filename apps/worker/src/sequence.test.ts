@@ -1,6 +1,7 @@
 import {
   applyResendEvent,
   approveVariant,
+  retireVariant,
   createLeadWave,
   migrate,
   queueMessage,
@@ -15,13 +16,24 @@ import {
 } from '@sp/db';
 import { generateKeyEntry, normalizeEmail, parseKeyring, readLeadToken } from '@sp/domain';
 import { E1_DRAFT, E2_DRAFT } from '@sp/emails';
-import { createMailer, memoryTransport, type MemoryTransport } from '@sp/integrations';
+import {
+  createMailer,
+  EmailTransportError,
+  memoryTransport,
+  type MemoryTransport,
+} from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { sendQueuedMessage, type SendDeps } from './messages';
-import { runSequenceTick, waitingAlertKey, type TickResult } from './sequence';
+import {
+  runSequenceTick,
+  SEQUENCE_PROBE_MINUTES,
+  SEQUENCE_STEP_ATTEMPTS,
+  waitingAlertKey,
+  type TickResult,
+} from './sequence';
 import { MESSAGE_TEMPLATES } from './templates';
 
 const ORIGIN = 'https://streamerpay.example';
@@ -47,6 +59,8 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   let app: postgres.Sql;
   let founderId = '';
   let transport: MemoryTransport;
+  /** While true, Resend refuses every email as our account's fault (a 403). */
+  let refusing = false;
   let alerts: Alert[];
   let cleared: string[];
   let now = new Date('2026-12-14T09:00:00Z');
@@ -71,7 +85,14 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   const sendDeps = (): SendDeps => ({
     sql: app,
     mailer: createMailer({
-      transport,
+      transport: {
+        send: (message) => {
+          if (refusing) {
+            throw new EmailTransportError('Resend refused the message (403)', false, 403);
+          }
+          return transport.send(message);
+        },
+      },
       senders,
       company,
       recipient: (email) => recipientState(app, email),
@@ -85,15 +106,18 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   });
 
   /** Runs the sequence job at the clock, without sending what it queued. */
-  const tickOnly = (): Promise<TickResult> =>
-    runSequenceTick({ sql: app, queue, alerter, clock: () => now }, 'schedule.sequence-tick');
+  const tickOnly = (batch?: number): Promise<TickResult> =>
+    runSequenceTick(
+      { sql: app, queue, alerter, clock: () => now, ...(batch ? { batch } : {}) },
+      'schedule.sequence-tick',
+    );
   /** Runs every queued send job at the clock. */
   const drain = async () => {
     while (jobs.length > 0) await sendQueuedMessage(sendDeps(), jobs.shift() ?? '');
   };
   /** The sequence job, then the send jobs it queued: what a minute of the worker does. */
-  const tick = async () => {
-    const result = await tickOnly();
+  const tick = async (batch?: number) => {
+    const result = await tickOnly(batch);
     await drain();
     return result;
   };
@@ -129,7 +153,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       }[]
     >`
       SELECT id, sequence_step, template_id, variant_id, sent_at, cancel_reason
-      FROM messages WHERE lead_id = ${leadId} ORDER BY sequence_step
+      FROM messages WHERE lead_id = ${leadId} ORDER BY sequence_step, created_at, id
     `;
   const statusOf = async (leadId: string) =>
     (await db.sql<{ status: string }[]>`SELECT status FROM leads WHERE id = ${leadId}`)[0]?.status;
@@ -163,6 +187,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
 
   beforeEach(() => {
     transport = memoryTransport();
+    refusing = false;
     alerts = [];
     cleared = [];
     jobs.length = 0;
@@ -417,6 +442,15 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     expect(sentTo(lead.email)).toHaveLength(0);
     expect((await messagesOf(lead.id))[0]).toMatchObject({ id, cancel_reason: 'refused' });
     expect(alerts).toEqual([expect.objectContaining({ key: 'message_refused:lead.e1' })]);
+    // The refusal holds E1 for a while; then one lead goes as a probe, and E1 opens again.
+    const waiting = await leadInWave();
+    advance(MINUTE);
+    expect(await tick()).toMatchObject({ held: [1], queued: [] });
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    expect((await tick()).queued).toEqual([
+      expect.objectContaining({ leadId: waiting.id, step: 1, attempt: 1 }),
+    ]);
+    expect(sentTo(waiting.email)).toHaveLength(1);
   });
 
   it('keeps a lead in its wave once its sequence has begun, and only imported leads join one', async () => {
@@ -431,11 +465,194 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     ).rejects.toThrow(/keeps its wave/);
   });
 
+  /** Two stops that change the lead row, committed while the send job waits for that row. */
+  const ROW_STOPS: {
+    name: string;
+    stop: (tx: postgres.TransactionSql, leadId: string) => Promise<unknown>;
+    reason: string;
+  }[] = [
+    {
+      name: '"not a streamer"',
+      stop: (tx, leadId) => tx`UPDATE leads SET status = 'not_a_streamer' WHERE id = ${leadId}`,
+      reason: 'not_a_streamer',
+    },
+    {
+      name: 'a sign-up linking the lead',
+      stop: async (tx, leadId) => {
+        const [user] = await tx<{ id: string }[]>`
+          INSERT INTO users (email, email_normalized)
+          VALUES (${`linked.${leadId}@example.test`}, ${`linked.${leadId}@example.test`})
+          RETURNING id
+        `;
+        const [creator] = await tx<{ id: string }[]>`
+          INSERT INTO creators (user_id, handle)
+          VALUES (${user?.id ?? ''}, ${`l${leadId.slice(-8)}`}) RETURNING id
+        `;
+        await tx`
+          UPDATE leads SET creator_id = ${creator?.id ?? ''}, status = 'signed_up'
+          WHERE id = ${leadId}
+        `;
+      },
+      reason: 'streamer_action',
+    },
+  ];
+
+  for (const { name, stop, reason } of ROW_STOPS) {
+    it(`M1a exit: an E2 whose send waits on ${name} committing is not sent`, async () => {
+      const lead = await leadInWave();
+      await tick();
+      advance(4 * DAY);
+      await tickOnly();
+      const [, e2] = await messagesOf(lead.id);
+      expect(e2?.sent_at).toBeNull();
+      jobs.length = 0;
+
+      // The stop takes the lead row and holds it; the send job reaches the row and waits.
+      let commit!: () => void;
+      const held = new Promise<void>((resolve) => (commit = resolve));
+      let changed!: () => void;
+      const didChange = new Promise<void>((resolve) => (changed = resolve));
+      const stopping = db.sql.begin(async (tx) => {
+        await stop(tx, lead.id);
+        changed();
+        await held;
+      });
+      await didChange;
+      const sending = sendQueuedMessage(sendDeps(), e2?.id ?? '');
+      for (let i = 0; i < 100; i += 1) {
+        const [row] = await db.sql<{ waiting: number }[]>`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+        `;
+        if ((row?.waiting ?? 0) > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      commit();
+      await stopping;
+      expect(await sending).toEqual({ status: 'cancelled', reason });
+      expect(sentTo(lead.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject]);
+    });
+  }
+
+  it('never lets leads no variant fits hold up E2s or later waves, and counts every one', async () => {
+    // A lead whose E1 went four days ago, many undated leads in a wave since, and a dated lead
+    // in a later wave; only the dated E1 is approved, and each step takes two leads a run.
+    const mid = await leadInWave();
+    await tick();
+    advance(4 * DAY);
+    const undated = [];
+    for (let i = 0; i < 11; i += 1) undated.push(await leadInWave(null));
+    const later = await leadInWave('2026-11-30', new Date(now.getTime() + MINUTE));
+    advance(MINUTE);
+    alerts = [];
+    cleared = [];
+    const result = await tick(2);
+    expect(sentTo(mid.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject, E2_DRAFT.subject]);
+    expect(sentTo(later.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject]);
+    expect(result.waiting).toEqual({ 1: 11, 2: 0 });
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        key: waitingAlertKey(1),
+        detail: expect.objectContaining({ leads: 11 }),
+      }),
+    ]);
+    expect(cleared).toEqual([waitingAlertKey(2)]);
+    for (const lead of undated) expect(await messagesOf(lead.id)).toEqual([]);
+  });
+
+  it('holds a step after Resend refuses it, probes, and tries the refused leads again once it works', async () => {
+    const leads = [await leadInWave(), await leadInWave(), await leadInWave()];
+    // Our Resend key is refused: the first run's emails are refused and alerted, never sent.
+    refusing = true;
+    await tick();
+    for (const lead of leads) {
+      expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['refused']);
+    }
+    expect(alerts.map((a) => a.key)).toContain('message_refused:lead.e1');
+    // The step is held: no lead is spent while the fault lasts.
+    advance(MINUTE);
+    expect(await tick()).toMatchObject({ held: [1], queued: [] });
+    // After the hold, one probe; it is refused too, and the step holds again.
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    const probe = await tick();
+    expect(probe.queued).toHaveLength(1);
+    expect(probe.queued[0]).toMatchObject({ step: 1, attempt: 2 });
+    advance(MINUTE);
+    expect(await tick()).toMatchObject({ held: [1], queued: [] });
+    // The key is fixed: the next probe goes out, and the step opens for the rest.
+    refusing = false;
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    expect((await tick()).queued).toHaveLength(1);
+    advance(MINUTE);
+    await tick();
+    for (const lead of leads) {
+      expect(sentTo(lead.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject]);
+    }
+    // E2 follows four days after each lead's E1 was sent, as for any lead.
+    advance(4 * DAY);
+    await tick();
+    for (const lead of leads) expect(sentTo(lead.email)).toHaveLength(2);
+  });
+
+  it(`gives a step up after ${SEQUENCE_STEP_ATTEMPTS} refused tries`, async () => {
+    const lead = await leadInWave();
+    for (let attempt = 1; attempt <= SEQUENCE_STEP_ATTEMPTS; attempt += 1) {
+      await db.sql`
+        INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id,
+                              idempotency_key, cancelled_at, cancel_reason)
+        VALUES (${lead.email}, ${lead.id}, 'sequence', 1, 'lead.e1',
+                ${`sequence:e1:${lead.id}:${attempt}`}, ${new Date(now.getTime() - DAY)}, 'refused')
+      `;
+    }
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(lead.email)).toHaveLength(0);
+    expect(await messagesOf(lead.id)).toHaveLength(SEQUENCE_STEP_ATTEMPTS);
+  });
+
+  it('keeps the E2 waiting alert open through a burst of E1s', async () => {
+    // The only E2 is retired, and a lead is due E2.
+    const due = await leadInWave();
+    await tick();
+    const [e2] = await db.sql<{ id: string }[]>`
+      SELECT id FROM message_variants WHERE step = 'e2' AND status = 'approved'
+    `;
+    await retireVariant(db.sql, e2?.id ?? '', {
+      founderId,
+      reason: 'Harm above twice the average',
+    });
+    advance(4 * DAY);
+    expect((await tick()).waiting[2]).toBe(1);
+    // A wave larger than a run's batch starts: E1 fills the run, and the E2 alert stays open.
+    for (let i = 0; i < 5; i += 1) await leadInWave();
+    advance(MINUTE);
+    cleared = [];
+    const burst = await tick(2);
+    expect(burst.queued.filter((q) => q.step === 1)).toHaveLength(2);
+    expect(burst.waiting[2]).toBe(1);
+    expect(cleared).not.toContain(waitingAlertKey(2));
+    // A founder approves a new E2: the lead gets it, and the alert clears.
+    const saved = await saveVariantDraft(
+      db.sql,
+      { ...E2_DRAFT, subject: 'Your launch list, credited to you' },
+      { founderId, reason: 'A new E2' },
+    );
+    await approveVariant(db.sql, saved.id, { founderId, signature: 'Alex', reason: 'Reads well' });
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(due.email).map((m) => m.subject)).toEqual([
+      E1_DRAFT.subject,
+      'Your launch list, credited to you',
+    ]);
+    expect(cleared).toContain(waitingAlertKey(2));
+  });
+
   it('rotates approved variants equally, and fits a lead without a form date', async () => {
     // A lead imported without a form date can get no E1 while the only E1 quotes the date.
     const undated = await leadInWave(null);
     const result = await tick();
-    expect(result.waiting[1]).toBe(1);
+    // This lead and the undated leads of the test above.
+    expect(result.waiting[1]).toBe(12);
     expect(sentTo(undated.email)).toHaveLength(0);
     expect(alerts).toEqual([expect.objectContaining({ key: waitingAlertKey(1) })]);
 
@@ -457,9 +674,10 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     expect(sentTo(undated.email).map((m) => m.subject)).toEqual(['About your streams']);
     expect(cleared).toContain(waitingAlertKey(1));
 
-    // Dated leads rotate between the two: the least used goes next.
+    // Dated leads fit both, and the least used goes next: the dated one catches up with the
+    // twelve undated leads it could not take, and from then on the two take turns.
     const dated = [];
-    for (let i = 0; i < 6; i += 1) dated.push(await leadInWave());
+    for (let i = 0; i < 16; i += 1) dated.push(await leadInWave());
     advance(MINUTE);
     await tick();
     const subjects = dated.map((lead) => sentTo(lead.email)[0]?.subject);

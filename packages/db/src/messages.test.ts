@@ -158,6 +158,25 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
       expect(terms.pre_engagement_max_emails).toBe(3);
     });
 
+    it('AT-47 (database half) lets a refused step be tried again, never a second one that goes', async () => {
+      const leadId = await lead('seq_refused');
+      await sequence(leadId, 1);
+      await db.sql`
+        UPDATE messages SET cancelled_at = now(), cancel_reason = 'refused'
+        WHERE lead_id = ${leadId} AND sequence_step = 1
+      `;
+      // The refused try was never received: another try at the step is allowed.
+      await sequence(leadId, 1);
+      await expect(sequence(leadId, 1)).rejects.toThrow(/messages_lead_id_sequence_step_key/);
+      // A step cancelled for any other reason still counts as the lead's.
+      await sequence(leadId, 2);
+      await db.sql`
+        UPDATE messages SET cancelled_at = now(), cancel_reason = 'streamer_action'
+        WHERE lead_id = ${leadId} AND sequence_step = 2
+      `;
+      await expect(sequence(leadId, 2)).rejects.toThrow(/messages_lead_id_sequence_step_key/);
+    });
+
     it('ties a sequence email to a lead and every other message to a creator', async () => {
       const leadId = await lead('seq_shape');
       await expect(

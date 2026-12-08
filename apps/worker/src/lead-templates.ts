@@ -8,8 +8,10 @@ import { RenderRefused, type MessageTemplate } from './messages';
 /**
  * E1 and E2 (plan 11.2): the approved variant the sequence job chose, filled from config and the
  * lead's form date, laid out as a Note whose one button goes to `/join` with the signed lead token.
- * The variant and the date the slots are filled for come from the message row, so a retry renders
- * the same email.
+ * The variant and the date the slots are filled for come from the message row, so a retry says the
+ * same; the sealed tokens in its links are fresh on each try, which the send job's handling of a
+ * reused idempotency key covers. A variant retired after the message was queued is still the one
+ * it sends (it was approved when chosen); only a variant that was never approved is refused.
  */
 export function sequenceTemplate(step: 1 | 2): MessageTemplate {
   const name = `e${step}`;

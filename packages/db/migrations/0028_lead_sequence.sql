@@ -45,8 +45,20 @@ ALTER TABLE messages ADD CONSTRAINT messages_cancel_reason_check CHECK (cancel_r
   'refused', 'not_a_streamer'
 ));
 --> statement-breakpoint
+-- A step refused before it was sent (an unknown or broken template, a message Resend or the mailer
+-- refused) was never received, so it does not count as the lead's email for that step: the step
+-- may be tried again. T31 still holds: at most one email per step that is sent or on its way, and
+-- steps 1 to 3 only. Refused rows are a record and never change (messages_sent_fixed).
+ALTER TABLE messages DROP CONSTRAINT messages_lead_id_sequence_step_key;
+--> statement-breakpoint
+CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON messages (lead_id, sequence_step)
+  WHERE cancel_reason IS DISTINCT FROM 'refused';
+--> statement-breakpoint
 -- Approved variants take turns (P25), counted per variant on every run of the sequence job.
 CREATE INDEX messages_variant ON messages (variant_id, created_at) WHERE variant_id IS NOT NULL;
+--> statement-breakpoint
+-- The sequence job's look at how a step's template last fared (sent or refused).
+CREATE INDEX messages_template ON messages (template_id);
 --> statement-breakpoint
 -- Why a lead's sequence has stopped, or null while it runs (11.2). One answer for the job that
 -- starts each step and the job that sends it. It reads the facts, not only the lead's status, so

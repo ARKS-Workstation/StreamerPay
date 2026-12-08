@@ -144,14 +144,10 @@ export async function sendQueuedMessage(deps: SendDeps, messageId: string): Prom
       return refuse(`template ${message.templateId} sends ${template.kind}, not ${message.kind}`);
     }
 
-    const decision = sendPolicy(template.kind, await recipientState(tx, message.recipient));
-    if (!decision.send) {
-      await cancelMessage(tx, message.id, decision.reason, now);
-      return { status: 'cancelled', reason: decision.reason };
-    }
     // A sequence email goes only while the lead's sequence runs (11.2): checked here, in the
-    // transaction that sends it, with the lead locked, so a sign-up, reply or unsubscribe that
-    // lands first is never followed by another sequence email.
+    // transaction that sends it, with the lead locked first, so a sign-up, reply or unsubscribe
+    // that commits before this point is never followed by another sequence email. The address's
+    // suppressions and choices are read after the lock as well.
     if (message.kind === 'sequence' && message.leadId) {
       const stop = await leadSequenceStop(tx, message.leadId);
       if (stop) {
@@ -159,6 +155,12 @@ export async function sendQueuedMessage(deps: SendDeps, messageId: string): Prom
         await cancelMessage(tx, message.id, reason, now);
         return { status: 'cancelled', reason };
       }
+    }
+
+    const decision = sendPolicy(template.kind, await recipientState(tx, message.recipient));
+    if (!decision.send) {
+      await cancelMessage(tx, message.id, decision.reason, now);
+      return { status: 'cancelled', reason: decision.reason };
     }
 
     const links = isCommercial(template.kind)

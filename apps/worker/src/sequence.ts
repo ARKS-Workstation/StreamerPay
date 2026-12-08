@@ -1,21 +1,26 @@
 import { E2_AFTER_E1_DAYS } from '@sp/config';
 import {
   approvedSequenceVariants,
-  dueSequenceSteps,
+  dueSequenceLeads,
   markLeadInSequence,
   queueMessage,
   SEQUENCE_TEMPLATE_IDS,
+  sequenceStepGate,
+  waitingSequenceLeads,
   type Alerter,
+  type DatedStep,
+  type DueInput,
+  type SequenceVariant,
   type TransactionalQueue,
 } from '@sp/db';
-import { recipientSlotValues, slotsIn, termSlotValues } from '@sp/emails';
+import { slotsIn, termSlotValues } from '@sp/emails';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
 
 /**
  * The pre-engagement sequence (plan 11.2, T31, P21). Every minute this job queues the emails that
- * are due: E1 to each lead whose wave has started, E2 four days after a lead's E1 was sent. It
+ * are due: E2 four days after a lead's E1 was sent, and E1 to each lead whose wave has started. It
  * never queues E3, which waits for the first playtest or the launch (M3a.25), and never queues
  * anything for a lead whose sequence has stopped (engagement, sign-up, unsubscribe, bounce,
  * complaint, "not a streamer"); the send job checks that again as it sends. The `lead_waves`
@@ -24,11 +29,14 @@ import { defineJob } from './jobs';
 
 export const SEQUENCE_TICK_JOB = 'sequence-tick';
 
-/** Emails queued per run: a wave of 300 starts within three minutes. */
+/** Emails queued per step per run: a wave of 300 starts within three minutes. */
 export const SEQUENCE_BATCH = 100;
 
-/** Reads of due leads per run, when leads no variant fits are passed over. */
-const MAX_ROUNDS = 5;
+/** Tries at a step before a lead is given up on: refused tries count, and each alerts. */
+export const SEQUENCE_STEP_ATTEMPTS = 3;
+
+/** After a refusal, minutes before one lead is sent as a probe of whether the step works again. */
+export const SEQUENCE_PROBE_MINUTES = 15;
 
 export interface SequenceDeps {
   sql: postgres.Sql;
@@ -41,7 +49,8 @@ export interface SequenceDeps {
 
 export interface QueuedStep {
   leadId: string;
-  step: 1 | 2;
+  step: DatedStep;
+  attempt: number;
   variantId: string;
   messageId: string;
 }
@@ -51,87 +60,120 @@ export interface TickResult {
   paused: boolean;
   queued: QueuedStep[];
   /** Leads due a step that no approved variant of it can be filled for. */
-  waiting: Record<1 | 2, number>;
+  waiting: Record<DatedStep, number>;
+  /** Steps held after a refusal until a probe goes out (`sequenceStepGate`). */
+  held: DatedStep[];
 }
 
 const STEP_NAME = { 1: 'E1', 2: 'E2' } as const;
 
 /** The alert raised while leads wait for a variant of a step (plan 3.8). */
-export const waitingAlertKey = (step: 1 | 2) => `sequence_waiting:e${step}`;
+export const waitingAlertKey = (step: DatedStep) => `sequence_waiting:e${step}`;
+
+/**
+ * What a variant needs from a lead beyond the terms: nothing, or the form date. Null for a
+ * variant with a slot no lead has (a ledger slot), which the sequence never sends.
+ */
+function leadNeeds(
+  variant: SequenceVariant,
+  termKeys: ReadonlySet<string>,
+): 'nothing' | 'form_date' | null {
+  const needs = new Set(
+    [variant.subject, variant.preheader, variant.body]
+      .flatMap((text) => slotsIn(text))
+      .filter((key) => !termKeys.has(key)),
+  );
+  if (needs.size === 0) return 'nothing';
+  return needs.size === 1 && needs.has('form_date') ? 'form_date' : null;
+}
 
 /** Queues the sequence emails due at the job's clock; see the module comment. */
 export async function runSequenceTick(deps: SequenceDeps, requestId: string): Promise<TickResult> {
   const now = (deps.clock ?? (() => new Date()))();
-  const terms = termSlotValues();
+  const termKeys = new Set(Object.keys(termSlotValues()));
+  const batch = deps.batch ?? SEQUENCE_BATCH;
+  const due: DueInput = {
+    now,
+    e2AfterE1Days: E2_AFTER_E1_DAYS,
+    maxAttempts: SEQUENCE_STEP_ATTEMPTS,
+  };
   const result = await deps.sql.begin(async (tx): Promise<TickResult> => {
-    const waiting: Record<1 | 2, number> = { 1: 0, 2: 0 };
+    const waiting: Record<DatedStep, number> = { 1: 0, 2: 0 };
+    const held: DatedStep[] = [];
     const [waves] = await tx<{ is_on: boolean }[]>`
       SELECT is_on FROM runtime_switches WHERE name = 'lead_waves'
     `;
-    if (!waves?.is_on) return { paused: true, queued: [], waiting };
+    if (!waves?.is_on) return { paused: true, queued: [], waiting, held };
 
-    const batch = deps.batch ?? SEQUENCE_BATCH;
     const variants = await approvedSequenceVariants(tx, ['e1', 'e2']);
     const queued: QueuedStep[] = [];
-    // Leads no variant fits are passed over, so they never hold up the leads behind them.
-    const seen: string[] = [];
-    for (let round = 0; round < MAX_ROUNDS && queued.length < batch; round += 1) {
-      const due = await dueSequenceSteps(tx, {
+    // E2 first: those leads are mid-sequence and their day is set. Each step has its own batch,
+    // so neither can use up the other's.
+    for (const step of [2, 1] as const) {
+      const usable = variants
+        .filter((v) => v.step === `e${step}`)
+        .map((variant) => ({ variant, needs: leadNeeds(variant, termKeys) }))
+        .filter((c) => c.needs !== null);
+      // Leads no variant fits are counted, not read: they never hold up the leads behind them.
+      if (usable.length === 0) {
+        waiting[step] = await waitingSequenceLeads(tx, step, { ...due, only: 'all' });
+        continue;
+      }
+      const undated = usable.some((c) => c.needs === 'nothing');
+      if (!undated) {
+        waiting[step] = await waitingSequenceLeads(tx, step, { ...due, only: 'without_form_date' });
+      }
+      const gate = await sequenceStepGate(tx, SEQUENCE_TEMPLATE_IDS[step], {
         now,
-        e2AfterE1Days: E2_AFTER_E1_DAYS,
-        limit: batch - queued.length,
-        skip: seen,
+        probeMinutes: SEQUENCE_PROBE_MINUTES,
       });
-      if (due.length === 0) break;
-      for (const lead of due) {
-        seen.push(lead.leadId);
-        // A variant whose every slot has a value for this lead: E1 quotes the form date, and a
-        // lead imported without one gets a variant that does not.
-        const known = new Set(
-          Object.keys({
-            ...terms,
-            ...recipientSlotValues({
-              formDate: lead.formDate ? new Date(`${lead.formDate}T00:00:00Z`) : null,
-            }),
-          }),
-        );
-        const fits = variants.filter(
-          (v) =>
-            v.step === `e${lead.step}` &&
-            [v.subject, v.preheader, v.body].every((text) =>
-              slotsIn(text).every((key) => known.has(key)),
-            ),
-        );
-        // Approved variants rotate equally (P25): the least used, then the lowest slot.
-        const variant = fits.sort((a, b) => a.uses - b.uses || a.slot - b.slot)[0];
-        if (!variant) {
-          waiting[lead.step] += 1;
-          continue;
-        }
+      if (gate === 'held') {
+        held.push(step);
+        continue;
+      }
+      const leads = await dueSequenceLeads(tx, step, {
+        ...due,
+        limit: gate === 'probe' ? 1 : batch,
+        withFormDate: !undated,
+      });
+      for (const lead of leads) {
+        // Approved variants rotate equally (P25): of those that fit, the least used, then the
+        // lowest slot. A lead without a form date gets one that does not quote it.
+        const [pick] = usable
+          .filter((c) => c.needs === 'nothing' || lead.formDate !== null)
+          .map((c) => c.variant)
+          .sort((a, b) => a.uses - b.uses || a.slot - b.slot);
+        if (!pick) continue;
         const message = await queueMessage(tx, deps.queue, {
           kind: 'lead',
           recipient: lead.email,
-          templateId: SEQUENCE_TEMPLATE_IDS[lead.step],
-          idempotencyKey: `sequence:e${lead.step}:${lead.leadId}`,
+          templateId: SEQUENCE_TEMPLATE_IDS[step],
+          // One key per try: a refused try is a record, and the next is a new email.
+          idempotencyKey:
+            lead.attempt === 1
+              ? `sequence:e${step}:${lead.leadId}`
+              : `sequence:e${step}:${lead.leadId}:${lead.attempt}`,
           leadId: lead.leadId,
-          sequenceStep: lead.step,
-          variantId: variant.id,
+          sequenceStep: step,
+          variantId: pick.id,
           requestId,
         });
-        if (lead.step === 1) await markLeadInSequence(tx, lead.leadId);
-        variant.uses += 1;
+        if (step === 1) await markLeadInSequence(tx, lead.leadId);
+        pick.uses += 1;
         queued.push({
           leadId: lead.leadId,
-          step: lead.step,
-          variantId: variant.id,
+          step,
+          attempt: lead.attempt,
+          variantId: pick.id,
           messageId: message.id,
         });
       }
     }
-    return { paused: false, queued, waiting };
+    return { paused: false, queued, waiting, held };
   });
 
-  // Alerts after the commit: the founders hear once while leads wait, and again if it recurs.
+  // Alerts after the commit, from counts of every waiting lead, not only this run's batch: the
+  // founders hear once while leads wait, and again only if it recurs.
   if (!result.paused) {
     for (const step of [1, 2] as const) {
       const count = result.waiting[step];
@@ -168,6 +210,7 @@ export const sequenceTickJob = (deps: SequenceDeps) =>
           e1: result.queued.filter((q) => q.step === 1).length,
           e2: result.queued.filter((q) => q.step === 2).length,
           waiting: result.waiting,
+          held: result.held,
         },
         'sequence tick',
       );
