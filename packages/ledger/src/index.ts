@@ -1,4 +1,4 @@
 /**
- * @sp/ledger: Pure allocation, boost and reversal functions with no I/O (plan 5).
+ * @sp/ledger: pure allocation, boost and reversal functions with no I/O (plan 5).
  */
-export {};
+export { BPS_DENOMINATOR, bpsOf, rhu } from './rounding.js';
