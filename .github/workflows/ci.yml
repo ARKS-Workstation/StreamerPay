@@ -17,7 +17,8 @@ env:
 jobs:
   checks:
     name: Lint, typecheck, test, build
-    runs-on: ubuntu-latest
+    # Pinned: Ubuntu 24.04's own repository has the PostgreSQL 16 client tools the backup tests run.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
       postgres:
