@@ -26,6 +26,11 @@ async function open(
     ]);
   }
   const page = await context.newPage();
+  // Every animation runs at a tenth of its speed, so a short one (the 240ms shake) is still
+  // running when it is sampled, however slow the machine.
+  const devtools = await context.newCDPSession(page);
+  await devtools.send('Animation.enable');
+  await devtools.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
   await page.goto('/dev/design');
   return page;
 }
