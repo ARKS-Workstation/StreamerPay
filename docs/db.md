@@ -50,6 +50,7 @@ Tests run every migration against a fresh database for each test file (`@sp/test
 3. Grant `sp_app` exactly what it needs. New tables get SELECT, INSERT, UPDATE and DELETE by default; revoke UPDATE and DELETE on tables that must be append-only or locked.
 4. Add the Drizzle table definition in `src/schema` for typed queries.
 5. Write tests against the real database, including tests that prove what `sp_app` may not do.
+6. Run `pnpm --filter @sp/db schema:snapshot` and review the diff of `packages/db/schema-snapshot.json`. A test runs `pnpm db:migrate` against an empty database and fails if the result differs from the committed snapshot (tables, columns, constraints, indexes, triggers, our functions with their owners, settings, grants and a hash of each body, and table grants).
 
 ## The ledger
 
@@ -113,6 +114,18 @@ Migration `0011_payouts_game` (plan 4.1 Payouts and Game, 4.2, 7, 8).
 - **Paid referral shares (T23, P4).** A reversal of a referral line that sits in an exported or paid payout must be `referrer_absorbed` on `company_cost`; a reversal of one that does not must be on the referrer's own account. The payout row is locked, so a concurrent export or mark-paid is seen.
 - **Game.** `device_codes` (RFC 8628 activation: the device code only as a SHA-256, an 8-letter user code from `BCDFGHJKLMNPQRSTVWXZ`, one pending activation per user code; states only move forward, approval only before expiry, and what a code was issued for never changes), `devices` (one per install and game; a random install ID, no hardware serials), `licence_tokens` (what revocation needs, not the token; issued only for an active entitlement; revocation is final), `releases`, `play_sessions` (`covered` is an `int4multirange` of finite minutes since the Unix epoch, from 2025 on, so a licence's playtime is the length of the union of its sessions' minutes; a session only gains minutes and ends once, since playtime is refund and dispute evidence), `game_events` (idempotent by the client's event UUID, never changed) and `crash_reports`.
 - **Releases never go backwards.** `UNIQUE (game_id, platform, channel, manifest_seq)`, and a trigger, serialized per game, platform and channel, requires each new manifest's sequence to be above the latest. A release is added unverified and unpublished; it never changes except recording its hash check and then its publishing, which needs the hash check. A rollback is a new manifest with a higher sequence pointing at the older build.
+
+## Monitoring, support and ops
+
+Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.7; 10; 13; 14). Only our games' streams and videos are stored; for every other stream only `live_status` (10.6). IP addresses only as keyed hashes with their key version.
+
+- **`live_status`** per creator and platform, with YouTube's "maybe live until" (10.2); **`streams`** (Twitch) and **`videos`** (YouTube, with the Short flag), each with the evidence that it is ours, its link status and `refreshed_at`.
+- **`visits`** through a code link (an IP hash with its key version, a hashed device ID, a browser family) and **`command_hits`** per code, command and whole minute.
+- **`notify_signups`** (9.5): double opt-in with a hashed confirmation token; one confirmed sign-up per game and normalized email (partial unique index), and a confirmed sign-up keeps its game, address, credit and confirmation time.
+- **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
+- **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default.
+- **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when; the console writes the audit log (M0.25).
+- **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
 
 ## The expand-then-contract rule
 

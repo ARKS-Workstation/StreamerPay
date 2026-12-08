@@ -1,0 +1,189 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+import { games, orders } from './commerce.js';
+import { creatorCodes, creators, users } from './people.js';
+
+/** Typed views of the tables created by migrations/0012_monitoring_ops.sql. */
+
+const at = (name: string) => timestamp(name, { withTimezone: true });
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+const linkStatus = () =>
+  text('link_status', { enum: ['unknown', 'ok', 'missing', 'fixed'] })
+    .notNull()
+    .default('unknown');
+
+export const liveStatus = pgTable(
+  'live_status',
+  {
+    creatorId: uuid('creator_id')
+      .notNull()
+      .references(() => creators.id),
+    platform: text('platform', { enum: ['twitch', 'youtube'] }).notNull(),
+    isLive: boolean('is_live').notNull(),
+    since: at('since').notNull(),
+    maybeLiveUntil: at('maybe_live_until'),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.creatorId, t.platform] })],
+);
+
+export const streams = pgTable('streams', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  platform: text('platform', { enum: ['twitch'] }).notNull(),
+  platformStreamId: text('platform_stream_id').notNull(),
+  gameId: uuid('game_id').references(() => games.id),
+  title: text('title'),
+  startedAt: at('started_at').notNull(),
+  endedAt: at('ended_at'),
+  evidence: jsonb('evidence').notNull(),
+  linkStatus: linkStatus(),
+  refreshedAt: at('refreshed_at').notNull().defaultNow(),
+});
+
+export const videos = pgTable('videos', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  platform: text('platform', { enum: ['youtube'] }).notNull(),
+  platformVideoId: text('platform_video_id').notNull(),
+  gameId: uuid('game_id').references(() => games.id),
+  title: text('title'),
+  publishedAt: at('published_at'),
+  durationSeconds: integer('duration_seconds'),
+  isShort: boolean('is_short').notNull().default(false),
+  evidence: jsonb('evidence').notNull(),
+  linkStatus: linkStatus(),
+  refreshedAt: at('refreshed_at').notNull().defaultNow(),
+});
+
+export const visits = pgTable('visits', {
+  id: id(),
+  codeId: uuid('code_id')
+    .notNull()
+    .references(() => creatorCodes.id),
+  trackingTag: text('tracking_tag'),
+  gameId: uuid('game_id').references(() => games.id),
+  occurredAt: at('occurred_at').notNull().defaultNow(),
+  ipHmac: text('ip_hmac'),
+  keyVersion: smallint('key_version'),
+  deviceHash: text('device_hash'),
+  browserFamily: text('browser_family'),
+});
+
+export const commandHits = pgTable(
+  'command_hits',
+  {
+    codeId: uuid('code_id')
+      .notNull()
+      .references(() => creatorCodes.id),
+    command: text('command', { enum: ['game', 'code', 'earn'] }).notNull(),
+    minute: at('minute').notNull(),
+    count: integer('count').notNull(),
+    verified: boolean('verified').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.codeId, t.command, t.minute] })],
+);
+
+export const notifySignups = pgTable('notify_signups', {
+  id: id(),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  emailNormalized: text('email_normalized').notNull(),
+  creatorCodeId: uuid('creator_code_id').references(() => creatorCodes.id),
+  confirmTokenHash: text('confirm_token_hash').notNull(),
+  confirmedAt: at('confirmed_at'),
+  unsubscribedAt: at('unsubscribed_at'),
+  ipHmac: text('ip_hmac'),
+  ipKeyVersion: smallint('ip_key_version'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const overlayTokens = pgTable('overlay_tokens', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  tokenHash: text('token_hash').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+  revokedAt: at('revoked_at'),
+});
+
+export const supportThreads = pgTable('support_threads', {
+  id: id(),
+  buyerUserId: uuid('buyer_user_id')
+    .notNull()
+    .references(() => users.id),
+  orderId: uuid('order_id').references(() => orders.id),
+  messages: jsonb('messages').notNull().default([]),
+  answeredBy: text('answered_by', { enum: ['assistant', 'founder'] }),
+  status: text('status', { enum: ['open', 'answered', 'escalated', 'closed'] })
+    .notNull()
+    .default('open'),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+export const runtimeSwitches = pgTable('runtime_switches', {
+  name: text('name').primaryKey(),
+  isOn: boolean('is_on').notNull().default(true),
+  changedBy: uuid('changed_by').references(() => users.id),
+  changedAt: at('changed_at').notNull().defaultNow(),
+});
+
+export const FOUNDER_QUEUE_KINDS = [
+  'fraud_flag',
+  'review_refund',
+  'reply',
+  'reconciliation',
+  'partial_refund',
+  'support',
+  'identity_check',
+  'invariant',
+  'alert',
+] as const;
+
+export const founderQueueItems = pgTable('founder_queue_items', {
+  id: id(),
+  kind: text('kind', { enum: FOUNDER_QUEUE_KINDS }).notNull(),
+  subject: text('subject').notNull(),
+  evidence: jsonb('evidence').notNull().default({}),
+  defaultAction: text('default_action'),
+  defaultAt: at('default_at'),
+  status: text('status', { enum: ['open', 'resolved', 'defaulted'] })
+    .notNull()
+    .default('open'),
+  resolution: text('resolution'),
+  resolvedBy: uuid('resolved_by').references(() => users.id),
+  resolvedAt: at('resolved_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const accountSightings = pgTable('account_sightings', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  kind: text('kind', { enum: ['device', 'ip'] }).notNull(),
+  valueHash: text('value_hash').notNull(),
+  keyVersion: smallint('key_version'),
+  seenAt: at('seen_at').notNull().defaultNow(),
+});

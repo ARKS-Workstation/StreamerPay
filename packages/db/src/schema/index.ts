@@ -8,5 +8,6 @@ export * from './commerce.js';
 export * from './game.js';
 export * from './ledger.js';
 export * from './messages.js';
+export * from './monitoring.js';
 export * from './payouts.js';
 export * from './people.js';
