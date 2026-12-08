@@ -145,6 +145,9 @@ importers:
       '@sp/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@sp/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@sp/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -161,9 +164,6 @@ importers:
         specifier: ^4.2.0
         version: 4.2.0
     devDependencies:
-      '@sp/db':
-        specifier: workspace:*
-        version: link:../../packages/db
       '@sp/testing':
         specifier: workspace:*
         version: link:../../packages/testing

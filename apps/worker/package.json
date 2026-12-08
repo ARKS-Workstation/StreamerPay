@@ -12,7 +12,6 @@
     "lint": "eslint ."
   },
   "devDependencies": {
-    "@sp/db": "workspace:*",
     "@sp/testing": "workspace:*",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
@@ -20,6 +19,7 @@
   "dependencies": {
     "@sentry/node": "11.24.0",
     "@sp/config": "workspace:*",
+    "@sp/db": "workspace:*",
     "@sp/domain": "workspace:*",
     "@sp/integrations": "workspace:*",
     "pg-boss": "12.41.0",
