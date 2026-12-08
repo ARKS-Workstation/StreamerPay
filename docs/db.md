@@ -90,6 +90,18 @@ Migration `0005_referrals_audit` (plan 4.1, 4.2, 12, T48, P33).
 - **`audit_log`.** Who (`system:<job>` or `founder:<user id>`), what action, on which entity (`<kind>:<id>`), the before and after values and the reason. `sp_app` may insert and read; append-only.
 - **Referral lines follow the referrals table.** At COMMIT, a credited sale pays the referral share to the streamer's referrer and only while the referral is not voided; an unreferred or voided streamer's sale pays the platform's 5% instead. A failed refund or won dispute that hands a voided referral's reversed share back to the referrer moves it to the platform with a `void` group in the same transaction; a share the company absorbed because it was already paid stays paid (T23). These checks run for every sale and negation group and again for each commission, referral and referral-reversal line, so running the checks early cannot skip them. They share an advisory lock per recruit with every write to `referrals` and with the M0.14 void and correction functions.
 
+## Leads and messages
+
+Migrations `0009_extensions` (`btree_gist`, run as the connecting user) and `0010_leads_messages` (plan 4.1, 4.2, 11, T31, T32, T34).
+
+- **`leads`.** One row per normalized address, with the address to send to, the form date E1 quotes, the import batch, an unverified channel-URL hint and the MX result. A lead becomes `signed_up` exactly when it is linked to its creator.
+- **`suppressions`.** Addresses never emailed again (unsubscribe, bounce, complaint, manual), with their source. The application can add one but never lift or change one.
+- **`message_variants`.** At most 3 approved variants per step: slots 1 to 3, one approved variant per slot (T34). An approved variant's wording is fixed (a new wording is a new draft), and a retired one stays retired.
+- **`messages`.** Every email and message, with an idempotency key. A sequence email belongs to a lead and is step 1, 2 or 3, once each (T31, the database half of AT-47); every other kind belongs to a creator. A sent message is a record: only its provider ID may still be filled in.
+- **At most one nudge per creator per `nudge_min_gap_days`** (T32): an EXCLUDE constraint over `tstzrange(sent_at, gate_until)` for sent nudges. A trigger sets `gate_until` from `sent_at` and `nudge_min_gap_days()` (kept equal to `@sp/config` by a test), so the application cannot shorten the gap; a nudge at exactly day 14 is allowed.
+- **`inbound_replies`.** Reply bodies are stored only encrypted by the application, with their key version, plus the classifier's JSON answer and model and a founder's correction.
+- **`funnel_events`.** Append-only stage events (`lead.imported`, `lead.engaged`, ...) per lead or creator (P32).
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

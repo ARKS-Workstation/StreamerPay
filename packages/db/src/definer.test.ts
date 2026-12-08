@@ -84,10 +84,12 @@ describe('definer functions (plan 4.2, T48, P13, P33)', () => {
     expect(publicExec?.n).toBe(0);
   });
 
-  it('leave no function in the public schema callable by PUBLIC', async () => {
+  it('leave none of our functions in the public schema callable by PUBLIC', async () => {
     const rows = await db.sql<{ proname: string }[]>`
       SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public'
+        -- Our own functions; an extension's (btree_gist) are its own and stay as it ships them.
+        AND pg_get_userbyid(p.proowner) IN ('sp_migrator', 'sp_definer')
         AND (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))
       ORDER BY p.proname
     `;

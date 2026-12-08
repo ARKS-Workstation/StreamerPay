@@ -9,7 +9,7 @@ import postgres from 'postgres';
 export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 
 /**
- * Migrations that change roles, memberships or schema privileges start as the connecting user; all
+ * Migrations that change roles, memberships, schema privileges or extensions start as the connecting user; all
  * others start as sp_migrator. This picks the starting role only: any file could RESET ROLE, so
  * review of every migration is the guard, and in production the migrate login is a member of
  * sp_migrator, not a superuser (docs/db.md).
@@ -18,6 +18,7 @@ const ROLE_MIGRATIONS: ReadonlySet<string> = new Set([
   '0000_roles',
   '0006_definer_roles',
   '0008_definer_lockdown',
+  '0009_extensions',
 ]);
 
 /** Statement separator drizzle-kit writes into migration files. */

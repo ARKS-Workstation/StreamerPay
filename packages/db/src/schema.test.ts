@@ -18,6 +18,8 @@ const UDT: Record<string, string> = {
   PgSmallInt: 'int2',
   PgNumeric: 'numeric',
   PgJsonb: 'jsonb',
+  PgDateString: 'date',
+  PgDate: 'date',
 };
 
 const tables: PgTable[] = Object.values(schema as Record<string, unknown>).filter(
@@ -50,7 +52,10 @@ describe('Drizzle definitions match the migrated database', () => {
         .columns.map((c) => ({
           column_name: c.name,
           is_nullable: c.notNull ? 'NO' : 'YES',
-          udt_name: UDT[c.columnType] ?? c.columnType,
+          udt_name:
+            c.columnType === 'PgCustomColumn'
+              ? c.getSQLType()
+              : (UDT[c.columnType] ?? c.columnType),
         }))
         .sort((a, b) => a.column_name.localeCompare(b.column_name));
       expect(columns).toEqual(expected);

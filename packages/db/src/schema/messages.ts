@@ -1,0 +1,125 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  customType,
+  date,
+  jsonb,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+import { creators, users } from './people.js';
+
+/** Typed views of the lead and message tables created by migrations/0009_leads_messages.sql. */
+
+const at = (name: string) => timestamp(name, { withTimezone: true });
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+export const LEAD_STATUSES = [
+  'imported',
+  'in_sequence',
+  'engaged',
+  'signed_up',
+  'unsubscribed',
+  'bounced',
+  'complained',
+  'not_a_streamer',
+] as const;
+
+export const MESSAGE_KINDS = ['sequence', 'nudge', 'service', 'recap', 'launch'] as const;
+
+export const REPLY_CATEGORIES = [
+  'interested',
+  'question',
+  'sent_channel_link',
+  'not_a_streamer',
+  'unsubscribe',
+  'hostile',
+  'auto_reply',
+  'other',
+] as const;
+
+export const leads = pgTable('leads', {
+  id: id(),
+  email: text('email').notNull(),
+  emailNormalized: text('email_normalized').notNull(),
+  name: text('name'),
+  formDate: date('form_date', { mode: 'string' }),
+  importBatchId: uuid('import_batch_id').notNull(),
+  channelUrlHint: text('channel_url_hint'),
+  mxOk: boolean('mx_ok').notNull(),
+  status: text('status', { enum: LEAD_STATUSES }).notNull().default('imported'),
+  creatorId: uuid('creator_id').references(() => creators.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const suppressions = pgTable('suppressions', {
+  emailNormalized: text('email_normalized').primaryKey(),
+  reason: text('reason', { enum: ['unsubscribe', 'bounce', 'complaint', 'manual'] }).notNull(),
+  source: text('source').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const messageVariants = pgTable('message_variants', {
+  id: id(),
+  step: text('step').notNull(),
+  slot: smallint('slot').notNull(),
+  subjectTemplate: text('subject_template').notNull(),
+  bodyTemplate: text('body_template').notNull(),
+  status: text('status', { enum: ['draft', 'approved', 'retired'] })
+    .notNull()
+    .default('draft'),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedAt: at('approved_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const messages = pgTable('messages', {
+  id: id(),
+  recipient: text('recipient').notNull(),
+  creatorId: uuid('creator_id').references(() => creators.id),
+  leadId: uuid('lead_id').references(() => leads.id),
+  kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
+  sequenceStep: smallint('sequence_step'),
+  templateId: text('template_id').notNull(),
+  variantId: uuid('variant_id').references(() => messageVariants.id),
+  idempotencyKey: text('idempotency_key').notNull(),
+  sentAt: at('sent_at'),
+  /** Set from sent_at by a trigger for nudges (T32). */
+  gateUntil: at('gate_until'),
+  providerId: text('provider_id'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const inboundReplies = pgTable('inbound_replies', {
+  id: id(),
+  sender: text('sender').notNull(),
+  leadId: uuid('lead_id').references(() => leads.id),
+  creatorId: uuid('creator_id').references(() => creators.id),
+  providerMessageId: text('provider_message_id').notNull(),
+  /** Encrypted by the application before it is stored. */
+  bodyEncrypted: bytea('body_encrypted').notNull(),
+  bodyKeyVersion: smallint('body_key_version').notNull(),
+  classification: jsonb('classification'),
+  model: text('model'),
+  humanLabel: text('human_label', { enum: REPLY_CATEGORIES }),
+  receivedAt: at('received_at').notNull().defaultNow(),
+});
+
+/** Append-only. */
+export const funnelEvents = pgTable('funnel_events', {
+  id: id(),
+  subjectId: uuid('subject_id').notNull(),
+  event: text('event').notNull(),
+  occurredAt: at('occurred_at').notNull(),
+  source: text('source').notNull(),
+  variantId: uuid('variant_id').references(() => messageVariants.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+});

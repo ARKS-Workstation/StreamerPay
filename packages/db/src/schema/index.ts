@@ -6,4 +6,5 @@
 export * from './audit.js';
 export * from './commerce.js';
 export * from './ledger.js';
+export * from './messages.js';
 export * from './people.js';

@@ -64,6 +64,20 @@
       "when": 1796722936583,
       "tag": "0008_definer_lockdown",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796723058661,
+      "tag": "0009_extensions",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796723059160,
+      "tag": "0010_leads_messages",
+      "breakpoints": true
     }
   ]
 }
