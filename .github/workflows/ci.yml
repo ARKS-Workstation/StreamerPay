@@ -54,6 +54,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-turbo-
 
+      # pg_dump and pg_restore 16 for the backup tests (M0.29), from Ubuntu's own repository.
+      - name: Install the PostgreSQL 16 client tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm lint
