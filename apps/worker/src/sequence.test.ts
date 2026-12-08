@@ -9,6 +9,7 @@ import {
   recipientState,
   saveVariantDraft,
   setSwitch,
+  setWavePaused,
   storeProviderEvent,
   unsubscribeAddress,
   type Alert,
@@ -835,6 +836,102 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       'Your launch list, credited to you',
     ]);
     expect(cleared).toContain(waitingAlertKey(2));
+  });
+
+  /** `count` leads with form dates in one wave starting at the clock. */
+  const waveOf = async (count: number) => {
+    const leads: { id: string; email: string }[] = [];
+    for (let i = 0; i < count; i += 1) {
+      counter += 1;
+      const email = `wave.${counter}@gmail.com`;
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok, form_date)
+        VALUES (${email}, ${normalizeEmail(email)}, '01900000-0000-7000-8000-0000000000c2', true,
+                '2026-11-12')
+        RETURNING id
+      `;
+      leads.push({ id: row?.id ?? '', email });
+    }
+    const wave = await app.begin((tx) =>
+      createLeadWave(tx, { startsAt: now, leadIds: leads.map((l) => l.id), createdBy: null, now }),
+    );
+    return { id: wave.id, leads };
+  };
+
+  it('pauses a wave itself when its bounces pass 3%, alerts, and goes on once a founder resumes it', async () => {
+    const notified: string[] = [];
+    const real = createAlerter(db.sql, async (incident) => {
+      notified.push(incident.key);
+    });
+    const run = () =>
+      runSequenceTick({ sql: app, queue, alerter: real, clock: () => now }, 'req_test_waves');
+    const wave = await waveOf(20);
+    advance(MINUTE);
+    await run();
+    await drain();
+    for (const lead of wave.leads) expect(sentTo(lead.email)).toHaveLength(1);
+    // One bounce in 20 emailed is 5%: the next run pauses the wave and alerts.
+    const [bounced, ...rest] = wave.leads;
+    await resendEvent(bounced?.email ?? '', 'bounce');
+    advance(MINUTE);
+    const result = await run();
+    expect(result.wavesPaused).toEqual([
+      expect.objectContaining({
+        waveId: wave.id,
+        reason: 'Paused itself: 1 bounce from 20 leads emailed (5.0%), above 3%.',
+      }),
+    ]);
+    expect(notified).toContain(`wave_paused:${wave.id}`);
+    // Day 4: the paused wave's leads get no E2.
+    advance(4 * DAY);
+    await run();
+    await drain();
+    for (const lead of rest) expect(sentTo(lead.email)).toHaveLength(1);
+    // A founder resumes it: E2 goes to every lead but the one that bounced, and the alert closes.
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'One bad address', now });
+    advance(MINUTE);
+    await run();
+    await drain();
+    for (const lead of rest) expect(sentTo(lead.email)).toHaveLength(2);
+    expect(sentTo(bounced?.email ?? '')).toHaveLength(1);
+    const open = await db.sql`
+      SELECT 1 FROM alert_incidents WHERE key = ${`wave_paused:${wave.id}`} AND cleared_at IS NULL
+    `;
+    expect(open).toHaveLength(0);
+  });
+
+  it('holds back an email whose wave pauses, or whose switch goes off, before it is sent', async () => {
+    const wave = await waveOf(2);
+    advance(MINUTE);
+    // Queued, then the switch goes off before the send jobs run: both are held back.
+    await tickOnly();
+    await setWavePaused(db.sql, wave.id, true, { founderId, reason: 'Hold on', now });
+    await drain();
+    for (const lead of wave.leads) {
+      expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['paused']);
+      expect(sentTo(lead.email)).toHaveLength(0);
+    }
+    // Nothing more while it is paused; once resumed, each lead gets E1 once.
+    advance(MINUTE);
+    await tick();
+    for (const lead of wave.leads) expect(sentTo(lead.email)).toHaveLength(0);
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now });
+    advance(MINUTE);
+    await tick();
+    for (const lead of wave.leads) expect(sentTo(lead.email)).toHaveLength(1);
+    // The same for the kill switch.
+    const other = await waveOf(1);
+    advance(MINUTE);
+    await tickOnly();
+    await setSwitch(db.sql, 'lead_waves', false, { founderId, reason: 'Stop all', now });
+    await drain();
+    expect((await messagesOf(other.leads[0]?.id ?? '')).map((m) => m.cancel_reason)).toEqual([
+      'paused',
+    ]);
+    await setSwitch(db.sql, 'lead_waves', true, { founderId, reason: 'Go on', now });
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(other.leads[0]?.email ?? '')).toHaveLength(1);
   });
 
   it('rotates approved variants equally, and fits a lead without a form date', async () => {

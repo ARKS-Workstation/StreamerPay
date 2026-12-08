@@ -616,10 +616,20 @@
         "id uuid not null default uuidv7()",
         "starts_at timestamptz not null",
         "created_by uuid",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "paused_at timestamptz",
+        "pause_reason text",
+        "paused_by uuid",
+        "acknowledged_bounces int4 not null default 0",
+        "acknowledged_complaints int4 not null default 0"
       ],
       "constraints": [
+        "lead_waves_acknowledged_bounces_check: CHECK ((acknowledged_bounces >= 0))",
+        "lead_waves_acknowledged_complaints_check: CHECK ((acknowledged_complaints >= 0))",
         "lead_waves_created_by_fkey: FOREIGN KEY (created_by) REFERENCES users(id)",
+        "lead_waves_pause_reason: CHECK ((((paused_at IS NULL) = (pause_reason IS NULL)) AND ((paused_at IS NOT NULL) OR (paused_by IS NULL))))",
+        "lead_waves_pause_reason_check: CHECK (((pause_reason IS NULL) OR ((length(pause_reason) >= 1) AND (length(pause_reason) <= 500))))",
+        "lead_waves_paused_by_fkey: FOREIGN KEY (paused_by) REFERENCES users(id)",
         "lead_waves_pkey: PRIMARY KEY (id)"
       ],
       "indexes": [
@@ -858,7 +868,7 @@
       ],
       "constraints": [
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
-        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text])))",
+        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
         "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text])) OR (creator_id IS NOT NULL)))",
@@ -885,7 +895,7 @@
         "CREATE INDEX messages_creator ON public.messages USING btree (creator_id, sent_at) WHERE (creator_id IS NOT NULL)",
         "CREATE UNIQUE INDEX messages_idempotency_key_key ON public.messages USING btree (idempotency_key)",
         "CREATE INDEX messages_lead ON public.messages USING btree (lead_id) WHERE (lead_id IS NOT NULL)",
-        "CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON public.messages USING btree (lead_id, sequence_step) WHERE (cancel_reason IS DISTINCT FROM 'refused'::text)",
+        "CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON public.messages USING btree (lead_id, sequence_step) WHERE ((cancel_reason IS NULL) OR (cancel_reason <> ALL (ARRAY['refused'::text, 'paused'::text])))",
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",

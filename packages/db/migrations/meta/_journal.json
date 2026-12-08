@@ -204,6 +204,13 @@
       "when": 1796790000000,
       "tag": "0028_lead_sequence",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796800000000,
+      "tag": "0029_wave_pause",
+      "breakpoints": true
     }
   ]
 }

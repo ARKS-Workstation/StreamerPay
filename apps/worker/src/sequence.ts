@@ -1,9 +1,16 @@
 import { E2_AFTER_E1_DAYS } from '@sp/config';
 import {
   approvedSequenceVariants,
+  autoPauseWaves,
+  pausedWaveIds,
+  WAVE_PAUSED_ALERT,
+  waveTime,
+  type AutoPause,
   dueSequenceLeads,
   markLeadInSequence,
   queueMessage,
+  SEQUENCE_PROBE_MINUTES,
+  SEQUENCE_STEP_ATTEMPTS,
   SEQUENCE_TEMPLATE_IDS,
   sequenceStepGate,
   waitingSequenceLeads,
@@ -24,7 +31,8 @@ import { defineJob } from './jobs';
  * never queues E3, which waits for the first playtest or the launch (M3a.25), and never queues
  * anything for a lead whose sequence has stopped (engagement, sign-up, unsubscribe, bounce,
  * complaint, "not a streamer"); the send job checks that again as it sends. The `lead_waves`
- * kill switch holds every step while it is off.
+ * kill switch holds every step while it is off, and a wave whose bounces or complaints pass their
+ * limit pauses itself and alerts the founders (P21), its leads held until a founder resumes it.
  */
 
 export const SEQUENCE_TICK_JOB = 'sequence-tick';
@@ -32,11 +40,7 @@ export const SEQUENCE_TICK_JOB = 'sequence-tick';
 /** Emails queued per step per run: a wave of 300 starts within three minutes. */
 export const SEQUENCE_BATCH = 100;
 
-/** Tries at a step before a lead is given up on: refused tries count, and each alerts. */
-export const SEQUENCE_STEP_ATTEMPTS = 3;
-
-/** After a refusal, minutes before one lead is sent as a probe of whether the step works again. */
-export const SEQUENCE_PROBE_MINUTES = 15;
+export { SEQUENCE_PROBE_MINUTES, SEQUENCE_STEP_ATTEMPTS } from '@sp/db';
 
 export interface SequenceDeps {
   sql: postgres.Sql;
@@ -63,6 +67,8 @@ export interface TickResult {
   waiting: Record<DatedStep, number>;
   /** Steps held: a batch still on its way, or a failure until a probe goes out (`sequenceStepGate`). */
   held: DatedStep[];
+  /** Waves that paused themselves on this run (bounces or complaints past their limit). */
+  wavesPaused: AutoPause[];
 }
 
 const STEP_NAME = { 1: 'E1', 2: 'E2' } as const;
@@ -100,10 +106,13 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
   const result = await deps.sql.begin(async (tx): Promise<TickResult> => {
     const waiting: Record<DatedStep, number> = { 1: 0, 2: 0 };
     const held: DatedStep[] = [];
+    // A wave whose bounces or complaints have passed their limit pauses before anything more of
+    // it is queued (P21); bounces from earlier sends still count while the switch is off.
+    const wavesPaused = await autoPauseWaves(tx, now);
     const [waves] = await tx<{ is_on: boolean }[]>`
       SELECT is_on FROM runtime_switches WHERE name = 'lead_waves'
     `;
-    if (!waves?.is_on) return { paused: true, queued: [], waiting, held };
+    if (!waves?.is_on) return { paused: true, queued: [], waiting, held, wavesPaused };
 
     const variants = await approvedSequenceVariants(tx, ['e1', 'e2']);
     const queued: QueuedStep[] = [];
@@ -170,8 +179,23 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
         });
       }
     }
-    return { paused: false, queued, waiting, held };
+    return { paused: false, queued, waiting, held, wavesPaused };
   });
+
+  // A wave that paused itself alerts the founders (plan 3.8); its alert closes once it resumes.
+  for (const pause of result.wavesPaused) {
+    await deps.alerter.raise({
+      key: `${WAVE_PAUSED_ALERT}${pause.waveId}`,
+      title: `The wave of ${waveTime(pause.startsAt)} paused itself`,
+      detail: { reason: pause.reason, fix: 'Resume it from the console (Leads) once it is safe.' },
+    });
+  }
+  const pausedNow = new Set(await pausedWaveIds(deps.sql));
+  for (const incident of await deps.alerter.open([WAVE_PAUSED_ALERT])) {
+    if (!pausedNow.has(incident.key.slice(WAVE_PAUSED_ALERT.length))) {
+      await deps.alerter.clear(incident.key);
+    }
+  }
 
   // Alerts after the commit, from counts of every waiting lead, not only this run's batch: the
   // founders hear once while leads wait, and again only if it recurs.
@@ -212,6 +236,7 @@ export const sequenceTickJob = (deps: SequenceDeps) =>
           e2: result.queued.filter((q) => q.step === 2).length,
           waiting: result.waiting,
           held: result.held,
+          wavesPaused: result.wavesPaused.map((w) => w.waveId),
         },
         'sequence tick',
       );

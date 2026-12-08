@@ -14,3 +14,19 @@ export type SequenceStepName = keyof typeof SEQUENCE_STEPS;
 
 /** Days from E1 to E2 (P21: "E2 on day 4"). */
 export const E2_AFTER_E1_DAYS = 4;
+
+/**
+ * Waves (P21): weekly waves of 100 to 300 leads from the lead-mail subdomain, so the new domain's
+ * reputation grows and each wave's results inform the next. A wave of fewer than 100 is allowed
+ * only for the last leads waiting.
+ */
+export const WAVE_SIZE = { min: 100, max: 300 } as const;
+
+/** Days from one wave's start to the next's (P21: weekly). */
+export const WAVE_EVERY_DAYS = 7;
+
+/**
+ * A wave pauses itself when its bounces pass 3% or its complaints pass 0.1% of the leads it has
+ * emailed (P21), in basis points.
+ */
+export const WAVE_PAUSE_BPS = { bounce: 300, complaint: 10 } as const;

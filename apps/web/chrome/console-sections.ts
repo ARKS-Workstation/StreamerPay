@@ -19,11 +19,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     arrives: 'M1b.1b',
     what: 'The weekly digest of everything that needs a person, with the evidence: release, confirm, approve or reply.',
   },
-  leads: {
-    label: 'Leads',
-    arrives: 'M1a.20 (import) and M1b.37',
-    what: 'CSV import with a preview, the auto-reply import, lead status and wave scheduling.',
-  },
   creators: {
     label: 'Creators',
     arrives: 'M1b.38a',

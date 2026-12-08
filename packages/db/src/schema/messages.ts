@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   date,
+  integer,
   jsonb,
   pgTable,
   smallint,
@@ -51,6 +52,12 @@ export const leadWaves = pgTable('lead_waves', {
   startsAt: at('starts_at').notNull(),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** 0029: paused by a founder (paused_by) or by itself on a bounce or complaint spike. */
+  pausedAt: at('paused_at'),
+  pauseReason: text('pause_reason'),
+  pausedBy: uuid('paused_by').references(() => users.id),
+  acknowledgedBounces: integer('acknowledged_bounces').notNull().default(0),
+  acknowledgedComplaints: integer('acknowledged_complaints').notNull().default(0),
 });
 
 export const leads = pgTable('leads', {
@@ -115,6 +122,7 @@ export const MESSAGE_CANCEL_REASONS = [
   'not_a_streamer',
   'refused_maybe_sent',
   'send_failed',
+  'paused',
 ] as const;
 export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 

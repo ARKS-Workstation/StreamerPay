@@ -9,18 +9,28 @@ Every switch is on (the feature runs) until an owner turns it off. Change one in
 `POST /console/api/switches/<name>` with `{"on": false, "reason": "..."}`. A reason is required,
 every change is in the audit log, and every service sees it within 10 seconds.
 
-| Switch            | Off means                                                                       |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `lead_waves`      | No lead or launch wave sends (also pauses itself on bounce or complaint spikes) |
-| `agent_nudges`    | No agent-drafted nudge is queued or sent                                        |
-| `overlay_alerts`  | OBS overlays show no sale alerts                                                |
-| `payout_drafting` | No payout batch is drafted                                                      |
-| `checkout:horror` | Checkout for the horror game is closed                                          |
-| `checkout:cozy`   | Checkout for the cozy platformer is closed                                      |
-| `checkout:szr`    | Checkout for SZR racing is closed                                               |
+| Switch            | Off means                                                                     |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `lead_waves`      | No lead or launch wave sends (each wave also pauses itself on its own; below) |
+| `agent_nudges`    | No agent-drafted nudge is queued or sent                                      |
+| `overlay_alerts`  | OBS overlays show no sale alerts                                              |
+| `payout_drafting` | No payout batch is drafted                                                    |
+| `checkout:horror` | Checkout for the horror game is closed                                        |
+| `checkout:cozy`   | Checkout for the cozy platformer is closed                                    |
+| `checkout:szr`    | Checkout for SZR racing is closed                                             |
 
 A new game gets its `checkout:<slug>` switch in the migration that adds it; until then its
 checkout counts as paused.
+
+## Lead waves
+
+Leads go out in weekly waves of 100 to 300 (console, Leads). A wave pauses itself when its bounces
+pass 3% or its complaints pass 0.1% of the leads it has emailed, and the founders get an alert.
+Look at what bounced or complained, then resume it from the Leads page with a reason; it pauses
+itself again only on a new bounce or complaint. Pause one by hand the same way. While a wave, or
+the `lead_waves` switch, is paused, its emails are held back and go once it runs again; nothing is
+lost. A message Resend refuses holds its step and is tried again with a probe every 15 minutes
+until one goes out.
 
 ## Status banner
 

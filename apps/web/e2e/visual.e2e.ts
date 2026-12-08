@@ -43,6 +43,12 @@ const PAGES: readonly {
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
   { name: 'console-messages', path: '/console/messages', founder: true, mask: '[data-when]' },
   {
+    name: 'console-leads',
+    path: '/console/leads',
+    founder: true,
+    mask: '[data-when], [data-waiting], tbody',
+  },
+  {
     name: 'console-variant',
     path: '/console/messages/',
     founder: true,

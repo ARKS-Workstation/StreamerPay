@@ -9,6 +9,12 @@ import type { MessageCancelReason } from './schema/messages';
  * recorded any way at all holds for both.
  */
 
+/** Tries at a step before a lead is given up on: refused tries count, and each alerts. */
+export const SEQUENCE_STEP_ATTEMPTS = 3;
+
+/** After a failure, minutes before one lead is sent as a probe of whether the step works again. */
+export const SEQUENCE_PROBE_MINUTES = 15;
+
 /** The templates of the dated steps, by step: E3 is sent by the playtest or launch (M3a.25). */
 export const SEQUENCE_TEMPLATE_IDS = { 1: 'lead.e1', 2: 'lead.e2' } as const;
 
@@ -112,24 +118,29 @@ export interface DueInput {
  * never due by date: it waits for a new-value moment (M3a.25).
  */
 const dueLeads = (tx: postgres.TransactionSql, step: DatedStep, input: DueInput) => {
+  // A refused try and a try held back by a pause were never received; only refusals count
+  // against the tries a step gets.
   const notHad = tx`
     NOT EXISTS (
       SELECT 1 FROM messages m
       WHERE m.lead_id = l.id AND m.sequence_step = ${step}
-        AND m.cancel_reason IS DISTINCT FROM 'refused'
+        AND (m.cancel_reason IS NULL OR m.cancel_reason NOT IN ('refused', 'paused'))
     )
     AND (
-      SELECT count(*) FROM messages m WHERE m.lead_id = l.id AND m.sequence_step = ${step}
+      SELECT count(*) FROM messages m
+      WHERE m.lead_id = l.id AND m.sequence_step = ${step} AND m.cancel_reason = 'refused'
     ) < ${input.maxAttempts}
     AND lead_sequence_stop(l.id) IS NULL
   `;
+  // A paused wave's leads wait until it resumes.
   return step === 1
     ? tx`
-        FROM leads l JOIN lead_waves w ON w.id = l.wave_id
+        FROM leads l JOIN lead_waves w ON w.id = l.wave_id AND w.paused_at IS NULL
         WHERE w.starts_at <= ${input.now} AND l.status IN ('imported', 'in_sequence') AND ${notHad}
       `
     : tx`
         FROM leads l
+        JOIN lead_waves w ON w.id = l.wave_id AND w.paused_at IS NULL
         JOIN messages m1 ON m1.lead_id = l.id AND m1.sequence_step = 1 AND m1.sent_at IS NOT NULL
         WHERE m1.sent_at <= ${input.now}::timestamptz - make_interval(days => ${input.e2AfterE1Days})
           AND l.status = 'in_sequence' AND ${notHad}
@@ -234,6 +245,23 @@ export async function sequenceStepGate(
   const probeAt = last.at.getTime() + input.probeMinutes * 60_000;
   if (input.now.getTime() < probeAt || pending > 0) return { state: 'held', room: 0 };
   return { state: 'probe', room: 1 };
+}
+
+/**
+ * Why a lead's sequence emails are held back for now, or null: the `lead_waves` kill switch is
+ * off, or the lead's wave is paused. Unlike a stop, a hold ends: the email goes once it lifts.
+ */
+export async function sequenceHold(
+  tx: postgres.TransactionSql,
+  leadId: string,
+): Promise<'switch' | 'wave' | null> {
+  const [row] = await tx<{ switchOn: boolean | null; wavePaused: boolean | null }[]>`
+    SELECT (SELECT is_on FROM runtime_switches WHERE name = 'lead_waves') AS "switchOn",
+           (SELECT w.paused_at IS NOT NULL FROM leads l JOIN lead_waves w ON w.id = l.wave_id
+            WHERE l.id = ${leadId}) AS "wavePaused"
+  `;
+  if (!row?.switchOn) return 'switch';
+  return row.wavePaused ? 'wave' : null;
 }
 
 /** A lead whose E1 is queued is in the sequence. */

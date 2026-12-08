@@ -9,6 +9,7 @@ import {
   recipientState,
   recordProviderId,
   SEQUENCE_STOP_CANCEL_REASON,
+  sequenceHold,
   type Alerter,
   type MessageCancelReason,
   type QueuedMessage,
@@ -172,6 +173,12 @@ export async function sendQueuedMessage(
         const reason = SEQUENCE_STOP_CANCEL_REASON[stop];
         await cancelMessage(tx, message.id, reason, now);
         return { status: 'cancelled', reason };
+      }
+      // Held back while the `lead_waves` switch is off or the lead's wave is paused: it was never
+      // received, so the sequence job queues the step again once the hold lifts.
+      if (await sequenceHold(tx, message.leadId)) {
+        await cancelMessage(tx, message.id, 'paused', now);
+        return { status: 'cancelled', reason: 'paused' };
       }
     }
 
