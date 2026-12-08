@@ -136,7 +136,26 @@ describe('the draft validator (plan 11.5, T32)', () => {
         'Earn {{per_sale.horror}} dollars.',
         'Up five percentage points. Ten basis points.',
       ]);
-      expect(found('Earn seven-eleven-free Europe.')).toEqual(['seven', 'eleven']);
+      expect(found('Earn seven-eleven-free Europe.')).toEqual(['seven-eleven']);
+      expectRejected('number_word', [
+        'Your share almost doubles during the boost. A double-digit share.',
+        'Your share quintuples.',
+        'Hit fiftyK views. Hit fivek views. Earn tenx more. Earn onefifth.',
+        'A fiftyfifty split. A thirtysomething cut. Earn the thirtys. Earn sevenfolds.',
+        'Earn fourty bucks. Earn ninty bucks. Your twelveth sale. Your cut is in the high teens.',
+        'You keep a third -- party on!',
+      ]);
+      expectRejected('money_word', [
+        'Earn a one-dollar tip on every copy.',
+        'Earn one crisp, clean dollar per copy.',
+        'Earn a few more extra bucks per copy.',
+        'Earn a handful of bucks per copy. Earn a bunch of pounds.',
+        "Earn a few 'bucks' per copy.",
+        'Earn XXX dollars a copy.',
+        'Earn per-cent more, per‑cent more, per_cent more. Basis-points. Percentage-points. Per-mille.',
+        'Earn a Cnote. Earn a hunnid.',
+        'Earn one                                        dollar per copy.',
+      ]);
     });
 
     it('sees through invisible marks, narrow spaces and lookalike letters', () => {
@@ -172,7 +191,40 @@ describe('the draft validator (plan 11.5, T32)', () => {
       ]);
       expect(kinds('Earn ƼО⁒ of each sale.')).toEqual(['lookalike', 'percent_sign', 'digit']);
       expect(kinds('Earn 三割 of each sale.')).toEqual(['lookalike']);
+      // Latin-script lookalikes: dotless i, open e, alpha, small capitals, digit-like letters.
+      expectRejected('lookalike', [
+        'Earn thırty pɛrcent of each sale.',
+        'Earn thırty dollɑrs a copy. Earn thirtʏ bucks. Earn fiʋe bucks.',
+        'Earn ꝪO dollars a copy. Earn ȢO bucks. Earn ꞫO bucks. Earn ƖO bucks.',
+        'Your first ꜭ sales are boosted.',
+        'Earn S\u20d2 {{boost_sales}} a copy. Earn {{boost_sales}} c\u20d2 per copy.',
+        'You keep ᴛʜɪʀᴛʏ ᴘᴇʀᴄᴇɴᴛ.',
+      ]);
+      expectRejected('number_word', ['Earn thırty pɛrcent of each sale.']);
+      expectRejected('digit', ['Your first ⚄ sales are boosted.']);
     });
+  });
+
+  it('passes the product’s own copy that round two of the review found rejected', () => {
+    expectPassing([
+      'Wondering what the game dot is? It shows which game sold.',
+      'Here’s where the LIVE dot is. Where should the LIVE dot be? Is the LIVE dot live?',
+      'Pending right now: {{pending_total}}—it clears once the refund window closes.',
+      'Tonight’s stream—{{sales_count}} sales, {{pending_total}} pending.',
+      'Pending…{{pending_total}}. Not bad. 🎉{{sales_count}} sales tonight.',
+      'Only {{first_payout_min_age_days}}-day-old sales count toward your first payout.',
+      'Your {{boost_sales}}-sale launch boost starts with your first cleared sale.',
+      'That’s the {{first_payout_min_buyers}}-buyer rule.',
+      'Our horror game is a slow, third-person walk through an empty hotel.',
+      'Payouts land in a euro account if your bank is in the EU. Not to a bitcoin wallet.',
+      'Payouts go to a USD or EUR bank account in your name. Need a SEK account?',
+      'Streaming from Scotland 🏴󠁧󠁢󠁳󠁣󠁴󠁿? Your link works there too.',
+      '{{pending_total}}’s still in the refund window.',
+      'Join at https://streamerpay.com, it is free. Join at https://streamerpay.com; it is free.',
+      'Join at https://streamerpay.com! Questions? mailto:help@streamerpay.com, we answer fast.',
+      'Write mailto:help@streamerpay.com? Write mailto:help@streamerpay.com: we reply.',
+      'Join now 👉streamerpay.com/join',
+    ]);
   });
 
   describe('slots', () => {
@@ -202,6 +254,13 @@ describe('the draft validator (plan 11.5, T32)', () => {
         'Earn a {{boost_sales}}-figure income.',
         'Earn {{creator_share}}+ of each sale.',
         'You lose -{{per_sale.horror}} a copy.',
+        'You lose - {{per_sale.horror}} a copy.',
+        'Your balance is ({{pending_total}}).',
+        'Streamers earn {{boost_sales}} grand a month.',
+        'You could earn {{per_sale.horror}} K a month.',
+        'Earn {{boost_sales}} usd a copy. Earn {{boost_sales}} pc more.',
+        'Your boost pays {{boost_sales}} times more. Your boost pays {{boost_sales}} × more.',
+        'Earn a {{boost_sales}} figure income. Earn {{boost_sales}} mil.',
         'About {{per_sale.horror}}0 a copy.',
         'Sign up at {{pending_total}}.evil.com',
         'evil{{sales_count}}.com and my-{{sales_count}}-evil.com',
@@ -271,6 +330,27 @@ describe('the draft validator (plan 11.5, T32)', () => {
         'See streamerpаy.com.', // a Cyrillic a
         'See evil.भारत and हिंदी.com.',
         'See i❤️.ws.',
+        // A foreign link glued to the path of ours.
+        'Join https://streamerpay.com/join,https://evil.com today.',
+        'Join https://streamerpay.com/join|https://evil.com today.',
+        'Join https://streamerpay.com/join(https://evil.com) today.',
+        'Join https://streamerpay.com/join;mailto:bob@evil.com today.',
+        'Join https://streamerpay.com/join,www.evil.com today.',
+        'Join https://streamerpay.com/join…evil.com today.',
+        // A host that starts with a foreign domain.
+        'Visit https://evil.com,x.streamerpay.com today.',
+        'Visit https://evil.com!x.streamerpay.com and https://evil.com_.streamerpay.com/join.',
+        // Disguised dots and endings.
+        'Visit evil . shop. Visit evil . shop/join. Visit evil dot photography/join.',
+        'Visit evil dot shop, it is great. Try "evil dot shop" today. (evil dot shop)',
+        'Visit evil\u2800.\u2800com today.',
+        'Visit evil. ru today. Visit evil. COM today. Visit evil. Com today.',
+        'Visit ★.ws today. Visit evil★.ws today. Visit →.ws today.',
+        'Click:javascript:alert(document)',
+        'Go:about:blank. Open whatsapp:send?text=hi',
+        'See //evil?.streamerpay.com and Share:\\\\evil\\share',
+        'Visit evil·com and evil・com today.',
+        "Visit evil *dot* com, evil 'dot' com, evil |.| com and evil-dot-com.",
       ]);
     });
 

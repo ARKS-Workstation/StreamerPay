@@ -175,13 +175,15 @@ export function slotsIn(template: string): string[] {
   return [...keys];
 }
 
-// What may stand right before a slot: the start, a space or line break, or an opening bracket or
-// quote. And right after it: the end or a space, optionally after a unit (`{{x}}-day`) and closing
-// punctuation (`{{x}}.`, `{{x}}),`). Anything else would join the slot's value to other text and
-// make a figure that no ledger value or term holds: `{{a}}{{b}}` fills as `55`, `{{a}}k` as `5k`,
-// `{{a}}.{{b}}` as `5.5`, `-{{a}}` as a negative amount.
-const BEFORE_SLOT = /(?:^|[\s([“‘"'«])$/u;
-const AFTER_SLOT = /^(?:-(?:day|hour|minute|week|month|year)s?)?[.,!?;:)\]”’"'»…]*(?:$|\s)/u;
+// What may stand right before a slot: the start, a space or line break, an opening bracket or
+// quote, an em dash, an ellipsis or an emoji. And right after it: the end or a space, optionally
+// after a unit (`{{x}}-day`, `{{x}}-sale`, `{{x}}-day-old`), a possessive and closing punctuation
+// (`{{x}}.`, `{{x}}),`), or an em dash that does not lead to another slot. Anything else would
+// join the slot's value to other text and make a figure that no ledger value or term holds:
+// `{{a}}{{b}}` fills as `55`, `{{a}}k` as `5k`, `{{a}}.{{b}}` as `5.5`, `-{{a}}` as a debt.
+const BEFORE_SLOT = /(?:^|[\s([“‘"'«—…]|\p{Extended_Pictographic}\u{FE0F}?)$/u;
+const AFTER_SLOT =
+  /^(?:-(?:day|hour|minute|week|month|year|sale|buyer|game|stream|step)s?(?:-old)?)?(?:['’]s)?(?:—(?!\{\{)|[.,!?;:)\]”’"'»…]*(?:$|\s))/u;
 
 /**
  * Every slot in `template` that touches text it would join with: another slot, a letter, a digit,
