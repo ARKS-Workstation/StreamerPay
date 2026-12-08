@@ -13,6 +13,12 @@ Every service reads these (`serviceEnvironmentSchema` in `@sp/config`); one with
 
 Keys live only in App Platform's encrypted environment variables (plan 3.6), never in the database or the repository. `loadKeyrings()` in `@sp/domain` reads them; an error names the variable, never its value, and a keyring prints as `[Keyring versions 2,1]`, so it cannot leak through a log line.
 
+## Provider secrets
+
+Each is read only from the environment by the integration that needs it, and redacted from logs by name and by value.
+
+- `TURNSTILE_SECRET_KEY`: the server-side Turnstile check (`verifyTurnstile` in `@sp/integrations`, plan 3.10). Missing, the check throws rather than passing. Cloudflare's published test secrets are in `TURNSTILE_TEST_SECRETS`; `TURNSTILE_LIVE_TEST=1 pnpm test` runs a test against them.
+
 ## Keyed hashes and sealing
 
 | Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                                                                                                                               |
