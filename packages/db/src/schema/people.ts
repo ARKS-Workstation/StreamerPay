@@ -1,0 +1,98 @@
+import { sql } from 'drizzle-orm';
+import { boolean, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+/** Typed views of the tables created by migrations/0001_people.sql. */
+
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+
+export const users = pgTable('users', {
+  id: id(),
+  email: text('email').notNull(),
+  emailNormalized: text('email_normalized').notNull(),
+  createdAt: createdAt(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+});
+
+export const sessions = pgTable('sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  createdAt: createdAt(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  idleExpiresAt: timestamp('idle_expires_at', { withTimezone: true }).notNull(),
+  absoluteExpiresAt: timestamp('absolute_expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  rotatedFrom: text('rotated_from'),
+});
+
+export const oauthIdentities = pgTable('oauth_identities', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  provider: text('provider', { enum: ['twitch', 'google'] }).notNull(),
+  providerSubject: text('provider_subject').notNull(),
+  scopes: text('scopes')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const termsAcceptances = pgTable('terms_acceptances', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  document: text('document', { enum: ['creator', 'buyer', 'privacy', 'eula'] }).notNull(),
+  version: text('version').notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const creators = pgTable('creators', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  handle: text('handle').notNull(),
+  tier: text('tier', { enum: ['full', 'limited'] })
+    .notNull()
+    .default('limited'),
+  status: text('status', { enum: ['active', 'paused', 'suspended', 'closed'] })
+    .notNull()
+    .default('active'),
+  inviteUnlockedAt: timestamp('invite_unlocked_at', { withTimezone: true }),
+  activatedAt: timestamp('activated_at', { withTimezone: true }),
+  pausedUntil: timestamp('paused_until', { withTimezone: true }),
+  firstPayoutAt: timestamp('first_payout_at', { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const channels = pgTable('channels', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  platform: text('platform', { enum: ['twitch', 'youtube'] }).notNull(),
+  platformChannelId: text('platform_channel_id').notNull(),
+  displayName: text('display_name'),
+  verifiedVia: text('verified_via', { enum: ['oauth', 'description_code'] }).notNull(),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }).notNull().defaultNow(),
+  refreshedAt: timestamp('refreshed_at', { withTimezone: true }),
+});
+
+export const creatorCodes = pgTable('creator_codes', {
+  id: id(),
+  code: text('code').notNull(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  isPrimary: boolean('is_primary').notNull().default(false),
+  createdAt: createdAt(),
+});
