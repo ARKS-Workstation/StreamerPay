@@ -96,6 +96,9 @@ export function parseKeyring(
         `${name} version ${version} must be ${keyBytes.min === keyBytes.max ? keyBytes.min : `at least ${keyBytes.min}`} bytes`,
       );
     }
+    // A key must look random: an all-zero or repeating key is a configuration mistake.
+    if (new Set(key).size < 16)
+      throw new KeyError(`${name} version ${version} is not a random key`);
     keys.set(version, key);
   }
   return new Keyring(keys);
@@ -160,11 +163,47 @@ export function canonicalIp(ip: string): string {
   return compressed;
 }
 
-/** The canonical text of a bank-account number or IBAN: capitals, no spaces, dots or dashes. */
-export function canonicalAccount(account: string): string {
-  const canonical = account.replace(/[\s.-]/g, '').toUpperCase();
-  if (!/^[A-Z0-9]{4,40}$/.test(canonical)) throw new KeyError('Not a bank-account number');
-  return canonical;
+/**
+ * A bank account as entered: an IBAN, or a domestic number with its country and bank identifier
+ * (routing number, sort code, bank code), because a domestic number is unique only within its bank.
+ */
+export type BankAccount = { iban: string } | { country: string; bankId: string; number: string };
+
+const separators = /[\s.-]/g;
+
+/**
+ * An IBAN in electronic form: capitals, no separators, without the paper-format "IBAN" prefix, and
+ * with a valid ISO 13616 check (mod 97), so a typo is refused rather than hashed.
+ */
+export function canonicalIban(iban: string): string {
+  const compact = iban
+    .replace(separators, '')
+    .toUpperCase()
+    .replace(/^IBAN(?=[A-Z]{2}\d{2})/, '');
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) throw new KeyError('Not an IBAN');
+  const digits = (compact.slice(4) + compact.slice(0, 4)).replace(/[A-Z]/g, (letter) =>
+    String(letter.charCodeAt(0) - 55),
+  );
+  let remainder = 0;
+  for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+  if (remainder !== 1) throw new KeyError('Not a valid IBAN');
+  return compact;
+}
+
+/** The canonical text a bank account is hashed as, so one account always hashes the same. */
+export function canonicalBankAccount(account: BankAccount): string {
+  if ('iban' in account) return `iban|${canonicalIban(account.iban)}`;
+  const country = account.country.trim().toUpperCase();
+  const bankId = account.bankId.replace(separators, '').toUpperCase();
+  const number = account.number.replace(separators, '').toUpperCase();
+  if (
+    !/^[A-Z]{2}$/.test(country) ||
+    !/^[A-Z0-9]{1,20}$/.test(bankId) ||
+    !/^[A-Z0-9]{4,34}$/.test(number)
+  ) {
+    throw new KeyError('Not a bank account');
+  }
+  return `${country}|${bankId}|${number}`;
 }
 
 function hmacHex(key: Buffer, purpose: string, value: string): string {
@@ -202,12 +241,15 @@ export const ipHashCandidates = (keyring: Keyring, ip: string): KeyedHash[] =>
 export const ipMatches = (keyring: Keyring, ip: string, stored: KeyedHash): boolean =>
   matchesWith(keyring, 'ip', canonicalIp(ip), stored);
 
-export const hashAccount = (keyring: Keyring, account: string): KeyedHash =>
-  hashWith(keyring, 'account', canonicalAccount(account));
-export const accountHashCandidates = (keyring: Keyring, account: string): KeyedHash[] =>
-  candidatesWith(keyring, 'account', canonicalAccount(account));
-export const accountMatches = (keyring: Keyring, account: string, stored: KeyedHash): boolean =>
-  matchesWith(keyring, 'account', canonicalAccount(account), stored);
+export const hashAccount = (keyring: Keyring, account: BankAccount): KeyedHash =>
+  hashWith(keyring, 'account', canonicalBankAccount(account));
+export const accountHashCandidates = (keyring: Keyring, account: BankAccount): KeyedHash[] =>
+  candidatesWith(keyring, 'account', canonicalBankAccount(account));
+export const accountMatches = (
+  keyring: Keyring,
+  account: BankAccount,
+  stored: KeyedHash,
+): boolean => matchesWith(keyring, 'account', canonicalBankAccount(account), stored);
 
 // ---------------------------------------------------------------------------------------------
 // Sealing
@@ -224,6 +266,8 @@ export interface Sealed {
  * another row and still open.
  */
 export function seal(keyring: Keyring, plaintext: Buffer | string, context: string): Sealed {
+  // An empty value seals to 28 bytes, which open() and the database columns refuse.
+  if (Buffer.byteLength(plaintext) === 0) throw new KeyError('Nothing to seal');
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv('aes-256-gcm', keyring.key(keyring.current), nonce);
   cipher.setAAD(Buffer.from(context, 'utf8'));

@@ -15,15 +15,15 @@ Keys live only in App Platform's encrypted environment variables (plan 3.6), nev
 
 ## Keyed hashes and sealing
 
-| Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `IP_HASH_KEYS`      | HMAC-SHA-256 keys for IP-address hashes (`visits`, `notify_signups`, sightings) | 32 to 64 bytes | Monthly (10.6). Keep the current and the previous key, so the 30-day comparisons in plan 13 still match across a rotation (AT-26). |
-| `ACCOUNT_HASH_KEYS` | HMAC-SHA-256 keys for bank-account hashes (`payout_profiles.account_hmac`)      | 32 to 64 bytes | Rarely. Keep every version still stored, since duplicate and identity checks compare against all profiles.                         |
-| `SEALING_KEYS`      | AES-256-GCM keys for bank details and reply bodies                              | 32 bytes       | When needed. Keep every version still used by a stored row; re-seal old rows before dropping a version.                            |
+| Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IP_HASH_KEYS`      | HMAC-SHA-256 keys for IP-address hashes (`visits`, `notify_signups`, sightings) | 32 to 64 bytes | Monthly (10.6). Drop a version only once the version after it has been current for 35 days, so the 30-day comparisons in plan 13 always match across a rotation (AT-26); for a few days after each rotation that means three versions. |
+| `ACCOUNT_HASH_KEYS` | HMAC-SHA-256 keys for bank-account hashes (`payout_profiles.account_hmac`)      | 32 to 64 bytes | Rarely. Keep every version still stored, since duplicate and identity checks compare against all profiles.                                                                                                                             |
+| `SEALING_KEYS`      | AES-256-GCM keys for bank details and reply bodies                              | 32 bytes       | When needed. Keep every version still used by a stored row; re-seal old rows before dropping a version.                                                                                                                                |
 
 Each value is a comma-separated list of `<version>:<base64 key>` entries. The highest version is current: new hashes and sealed values use it, and each row stores its key version next to the hash or ciphertext.
 
-- **Hashes.** `hashIp()` and `hashAccount()` canonicalize first (an IPv4-mapped IPv6 address hashes as IPv4; an account number without spaces, in capitals) and separate the two purposes, so they never share a hash. `ipHashCandidates()` gives the hash under every kept version, for matching rows written under last month's key.
+- **Hashes.** `hashIp()` and `hashAccount()` canonicalize first and separate the two purposes, so they never share a hash. An IPv4-mapped IPv6 address hashes as IPv4. A bank account is an IBAN (electronic form, the paper "IBAN " prefix dropped, the mod-97 check required) or a domestic number with its country and bank identifier, since a domestic number is unique only within its bank. Keys must be random: an all-zero or repeating key is refused. `ipHashCandidates()` gives the hash under every kept version, for matching rows written under last month's key.
 - **Sealing.** `seal()` writes `nonce (12 bytes) || ciphertext || tag (16 bytes)` and binds a context string (for example `bank_details:<creator id>:<version>` or `reply:<id>`) as associated data, so a ciphertext copied to another row does not open. `open()` fails on any tampering.
 
 To rotate, generate a key and put the new entry first:
@@ -32,8 +32,8 @@ To rotate, generate a key and put the new entry first:
 node -e "console.log('2:' + require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-`IP_HASH_KEYS=2:<new>,1:<old>`. Next month, `3:<newer>,2:<new>`: version 1 is dropped.
+`IP_HASH_KEYS=2:<new>,1:<old>`. Next month, `3:<newer>,2:<new>,1:<old>`, and version 1 is dropped once version 2 has been current for 35 days.
 
 ## Logs
 
-`createLogger()` in `@sp/domain` is pino with the shared redaction (`LOG_REDACT_PATHS`): the key variables wherever they appear, `key`, `keys`, `secret`, `password`, `token`, `apiKey`, and authorization and cookie headers.
+`createLogger()` in `@sp/domain` is pino with two layers. `LOG_REDACT_PATHS` removes the secret variables (`SECRET_ENV_NAMES`: the keyrings, `DATABASE_URL`, `LICENCE_SIGNING_KEY` and the provider secrets) at the usual paths, credential fields (`key`, `keys`, `secret`, `password`, `token`, `apiKey`), and authorization, cookie, set-cookie and API-key headers in either casing. Then every written line is scrubbed by value (`secretScrubber`): keyring entries, credentials in URLs, fields named like secrets, and the literal values of the secret variables set in the process, however deep they sit, in arrays or on errors.

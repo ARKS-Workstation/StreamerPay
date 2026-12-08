@@ -30,9 +30,33 @@ describe('log redaction (plan 3.6)', () => {
     );
     log.info({ payout: { key: 'raw-key', token: 'raw-token', password: 'hunter2' } }, 'nested');
     log.info(secrets, 'top level');
+    // Shapes no path list foresees: deeper nesting, arrays, errors, other header casings, URLs.
+    log.info({ app: { deep: { env: secrets } } }, 'deep');
+    log.info({ envs: [secrets] }, 'array');
+    log.error({ err: Object.assign(new Error('boot failed'), { env: secrets }) }, 'error');
+    log.info(
+      {
+        headers: {
+          Authorization: 'Bearer abc.def',
+          'x-api-key': 'raw-api-key',
+          'set-cookie': 'sp_session=xyz',
+        },
+      },
+      'outgoing',
+    );
+    log.info(
+      {
+        config: {
+          DATABASE_URL: 'postgres://sp_app:s3cr3t-db-pass@db.internal:25060/sp',
+          STRIPE_SECRET_KEY: 'sk_test_51abcdefgh',
+        },
+      },
+      'config',
+    );
+    log.info({ request: { url: 'https://user:hunter3@example.test/' } }, 'url');
     await new Promise((resolve) => setImmediate(resolve));
     const output = lines.join('');
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(11);
     for (const value of [
       ...Object.values(secrets).map((v) => v.slice(2)),
       'Bearer abc.def',
@@ -40,6 +64,10 @@ describe('log redaction (plan 3.6)', () => {
       'raw-key',
       'raw-token',
       'hunter2',
+      'raw-api-key',
+      's3cr3t-db-pass',
+      'sk_test_51abcdefgh',
+      'hunter3',
     ]) {
       expect(output).not.toContain(value);
     }

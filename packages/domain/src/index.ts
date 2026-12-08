@@ -8,7 +8,8 @@ export { isUuidv7, uuidv7, uuidv7Time } from './ids';
 export {
   accountHashCandidates,
   accountMatches,
-  canonicalAccount,
+  canonicalBankAccount,
+  canonicalIban,
   canonicalIp,
   generateKeyEntry,
   hashAccount,
@@ -22,6 +23,7 @@ export {
   open,
   parseKeyring,
   seal,
+  type BankAccount,
   type KeyedHash,
   type Keyrings,
   type Sealed,
