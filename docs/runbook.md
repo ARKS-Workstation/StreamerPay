@@ -1,0 +1,84 @@
+# Runbook
+
+One page for when something is wrong (plan 3.8). Details: docs/infra.md, docs/db.md, docs/secrets.md.
+
+## Kill switches
+
+Every switch is on (the feature runs) until an owner turns it off. Change one in the console
+(Kill switches, M1a.10b) or, until that page exists, signed in to the console with a passkey:
+`POST /console/api/switches/<name>` with `{"on": false, "reason": "..."}`. A reason is required,
+every change is in the audit log, and every service sees it within 10 seconds.
+
+| Switch            | Off means                                                                       |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `lead_waves`      | No lead or launch wave sends (also pauses itself on bounce or complaint spikes) |
+| `agent_nudges`    | No agent-drafted nudge is queued or sent                                        |
+| `overlay_alerts`  | OBS overlays show no sale alerts                                                |
+| `payout_drafting` | No payout batch is drafted                                                      |
+| `checkout:horror` | Checkout for the horror game is closed                                          |
+| `checkout:cozy`   | Checkout for the cozy platformer is closed                                      |
+| `checkout:szr`    | Checkout for SZR racing is closed                                               |
+
+A new game gets its `checkout:<slug>` switch in the migration that adds it; until then its
+checkout counts as paused.
+
+## Status banner
+
+The one sentence under the header on every page, for an incident or maintenance. Show it with
+`POST /console/api/status-banner` and `{"banner": {"message": "...", "level": "info" | "warning" |
+"danger", "link": "/status"}, "reason": "..."}`; hide it with `{"banner": null, "reason": "..."}`.
+The row is `status_banner` in `runtime_switches`. Keep the message to one plain sentence; the link
+is a path on the site or an https URL.
+
+## Roll back a deploy
+
+1. App Platform, the production app, **Deployments**: pick the last good deployment, **Rollback**.
+2. No schema rollback is ever needed: migrations are expand then contract (docs/db.md).
+3. If a migration itself is wrong, add a new migration that fixes it; never edit an applied one.
+
+Staging deploys every push to `main`; production deploys only by hand (docs/infra.md).
+
+## Roll back a game release
+
+A rollback is a new release whose manifest has a higher sequence and points at the older build
+(plan 8.4): publish it with `release-cli` (built in M3a). Games refuse lower sequences, so never
+delete or re-sign an old manifest.
+
+## Rotate a secret
+
+- **Keyrings** (`IP_HASH_KEYS`, `ACCOUNT_HASH_KEYS`, `SEALING_KEYS`): generate the next version
+  (`node -e "console.log('2:' + require('node:crypto').randomBytes(32).toString('base64'))"`), put
+  it first in the list, deploy, and drop the old version once the new one has been current for 35
+  days (docs/secrets.md).
+- **Provider keys** (Resend, Stripe, Turnstile, Sentry): create the new key at the provider, set it
+  in App Platform, deploy, then revoke the old key.
+- **`RESEND_WEBHOOK_SECRET`**: rotate in Resend, set the new value, deploy at once; deliveries in
+  between are retried by Resend.
+- **Database logins**: reset the password with `doctl databases user reset`, set the new URL as the
+  secret, deploy.
+- **A leaked session or passkey**: revoke it (sign the account out everywhere; revoke the passkey);
+  a lost founder passkey is replaced through another owner's recovery link.
+
+## Alerts
+
+Founders get one email per incident, and a Sentry alert (phone push) once Sentry is live (M0.36).
+`job_failed:<queue>`, `queue_stalled:<queue>`, `events_unprocessed:<source>` and `db_connections`
+clear themselves when the condition is gone; a new occurrence alerts again.
+
+## Backups
+
+Managed backups and point-in-time restore, plus the weekly dump. Test a restore with
+`pnpm db:restore-drill` (docs/db.md); log each drill here.
+
+## Vendor contacts
+
+| Vendor           | For                              | Account owner       | Support                                 |
+| ---------------- | -------------------------------- | ------------------- | --------------------------------------- |
+| DigitalOcean     | App Platform, PostgreSQL, Spaces | (owners to fill in) | cloud.digitalocean.com/support          |
+| Domain registrar | DNS, the domain                  | (owners to fill in) | (owners to fill in)                     |
+| Stripe           | Payments, disputes               | (owners to fill in) | dashboard.stripe.com                    |
+| Resend           | Email                            | (owners to fill in) | resend.com                              |
+| Sentry           | Errors and alerts                | (owners to fill in) | sentry.io                               |
+| Cloudflare       | Turnstile                        | (owners to fill in) | dash.cloudflare.com                     |
+| Twitch, Google   | Sign-in and stream data          | (owners to fill in) | dev.twitch.tv, console.cloud.google.com |
+| Anthropic        | Claude API                       | (owners to fill in) | console.anthropic.com                   |
