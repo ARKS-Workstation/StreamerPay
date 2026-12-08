@@ -10,3 +10,4 @@ docs/design.md
 sdks/unity
 sdks/unreal
 sdks/godot
+packages/db/migrations/meta

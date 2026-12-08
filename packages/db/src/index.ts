@@ -1,4 +1,11 @@
 /**
- * @sp/db: Drizzle schema, SQL migrations, triggers, definer functions and seed data (plan 3.5, 4).
+ * @sp/db: plain SQL migrations (applied as sp_migrator), the roles that enforce who may change
+ * what (plan 4.2), and Drizzle table definitions for typed queries.
  */
-export {};
+export {
+  MIGRATIONS_DIR,
+  loadMigrations,
+  migrate,
+  type MigrateResult,
+  type Migration,
+} from './migrate.js';

@@ -1,0 +1,58 @@
+# Database
+
+PostgreSQL 16, managed by plain SQL migrations in `packages/db/migrations`. The database itself enforces the money and referral rules (plan 4.2). Application code is never the only guard.
+
+## Roles
+
+| Role          | Can log in | Purpose                                                                                                                                                                                             |
+| ------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sp_migrator` | No         | Owns every table, view, sequence and trigger. Every migration after `0000_roles` runs as this role.                                                                                                 |
+| `sp_app`      | No         | What the web, api and worker services act as. It reads and writes data only where a migration grants it, and it cannot create or change objects. Append-only tables give it only INSERT and SELECT. |
+| `sp_definer`  | No         | Owns the `SECURITY DEFINER` functions. These are the only path for changes `sp_app` may not make directly, such as referral corrections and code reassignment.                                      |
+
+The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them.
+
+In deployment, the database administrator creates one login user per purpose and makes it a member of the role it needs:
+
+- `streamerpay_migrate` IN ROLE `sp_migrator`, used only by the release job that runs `pnpm db:migrate`;
+- `streamerpay_app` IN ROLE `sp_app`, used by the services.
+
+Both login users run with `SET ROLE` defaults (`ALTER ROLE ... SET role = ...`), so objects are always owned by `sp_migrator` and the services always act as `sp_app`. Passwords live in App Platform's encrypted environment variables, never in the repository.
+
+## Applying migrations
+
+```
+DATABASE_URL=postgres://... pnpm db:migrate
+```
+
+`packages/db/src/migrate.ts` reads the drizzle-kit journal (`migrations/meta/_journal.json`) and applies each pending migration in order:
+
+- Each migration runs in its own savepoint inside one transaction, behind an advisory lock.
+- Each is recorded in `schema_migrations` with a SHA-256 checksum.
+- A migration whose file changed after it was applied stops the run. Fix it with a new migration, never by editing an old one.
+
+Tests run every migration against a fresh database for each test file (`@sp/testing`).
+
+## Adding a migration
+
+1. Run `pnpm --filter @sp/db migration:new <short_name>`. drizzle-kit creates `migrations/NNNN_<short_name>.sql` and its journal entry.
+2. Write the SQL by hand. Put each statement on its own, separated by `--> statement-breakpoint` lines. Include its constraints, triggers and grants. Tables are owned by `sp_migrator` automatically.
+3. Grant `sp_app` exactly what it needs. New tables get SELECT, INSERT, UPDATE and DELETE by default; revoke UPDATE and DELETE on tables that must be append-only or locked.
+4. Add the Drizzle table definition in `src/schema` for typed queries.
+5. Write tests against the real database, including tests that prove what `sp_app` may not do.
+
+## The expand-then-contract rule
+
+A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:
+
+1. **Expand.** Add the new column, table or index alongside the old one. New columns are nullable or have a default. Nothing the running version uses is renamed, retyped or removed.
+2. **Migrate.** Ship code that writes both shapes and reads the new one. Backfill existing rows in a separate migration or job.
+3. **Contract.** Only after the new code has run in production and no rollback target still needs the old shape, remove the old column, table or constraint in a later release.
+
+Never in one release:
+
+- rename or drop a column or table that the previous release reads;
+- add a NOT NULL column without a default;
+- tighten a constraint that existing rows or the previous release's writes would violate.
+
+The append-only tables (`ledger_entries`, `hold_events`, `funnel_events`, `referral_voids`, `audit_log`) are never rewritten by a migration. A correction to them is a new row.

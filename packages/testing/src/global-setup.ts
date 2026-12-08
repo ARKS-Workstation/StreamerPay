@@ -1,13 +1,7 @@
 import type { TestProject } from 'vitest/node';
 
 import { startThrowawayCluster } from './cluster.js';
-
-declare module 'vitest' {
-  export interface ProvidedContext {
-    /** Superuser URL of the test cluster; each test file creates its own database in it. */
-    pgAdminUrl: string;
-  }
-}
+import './provided-context.js';
 
 /**
  * Vitest global setup, run once per test run. Uses DATABASE_URL when it is set (CI runs a

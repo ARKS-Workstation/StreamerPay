@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, inject } from 'vitest';
 
+import './provided-context.js';
+
 export interface TestDatabase {
   /** Connection URL of this test file's own database. */
   url: string;
