@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "at:report": "tsx tools/at-report/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -25,6 +26,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
     "turbo": "^2.11.14",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0",

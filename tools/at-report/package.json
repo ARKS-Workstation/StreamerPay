@@ -1,0 +1,14 @@
+{
+  "name": "@sp/at-report",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reports the plan's acceptance tests AT-01 to AT-48 (plan section 16) as missing, passing or failing.",
+  "exports": {
+    ".": "./src/report.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}
