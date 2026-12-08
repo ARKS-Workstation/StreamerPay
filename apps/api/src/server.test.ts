@@ -1,18 +1,175 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { Writable } from 'node:stream';
 
-import { buildServer } from './server';
+import { isUuidv7 } from '@sp/domain';
+import { Type } from 'typebox';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-describe('api server', () => {
-  const app = buildServer();
+import { ApiError } from './errors';
+import { buildServer, type ApiServer, type ServerOptions } from './server';
 
-  afterEach(async () => {
-    await app.close();
+describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
+  let app: ApiServer | undefined;
+  const lines: string[] = [];
+  const sink = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      lines.push(chunk.toString());
+      done();
+    },
   });
 
-  it('answers the health check', async () => {
-    const response = await app.inject({ method: 'GET', url: '/health' });
+  const build = (options: ServerOptions = {}) => {
+    lines.length = 0;
+    app = buildServer({ logStream: sink, ...options });
+    return app;
+  };
 
+  afterEach(async () => {
+    await app?.close();
+  });
+
+  it('answers /healthz, uncached', async () => {
+    const response = await build().inject({ method: 'GET', url: '/healthz' });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: 'ok' });
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('gives every request an ID, keeping a plausible incoming one, and logs it', async () => {
+    const server = build();
+    const kept = await server.inject({
+      method: 'GET',
+      url: '/healthz',
+      headers: { 'x-request-id': 'req_api_0001' },
+    });
+    expect(kept.headers['x-request-id']).toBe('req_api_0001');
+    const fresh = await server.inject({
+      method: 'GET',
+      url: '/healthz',
+      headers: { 'x-request-id': 'bad id' },
+    });
+    expect(isUuidv7(String(fresh.headers['x-request-id']))).toBe(true);
+    const logged = lines.map((line) => JSON.parse(line) as { requestId?: string });
+    expect(logged.some((line) => line.requestId === 'req_api_0001')).toBe(true);
+  });
+
+  it('answers every error in one format, hiding the cause of a server error', async () => {
+    const reportError = vi.fn();
+    const server = build({
+      reportError,
+      routes: (scope) => {
+        scope.post(
+          '/t/validated',
+          { schema: { body: Type.Object({ code: Type.String({ minLength: 3 }) }) } },
+          async () => ({}),
+        );
+        scope.get('/t/expected', async () => {
+          throw new ApiError(409, 'already_claimed', 'This boost slot is already claimed.');
+        });
+        scope.get('/t/broken', async () => {
+          throw new Error('database password is p4ss');
+        });
+      },
+    });
+    const notFound = await server.inject({ method: 'GET', url: '/nope' });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.json()).toEqual({
+      error: {
+        code: 'not_found',
+        message: 'No such endpoint.',
+        requestId: notFound.headers['x-request-id'],
+      },
+    });
+    const invalid = await server.inject({
+      method: 'POST',
+      url: '/t/validated',
+      payload: { code: 'x' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe('invalid_request');
+    const expected = await server.inject({ method: 'GET', url: '/t/expected' });
+    expect(expected.statusCode).toBe(409);
+    expect(expected.json().error).toMatchObject({
+      code: 'already_claimed',
+      message: 'This boost slot is already claimed.',
+    });
+    const broken = await server.inject({ method: 'GET', url: '/t/broken' });
+    expect(broken.statusCode).toBe(500);
+    expect(broken.json().error).toMatchObject({
+      code: 'internal_error',
+      message: 'Something went wrong on our side.',
+    });
+    expect(broken.body).not.toContain('p4ss');
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0]?.[1]).toMatchObject({
+      requestId: broken.headers['x-request-id'],
+      route: '/t/broken',
+    });
+  });
+
+  it('keeps the exact bytes of a webhook body, whatever its content type', async () => {
+    const server = build({
+      webhooks: (scope) => {
+        scope.post('/echo', async (request) => ({
+          sha256: createHash('sha256')
+            .update(request.rawBody ?? Buffer.alloc(0))
+            .digest('hex'),
+          type: request.headers['content-type'],
+        }));
+      },
+    });
+    const body = '{"id":"evt_1",  "type":"charge.refunded"}\n';
+    const json = await server.inject({
+      method: 'POST',
+      url: '/webhooks/echo',
+      payload: body,
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(json.json()).toEqual({
+      sha256: createHash('sha256').update(body).digest('hex'),
+      type: 'application/json',
+    });
+    const atom = '<feed xmlns="http://www.w3.org/2005/Atom"></feed>';
+    const xml = await server.inject({
+      method: 'POST',
+      url: '/webhooks/echo',
+      payload: atom,
+      headers: { 'content-type': 'application/atom+xml' },
+    });
+    expect(xml.json().sha256).toBe(createHash('sha256').update(atom).digest('hex'));
+    // Outside /webhooks, JSON is parsed as usual and no raw body is kept.
+    expect(server.hasContentTypeParser('application/atom+xml')).toBe(false);
+  });
+
+  it('takes the client IP only from the trusted proxy header', async () => {
+    const routes = (scope: ApiServer) => {
+      scope.get('/t/ip', async (request) => ({ ip: request.clientIp }));
+    };
+    const headers = { 'do-connecting-ip': '203.0.113.7', 'x-forwarded-for': '198.51.100.1' };
+    const trusted = await build({ trustedProxyHeader: 'do-connecting-ip', routes }).inject({
+      method: 'GET',
+      url: '/t/ip',
+      headers,
+    });
+    expect(trusted.json()).toEqual({ ip: '203.0.113.7' });
+    await app?.close();
+    const untrusted = await build({ routes }).inject({ method: 'GET', url: '/t/ip', headers });
+    expect(untrusted.json()).toEqual({ ip: null });
+  });
+
+  it('keeps overlay and invite tokens, and client addresses, out of the logs', async () => {
+    const server = build({ trustedProxyHeader: 'do-connecting-ip' });
+    await server.inject({
+      method: 'GET',
+      url: '/join?ref=MAYA_SECRET_REF',
+      headers: { 'do-connecting-ip': '203.0.113.99' },
+    });
+    await server.inject({ method: 'GET', url: '/o/events?since=ticket_abcdef123456' });
+    const output = lines.join('');
+    expect(output).toContain('/join[redacted]');
+    expect(output).toContain('/o[redacted]');
+    for (const secret of ['MAYA_SECRET_REF', 'ticket_abcdef123456', '203.0.113.99']) {
+      expect(output).not.toContain(secret);
+    }
   });
 });

@@ -5,14 +5,23 @@
   "type": "module",
   "description": "Fastify service for machines: game API, chat endpoints, overlay polling and inbound webhooks (plan 3.1).",
   "scripts": {
-    "build": "tsup src/main.ts --format esm --target node22 --platform node --clean",
+    "build": "tsup",
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
-    "fastify": "^5.12.8"
+    "@fastify/type-provider-typebox": "6.3.1",
+    "@sentry/node": "11.24.0",
+    "@sp/config": "workspace:*",
+    "@sp/domain": "workspace:*",
+    "@sp/integrations": "workspace:*",
+    "ajv-formats": "^3.0.1",
+    "fastify": "^5.12.8",
+    "pino": "10.4.0",
+    "typebox": "1.4.8",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "tsup": "^9.0.0",

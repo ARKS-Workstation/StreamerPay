@@ -1,13 +1,104 @@
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import {
+  acceptRequestId,
+  clientIp,
+  createLogger,
+  REQUEST_ID_HEADER,
+  type DestinationStream,
+} from '@sp/domain';
+import { redactTokenUrl } from '@sp/integrations';
+import Fastify, {
+  LogController,
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type FastifyRequest,
+  type RawServerDefault,
+} from 'fastify';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Type } from 'typebox';
 
-/**
- * Builds the api service without starting it, so tests can call it through `inject`.
- */
-export function buildServer(options: FastifyServerOptions = {}): FastifyInstance {
-  const app = Fastify(options);
+import { installErrorHandling, type ErrorReporter } from './errors';
+import { webhookScope } from './webhooks';
 
-  // Liveness check for App Platform and the uptime monitor (plan 3.8).
-  app.get('/health', async () => ({ status: 'ok' }));
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** From the trusted proxy header only (plan 3.6); null when there is none. Hash before storing. */
+    clientIp: string | null;
+  }
+}
 
+/** The api service: Fastify with TypeBox schemas as route types. */
+export type ApiServer = FastifyInstance<
+  RawServerDefault,
+  IncomingMessage,
+  ServerResponse,
+  FastifyBaseLogger,
+  TypeBoxTypeProvider
+>;
+
+export interface ServerOptions {
+  logLevel?: string;
+  /** Where log lines go; stdout by default. */
+  logStream?: DestinationStream;
+  /** TRUSTED_PROXY_HEADER: the proxy header that carries the client's address. */
+  trustedProxyHeader?: string | undefined;
+  /** Called for every 5xx, for Sentry when it started. */
+  reportError?: ErrorReporter;
+  /** Webhook routes, registered under /webhooks with raw bodies. */
+  webhooks?: (scope: ApiServer) => void;
+  /** Extra routes (tests). */
+  routes?: (app: ApiServer) => void;
+}
+
+const firstHeader = (value: string | string[] | undefined): string | undefined =>
+  Array.isArray(value) ? value[0] : value;
+
+/** Log lines name the route, never a token in it, and never the client's address (plan 9.7). */
+function serializeRequest(request: FastifyRequest) {
+  return { method: request.method, url: redactTokenUrl(request.url) };
+}
+
+/** Builds the api service without starting it, so tests can call it through `inject`. */
+export function buildServer(options: ServerOptions = {}): ApiServer {
+  const logger = createLogger(
+    {
+      level: options.logLevel ?? 'info',
+      base: { service: 'api' },
+      serializers: { req: serializeRequest },
+    },
+    options.logStream,
+  );
+  const app = Fastify({
+    loggerInstance: logger as FastifyBaseLogger,
+    // Behind App Platform's proxy, which sets the client address header (plan 3.6).
+    trustProxy: Boolean(options.trustedProxyHeader),
+    requestIdHeader: false,
+    logController: new LogController({ requestIdLogLabel: 'requestId' }),
+    genReqId: (request) => acceptRequestId(firstHeader(request.headers[REQUEST_ID_HEADER])),
+  }).withTypeProvider<TypeBoxTypeProvider>();
+
+  app.decorateRequest('clientIp', null);
+  app.addHook('onRequest', async (request, reply) => {
+    request.clientIp = clientIp(
+      (name) => firstHeader(request.headers[name]),
+      options.trustedProxyHeader,
+    );
+    reply.header(REQUEST_ID_HEADER, request.id);
+  });
+
+  installErrorHandling(app, options.reportError);
+
+  // Liveness for App Platform and the uptime monitor (plan 3.8).
+  app.get(
+    '/healthz',
+    { schema: { response: { 200: Type.Object({ status: Type.Literal('ok') }) } } },
+    async (_request, reply) => {
+      reply.header('cache-control', 'no-store');
+      return { status: 'ok' as const };
+    },
+  );
+
+  if (options.webhooks) app.register(webhookScope(options.webhooks), { prefix: '/webhooks' });
+  options.routes?.(app);
   return app;
 }
