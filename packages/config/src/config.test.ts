@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  companyIdentity,
   DEV_PUBLIC_ORIGIN,
+  emailEnvironmentSchema,
   EnvironmentError,
   SESSION_POLICIES,
   TERMS_VERSION,
@@ -193,5 +195,50 @@ describe('session limits (plan 3.4 Auth)', () => {
     const longest = Math.max(...Object.values(SESSION_POLICIES).map((p) => p.absoluteSeconds));
     expect(SESSION_POLICIES.passkey.absoluteSeconds).toBeLessThan(longest);
     expect(SESSION_POLICIES.passkey.idleSeconds).toBeLessThanOrEqual(3600);
+  });
+});
+
+describe('email settings (plan 3.7)', () => {
+  const valid = {
+    COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
+    COMPANY_POSTAL_ADDRESS: 'Storgatan 1, 111 22 Stockholm, Sweden',
+    EMAIL_FROM_TRANSACTIONAL: 'StreamerPay <hello@mail.streamerpay.example>',
+    EMAIL_FROM_LEAD: 'StreamerPay <hello@news.streamerpay.example>',
+  };
+
+  it('reads the company identity and one sender per stream', () => {
+    const env = loadEnvironment(emailEnvironmentSchema, valid);
+    expect(companyIdentity(env)).toEqual({
+      legalName: 'StreamerPay Games AB',
+      postalAddress: 'Storgatan 1, 111 22 Stockholm, Sweden',
+    });
+    expect(env.RESEND_API_KEY).toBeUndefined();
+  });
+
+  it('needs the two streams on different subdomains, and well-formed values', () => {
+    const problems = (source: Record<string, string>) => {
+      try {
+        loadEnvironment(emailEnvironmentSchema, source);
+        return [];
+      } catch (error) {
+        return (error as EnvironmentError).problems;
+      }
+    };
+    expect(
+      problems({ ...valid, EMAIL_FROM_LEAD: 'StreamerPay <news@mail.streamerpay.example>' }),
+    ).toEqual([
+      'EMAIL_FROM_LEAD is malformed: must use a different subdomain from EMAIL_FROM_TRANSACTIONAL',
+    ]);
+    expect(problems({ ...valid, EMAIL_FROM_LEAD: 'hello@news.streamerpay.example' })[0]).toMatch(
+      /EMAIL_FROM_LEAD is malformed/,
+    );
+    expect(problems({ ...valid, COMPANY_POSTAL_ADDRESS: 'Storgatan 1\nStockholm' })[0]).toMatch(
+      /COMPANY_POSTAL_ADDRESS is malformed/,
+    );
+    expect(problems({ ...valid, RESEND_API_KEY: 'sk_live_wrong' })[0]).toMatch(
+      /RESEND_API_KEY is malformed/,
+    );
+    const { COMPANY_LEGAL_NAME: _omit, ...missing } = valid;
+    expect(problems(missing)).toEqual(['COMPANY_LEGAL_NAME is missing']);
   });
 });

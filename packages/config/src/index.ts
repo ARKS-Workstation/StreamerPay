@@ -13,13 +13,17 @@ export {
   type TermsSnapshot,
 } from './terms';
 export {
+  companyIdentity,
   DEV_PUBLIC_ORIGIN,
+  emailEnvironmentSchema,
   EnvironmentError,
   baseEnvironmentSchema,
   publicOrigin,
   loadEnvironment,
   serviceEnvironmentSchema,
   type BaseEnvironment,
+  type CompanyIdentity,
+  type EmailEnvironment,
   type ServiceEnvironment,
 } from './environment';
 export { ROUTE_LIMITS, type Limit, type RateLimitedRoute, type RouteLimits } from './rate-limits';

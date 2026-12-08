@@ -81,3 +81,4 @@ export {
   type SwitchReader,
   type SwitchState,
 } from './switches';
+export { suppressionReason, type SuppressionReason } from './suppressions';

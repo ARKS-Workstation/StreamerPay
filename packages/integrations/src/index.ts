@@ -18,3 +18,21 @@ export {
   type TurnstileOptions,
   type TurnstileResult,
 } from './turnstile';
+export {
+  createMailer,
+  emailTransportFor,
+  EmailRefusedError,
+  EmailTransportError,
+  memoryTransport,
+  RESEND_EMAILS_URL,
+  resendTransport,
+  type EmailMessage,
+  type EmailTransport,
+  type Mailer,
+  type MailerOptions,
+  type MailStream,
+  type MemoryTransport,
+  type SendResult,
+  type SuppressionReason,
+  type TransportMessage,
+} from './email';

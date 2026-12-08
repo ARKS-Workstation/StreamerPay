@@ -57,6 +57,63 @@ export const serviceEnvironmentSchema = z
     },
   );
 
+/** A sender as Resend takes it: `Display name <local@sub.domain>`. */
+const mailbox = z
+  .string()
+  .regex(
+    /^[^<>\r\n"]{1,64} <[a-z0-9._+-]+@([a-z0-9-]+\.)+[a-z]{2,}>$/,
+    'a sender such as StreamerPay <hello@mail.example.com>',
+  );
+
+const domainOf = (sender: string): string => sender.slice(sender.indexOf('@') + 1, -1);
+
+/**
+ * What sending email needs (plan 3.7): the company identity every commercial email carries, and
+ * one sender per stream, on two different subdomains, so complaints about lead mail never hurt
+ * sign-in codes and receipts. The owners provide these values (docs/secrets.md).
+ */
+export const emailEnvironmentSchema = z
+  .object({
+    COMPANY_LEGAL_NAME: z.string().trim().min(1).max(120),
+    /** One line, as it appears in every email footer: street, city, postcode, country. */
+    COMPANY_POSTAL_ADDRESS: z
+      .string()
+      .trim()
+      .min(10)
+      .max(300)
+      .regex(/^[^\r\n]+$/, 'one line'),
+    EMAIL_FROM_TRANSACTIONAL: mailbox,
+    EMAIL_FROM_LEAD: mailbox,
+    /** Unset only where mail goes to the in-memory transport (development and tests). */
+    RESEND_API_KEY: z
+      .string()
+      .regex(/^re_[A-Za-z0-9_]{8,}$/, 'a Resend API key')
+      .optional(),
+  })
+  .superRefine((env, context) => {
+    if (domainOf(env.EMAIL_FROM_TRANSACTIONAL) === domainOf(env.EMAIL_FROM_LEAD)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['EMAIL_FROM_LEAD'],
+        message: 'must use a different subdomain from EMAIL_FROM_TRANSACTIONAL',
+      });
+    }
+  });
+
+export type EmailEnvironment = z.infer<typeof emailEnvironmentSchema>;
+
+/** The company identity every commercial email carries (plan 3.7). */
+export interface CompanyIdentity {
+  legalName: string;
+  postalAddress: string;
+}
+
+export function companyIdentity(
+  env: Pick<EmailEnvironment, 'COMPANY_LEGAL_NAME' | 'COMPANY_POSTAL_ADDRESS'>,
+): CompanyIdentity {
+  return { legalName: env.COMPANY_LEGAL_NAME, postalAddress: env.COMPANY_POSTAL_ADDRESS };
+}
+
 /** The origin development and test use when PUBLIC_ORIGIN is not set: the web app's dev server. */
 export const DEV_PUBLIC_ORIGIN = 'http://localhost:3000';
 

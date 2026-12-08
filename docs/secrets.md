@@ -20,6 +20,21 @@ Each is read only from the environment by the integration that needs it, and red
 
 - `TURNSTILE_SECRET_KEY`: the server-side Turnstile check (`verifyTurnstile` in `@sp/integrations`, plan 3.10). Missing, the check throws rather than passing. Cloudflare's published test secrets are in `TURNSTILE_TEST_SECRETS`; `TURNSTILE_LIVE_TEST=1 pnpm test` runs a test against them.
 
+- `RESEND_API_KEY`: sending email through Resend (`resendTransport`). Without it, development and tests use the in-memory transport, and staging and production refuse to start (`emailTransportFor`).
+
+## Email settings
+
+Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/config`, plan 3.7). The owners provide them with the email domain (M0.37).
+
+| Variable                   | Meaning                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `COMPANY_LEGAL_NAME`       | The company's legal name, in every email footer.                                                                     |
+| `COMPANY_POSTAL_ADDRESS`   | Its postal address on one line, in every email footer (commercial mail must carry it).                               |
+| `EMAIL_FROM_TRANSACTIONAL` | The sender for sign-in codes, receipts, payout and service messages, such as `StreamerPay <hello@mail.example.com>`. |
+| `EMAIL_FROM_LEAD`          | The sender for lead and launch mail, on a different subdomain from the transactional one (enforced).                 |
+
+The mailer (`createMailer` in `@sp/integrations`) sends each stream from its sender, with an idempotency key per message (Resend sends a key once within 24 hours, so a retried job never sends twice). Commercial mail (all lead mail, and launch mail to buyers) must carry the postal address and the unsubscribe link in both its HTML and text parts, and gets `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058); the mailer refuses it otherwise. Nothing is sent to an address suppressed for a bounce, a complaint or by a founder; an unsubscribe stops commercial mail, while transactional messages such as receipts still arrive. The base layout is `BaseLayout` in `@sp/emails`, rendered to HTML and text with `renderEmail`.
+
 ## Keyed hashes and sealing
 
 | Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                                                                                                                               |
