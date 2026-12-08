@@ -78,4 +78,13 @@ describe('session tokens and the session cookie (plan 3.4 Auth)', () => {
     }
     expect(readSessionCookie(`${SESSION_COOKIE_NAME}=\u00a0${real}`)).toBeNull();
   });
+
+  it('reads a header padded with long runs of whitespace in linear time', () => {
+    const token = newSessionToken();
+    const padded = `a${' \t'.repeat(16_000)}b=1; ${SESSION_COOKIE_NAME}=${token}`;
+    const started = performance.now();
+    for (let i = 0; i < 10; i += 1) expect(readSessionCookie(padded)).toBe(token);
+    // Quadratic trimming took about 100 ms per call here; linear takes well under 1 ms.
+    expect(performance.now() - started).toBeLessThan(100);
+  });
 });

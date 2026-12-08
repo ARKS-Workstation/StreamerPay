@@ -190,9 +190,11 @@ export function createSessionStore(
     async revokeAllForUser(userId) {
       const now = clock();
       const revoked = await sql<{ live: boolean }[]>`
-        UPDATE sessions SET revoked_at = ${now}
-        WHERE user_id = ${userId} AND revoked_at IS NULL
-        RETURNING (idle_expires_at > ${now} AND absolute_expires_at > ${now}) AS live
+        UPDATE sessions s SET revoked_at = ${now}
+        FROM users u
+        WHERE s.user_id = ${userId} AND s.revoked_at IS NULL AND u.id = s.user_id
+        RETURNING (s.idle_expires_at > ${now} AND s.absolute_expires_at > ${now}
+                   AND u.deleted_at IS NULL) AS live
       `;
       return revoked.filter((row) => row.live).length;
     },

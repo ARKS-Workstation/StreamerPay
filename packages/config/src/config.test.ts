@@ -167,6 +167,9 @@ describe('environment', () => {
       expect(named.every((problem) => problem.startsWith('PUBLIC_ORIGIN is malformed'))).toBe(true);
       if (value) expect(named.join(' ')).not.toContain(value);
     }
+    // Not an object at all: a validation failure, never a crash.
+    expect(serviceEnvironmentSchema.safeParse(undefined).success).toBe(false);
+    expect(baseEnvironmentSchema.safeParse(null).success).toBe(false);
     // The staging and production rule is reported alongside every other problem.
     expect(problems({ APP_ENV: 'production', LOG_LEVEL: 'loud' })).toEqual([
       expect.stringMatching(/^LOG_LEVEL is malformed/),

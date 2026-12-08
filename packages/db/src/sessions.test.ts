@@ -179,6 +179,17 @@ describe('cookie sessions (plan 3.4 Auth)', () => {
     await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${gone}`;
     expect(await store.read(live.token)).toBeNull();
     expect(await store.revoke(live.token)).toBe(false);
+    // Deleting first and then signing out everywhere: every row is revoked, none counted live.
+    const alsoGone = await newUser();
+    const first = await store.signIn({ userId: alsoGone, method: 'email_code' });
+    await store.signIn({ userId: alsoGone, method: 'email_code' });
+    await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${alsoGone}`;
+    expect(await store.revokeAllForUser(alsoGone)).toBe(0);
+    const [unrevoked] = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM sessions WHERE user_id = ${alsoGone} AND revoked_at IS NULL
+    `;
+    expect(unrevoked?.n).toBe(0);
+    expect(await store.read(first.token)).toBeNull();
     await expect(store.signIn({ userId: gone, method: 'email_code' })).rejects.toBeInstanceOf(
       SessionUserError,
     );

@@ -49,6 +49,8 @@ export const serviceEnvironmentSchema = z
     {
       // Checked even when other variables are wrong, so every problem is named at once.
       when: (payload) =>
+        typeof payload.value === 'object' &&
+        payload.value !== null &&
         !payload.issues.some((issue) =>
           ['APP_ENV', 'PUBLIC_ORIGIN'].includes(String(issue.path?.[0])),
         ),

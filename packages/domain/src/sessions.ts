@@ -63,8 +63,20 @@ export function clearSessionCookie(): string {
   return `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 }
 
-/** Browsers trim only spaces and tabs around a cookie's name and value (RFC 6265bis). */
-const trimCookieSpace = (value: string): string => value.replace(/^[\t ]+|[\t ]+$/g, '');
+const isCookieSpace = (code: number): boolean => code === 0x20 || code === 0x09;
+
+/**
+ * Browsers trim only spaces and tabs around a cookie's name and value (RFC 6265bis). A plain
+ * scan from each end: a trailing-whitespace regex backtracks quadratically on a long run of
+ * spaces, which any visitor could send.
+ */
+function trimCookieSpace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isCookieSpace(value.charCodeAt(start))) start += 1;
+  while (end > start && isCookieSpace(value.charCodeAt(end - 1))) end -= 1;
+  return value.slice(start, end);
+}
 
 /**
  * The session token in a Cookie header, or null. A header with the cookie twice, or with a value
