@@ -208,3 +208,13 @@ export const rateLimitHits = pgTable(
   },
   (t) => [primaryKey({ columns: [t.bucket, t.windowStart] })],
 );
+
+/** Inbound webhook events, stored once by provider and message ID (0019). */
+export const providerEvents = pgTable('provider_events', {
+  provider: text('provider', { enum: ['resend', 'twitch', 'youtube'] }).notNull(),
+  eventId: text('event_id').notNull(),
+  type: text('type').notNull(),
+  payload: jsonb('payload').notNull(),
+  receivedAt: at('received_at').notNull().defaultNow(),
+  processedAt: at('processed_at'),
+});

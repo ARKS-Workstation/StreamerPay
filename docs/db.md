@@ -183,6 +183,15 @@ Migration `0018_switch_changes` (plan 3.8, 14.2). `withAudit(sql, { actor, actio
 - **Changes.** Only through the console, `POST /console/api/switches/{name}` (`{ on, reason }`) and `POST /console/api/status-banner` (`{ banner: { message, level, link? } | null, reason }`), for a founder signed in with a passkey; `GET /console/api/switches` lists them. The database enforces it: an update must name a live founder and a new `changed_at`, and by COMMIT a `runtime_switch.change` audit row from that founder at that time, with a reason, must exist.
 - **Reading.** Services read through `createSwitchReader(sql)`: `isPaused(name)` and `statusBanner()`, from one query cached for 5 seconds (`SWITCH_CACHE_MS`), so every service sees a change within 10 seconds. The web app has `webSwitches()`; the api has `app.switches`. A game with no `checkout:` switch counts as paused (a migration that adds a game adds its switch); any other unknown name throws.
 
+## Webhook events and suppressions
+
+Migration `0019_provider_events` (plan 3.3, 3.7). `provider_events` stores each inbound event once, by provider and the provider's message ID, before any work; a worker job applies it and sets `processed_at`, which then stays set. Processed events are deleted after 90 days (`provider-event-prune`), because they hold email addresses.
+
+- **Resend.** `POST /webhooks/resend` (api) checks the Svix signature on the exact bytes received (HMAC-SHA256 over `<svix-id>.<svix-timestamp>.<body>`, a timestamp within five minutes), then stores a bounce or complaint under its `svix-id` and queues the `resend-event` job in the same transaction (pg-boss `send` with the transaction as its `db`), and answers 200. A replay stores and queues nothing; a bad signature gets 400; other event types are acknowledged and not stored.
+- **The job** (`resendEventJob`, worker) writes `suppressions` for every recipient of a complaint or a permanent bounce, with source `resend:<svix-id>`, and marks the event processed, in one transaction. A transient or undetermined bounce is kept and suppresses nobody.
+- **Suppressions** are never lifted; an unsubscribe can only become a bounce, complaint or manual block (a trigger refuses any other change), because those stop receipts too.
+- The api queues jobs through a send-only pg-boss instance (`startJobQueue`) and creates the queues it sends to if the worker has not yet; the worker sets their retry policy.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

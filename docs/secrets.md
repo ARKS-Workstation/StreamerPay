@@ -20,6 +20,7 @@ Each is read only from the environment by the integration that needs it, and red
 
 - `TURNSTILE_SECRET_KEY`: the server-side Turnstile check (`verifyTurnstile` in `@sp/integrations`, plan 3.10). Missing, the check throws rather than passing. Cloudflare's published test secrets are in `TURNSTILE_TEST_SECRETS`; `TURNSTILE_LIVE_TEST=1 pnpm test` runs a test against them.
 
+- `RESEND_WEBHOOK_SECRET`: the Svix signing secret (`whsec_...`) of Resend's webhook, which `POST /webhooks/resend` checks (`verifySvix`). The api serves that route only when it is set, and staging and production refuse to start without it.
 - `RESEND_API_KEY`: sending email through Resend (`resendTransport`). Without it, development and tests use the in-memory transport, and staging and production refuse to start (`emailTransportFor`).
 
 ## Email settings

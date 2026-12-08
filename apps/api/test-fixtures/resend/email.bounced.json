@@ -1,0 +1,18 @@
+{
+  "type": "email.bounced",
+  "created_at": "2027-10-01T09:00:05.000Z",
+  "data": {
+    "created_at": "2027-10-01T09:00:00.000Z",
+    "email_id": "4ef9a417-02e9-4d39-ad75-9611e0fcc33c",
+    "message_id": "<4ef9a417-02e9-4d39-ad75-9611e0fcc33c@mail.streamerpay.example>",
+    "from": "StreamerPay <hello@news.streamerpay.example>",
+    "to": ["Gone.Away+news@Example.test"],
+    "subject": "A new game from the founders",
+    "tags": { "stream": "lead" },
+    "bounce": {
+      "message": "The recipient's email address does not exist.",
+      "subType": "General",
+      "type": "Permanent"
+    }
+  }
+}

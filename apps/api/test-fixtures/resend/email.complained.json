@@ -1,0 +1,12 @@
+{
+  "type": "email.complained",
+  "created_at": "2027-10-01T09:20:05.000Z",
+  "data": {
+    "created_at": "2027-10-01T09:20:00.000Z",
+    "email_id": "c3f9b2a8-1d4e-4b7a-9c2d-8e7f6a5b4c3d",
+    "message_id": "<c3f9b2a8-1d4e-4b7a-9c2d-8e7f6a5b4c3d@news.streamerpay.example>",
+    "from": "StreamerPay <hello@news.streamerpay.example>",
+    "to": ["quiet@example.test"],
+    "subject": "A new game from the founders"
+  }
+}

@@ -1183,6 +1183,30 @@
         "CREATE TRIGGER play_sessions_grow BEFORE UPDATE ON public.play_sessions FOR EACH ROW EXECUTE FUNCTION play_sessions_grow()"
       ]
     },
+    "provider_events": {
+      "columns": [
+        "provider text not null",
+        "event_id text not null",
+        "type text not null",
+        "payload jsonb not null",
+        "received_at timestamptz not null default now()",
+        "processed_at timestamptz"
+      ],
+      "constraints": [
+        "provider_events_event_id_check: CHECK (((event_id ~ '^[A-Za-z0-9_.:-]+$'::text) AND (char_length(event_id) <= 128)))",
+        "provider_events_payload_check: CHECK ((jsonb_typeof(payload) = 'object'::text))",
+        "provider_events_pkey: PRIMARY KEY (provider, event_id)",
+        "provider_events_provider_check: CHECK ((provider = ANY (ARRAY['resend'::text, 'twitch'::text, 'youtube'::text])))",
+        "provider_events_type_check: CHECK (((type ~ '^[a-z0-9_.]+$'::text) AND (char_length(type) <= 64)))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX provider_events_pkey ON public.provider_events USING btree (provider, event_id)",
+        "CREATE INDEX provider_events_unprocessed ON public.provider_events USING btree (received_at) WHERE (processed_at IS NULL)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER provider_events_processed_final BEFORE UPDATE ON public.provider_events FOR EACH ROW EXECUTE FUNCTION provider_events_processed_final()"
+      ]
+    },
     "publishers": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1490,7 +1514,9 @@
       "indexes": [
         "CREATE UNIQUE INDEX suppressions_pkey ON public.suppressions USING btree (email_normalized)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER suppressions_only_stricter BEFORE UPDATE ON public.suppressions FOR EACH ROW EXECUTE FUNCTION suppressions_only_stricter()"
+      ]
     },
     "terms_acceptances": {
       "columns": [
@@ -1678,6 +1704,7 @@
     "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f25b1559a3baa8ebde9ecf63ca0b0c91",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
     "play_sessions_grow() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=f99c645d6cd055bff9ff767c7074423c",
+    "provider_events_processed_final() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=95a276da12b937cda207ac0912506386",
     "reassign_code(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d537a07b4599859b8e436ffa09bdbc51",
     "record_referral_void(uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=38953b5b6ad6a36755162e32d85938ef",
     "referral_correction_days() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=594448e8f3246a188d86298da8860b75",
@@ -1686,6 +1713,7 @@
     "runtime_switches_audited() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
     "sessions_revoked_final() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
+    "suppressions_only_stricter() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=cf17d6220fd4198c5731e1ea3ac523d1",
     "uuidv7() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab",
     "webauthn_challenges_once() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"
   ],
@@ -1701,6 +1729,7 @@
     "sp_app DELETE notify_signups",
     "sp_app DELETE oauth_identities",
     "sp_app DELETE overlay_tokens",
+    "sp_app DELETE provider_events",
     "sp_app DELETE rate_limit_hits",
     "sp_app DELETE sessions",
     "sp_app DELETE streams",
@@ -1746,6 +1775,7 @@
     "sp_app INSERT payout_profiles",
     "sp_app INSERT payouts",
     "sp_app INSERT play_sessions",
+    "sp_app INSERT provider_events",
     "sp_app INSERT publishers",
     "sp_app INSERT rate_limit_hits",
     "sp_app INSERT referrals",
@@ -1800,6 +1830,7 @@
     "sp_app SELECT payout_profiles",
     "sp_app SELECT payouts",
     "sp_app SELECT play_sessions",
+    "sp_app SELECT provider_events",
     "sp_app SELECT publishers",
     "sp_app SELECT rate_limit_hits",
     "sp_app SELECT referral_voids",
@@ -1888,6 +1919,7 @@
     "sp_app UPDATE play_sessions(covered)",
     "sp_app UPDATE play_sessions(ended_at)",
     "sp_app UPDATE play_sessions(last_seq)",
+    "sp_app UPDATE provider_events(processed_at)",
     "sp_app UPDATE publishers(name)",
     "sp_app UPDATE rate_limit_hits",
     "sp_app UPDATE refunds",
@@ -1904,6 +1936,8 @@
     "sp_app UPDATE streams",
     "sp_app UPDATE stripe_events(processed_at)",
     "sp_app UPDATE support_threads",
+    "sp_app UPDATE suppressions(reason)",
+    "sp_app UPDATE suppressions(source)",
     "sp_app UPDATE users",
     "sp_app UPDATE videos",
     "sp_app UPDATE visits",

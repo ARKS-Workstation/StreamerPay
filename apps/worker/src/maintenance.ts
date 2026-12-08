@@ -1,4 +1,9 @@
-import { pruneRateLimitHits, pruneSessions, pruneWebauthnChallenges } from '@sp/db';
+import {
+  pruneProviderEvents,
+  pruneRateLimitHits,
+  pruneSessions,
+  pruneWebauthnChallenges,
+} from '@sp/db';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
@@ -30,5 +35,18 @@ export const sessionPruneJob = (sql: postgres.Sql) =>
       const deleted = await pruneSessions(sql);
       const challenges = await pruneWebauthnChallenges(sql);
       context.log.info({ deleted, challenges }, 'pruned ended sessions and old challenges');
+    },
+  });
+
+/** Deletes processed webhook events after 90 days (they hold email addresses), daily at 04:13 UTC. */
+export const providerEventPruneJob = (sql: postgres.Sql) =>
+  defineJob<Record<string, never>>({
+    name: 'provider-event-prune',
+    cron: '13 4 * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 300,
+    handler: async (_payload, context) => {
+      const deleted = await pruneProviderEvents(sql);
+      context.log.info({ deleted }, 'pruned processed webhook events');
     },
   });

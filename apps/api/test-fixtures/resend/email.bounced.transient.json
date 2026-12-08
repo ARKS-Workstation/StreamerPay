@@ -1,0 +1,17 @@
+{
+  "type": "email.bounced",
+  "created_at": "2027-10-01T09:10:05.000Z",
+  "data": {
+    "created_at": "2027-10-01T09:10:00.000Z",
+    "email_id": "a1c0f6de-6a35-4c0e-9d6c-5a4b2d1e9f00",
+    "message_id": "<a1c0f6de-6a35-4c0e-9d6c-5a4b2d1e9f00@mail.streamerpay.example>",
+    "from": "StreamerPay <hello@mail.streamerpay.example>",
+    "to": ["full.mailbox@example.test"],
+    "subject": "Your receipt",
+    "bounce": {
+      "message": "The recipient's mailbox is full.",
+      "subType": "MailboxFull",
+      "type": "Transient"
+    }
+  }
+}

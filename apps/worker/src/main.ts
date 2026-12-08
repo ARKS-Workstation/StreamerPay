@@ -5,8 +5,9 @@ import postgres from 'postgres';
 
 import { heartbeatJob } from './heartbeat';
 import { registerJobs } from './jobs';
-import { rateLimitPruneJob, sessionPruneJob } from './maintenance';
+import { providerEventPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
+import { resendEventJob } from './resend';
 
 /**
  * Worker entry point. DATABASE_URL is the direct connection, not the pool. Jobs are registered
@@ -24,7 +25,17 @@ boss.on('error', (error) => {
 });
 
 await boss.start();
-await registerJobs(boss, [heartbeatJob(sql), rateLimitPruneJob(sql), sessionPruneJob(sql)], log);
+await registerJobs(
+  boss,
+  [
+    heartbeatJob(sql),
+    rateLimitPruneJob(sql),
+    sessionPruneJob(sql),
+    providerEventPruneJob(sql),
+    resendEventJob(sql),
+  ],
+  log,
+);
 log.info('worker started');
 
 let stopping = false;

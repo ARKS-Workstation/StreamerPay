@@ -307,8 +307,12 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
     await expect(asApp(db.sql, (tx) => tx`DELETE FROM suppressions`)).rejects.toThrow(
       /permission denied/,
     );
+    // Only an unsubscribe may become stricter (0019); a bounce stays a bounce.
     await expect(
       asApp(db.sql, (tx) => tx`UPDATE suppressions SET reason = 'manual'`),
+    ).rejects.toThrow(/only moves from unsubscribe/);
+    await expect(
+      asApp(db.sql, (tx) => tx`UPDATE suppressions SET email_normalized = 'other@lead.test'`),
     ).rejects.toThrow(/permission denied/);
   });
 

@@ -36,3 +36,20 @@ export {
   type SuppressionReason,
   type TransportMessage,
 } from './email';
+export {
+  isActionable,
+  parseResendEvent,
+  RESEND_ACTIONABLE_TYPES,
+  suppressionFromEvent,
+  type ResendActionableType,
+  type ResendEvent,
+} from './resend-events';
+export {
+  resendWebhookSecret,
+  SVIX_TOLERANCE_SECONDS,
+  svixSignature,
+  verifySvix,
+  type SvixFailure,
+  type SvixHeaders,
+  type SvixResult,
+} from './svix';

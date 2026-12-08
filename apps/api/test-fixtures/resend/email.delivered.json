@@ -1,0 +1,12 @@
+{
+  "type": "email.delivered",
+  "created_at": "2027-10-01T09:30:05.000Z",
+  "data": {
+    "created_at": "2027-10-01T09:30:00.000Z",
+    "email_id": "0b9a8c7d-6e5f-4a3b-2c1d-0e9f8a7b6c5d",
+    "message_id": "<0b9a8c7d-6e5f-4a3b-2c1d-0e9f8a7b6c5d@mail.streamerpay.example>",
+    "from": "StreamerPay <hello@mail.streamerpay.example>",
+    "to": ["buyer@example.test"],
+    "subject": "Your receipt"
+  }
+}

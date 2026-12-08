@@ -82,3 +82,13 @@ export {
   type SwitchState,
 } from './switches';
 export { suppressionReason, type SuppressionReason } from './suppressions';
+export {
+  applyResendEvent,
+  PROVIDER_EVENT_RETENTION_DAYS,
+  pruneProviderEvents,
+  RESEND_EVENT_JOB,
+  storeProviderEvent,
+  type ApplyResult,
+  type Provider,
+  type SuppressionDecision,
+} from './provider-events';
