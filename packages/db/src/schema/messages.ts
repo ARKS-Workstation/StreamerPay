@@ -95,6 +95,8 @@ export const messages = pgTable('messages', {
   /** Set from sent_at by a trigger for nudges (T32). */
   gateUntil: at('gate_until'),
   providerId: text('provider_id'),
+  /** A queued nudge cancelled by the streamer's action (T32). */
+  cancelledAt: at('cancelled_at'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 

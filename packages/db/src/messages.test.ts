@@ -26,39 +26,97 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
   }
 
   describe('nudges (T32)', () => {
-    const nudge = (creatorId: string, sentAt: string, key: string) => db.sql`
+    /** A nudge sent `hours` from now (future times, since a send time cannot be backdated). */
+    const nudge = (creatorId: string, hours: number, key: string) => db.sql`
       INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, sent_at)
-      VALUES ('streamer@example.test', ${creatorId}, 'nudge', 'nudge.missing_link', ${key}, ${sentAt})
+      VALUES ('streamer@example.test', ${creatorId}, 'nudge', 'nudge.missing_link', ${key},
+        now() + make_interval(hours => ${hours}))
     `;
 
     it('rejects a second nudge to a creator within 14 days and allows one at day 14', async () => {
       const { creatorId } = await seedCreator(db.sql, 'nudge_gap');
-      await nudge(creatorId, '2027-01-01T12:00:00Z', 'nudge:gap1');
-      await expect(nudge(creatorId, '2027-01-14T12:00:00Z', 'nudge:gap2')).rejects.toThrow(
+      const base = 10 * 24;
+      await nudge(creatorId, base, 'nudge:gap1');
+      await expect(nudge(creatorId, base + 13 * 24 + 23, 'nudge:gap2')).rejects.toThrow(
         /messages_one_nudge_per_gap/,
       );
-      await expect(nudge(creatorId, '2026-12-25T12:00:00Z', 'nudge:gap0')).rejects.toThrow(
+      await expect(nudge(creatorId, base - 9 * 24, 'nudge:gap0')).rejects.toThrow(
         /messages_one_nudge_per_gap/,
       );
-      await nudge(creatorId, '2027-01-15T12:00:00Z', 'nudge:gap3');
+      await nudge(creatorId, base + 14 * 24, 'nudge:gap3');
       // Another creator is not affected.
       const other = await seedCreator(db.sql, 'nudge_other');
-      await nudge(other.creatorId, '2027-01-02T12:00:00Z', 'nudge:other');
+      await nudge(other.creatorId, base + 24, 'nudge:other');
     });
 
     it('sets the gate from the sent time itself, whatever the application sends', async () => {
       const { creatorId } = await seedCreator(db.sql, 'nudge_gate');
-      const [row] = await db.sql<{ days: number }[]>`
+      const [row] = await db.sql<{ hours: number }[]>`
         INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, sent_at, gate_until)
-        VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', 'nudge:gate', '2027-02-01T00:00:00Z',
-          '2027-02-02T00:00:00Z')
-        RETURNING extract(day FROM gate_until - sent_at)::int AS days
+        VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', 'nudge:gate', now(), now() + interval '1 day')
+        RETURNING (extract(epoch FROM gate_until - sent_at) / 3600)::int AS hours
       `;
-      expect(row?.days).toBe(terms.nudge_min_gap_days);
+      expect(row?.hours).toBe(terms.nudge_min_gap_days * 24);
       // A queued nudge (not yet sent) holds no gate.
       await db.sql`
         INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key)
         VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', 'nudge:queued')
+      `;
+    });
+
+    it('keeps 14 whole days whatever the session time zone and its daylight-saving changes', async () => {
+      const { creatorId } = await seedCreator(db.sql, 'nudge_dst');
+      // Next year's 20 March, a week before Europe's clocks go forward.
+      const insert = (key: string, offset: string) =>
+        db.sql.begin(async (tx) => {
+          await tx`SET LOCAL TimeZone = 'Europe/Stockholm'`;
+          await tx`
+            INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, sent_at)
+            VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', ${key},
+              make_timestamptz(extract(year FROM now())::int + 1, 3, 20, 12, 0, 0, 'UTC') + ${offset}::interval)
+          `;
+        });
+      await insert('nudge:dst1', '0 hours');
+      await expect(insert('nudge:dst2', '335 hours')).rejects.toThrow(/messages_one_nudge_per_gap/);
+      await insert('nudge:dst3', '336 hours');
+    });
+
+    it('refuses a backdated nudge, and a provider ID without a send time', async () => {
+      const { creatorId } = await seedCreator(db.sql, 'nudge_back');
+      await expect(nudge(creatorId, -15 * 24, 'nudge:back')).rejects.toThrow(
+        /cannot be in the past/,
+      );
+      await expect(
+        db.sql`
+          INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, provider_id)
+          VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', 'nudge:unsent', 're_abc')
+        `,
+      ).rejects.toThrow(/messages_check/);
+    });
+
+    it('records a cancelled queued nudge, which can then never be sent', async () => {
+      const { creatorId } = await seedCreator(db.sql, 'nudge_cancel');
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key)
+        VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', 'nudge:cancel') RETURNING id
+      `;
+      await db.sql`UPDATE messages SET cancelled_at = now() WHERE id = ${row?.id ?? ''}`;
+      await expect(
+        db.sql`UPDATE messages SET sent_at = now() WHERE id = ${row?.id ?? ''}`,
+      ).rejects.toThrow(/a sent or cancelled message is a record/);
+    });
+
+    it('sends launch emails to viewers, never filed under a creator', async () => {
+      const { creatorId } = await seedCreator(db.sql, 'launch_c');
+      await expect(
+        db.sql`
+          INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key)
+          VALUES ('viewer@example.test', ${creatorId}, 'launch', 'launch.horror', 'launch:x')
+        `,
+      ).rejects.toThrow(/messages_check/);
+      await db.sql`
+        INSERT INTO messages (recipient, kind, template_id, idempotency_key)
+        VALUES ('viewer@example.test', 'launch', 'launch.horror', 'launch:y')
       `;
     });
 
@@ -71,7 +129,8 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
   describe('pre-engagement emails (T31)', () => {
     const sequence = (leadId: string, step: number) => db.sql`
       INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key)
-      VALUES ('lead@lead.test', ${leadId}, 'sequence', ${step}, ${`e${step}`}, ${`sequence:${leadId}:${step}:${randomUUID()}`})
+      SELECT email, id, 'sequence', ${step}, ${`e${step}`}, ${`sequence:${leadId}:${step}:${randomUUID()}`}
+      FROM leads WHERE id = ${leadId}
     `;
 
     it("AT-47 (database half) rejects a fourth email in a lead's sequence and any step twice", async () => {
@@ -132,7 +191,7 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
       await db.sql`UPDATE message_variants SET status = 'approved', approved_by = ${f}, approved_at = now() WHERE id = ${id}`;
       await expect(
         db.sql`UPDATE message_variants SET body_template = 'Changed' WHERE id = ${id}`,
-      ).rejects.toThrow(/approved variant's wording is fixed/);
+      ).rejects.toThrow(/approved variant's wording and approval are fixed/);
       await db.sql`UPDATE message_variants SET status = 'retired' WHERE id = ${id}`;
       await expect(
         db.sql`UPDATE message_variants SET status = 'approved' WHERE id = ${id}`,
@@ -140,6 +199,84 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
       await expect(
         asApp(db.sql, (tx) => tx`DELETE FROM message_variants WHERE id = ${id}`),
       ).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  describe('review of M0.15', () => {
+    it('never lets an approved variant go back to draft or change its approval', async () => {
+      const f = await founder('back_draft');
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO message_variants (step, slot, subject_template, body_template, status, approved_by, approved_at)
+        VALUES ('e3', 1, 'S', 'B', 'approved', ${f}, now()) RETURNING id
+      `;
+      const id = row?.id ?? '';
+      await expect(
+        db.sql`UPDATE message_variants SET status = 'draft', approved_by = NULL, approved_at = NULL WHERE id = ${id}`,
+      ).rejects.toThrow(/cannot go back to draft/);
+      const other = await founder('back_draft2');
+      await expect(
+        db.sql`UPDATE message_variants SET approved_by = ${other} WHERE id = ${id}`,
+      ).rejects.toThrow(/wording and approval are fixed/);
+    });
+
+    it("keeps a sent message's idempotency key, so the same key cannot be sent again", async () => {
+      const { creatorId } = await seedCreator(db.sql, 'rv_key');
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, sent_at)
+        VALUES ('s@example.test', ${creatorId}, 'recap', 'recap.daily', 'recap:rv:2027-05-01', now()) RETURNING id
+      `;
+      await expect(
+        db.sql`UPDATE messages SET idempotency_key = 'recap:rv:old' WHERE id = ${row?.id ?? ''}`,
+      ).rejects.toThrow(/a sent or cancelled message is a record/);
+    });
+
+    it("keeps one lead per address, fixes a lead's address, and sends a sequence only to it", async () => {
+      const leadId = await lead('rv_addr');
+      await expect(
+        db.sql`
+          INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+          VALUES ('rv_addr@lead.test', 'other-form@lead.test', ${randomUUID()}, true)
+        `,
+      ).rejects.toThrow(/leads_email_key/);
+      await expect(
+        asApp(
+          db.sql,
+          (tx) => tx`UPDATE leads SET email_normalized = 'zzz@old.test' WHERE id = ${leadId}`,
+        ),
+      ).rejects.toThrow(/permission denied/);
+      await asApp(db.sql, (tx) => tx`UPDATE leads SET status = 'in_sequence' WHERE id = ${leadId}`);
+      await expect(
+        db.sql`
+          INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key)
+          VALUES ('someone-else@lead.test', ${leadId}, 'sequence', 1, 'e1', 'sequence:rv_addr:1')
+        `,
+      ).rejects.toThrow(/messages_sequence_recipient/);
+    });
+
+    it("stores a reply only as ciphertext and the classifier's fixed answer", async () => {
+      const leadId = await lead('rv_reply');
+      const reply = (key: string, body: Buffer, classification: unknown) => db.sql`
+        INSERT INTO inbound_replies (sender, lead_id, provider_message_id, body_encrypted, body_key_version,
+          classification, model)
+        VALUES ('rv_reply@lead.test', ${leadId}, ${key}, ${body}, 1, ${db.sql.json(classification as never)}, 'claude-opus-5-5')
+      `;
+      await expect(reply('r1', Buffer.from('hi'), { category: 'other' })).rejects.toThrow(
+        /inbound_replies_body_encrypted_check/,
+      );
+      await expect(
+        reply('r2', Buffer.alloc(40, 1), { category: 'other', body: 'the full reply text' }),
+      ).rejects.toThrow(/inbound_replies_classification_check/);
+      await expect(
+        reply('r3', Buffer.alloc(40, 1), { category: 'other', summary: 'x'.repeat(201) }),
+      ).rejects.toThrow(/inbound_replies_classification_check/);
+      await reply('r4', Buffer.alloc(40, 1), {
+        category: 'interested',
+        channel_urls: ['https://twitch.tv/x'],
+        question_topics: [],
+        needs_human: false,
+        confidence: 'high',
+        summary: 'Wants to join.',
+      });
     });
   });
 
@@ -153,10 +290,10 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
     await db.sql`UPDATE messages SET provider_id = 'resend_123' WHERE id = ${id}`;
     await expect(
       db.sql`UPDATE messages SET provider_id = 'other' WHERE id = ${id}`,
-    ).rejects.toThrow(/a sent message is a record/);
+    ).rejects.toThrow(/a sent or cancelled message is a record/);
     await expect(
       db.sql`UPDATE messages SET recipient = 'x@example.test' WHERE id = ${id}`,
-    ).rejects.toThrow(/a sent message is a record/);
+    ).rejects.toThrow(/a sent or cancelled message is a record/);
     await expect(asApp(db.sql, (tx) => tx`DELETE FROM messages WHERE id = ${id}`)).rejects.toThrow(
       /permission denied/,
     );
@@ -196,7 +333,7 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
 
   it('keeps one lead per address and links a signed-up lead to its creator', async () => {
     await lead('dup');
-    await expect(lead('dup')).rejects.toThrow(/leads_email_normalized_key/);
+    await expect(lead('dup')).rejects.toThrow(/leads_email(_normalized)?_key/);
     const leadId = await lead('converts');
     await expect(
       db.sql`UPDATE leads SET status = 'signed_up' WHERE id = ${leadId}`,
@@ -210,7 +347,7 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
     await asApp(db.sql, async (tx) => {
       await tx`
         INSERT INTO inbound_replies (sender, lead_id, provider_message_id, body_encrypted, body_key_version)
-        VALUES ('reply@lead.test', ${leadId}, 'msg_1', ${Buffer.from([1, 2, 3])}, 1)
+        VALUES ('reply@lead.test', ${leadId}, 'msg_1', ${Buffer.alloc(40, 7)}, 1)
       `;
     });
     const columns = await db.sql<{ column_name: string }[]>`

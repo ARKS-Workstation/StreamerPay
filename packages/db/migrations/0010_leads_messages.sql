@@ -5,7 +5,7 @@
 -- de-duplicates against leads, creators and suppressions.
 CREATE TABLE leads (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
-  email text NOT NULL CHECK (email = lower(email) AND email LIKE '%_@_%'),
+  email text NOT NULL UNIQUE CHECK (email = lower(email) AND email LIKE '%_@_%'),
   email_normalized text NOT NULL UNIQUE CHECK (email_normalized = lower(email_normalized)),
   name text CHECK (name <> ''),
   -- When they filled in the form; E1 quotes it (11.2).
@@ -21,10 +21,17 @@ CREATE TABLE leads (
   -- The creator account the lead became.
   creator_id uuid UNIQUE REFERENCES creators (id),
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK ((status = 'signed_up') = (creator_id IS NOT NULL))
+  CHECK ((status = 'signed_up') = (creator_id IS NOT NULL)),
+  -- Sequence emails are tied to the lead's own address (messages_sequence_recipient).
+  UNIQUE (id, email)
 );
 --> statement-breakpoint
 CREATE INDEX leads_import_batch ON leads (import_batch_id);
+--> statement-breakpoint
+-- A lead's address never changes: a re-import of a changed address would restart its sequence.
+REVOKE UPDATE ON leads FROM sp_app;
+--> statement-breakpoint
+GRANT UPDATE (name, form_date, channel_url_hint, mx_ok, status, creator_id) ON leads TO sp_app;
 --> statement-breakpoint
 
 -- Addresses never emailed again (3.7, 11). Resend's bounce and complaint webhooks write here at once.
@@ -64,12 +71,18 @@ CREATE FUNCTION message_variants_frozen() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF OLD.status <> 'draft' AND (NEW.subject_template <> OLD.subject_template
-      OR NEW.body_template <> OLD.body_template OR NEW.step <> OLD.step OR NEW.slot <> OLD.slot) THEN
-    RAISE EXCEPTION 'an approved variant''s wording is fixed; write a new draft' USING ERRCODE = 'restrict_violation';
-  END IF;
+  -- Draft, then approved, then retired; a draft may also be retired. Never back.
   IF OLD.status = 'retired' AND NEW.status <> 'retired' THEN
     RAISE EXCEPTION 'a retired variant stays retired' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF OLD.status = 'approved' AND NEW.status = 'draft' THEN
+    RAISE EXCEPTION 'an approved variant cannot go back to draft; write a new draft' USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF OLD.status <> 'draft' AND (NEW.subject_template <> OLD.subject_template
+      OR NEW.body_template <> OLD.body_template OR NEW.step <> OLD.step OR NEW.slot <> OLD.slot
+      OR NEW.approved_by IS DISTINCT FROM OLD.approved_by OR NEW.approved_at IS DISTINCT FROM OLD.approved_at) THEN
+    RAISE EXCEPTION 'an approved variant''s wording and approval are fixed; write a new draft'
+      USING ERRCODE = 'restrict_violation';
   END IF;
   RETURN NEW;
 END
@@ -89,8 +102,11 @@ AS $$ SELECT 14 $$;
 GRANT EXECUTE ON FUNCTION nudge_min_gap_days() TO sp_app, sp_definer;
 --> statement-breakpoint
 
--- Every email and message sent (or about to be). A sequence email belongs to a lead; the others to
--- a creator.
+-- Every email and message sent (or about to be). A sequence email belongs to a lead and goes to its
+-- address. creator_id is always the recipient creator: service, recap and nudge messages go to one.
+-- A launch email (the notify-me email, 9.5) goes to a viewer and has no creator, so a viewer's
+-- address is never filed under a streamer. Any other agent-initiated message to a creator is a
+-- nudge (plan 11.4), which the gap below limits.
 CREATE TABLE messages (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
   recipient text NOT NULL CHECK (recipient = lower(recipient) AND recipient LIKE '%_@_%'),
@@ -106,10 +122,17 @@ CREATE TABLE messages (
   -- For a nudge: when the next one may go (T32); set from sent_at by a trigger.
   gate_until timestamptz,
   provider_id text UNIQUE,
+  -- A queued nudge cancelled by the streamer's action (T32).
+  cancelled_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK ((kind = 'sequence') = (sequence_step IS NOT NULL)),
   CHECK (kind <> 'sequence' OR lead_id IS NOT NULL),
-  CHECK (kind = 'sequence' OR creator_id IS NOT NULL),
+  CHECK (kind IN ('sequence', 'launch') OR creator_id IS NOT NULL),
+  CHECK (kind <> 'launch' OR creator_id IS NULL),
+  -- The provider accepted it, so it was sent.
+  CHECK (provider_id IS NULL OR sent_at IS NOT NULL),
+  CHECK (cancelled_at IS NULL OR sent_at IS NULL),
+  CONSTRAINT messages_sequence_recipient FOREIGN KEY (lead_id, recipient) REFERENCES leads (id, email),
   CHECK ((kind = 'nudge' AND sent_at IS NOT NULL) = (gate_until IS NOT NULL)),
   CHECK (gate_until IS NULL OR gate_until > sent_at),
   -- At most 3 pre-engagement emails per lead (T31).
@@ -130,7 +153,13 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF NEW.kind = 'nudge' AND NEW.sent_at IS NOT NULL THEN
-    NEW.gate_until := NEW.sent_at + make_interval(days => nudge_min_gap_days());
+    -- A nudge's send time is recorded when it goes, not backdated: a backdated time would hide it
+    -- from the gap.
+    IF (TG_OP = 'INSERT' OR OLD.sent_at IS NULL) AND NEW.sent_at < now() - interval '1 hour' THEN
+      RAISE EXCEPTION 'a nudge''s send time cannot be in the past' USING ERRCODE = 'check_violation';
+    END IF;
+    -- In whole hours, so the session time zone (and its daylight-saving changes) cannot shorten it.
+    NEW.gate_until := NEW.sent_at + make_interval(hours => 24 * nudge_min_gap_days());
   ELSE
     NEW.gate_until := NULL;
   END IF;
@@ -138,7 +167,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE OF kind, sent_at, gate_until ON messages
+CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON messages
   FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate();
 --> statement-breakpoint
 -- A sent message is a record: only its provider ID may still be filled in.
@@ -146,14 +175,16 @@ CREATE FUNCTION messages_sent_fixed() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF OLD.sent_at IS NOT NULL AND (
+  IF (OLD.sent_at IS NOT NULL OR OLD.cancelled_at IS NOT NULL) AND (
     NEW.sent_at IS DISTINCT FROM OLD.sent_at OR NEW.recipient <> OLD.recipient OR NEW.kind <> OLD.kind
     OR NEW.creator_id IS DISTINCT FROM OLD.creator_id OR NEW.lead_id IS DISTINCT FROM OLD.lead_id
     OR NEW.sequence_step IS DISTINCT FROM OLD.sequence_step OR NEW.template_id <> OLD.template_id
-    OR NEW.variant_id IS DISTINCT FROM OLD.variant_id
+    OR NEW.variant_id IS DISTINCT FROM OLD.variant_id OR NEW.idempotency_key <> OLD.idempotency_key
+    OR NEW.created_at <> OLD.created_at OR NEW.gate_until IS DISTINCT FROM OLD.gate_until
+    OR NEW.cancelled_at IS DISTINCT FROM OLD.cancelled_at
     OR (OLD.provider_id IS NOT NULL AND NEW.provider_id IS DISTINCT FROM OLD.provider_id)
   ) THEN
-    RAISE EXCEPTION 'a sent message is a record and does not change' USING ERRCODE = 'restrict_violation';
+    RAISE EXCEPTION 'a sent or cancelled message is a record and does not change' USING ERRCODE = 'restrict_violation';
   END IF;
   RETURN NEW;
 END
@@ -172,10 +203,17 @@ CREATE TABLE inbound_replies (
   lead_id uuid REFERENCES leads (id),
   creator_id uuid REFERENCES creators (id),
   provider_message_id text NOT NULL UNIQUE,
-  body_encrypted bytea NOT NULL,
+  -- AES-256-GCM: a 12-byte nonce and a 16-byte tag around at least one byte.
+  body_encrypted bytea NOT NULL CHECK (octet_length(body_encrypted) >= 29),
   body_key_version smallint NOT NULL CHECK (body_key_version >= 1),
   -- The classifier's fixed JSON answer, including its confidence (11.3, P23).
-  classification jsonb CHECK (classification IS NULL OR jsonb_typeof(classification) = 'object'),
+  -- Only the fixed fields of the answer, with a one-line summary: never the reply text itself.
+  classification jsonb CHECK (classification IS NULL OR (
+    jsonb_typeof(classification) = 'object'
+    AND classification - ARRAY['category', 'channel_urls', 'question_topics', 'needs_human', 'confidence', 'summary']
+        = '{}'::jsonb
+    AND coalesce(length(classification ->> 'summary'), 0) <= 200
+  )),
   model text,
   -- A founder's correction of the category, used to measure the classifier.
   human_label text CHECK (human_label IN (
