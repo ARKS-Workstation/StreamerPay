@@ -1,0 +1,13 @@
+/*
+ * Page basics on the tokens (design 2, 5.4): the page colour and text colour of the theme, and no
+ * default body margin. Imported once by the web app's root layout, after tokens.css.
+ */
+html {
+  background-color: var(--sp-bg);
+  color: var(--sp-text);
+}
+
+body {
+  margin: 0;
+  font-family: var(--sp-font-sans);
+}

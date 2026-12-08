@@ -16,3 +16,11 @@ export {
   type Rgb,
 } from './color';
 export { BANNED_PHRASES, copyProblems, SALES_QUALIFIER, sentences } from './copy';
+export {
+  DEFAULT_THEME,
+  THEME_COOKIE,
+  themeCookie,
+  themeFromCookie,
+  THEMES,
+  type ThemeSetting,
+} from './theme';

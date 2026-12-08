@@ -9,7 +9,10 @@
     "./tokens": "./tokens.ts",
     "./tokens.css": "./tokens.css",
     "./tokens.email": "./tokens.email.ts",
-    "./tokens.engine.json": "./tokens.engine.json"
+    "./tokens.engine.json": "./tokens.engine.json",
+    "./tokens.gallery.css": "./tokens.gallery.css",
+    "./base.css": "./base.css",
+    "./theme": "./src/theme.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

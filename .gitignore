@@ -29,3 +29,7 @@ test-results/
 
 # Reviewers' throwaway probe tests (never committed; deleted after each review)
 zz-probe-*
+
+# Playwright output
+test-results/
+playwright-report/

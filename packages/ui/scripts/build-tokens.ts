@@ -2,7 +2,8 @@
  * Generates the token outputs from `tokens.ts` (design 12.1): `tokens.css` (the custom properties
  * of Appendix A), `tokens.email.ts` (hex values for React Email's inline styles) and
  * `tokens.engine.json` (for the SDKs: hex and 0-1 sRGB floats, sizes at the 1080p reference,
- * durations in seconds, easings as cubic-bezier control points).
+ * durations in seconds, easings as cubic-bezier control points), and the `/dev/design` swatches
+ * (`tokens.gallery.css`).
  *
  *   pnpm --filter @sp/ui tokens          writes the three files
  *   pnpm --filter @sp/ui tokens --check  exits 1 if any is stale
@@ -269,12 +270,28 @@ export function renderEngine(): string {
   return `${json(engine)}\n`;
 }
 
+/**
+ * Swatches for the `/dev/design` gallery: one rule per colour token, since the CSP forbids inline
+ * style attributes. `data-swatch="<token>"` fills an element with that token's colour.
+ */
+export function renderGalleryCss(): string {
+  const rules = [...Object.keys(colors), 'game'].map(
+    (token) => `[data-swatch="${token}"] { background-color: var(--sp-${token}); }`,
+  );
+  return `/* ${HEADER} */
+/* Swatches for /dev/design only. */
+
+${rules.join('\n')}
+`;
+}
+
 /** Every generated file, by its path under packages/ui. */
 export function generate(): Record<string, string> {
   return {
     'tokens.css': renderCss(),
     'tokens.email.ts': renderEmail(),
     'tokens.engine.json': renderEngine(),
+    'tokens.gallery.css': renderGalleryCss(),
   };
 }
 

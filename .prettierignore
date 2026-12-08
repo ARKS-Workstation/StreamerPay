@@ -17,3 +17,4 @@ packages/db/schema-snapshot.json
 packages/ui/tokens.css
 packages/ui/tokens.email.ts
 packages/ui/tokens.engine.json
+packages/ui/tokens.gallery.css

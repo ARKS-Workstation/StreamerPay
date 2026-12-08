@@ -67,6 +67,11 @@ jobs:
       - run: pnpm build
       # The worker's bundle must render email (founder alerts, receipts) as deployed.
       - run: pnpm --filter @sp/worker render-check
+      # The production build holds no development-only page, such as /dev/design (design 12.7).
+      - run: pnpm --filter @sp/web check:routes
+      # UI checks in Chromium against the dev server (design 12.7).
+      - run: pnpm --filter @sp/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @sp/web test:ui
 
   secrets:
     name: Secret scan

@@ -17,19 +17,23 @@ export function errorResponse(
 export type JsonBody = { ok: true; value: unknown } | { ok: false; response: Response };
 
 /**
- * Reads a JSON request body of at most `maxBytes`, refusing anything else: another content type
- * (415), a larger body, whether declared or streamed (413), or invalid UTF-8 or JSON (400).
+ * Reads a request body of at most `maxBytes` as UTF-8 text, refusing another content type (415),
+ * a larger body, whether declared or streamed (413), or invalid UTF-8 (400).
  */
-export async function readJsonBody(request: Request, maxBytes: number): Promise<JsonBody> {
-  const type = request.headers.get('content-type') ?? '';
-  if (!/^application\/json\s*(;|$)/i.test(type)) {
+async function readLimitedText(
+  request: Request,
+  maxBytes: number,
+  type: RegExp,
+  expected: string,
+): Promise<{ ok: true; text: string } | { ok: false; response: Response }> {
+  if (!type.test(request.headers.get('content-type') ?? '')) {
     return {
       ok: false,
-      response: errorResponse(request, 415, 'unsupported_media_type', 'Send JSON.'),
+      response: errorResponse(request, 415, 'unsupported_media_type', `Send ${expected}.`),
     };
   }
-  const tooLarge = (): JsonBody => ({
-    ok: false,
+  const tooLarge = () => ({
+    ok: false as const,
     response: errorResponse(request, 413, 'payload_too_large', 'The request is too large.'),
   });
   const declared = Number(request.headers.get('content-length'));
@@ -50,15 +54,31 @@ export async function readJsonBody(request: Request, maxBytes: number): Promise<
       chunks.push(value);
     }
   }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   try {
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return { ok: true, value: JSON.parse(text) as unknown };
+    return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return {
+      ok: false,
+      response: errorResponse(request, 400, 'invalid_request', 'The request is not valid text.'),
+    };
+  }
+}
+
+/**
+ * Reads a JSON request body of at most `maxBytes`, refusing anything else: another content type
+ * (415), a larger body, whether declared or streamed (413), or invalid UTF-8 or JSON (400).
+ */
+export async function readJsonBody(request: Request, maxBytes: number): Promise<JsonBody> {
+  const body = await readLimitedText(request, maxBytes, /^application\/json\s*(;|$)/i, 'JSON');
+  if (!body.ok) return body;
+  try {
+    return { ok: true, value: JSON.parse(body.text) as unknown };
   } catch {
     return {
       ok: false,
@@ -70,4 +90,18 @@ export async function readJsonBody(request: Request, maxBytes: number): Promise<
       ),
     };
   }
+}
+
+/** Reads an HTML form post (urlencoded) of at most `maxBytes`, with the same refusals. */
+export async function readFormBody(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; value: URLSearchParams } | { ok: false; response: Response }> {
+  const body = await readLimitedText(
+    request,
+    maxBytes,
+    /^application\/x-www-form-urlencoded\s*(;|$)/i,
+    'a form',
+  );
+  return body.ok ? { ok: true, value: new URLSearchParams(body.text) } : body;
 }
