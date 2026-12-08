@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
-  customType,
   date,
   jsonb,
   pgTable,
@@ -11,6 +10,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { bytea } from './columns.js';
 import { creators, users } from './people.js';
 
 /** Typed views of the lead and message tables created by migrations/0009_leads_messages.sql. */
@@ -20,7 +20,6 @@ const id = () =>
   uuid('id')
     .primaryKey()
     .default(sql`uuidv7()`);
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 export const LEAD_STATUSES = [
   'imported',

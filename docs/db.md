@@ -102,6 +102,17 @@ Migrations `0009_extensions` (`btree_gist`, run as the connecting user) and `001
 - **`inbound_replies`.** Reply bodies are stored only encrypted by the application (at least an AES-GCM nonce, tag and one byte), with their key version, plus the classifier's fixed answer (category, channel URLs, question topics, needs-human, confidence and a summary of at most 200 characters, never the reply text) and model, and a founder's correction.
 - **`funnel_events`.** Append-only stage events (`lead.imported`, `lead.engaged`, ...) per lead or creator (P32).
 
+## Payouts and game data
+
+Migration `0011_payouts_game` (plan 4.1 Payouts and Game, 4.2, 7, 8).
+
+- **`payout_profiles`.** Bank details per creator, one row per version: a change is a new version, never an edit. The details are stored only encrypted by the application (AES-256-GCM, key outside the database) with their key version, and the account number only as a keyed hash (`account_hmac`) with its key version. The application can record only the sanctions check, verification and a "needs update" flag on a version.
+- **`payout_batches`.** One per month (`period` is the month's first day), moving only forward: draft, approved (by a founder, with the time), exported (with only the bank file's SHA-256), closed.
+- **`payouts`.** One per creator per batch, for a positive amount on a named profile version; never negative, never a debit (7.1). It moves included, exported, then paid (with its bank reference and time) or failed (with the bank's reason). Batch, payee, profile and amount never change.
+- **`payout_items`.** The ledger lines a payout pays, only lines on the payee's own creator account. A line sits in at most one unreleased item (partial unique index); a failed payout releases its items once, and the line can then be paid in a later batch. At COMMIT a payout's amount must equal the net of its lines.
+- **Game.** `device_codes` (RFC 8628 activation: the device code only as a SHA-256, an 8-letter user code from `BCDFGHJKLMNPQRSTVWXZ`, one pending activation per user code), `devices` (one per install and game; a random install ID, no hardware serials), `licence_tokens` (what revocation needs, not the token), `releases`, `play_sessions` (`covered` is an `int4multirange` of minutes since the Unix epoch, so a licence's playtime is the length of the union of its sessions' minutes), `game_events` (idempotent by the client's event UUID, never changed) and `crash_reports`.
+- **Releases never go backwards.** `UNIQUE (game_id, platform, channel, manifest_seq)`, and a trigger, serialized per game, platform and channel, requires each new manifest's sequence to be above the latest. A signed release never changes except recording its hash check and then its publishing, which needs the hash check. A rollback is a new manifest with a higher sequence pointing at the older build.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

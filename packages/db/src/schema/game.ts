@@ -1,0 +1,125 @@
+import { sql } from 'drizzle-orm';
+import { bigint, boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+import { bytea, int4multirange } from './columns.js';
+import { entitlements, games } from './commerce.js';
+import { users } from './people.js';
+
+/** Typed views of the game tables created by migrations/0011_payouts_game.sql. */
+
+const at = (name: string) => timestamp(name, { withTimezone: true });
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+
+export const GAME_PLATFORMS = ['windows', 'macos'] as const;
+export const RELEASE_CHANNELS = ['stable', 'playtest', 'early'] as const;
+
+export const deviceCodes = pgTable('device_codes', {
+  id: id(),
+  userCode: text('user_code').notNull(),
+  deviceCodeHash: text('device_code_hash').notNull(),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  installId: uuid('install_id').notNull(),
+  platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
+  deviceName: text('device_name').notNull(),
+  status: text('status', { enum: ['pending', 'approved', 'denied', 'expired', 'consumed'] })
+    .notNull()
+    .default('pending'),
+  expiresAt: at('expires_at').notNull(),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedAt: at('approved_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const devices = pgTable('devices', {
+  id: id(),
+  installId: uuid('install_id').notNull(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
+  firstSeen: at('first_seen').notNull().defaultNow(),
+  lastSeen: at('last_seen').notNull().defaultNow(),
+});
+
+export const licenceTokens = pgTable('licence_tokens', {
+  jti: uuid('jti').primaryKey(),
+  kid: text('kid').notNull(),
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  installId: uuid('install_id').notNull(),
+  issuedAt: at('issued_at').notNull().defaultNow(),
+  expiresAt: at('expires_at').notNull(),
+  revokedAt: at('revoked_at'),
+});
+
+export const releases = pgTable('releases', {
+  id: id(),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
+  channel: text('channel', { enum: RELEASE_CHANNELS }).notNull(),
+  version: text('version').notNull(),
+  manifestSeq: bigint('manifest_seq', { mode: 'bigint' }).notNull(),
+  required: boolean('required').notNull(),
+  minSupported: text('min_supported').notNull(),
+  sizeBytes: bigint('size_bytes', { mode: 'bigint' }).notNull(),
+  sha256: text('sha256').notNull(),
+  hashVerifiedAt: at('hash_verified_at'),
+  objectKey: text('object_key').notNull(),
+  /** The exact signed manifest bytes. */
+  manifest: bytea('manifest').notNull(),
+  signature: bytea('signature').notNull(),
+  keyId: text('key_id').notNull(),
+  publishedAt: at('published_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const playSessions = pgTable('play_sessions', {
+  sessionId: uuid('session_id').primaryKey(),
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  installId: uuid('install_id').notNull(),
+  version: text('version').notNull(),
+  platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
+  /** Minutes played, as minutes since the Unix epoch. */
+  covered: int4multirange('covered').notNull().default('{}'),
+  lastSeq: integer('last_seq').notNull().default(0),
+  startedAt: at('started_at').notNull(),
+  endedAt: at('ended_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const gameEvents = pgTable('game_events', {
+  eventId: uuid('event_id').primaryKey(),
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  type: text('type').notNull(),
+  chapterId: text('chapter_id'),
+  occurredAt: at('occurred_at').notNull(),
+  receivedAt: at('received_at').notNull().defaultNow(),
+});
+
+export const crashReports = pgTable('crash_reports', {
+  id: id(),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  installId: uuid('install_id').notNull(),
+  version: text('version').notNull(),
+  platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
+  signatureHash: text('signature_hash').notNull(),
+  logObjectKey: text('log_object_key'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
