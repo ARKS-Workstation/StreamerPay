@@ -1,0 +1,90 @@
+/* The code chip and the copy field (design 6.2, 7.2). Tokens only (2.5). */
+
+/* Code chip: the whole chip is one button; its shortcut keycap sits next to it. */
+.chipWrap {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+  box-sizing: border-box;
+  padding: var(--sp-space-8) var(--sp-space-12) var(--sp-space-8) var(--sp-space-16);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    background-color: var(--sp-surface-3);
+  }
+}
+
+/* Creator codes are always upper case, with +0.04em tracking (4.3). */
+.code {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.action {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+.glyph {
+  display: inline-grid;
+}
+
+.glyph > * {
+  grid-area: 1 / 1;
+}
+
+.shortcut {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .shortcut {
+    display: inline-grid;
+  }
+}
+
+/* Copy field: read-only mono text, cut in the middle, and a Copy button. */
+.field {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  min-width: 0;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: var(--sp-control-md);
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 var(--sp-space-12);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-1);
+  color: var(--sp-text);
+  white-space: nowrap;
+}
+
+.start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.end {
+  flex: none;
+}

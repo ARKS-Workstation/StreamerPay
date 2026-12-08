@@ -1,0 +1,133 @@
+/* The console's data table (design 7.2 Ops console). Tokens only (2.5). */
+
+.wrap {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+}
+
+.filter {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--sp-space-4) 0 var(--sp-space-12);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text);
+}
+
+.scroll {
+  overflow: auto;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: var(--sp-z-sticky);
+  height: var(--sp-control-md);
+  padding: 0 var(--sp-space-12);
+  border-bottom: 1px solid var(--sp-border);
+  background-color: var(--sp-surface-1);
+  color: var(--sp-text-2);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table td {
+  height: var(--sp-control-md);
+  padding: 0 var(--sp-space-12);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.compact th,
+.compact td {
+  height: var(--sp-control-sm);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.end {
+  text-align: right;
+}
+
+.table th.end {
+  text-align: right;
+}
+
+.numeric {
+  font-family: var(--sp-font-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sort {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.row {
+  outline: none;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover td {
+    background-color: var(--sp-surface-2);
+  }
+}
+
+.row:focus-visible td {
+  background-color: var(--sp-surface-2);
+}
+
+.row:focus-visible td:first-child {
+  box-shadow: inset 0 0 0 2px var(--sp-focus);
+}
+
+/* A selected row: a 2px accent bar on its left (7.2). */
+.row[aria-selected='true'] td:first-child {
+  box-shadow: inset 2px 0 0 var(--sp-accent);
+}
+
+.state {
+  padding: var(--sp-space-24) var(--sp-space-16);
+}
+
+.skeletonCell {
+  display: block;
+  width: 60%;
+  height: 12px;
+}
+
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+  color: var(--sp-danger);
+}

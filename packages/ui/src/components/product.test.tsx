@@ -1,0 +1,361 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  CodeChip,
+  CopyField,
+  DataTable,
+  maskSecret,
+  Money,
+  MONEY_MASK,
+  MoneyStateChip,
+  splitForTruncation,
+  StreamerSafeProvider,
+  useStreamerSafe,
+  type Column,
+} from './index';
+
+/** user-event installs its own clipboard on setup(); read what was copied back from it. */
+const clipboardText = () => navigator.clipboard.readText();
+
+beforeEach(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  document.body.innerHTML = '';
+});
+
+describe('Money (design 4.3, 7.2, 8.1)', () => {
+  it('shows dollars and cents in its mono size, zero in text-3', () => {
+    render(
+      <>
+        <Money cents={120_450n} size="mono-xl" />
+        <Money cents={0n} />
+      </>,
+    );
+    expect(screen.getByText('$1,204.50').className).toContain('t-mono-xl');
+    expect(screen.getByText('$0.00').getAttribute('data-money')).toBe('zero');
+  });
+
+  it('never puts a masked amount in the DOM, not even for screen readers', () => {
+    const { container } = render(
+      <StreamerSafeProvider initial>
+        <Money cents={987_654n} size="mono-display" countUp="earned:maya:cleared" />
+        <Money cents={-420n} negativeNote="Your balance is below zero after a refund." />
+      </StreamerSafeProvider>,
+    );
+    const html = container.innerHTML;
+    for (const leak of ['9,876.54', '9876', '987654', '4.20', '420', 'below zero']) {
+      expect(html).not.toContain(leak);
+    }
+    expect(screen.getAllByRole('img', { name: 'Amount hidden' })).toHaveLength(2);
+    expect(screen.getAllByText(MONEY_MASK)).toHaveLength(2);
+    // Masked, a figure does not count up and does not record what it showed.
+    expect(window.localStorage.getItem('earned:maya:cleared')).toBeNull();
+  });
+
+  it('masks and unmasks when the mode changes', async () => {
+    const user = userEvent.setup();
+    function Toggle() {
+      const safe = useStreamerSafe();
+      return (
+        <button type="button" onClick={() => safe.setOn(!safe.on)}>
+          Streamer-safe
+        </button>
+      );
+    }
+    const { container } = render(
+      <StreamerSafeProvider>
+        <Toggle />
+        <Money cents={762n} />
+      </StreamerSafeProvider>,
+    );
+    expect(container.textContent).toContain('$7.62');
+    await user.click(screen.getByRole('button', { name: 'Streamer-safe' }));
+    expect(container.innerHTML).not.toContain('7.62');
+    await user.click(screen.getByRole('button', { name: 'Streamer-safe' }));
+    expect(container.textContent).toContain('$7.62');
+  });
+
+  it('shows a negative amount in danger with its icon and sentence', () => {
+    render(<Money cents={-420n} negativeNote="We'll take it out of your next earnings." />);
+    const figure = screen.getByText('−$4.20');
+    expect(figure.querySelector('svg')).not.toBeNull();
+    expect(screen.getByText("We'll take it out of your next earnings.")).toBeTruthy();
+  });
+
+  it('counts up through the count-up hook when unmasked', () => {
+    window.localStorage.setItem('k', '500');
+    document.documentElement.dataset.motion = 'reduce';
+    render(<Money cents={1262n} countUp="k" />);
+    expect(screen.getByText('+$7.62')).toBeTruthy();
+    expect(window.localStorage.getItem('k')).toBe('1262');
+    delete document.documentElement.dataset.motion;
+  });
+});
+
+describe('MoneyStateChip (design 2.3, 7.2)', () => {
+  it('gives every state its word and icon, never colour alone', () => {
+    const states = [
+      'pending',
+      'reserved',
+      'held',
+      'cleared',
+      'in_payout',
+      'paid',
+      'reversed',
+    ] as const;
+    render(
+      <>
+        {states.map((state) => (
+          <MoneyStateChip key={state} state={state} />
+        ))}
+      </>,
+    );
+    const labels = Array.from(document.querySelectorAll('[data-state-chip]')).map((chip) => [
+      chip.getAttribute('data-state-chip'),
+      chip.textContent,
+      Boolean(chip.querySelector('svg')),
+    ]);
+    expect(labels).toEqual([
+      ['pending', 'Pending', true],
+      ['reserved', 'Reserved', true],
+      ['held', 'Held', true],
+      ['cleared', 'Cleared', true],
+      ['in_payout', 'In payout', true],
+      ['paid', 'Paid', true],
+      ['reversed', 'Reversed', true],
+    ]);
+  });
+
+  it('explains its state in a tooltip, reachable by keyboard', async () => {
+    const user = userEvent.setup();
+    render(
+      <MoneyStateChip state="cleared" explanation="Yours. It goes out with your next payout." />,
+    );
+    await user.tab();
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      'Yours. It goes out with your next payout.',
+    );
+  });
+});
+
+describe('CodeChip (design 6.2, 7.2)', () => {
+  it('is one button that copies the code, says so, and reverts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<CodeChip code="maya" shortcut="c" />);
+    const chip = screen.getByRole('button', { name: 'Copy code MAYA' });
+    await user.click(chip);
+    expect(await clipboardText()).toBe('MAYA');
+    expect(screen.getByRole('button', { name: 'Copied code MAYA' })).toBe(chip);
+    expect(chip.classList.contains('sp-copied')).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('Copied');
+    act(() => {
+      vi.advanceTimersByTime(1600);
+    });
+    expect(screen.getByRole('button', { name: 'Copy code MAYA' })).toBe(chip);
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('shows only the code inside the button, so its name holds its label (WCAG 2.5.3)', () => {
+    render(<CodeChip code="maya" shortcut="c" />);
+    const chip = screen.getByRole('button', { name: 'Copy code MAYA' });
+    expect(chip.textContent).toBe('MAYA');
+    expect(chip.getAttribute('aria-keyshortcuts')).toBe('c');
+    // The shortcut is a keycap next to the chip, not part of its label (design 8.2).
+    const key = screen.getByText('c');
+    expect(key.tagName.toLowerCase()).toBe('kbd');
+    expect(chip.contains(key)).toBe(false);
+  });
+});
+
+describe('CopyField (design 7.2, 8.1)', () => {
+  it('cuts long values in the middle, keeping the domain and the code', () => {
+    expect(splitForTruncation('streamerpay.example/games/horror?code=MAYA')).toEqual([
+      'streamerpay.example/games',
+      '/horror?code=MAYA',
+    ]);
+    expect(maskSecret('streamerpay.example/o#k3y5ecr3tt0k3n')).toBe(
+      'streamerpay.example/o#••••••••',
+    );
+  });
+
+  it('copies the value', async () => {
+    const user = userEvent.setup();
+    render(
+      <CopyField label="Link for Horror" value="streamerpay.example/games/horror?code=MAYA" />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Copy Link for Horror' }));
+    expect(await clipboardText()).toBe('streamerpay.example/games/horror?code=MAYA');
+    expect(screen.getByRole('status').textContent).toBe('Copied Link for Horror');
+  });
+
+  it('keeps a secret out of the DOM until Reveal, and copies it all the same', async () => {
+    const user = userEvent.setup();
+    const secret = 'streamerpay.example/o#k3y5ecr3tt0k3n';
+    const { container } = render(<CopyField label="Overlay URL" value={secret} secret />);
+    expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
+    await user.click(screen.getByRole('button', { name: 'Copy Overlay URL' }));
+    expect(await clipboardText()).toBe(secret);
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(container.textContent).toContain('k3y5ecr3tt0k3n');
+  });
+
+  it('cannot reveal a secret in streamer-safe mode, but still copies', async () => {
+    const user = userEvent.setup();
+    const secret = 'streamerpay.example/o#k3y5ecr3tt0k3n';
+    const { container } = render(
+      <StreamerSafeProvider initial>
+        <CopyField label="Overlay URL" value={secret} secret />
+      </StreamerSafeProvider>,
+    );
+    const reveal = screen.getByRole('button', { name: 'Reveal' });
+    expect(reveal.getAttribute('aria-disabled')).toBe('true');
+    await user.click(reveal);
+    expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
+    await user.click(screen.getByRole('button', { name: 'Copy Overlay URL' }));
+    expect(await clipboardText()).toBe(secret);
+  });
+});
+
+describe('DataTable (design 7.2, 8.2)', () => {
+  interface Sale {
+    id: string;
+    game: string;
+    cents: bigint;
+  }
+  const rows: Sale[] = [
+    { id: 'a', game: 'Horror', cents: 762n },
+    { id: 'b', game: 'Cozy', cents: 508n },
+    { id: 'c', game: 'SZR racing', cents: 1204n },
+  ];
+  const columns: Column<Sale>[] = [
+    { key: 'game', header: 'Game', render: (r) => r.game, sortable: true },
+    {
+      key: 'amount',
+      header: 'Amount',
+      render: (r) => <Money cents={r.cents} />,
+      numeric: true,
+      sortable: true,
+    },
+  ];
+
+  it('sorts from its headers and says how it is sorted', async () => {
+    const user = userEvent.setup();
+    const onSortChange = vi.fn();
+    render(
+      <DataTable
+        label="Sales"
+        columns={columns}
+        rows={rows}
+        rowId={(r) => r.id}
+        sort={{ key: 'game', direction: 'ascending' }}
+        onSortChange={onSortChange}
+      />,
+    );
+    const [game, amount] = screen.getAllByRole('columnheader');
+    expect(game?.getAttribute('aria-sort')).toBe('ascending');
+    expect(amount?.getAttribute('aria-sort')).toBe('none');
+    await user.click(screen.getByRole('button', { name: 'Game' }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ key: 'game', direction: 'descending' });
+    await user.click(screen.getByRole('button', { name: 'Amount' }));
+    expect(onSortChange).toHaveBeenLastCalledWith({ key: 'amount', direction: 'ascending' });
+  });
+
+  it('moves with j and k, opens with Enter and selects with x', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    let selected = new Set<string>();
+    const { rerender } = render(
+      <DataTable
+        label="Sales"
+        columns={columns}
+        rows={rows}
+        rowId={(r) => r.id}
+        selected={selected}
+        onSelectedChange={(next) => (selected = next)}
+        onOpen={onOpen}
+      />,
+    );
+    const table = screen.getByRole('table', { name: 'Sales' });
+    const bodyRows = () => Array.from(table.querySelectorAll('tbody tr'));
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement).toBe(bodyRows()[0]);
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(bodyRows()[1]);
+    await user.keyboard('j');
+    await user.keyboard('k');
+    expect(document.activeElement).toBe(bodyRows()[1]);
+    await user.keyboard('{Enter}');
+    expect(onOpen).toHaveBeenCalledWith(rows[1]);
+    await user.keyboard('x');
+    expect([...selected]).toEqual(['b']);
+    rerender(
+      <DataTable
+        label="Sales"
+        columns={columns}
+        rows={rows}
+        rowId={(r) => r.id}
+        selected={selected}
+        onSelectedChange={(next) => (selected = next)}
+      />,
+    );
+    expect(bodyRows()[1]?.getAttribute('aria-selected')).toBe('true');
+    // Amounts are right-aligned mono cells.
+    expect(screen.getByText('$7.62').closest('td')?.className).toMatch(/numeric/);
+  });
+
+  it('shows skeleton rows, an error with Retry, an empty state and removable filters', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const onRemove = vi.fn();
+    const { rerender } = render(
+      <DataTable label="Sales" columns={columns} rows={[]} rowId={(r) => r.id} status="loading" />,
+    );
+    expect(screen.getByRole('table').getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelectorAll('[data-skeleton]')).toHaveLength(6);
+    rerender(
+      <DataTable
+        label="Sales"
+        columns={columns}
+        rows={[]}
+        rowId={(r) => r.id}
+        status="error"
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('The table could not load.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalled();
+    rerender(
+      <DataTable
+        label="Sales"
+        columns={columns}
+        rows={[]}
+        rowId={(r) => r.id}
+        filters={[{ label: 'Game: Horror', onRemove }]}
+        empty={{
+          title: 'No sales yet.',
+          body: 'Your first one shows up here the moment it happens.',
+        }}
+      />,
+    );
+    expect(screen.getByText('No sales yet.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove filter Game: Horror' }));
+    expect(onRemove).toHaveBeenCalled();
+  });
+});

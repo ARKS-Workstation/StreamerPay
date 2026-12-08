@@ -5,7 +5,8 @@ import type { LucideIcon } from 'lucide-react';
  * stroke 2 at 16 and 1.5 above (thin strokes break up when small), in the text colour around it.
  * An icon is decorative unless it carries a `label`, which makes it an image with that name.
  */
-export type IconSize = 16 | 20 | 24;
+/** 16, 20 or 24px (design 5.5); 14px only inside money state chips (7.2). */
+export type IconSize = 14 | 16 | 20 | 24;
 
 export function Icon({
   icon: Glyph,
@@ -21,7 +22,7 @@ export function Icon({
   return (
     <Glyph
       size={size}
-      strokeWidth={size === 16 ? 2 : 1.5}
+      strokeWidth={size <= 16 ? 2 : 1.5}
       absoluteStrokeWidth={false}
       color="currentColor"
       className={className}

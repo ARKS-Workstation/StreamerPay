@@ -20,11 +20,11 @@ test('opens a dialog from the keyboard, keeps focus in it and returns it on Esc'
     expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   }
   // Esc closes the top layer first: a tooltip, if the close button has focus, then the dialog.
-  await page.keyboard.press('Escape');
-  if ((await dialog.count()) > 0 && (await page.getByRole('tooltip').count()) === 0) {
-    await page.keyboard.press('Escape');
-  }
-  await expect(dialog).toHaveCount(0);
+  // A closing tooltip stays in the DOM while it fades, so press again until the dialog is gone.
+  await expect(async () => {
+    if ((await dialog.count()) > 0) await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
   await expect(open).toBeFocused();
 });
 

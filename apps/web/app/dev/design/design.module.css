@@ -610,3 +610,14 @@
 .skeletonThird {
   width: 33%;
 }
+
+/* Money, codes and tables (design 7.2). */
+.productGallery {
+  display: grid;
+  gap: var(--sp-space-24);
+  justify-items: start;
+}
+
+.productGallery > * {
+  max-width: 100%;
+}

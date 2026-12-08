@@ -27,6 +27,7 @@ import { ButtonGallery } from './button-gallery';
 import { DisplayGallery } from './display-gallery';
 import { FormGallery } from './form-gallery';
 import { LayerGallery } from './layer-gallery';
+import { ProductGallery } from './product-gallery';
 import styles from './design.module.css';
 import { MotionDemos } from './motion-demos';
 
@@ -85,6 +86,10 @@ function ColorPanel({ theme }: { theme: ThemeName }) {
       <div className={styles.group}>
         <h3 className={`t-eyebrow ${styles.groupTitle}`}>Status and display</h3>
         <DisplayGallery theme={theme} />
+      </div>
+      <div className={styles.group}>
+        <h3 className={`t-eyebrow ${styles.groupTitle}`}>Money, codes and tables</h3>
+        <ProductGallery theme={theme} />
       </div>
       <div className={styles.group}>
         <h3 className={`t-eyebrow ${styles.groupTitle}`}>Game accents</h3>

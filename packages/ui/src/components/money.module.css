@@ -1,0 +1,104 @@
+/* Money figures and state chips (design 2.3, 7.2). Tokens only (2.5). */
+
+.money {
+  font-variant-numeric: tabular-nums;
+}
+
+.zero,
+.masked {
+  color: var(--sp-text-3);
+}
+
+.negative {
+  color: var(--sp-danger);
+}
+
+.negativeBlock {
+  display: grid;
+  gap: var(--sp-space-4);
+  justify-items: start;
+}
+
+.negativeFigure {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.negativeNote {
+  max-width: 480px;
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+/* State chip: a pill, 24px, 0 8px, a 14px icon and a body-sm 500 label. */
+.chip {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  align-items: center;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 var(--sp-space-8);
+  border: 1px solid transparent;
+  border-radius: var(--sp-radius-pill);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* The state colour mixed 14% into surface-1, opaque, so contrast holds on any surface (2.3). */
+.pending {
+  background-color: color-mix(
+    in srgb,
+    var(--sp-money-pending) var(--sp-chip-tint),
+    var(--sp-surface-1)
+  );
+  color: var(--sp-money-pending);
+}
+
+.held {
+  background-color: color-mix(
+    in srgb,
+    var(--sp-money-held) var(--sp-chip-tint),
+    var(--sp-surface-1)
+  );
+  color: var(--sp-money-held);
+}
+
+.cleared {
+  background-color: color-mix(
+    in srgb,
+    var(--sp-money-cleared) var(--sp-chip-tint),
+    var(--sp-surface-1)
+  );
+  color: var(--sp-money-cleared);
+}
+
+.in_payout {
+  background-color: color-mix(
+    in srgb,
+    var(--sp-money-in-payout) var(--sp-chip-tint),
+    var(--sp-surface-1)
+  );
+  color: var(--sp-money-in-payout);
+}
+
+.reversed {
+  background-color: color-mix(
+    in srgb,
+    var(--sp-money-reversed) var(--sp-chip-tint),
+    var(--sp-surface-1)
+  );
+  color: var(--sp-money-reversed);
+}
+
+/* Reserved: an outline chip. Paid: the only solid chip, so finished money reads as final. */
+.reserved {
+  border-color: var(--sp-money-reserved);
+  background-color: transparent;
+  color: var(--sp-money-reserved);
+}
+
+.paid {
+  background-color: var(--sp-money-paid);
+  color: var(--sp-on-money-paid);
+}
