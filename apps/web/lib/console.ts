@@ -120,6 +120,27 @@ const authenticationResponse = z.object({
 
 const linkToken = z.string().max(128);
 
+/** Text a person types (a passkey's name, a reason): no control characters, which Postgres or a
+ * log line would choke on. */
+const plainText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine(
+      (value) =>
+        Array.from(value).every((char) => {
+          const code = char.charCodeAt(0);
+          return code > 0x1f && code !== 0x7f;
+        }),
+      'no control characters',
+    );
+
+/** What migration 0017 accepts for a credential: a 16 to 1023 byte ID and a COSE key up to 2 KB. */
+const storableCredential = (id: string, publicKey: Uint8Array): boolean =>
+  /^[A-Za-z0-9_-]{22,1364}$/.test(id) && publicKey.byteLength >= 16 && publicKey.byteLength <= 2048;
+
 async function parse<T>(
   request: Request,
   schema: z.ZodType<T>,
@@ -275,7 +296,7 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         request,
         z.object({
           link: linkToken.optional(),
-          name: z.string().trim().min(1).max(64).optional(),
+          name: plainText(64).optional(),
           response: registrationResponse,
         }),
       );
@@ -315,7 +336,13 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
       } catch {
         verification = { verified: false };
       }
-      if (!verification.verified) {
+      if (
+        !verification.verified ||
+        !storableCredential(
+          verification.registrationInfo.credential.id,
+          verification.registrationInfo.credential.publicKey,
+        )
+      ) {
         return errorResponse(
           request,
           400,
@@ -508,7 +535,7 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         if (!z.uuid().safeParse(targetUserId).success) {
           return errorResponse(request, 404, 'not_found', 'No other owner has that ID.');
         }
-        const body = await parse(request, z.object({ reason: z.string().trim().min(1).max(500) }));
+        const body = await parse(request, z.object({ reason: plainText(500) }));
         if (!body.ok) return body.response;
         try {
           const link = await issueRecoveryLink(deps.sql, {

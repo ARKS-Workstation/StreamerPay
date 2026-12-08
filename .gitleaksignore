@@ -4,3 +4,8 @@
 9b49361bdfe59cba7e0a4692dcc241d608cd291d:packages/domain/src/logging.test.ts:stripe-access-token:51
 9b49361bdfe59cba7e0a4692dcc241d608cd291d:packages/domain/src/logging.test.ts:stripe-access-token:69
 cd0c44e5c5111d2cc52e40f69437f570d75a0f0b:apps/api/src/server.test.ts:generic-api-key:171
+# Public WebAuthn authenticator data (RP ID hash, flags, counter) recorded from a throwaway
+# virtual authenticator for the console passkey tests; not a secret.
+af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:generic-api-key:35
+af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:generic-api-key:51
+af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:generic-api-key:67

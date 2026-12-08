@@ -91,8 +91,28 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
 
     // Inviting the same person again finds the account and issues a fresh link.
     const again = await issueConsoleInvite(db.sql, { email: first.email, now: at });
-    expect(again).toMatchObject({ userId: first.userId, newAccount: false });
+    expect(again).toMatchObject({ userId: first.userId, newAccount: false, founderAdded: false });
     expect(again.token).not.toBe(first.token);
+
+    // An alias of an existing account (here Gmail dots, a plus-tag and googlemail.com) makes that
+    // account a founder, and the invite names the account's own address.
+    await db.sql`
+      INSERT INTO users (email, email_normalized) VALUES ('jane.doe@gmail.com', 'janedoe@gmail.com')
+    `;
+    const alias = await issueConsoleInvite(db.sql, {
+      email: 'JaneDoe+ops@googlemail.com',
+      now: at,
+    });
+    expect(alias).toMatchObject({
+      email: 'jane.doe@gmail.com',
+      typedEmail: 'janedoe+ops@googlemail.com',
+      newAccount: false,
+      founderAdded: true,
+    });
+    const [aliasAudit] = await db.sql<{ after: { email: string } }[]>`
+      SELECT after FROM audit_log WHERE entity = ${`founder:${alias.userId}`}
+    `;
+    expect(aliasAudit?.after.email).toBe('jane.doe@gmail.com');
 
     // Only the privileged connection can: the application role cannot become the owner role.
     const [membership] = await db.sql<{ member: boolean }[]>`
@@ -231,6 +251,14 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
       app`UPDATE passkey_credentials SET revoked_at = NULL WHERE id = ${key.id}`,
     ).rejects.toThrow(/stays revoked/);
     expect(await signInPasskey(app, 'short')).toBeNull();
+
+    // Counters are unsigned 32-bit: values from 2^31 up are stored and compared as bigint.
+    const big = passkey(userId);
+    await insertPasskey(app, { ...big, signCount: 2_147_483_647 }, at);
+    expect(await recordPasskeyUse(app, big.id, 2_147_483_648, at)).toBe(true);
+    expect(await recordPasskeyUse(app, big.id, 4_294_967_295, at)).toBe(true);
+    expect(await recordPasskeyUse(app, big.id, 4_294_967_295, at)).toBe(false);
+    expect((await signInPasskey(app, big.id))?.signCount).toBe(4_294_967_295);
   });
 
   it('issues a recovery link only from one owner to another, audited with the reason', async () => {
@@ -277,6 +305,20 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
           VALUES (${'f'.repeat(64)}, ${owner.userId}, 'invite', 'system:console-invite',
                   now() + interval '30 days')`,
     ).rejects.toThrow(/check constraint/);
+    // Removing the issuing owner cancels the recovery links they issued.
+    const third = await invite();
+    const fromThird = await issueRecoveryLink(app, {
+      issuerId: third.userId,
+      targetUserId: other.userId,
+      reason: 'r',
+      now: at,
+    });
+    expect(await usableLink(app, fromThird.token, at)).not.toBeNull();
+    await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${third.userId}`;
+    expect(await usableLink(app, fromThird.token, at)).toBeNull();
+    expect(await useLink(app, hashSessionToken(fromThird.token), at)).toBe(false);
+    // An invite does not depend on anyone staying an owner.
+    expect(await usableLink(app, other.token, at)).not.toBeNull();
     // And the application can never add a founder.
     await expect(app`INSERT INTO founders (user_id) VALUES (${fan?.id ?? ''})`).rejects.toThrow(
       /permission denied/,
@@ -301,7 +343,7 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
     );
     const url =
       /https:\/\/console\.streamerpay\.example\/console\/register#([A-Za-z0-9_-]{43})/.exec(stdout);
-    expect(stdout).toContain('made it a founder');
+    expect(stdout).toContain('Created the account cli.owner@example.test; it is now a founder.');
     expect(url).not.toBeNull();
     const link = await usableLink(app, url?.[1] ?? '', new Date());
     expect(link?.kind).toBe('invite');

@@ -23,9 +23,13 @@ const env = loadEnvironment(
 const sql = postgres(env.DATABASE_URL, { max: 1, onnotice: () => undefined });
 try {
   const invite = await issueConsoleInvite(sql, { email, now: new Date() });
+  const account = invite.newAccount
+    ? `Created the account ${invite.email}`
+    : `Found the existing account ${invite.email}` +
+      (invite.typedEmail === invite.email ? '' : ` (it matches ${invite.typedEmail})`);
   console.info(
     [
-      `${invite.newAccount ? 'Created' : 'Found'} the account ${invite.email} and made it a founder.`,
+      `${account}; ${invite.founderAdded ? 'it is now a founder' : 'it already was a founder'}.`,
       'Send this link to them privately. It works once, until',
       `${invite.expiresAt.toISOString()}:`,
       '',

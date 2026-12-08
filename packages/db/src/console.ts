@@ -106,7 +106,20 @@ async function insertLink(
   return { token, expiresAt };
 }
 
-/** The link a token names, if it is unused, unexpired and its founder still live. */
+/**
+ * A recovery link works only while the owner who issued it is still a live founder: removing an
+ * owner (deleting the account) cancels the links they issued. For a query that names the link `l`.
+ */
+const issuerStillOwner = (sql: Sql) => sql`
+  (l.kind = 'invite' OR EXISTS (
+    SELECT 1 FROM founders f JOIN users issuer ON issuer.id = f.user_id
+    WHERE 'founder:' || f.user_id::text = l.created_by AND issuer.deleted_at IS NULL))
+`;
+
+/**
+ * The link a token names, if it is unused, unexpired, its founder still live and, for a recovery
+ * link, its issuer still an owner.
+ */
 export async function usableLink(
   sql: Sql,
   token: string | null | undefined,
@@ -119,7 +132,7 @@ export async function usableLink(
     SELECT l.token_hash, l.user_id, l.kind, l.expires_at
     FROM console_registration_links l JOIN users u ON u.id = l.user_id
     WHERE l.token_hash = ${hashSessionToken(token)} AND l.used_at IS NULL
-      AND l.expires_at > ${now} AND u.deleted_at IS NULL
+      AND l.expires_at > ${now} AND u.deleted_at IS NULL AND ${issuerStillOwner(sql)}
   `;
   return row
     ? { tokenHash: row.token_hash, userId: row.user_id, kind: row.kind, expiresAt: row.expires_at }
@@ -127,13 +140,14 @@ export async function usableLink(
 }
 
 /**
- * Marks a link used, if it still is usable. Exactly one of two racing registrations through the
- * same link gets true.
+ * Marks a link used, if it still is usable (unused, unexpired, and for a recovery link its issuer
+ * still an owner). Exactly one of two racing registrations through the same link gets true.
  */
 export async function useLink(sql: Sql, tokenHash: string, now: Date): Promise<boolean> {
   const used = await sql`
-    UPDATE console_registration_links SET used_at = ${now}
-    WHERE token_hash = ${tokenHash} AND used_at IS NULL AND expires_at > ${now}
+    UPDATE console_registration_links l SET used_at = ${now}
+    WHERE l.token_hash = ${tokenHash} AND l.used_at IS NULL AND l.expires_at > ${now}
+      AND ${issuerStillOwner(sql)}
   `;
   return used.count === 1;
 }
@@ -229,7 +243,8 @@ export async function insertPasskey(sql: Sql, passkey: NewPasskey, now: Date): P
 }
 
 /**
- * Records a verified sign-in: the authenticator's new counter and the time. False when the
+ * Records a verified sign-in: the authenticator's new counter (an unsigned 32-bit value, so typed
+ * bigint: anything from 2^31 up would overflow an integer parameter) and the time. False when the
  * passkey was revoked meanwhile, or another sign-in already moved the counter to or past this
  * one (a replayed or cloned authenticator); a counter of 0 means the authenticator keeps none.
  */
@@ -242,7 +257,7 @@ export async function recordPasskeyUse(
   const updated = await sql`
     UPDATE passkey_credentials SET sign_count = ${newCounter}, last_used_at = ${now}
     WHERE id = ${id} AND revoked_at IS NULL
-      AND (sign_count < ${newCounter} OR (${newCounter} = 0 AND sign_count = 0))
+      AND (sign_count < ${newCounter}::bigint OR (${newCounter}::bigint = 0 AND sign_count = 0))
   `;
   return updated.count === 1;
 }
@@ -316,13 +331,24 @@ export async function issueRecoveryLink(
 export async function issueConsoleInvite(
   privileged: postgres.Sql,
   input: { email: string; now: Date },
-): Promise<IssuedLink & { userId: string; email: string; newAccount: boolean }> {
+): Promise<
+  IssuedLink & {
+    userId: string;
+    /** The account's own address. */
+    email: string;
+    /** The address as typed, canonicalized; differs from `email` for an alias match. */
+    typedEmail: string;
+    newAccount: boolean;
+    /** False when the account already was a founder (a fresh link for an existing one). */
+    founderAdded: boolean;
+  }
+> {
   const email = canonicalEmail(input.email);
   const emailNormalized = normalizeEmail(email);
   return privileged.begin(async (tx) => {
     await tx`SET LOCAL ROLE sp_migrator`;
-    const [existing] = await tx<{ id: string }[]>`
-      SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
+    const [existing] = await tx<{ id: string; email: string }[]>`
+      SELECT id, email FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
       FOR UPDATE
     `;
     let userId = existing?.id;
@@ -333,6 +359,9 @@ export async function issueConsoleInvite(
       `;
       userId = created?.id ?? '';
     }
+    // The address of the account that becomes a founder, which may differ from the one typed
+    // (a plus-tag, Gmail dots or googlemail.com match the same account).
+    const accountEmail = existing?.email ?? email;
     const added = await tx`
       INSERT INTO founders (user_id, added_at) VALUES (${userId}, ${input.now})
       ON CONFLICT (user_id) DO NOTHING
@@ -350,13 +379,21 @@ export async function issueConsoleInvite(
         action: 'console.invite',
         entity: `founder:${userId}`,
         after: {
+          email: accountEmail,
           founderAdded: added.count === 1,
           expiresAt: link.expiresAt.toISOString(),
         },
       },
       input.now,
     );
-    return { ...link, userId, email, newAccount: !existing };
+    return {
+      ...link,
+      userId,
+      email: accountEmail,
+      typedEmail: email,
+      newAccount: !existing,
+      founderAdded: added.count === 1,
+    };
   });
 }
 

@@ -318,6 +318,7 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
         target,
       );
     expect((await recover(otherFounder, {})).status).toBe(400);
+    expect((await recover(otherFounder, { reason: 'lost\u0000phone' })).status).toBe(400);
     expect((await recover(fixture.userId, { reason: 'myself' })).status).toBe(404);
     expect((await recover('not-a-uuid', { reason: 'x' })).status).toBe(404);
     const issued = await recover(otherFounder, { reason: 'Phone lost on a trip' });
@@ -419,5 +420,14 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
     expect(huge.status).toBe(413);
     const malformed = await routes().signIn(post('/console/api/sign-in', { response: { id: 1 } }));
     expect(malformed.status).toBe(400);
+    // A passkey name with a control character is refused before anything is used up.
+    const named = await routes().register(
+      post('/console/api/passkeys', {
+        name: 'Yubi\u0000key',
+        response: fixture.registration.response,
+      }),
+    );
+    expect(named.status).toBe(400);
+    expect((await named.json()).error.code).toBe('invalid_request');
   });
 });
