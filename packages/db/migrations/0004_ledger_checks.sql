@@ -1,21 +1,28 @@
--- Ledger integrity checks (plan 4.2, 5.2-5.5, 5.7, 12.3-12.5).
+-- Ledger integrity checks (plan 4.2, 5.2-5.5, 5.7, 12.3-12.5, 13).
 --
--- 1. Every posting balances at COMMIT: a sale sums to the order's N, a boost or void to 0, a refund
---    or withdrawn dispute to minus N, a failed refund or reinstated dispute to plus N. Company fee
---    lines sit outside N (plan 5.1) and are not counted.
--- 2. Each kind of posting holds only its own kinds of line, all for one order:
---    - a sale pays the creator whose code the order carries, only on a credited order, and the
---      game's publisher; a referred sale pays the referrer the platform's 5%;
---    - a boost tops up the streamer credited on the order's standing sale, from its publisher;
+-- 1. Every posting balances at COMMIT: a sale sums to the order's N, a boost, void or
+--    reattribution to 0, a refund or withdrawn dispute to minus N, a failed refund or reinstated
+--    dispute to minus what it answers. Company fee lines sit outside N (plan 5.1): they are not
+--    counted, and they never reverse or get reversed by an N line.
+-- 2. A posting is written in one transaction, for one order, and holds only its own kinds of line:
+--    - a sale (only when N > 0) pays a commission only on a credited order, to the creator whose
+--      code it carries, and the game's publisher; a referred sale gives the platform nothing;
+--    - a boost tops up the streamer credited on the order's standing sale, from its publisher, no
+--      more than the publisher's share, with the boost slot claimed in the same transaction;
 --    - a void moves referral lines to the platform;
---    - a refund or withdrawn dispute reverses every sale, boost and void line of the order in full
---      (v1 refunds are full refunds, P4: partial refunds change this rule when they are built);
+--    - a reattribution moves a later-found self-purchase's commission to the publisher and its
+--      referral share to the platform, and takes back the boost (plan 13);
+--    - a refund or withdrawn dispute comes after the sale and reverses every sale, boost, void and
+--      reattribution line of the order in full (v1 refunds are full refunds, P4: partial refunds
+--      change this rule when they are built); with nothing left to reverse it carries only fees;
 --    - a failed refund or reinstated dispute negates one refund or withdrawn dispute line for line.
 -- 3. No reversal takes a line past zero. A reversal stays on its line's account and order, and each
 --    kind of line is reversed only by its matching kind (an absorbed referrer share moves to the
 --    company account, plan 5.5 step 2).
--- 4. A referral line is computed from a commission line of the same order, never from another
---    referral (one level, plan 12.8).
+-- 4. A referral line is computed from a commission line of the same order, posted before it, never
+--    from another referral (one level, plan 12.8).
+-- 5. An order's attribution is fixed once its sale is posted, except a later self-purchase match,
+--    which is posted as a reattribution in the same transaction.
 --
 -- The ledger is posted under READ COMMITTED. Postings for one order, and reversals of one line, are
 -- serialized with transaction-level advisory locks, and each check reads the other transactions'
@@ -23,13 +30,44 @@
 -- snapshot would hide a posting that committed while the transaction waited, and SSI does not
 -- see a READ COMMITTED writer.
 
+ALTER TABLE ledger_entry_groups DROP CONSTRAINT ledger_entry_groups_kind_check;
+--> statement-breakpoint
+ALTER TABLE ledger_entry_groups ADD CONSTRAINT ledger_entry_groups_kind_check CHECK (kind IN (
+  'sale', 'boost', 'refund', 'refund_failed', 'dispute_withdrawn', 'dispute_reinstated', 'void', 'cost',
+  'reattribution'
+));
+--> statement-breakpoint
 ALTER TABLE ledger_entry_groups
   ADD CONSTRAINT ledger_entry_groups_order_required CHECK (kind = 'cost' OR order_id IS NOT NULL);
 --> statement-breakpoint
--- At most one allocation and one boost per order (plan 5.7 nightly invariants, enforced here).
+-- The platform's and the publishers' shares sit on their own accounts.
+ALTER TABLE ledger_entries
+  ADD CONSTRAINT ledger_entries_platform_share_account CHECK (line <> 'platform_share' OR account_type = 'platform');
+--> statement-breakpoint
+ALTER TABLE ledger_entries
+  ADD CONSTRAINT ledger_entries_publisher_share_account CHECK (line <> 'publisher_share' OR account_type = 'publisher');
+--> statement-breakpoint
+-- At most one allocation, one boost and one reattribution per order.
 CREATE UNIQUE INDEX ledger_entry_groups_one_sale ON ledger_entry_groups (order_id) WHERE kind = 'sale';
 --> statement-breakpoint
 CREATE UNIQUE INDEX ledger_entry_groups_one_boost ON ledger_entry_groups (order_id) WHERE kind = 'boost';
+--> statement-breakpoint
+CREATE UNIQUE INDEX ledger_entry_groups_one_reattribution ON ledger_entry_groups (order_id)
+  WHERE kind = 'reattribution';
+--> statement-breakpoint
+
+-- A group's time is its transaction's, so a line can tell whether its group is from this transaction.
+CREATE FUNCTION ledger_group_stamp() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.created_at := transaction_timestamp();
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER ledger_entry_groups_stamp BEFORE INSERT ON ledger_entry_groups
+  FOR EACH ROW EXECUTE FUNCTION ledger_group_stamp();
 --> statement-breakpoint
 
 -- Company fee lines: outside N, never mixed with N lines.
@@ -60,6 +98,22 @@ $$;
 GRANT EXECUTE ON FUNCTION ledger_line_remaining(uuid) TO sp_app, sp_definer;
 --> statement-breakpoint
 
+-- The order's lines that a refund must reverse: every line of its sale, boost, void and
+-- reattribution groups that is not itself a reversal, with what is left of each.
+CREATE FUNCTION ledger_order_originals(p_order uuid)
+RETURNS TABLE (entry_id uuid, line text, remaining bigint)
+LANGUAGE sql STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT e.id, e.line, ledger_line_remaining(e.id)
+  FROM ledger_entries e JOIN ledger_entry_groups g ON g.id = e.entry_group_id
+  WHERE g.order_id = p_order AND g.kind IN ('sale', 'boost', 'void', 'reattribution')
+    AND e.reverses_entry_id IS NULL
+$$;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION ledger_order_originals(uuid) TO sp_app, sp_definer;
+--> statement-breakpoint
+
 CREATE FUNCTION ledger_check_group(p_group uuid) RETURNS void
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
@@ -68,13 +122,16 @@ DECLARE
   g record;
   o record;
   line_count integer;
+  n_line_count integer;
   total bigint;
   expected bigint;
   bad text;
   answered_kind text;
   answered_groups integer;
   answered_group uuid;
+  answered_total bigint;
   kinds_match boolean;
+  boost_line record;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'post to the ledger under READ COMMITTED' USING ERRCODE = 'check_violation';
@@ -88,8 +145,9 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('ledger-order:' || g.order_id::text, 0));
   END IF;
 
-  SELECT count(*), coalesce(sum(amount_cents) FILTER (WHERE NOT ledger_is_fee(line)), 0)
-    INTO line_count, total
+  SELECT count(*), count(*) FILTER (WHERE NOT ledger_is_fee(line)),
+         coalesce(sum(amount_cents) FILTER (WHERE NOT ledger_is_fee(line)), 0)
+    INTO line_count, n_line_count, total
   FROM ledger_entries WHERE entry_group_id = p_group;
 
   IF line_count = 0 THEN
@@ -112,6 +170,9 @@ BEGIN
     WHEN 'void' THEN e.line = 'void_transfer' AND (
       (e.reverses_entry_id IS NOT NULL AND e.amount_cents <= 0)
       OR (e.reverses_entry_id IS NULL AND e.account_type = 'platform' AND e.amount_cents >= 0))
+    WHEN 'reattribution' THEN
+      (e.reverses_entry_id IS NOT NULL AND e.line IN ('reversal', 'referral_reversal', 'referrer_absorbed'))
+      OR (e.reverses_entry_id IS NULL AND e.line IN ('platform_share', 'publisher_share') AND e.amount_cents >= 0)
     WHEN 'cost' THEN ledger_is_fee(e.line)
     -- refund, refund_failed, dispute_withdrawn, dispute_reinstated: reversals, plus company fees.
     ELSE (e.line IN ('reversal', 'referral_reversal', 'referrer_absorbed') AND e.reverses_entry_id IS NOT NULL)
@@ -139,6 +200,10 @@ BEGIN
 
   IF g.kind = 'sale' THEN
     expected := o.n_cents;
+    IF o.n_cents <= 0 THEN
+      RAISE EXCEPTION 'order % has N of % cents: post nothing and flag it (plan 5.2 step 5)', g.order_id, o.n_cents
+        USING ERRCODE = 'check_violation';
+    END IF;
     IF o.attribution IS NULL THEN
       RAISE EXCEPTION 'order % is attributed before its sale is posted', g.order_id
         USING ERRCODE = 'check_violation';
@@ -172,70 +237,140 @@ BEGIN
 
   ELSIF g.kind = 'boost' THEN
     expected := 0;
-    -- A top-up to the streamer credited on the order's sale, from that sale's publisher, while the
-    -- sale stands (plan 5.3).
-    IF EXISTS (
+    -- One top-up to the streamer credited on the order's standing sale, taken from that sale's
+    -- publisher and no larger than its share, with the boost slot claimed (plan 5.3, T18, P3).
+    IF (SELECT count(*) FROM ledger_entries WHERE entry_group_id = p_group AND line = 'boost') <> 1
+       OR (SELECT count(*) FROM ledger_entries WHERE entry_group_id = p_group AND line = 'publisher_share') <> 1 THEN
+      RAISE EXCEPTION 'a boost has one top-up line and one publisher line' USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT account_id, amount_cents INTO boost_line FROM ledger_entries
+    WHERE entry_group_id = p_group AND line = 'boost';
+    IF o.attribution IS DISTINCT FROM 'credited' OR EXISTS (
       SELECT 1 FROM ledger_entries e WHERE e.entry_group_id = p_group AND NOT EXISTS (
         SELECT 1 FROM ledger_entries s JOIN ledger_entry_groups sg ON sg.id = s.entry_group_id
         WHERE sg.order_id = g.order_id AND sg.kind = 'sale'
           AND s.line = CASE e.line WHEN 'boost' THEN 'commission' ELSE 'publisher_share' END
           AND s.account_id = e.account_id
-          AND ledger_line_remaining(s.id) = s.amount_cents)
+          AND ledger_line_remaining(s.id) = s.amount_cents
+          AND (e.line = 'boost' OR -e.amount_cents <= s.amount_cents))
     ) THEN
-      RAISE EXCEPTION 'a boost tops up the streamer credited on the order''s standing sale, from its publisher'
+      RAISE EXCEPTION 'a boost tops up the streamer credited on the order''s standing sale, from no more than its publisher''s share'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM creator_boosts WHERE order_id = g.order_id AND entry_group_id = p_group
+                   AND creator_id = boost_line.account_id) THEN
+      RAISE EXCEPTION 'a boost claims the streamer''s boost slot in creator_boosts in the same transaction (T18)'
         USING ERRCODE = 'check_violation';
     END IF;
 
   ELSIF g.kind = 'void' THEN
     expected := 0;
 
-  ELSE
-    -- An order with nothing allocated (N <= 0, plan 5.2 step 5) can only carry company fees.
-    IF NOT EXISTS (SELECT 1 FROM ledger_entry_groups WHERE order_id = g.order_id AND kind = 'sale') THEN
-      expected := 0;
-    ELSE
-      expected := CASE WHEN g.kind IN ('refund_failed', 'dispute_reinstated') THEN o.n_cents ELSE -o.n_cents END;
+  ELSIF g.kind = 'reattribution' THEN
+    expected := 0;
+    -- A self-purchase found after the sale (plan 13): the commission goes to the publisher and the
+    -- referral share to the platform, as on any self-purchase (plan 5.2), and the boost is taken back.
+    IF o.attribution IS NOT DISTINCT FROM 'credited' THEN
+      RAISE EXCEPTION 'a reattribution follows a change of the order''s attribution away from credited'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT string_agg(DISTINCT r.line, ', ') INTO bad
+    FROM ledger_entries e
+    JOIN ledger_entries r ON r.id = e.reverses_entry_id
+    JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
+    WHERE e.entry_group_id = p_group
+      AND NOT ((rg.kind = 'sale' AND r.line IN ('commission', 'referral')) OR rg.kind = 'boost');
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'a reattribution reverses only the commission, the referral and the boost (%)', bad
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF EXISTS (SELECT 1 FROM ledger_entries WHERE entry_group_id = p_group AND reverses_entry_id IS NULL
+               AND line = 'publisher_share' AND account_id IS DISTINCT FROM o.publisher_id) THEN
+      RAISE EXCEPTION 'a reattribution pays the game''s publisher' USING ERRCODE = 'check_violation';
+    END IF;
+    IF (SELECT coalesce(sum(e.amount_cents), 0) FROM ledger_entries e
+        WHERE e.entry_group_id = p_group AND e.reverses_entry_id IS NULL AND e.line = 'publisher_share')
+       <> -(SELECT coalesce(sum(e.amount_cents), 0) FROM ledger_entries e JOIN ledger_entries r ON r.id = e.reverses_entry_id
+            WHERE e.entry_group_id = p_group AND r.line = 'commission')
+       OR (SELECT coalesce(sum(e.amount_cents), 0) FROM ledger_entries e
+           WHERE e.entry_group_id = p_group AND e.reverses_entry_id IS NULL AND e.line = 'platform_share')
+       <> -(SELECT coalesce(sum(e.amount_cents), 0) FROM ledger_entries e JOIN ledger_entries r ON r.id = e.reverses_entry_id
+            WHERE e.entry_group_id = p_group AND r.line = 'referral') THEN
+      RAISE EXCEPTION 'a reattribution moves the commission to the publisher and the referral share to the platform'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM ledger_entries r JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
+      WHERE rg.order_id = g.order_id AND r.reverses_entry_id IS NULL
+        AND ((rg.kind = 'sale' AND r.line IN ('commission', 'referral')) OR rg.kind = 'boost')
+        AND ledger_line_remaining(r.id) <> 0
+    ) THEN
+      RAISE EXCEPTION 'a reattribution leaves the order''s commission, referral and boost lines at zero'
+        USING ERRCODE = 'check_violation';
     END IF;
 
-    IF g.kind IN ('refund', 'dispute_withdrawn') THEN
+  ELSIF g.kind IN ('refund', 'dispute_withdrawn') THEN
+    IF o.n_cents <= 0 THEN
+      -- Nothing was allocated (plan 5.2 step 5): only the company's fees.
+      expected := 0;
+    ELSIF NOT EXISTS (SELECT 1 FROM ledger_entry_groups WHERE order_id = g.order_id AND kind = 'sale') THEN
+      RAISE EXCEPTION 'order % has N of % cents but no sale posted: post its sale before its %',
+        g.order_id, o.n_cents, g.kind USING ERRCODE = 'check_violation';
+    ELSIF n_line_count = 0 THEN
+      -- Only fees, as for a dispute on an already refunded charge: nothing may be left to reverse.
+      expected := 0;
+    ELSE
+      expected := -o.n_cents;
       SELECT string_agg(DISTINCT e.line, ', ') INTO bad
       FROM ledger_entries e
       JOIN ledger_entries r ON r.id = e.reverses_entry_id
       JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
       WHERE e.entry_group_id = p_group AND NOT ledger_is_fee(e.line)
-        AND (r.reverses_entry_id IS NOT NULL OR rg.kind NOT IN ('sale', 'boost', 'void'));
+        AND (r.reverses_entry_id IS NOT NULL OR rg.kind NOT IN ('sale', 'boost', 'void', 'reattribution'));
       IF bad IS NOT NULL THEN
-        RAISE EXCEPTION 'a % reverses the order''s sale, boost and void lines, not other reversals (%)',
+        RAISE EXCEPTION 'a % reverses the order''s sale, boost, void and reattribution lines, not other reversals (%)',
           g.kind, bad USING ERRCODE = 'check_violation';
       END IF;
-      IF EXISTS (
-        SELECT 1 FROM ledger_entries r JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
-        WHERE rg.order_id = g.order_id AND rg.kind IN ('sale', 'boost', 'void')
-          AND r.reverses_entry_id IS NULL AND ledger_line_remaining(r.id) <> 0
-      ) THEN
-        RAISE EXCEPTION 'a % leaves every sale, boost and void line of the order at zero (full refunds only, P4)',
-          g.kind USING ERRCODE = 'check_violation';
-      END IF;
-    ELSE
-      answered_kind := CASE g.kind WHEN 'refund_failed' THEN 'refund' ELSE 'dispute_withdrawn' END;
-      SELECT count(DISTINCT r.entry_group_id), (array_agg(DISTINCT r.entry_group_id))[1],
-             coalesce(bool_and(rg.kind = answered_kind), true)
-        INTO answered_groups, answered_group, kinds_match
-      FROM ledger_entries e
-      JOIN ledger_entries r ON r.id = e.reverses_entry_id
-      JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
-      WHERE e.entry_group_id = p_group AND NOT ledger_is_fee(e.line);
-      IF answered_groups > 1 OR NOT kinds_match THEN
-        RAISE EXCEPTION 'a % negates the lines of one earlier % group', g.kind, answered_kind
+    END IF;
+    IF EXISTS (SELECT 1 FROM ledger_order_originals(g.order_id) WHERE remaining <> 0) THEN
+      RAISE EXCEPTION 'a % leaves every sale, boost, void and reattribution line of the order at zero (full refunds only, P4)',
+        g.kind USING ERRCODE = 'check_violation';
+    END IF;
+
+  ELSE
+    -- refund_failed and dispute_reinstated put back what one refund or withdrawn dispute took.
+    answered_kind := CASE g.kind WHEN 'refund_failed' THEN 'refund' ELSE 'dispute_withdrawn' END;
+    SELECT count(DISTINCT r.entry_group_id), (array_agg(DISTINCT r.entry_group_id))[1],
+           coalesce(bool_and(rg.kind = answered_kind), true)
+      INTO answered_groups, answered_group, kinds_match
+    FROM ledger_entries e
+    JOIN ledger_entries r ON r.id = e.reverses_entry_id
+    JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
+    WHERE e.entry_group_id = p_group AND NOT ledger_is_fee(e.line);
+    IF answered_groups > 1 OR NOT kinds_match THEN
+      RAISE EXCEPTION 'a % negates the lines of one earlier % group', g.kind, answered_kind
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF answered_groups = 1 THEN
+      IF EXISTS (SELECT 1 FROM ledger_entries r WHERE r.entry_group_id = answered_group
+                 AND NOT ledger_is_fee(r.line) AND ledger_line_remaining(r.id) <> 0) THEN
+        RAISE EXCEPTION 'a % negates every line of the % group it answers', g.kind, answered_kind
           USING ERRCODE = 'check_violation';
       END IF;
-      IF answered_groups = 1 AND EXISTS (
-        SELECT 1 FROM ledger_entries r WHERE r.entry_group_id = answered_group
-          AND NOT ledger_is_fee(r.line) AND ledger_line_remaining(r.id) <> 0
+      SELECT coalesce(sum(amount_cents), 0) INTO answered_total FROM ledger_entries
+      WHERE entry_group_id = answered_group AND NOT ledger_is_fee(line);
+      expected := -answered_total;
+    ELSE
+      -- Only fees: the refund or dispute it answers took only fees too.
+      IF EXISTS (
+        SELECT 1 FROM ledger_entries r JOIN ledger_entry_groups rg ON rg.id = r.entry_group_id
+        WHERE rg.order_id = g.order_id AND rg.kind = answered_kind AND NOT ledger_is_fee(r.line)
+          AND ledger_line_remaining(r.id) <> 0
       ) THEN
         RAISE EXCEPTION 'a % negates every line of the % group it answers', g.kind, answered_kind
           USING ERRCODE = 'check_violation';
       END IF;
+      expected := 0;
     END IF;
   END IF;
 
@@ -263,8 +398,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Checked at COMMIT, once the whole posting is in: on the group (so an empty group fails) and on
--- each line (so a line added to an older group cannot unbalance it).
+-- Checked at COMMIT, once the whole posting is in.
 CREATE CONSTRAINT TRIGGER ledger_entry_groups_balanced
   AFTER INSERT ON ledger_entry_groups
   DEFERRABLE INITIALLY DEFERRED
@@ -285,6 +419,12 @@ DECLARE
   remaining bigint;
   source record;
 BEGIN
+  -- A posting is written whole in one transaction; nothing is added to it later.
+  IF (SELECT created_at FROM ledger_entry_groups WHERE id = NEW.entry_group_id) IS DISTINCT FROM transaction_timestamp() THEN
+    RAISE EXCEPTION 'lines are added to a posting only in the transaction that creates it'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
   IF NEW.reverses_entry_id IS NOT NULL THEN
     IF current_setting('transaction_isolation') <> 'read committed' THEN
       RAISE EXCEPTION 'post to the ledger under READ COMMITTED' USING ERRCODE = 'check_violation';
@@ -365,3 +505,56 @@ $$;
 CREATE TRIGGER ledger_entries_links
   BEFORE INSERT ON ledger_entries
   FOR EACH ROW EXECUTE FUNCTION ledger_check_line_links();
+--> statement-breakpoint
+
+-- An order's attribution is fixed once its sale is posted. The one change allowed is a later
+-- self-purchase match (plan 13), and the same transaction posts the reattribution.
+CREATE FUNCTION orders_attribution_fixed() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.attribution IS NOT DISTINCT FROM OLD.attribution THEN
+    RETURN NEW;
+  END IF;
+  -- Serialized with the order's postings, so a sale committed meanwhile is seen.
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'change an order''s attribution under READ COMMITTED' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('ledger-order:' || NEW.id::text, 0));
+  IF EXISTS (SELECT 1 FROM ledger_entry_groups WHERE order_id = NEW.id AND kind = 'sale')
+     AND NOT (OLD.attribution = 'credited' AND NEW.attribution = 'self_purchase') THEN
+    RAISE EXCEPTION 'order %''s attribution is fixed once its sale is posted; only a later self-purchase match changes it',
+      NEW.id USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER orders_attribution_fixed BEFORE UPDATE OF attribution ON orders
+  FOR EACH ROW EXECUTE FUNCTION orders_attribution_fixed();
+--> statement-breakpoint
+CREATE FUNCTION orders_attribution_settled() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.attribution IS NOT DISTINCT FROM OLD.attribution THEN
+    RETURN NULL;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('ledger-order:' || NEW.id::text, 0));
+  IF (SELECT attribution FROM orders WHERE id = NEW.id) IS DISTINCT FROM 'credited' AND EXISTS (
+    SELECT 1 FROM ledger_order_originals(NEW.id) x WHERE x.line IN ('commission', 'referral', 'boost')
+      AND x.remaining <> 0
+  ) THEN
+    RAISE EXCEPTION 'order % is no longer credited: post its reattribution in the same transaction', NEW.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER orders_attribution_settled
+  AFTER UPDATE OF attribution ON orders
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION orders_attribution_settled();

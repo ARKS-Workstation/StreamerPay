@@ -17,6 +17,7 @@ export const LEDGER_GROUP_KINDS = [
   'dispute_reinstated',
   'void',
   'cost',
+  'reattribution',
 ] as const;
 
 export const LEDGER_ACCOUNT_TYPES = ['creator', 'publisher', 'platform', 'company_cost'] as const;

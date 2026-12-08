@@ -104,6 +104,18 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
 
   const post = (input: LedgerGroupInput) => db.sql.begin((tx) => insertEntryGroup(tx, input));
 
+  /** Posts a boost and claims the streamer's boost slot in the same transaction (T18). */
+  const postBoost = (input: LedgerGroupInput, slot = 1) =>
+    db.sql.begin(async (tx) => {
+      const result = await insertEntryGroup(tx, input);
+      const creator = input.lines.find((l) => l.line === 'boost')?.accountId ?? null;
+      await tx`
+        INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id)
+        VALUES (${creator}, ${slot}, ${input.orderId ?? null}, ${result.groupId})
+      `;
+      return result;
+    });
+
   const postSale = async (f: Fixture) =>
     post({ key: `alloc:${f.orderId}`, kind: 'sale', orderId: f.orderId, lines: saleLines(f) });
 
@@ -170,7 +182,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
     it('passes a zero-sum boost group and fails one that does not sum to zero', async () => {
       const f = await seedPaidOrder(db.sql, 'boost');
       await postSale(f);
-      const boost = await post({
+      const boost = await postBoost({
         key: `boost:${f.orderId}`,
         kind: 'boost',
         orderId: f.orderId,
@@ -181,13 +193,16 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       const g = await seedPaidOrder(db.sql, 'boostbad');
       await postSale(g);
       await expect(
-        post({
+        postBoost({
           key: `boost:${g.orderId}`,
           kind: 'boost',
           orderId: g.orderId,
-          lines: [boostLines(g)[0] as NewLedgerLine],
+          lines: [
+            boostLines(g)[0] as NewLedgerLine,
+            { ...(boostLines(g)[1] as NewLedgerLine), amountCents: -500n },
+          ],
         }),
-      ).rejects.toThrow(/\(boost\) sums to 508 cents but must sum to 0/);
+      ).rejects.toThrow(/\(boost\) sums to 8 cents but must sum to 0/);
     });
 
     it('fails a group with no lines', async () => {
@@ -202,10 +217,10 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       ).rejects.toThrow(/has no lines/);
     });
 
-    it('fails a line added later that unbalances a committed group', async () => {
+    it('refuses a line added to a posting after its transaction', async () => {
       const f = await seedPaidOrder(db.sql, 'latecomer');
       await postSale(f);
-      const { groupId } = await post({
+      const { groupId } = await postBoost({
         key: `boost:${f.orderId}`,
         kind: 'boost',
         orderId: f.orderId,
@@ -219,7 +234,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
             VALUES (${groupId}, 9, ${f.orderId}, 'creator', ${f.creatorId}, 'boost', 1, now())
           `,
         ),
-      ).rejects.toThrow(/\(boost\) sums to 1 cents but must sum to 0/);
+      ).rejects.toThrow(/lines are added to a posting only in the transaction that creates it/);
     });
 
     it('refuses a sale for an order with no N, and a sale without an order', async () => {
@@ -271,14 +286,14 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           lines: saleLines(f),
         }),
       ).rejects.toThrow(/ledger_entry_groups_one_sale/);
-      await post({
+      await postBoost({
         key: `boost:${f.orderId}`,
         kind: 'boost',
         orderId: f.orderId,
         lines: boostLines(f),
       });
       await expect(
-        post({
+        postBoost({
           key: `boost:${f.orderId}:again`,
           kind: 'boost',
           orderId: f.orderId,
@@ -303,7 +318,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       const f = await seedPaidOrder(db.sql, 'negboost');
       await postSale(f);
       await expect(
-        post({
+        postBoost({
           key: `boost:${f.orderId}`,
           kind: 'boost',
           orderId: f.orderId,
@@ -372,7 +387,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
     it('accepts a full refund that reverses every line and sums to minus N', async () => {
       const f = await seedPaidOrder(db.sql, 'refund');
       const sale = await postSale(f);
-      const boost = await post({
+      const boost = await postBoost({
         key: `boost:${f.orderId}`,
         kind: 'boost',
         orderId: f.orderId,
@@ -407,13 +422,15 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           orderId: f.orderId,
           lines: reversalOf(sale.entries.slice(0, 1)),
         }),
-      ).rejects.toThrow(/a refund leaves every sale, boost and void line of the order at zero/);
+      ).rejects.toThrow(
+        /a refund leaves every sale, boost, void and reattribution line of the order at zero/,
+      );
     });
 
     it('fails a refund that sums to minus N by leaving a boost line in place', async () => {
       const f = await seedPaidOrder(db.sql, 'slack');
       const sale = await postSale(f);
-      const boost = await post({
+      const boost = await postBoost({
         key: `boost:${f.orderId}`,
         kind: 'boost',
         orderId: f.orderId,
@@ -425,7 +442,9 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       lines[0] = { ...(lines[0] as NewLedgerLine), amountCents: -254n };
       await expect(
         post({ key: 'refund:re_slack', kind: 'refund', orderId: f.orderId, lines }),
-      ).rejects.toThrow(/leaves every sale, boost and void line of the order at zero/);
+      ).rejects.toThrow(
+        /leaves every sale, boost, void and reattribution line of the order at zero/,
+      );
     });
 
     it('fails a second full reversal of the same line', async () => {
@@ -534,7 +553,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
         await tx`SELECT pg_sleep(0.4)`;
       });
       await new Promise((resolve) => setTimeout(resolve, 100));
-      const boost = post({
+      const boost = postBoost({
         key: `boost:${f.orderId}`,
         kind: 'boost',
         orderId: f.orderId,
@@ -820,14 +839,14 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
     it('need an order and a standing sale that paid the same streamer and publisher', async () => {
       const f = await seedPaidOrder(db.sql, 'boostorder');
       await expect(
-        post({
+        postBoost({
           key: `boost:orphan_${f.orderId}`,
           kind: 'boost',
           lines: boostLines(f).map((l) => ({ ...l, orderId: undefined })),
         }),
       ).rejects.toThrow(/ledger_entry_groups_order_required/);
       const boost = (g: Fixture, key = `boost:${g.orderId}`) =>
-        post({ key, kind: 'boost', orderId: g.orderId, lines: boostLines(g) });
+        postBoost({ key, kind: 'boost', orderId: g.orderId, lines: boostLines(g) });
       // No sale yet.
       await expect(boost(f)).rejects.toThrow(/a boost tops up the streamer credited/);
       // A boost for someone the sale did not credit.
@@ -931,7 +950,9 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           orderId: f.orderId,
           lines: reversalOf(notReferral),
         }),
-      ).rejects.toThrow(/leaves every sale, boost and void line of the order at zero/);
+      ).rejects.toThrow(
+        /leaves every sale, boost, void and reattribution line of the order at zero/,
+      );
       const refund = await post({
         key: 'refund:re_void',
         kind: 'refund',
@@ -1080,6 +1101,293 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           `;
         }),
       ).rejects.toThrow(/the commission line is posted before the referral computed from it/);
+    });
+  });
+
+  describe('postings follow the order of events (review round 2)', () => {
+    const feeOnly = (orderId: string, key: string, kind: 'refund' | 'dispute_withdrawn') =>
+      post({
+        key,
+        kind,
+        orderId,
+        lines: [
+          {
+            accountType: 'company_cost',
+            line: kind === 'refund' ? 'unreturned_fee' : 'dispute_fee',
+            amountCents: kind === 'refund' ? -159n : -1500n,
+            availableAt,
+          },
+        ],
+      });
+
+    it('refuses a refund or dispute before the sale of an order with N above zero', async () => {
+      const f = await seedPaidOrder(db.sql, 'presale');
+      await expect(feeOnly(f.orderId, 'refund:re_presale', 'refund')).rejects.toThrow(
+        /no sale posted: post its sale before its refund/,
+      );
+      await expect(
+        feeOnly(f.orderId, 'dispute:dp_presale:withdrawn', 'dispute_withdrawn'),
+      ).rejects.toThrow(/post its sale before its dispute_withdrawn/);
+    });
+
+    it('refuses a fee-only refund racing the sale it should reverse', async () => {
+      const f = await seedPaidOrder(db.sql, 'presalerace');
+      const sale = db.sql.begin(async (tx) => {
+        await insertEntryGroup(tx, {
+          key: `alloc:${f.orderId}`,
+          kind: 'sale',
+          orderId: f.orderId,
+          lines: saleLines(f),
+        });
+        await tx`SELECT pg_sleep(0.4)`;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const refund = feeOnly(f.orderId, 'refund:re_presalerace', 'refund');
+      const results = await Promise.allSettled([sale, refund]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    });
+
+    it('posts nothing for an order with N of zero or less', async () => {
+      for (const [name, totalCents] of [
+        ['zero_n', 159],
+        ['neg_n', 100],
+      ] as const) {
+        const f = await seedPaidOrder(db.sql, name, { attribution: 'no_code', totalCents });
+        await expect(
+          post({
+            key: `alloc:${f.orderId}`,
+            kind: 'sale',
+            orderId: f.orderId,
+            lines: [
+              { accountType: 'platform', line: 'platform_share', amountCents: 0n, availableAt },
+              {
+                accountType: 'publisher',
+                accountId: f.publisherId,
+                line: 'publisher_share',
+                amountCents: 0n,
+                availableAt,
+              },
+            ],
+          }),
+        ).rejects.toThrow(/post nothing and flag it/);
+      }
+    });
+
+    it('lets a dispute on an already refunded charge post only its fee, and its reinstatement only the returned fee', async () => {
+      const f = await seedPaidOrder(db.sql, 'refundeddispute');
+      const sale = await postSale(f);
+      const refund = await post({
+        key: 'refund:re_rd',
+        kind: 'refund',
+        orderId: f.orderId,
+        lines: reversalOf(sale.entries),
+      });
+      await feeOnly(f.orderId, 'dispute:dp_rd:withdrawn', 'dispute_withdrawn');
+      const won = await post({
+        key: 'dispute:dp_rd:reinstated',
+        kind: 'dispute_reinstated',
+        orderId: f.orderId,
+        lines: [
+          {
+            accountType: 'company_cost',
+            line: 'dispute_fee_returned',
+            amountCents: 1500n,
+            availableAt,
+          },
+        ],
+      });
+      expect(won.created).toBe(true);
+      // A failed refund still has to put back every line the refund took.
+      await expect(
+        post({
+          key: 'refund_failed:re_rd',
+          kind: 'refund_failed',
+          orderId: f.orderId,
+          lines: [
+            { accountType: 'company_cost', line: 'unreturned_fee', amountCents: 159n, availableAt },
+          ],
+        }),
+      ).rejects.toThrow(/a refund_failed negates every line of the refund group it answers/);
+      expect(refund.created).toBe(true);
+    });
+  });
+
+  describe('boost limits (review round 2, T18)', () => {
+    it('allows one top-up line and one publisher line, no larger than the publisher share', async () => {
+      const f = await seedPaidOrder(db.sql, 'boosttwice');
+      await postSale(f);
+      await expect(
+        postBoost({
+          key: `boost:${f.orderId}`,
+          kind: 'boost',
+          orderId: f.orderId,
+          lines: [...boostLines(f), ...boostLines(f)],
+        }),
+      ).rejects.toThrow(/a boost has one top-up line and one publisher line/);
+      await expect(
+        postBoost({
+          key: `boost:${f.orderId}`,
+          kind: 'boost',
+          orderId: f.orderId,
+          lines: boostLines(f, 1652n),
+        }),
+      ).rejects.toThrow(/from no more than its publisher's share/);
+    });
+
+    it("claims the streamer's own boost slot in the same transaction", async () => {
+      const f = await seedPaidOrder(db.sql, 'noslot');
+      await postSale(f);
+      await expect(
+        post({
+          key: `boost:${f.orderId}`,
+          kind: 'boost',
+          orderId: f.orderId,
+          lines: boostLines(f),
+        }),
+      ).rejects.toThrow(/claims the streamer's boost slot/);
+      await expect(
+        db.sql.begin(async (tx) => {
+          const { groupId } = await insertEntryGroup(tx, {
+            key: `boost:${f.orderId}`,
+            kind: 'boost',
+            orderId: f.orderId,
+            lines: boostLines(f),
+          });
+          await tx`
+            INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id)
+            VALUES (${f.referrerId}, 1, ${f.orderId}, ${groupId})
+          `;
+        }),
+      ).rejects.toThrow(/claims the streamer's boost slot/);
+    });
+
+    it('keeps the platform and publisher shares on their own accounts', async () => {
+      const f = await seedPaidOrder(db.sql, 'shareacct');
+      for (const [index, constraint] of [
+        [2, 'ledger_entries_platform_share_account'],
+        [3, 'ledger_entries_publisher_share_account'],
+      ] as const) {
+        const lines = saleLines(f);
+        lines[index] = {
+          ...(lines[index] as NewLedgerLine),
+          accountType: 'creator',
+          accountId: f.referrerId,
+        };
+        await expect(
+          post({ key: `alloc:${f.orderId}`, kind: 'sale', orderId: f.orderId, lines }),
+        ).rejects.toThrow(new RegExp(constraint));
+      }
+    });
+  });
+
+  describe('attribution after the sale (plan 13)', () => {
+    /** The self-purchase re-split: commission to the publisher, referral to the platform, boost back. */
+    function reattribution(
+      f: Fixture,
+      sale: readonly StoredLedgerLine[],
+      boost: readonly StoredLedgerLine[],
+    ): LedgerGroupInput {
+      const commission = sale[0] as StoredLedgerLine;
+      const referral = sale[1] as StoredLedgerLine;
+      return {
+        key: `reattribution:${f.orderId}`,
+        kind: 'reattribution',
+        orderId: f.orderId,
+        lines: [
+          ...reversalOf([commission, referral]),
+          ...reversalOf(boost),
+          {
+            accountType: 'publisher',
+            accountId: f.publisherId,
+            line: 'publisher_share',
+            amountCents: commission.amountCents,
+            availableAt,
+          },
+          {
+            accountType: 'platform',
+            line: 'platform_share',
+            amountCents: referral.amountCents,
+            availableAt,
+          },
+        ],
+      };
+    }
+
+    it('fixes the attribution once the sale is posted, except a later self-purchase match', async () => {
+      const f = await seedPaidOrder(db.sql, 'fixedattr');
+      await postSale(f);
+      await expect(
+        db.sql`UPDATE orders SET attribution = 'no_code' WHERE id = ${f.orderId}`,
+      ).rejects.toThrow(/attribution is fixed once its sale is posted/);
+      // The self-purchase match without its reattribution leaves the commission standing.
+      await expect(
+        db.sql`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`,
+      ).rejects.toThrow(/post its reattribution in the same transaction/);
+    });
+
+    it("moves a self-purchase's commission to the publisher, referral to the platform, and takes back the boost", async () => {
+      const f = await seedPaidOrder(db.sql, 'selfbuy');
+      const sale = await postSale(f);
+      const boost = await postBoost({
+        key: `boost:${f.orderId}`,
+        kind: 'boost',
+        orderId: f.orderId,
+        lines: boostLines(f),
+      });
+      // Not while the order is still credited.
+      await expect(post(reattribution(f, sale.entries, boost.entries))).rejects.toThrow(
+        /follows a change of the order's attribution away from credited/,
+      );
+      // Not to the platform instead of the publisher.
+      await expect(
+        db.sql.begin(async (tx) => {
+          await tx`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+          const wrong = reattribution(f, sale.entries, boost.entries);
+          await insertEntryGroup(tx, {
+            ...wrong,
+            lines: wrong.lines.map((l) =>
+              l.line === 'publisher_share' && l.reversesEntryId === undefined
+                ? {
+                    accountType: 'platform',
+                    line: 'platform_share',
+                    amountCents: l.amountCents,
+                    availableAt,
+                  }
+                : l,
+            ),
+          });
+        }),
+      ).rejects.toThrow(
+        /moves the commission to the publisher and the referral share to the platform/,
+      );
+      const moved = await db.sql.begin(async (tx) => {
+        await tx`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+        return insertEntryGroup(tx, reattribution(f, sale.entries, boost.entries));
+      });
+      expect(moved.entries.reduce((sum, e) => sum + e.amountCents, 0n)).toBe(0n);
+      const net = await db.sql<{ account_type: string; cents: string }[]>`
+        SELECT account_type, sum(amount_cents)::text AS cents FROM ledger_entries
+        WHERE order_id = ${f.orderId} GROUP BY account_type ORDER BY account_type
+      `;
+      expect(net).toEqual([
+        { account_type: 'creator', cents: '0' },
+        { account_type: 'platform', cents: '127' },
+        { account_type: 'publisher', cents: '2413' },
+      ]);
+      // A later refund reverses the moved shares too.
+      const originals = await db.sql<{ entry_id: string }[]>`
+        SELECT entry_id FROM ledger_order_originals(${f.orderId}) WHERE remaining <> 0
+      `;
+      const left = [...sale.entries, ...moved.entries].filter((e) =>
+        originals.some((o) => o.entry_id === e.id),
+      );
+      const refund = await post({
+        key: 'refund:re_selfbuy',
+        kind: 'refund',
+        orderId: f.orderId,
+        lines: reversalOf(left),
+      });
+      expect(refund.created).toBe(true);
     });
   });
 

@@ -45,6 +45,8 @@ export interface PaidOrderFixture {
   /** Another creator, used as the streamer's referrer. */
   referrerId: string;
   publisherId: string;
+  /** The streamer's code the order carries. */
+  codeId: string;
 }
 
 export interface PaidOrderOptions {
@@ -52,6 +54,8 @@ export interface PaidOrderOptions {
   attribution?: TestAttribution | null;
   /** What Stripe charged; defaults to 2699. N is this minus the 159 fee (no tax). */
   totalCents?: number;
+  /** Another buyer's order through an earlier fixture's code, instead of a fresh streamer. */
+  codeOf?: PaidOrderFixture;
 }
 
 /**
@@ -61,15 +65,25 @@ export interface PaidOrderOptions {
 export async function seedPaidOrder(
   sql: postgres.Sql,
   name: string,
-  { attribution = 'credited', totalCents = 2699 }: PaidOrderOptions = {},
+  { attribution = 'credited', totalCents = 2699, codeOf }: PaidOrderOptions = {},
 ): Promise<PaidOrderFixture> {
-  const { creatorId } = await seedCreator(sql, `${name}_s`);
-  const referrer = await seedCreator(sql, `${name}_r`);
-  const [code] = await sql<{ id: string }[]>`
-    INSERT INTO creator_codes (creator_id, code, is_primary)
-    VALUES (${creatorId}, ${`C_${name.toUpperCase()}`.slice(0, 20)}, true)
-    RETURNING id
-  `;
+  let streamer: Omit<PaidOrderFixture, 'orderId' | 'publisherId'>;
+  if (codeOf) {
+    streamer = {
+      creatorId: codeOf.creatorId,
+      referrerId: codeOf.referrerId,
+      codeId: codeOf.codeId,
+    };
+  } else {
+    const referrer = await seedCreator(sql, `${name}_r`);
+    const { creatorId } = await seedCreator(sql, `${name}_s`);
+    const [code] = await sql<{ id: string }[]>`
+      INSERT INTO creator_codes (creator_id, code, is_primary)
+      VALUES (${creatorId}, ${`C_${name.toUpperCase()}`.slice(0, 20)}, true)
+      RETURNING id
+    `;
+    streamer = { creatorId, referrerId: referrer.creatorId, codeId: code?.id ?? '' };
+  }
   const [buyer] = await sql<{ id: string }[]>`
     INSERT INTO users (email, email_normalized)
     VALUES (${`${name}@buyer.test`}, ${`${name}@buyer.test`}) RETURNING id
@@ -81,14 +95,9 @@ export async function seedPaidOrder(
     INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, status,
       list_price_cents, discount_cents, price_cents, snapshot, tax_cents, total_cents, fee_cents,
       n_cents, attribution, paid_at)
-    VALUES (${buyer?.id ?? ''}, ${game?.id ?? ''}, ${code?.id ?? ''}, 'link', 'paid', 2999, 300, 2699,
+    VALUES (${buyer?.id ?? ''}, ${game?.id ?? ''}, ${streamer.codeId}, 'link', 'paid', 2999, 300, 2699,
       ${sql.json({})}, 0, ${totalCents}, 159, ${totalCents - 159}, ${attribution}, now())
     RETURNING id
   `;
-  return {
-    orderId: order?.id ?? '',
-    creatorId,
-    referrerId: referrer.creatorId,
-    publisherId: game?.publisher_id ?? '',
-  };
+  return { ...streamer, orderId: order?.id ?? '', publisherId: game?.publisher_id ?? '' };
 }

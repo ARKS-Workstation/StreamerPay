@@ -182,11 +182,11 @@ describe('the append-only ledger (plan 4.1 Ledger, 4.2)', () => {
   });
 
   describe('boost slots (T18, plan 5.3)', () => {
-    /** Posts the order's sale, then a boost on it (a boost needs a standing sale). */
-    async function boostGroup(f: Fixture, sql: postgres.Sql): Promise<string> {
+    /** Posts the order's sale, then its boost and slot claim together (a boost needs both). */
+    async function boostWithSlot(f: Fixture, sql: postgres.Sql, slot: number): Promise<string> {
       await sql.begin((tx) => insertEntryGroup(tx, referredSale(f)));
-      const { groupId } = await sql.begin((tx) =>
-        insertEntryGroup(tx, {
+      return sql.begin(async (tx) => {
+        const { groupId } = await insertEntryGroup(tx, {
           key: `boost:${f.orderId}`,
           kind: 'boost',
           orderId: f.orderId,
@@ -206,22 +206,22 @@ describe('the append-only ledger (plan 4.1 Ledger, 4.2)', () => {
               availableAt: new Date(),
             },
           ],
-        }),
-      );
-      return groupId;
+        });
+        await tx`
+          INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id)
+          VALUES (${f.creatorId}, ${slot}, ${f.orderId}, ${groupId})
+        `;
+        return groupId;
+      });
     }
 
     it('allow slots 1 to 5, one per creator and slot, one per order, never given back', async () => {
       const f = await seedPaidOrder(db.sql, 'slots');
-      const group = await boostGroup(f, db.sql);
-      await db.sql`INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id) VALUES (${f.creatorId}, 1, ${f.orderId}, ${group})`;
+      const group = await boostWithSlot(f, db.sql, 1);
 
-      const other = await seedPaidOrder(db.sql, 'slots2');
-      const otherGroup = await boostGroup(other, db.sql);
-      // The same slot twice for one creator.
-      await expect(
-        db.sql`INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id) VALUES (${f.creatorId}, 1, ${other.orderId}, ${otherGroup})`,
-      ).rejects.toThrow(/creator_boosts_pkey/);
+      // A second order through the same streamer's code cannot take slot 1 again.
+      const other = await seedPaidOrder(db.sql, 'slots2', { codeOf: f });
+      await expect(boostWithSlot(other, db.sql, 1)).rejects.toThrow(/creator_boosts_pkey/);
       // The same order boosted twice.
       await expect(
         db.sql`INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id) VALUES (${f.creatorId}, 2, ${f.orderId}, ${group})`,
@@ -229,9 +229,11 @@ describe('the append-only ledger (plan 4.1 Ledger, 4.2)', () => {
       // Slots outside 1-5.
       for (const slot of [0, 6]) {
         await expect(
-          db.sql`INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id) VALUES (${f.creatorId}, ${slot}, ${other.orderId}, ${otherGroup})`,
+          db.sql`INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id) VALUES (${f.creatorId}, ${slot}, ${other.orderId}, ${group})`,
         ).rejects.toThrow(/creator_boosts_slot_check/);
       }
+      // Slot 2 is free for the second order (its sale repeats harmlessly by key).
+      await boostWithSlot(other, db.sql, 2);
       await expect(
         db.sql`DELETE FROM creator_boosts WHERE order_id = ${f.orderId}`,
       ).rejects.toThrow(/append-only/);
