@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { applyResendEvent, storeProviderEvent } from './provider-events';
 import { createLeadWave } from './sequence';
-import { seedCreator, useMigratedDatabase } from './test-helpers';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 import {
   autoPauseWaves,
   getWave,
@@ -13,8 +13,10 @@ import {
   listWaves,
   scheduleWave,
   setWavePaused,
+  unscheduleWave,
   WaveError,
   waveStatus,
+  waveTime,
 } from './waves';
 
 const DAY = 86_400_000;
@@ -148,7 +150,7 @@ describe('lead waves (plan 11.2, P21)', () => {
     await expect(schedule(new Date('2027-02-16T09:00:00Z'), 50)).rejects.toMatchObject({
       code: 'too_soon',
       message:
-        'Waves are weekly: the latest starts Feb 10, 09:00 UTC, so the next can start from Feb 17, 09:00 UTC.',
+        'Waves are a week apart: the wave of Feb 10, 09:00 UTC is less than a week from that start. The next free start is Feb 17, 09:00 UTC.',
     });
     // The last 50 leads may go as a smaller wave, but only all of them.
     await expect(schedule(new Date('2027-02-17T09:00:00Z'), 40)).rejects.toMatchObject({
@@ -158,6 +160,61 @@ describe('lead waves (plan 11.2, P21)', () => {
     expect((await schedule(new Date('2027-02-17T09:00:00Z'), 50)).leads).toBe(50);
     expect(await leadsWaitingForWave(db.sql)).toBe(0);
     await expect(schedule(new Date('2027-03-01T09:00:00Z'), 1)).rejects.toBeInstanceOf(WaveError);
+  });
+
+  it('spaces waves a week from every other, at most 8 weeks ahead, and unschedules one not yet started', async () => {
+    await clearWaiting();
+    const f = await founder('wave_unscheduler');
+    const now = new Date('2027-07-01T09:00:00Z');
+    await importLeads(300);
+    const schedule = (startsAt: Date, size: number) =>
+      scheduleWave(db.sql, { startsAt, size }, { founderId: f, reason: 'Spacing', now });
+    const later = await schedule(new Date('2027-07-20T09:00:00Z'), 100);
+    // Less than a week before an existing wave is refused; a week before it is free.
+    await expect(schedule(new Date('2027-07-15T09:00:00Z'), 100)).rejects.toMatchObject({
+      code: 'too_soon',
+      message:
+        'Waves are a week apart: the wave of Jul 20, 09:00 UTC is less than a week from that start. The next free start is Jul 27, 09:00 UTC.',
+    });
+    const earlier = await schedule(new Date('2027-07-13T09:00:00Z'), 100);
+    expect(earlier.leads).toBe(100);
+    await expect(schedule(new Date('2027-08-27T09:00:00Z'), 100)).rejects.toMatchObject({
+      code: 'too_far',
+      message: 'A wave can start at most 8 weeks ahead, by Aug 26, 09:00 UTC.',
+    });
+    // A start in another year says its year, so a mistyped one shows.
+    expect(waveTime(new Date('2028-07-20T09:00:00Z'), now)).toBe('Jul 20, 2028, 09:00 UTC');
+
+    // Unscheduling: its leads go back to waiting, it stays as a record, and its week is free.
+    expect(await leadsWaitingForWave(db.sql)).toBe(100);
+    const gone = await unscheduleWave(db.sql, later.id, {
+      founderId: f,
+      reason: 'Wrong week',
+      now,
+    });
+    expect(gone).toMatchObject({ leads: 0, cancelReason: 'Wrong week', cancelledBy: f });
+    expect(waveStatus(gone, now)).toBe('unscheduled');
+    expect(await leadsWaitingForWave(db.sql)).toBe(200);
+    expect((await schedule(new Date('2027-07-21T09:00:00Z'), 100)).leads).toBe(100);
+    await expect(
+      unscheduleWave(db.sql, later.id, { founderId: f, reason: 'Again', now }),
+    ).rejects.toMatchObject({ code: 'unscheduled' });
+    await expect(
+      setWavePaused(db.sql, later.id, true, { founderId: f, reason: 'Hold', now }),
+    ).rejects.toMatchObject({ code: 'unscheduled' });
+    expect(await audit(`lead_wave:${later.id}`)).toEqual([
+      { action: 'lead_wave.schedule', actor: `founder:${f}`, reason: 'Spacing' },
+      { action: 'lead_wave.unschedule', actor: `founder:${f}`, reason: 'Wrong week' },
+    ]);
+    // A wave that has started cannot be unscheduled: it is paused instead.
+    const { id: started } = await emailedWave(3, new Date('2027-06-20T09:00:00Z'));
+    await expect(
+      unscheduleWave(db.sql, started, { founderId: f, reason: 'Too late', now }),
+    ).rejects.toMatchObject({ code: 'started' });
+    // The application cannot move a wave or rewrite who scheduled it.
+    await expect(
+      asApp(db.sql, (tx) => tx`UPDATE lead_waves SET starts_at = now() WHERE id = ${earlier.id}`),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it('lets a founder pause and resume a wave, with a reason, audited', async () => {

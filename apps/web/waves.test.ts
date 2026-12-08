@@ -111,7 +111,7 @@ describe('wave routes (plan 11.2, P21)', () => {
       error: {
         code: 'too_soon',
         message:
-          'Waves are weekly: the latest starts Jan 5, 09:00 UTC, so the next can start from Jan 12, 09:00 UTC.',
+          'Waves are a week apart: the wave of Jan 5, 09:00 UTC is less than a week from that start. The next free start is Jan 12, 09:00 UTC.',
       },
     });
   });
@@ -150,6 +150,27 @@ describe('wave routes (plan 11.2, P21)', () => {
       'lead_wave.pause',
       'lead_wave.resume',
     ]);
+  });
+
+  it('unschedules a wave that has not started, audited, and its leads wait again', async () => {
+    const [wave] = await db.sql<{ id: string }[]>`SELECT id FROM lead_waves LIMIT 1`;
+    const id = wave?.id ?? '';
+    const response = await routes().unschedule(
+      post(`/console/api/waves/${id}/unschedule`, { reason: 'Wrong week' }),
+      id,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id, leads: 0 });
+    const again = await routes().unschedule(
+      post(`/console/api/waves/${id}/unschedule`, { reason: 'Again' }),
+      id,
+    );
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: { code: 'unscheduled' } });
+    const [audit] = await db.sql<{ reason: string }[]>`
+      SELECT reason FROM audit_log WHERE entity = ${`lead_wave:${id}`} AND action = 'lead_wave.unschedule'
+    `;
+    expect(audit?.reason).toBe('Wrong week');
   });
 
   it('refuses anyone but a founder signed in with a passkey', async () => {

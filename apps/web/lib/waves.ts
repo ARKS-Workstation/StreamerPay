@@ -1,4 +1,4 @@
-import { scheduleWave, setWavePaused, WaveError, type Wave } from '@sp/db';
+import { scheduleWave, setWavePaused, unscheduleWave, WaveError, type Wave } from '@sp/db';
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
@@ -6,17 +6,17 @@ import { errorResponse } from './http';
 
 /**
  * The console's waves (plan 11.2, P21, 14.2 Leads): a founder schedules a weekly wave of 100 to
- * 300 leads, and pauses or resumes one, with a reason. Every change is audited (`@sp/db`).
+ * 300 leads, pauses or resumes one, or unschedules one that has not started, with a reason. Every
+ * change is audited (`@sp/db`).
  */
+
+/** Conflicts with the wave's state are 409; rules the request breaks are 422. */
+const CONFLICTS = new Set(['already_paused', 'not_paused', 'unscheduled', 'started']);
 
 const waveError = (request: Request, error: WaveError) =>
   errorResponse(
     request,
-    error.code === 'not_found'
-      ? 404
-      : error.code === 'already_paused' || error.code === 'not_paused'
-        ? 409
-        : 422,
+    error.code === 'not_found' ? 404 : CONFLICTS.has(error.code) ? 409 : 422,
     error.code,
     error.message,
   );
@@ -66,6 +66,24 @@ export function waveRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
 
     /** POST `{ reason }`: resumes a paused wave; only new bounces or complaints pause it again. */
     resume: (request: Request, id: string) => setPaused(request, id, false),
+
+    /** POST `{ reason }`: unschedules a wave that has not started; its leads go back to waiting. */
+    unschedule: (request: Request, id: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(request, z.object({ reason: plainText(500) }));
+        if (!body.ok) return body.response;
+        if (!z.string().uuid().safeParse(id).success) {
+          return errorResponse(request, 404, 'not_found', 'There is no such wave.');
+        }
+        return run(request, () =>
+          unscheduleWave(deps.sql, id, {
+            founderId: founder.userId,
+            reason: body.value.reason,
+            now: now(deps),
+          }),
+        );
+      }, getDeps)(request, {}),
   };
 
   function setPaused(request: Request, id: string, paused: boolean) {

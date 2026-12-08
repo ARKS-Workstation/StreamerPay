@@ -24,13 +24,11 @@ checkout counts as paused.
 
 ## Lead waves
 
-Leads go out in weekly waves of 100 to 300 (console, Leads). A wave pauses itself when its bounces
-pass 3% or its complaints pass 0.1% of the leads it has emailed, and the founders get an alert.
-Look at what bounced or complained, then resume it from the Leads page with a reason; it pauses
-itself again only on a new bounce or complaint. Pause one by hand the same way. While a wave, or
-the `lead_waves` switch, is paused, its emails are held back and go once it runs again; nothing is
-lost. A message Resend refuses holds its step and is tried again with a probe every 15 minutes
-until one goes out.
+Weekly waves of 100 to 300 leads (console, Leads), a week apart, at most 8 weeks ahead. A wave
+pauses itself when bounces pass 3% or complaints 0.1% of the leads it emailed, and alerts. Check
+what bounced, then resume it there with a reason; only a new bounce or complaint pauses it again.
+Pause one by hand, or unschedule one not yet started (its leads wait again). Emails held by a
+paused wave or the switch go once it runs: nothing is lost.
 
 ## Status banner
 

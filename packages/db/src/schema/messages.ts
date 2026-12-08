@@ -58,6 +58,10 @@ export const leadWaves = pgTable('lead_waves', {
   pausedBy: uuid('paused_by').references(() => users.id),
   acknowledgedBounces: integer('acknowledged_bounces').notNull().default(0),
   acknowledgedComplaints: integer('acknowledged_complaints').notNull().default(0),
+  /** Unscheduled before it started; its leads went back to waiting. */
+  cancelledAt: at('cancelled_at'),
+  cancelReason: text('cancel_reason'),
+  cancelledBy: uuid('cancelled_by').references(() => users.id),
 });
 
 export const leads = pgTable('leads', {

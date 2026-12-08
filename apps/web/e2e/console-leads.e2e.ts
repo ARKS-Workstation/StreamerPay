@@ -27,35 +27,50 @@ async function addLeads(count: number): Promise<void> {
   });
 }
 
-test('schedules a wave of the leads waiting, pauses it with a reason and resumes it', async ({
+test('schedules a wave of the leads waiting, pauses, resumes and unschedules it', async ({
   page,
 }) => {
+  const tag = `${process.pid}_${test.info().workerIndex}_${Date.now()}`;
   await addLeads(3);
   await page.setViewportSize(DESKTOP);
   await page.goto('/console/leads');
   await expect(page.getByRole('heading', { level: 1, name: 'Leads' })).toBeVisible();
   const waiting = Number(await page.locator('[data-waiting]').getAttribute('data-waiting'));
   expect(waiting).toBeGreaterThanOrEqual(3);
+  const size = Math.min(waiting, 300);
   await expectNoAxeViolations(page);
 
-  // Schedule: the start offered is the earliest allowed, and fewer than 100 waiting go together.
+  // Schedule: the start offered is the first free one, and fewer than 100 waiting go together.
   await page.getByRole('button', { name: 'Schedule a wave' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a wave' });
-  await expect(dialog.getByLabel('Leads')).toHaveValue(String(Math.min(waiting, 100)));
+  const leads = dialog.getByLabel('Leads');
+  await expect(leads).toHaveValue(String(Math.min(waiting, 100)));
   await expectNoAxeViolations(page);
+  // Each problem shows on its own field, and focus moves to the first.
+  await leads.fill('0');
   await dialog.getByRole('button', { name: 'Schedule' }).click();
+  await expect(leads).toBeFocused();
+  await expect(leads).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.getByLabel('Reason')).toHaveAttribute('aria-invalid', 'true');
   await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
-  await dialog.getByLabel('Reason').fill('UI check: a small wave');
+  await leads.fill(String(Math.min(waiting, 100)));
+  await dialog.getByLabel('Reason').fill(`UI check: a small wave ${tag}`);
   await dialog.getByRole('button', { name: 'Schedule' }).click();
   await expect(dialog).toBeHidden();
 
-  // The newest wave is the first row: scheduled, with the leads it took.
-  const row = page.locator('tbody tr').first();
+  // The wave's own row: scheduled, with the leads it took.
+  const [scheduled] = await withAdmin(
+    (sql) => sql<{ entity: string }[]>`
+      SELECT entity FROM audit_log WHERE reason = ${`UI check: a small wave ${tag}`}
+    `,
+  );
+  const id = scheduled?.entity.replace('lead_wave:', '') ?? '';
+  const row = page.locator(`tr[data-row="${id}"]`);
   await expect(row.getByText('Scheduled')).toBeVisible();
-  await expect(row.getByRole('cell').nth(1)).toHaveText(String(Math.min(waiting, 300)));
+  await expect(row.getByRole('cell').nth(1)).toHaveText(String(size));
   await expect(page.locator('[data-waiting]')).toHaveAttribute(
     'data-waiting',
-    String(waiting - Math.min(waiting, 300)),
+    String(waiting - size),
   );
 
   // Pause it with a reason: the state and the note say who and why.
@@ -68,25 +83,37 @@ test('schedules a wave of the leads waiting, pauses it with a reason and resumes
   await expect(row.getByText(/: UI check: hold it$/)).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Resume it.
+  // Resume it: it has not started, so it starts as planned.
   await row.getByRole('button', { name: 'Resume' }).click();
   const resume = page.getByRole('dialog', { name: 'Resume this wave?' });
+  await expect(resume).toContainText('starts as planned');
   await resume.getByLabel('Reason').fill('UI check: go on');
   await resume.getByRole('button', { name: 'Resume' }).click();
   await expect(resume).toBeHidden();
   await expect(row.getByText('Scheduled')).toBeVisible();
 
+  // Unschedule it: its leads wait again, and it stays as a record.
+  await row.getByRole('button', { name: 'Unschedule' }).click();
+  const unschedule = page.getByRole('dialog', { name: 'Unschedule this wave?' });
+  await expect(unschedule).toContainText('go back to waiting');
+  await unschedule.getByLabel('Reason').fill('UI check: not this week');
+  await unschedule.getByRole('button', { name: 'Unschedule' }).click();
+  await expect(unschedule).toBeHidden();
+  await expect(row.getByText('Unscheduled', { exact: true })).toBeVisible();
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('[data-waiting]')).toHaveAttribute('data-waiting', String(waiting));
+
   // Each change is in the audit log.
   const actions = await withAdmin(
     (sql) => sql<{ action: string }[]>`
-      SELECT action FROM audit_log WHERE reason LIKE 'UI check: %' AND entity LIKE 'lead_wave:%'
-      ORDER BY at DESC, id DESC LIMIT 3
+      SELECT action FROM audit_log WHERE entity = ${`lead_wave:${id}`} ORDER BY at, id
     `,
   );
   expect(actions.map((a) => a.action)).toEqual([
-    'lead_wave.resume',
-    'lead_wave.pause',
     'lead_wave.schedule',
+    'lead_wave.pause',
+    'lead_wave.resume',
+    'lead_wave.unschedule',
   ]);
 });
 

@@ -589,7 +589,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     expect(sentTo(mid.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject, E2_DRAFT.subject]);
     expect(sentTo(later.email).map((m) => m.subject)).toEqual([E1_DRAFT.subject]);
     expect(result.waiting).toEqual({ 1: 11, 2: 0 });
-    expect(alerts).toEqual([
+    expect(alerts.filter((a) => a.key.startsWith('sequence_waiting:'))).toEqual([
       expect.objectContaining({
         key: waitingAlertKey(1),
         detail: expect.objectContaining({ leads: 11 }),
@@ -881,7 +881,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
         reason: 'Paused itself: 1 bounce from 20 leads emailed (5.0%), above 3%.',
       }),
     ]);
-    expect(notified).toContain(`wave_paused:${wave.id}`);
+    expect(notified.filter((key) => key.startsWith(`wave_paused:${wave.id}:`))).toHaveLength(1);
     // Day 4: the paused wave's leads get no E2.
     advance(4 * DAY);
     await run();
@@ -895,7 +895,8 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     for (const lead of rest) expect(sentTo(lead.email)).toHaveLength(2);
     expect(sentTo(bounced?.email ?? '')).toHaveLength(1);
     const open = await db.sql`
-      SELECT 1 FROM alert_incidents WHERE key = ${`wave_paused:${wave.id}`} AND cleared_at IS NULL
+      SELECT 1 FROM alert_incidents
+      WHERE key LIKE ${`wave_paused:${wave.id}:%`} AND cleared_at IS NULL
     `;
     expect(open).toHaveLength(0);
   });
@@ -932,6 +933,86 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     advance(MINUTE);
     await tick();
     expect(sentTo(other.leads[0]?.email ?? '')).toHaveLength(1);
+  });
+
+  for (const hold of ['wave', 'switch'] as const) {
+    it(`never sends a step twice when a ${hold} hold meets a retry of an email Resend accepted (T31)`, async () => {
+      const wave = await waveOf(1);
+      const lead = wave.leads[0] ?? { id: '', email: '' };
+      // Try 1 is accepted but its answer is lost; then the hold comes before the retry.
+      losingAnswers = true;
+      advance(MINUTE);
+      await tick();
+      losingAnswers = false;
+      expect(retries).toHaveLength(1);
+      const holdOn = () =>
+        hold === 'wave'
+          ? setWavePaused(db.sql, wave.id, true, { founderId, reason: 'Hold', now })
+          : setSwitch(db.sql, 'lead_waves', false, { founderId, reason: 'Hold', now });
+      const holdOff = () =>
+        hold === 'wave'
+          ? setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now })
+          : setSwitch(db.sql, 'lead_waves', true, { founderId, reason: 'Go', now });
+      await holdOn();
+      // The retry waits under its own key instead of being cancelled.
+      await retry();
+      expect(retries).toHaveLength(1);
+      expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual([null]);
+      // Once the hold lifts, the retry goes under the same key, which Resend answers with the
+      // first email: the lead has one E1, and no other try at it is ever queued.
+      await holdOff();
+      await retry();
+      for (let day = 0; day < 3; day += 1) {
+        advance(DAY);
+        await tick();
+      }
+      expect(sentTo(lead.email)).toHaveLength(1);
+      expect((await messagesOf(lead.id)).filter((m) => m.sequence_step === 1)).toHaveLength(1);
+    });
+  }
+
+  it('tells the founders of a wave that paused itself even when the first notification fails, and again on a new pause', async () => {
+    let mailUp = false;
+    const notified: string[] = [];
+    const real = createAlerter(db.sql, async (incident) => {
+      if (!mailUp && incident.key.startsWith('wave_paused:')) throw new Error('mail is down');
+      notified.push(incident.key);
+    });
+    const run = () =>
+      runSequenceTick({ sql: app, queue, alerter: real, clock: () => now }, 'req_test_alerts');
+    const wave = await waveOf(10);
+    const mine = () => notified.filter((key) => key.startsWith(`wave_paused:${wave.id}:`));
+    advance(MINUTE);
+    await run().catch(() => undefined);
+    await drain();
+    await resendEvent(wave.leads[0]?.email ?? '', 'bounce');
+    // The run pauses the wave, but the founders cannot be told: the run fails.
+    advance(MINUTE);
+    await expect(run()).rejects.toThrow('a wave alert could not be raised');
+    expect(mine()).toHaveLength(0);
+    // Mail works again: the next run tells them.
+    mailUp = true;
+    advance(MINUTE);
+    await run();
+    expect(mine()).toHaveLength(1);
+    // A founder resumes it; a new bounce lands before the next run, which pauses it again and
+    // tells them again, with the new count.
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'One bad address', now });
+    await resendEvent(wave.leads[1]?.email ?? '', 'bounce');
+    advance(MINUTE);
+    const again = await run();
+    expect(again.wavesPaused).toEqual([
+      expect.objectContaining({ reason: expect.stringContaining('2 bounces from 10') }),
+    ]);
+    expect(mine()).toHaveLength(2);
+    // While it is paused, the job queues nothing for its leads: no new rows, no held-back ones.
+    advance(4 * DAY);
+    expect((await run()).queued.filter((q) => wave.leads.some((l) => l.id === q.leadId))).toEqual(
+      [],
+    );
+    for (const lead of wave.leads) {
+      expect((await messagesOf(lead.id)).map((m) => m.sequence_step)).toEqual([1]);
+    }
   });
 
   it('rotates approved variants equally, and fits a lead without a form date', async () => {

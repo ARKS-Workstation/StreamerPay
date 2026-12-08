@@ -2,8 +2,9 @@ import { E2_AFTER_E1_DAYS } from '@sp/config';
 import {
   approvedSequenceVariants,
   autoPauseWaves,
-  pausedWaveIds,
+  selfPausedWaves,
   WAVE_PAUSED_ALERT,
+  wavePausedAlertKey,
   waveTime,
   type AutoPause,
   dueSequenceLeads,
@@ -182,18 +183,32 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
     return { paused: false, queued, waiting, held, wavesPaused };
   });
 
-  // A wave that paused itself alerts the founders (plan 3.8); its alert closes once it resumes.
-  for (const pause of result.wavesPaused) {
-    await deps.alerter.raise({
-      key: `${WAVE_PAUSED_ALERT}${pause.waveId}`,
-      title: `The wave of ${waveTime(pause.startsAt)} paused itself`,
-      detail: { reason: pause.reason, fix: 'Resume it from the console (Leads) once it is safe.' },
-    });
+  // Every wave that paused itself and is still paused has its alert, raised on each run, so a
+  // notification that failed is tried again; each pause has its own, closed once the wave runs.
+  // One failure does not stop the others: they are thrown together at the end.
+  const failures: unknown[] = [];
+  const selfPaused = await selfPausedWaves(deps.sql);
+  const keys = new Set(selfPaused.map(wavePausedAlertKey));
+  for (const wave of selfPaused) {
+    try {
+      await deps.alerter.raise({
+        key: wavePausedAlertKey(wave),
+        title: `The wave of ${waveTime(wave.startsAt, now)} paused itself`,
+        detail: {
+          reason: wave.pauseReason,
+          fix: 'Resume it from the console (Leads) once it is safe.',
+        },
+      });
+    } catch (error) {
+      failures.push(error);
+    }
   }
-  const pausedNow = new Set(await pausedWaveIds(deps.sql));
   for (const incident of await deps.alerter.open([WAVE_PAUSED_ALERT])) {
-    if (!pausedNow.has(incident.key.slice(WAVE_PAUSED_ALERT.length))) {
+    if (keys.has(incident.key)) continue;
+    try {
       await deps.alerter.clear(incident.key);
+    } catch (error) {
+      failures.push(error);
     }
   }
 
@@ -216,6 +231,7 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
       }
     }
   }
+  if (failures.length > 0) throw new AggregateError(failures, 'a wave alert could not be raised');
   return result;
 }
 

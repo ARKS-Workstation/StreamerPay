@@ -97,6 +97,18 @@ export type SendOutcome =
   | { status: 'cancelled'; reason: Exclude<MessageCancelReason, 'refused'> }
   | { status: 'refused'; templateId: string; detail: string };
 
+/** A retried sequence email held back by a paused wave or the switch: tried again later. */
+export class SendHeld extends Error {
+  constructor(readonly hold: 'switch' | 'wave') {
+    super(
+      hold === 'switch'
+        ? 'held back: the lead_waves switch is off'
+        : "held back: the lead's wave is paused",
+    );
+    this.name = 'SendHeld';
+  }
+}
+
 /** Thrown inside the send's savepoint to undo the "sending" mark when the mailer suppresses. */
 class Suppressed extends Error {
   constructor(readonly reason: Exclude<MessageCancelReason, 'refused'>) {
@@ -174,9 +186,13 @@ export async function sendQueuedMessage(
         await cancelMessage(tx, message.id, reason, now);
         return { status: 'cancelled', reason };
       }
-      // Held back while the `lead_waves` switch is off or the lead's wave is paused: it was never
-      // received, so the sequence job queues the step again once the hold lifts.
-      if (await sequenceHold(tx, message.leadId)) {
+      // Held back while the `lead_waves` switch is off or the lead's wave is paused. On its first
+      // try it was never received: it is cancelled, and the sequence job queues the step again
+      // once the hold lifts. A later try may follow one Resend accepted with its answer lost, so
+      // it waits instead, to go under its own key once the hold lifts (or be given up).
+      const hold = await sequenceHold(tx, message.leadId);
+      if (hold) {
+        if (previousTries > 0) throw new SendHeld(hold);
         await cancelMessage(tx, message.id, 'paused', now);
         return { status: 'cancelled', reason: 'paused' };
       }

@@ -1,5 +1,12 @@
-import { WAVE_EVERY_DAYS, WAVE_PAUSE_BPS, WAVE_SIZE } from '@sp/config';
-import { leadsWaitingForWave, listSwitches, listWaves, waveSizeRange, waveStatus } from '@sp/db';
+import { WAVE_AHEAD_DAYS, WAVE_EVERY_DAYS, WAVE_PAUSE_BPS, WAVE_SIZE } from '@sp/config';
+import {
+  leadsWaitingForWave,
+  listSwitches,
+  listWaves,
+  waveSizeRange,
+  waveStarts,
+  waveStatus,
+} from '@sp/db';
 import { Banner } from '@sp/ui/components';
 import type { Metadata } from 'next';
 
@@ -12,8 +19,6 @@ import { readerDateContext } from '../../../../lib/reader';
 
 export const metadata: Metadata = { title: 'Leads · Console · StreamerPay' };
 
-const DAY_MS = 86_400_000;
-
 /** A count with its share of the leads emailed: "4 · 3.3%", or "0". */
 const share = (count: number, of: number) =>
   count === 0 || of === 0 ? String(count) : `${count} · ${((count / of) * 100).toFixed(1)}%`;
@@ -21,15 +26,17 @@ const share = (count: number, of: number) =>
 /**
  * Leads (plan 14.2): wave scheduling for now (plan 11.2, P21). Leads go out in weekly waves of 100
  * to 300; a wave pauses itself on a bounce or complaint spike, and a founder can pause or resume
- * one. The CSV import and the lead list join this page with M1a.20 and M1b.37.
+ * one, or unschedule one that has not started. The CSV import and the lead list join this page
+ * with M1a.20 and M1b.37.
  */
 export default async function LeadsPage() {
   await requireConsoleViewer();
   const sql = webSql();
-  const [list, waiting, switches, dates] = await Promise.all([
+  const [list, waiting, switches, starts, dates] = await Promise.all([
     listWaves(sql),
     leadsWaitingForWave(sql),
     listSwitches(sql),
+    waveStarts(sql),
     readerDateContext(),
   ]);
   const now = new Date();
@@ -39,17 +46,15 @@ export default async function LeadsPage() {
     timeStyle: 'short',
     timeZone: dates.timeZone,
   });
-  // The next wave may start a week after the latest; never in the past.
-  const latest = list[0]?.startsAt;
-  const earliest = new Date(
-    Math.max(now.getTime() + 5 * 60_000, latest ? latest.getTime() + WAVE_EVERY_DAYS * DAY_MS : 0),
-  );
   const range = waveSizeRange(waiting);
   const rows: WaveRow[] = list.map((w) => {
     const status = waveStatus(w, now);
+    const by = (founder: string | null, email: string | null) =>
+      founder ? `${email ?? 'A founder'}: ` : '';
     return {
       id: w.id,
       starts: when.format(w.startsAt),
+      started: w.startsAt.getTime() <= now.getTime(),
       leads: w.leads,
       e1Sent: w.e1Sent,
       e2Sent: w.e2Sent,
@@ -57,11 +62,11 @@ export default async function LeadsPage() {
       complaints: share(w.complaints, w.e1Sent),
       status,
       note:
-        status === 'paused' && w.pauseReason
-          ? w.pausedBy
-            ? `${w.pausedByEmail ?? 'A founder'}: ${w.pauseReason}`
-            : w.pauseReason
-          : null,
+        status === 'unscheduled' && w.cancelReason
+          ? `${by(w.cancelledBy, w.cancelledByEmail)}${w.cancelReason}`
+          : status === 'paused' && w.pauseReason
+            ? `${by(w.pausedBy, w.pausedByEmail)}${w.pauseReason}`
+            : null,
     };
   });
   return (
@@ -89,13 +94,15 @@ export default async function LeadsPage() {
             waiting={waiting}
             min={range.min}
             max={range.max}
-            earliest={earliest.toISOString()}
+            starts={starts.map((s) => s.toISOString())}
+            everyDays={WAVE_EVERY_DAYS}
+            aheadDays={WAVE_AHEAD_DAYS}
           />
         </div>
         <p className={`t-body-sm ${styles.muted} ${waves.waiting}`} data-waiting={waiting}>
           {waiting === 1 ? '1 lead is' : `${waiting} leads are`} waiting for a wave.
         </p>
-        <WaveTable rows={rows} />
+        <WaveTable rows={rows} switchOn={switchOn} />
       </section>
     </div>
   );

@@ -30,3 +30,6 @@ export const WAVE_EVERY_DAYS = 7;
  * emailed (P21), in basis points.
  */
 export const WAVE_PAUSE_BPS = { bounce: 300, complaint: 10 } as const;
+
+/** How far ahead a wave may be scheduled, in days (a guard against a mistyped year). */
+export const WAVE_AHEAD_DAYS = 56;

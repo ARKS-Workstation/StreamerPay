@@ -1,4 +1,4 @@
-import { WAVE_EVERY_DAYS, WAVE_PAUSE_BPS, WAVE_SIZE } from '@sp/config';
+import { WAVE_AHEAD_DAYS, WAVE_EVERY_DAYS, WAVE_PAUSE_BPS, WAVE_SIZE } from '@sp/config';
 import type postgres from 'postgres';
 
 import { writeAudit } from './audit';
@@ -7,7 +7,8 @@ import { createLeadWave, SEQUENCE_STEP_ATTEMPTS } from './sequence';
 /**
  * Waves (plan 11.2, P21): a founder schedules weekly waves of 100 to 300 leads; a wave pauses
  * itself when its bounces pass 3% or its complaints pass 0.1% of the leads it has emailed, and a
- * founder can pause or resume one. Every change is audited.
+ * founder can pause or resume one, or unschedule one that has not started. Every change is
+ * audited.
  */
 
 /** A wave as the console shows it. */
@@ -33,12 +34,18 @@ export interface Wave {
   /** The bounces and complaints a founder saw when last resuming it. */
   acknowledgedBounces: number;
   acknowledgedComplaints: number;
+  /** Unscheduled before it started, by whom (and their address) and why. */
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+  cancelledBy: string | null;
+  cancelledByEmail: string | null;
 }
 
-export type WaveStatus = 'scheduled' | 'sending' | 'paused' | 'done';
+export type WaveStatus = 'scheduled' | 'sending' | 'paused' | 'done' | 'unscheduled';
 
-/** A wave's state: paused first, then not started yet, then still sending or done. */
+/** A wave's state: unscheduled or paused first, then not started yet, then sending or done. */
 export function waveStatus(wave: Wave, now: Date): WaveStatus {
+  if (wave.cancelledAt) return 'unscheduled';
   if (wave.pausedAt) return 'paused';
   if (wave.startsAt.getTime() > now.getTime()) return 'scheduled';
   return wave.remaining > 0 ? 'sending' : 'done';
@@ -54,6 +61,8 @@ async function selectWaves(sql: Sql, ids: readonly string[] | null): Promise<Wav
            pu.email AS "pausedByEmail",
            w.acknowledged_bounces AS "acknowledgedBounces",
            w.acknowledged_complaints AS "acknowledgedComplaints",
+           w.cancelled_at AS "cancelledAt", w.cancel_reason AS "cancelReason",
+           w.cancelled_by AS "cancelledBy", cu.email AS "cancelledByEmail",
            count(l.id)::int AS leads,
            count(l.id) FILTER (WHERE s.e1_sent)::int AS "e1Sent",
            count(l.id) FILTER (WHERE s.e2_sent)::int AS "e2Sent",
@@ -66,6 +75,7 @@ async function selectWaves(sql: Sql, ids: readonly string[] | null): Promise<Wav
            )::int AS remaining
     FROM lead_waves w
     LEFT JOIN users pu ON pu.id = w.paused_by
+    LEFT JOIN users cu ON cu.id = w.cancelled_by
     LEFT JOIN leads l ON l.wave_id = w.id
     LEFT JOIN LATERAL (
       SELECT
@@ -82,7 +92,7 @@ async function selectWaves(sql: Sql, ids: readonly string[] | null): Promise<Wav
       FROM messages m WHERE m.lead_id = l.id
     ) s ON true
     WHERE ${ids === null} OR w.id = ANY(${ids ?? []}::uuid[])
-    GROUP BY w.id, pu.email
+    GROUP BY w.id, pu.email, cu.email
     ORDER BY w.starts_at DESC, w.id DESC
   `;
 }
@@ -110,7 +120,16 @@ export async function leadsWaitingForWave(sql: Sql): Promise<number> {
 }
 
 export type WaveErrorCode =
-  'not_found' | 'none_waiting' | 'size' | 'in_past' | 'too_soon' | 'already_paused' | 'not_paused';
+  | 'not_found'
+  | 'none_waiting'
+  | 'size'
+  | 'in_past'
+  | 'too_far'
+  | 'too_soon'
+  | 'already_paused'
+  | 'not_paused'
+  | 'unscheduled'
+  | 'started';
 
 export class WaveError extends Error {
   constructor(
@@ -124,15 +143,44 @@ export class WaveError extends Error {
 
 const DAY_MS = 86_400_000;
 
-/** A start as the console's messages say it: "Dec 21, 09:00 UTC". */
-export function waveTime(at: Date): string {
-  const date = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/**
+ * A start as the console's messages say it: "Dec 21, 09:00 UTC", with the year when it is not
+ * the year of `now` ("Dec 21, 2027, 09:00 UTC"), so a mistyped year shows.
+ */
+export function waveTime(at: Date, now: Date = new Date()): string {
+  const date = at.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(at.getUTCFullYear() === now.getUTCFullYear() ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  });
   const time = at.toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: 'UTC',
   });
   return `${date}, ${time} UTC`;
+}
+
+/**
+ * The first start at or after `from` that is a week or more from every start in `starts` (waves
+ * are a week apart, P21).
+ */
+export function nextFreeWaveStart(starts: readonly Date[], from: Date): Date {
+  let at = from.getTime();
+  for (;;) {
+    const clash = starts.find((s) => Math.abs(s.getTime() - at) < WAVE_EVERY_DAYS * DAY_MS);
+    if (!clash) return new Date(at);
+    at = clash.getTime() + WAVE_EVERY_DAYS * DAY_MS;
+  }
+}
+
+/** The starts of the waves that count for the weekly spacing: all but unscheduled ones. */
+export async function waveStarts(sql: Sql): Promise<Date[]> {
+  const rows = await sql<{ startsAt: Date }[]>`
+    SELECT starts_at AS "startsAt" FROM lead_waves WHERE cancelled_at IS NULL ORDER BY starts_at
+  `;
+  return rows.map((row) => row.startsAt);
 }
 
 /** The sizes a wave may have now: 100 to 300, or fewer when fewer leads are waiting. */
@@ -148,8 +196,9 @@ export interface WaveChange {
 
 /**
  * Schedules a wave of `size` leads starting at `startsAt`, audited: the leads waiting longest
- * that passed the mail check first, then by form date. Waves are weekly: one may start no sooner
- * than a week after the latest. Concurrent schedulers take turns, so two never pick the same week.
+ * that passed the mail check first, then by form date. Waves are a week apart: a start less than
+ * a week from another wave's is refused, as is one more than WAVE_AHEAD_DAYS ahead. Concurrent
+ * schedulers take turns, so two never pick the same week.
  */
 export async function scheduleWave(
   sql: postgres.Sql,
@@ -162,17 +211,25 @@ export async function scheduleWave(
     if (input.startsAt.getTime() < now.getTime() - 60_000) {
       throw new WaveError('in_past', 'A wave cannot start in the past.');
     }
-    const [latest] = await tx<{ startsAt: Date }[]>`
-      SELECT starts_at AS "startsAt" FROM lead_waves ORDER BY starts_at DESC LIMIT 1
-    `;
-    if (latest) {
-      const earliest = new Date(latest.startsAt.getTime() + WAVE_EVERY_DAYS * DAY_MS);
-      if (input.startsAt.getTime() < earliest.getTime()) {
-        throw new WaveError(
-          'too_soon',
-          `Waves are weekly: the latest starts ${waveTime(latest.startsAt)}, so the next can start from ${waveTime(earliest)}.`,
-        );
-      }
+    if (input.startsAt.getTime() > now.getTime() + WAVE_AHEAD_DAYS * DAY_MS) {
+      throw new WaveError(
+        'too_far',
+        `A wave can start at most ${WAVE_AHEAD_DAYS / 7} weeks ahead, by ${waveTime(new Date(now.getTime() + WAVE_AHEAD_DAYS * DAY_MS), now)}.`,
+      );
+    }
+    const starts = await waveStarts(tx);
+    const clash = starts.find(
+      (s) => Math.abs(s.getTime() - input.startsAt.getTime()) < WAVE_EVERY_DAYS * DAY_MS,
+    );
+    if (clash) {
+      const next = nextFreeWaveStart(
+        starts,
+        new Date(Math.max(input.startsAt.getTime(), now.getTime())),
+      );
+      throw new WaveError(
+        'too_soon',
+        `Waves are a week apart: the wave of ${waveTime(clash, now)} is less than a week from that start. The next free start is ${waveTime(next, now)}.`,
+      );
     }
     const [waiting] = await tx<{ count: number }[]>`SELECT count(*)::int AS count ${WAITING(tx)}`;
     const range = waveSizeRange(waiting?.count ?? 0);
@@ -225,11 +282,14 @@ export async function setWavePaused(
 ): Promise<Wave> {
   const now = change.now ?? new Date();
   await sql.begin(async (tx) => {
-    const [row] = await tx<{ pausedAt: Date | null; pauseReason: string | null }[]>`
-      SELECT paused_at AS "pausedAt", pause_reason AS "pauseReason"
+    const [row] = await tx<
+      { pausedAt: Date | null; pauseReason: string | null; cancelledAt: Date | null }[]
+    >`
+      SELECT paused_at AS "pausedAt", pause_reason AS "pauseReason", cancelled_at AS "cancelledAt"
       FROM lead_waves WHERE id = ${id} FOR UPDATE
     `;
     if (!row) throw new WaveError('not_found', 'There is no such wave.');
+    if (row.cancelledAt) throw new WaveError('unscheduled', 'This wave was unscheduled.');
     if (paused && row.pausedAt) throw new WaveError('already_paused', 'This wave is paused.');
     if (!paused && !row.pausedAt) throw new WaveError('not_paused', 'This wave is not paused.');
     // Resuming acknowledges the bounces and complaints so far: only new ones pause it again.
@@ -272,6 +332,52 @@ export async function setWavePaused(
   return wave;
 }
 
+/**
+ * Unschedules a wave that has not started, as a founder, with a reason, audited: its leads go
+ * back to waiting, and it stays as a record that no longer counts for the weekly spacing.
+ */
+export async function unscheduleWave(
+  sql: postgres.Sql,
+  id: string,
+  change: WaveChange,
+): Promise<Wave> {
+  const now = change.now ?? new Date();
+  await sql.begin(async (tx) => {
+    const [row] = await tx<{ startsAt: Date; cancelledAt: Date | null }[]>`
+      SELECT starts_at AS "startsAt", cancelled_at AS "cancelledAt"
+      FROM lead_waves WHERE id = ${id} FOR UPDATE
+    `;
+    if (!row) throw new WaveError('not_found', 'There is no such wave.');
+    if (row.cancelledAt) throw new WaveError('unscheduled', 'This wave was unscheduled.');
+    if (row.startsAt.getTime() <= now.getTime()) {
+      throw new WaveError('started', 'This wave has started: pause it instead.');
+    }
+    // Nothing has been sent before a wave starts, so its leads may leave it (leads_wave_fixed).
+    const released = await tx`UPDATE leads SET wave_id = NULL WHERE wave_id = ${id}`;
+    await tx`
+      UPDATE lead_waves
+      SET cancelled_at = ${now}, cancel_reason = ${change.reason}, cancelled_by = ${change.founderId},
+          paused_at = NULL, pause_reason = NULL, paused_by = NULL
+      WHERE id = ${id}
+    `;
+    await writeAudit(
+      tx,
+      {
+        actor: `founder:${change.founderId}`,
+        action: 'lead_wave.unschedule',
+        entity: `lead_wave:${id}`,
+        before: { startsAt: row.startsAt.toISOString(), leads: released.count },
+        after: { unscheduled: true, leads: 0 },
+        reason: change.reason,
+      },
+      now,
+    );
+  });
+  const wave = await getWave(sql, id);
+  if (!wave) throw new WaveError('not_found', 'There is no such wave.');
+  return wave;
+}
+
 /** A wave that paused itself, and why. */
 export interface AutoPause {
   waveId: string;
@@ -293,7 +399,7 @@ export async function autoPauseWaves(
 ): Promise<AutoPause[]> {
   const running = await tx<{ id: string; startsAt: Date }[]>`
     SELECT id, starts_at AS "startsAt" FROM lead_waves
-    WHERE paused_at IS NULL AND starts_at <= ${now}
+    WHERE paused_at IS NULL AND cancelled_at IS NULL AND starts_at <= ${now}
     FOR UPDATE SKIP LOCKED
   `;
   if (running.length === 0) return [];
@@ -341,11 +447,30 @@ export async function autoPauseWaves(
   return paused;
 }
 
-/** The IDs of the waves paused now. */
-export async function pausedWaveIds(sql: Sql): Promise<string[]> {
-  const rows = await sql<{ id: string }[]>`SELECT id FROM lead_waves WHERE paused_at IS NOT NULL`;
-  return rows.map((row) => row.id);
+/** A wave paused by itself and still paused. */
+export interface SelfPausedWave {
+  id: string;
+  startsAt: Date;
+  pausedAt: Date;
+  pauseReason: string;
 }
 
-/** The alert a wave that paused itself raises (plan 3.8), cleared once it resumes. */
+/** The waves that paused themselves and are still paused, for their alerts. */
+export function selfPausedWaves(sql: Sql): Promise<SelfPausedWave[]> {
+  return sql<SelfPausedWave[]>`
+    SELECT id, starts_at AS "startsAt", paused_at AS "pausedAt", pause_reason AS "pauseReason"
+    FROM lead_waves
+    WHERE paused_at IS NOT NULL AND paused_by IS NULL AND cancelled_at IS NULL
+    ORDER BY paused_at
+  `;
+}
+
+/** The prefix of the alerts a wave that paused itself raises (plan 3.8). */
 export const WAVE_PAUSED_ALERT = 'wave_paused:';
+
+/**
+ * One alert per time a wave paused itself, so a wave that pauses itself again after a resume
+ * tells the founders again; it closes once the wave runs.
+ */
+export const wavePausedAlertKey = (wave: { id: string; pausedAt: Date }) =>
+  `${WAVE_PAUSED_ALERT}${wave.id}:${wave.pausedAt.getTime()}`;

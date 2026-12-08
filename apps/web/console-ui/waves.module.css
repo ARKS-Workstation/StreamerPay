@@ -30,3 +30,14 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+}
+
+.formError {
+  margin: 0;
+  color: var(--sp-danger);
+}
