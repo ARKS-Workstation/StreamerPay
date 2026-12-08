@@ -1307,11 +1307,15 @@
         "idle_expires_at timestamptz not null",
         "absolute_expires_at timestamptz not null",
         "revoked_at timestamptz",
-        "rotated_from text"
+        "rotated_from text",
+        "method text not null"
       ],
       "constraints": [
         "sessions_check: CHECK ((idle_expires_at <= absolute_expires_at))",
+        "sessions_method_check: CHECK ((method = ANY (ARRAY['email_code'::text, 'twitch'::text, 'google'::text, 'passkey'::text])))",
         "sessions_pkey: PRIMARY KEY (token_hash)",
+        "sessions_rotated_from_hash: CHECK (((rotated_from IS NULL) OR (rotated_from ~ '^[0-9a-f]{64}$'::text)))",
+        "sessions_rotated_from_other: CHECK ((rotated_from IS DISTINCT FROM token_hash))",
         "sessions_token_hash_check: CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))",
         "sessions_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
       ],
@@ -1319,7 +1323,9 @@
         "CREATE UNIQUE INDEX sessions_pkey ON public.sessions USING btree (token_hash)",
         "CREATE INDEX sessions_user ON public.sessions USING btree (user_id)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER sessions_revoked_final BEFORE UPDATE ON public.sessions FOR EACH ROW EXECUTE FUNCTION sessions_revoked_final()"
+      ]
     },
     "streams": {
       "columns": [
@@ -1575,6 +1581,7 @@
     "referral_correction_days() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=594448e8f3246a188d86298da8860b75",
     "referrals_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bcf05018cd6ebe592b24f5e13972c82c",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
+    "sessions_revoked_final() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
     "uuidv7() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab"
   ],
   "grants": [
@@ -1771,7 +1778,9 @@
     "sp_app UPDATE runtime_switches(changed_at)",
     "sp_app UPDATE runtime_switches(changed_by)",
     "sp_app UPDATE runtime_switches(is_on)",
-    "sp_app UPDATE sessions",
+    "sp_app UPDATE sessions(idle_expires_at)",
+    "sp_app UPDATE sessions(last_seen_at)",
+    "sp_app UPDATE sessions(revoked_at)",
     "sp_app UPDATE streams",
     "sp_app UPDATE stripe_events(processed_at)",
     "sp_app UPDATE support_threads",

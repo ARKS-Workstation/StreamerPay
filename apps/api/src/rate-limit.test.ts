@@ -37,7 +37,7 @@ describe('rate limits on the api (plan 3.10)', () => {
         method: 'POST',
         url: '/t/notify',
         payload: { email: 'v@example.test' },
-        headers: { 'do-connecting-ip': ip },
+        headers: { 'do-connecting-ip': ip, 'sec-fetch-site': 'same-origin' },
       });
     for (let i = 0; i < 10; i += 1) expect((await send('203.0.113.7')).statusCode).toBe(200);
     const refused = await send('203.0.113.7');

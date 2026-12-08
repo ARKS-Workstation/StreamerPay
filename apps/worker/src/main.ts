@@ -5,7 +5,7 @@ import postgres from 'postgres';
 
 import { heartbeatJob } from './heartbeat';
 import { registerJobs } from './jobs';
-import { rateLimitPruneJob } from './maintenance';
+import { rateLimitPruneJob, sessionPruneJob } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
 
 /**
@@ -24,7 +24,7 @@ boss.on('error', (error) => {
 });
 
 await boss.start();
-await registerJobs(boss, [heartbeatJob(sql), rateLimitPruneJob(sql)], log);
+await registerJobs(boss, [heartbeatJob(sql), rateLimitPruneJob(sql), sessionPruneJob(sql)], log);
 log.info('worker started');
 
 let stopping = false;

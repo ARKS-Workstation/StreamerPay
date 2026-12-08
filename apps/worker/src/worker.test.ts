@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { heartbeatJob } from './heartbeat';
 import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
-import { rateLimitPruneJob } from './maintenance';
+import { rateLimitPruneJob, sessionPruneJob } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
 
 const waitFor = async (check: () => boolean, timeoutMs = 15_000) => {
@@ -112,6 +112,26 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     await prune.handler({}, { log } as unknown as JobContext);
     const [row] = await db.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM rate_limit_hits`;
     expect(row?.n).toBe(0);
+  });
+
+  it('prunes sessions that ended more than 30 days ago, daily', async () => {
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized)
+      VALUES ('pruned@example.test', 'pruned@example.test') RETURNING id
+    `;
+    await db.sql`
+      INSERT INTO sessions (token_hash, user_id, method, created_at, last_seen_at, idle_expires_at,
+                            absolute_expires_at)
+      VALUES (${'c'.repeat(64)}, ${user?.id ?? ''}, 'email_code', now() - interval '60 days',
+              now() - interval '60 days', now() - interval '40 days', now() - interval '30 days'),
+             (${'d'.repeat(64)}, ${user?.id ?? ''}, 'email_code', now(), now(),
+              now() + interval '1 day', now() + interval '2 days')
+    `;
+    const prune = sessionPruneJob(db.sql);
+    expect(prune.cron).toBe('43 3 * * *');
+    await prune.handler({}, { log } as unknown as JobContext);
+    const left = await db.sql<{ token_hash: string }[]>`SELECT token_hash FROM sessions`;
+    expect(left.map((row) => row.token_hash)).toEqual(['d'.repeat(64)]);
   });
 
   it('lets a running job finish before it stops', async () => {

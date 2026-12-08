@@ -1,10 +1,11 @@
 import { baseEnvironmentSchema, loadEnvironment } from '@sp/config';
-import { createRateLimiter, type RateLimiter } from '@sp/db';
+import { createRateLimiter, createSessionStore, type RateLimiter, type SessionStore } from '@sp/db';
 import { loadKeyrings, rateLimitHash } from '@sp/domain';
 import postgres from 'postgres';
 
 let sql: postgres.Sql | undefined;
 let limiter: RateLimiter | undefined;
+let sessions: SessionStore | undefined;
 
 /**
  * The web app's database client, created on first use (so /healthz and the build need no
@@ -28,4 +29,10 @@ export function webRateLimiter(): RateLimiter {
     );
   }
   return limiter;
+}
+
+/** Cookie sessions (plan 3.4 Auth) on the shared sessions table. */
+export function webSessionStore(): SessionStore {
+  sessions ??= createSessionStore(webSql());
+  return sessions;
 }

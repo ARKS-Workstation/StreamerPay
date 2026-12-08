@@ -28,3 +28,13 @@ export {
   type RateLimitSubject,
   type SubjectHasher,
 } from './rate-limit';
+export {
+  createSessionStore,
+  pruneSessions,
+  SessionUserError,
+  type IssuedSession,
+  type Session,
+  type SessionStore,
+  type SessionStoreOptions,
+  type SignInInput,
+} from './sessions';

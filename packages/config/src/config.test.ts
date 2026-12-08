@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEV_PUBLIC_ORIGIN,
   EnvironmentError,
+  SESSION_POLICIES,
   TERMS_VERSION,
   baseEnvironmentSchema,
   gameTerms,
   loadEnvironment,
+  publicOrigin,
+  serviceEnvironmentSchema,
   snapshot,
   terms,
   validateTerms,
@@ -137,5 +141,42 @@ describe('environment', () => {
       expect(message).toMatch(/APP_ENV is malformed/);
       expect(message).not.toContain('hunter2');
     }
+  });
+
+  it('needs an https PUBLIC_ORIGIN on staging and production, and falls back in development', () => {
+    const problems = (source: Record<string, string>) => {
+      try {
+        loadEnvironment(serviceEnvironmentSchema, source);
+        return [];
+      } catch (error) {
+        return (error as EnvironmentError).problems;
+      }
+    };
+    expect(problems({ APP_ENV: 'production' })).toEqual(['PUBLIC_ORIGIN is missing']);
+    expect(problems({ APP_ENV: 'staging', PUBLIC_ORIGIN: 'http://staging.example' })).toEqual([
+      'PUBLIC_ORIGIN is malformed: must be https on staging and production',
+    ]);
+    expect(problems({ APP_ENV: 'production', PUBLIC_ORIGIN: 'https://shop.example/' })[0]).toMatch(
+      /PUBLIC_ORIGIN is malformed: an origin/,
+    );
+    expect(problems({ APP_ENV: 'production', PUBLIC_ORIGIN: 'https://shop.example' })).toEqual([]);
+    const dev = loadEnvironment(serviceEnvironmentSchema, { APP_ENV: 'development' });
+    expect(publicOrigin(dev)).toBe(DEV_PUBLIC_ORIGIN);
+    // The rule carries into every app's extended schema.
+    expect(() =>
+      loadEnvironment(baseEnvironmentSchema, { ...valid, APP_ENV: 'production' }),
+    ).toThrow(/PUBLIC_ORIGIN is missing/);
+  });
+});
+
+describe('session limits (plan 3.4 Auth)', () => {
+  it('ends every session by its absolute limit, and console sessions soonest', () => {
+    for (const policy of Object.values(SESSION_POLICIES)) {
+      expect(policy.idleSeconds).toBeGreaterThan(0);
+      expect(policy.idleSeconds).toBeLessThanOrEqual(policy.absoluteSeconds);
+    }
+    const longest = Math.max(...Object.values(SESSION_POLICIES).map((p) => p.absoluteSeconds));
+    expect(SESSION_POLICIES.passkey.absoluteSeconds).toBeLessThan(longest);
+    expect(SESSION_POLICIES.passkey.idleSeconds).toBeLessThanOrEqual(3600);
   });
 });

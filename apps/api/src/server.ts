@@ -1,5 +1,6 @@
 import { type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { RateLimiter } from '@sp/db';
+import { DEV_PUBLIC_ORIGIN } from '@sp/config';
+import type { RateLimiter, SessionStore } from '@sp/db';
 import {
   acceptRequestId,
   clientIp,
@@ -19,6 +20,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Type } from 'typebox';
 
 import { installErrorHandling, type ErrorReporter } from './errors';
+import { installSessions } from './sessions';
 import { webhookScope } from './webhooks';
 
 declare module 'fastify' {
@@ -45,6 +47,10 @@ export interface ServerOptions {
   trustedProxyHeader?: string | undefined;
   /** The shared limiter routes use through `rateLimited()` (plan 3.10). */
   rateLimiter?: RateLimiter;
+  /** Cookie sessions (plan 3.4 Auth), for `requireSession()` and `startSession()`. */
+  sessions?: SessionStore;
+  /** PUBLIC_ORIGIN: the one origin a state-changing request may come from (CSRF). */
+  publicOrigin?: string;
   /** Called for every 5xx, for Sentry when it started. */
   reportError?: ErrorReporter;
   /** Webhook routes, registered under /webhooks with raw bodies. */
@@ -91,6 +97,7 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
   });
 
   installErrorHandling(app, options.reportError);
+  installSessions(app, options.sessions, [options.publicOrigin ?? DEV_PUBLIC_ORIGIN]);
 
   // Liveness for App Platform and the uptime monitor (plan 3.8).
   app.get(

@@ -84,6 +84,7 @@ describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
       method: 'POST',
       url: '/t/validated',
       payload: { code: 'x' },
+      headers: { 'sec-fetch-site': 'same-origin' },
     });
     expect(invalid.statusCode).toBe(400);
     expect(invalid.json().error.code).toBe('invalid_request');

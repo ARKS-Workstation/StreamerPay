@@ -1,5 +1,5 @@
-import { baseEnvironmentSchema, loadEnvironment } from '@sp/config';
-import { createRateLimiter } from '@sp/db';
+import { baseEnvironmentSchema, loadEnvironment, publicOrigin } from '@sp/config';
+import { createRateLimiter, createSessionStore } from '@sp/db';
 import { loadKeyrings, rateLimitHash } from '@sp/domain';
 import { reportError, startSentry } from '@sp/integrations';
 import postgres from 'postgres';
@@ -25,6 +25,8 @@ const app = buildServer({
   rateLimiter: createRateLimiter(sql, (scope, value) =>
     rateLimitHash(keyrings.ipHash, scope, value),
   ),
+  sessions: createSessionStore(sql),
+  publicOrigin: publicOrigin(env),
   ...(sentry ? { reportError } : {}),
 });
 

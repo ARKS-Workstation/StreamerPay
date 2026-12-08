@@ -1,0 +1,81 @@
+import { createHash, randomBytes } from 'node:crypto';
+
+/**
+ * Session tokens and the session cookie (plan 3.4 Auth), shared by `web` and `api`.
+ *
+ * A token is 32 random bytes in base64url. Only its SHA-256 is stored (`sessions.token_hash`), so
+ * a copy of the database cannot be replayed as cookies; the token's entropy makes a plain hash
+ * enough, with no key to manage.
+ *
+ * The cookie is `__Host-` prefixed: browsers accept it only with Secure, Path=/ and no Domain, so
+ * a sibling subdomain can neither set nor overwrite it. It is HttpOnly (no script reads it) and
+ * SameSite=Lax (not sent on cross-site POSTs). Because it is host-only, `web` and `api` read the
+ * same session only when people reach both on one origin (path routing on App Platform).
+ */
+export const SESSION_COOKIE_NAME = '__Host-sp_session';
+
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** A fresh, unguessable session token. */
+export function newSessionToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+/** True for a string shaped like a token `newSessionToken()` makes; anything else is never looked up. */
+export function isSessionToken(value: unknown): value is string {
+  return typeof value === 'string' && TOKEN_PATTERN.test(value);
+}
+
+/** The 64-hex SHA-256 the sessions table stores instead of the token. */
+export function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+/** The cookie's attributes, in the shape Next's `cookies().set()` takes. */
+export interface SessionCookieAttributes {
+  httpOnly: true;
+  secure: true;
+  sameSite: 'lax';
+  path: '/';
+  maxAge: number;
+}
+
+/** Attributes for a session cookie that lives `maxAgeSeconds` (0 deletes it). */
+export function sessionCookieAttributes(maxAgeSeconds: number): SessionCookieAttributes {
+  return {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: Math.max(0, Math.floor(maxAgeSeconds)),
+  };
+}
+
+/** A Set-Cookie header value carrying `token` for `maxAgeSeconds`. */
+export function serializeSessionCookie(token: string, maxAgeSeconds: number): string {
+  if (!isSessionToken(token)) throw new Error('not a session token');
+  const { maxAge } = sessionCookieAttributes(maxAgeSeconds);
+  return `${SESSION_COOKIE_NAME}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/** A Set-Cookie header value that deletes the session cookie. */
+export function clearSessionCookie(): string {
+  return `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/**
+ * The session token in a Cookie header, or null. A header with the cookie twice, or with a value
+ * that is not a token, gives null: neither comes from a browser that obeyed the prefix rules.
+ */
+export function readSessionCookie(cookieHeader: string | null | undefined): string | null {
+  if (!cookieHeader) return null;
+  let found: string | null = null;
+  for (const part of cookieHeader.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator === -1) continue;
+    if (part.slice(0, separator).trim() !== SESSION_COOKIE_NAME) continue;
+    if (found !== null) return null;
+    found = part.slice(separator + 1).trim();
+  }
+  return isSessionToken(found) ? found : null;
+}

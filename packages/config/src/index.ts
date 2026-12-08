@@ -13,11 +13,21 @@ export {
   type TermsSnapshot,
 } from './terms';
 export {
+  DEV_PUBLIC_ORIGIN,
   EnvironmentError,
   baseEnvironmentSchema,
+  publicOrigin,
   loadEnvironment,
   serviceEnvironmentSchema,
   type BaseEnvironment,
   type ServiceEnvironment,
 } from './environment';
 export { ROUTE_LIMITS, type Limit, type RateLimitedRoute, type RouteLimits } from './rate-limits';
+export {
+  SESSION_METHODS,
+  SESSION_POLICIES,
+  SESSION_RETENTION_DAYS,
+  SESSION_TOUCH_SECONDS,
+  type SessionMethod,
+  type SessionPolicy,
+} from './sessions';

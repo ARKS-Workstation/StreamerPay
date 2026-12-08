@@ -144,6 +144,16 @@ Migration `0015_rate_limits` (plan 3.10). One limiter, `createRateLimiter` in `@
 - A bucket stores only a keyed hash of its subject (`rateLimitHash` under the current IP-hash key). A request without a client IP counts in one shared bucket, so a missing proxy header fails safe.
 - The worker's `rate-limit-prune` job deletes windows older than a day, hourly.
 
+## Sessions and CSRF
+
+Migration `0016_sessions` (plan 3.4 Auth). Both services sign people in through one store, `createSessionStore` in `@sp/db`: the api with `startSession`, `endSession` and the `requireSession(methods?)` preHandler (`apps/api/src/sessions.ts`), the web app with `startSession`, `endSession`, `currentSession` and `withSession(handler, { methods })` (`apps/web/lib/session.ts`).
+
+- A session token is 32 random bytes; `sessions.token_hash` holds only its SHA-256. The cookie is `__Host-sp_session`: HttpOnly, Secure, SameSite=Lax, Path=/, no Domain, and Max-Age set to the session's absolute limit. A `__Host-` cookie is host-only, so the api reads the web app's session only when people reach both on one origin (App Platform path routing); webhooks and the game API never need it.
+- Every session ends at its idle or absolute limit, whichever comes first (`SESSION_POLICIES` in `@sp/config`, by `method`: buyers' email codes and creators' Twitch or Google sign-ins 7 days idle and 30 days absolute; founders' passkeys 30 minutes and 12 hours). A request moves the idle limit on, at most once a minute (`SESSION_TOUCH_SECONDS`), never past the absolute one.
+- Sign-in revokes whatever session the browser presented in the same transaction (rotation, against session fixation); `rotated_from` links one person's sessions only. Sign-out revokes; `revokeAllForUser` signs an account out everywhere. A deleted account's sessions stop working at once.
+- `sp_app` may update only `last_seen_at`, `idle_expires_at` and `revoked_at`; a CHECK keeps the idle limit within the absolute one, and a trigger keeps a revoked session revoked. The worker's `session-prune` job deletes sessions 30 days after they ended, daily.
+- **CSRF.** Every request that is not GET, HEAD or OPTIONS passes `checkCsrf` in `@sp/domain`: `Sec-Fetch-Site` must be `same-origin` (or `none`, a request the person started), and without it `Origin` must equal `PUBLIC_ORIGIN`; a request with neither header is refused. The web app checks in `proxy.ts`, before any route handler or Server Action; the api checks in an `onRequest` hook. Machine routes opt out with route config `csrf: false` (the `/webhooks` scope does this for all its routes), and such a route cannot read the session cookie. A refusal is 403 `csrf_refused`. The OAuth callback is a GET and is protected by its signed `state` instead (M1a).
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

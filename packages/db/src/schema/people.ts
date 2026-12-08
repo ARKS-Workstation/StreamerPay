@@ -28,6 +28,7 @@ export const sessions = pgTable('sessions', {
   absoluteExpiresAt: timestamp('absolute_expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   rotatedFrom: text('rotated_from'),
+  method: text('method', { enum: ['email_code', 'twitch', 'google', 'passkey'] }).notNull(),
 });
 
 export const oauthIdentities = pgTable('oauth_identities', {

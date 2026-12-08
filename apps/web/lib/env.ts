@@ -1,4 +1,9 @@
-import { loadEnvironment, serviceEnvironmentSchema, type ServiceEnvironment } from '@sp/config';
+import {
+  loadEnvironment,
+  publicOrigin,
+  serviceEnvironmentSchema,
+  type ServiceEnvironment,
+} from '@sp/config';
 
 let cached: ServiceEnvironment | undefined;
 
@@ -6,4 +11,9 @@ let cached: ServiceEnvironment | undefined;
 export function webEnvironment(): ServiceEnvironment {
   cached ??= loadEnvironment(serviceEnvironmentSchema);
   return cached;
+}
+
+/** PUBLIC_ORIGIN: the one origin a state-changing request may come from (CSRF). */
+export function webPublicOrigin(): string {
+  return publicOrigin(webEnvironment());
 }
