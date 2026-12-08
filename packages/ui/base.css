@@ -20,6 +20,11 @@ body {
   font: inherit;
 }
 
+/* Code, keys and preformatted text in the mono family (design 4.1), not the system's monospace. */
+:where(code, kbd, samp, pre) {
+  font-family: var(--sp-font-mono);
+}
+
 /*
  * Inline links (design 2.2): the link colour, always underlined. Components and layouts that use
  * links as controls (buttons, navigation) set their own colour.
