@@ -1,0 +1,14 @@
+{
+  "name": "@sp/domain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Business rules: attribution, refund eligibility and the message gate (plan 6, 11).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

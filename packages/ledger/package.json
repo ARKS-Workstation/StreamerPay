@@ -1,0 +1,14 @@
+{
+  "name": "@sp/ledger",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure allocation, boost and reversal functions with no I/O (plan 5).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

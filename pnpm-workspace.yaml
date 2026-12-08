@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+  - sdks/conformance
+  - tools/*
+
+onlyBuiltDependencies:
+  - esbuild

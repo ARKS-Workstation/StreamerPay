@@ -1,0 +1,14 @@
+{
+  "name": "@sp/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agreed term values from plan section 2, validated at start.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

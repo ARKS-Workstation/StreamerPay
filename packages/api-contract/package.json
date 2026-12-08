@@ -1,0 +1,14 @@
+{
+  "name": "@sp/api-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAPI v1 contract for the game-facing API (plan 8).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@sp/emails",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "React Email templates with typed ledger slots (plan 11.5, design 10).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

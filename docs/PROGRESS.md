@@ -44,8 +44,9 @@ The task list the build loop works through, one task per iteration. Scope comes 
 
 M0 builds no web pages. The console shell's server side (passkeys, audit log, kill switches) is built here; its pages are built in M1a.10a and M1a.10b, on the design system (see "Deviations for owner sign-off").
 
-- [ ] **M0.1** Monorepo scaffold (§3.4 P1, §3.5)
+- [x] **M0.1** Monorepo scaffold (§3.4 P1, §3.5)
   - Done when: pnpm workspaces and Turborepo hold every folder in §3.5 plus `packages/ui` and `packages/testing`, each TypeScript one with a `package.json`; TypeScript strict, ESLint, Prettier and Vitest are shared from the root; `engines.node` is 22 and `packageManager` is pnpm 10; `.gitignore` covers `.env*`; `pnpm install --frozen-lockfile && pnpm build && pnpm lint && pnpm typecheck && pnpm test` exits 0 from a fresh clone; the Commands section of `CLAUDE.md` lists install, dev, test, typecheck, lint and migrate.
+  - Verified: from a clean copy of the tree, `pnpm install --frozen-lockfile && pnpm build && pnpm lint && pnpm typecheck && pnpm test` all exit 0 (Next.js 16.5 build, tsup builds of api and worker, 14 lint and 14 typecheck tasks, 1 test passing); `pnpm format:check` clean.
 - [ ] **M0.2** CI on every push (§15 M0 exit 1)
   - Done when: `.github/workflows/ci.yml` runs install, lint, typecheck, test (with a `postgres:16` service), build and a gitleaks secret scan on every push and pull request, with the Turborepo cache; the run for the pushed commit is green (`gh run list --limit 1`, or the Actions page).
 - [ ] **M0.3** Real-Postgres test harness (§3.4 Tests)

@@ -1,0 +1,12 @@
+node_modules
+dist
+.next
+.turbo
+coverage
+pnpm-lock.yaml
+docs/build-plan.md
+docs/PROGRESS.md
+docs/design.md
+sdks/unity
+sdks/unreal
+sdks/godot

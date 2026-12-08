@@ -42,20 +42,20 @@ Terms whose source in plan section 2 is "Owners" or "Owners' concept doc" never 
 
 TypeScript monorepo (pnpm workspaces + Turborepo):
 
-| Folder | Contents |
-|---|---|
-| `apps/web` | Next.js |
-| `apps/api` | Fastify + TypeBox |
-| `apps/worker` | pg-boss |
-| `packages/db` | Drizzle + reviewed SQL migrations |
-| `packages/ledger` | Pure allocation functions |
-| `packages/domain` | Business rules |
-| `packages/integrations` | Clients for outside services |
-| `packages/emails` | React Email templates |
-| `packages/api-contract` | Game API contract |
-| `packages/config` | Terms from plan section 2 |
+| Folder                                                        | Contents                                |
+| ------------------------------------------------------------- | --------------------------------------- |
+| `apps/web`                                                    | Next.js                                 |
+| `apps/api`                                                    | Fastify + TypeBox                       |
+| `apps/worker`                                                 | pg-boss                                 |
+| `packages/db`                                                 | Drizzle + reviewed SQL migrations       |
+| `packages/ledger`                                             | Pure allocation functions               |
+| `packages/domain`                                             | Business rules                          |
+| `packages/integrations`                                       | Clients for outside services            |
+| `packages/emails`                                             | React Email templates                   |
+| `packages/api-contract`                                       | Game API contract                       |
+| `packages/config`                                             | Terms from plan section 2               |
 | `sdks/unity`, `sdks/unreal`, `sdks/godot`, `sdks/conformance` | Engine SDKs and their shared test suite |
-| `tools/release-cli` | Release signing and upload |
+| `tools/release-cli`                                           | Release signing and upload              |
 
 ## Local environment
 
@@ -67,7 +67,20 @@ TypeScript monorepo (pnpm workspaces + Turborepo):
 
 ## Commands
 
-Filled in by task M0 once the monorepo exists: install, dev, test, typecheck, lint, migrate.
+Run from the repository root:
+
+| Command | What it does |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | Install every workspace's dependencies from the lockfile |
+| `pnpm dev` | Run all apps in watch mode (web on 3000, api on 3001) |
+| `pnpm build` | Build every app through Turborepo |
+| `pnpm test` | Run every test once with Vitest (one shared run, each workspace is a project) |
+| `pnpm typecheck` | Type-check every workspace (`tsc --noEmit`; web runs `next typegen` first) |
+| `pnpm lint` | Lint every workspace with the shared ESLint config |
+| `pnpm format` / `pnpm format:check` | Write or check Prettier formatting |
+| `pnpm db:migrate` | Apply database migrations (added by task M0.8) |
+
+Run one workspace's script with `pnpm --filter @sp/<name> <script>`, for example `pnpm --filter @sp/api dev`.
 
 ## Copy
 

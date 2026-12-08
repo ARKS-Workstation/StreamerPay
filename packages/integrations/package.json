@@ -1,0 +1,14 @@
+{
+  "name": "@sp/integrations",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Clients for Stripe, Resend, Claude, Twitch, YouTube and IGDB (plan 3.2).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "@sp/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Background jobs and schedules on pg-boss: ledger posting, clearing, payouts, email, AI sorting, monitoring (plan 3.1).",
+  "scripts": {
+    "build": "tsup src/main.ts --format esm --target node22 --platform node --clean",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15"
+  }
+}

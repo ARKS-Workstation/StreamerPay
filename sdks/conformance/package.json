@@ -1,0 +1,14 @@
+{
+  "name": "@sp/conformance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mock game API server and the test suite every engine SDK must pass (plan 8.6).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@sp/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fastify service for machines: game API, chat endpoints, overlay polling and inbound webhooks (plan 3.1).",
+  "scripts": {
+    "build": "tsup src/main.ts --format esm --target node22 --platform node --clean",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "fastify": "^5.12.8"
+  },
+  "devDependencies": {
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15"
+  }
+}

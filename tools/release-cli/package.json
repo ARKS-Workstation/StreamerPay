@@ -1,0 +1,14 @@
+{
+  "name": "@sp/release-cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Builds release manifests, signs them offline and uploads builds to Spaces (plan 8.4).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}
