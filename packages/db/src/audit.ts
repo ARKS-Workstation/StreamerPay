@@ -73,3 +73,68 @@ export async function withAudit<T>(
     return result;
   }) as Promise<T>;
 }
+
+/** An audit row as the console's viewer shows it (plan 14.2): who, what, which, why, the diff. */
+export interface AuditRecord {
+  id: string;
+  at: Date;
+  actor: string;
+  /** The founder's address for a `founder:` actor, while the account exists. */
+  actorEmail: string | null;
+  action: string;
+  entity: string;
+  before: unknown;
+  after: unknown;
+  reason: string | null;
+}
+
+/**
+ * The newest audit rows first (by their time, then ID), `limit` at a time; `before` (a row's ID)
+ * pages back from that row, and `search` keeps rows whose action, entity or reason contains it.
+ */
+export async function listAuditRecords(
+  sql: postgres.Sql,
+  options: { before?: string; limit?: number; search?: string } = {},
+): Promise<AuditRecord[]> {
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+  const before = options.before && /^[0-9a-f-]{36}$/i.test(options.before) ? options.before : null;
+  const pattern = options.search?.trim()
+    ? `%${options.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+    : null;
+  const rows = await sql<
+    {
+      id: string;
+      at: Date;
+      actor: string;
+      actor_email: string | null;
+      action: string;
+      entity: string;
+      before: unknown;
+      after: unknown;
+      reason: string | null;
+    }[]
+  >`
+    SELECT a.id, a.at, a.actor, u.email AS actor_email, a.action, a.entity, a.before, a.after,
+           a.reason
+    FROM audit_log a
+    LEFT JOIN users u
+      ON a.actor LIKE 'founder:%' AND u.id::text = substr(a.actor, 9) AND u.deleted_at IS NULL
+    WHERE (${before}::uuid IS NULL
+           OR (a.at, a.id) < (SELECT c.at, c.id FROM audit_log c WHERE c.id = ${before}::uuid))
+      AND (${pattern}::text IS NULL
+           OR a.action ILIKE ${pattern} OR a.entity ILIKE ${pattern} OR a.reason ILIKE ${pattern})
+    ORDER BY a.at DESC, a.id DESC
+    LIMIT ${limit}
+  `;
+  return rows.map((row) => ({
+    id: row.id,
+    at: row.at,
+    actor: row.actor,
+    actorEmail: row.actor_email,
+    action: row.action,
+    entity: row.entity,
+    before: row.before,
+    after: row.after,
+    reason: row.reason,
+  }));
+}

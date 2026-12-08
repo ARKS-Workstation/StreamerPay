@@ -1,0 +1,32 @@
+/* A state chip that is not money (design 7.2): drawn as the money state chips (2.3). */
+.chip {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  align-items: center;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 var(--sp-space-8);
+  border-radius: var(--sp-radius-pill);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chip[data-tone='success'] {
+  background-color: color-mix(in srgb, var(--sp-success) var(--sp-chip-tint), var(--sp-surface-1));
+  color: var(--sp-success);
+}
+
+.chip[data-tone='warning'] {
+  background-color: color-mix(in srgb, var(--sp-warning) var(--sp-chip-tint), var(--sp-surface-1));
+  color: var(--sp-warning);
+}
+
+.chip[data-tone='danger'] {
+  background-color: color-mix(in srgb, var(--sp-danger) var(--sp-chip-tint), var(--sp-surface-1));
+  color: var(--sp-danger);
+}
+
+.chip[data-tone='info'] {
+  background-color: color-mix(in srgb, var(--sp-info) var(--sp-chip-tint), var(--sp-surface-1));
+  color: var(--sp-info);
+}

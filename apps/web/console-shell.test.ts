@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createSessionStore, issueConsoleInvite, migrate, type SessionStore } from '@sp/db';
@@ -16,7 +16,15 @@ describe('the console sidebar’s sections (plan 14.2)', () => {
   it('has a page for every section: built, or saying which task brings it', () => {
     expect(CONSOLE_SECTION_SLUGS).toHaveLength(CONSOLE_NAV.length);
     for (const slug of CONSOLE_SECTION_SLUGS) {
-      expect({ slug, planned: slug in PLANNED_SECTIONS }).toEqual({ slug, planned: true });
+      const built = existsSync(
+        join(import.meta.dirname, 'app', 'console', '(shell)', slug, 'page.tsx'),
+      );
+      // Exactly one of the two: a built section leaves the planned list.
+      expect({ slug, built, planned: slug in PLANNED_SECTIONS }).toEqual({
+        slug,
+        built,
+        planned: !built,
+      });
     }
     for (const [slug, planned] of Object.entries(PLANNED_SECTIONS)) {
       const label = CONSOLE_NAV.find((item) => item.href === `/console/${slug}`)?.label;

@@ -42,3 +42,4 @@ export {
 } from './sessions';
 export { CONSOLE_LINK_SECONDS, MIN_FOUNDER_PASSKEYS, WEBAUTHN_CHALLENGE_SECONDS } from './console';
 export { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from './email';
+export { termSettings, type SettingKind, type TermSetting } from './term-settings';

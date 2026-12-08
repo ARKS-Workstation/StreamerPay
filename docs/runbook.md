@@ -5,7 +5,7 @@ One page for when something is wrong (plan 3.8). Details: docs/infra.md, docs/db
 ## Kill switches
 
 Every switch is on (the feature runs) until an owner turns it off. Change one in the console
-(Kill switches, M1a.10b) or, until that page exists, signed in to the console with a passkey:
+(Kill switches, `/console/switches`, with a reason) or, signed in to the console with a passkey:
 `POST /console/api/switches/<name>` with `{"on": false, "reason": "..."}`. A reason is required,
 every change is in the audit log, and every service sees it within 10 seconds.
 
@@ -24,7 +24,8 @@ checkout counts as paused.
 
 ## Status banner
 
-The one sentence under the header on every page, for an incident or maintenance. Show it with
+The one sentence under the header on every page, for an incident or maintenance. Show it from
+the console (Kill switches, Status banner: message, level, link, then a reason), or with
 `POST /console/api/status-banner` and `{"banner": {"message": "...", "level": "info" | "warning" |
 "danger", "link": "/status"}, "reason": "..."}`; hide it with `{"banner": null, "reason": "..."}`.
 The row is `status_banner` in `runtime_switches`. Keep the message to one plain sentence; the link

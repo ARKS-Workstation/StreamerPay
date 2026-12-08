@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { issueConsoleInvite } from '@sp/db';
 
+import { PLANNED_SECTIONS } from '../chrome/console-sections';
 import { CONSOLE_NAV } from '../chrome/nav';
 import { expectNoAxeViolations } from './support/axe';
 import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
@@ -171,13 +172,17 @@ test('lets only founders with a passkey session in', async ({ browser }) => {
   await founder.close();
 });
 
-test('every sidebar section says which task brings it', async ({ browser }) => {
+test('every sidebar section has its page, or says which task brings it', async ({ browser }) => {
   const context = await asFounder(browser, { viewport: DESKTOP });
   const page = await context.newPage();
   for (const item of CONSOLE_NAV) {
     await page.goto(item.href);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(item.label);
-    await expect(page.locator('main')).toContainText(/Arrives in M\d/);
+    if (item.href.replace('/console/', '') in PLANNED_SECTIONS) {
+      await expect(page.locator('main')).toContainText(/Arrives in M\d/);
+    } else {
+      await expect(page.locator('main')).not.toContainText('Arrives in');
+    }
     await expect(page.getByRole('link', { name: item.label })).toHaveAttribute(
       'aria-current',
       'page',

@@ -73,7 +73,14 @@ export {
   type StoredPasskey,
   type UsableLink,
 } from './console';
-export { withAudit, writeAudit, type AuditedChange, type AuditEntry } from './audit';
+export {
+  listAuditRecords,
+  withAudit,
+  writeAudit,
+  type AuditedChange,
+  type AuditEntry,
+  type AuditRecord,
+} from './audit';
 export {
   createSwitchReader,
   KILL_SWITCHES,

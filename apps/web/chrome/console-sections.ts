@@ -64,21 +64,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     arrives: 'M1b.35',
     what: 'Each funnel metric as a tile, above its table by cohort.',
   },
-  switches: {
-    label: 'Kill switches',
-    arrives: 'M1a.10b',
-    what: 'Pause lead waves, agent nudges, checkout per game, overlay alerts and payout drafting, with a reason.',
-  },
-  settings: {
-    label: 'Settings',
-    arrives: 'M1a.10b',
-    what: 'The agreed terms, read-only; they change only through a reviewed code change.',
-  },
-  'audit-log': {
-    label: 'Audit log',
-    arrives: 'M1a.10b',
-    what: 'Every console action with its actor, before and after.',
-  },
 };
 
 /** The slug of each sidebar section (`/console/<slug>`). */

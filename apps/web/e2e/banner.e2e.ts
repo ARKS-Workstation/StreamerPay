@@ -104,6 +104,37 @@ test('keeps a danger banner on screen: it cannot be dismissed', async ({ browser
   await context.close();
 });
 
+test('shows and hides the banner from the console, with a reason', async ({ browser }) => {
+  const context = await asFounder(browser);
+  const page = await context.newPage();
+  await page.goto('/console/switches');
+  await page.getByLabel('Message').fill('Downloads are slow right now. Nothing is lost.');
+  await page.getByRole('radio', { name: 'Warning' }).check();
+  // "Update banner" while one is already showing (the danger check before this one).
+  await page.getByRole('button', { name: /^(Show|Update) banner$/ }).click();
+  const show = page.getByRole('dialog', { name: 'Show this banner on every page?' });
+  await expect(show).toContainText('as warning within 10 seconds');
+  await show.getByLabel('Reason').fill('CDN incident');
+  await show.getByRole('button', { name: 'Show banner' }).click();
+  await expect(show).toHaveCount(0);
+  await reloadUntil(page, '/dev/public', async () => {
+    await expect(page.locator('[data-status-banner]')).toContainText('Downloads are slow', {
+      timeout: 1000,
+    });
+  });
+
+  await page.goto('/console/switches');
+  await page.getByRole('button', { name: 'Hide banner' }).click();
+  const hide = page.getByRole('dialog', { name: 'Hide the banner?' });
+  await hide.getByLabel('Reason').fill('CDN recovered');
+  await hide.getByRole('button', { name: 'Hide banner' }).click();
+  await expect(hide).toHaveCount(0);
+  await reloadUntil(page, '/dev/public', async () => {
+    await expect(page.locator('[data-status-banner]')).toHaveCount(0, { timeout: 1000 });
+  });
+  await context.close();
+});
+
 test('clears every layout once the founder hides it', async ({ browser }) => {
   const context = await asFounder(browser);
   const page = await context.newPage();

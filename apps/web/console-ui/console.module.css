@@ -138,3 +138,110 @@
     text-decoration: underline;
   }
 }
+
+/* Kill switches (design 7.2): the switch with its effect, then the state chip and last change. */
+.switchList {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  list-style: none;
+}
+
+.switchRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12) var(--sp-space-24);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-space-12) var(--sp-space-16);
+}
+
+.switchRow + .switchRow {
+  border-top: 1px solid var(--sp-border);
+}
+
+.switchState {
+  display: flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+}
+
+/* The audit log: the list, then the chosen entry with its diff. */
+.searchForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+  align-items: flex-end;
+}
+
+.searchForm > :first-child {
+  flex: 1 1 280px;
+}
+
+.entry {
+  display: grid;
+  gap: var(--sp-space-12);
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+.entry h2 {
+  margin: 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--sp-space-4) var(--sp-space-16);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--sp-text-2);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Audit diff (design 7.2): mono-sm in the text colour, removed lines on the danger chip fill
+   with −, added lines on the success chip fill with +; sign and colour together (2.3). */
+.diff {
+  margin: 0;
+  padding: var(--sp-space-8) 0;
+  overflow-x: auto;
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-bg);
+  color: var(--sp-text);
+}
+
+.diffLine {
+  display: block;
+  padding: 0 var(--sp-space-12);
+  white-space: pre;
+}
+
+.diffLine[data-kind='removed'] {
+  background-color: color-mix(in srgb, var(--sp-danger) var(--sp-chip-tint), var(--sp-surface-1));
+}
+
+.diffLine[data-kind='added'] {
+  background-color: color-mix(in srgb, var(--sp-success) var(--sp-chip-tint), var(--sp-surface-1));
+}
+
+.pager {
+  display: flex;
+  gap: var(--sp-space-8);
+}

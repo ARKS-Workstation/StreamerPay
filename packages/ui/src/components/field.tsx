@@ -1,3 +1,5 @@
+'use client';
+
 import { ChevronDown, CircleAlert, type LucideIcon } from 'lucide-react';
 import {
   useId,

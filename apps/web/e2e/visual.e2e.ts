@@ -32,8 +32,24 @@ const PAGES: readonly {
   { name: 'console-register', path: '/console/register', invite: true },
   { name: 'console-section', path: '/console/queue', founder: true },
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
+  { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
+  { name: 'console-settings', path: '/console/settings', founder: true },
+  // An empty search: what the log holds depends on what ran before.
+  { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
   { name: '404', path: '/no-such-page' },
 ];
+
+// In this order, in one worker, after one invite made up front: the console's owners list (and
+// so the account page) is the same on every run.
+test.describe.configure({ mode: 'serial' });
+let inviteToken = '';
+test.beforeAll(async () => {
+  inviteToken = (
+    await withAdmin((sql) =>
+      issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
+    )
+  ).token;
+});
 
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [375, 1440] as const) {
@@ -61,16 +77,7 @@ for (const theme of ['dark', 'light'] as const) {
           );
         }
         const page = await context.newPage();
-        const token = invite
-          ? (
-              await withAdmin((sql) =>
-                issueConsoleInvite(sql, {
-                  email: `visual-${name}-${width}-${theme}@example.test`,
-                  now: new Date(),
-                }),
-              )
-            ).token
-          : null;
+        const token = invite ? inviteToken : null;
         await page.goto(token ? `${path}#${token}` : path);
         if (invite)
           await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
