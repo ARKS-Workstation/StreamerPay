@@ -269,6 +269,9 @@ importers:
       '@sp/config':
         specifier: workspace:*
         version: link:../config
+      '@sp/ui':
+        specifier: workspace:*
+        version: link:../ui
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -291,9 +294,6 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1186.0
         version: 3.1186.0
-      '@react-email/components':
-        specifier: 1.0.12
-        version: 1.0.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@sentry/node':
         specifier: 11.24.0
         version: 11.24.0(rollup@4.70.0)

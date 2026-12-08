@@ -9,6 +9,8 @@ import { createElement } from 'react';
 const { html, text } = await renderEmail(
   createElement(BaseLayout, {
     company: { legalName: 'Render check AB', postalAddress: 'Storgatan 1, 111 22 Stockholm' },
+    subject: 'Render check',
+    preheader: 'Render check',
     children: 'Render check',
   }),
 );

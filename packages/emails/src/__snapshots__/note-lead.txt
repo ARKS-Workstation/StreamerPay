@@ -1,0 +1,15 @@
+StreamerPay
+
+Hi Maya,
+
+We make three games and we want streamers to sell them. Play one on stream with your code, and you get 30% of each sale after sales tax and card fees.
+
+Signing in takes a minute and gives you your code and links.
+
+Sign in with Twitch or YouTube https://streamerpay.example/join?t=sample-lead-token
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

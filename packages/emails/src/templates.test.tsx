@@ -1,0 +1,192 @@
+import { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from '@sp/config';
+import { emailColors } from '@sp/ui/tokens.email';
+import { describe, expect, it } from 'vitest';
+
+import { CodeEmail, ConfirmEmail, NoteEmail, renderEmail } from './index';
+import { EMAIL_SAMPLES, SAMPLE_COMPANY, SAMPLE_ORIGIN } from './samples';
+
+/** Every colour the tokens allow in email, either theme (design 10.1, 12.1). */
+const TOKEN_COLOURS = new Set(
+  [...Object.values(emailColors.light), ...Object.values(emailColors.dark)].map((c) =>
+    c.toLowerCase(),
+  ),
+);
+
+const rendered = Promise.all(
+  EMAIL_SAMPLES.map(async (sample) => ({ ...sample, ...(await renderEmail(sample.element)) })),
+);
+
+describe('email templates (design 10)', () => {
+  it('matches the reviewed HTML and plain-text snapshots', async () => {
+    for (const email of await rendered) {
+      await expect(email.html).toMatchFileSnapshot(`./__snapshots__/${email.name}.html`);
+      await expect(email.text).toMatchFileSnapshot(`./__snapshots__/${email.name}.txt`);
+    }
+  });
+
+  it('follows the build rules: 600px, presentation tables, lang, both themes', async () => {
+    for (const { name, html } of await rendered) {
+      const check = (what: string, ok: boolean) =>
+        expect({ name, what, ok }).toEqual({ name, what, ok: true });
+      check('lang', /<html[^>]*\blang="en"/.test(html));
+      check('600px container', html.includes('max-width:600px'));
+      check('color-scheme meta', html.includes('<meta name="color-scheme" content="light dark"/>'));
+      check('supported-color-schemes', html.includes('name="supported-color-schemes"'));
+      check('dark block', html.includes('@media (prefers-color-scheme: dark)'));
+      check('light outer background', html.includes(`background-color:${emailColors.light.bg}`));
+      const tables = html.match(/<table[^>]*>/g) ?? [];
+      check('tables', tables.length > 0);
+      for (const table of tables)
+        check(`presentation: ${table}`, table.includes('role="presentation"'));
+    }
+  });
+
+  it('uses only token colours (UI check 1)', async () => {
+    for (const { name, html } of await rendered) {
+      const colours = new Set((html.match(/#[0-9a-f]{6}\b/gi) ?? []).map((c) => c.toLowerCase()));
+      const strays = [...colours].filter((c) => !TOKEN_COLOURS.has(c));
+      expect({ name, strays }).toEqual({ name, strays: [] });
+    }
+  });
+
+  it('sets no text smaller than 14px (design 10.1)', async () => {
+    for (const { name, html } of await rendered) {
+      const sizes = [...html.matchAll(/font-size:(\d+)px/g)].map((m) => Number(m[1]));
+      // The 1px is the brand pixel's table cell, which holds no text.
+      const small = sizes.filter((size) => size < 14 && size !== 1);
+      expect({ name, small }).toEqual({ name, small: [] });
+    }
+  });
+
+  it('needs no image and carries no tracking pixel, script or outside resource', async () => {
+    for (const { name, html, text } of await rendered) {
+      expect({ name, img: /<img\b/i.test(html) }).toEqual({ name, img: false });
+      expect({ name, script: /<script\b/i.test(html) }).toEqual({ name, script: false });
+      // The only things a client fetches are our own font files.
+      const fetched = [...html.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1] ?? '');
+      for (const url of fetched) {
+        expect({ name, url, ours: url.startsWith(`${SAMPLE_ORIGIN}/email-fonts/`) }).toEqual({
+          name,
+          url,
+          ours: true,
+        });
+      }
+      expect(/background(-image)?:\s*url/i.test(html)).toBe(false);
+      // Everything the email says reaches a reader with images and styles off: the plain text.
+      expect(text).toContain(SAMPLE_COMPANY.legalName);
+      expect(text).toContain(SAMPLE_COMPANY.postalAddress);
+    }
+  });
+
+  it('draws the one primary button as design 10.1 says', async () => {
+    const { html } = (await rendered).find((e) => e.name === 'note-lead') ?? { html: '' };
+    const buttons = html.match(/<a[^>]*class="sp-button"[^>]*>/g) ?? [];
+    expect(buttons).toHaveLength(1);
+    const style = buttons[0] ?? '';
+    for (const rule of [
+      'background-color:#FFD23F',
+      'border:1px solid #6E5300',
+      'color:#15181C',
+      'font-size:16px',
+      'font-weight:600',
+      'border-radius:8px',
+    ]) {
+      expect({ rule, present: style.includes(rule) }).toEqual({ rule, present: true });
+    }
+    // 13.4 + 19.2 (the label line) + 13.4 + the 1px border twice: 48px.
+    expect(style).toMatch(/padding:13.4px 24px/);
+  });
+
+  it('serves the fonts from our own origin, and only names them without one', async () => {
+    const { html } = await renderEmail(
+      <CodeEmail company={SAMPLE_COMPANY} origin={SAMPLE_ORIGIN} context="x." code="123456" />,
+    );
+    expect(html).toContain(`url(${SAMPLE_ORIGIN}/email-fonts/FamiljenGrotesk-400.ttf)`);
+    expect(html).toContain(`url(${SAMPLE_ORIGIN}/email-fonts/JetBrainsMono-500.ttf)`);
+    const bare = await renderEmail(
+      <CodeEmail company={SAMPLE_COMPANY} context="x." code="123456" />,
+    );
+    expect(bare.html).not.toContain('url(');
+    expect(bare.html).toContain("font-family: 'Familjen Grotesk'");
+  });
+});
+
+describe('Note (design 10.2)', () => {
+  const note = (paragraphs: string[]) => (
+    <NoteEmail
+      company={SAMPLE_COMPANY}
+      subject="s"
+      preheader="p"
+      paragraphs={paragraphs}
+      button={{ label: 'Open your dashboard', href: `${SAMPLE_ORIGIN}/dashboard` }}
+      signature="Alex"
+      unsubscribeUrl={`${SAMPLE_ORIGIN}/unsubscribe?t=x`}
+    />
+  );
+
+  it('has two to five paragraphs, one button, the signature and an unsubscribe link', async () => {
+    await expect(renderEmail(note(['One.']))).rejects.toThrow(/2 to 5 paragraphs/);
+    await expect(renderEmail(note(['1', '2', '3', '4', '5', '6']))).rejects.toThrow(/2 to 5/);
+    const { html, text } = await renderEmail(note(['One.', 'Two.']));
+    expect(html.match(/class="sp-button"/g)).toHaveLength(1);
+    expect(text).toContain('Open your dashboard');
+    expect(text).toContain(`${SAMPLE_ORIGIN}/dashboard`);
+    expect(text).toContain('Alex');
+    expect(text).toContain(`${SAMPLE_ORIGIN}/unsubscribe?t=x`);
+  });
+
+  it('sets the text to paste apart in mono', async () => {
+    const lead = (await rendered).find((e) => e.name === 'note-link-fix');
+    expect(lead?.html).toMatch(/JetBrains Mono[^"]*">Get the game: /);
+    expect(lead?.text).toContain(`Get the game: ${SAMPLE_ORIGIN}/games/horror?code=MAYA`);
+  });
+});
+
+describe('Code (design 10.2)', () => {
+  it('shows the six digits in mono at 32px with 0.3em tracking, the expiry from config, no button', async () => {
+    const { html, text } = await renderEmail(
+      <CodeEmail company={SAMPLE_COMPANY} context="Here's your code." code="482913" />,
+    );
+    expect(html).toMatch(/font-size:32px[^"]*letter-spacing:0.3em[^"]*">482913</);
+    expect(html).toContain(`background-color:${emailColors.light['surface-2']}`);
+    expect(text).toContain('482913');
+    expect(text).toContain(
+      `It expires in ${SIGN_IN_CODE_SECONDS / 60} minutes. If you didn't ask for it, ignore this email.`,
+    );
+    expect(html).not.toContain('class="sp-button"');
+    expect(text).not.toMatch(/unsubscribe/i);
+  });
+
+  it('refuses anything but six digits', async () => {
+    await expect(
+      renderEmail(<CodeEmail company={SAMPLE_COMPANY} context="x" code="12345" />),
+    ).rejects.toThrow(/six digits/);
+  });
+});
+
+describe('Confirm (design 10.2)', () => {
+  it('says how long the link works, from config, only when there is an action', async () => {
+    const withAction = (await rendered).find((e) => e.name === 'confirm-opt-in');
+    expect(withAction?.text).toContain(`The link works for ${CONFIRM_LINK_SECONDS / 3600} hours.`);
+    expect(withAction?.text).toContain("If this wasn't you, ignore this email.");
+    const notice = (await rendered).find((e) => e.name === 'confirm-security');
+    expect(notice?.text).not.toContain('The link works');
+    expect(notice?.html).not.toContain('class="sp-button"');
+    expect(notice?.text).toContain("If this wasn't you, reply to this email right away.");
+  });
+
+  it('shows masked numbers in mono', async () => {
+    const { html, text } = await renderEmail(
+      <ConfirmEmail
+        company={SAMPLE_COMPANY}
+        kind="security"
+        subject="s"
+        preheader="p"
+        request="Your bank details changed."
+        details={[{ label: 'New account', value: '•••• 4821' }]}
+      />,
+    );
+    expect(html).toMatch(/JetBrains Mono[^"]*">•••• 4821</);
+    expect(text).toContain('New account: •••• 4821');
+  });
+});

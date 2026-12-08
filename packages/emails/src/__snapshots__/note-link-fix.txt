@@ -1,0 +1,17 @@
+StreamerPay
+
+Hi Maya,
+
+Your last video doesn't have your link in the description, so sales from it can't be credited to you.
+
+Paste this line into the description:
+
+Get the game: https://streamerpay.example/games/horror?code=MAYA
+
+Open your dashboard https://streamerpay.example/dashboard
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

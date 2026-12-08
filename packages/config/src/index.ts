@@ -41,3 +41,4 @@ export {
   type SessionPolicy,
 } from './sessions';
 export { CONSOLE_LINK_SECONDS, MIN_FOUNDER_PASSKEYS, WEBAUTHN_CHALLENGE_SECONDS } from './console';
+export { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from './email';

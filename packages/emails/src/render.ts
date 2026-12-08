@@ -7,8 +7,11 @@ export interface RenderedEmail {
   text: string;
 }
 
-/** Renders a template to its HTML and plain-text parts. */
+/**
+ * Renders a template to its HTML and plain-text parts. The plain text starts at the message: the
+ * hidden preheader leaves only padding there.
+ */
 export async function renderEmail(element: ReactElement): Promise<RenderedEmail> {
   const [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
-  return { html, text };
+  return { html, text: text.trim() };
 }

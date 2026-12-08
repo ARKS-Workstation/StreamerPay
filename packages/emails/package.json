@@ -15,6 +15,7 @@
     "@react-email/components": "1.0.12",
     "@react-email/render": "2.3.1",
     "@sp/config": "workspace:*",
+    "@sp/ui": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

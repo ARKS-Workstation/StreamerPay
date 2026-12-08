@@ -1,0 +1,110 @@
+import { expect, test, type Page } from '@playwright/test';
+import { emailColors } from '@sp/ui/tokens.email';
+
+import { expectNoAxeViolations } from './support/axe';
+
+/**
+ * UI checks 1, 3 and 6 on the rendered email previews (design 10, docs/PROGRESS.md): each sample
+ * at 600px and 375px, light and dark, with axe, the token colours of each scheme, the 48px button
+ * (full width on a phone), our own fonts, and nothing that needs an image. Copy (check 6) is the
+ * copy test's, which reads the templates.
+ */
+
+const SAMPLES = [
+  'note-lead',
+  'note-link-fix',
+  'code',
+  'confirm-opt-in',
+  'confirm-bank-change',
+  'confirm-security',
+] as const;
+const WITH_BUTTON = new Set([
+  'note-lead',
+  'note-link-fix',
+  'confirm-opt-in',
+  'confirm-bank-change',
+]);
+
+const rgb = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `rgb(${r}, ${g}, ${b})`;
+};
+
+const background = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+
+for (const name of SAMPLES) {
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const width of [600, 375] as const) {
+      test(`${name} at ${width}px, ${scheme}`, async ({ browser }) => {
+        const context = await browser.newContext({
+          viewport: { width, height: 900 },
+          colorScheme: scheme,
+        });
+        const page = await context.newPage();
+        const fonts: { url: string; status: number; cors: string | undefined }[] = [];
+        page.on('response', (response) => {
+          if (response.url().includes('/email-fonts/')) {
+            fonts.push({
+              url: response.url(),
+              status: response.status(),
+              cors: response.headers()['access-control-allow-origin'],
+            });
+          }
+        });
+        await page.goto(`/dev/emails/${name}`);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await expectNoAxeViolations(page);
+
+        const tokens = emailColors[scheme];
+        expect(await background(page, 'body')).toBe(rgb(tokens.bg));
+        expect(await background(page, '.sp-card')).toBe(rgb(tokens['surface-1']));
+        await expect(page.locator('.sp-text').first()).toHaveCSS('color', rgb(tokens.text));
+        await expect(page.locator('.sp-footer').first()).toHaveCSS('color', rgb(tokens['text-3']));
+
+        // Nothing needs an image: there are none.
+        await expect(page.locator('img')).toHaveCount(0);
+        // Our own fonts, served to any origin.
+        expect(await page.evaluate(() => document.fonts.check('16px "Familjen Grotesk"'))).toBe(
+          true,
+        );
+        expect(fonts.length).toBeGreaterThan(0);
+        for (const font of fonts) expect(font).toMatchObject({ status: 200, cors: '*' });
+
+        const button = page.locator('a.sp-button');
+        if (WITH_BUTTON.has(name)) {
+          await expect(button).toHaveCount(1);
+          const box = await button.boundingBox();
+          expect(Math.round(box?.height ?? 0)).toBe(48);
+          await expect(button).toHaveCSS('background-color', rgb(emailColors.light.accent));
+          await expect(button).toHaveCSS('color', rgb(emailColors.light['on-accent']));
+          if (width === 375) {
+            const card = await page.locator('.sp-card').first().boundingBox();
+            // The card's padding is 24px on a phone, edge to edge with no side border; the button fills the rest.
+            expect(Math.round(box?.width ?? 0)).toBe(Math.round((card?.width ?? 0) - 48));
+          }
+        } else {
+          await expect(button).toHaveCount(0);
+        }
+        await context.close();
+      });
+    }
+  }
+}
+
+test('serves each sample’s plain-text part, and lists every sample', async ({ page, request }) => {
+  const text = await (await request.get('/dev/emails/code?text')).text();
+  expect(text).toContain('482913');
+  expect(text).toContain('It expires in 10 minutes.');
+  await page.goto('/dev/emails');
+  for (const name of SAMPLES) {
+    await expect(page.getByRole('link', { name, exact: true })).toHaveAttribute(
+      'href',
+      `/dev/emails/${name}`,
+    );
+    await expect(page.getByTitle(`${name} at 600px`)).toBeVisible();
+  }
+});

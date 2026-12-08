@@ -19,3 +19,4 @@ packages/ui/tokens.email.ts
 packages/ui/tokens.engine.json
 packages/ui/tokens.gallery.css
 packages/ui/typography.css
+**/__snapshots__/

@@ -14,6 +14,15 @@ export const STATIC_SECURITY_HEADERS: readonly { key: string; value: string }[] 
 ];
 
 /**
+ * The email fonts (`public/email-fonts`, design 10.1): a mail client loads them from inside a
+ * message, on no origin of ours, so they allow any origin, and they change only with a new name.
+ */
+export const EMAIL_FONT_HEADERS: readonly { key: string; value: string }[] = [
+  { key: 'Access-Control-Allow-Origin', value: '*' },
+  { key: 'Cache-Control', value: 'public, max-age=604800' },
+];
+
+/**
  * A strict, nonce-based CSP: only our own scripts and styles, and inline ones carrying this
  * request's nonce. Development adds 'unsafe-eval', which React needs there and only there.
  */

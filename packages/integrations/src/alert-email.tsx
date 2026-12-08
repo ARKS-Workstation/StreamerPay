@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { CompanyIdentity } from '@sp/config';
-import { BaseLayout, renderEmail } from '@sp/emails';
-import { Text } from '@react-email/components';
+import { BaseLayout, Paragraph, renderEmail } from '@sp/emails';
 
 import { EmailTransportError, type Mailer } from './email';
 import { reportAlert } from './sentry';
@@ -40,15 +39,21 @@ export function alertEmailNotifier(options: AlertEmailOptions) {
       ([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
     );
     const { html, text } = await renderEmail(
-      <BaseLayout company={options.company} preheader={incident.title}>
-        <Text>{incident.title}</Text>
-        <Text>
+      <BaseLayout
+        company={options.company}
+        subject={`Alert: ${incident.title}`}
+        preheader={incident.title}
+      >
+        <Paragraph>{incident.title}</Paragraph>
+        <Paragraph>
           Since {incident.openedAt.toISOString()} (incident {incident.key}).
-        </Text>
+        </Paragraph>
         {lines.map((line) => (
-          <Text key={line}>{line}</Text>
+          <Paragraph key={line}>{line}</Paragraph>
         ))}
-        <Text>You get one email per incident; the next comes if it clears and happens again.</Text>
+        <Paragraph secondary>
+          You get one email per incident; the next comes if it clears and happens again.
+        </Paragraph>
       </BaseLayout>,
     );
     // Every founder is tried, whatever happens to the others. Each email's key names the incident

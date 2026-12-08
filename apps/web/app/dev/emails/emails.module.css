@@ -1,0 +1,52 @@
+/* The email previews (development only). Tokens only (2.5). */
+.page {
+  display: grid;
+  gap: var(--sp-space-24);
+  padding: var(--sp-space-48) var(--sp-space-32);
+}
+
+.page h1,
+.page p {
+  margin: 0;
+}
+
+.sample {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.sample h2 {
+  margin: 0;
+}
+
+.frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-16);
+  align-items: flex-start;
+}
+
+.wide,
+.narrow {
+  height: 720px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+.wide {
+  width: 640px;
+}
+
+.narrow {
+  width: 375px;
+}
+
+.text {
+  max-width: 420px;
+  margin: 0;
+  padding: var(--sp-space-16);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-1);
+  color: var(--sp-text-2);
+  white-space: pre-wrap;
+}

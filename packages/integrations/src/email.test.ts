@@ -29,6 +29,7 @@ const rendered = (unsubscribeUrl: string | null, body = 'A new game is coming.')
     createElement(BaseLayout, {
       company,
       unsubscribeUrl,
+      subject: 'News from StreamerPay',
       preheader: 'News from StreamerPay',
       children: body,
     }),
