@@ -1,0 +1,111 @@
+'use client';
+
+import * as RadixTabs from '@radix-ui/react-tabs';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+
+import styles from './tabs.module.css';
+
+/**
+ * Tabs (design 7.2) on Radix: `label` type, the current one in text colour with a 2px accent line
+ * under it that slides to a new tab (6.2; at once under reduced motion or in the console). Arrow
+ * keys move between tabs.
+ */
+export interface TabItem {
+  value: string;
+  label: string;
+  content: ReactNode;
+  disabled?: boolean;
+}
+
+export function Tabs({
+  items,
+  defaultValue,
+  label,
+}: {
+  items: readonly TabItem[];
+  defaultValue?: string;
+  /** What the tabs choose between, for assistive tech. */
+  label: string;
+}) {
+  const [value, setValue] = useState(defaultValue ?? items[0]?.value ?? '');
+  const list = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const current = list.current?.querySelector<HTMLElement>('[data-state="active"]');
+    if (!current || !line.current) return;
+    // Set through the CSSOM: the CSP allows no inline style attributes.
+    line.current.style.setProperty(
+      'transform',
+      `translateX(${current.offsetLeft}px) scaleX(${current.offsetWidth})`,
+    );
+  }, [value]);
+
+  return (
+    <RadixTabs.Root value={value} onValueChange={setValue}>
+      <RadixTabs.List ref={list} aria-label={label} className={styles.list}>
+        {items.map((item) => (
+          <RadixTabs.Trigger
+            key={item.value}
+            value={item.value}
+            disabled={item.disabled}
+            className={`t-label ${styles.trigger}`}
+          >
+            {item.label}
+          </RadixTabs.Trigger>
+        ))}
+        <span
+          ref={line}
+          className={`${styles.line} sp-tab-indicator`}
+          aria-hidden="true"
+          data-tab-line=""
+        />
+      </RadixTabs.List>
+      {items.map((item) => (
+        <RadixTabs.Content key={item.value} value={item.value} className={styles.panel}>
+          {item.content}
+        </RadixTabs.Content>
+      ))}
+    </RadixTabs.Root>
+  );
+}
+
+/**
+ * A segmented control: one choice among a few, as a radio group (arrow keys move the choice).
+ */
+export function SegmentedControl<T extends string>({
+  label,
+  name,
+  options,
+  value,
+  defaultValue,
+  onChange,
+}: {
+  label: string;
+  name: string;
+  options: readonly { value: T; label: string }[];
+  value?: T;
+  defaultValue?: T;
+  onChange?: (value: T) => void;
+}) {
+  return (
+    <fieldset className={styles.segmented} aria-label={label}>
+      {options.map((option) => (
+        <label key={option.value} className={styles.segment}>
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            {...(value !== undefined
+              ? { checked: value === option.value, onChange: () => onChange?.(option.value) }
+              : {
+                  defaultChecked: defaultValue === option.value,
+                  onChange: () => onChange?.(option.value),
+                })}
+          />
+          <span className="t-label">{option.label}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}

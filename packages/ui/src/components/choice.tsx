@@ -1,0 +1,152 @@
+'use client';
+
+import * as RadixSwitch from '@radix-ui/react-switch';
+import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
+
+import styles from './choice.module.css';
+
+/**
+ * Checkbox, radio and switch (design 7.2): native checkbox and radio inputs, so forms and
+ * keyboards behave as everywhere (Space toggles, arrow keys move within a radio group); the
+ * switch is Radix's. The label is clickable. One that cannot be used says why (`disabledReason`)
+ * and stays focusable but does not change.
+ */
+
+interface ChoiceText {
+  label: ReactNode;
+  /** One line under the label. */
+  note?: ReactNode;
+  disabledReason?: string;
+}
+
+function Choice({
+  type,
+  label,
+  note,
+  disabledReason,
+  className,
+  onClick,
+  ...rest
+}: ChoiceText & { type: 'checkbox' | 'radio' } & Omit<
+    InputHTMLAttributes<HTMLInputElement>,
+    'type'
+  >) {
+  const noteId = useId();
+  const text = disabledReason ?? note;
+  return (
+    <span
+      className={[styles.choiceWrap, disabledReason ? styles.disabled : '', className ?? '']
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <label className={styles.choice}>
+        <input
+          {...rest}
+          type={type}
+          className={[styles.box, type === 'radio' ? styles.radio : ''].filter(Boolean).join(' ')}
+          aria-disabled={disabledReason ? true : undefined}
+          aria-describedby={text ? noteId : undefined}
+          onClick={(event) => {
+            if (disabledReason) event.preventDefault();
+            else onClick?.(event);
+          }}
+        />
+        <span className={`t-body ${styles.label}`}>{label}</span>
+      </label>
+      {/* Outside the label: the note describes the choice, it is not part of its name. */}
+      {text ? (
+        <span id={noteId} className={`t-body-sm ${styles.note}`}>
+          {text}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export function Checkbox(props: ChoiceText & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  return <Choice {...props} type="checkbox" />;
+}
+
+export function Radio(props: ChoiceText & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  return <Choice {...props} type="radio" />;
+}
+
+/** Radios under one legend; an error is announced for the whole group. */
+export function RadioGroup({
+  legend,
+  error,
+  children,
+}: {
+  legend: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  const errorId = useId();
+  return (
+    <fieldset
+      className={styles.group}
+      aria-describedby={error ? errorId : undefined}
+      aria-invalid={error ? true : undefined}
+    >
+      <legend className={`t-label ${styles.legend}`}>{legend}</legend>
+      {children}
+      {error ? (
+        <p id={errorId} className={`t-body-sm ${styles.error}`}>
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/** An on/off switch: accent with an on-accent knob when on. */
+export function Switch({
+  label,
+  note,
+  disabledReason,
+  checked,
+  defaultChecked,
+  onCheckedChange,
+  name,
+}: ChoiceText & {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  name?: string;
+}) {
+  const id = useId();
+  const noteId = `${id}-note`;
+  const text = disabledReason ?? note;
+  return (
+    <span
+      className={[styles.choiceWrap, disabledReason ? styles.disabled : '']
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <span className={styles.choice}>
+        <RadixSwitch.Root
+          id={id}
+          name={name}
+          className={styles.switch}
+          {...(checked !== undefined ? { checked } : {})}
+          {...(defaultChecked !== undefined ? { defaultChecked } : {})}
+          onCheckedChange={disabledReason ? undefined : onCheckedChange}
+          // Radix's own `disabled` would take it out of the tab order; this keeps it readable.
+          onClick={disabledReason ? (event) => event.preventDefault() : undefined}
+          aria-disabled={disabledReason ? true : undefined}
+          aria-describedby={text ? noteId : undefined}
+        >
+          <RadixSwitch.Thumb className={styles.knob} />
+        </RadixSwitch.Root>
+        <label htmlFor={id} className={`t-body ${styles.label}`}>
+          {label}
+        </label>
+      </span>
+      {text ? (
+        <span id={noteId} className={`t-body-sm ${styles.note} ${styles.switchNote}`}>
+          {text}
+        </span>
+      ) : null}
+    </span>
+  );
+}

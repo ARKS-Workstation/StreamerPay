@@ -1,0 +1,95 @@
+/* Tabs and the segmented control (design 7.2). */
+
+.list {
+  position: relative;
+  display: flex;
+  gap: var(--sp-space-24);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.trigger {
+  padding: var(--sp-space-8) 0 var(--sp-space-12);
+  border: 0;
+  background: none;
+  color: var(--sp-text-2);
+  cursor: pointer;
+  transition: color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .trigger:not([data-disabled]):hover {
+    color: var(--sp-text);
+  }
+}
+
+.trigger[data-state='active'] {
+  color: var(--sp-text);
+}
+
+.trigger[data-disabled] {
+  color: var(--sp-text-disabled);
+  cursor: not-allowed;
+}
+
+/*
+ * The 2px current-tab line: a 1px-wide bar moved and stretched under the current tab with a
+ * transform (the component sets it), so only the transform changes (6.2, 12.4).
+ */
+.line {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 1px;
+  height: 2px;
+  background-color: var(--sp-accent);
+  transform-origin: left;
+}
+
+.panel {
+  padding-top: var(--sp-space-16);
+}
+
+/* Segmented: a surface-2 track, the selected option on surface-3. */
+.segmented {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  margin: 0;
+  padding: var(--sp-space-4);
+  border: 0;
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-2);
+}
+
+.segment {
+  position: relative;
+}
+
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segment span {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--sp-control-sm) - var(--sp-space-8));
+  padding: 0 var(--sp-space-12);
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-text-2);
+  transition:
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.segment input:checked + span {
+  background-color: var(--sp-surface-3);
+  color: var(--sp-text);
+}
+
+.segment input:focus-visible + span {
+  outline: 2px solid transparent;
+  box-shadow: var(--sp-ring);
+}

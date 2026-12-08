@@ -1,0 +1,159 @@
+/* Checkbox, radio and switch (design 7.2): 20px boxes, a 36×20 switch, accent when on. */
+
+.choiceWrap {
+  display: inline-grid;
+  gap: var(--sp-space-4);
+}
+
+.choice {
+  display: inline-grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--sp-space-8);
+  align-items: start;
+  cursor: pointer;
+}
+
+/* The note lines up with the label text, past the 20px box (or 36px switch) and its gap. */
+.choiceWrap > .note {
+  padding-left: calc(20px + var(--sp-space-8));
+}
+
+.choiceWrap > .switchNote {
+  padding-left: calc(36px + var(--sp-space-8));
+}
+
+.label {
+  color: var(--sp-text);
+}
+
+.note {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+.box {
+  position: relative;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-sm);
+  background-color: var(--sp-surface-2);
+  cursor: pointer;
+  appearance: none;
+  transition:
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.radio {
+  border-radius: var(--sp-radius-pill);
+}
+
+.box:checked {
+  border-color: var(--sp-accent-edge);
+  background-color: var(--sp-accent);
+}
+
+/* The check mark: an L drawn in the on-accent colour, turned 45°. */
+.box:not(.radio):checked::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--sp-on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.radio:checked::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-on-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .box:not(:checked, [aria-disabled='true']):hover {
+    background-color: var(--sp-surface-3);
+  }
+}
+
+.box[aria-disabled='true'],
+.switch[aria-disabled='true'] {
+  border-color: var(--sp-border);
+  background-color: var(--sp-surface-2);
+  cursor: not-allowed;
+}
+
+.disabled .label {
+  color: var(--sp-text-disabled);
+}
+
+.disabled {
+  cursor: not-allowed;
+}
+
+/* Switch: a 36×20 track and a 16px knob. The knob moves without travelling (a state, not motion). */
+.switch {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-surface-3);
+  cursor: pointer;
+  transition:
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.switch[data-state='checked'] {
+  border-color: var(--sp-accent-edge);
+  background-color: var(--sp-accent);
+}
+
+.knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-text-2);
+}
+
+.switch[data-state='checked'] .knob {
+  right: 1px;
+  left: auto;
+  background-color: var(--sp-on-accent);
+}
+
+.switch[aria-disabled='true'] .knob {
+  background-color: var(--sp-text-disabled);
+}
+
+.group {
+  display: grid;
+  gap: var(--sp-space-12);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--sp-space-4);
+  padding: 0;
+  color: var(--sp-text);
+}
+
+.error {
+  margin: 0;
+  color: var(--sp-danger);
+}

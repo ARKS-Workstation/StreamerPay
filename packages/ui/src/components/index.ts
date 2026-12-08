@@ -4,3 +4,7 @@ export { IconButton } from './icon-button';
 export { Loader } from './loader';
 export { SignInButton, type SignInProvider } from './sign-in-button';
 export { Tooltip, TOOLTIP_DELAY_MS, TooltipProvider } from './tooltip';
+export { Checkbox, Radio, RadioGroup, Switch } from './choice';
+export { CodeInput } from './code-input';
+export { FieldShell, focusFirstInvalid, SelectField, TextArea, TextField } from './field';
+export { SegmentedControl, Tabs, type TabItem } from './tabs';

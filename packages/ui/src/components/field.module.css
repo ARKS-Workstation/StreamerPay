@@ -1,0 +1,136 @@
+/* Text fields, select and textarea (design 7.1, 7.2 Foundations). Tokens only (2.5). */
+
+.field {
+  display: grid;
+  gap: var(--sp-space-8);
+  min-width: 0;
+}
+
+.label {
+  color: var(--sp-text);
+}
+
+.help {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+.error {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--sp-danger);
+}
+
+.error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--sp-control-md);
+  padding: 0 var(--sp-space-12);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text);
+  font: inherit;
+  transition:
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.input::placeholder {
+  color: var(--sp-text-3);
+  opacity: 1;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 96px;
+  padding: var(--sp-space-8) var(--sp-space-12);
+  resize: vertical;
+}
+
+select.input {
+  padding-right: var(--sp-space-32);
+  appearance: none;
+  cursor: pointer;
+}
+
+.chevron {
+  position: absolute;
+  right: var(--sp-space-12);
+  color: var(--sp-text-2);
+  pointer-events: none;
+}
+
+.hasPrefix .input {
+  padding-left: calc(var(--sp-space-12) + 16px + var(--sp-space-8));
+}
+
+.prefix {
+  position: absolute;
+  left: var(--sp-space-12);
+  color: var(--sp-text-2);
+  pointer-events: none;
+}
+
+.hasSuffix .input {
+  padding-right: calc(var(--sp-space-8) + var(--sp-control-sm) + var(--sp-space-48));
+}
+
+.suffix {
+  position: absolute;
+  right: var(--sp-space-4);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .input:not([readonly], [aria-disabled='true'], :disabled):hover {
+    background-color: var(--sp-surface-3);
+  }
+}
+
+.input[data-force='hover'] {
+  background-color: var(--sp-surface-3);
+}
+
+.input[data-force='focus'] {
+  outline: 2px solid transparent;
+  box-shadow: var(--sp-ring);
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--sp-danger);
+}
+
+/* Read-only: surface-1, no strong border (7.2). */
+.input[readonly]:not([aria-disabled='true']) {
+  border-color: var(--sp-border);
+  background-color: var(--sp-surface-1);
+}
+
+.input[aria-disabled='true'],
+.input:disabled {
+  border-color: var(--sp-border);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text-disabled);
+  cursor: not-allowed;
+}
+
+/* The 6-digit sign-in code (design 7.2): one field, mono-xl, wide tracking. */
+.code {
+  height: auto;
+  padding: var(--sp-space-8) var(--sp-space-16);
+  font-family: var(--sp-font-mono);
+  letter-spacing: 0.3em;
+}

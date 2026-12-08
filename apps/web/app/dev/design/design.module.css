@@ -541,3 +541,25 @@
   gap: var(--sp-space-16);
   max-width: 360px;
 }
+
+/* Form controls (design 7.2). */
+.formGallery {
+  display: grid;
+  gap: var(--sp-space-32);
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--sp-space-24);
+}
+
+.codeForm {
+  max-width: 360px;
+}
+
+.choices {
+  display: grid;
+  gap: var(--sp-space-12);
+  align-content: start;
+}
