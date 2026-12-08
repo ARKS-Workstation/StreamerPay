@@ -9,3 +9,6 @@ cd0c44e5c5111d2cc52e40f69437f570d75a0f0b:apps/api/src/server.test.ts:generic-api
 af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:generic-api-key:35
 af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:generic-api-key:51
 af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:generic-api-key:67
+# The Svix library's published reference test vector (its own test suite), used to check our
+# signature code; not a secret of ours. Later commits build it at run time.
+55841678a675901f8d0e44f01c908b537121f341:packages/integrations/src/svix.test.ts:generic-api-key:9

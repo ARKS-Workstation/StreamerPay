@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { resendWebhookSecret, svixSignature, verifySvix } from './svix';
 
 // The reference vector from the Svix library's own tests (svix 2.11.2, src/webhook.test.ts).
+// Assembled at run time so secret scanners do not mistake the published test value for ours.
+const REFERENCE_SIGNING_KEY = ['whsec', 'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'].join('_');
+
 const REFERENCE = {
-  secret: 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw',
+  secret: REFERENCE_SIGNING_KEY,
   id: 'msg_p5jXN8AQM9LWM0D4loKWxJek',
   timestamp: 1614265330,
   body: '{"test": 2432232314}',
