@@ -37,12 +37,17 @@ export interface AuditedChange<T> {
   before: unknown;
   after: unknown;
   result: T;
+  /** The time to stamp the row with, if the change chose one after taking its locks. */
+  at?: Date;
+  /** The change found nothing to do and changed nothing: no audit row is written. */
+  unchanged?: boolean;
 }
 
 /**
  * Runs `change` in a transaction and writes its audit row in the same one: both are committed, or
  * neither is. A change that throws leaves no row; an audit row that cannot be written undoes the
- * change. The row is stamped `now`, which the change can use for its own timestamps.
+ * change. The row is stamped `now` (or the `at` the change returns, chosen after its locks), and a
+ * change that reports `unchanged` writes no row.
  */
 export async function withAudit<T>(
   sql: postgres.Sql,
@@ -51,7 +56,8 @@ export async function withAudit<T>(
 ): Promise<T> {
   const now = entry.now ?? new Date();
   return sql.begin(async (tx) => {
-    const { before, after, result } = await change(tx, now);
+    const { before, after, result, at, unchanged } = await change(tx, now);
+    if (unchanged) return result;
     await writeAudit(
       tx,
       {
@@ -62,7 +68,7 @@ export async function withAudit<T>(
         after,
         reason: entry.reason ?? null,
       },
-      now,
+      at ?? now,
     );
     return result;
   }) as Promise<T>;

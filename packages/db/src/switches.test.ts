@@ -179,11 +179,14 @@ describe('the audit log and kill switches (plan 3.8, 14.2)', () => {
           now: tick(),
         }),
       ).rejects.toThrow(/only an owner changes a switch/);
+      // A bare update that does not move time forward is refused.
       await expect(
-        setSwitch(app, 'agent_nudges', false, {
-          founderId,
-          reason: 'x',
-          now: new Date('2020-01-01T00:00:00Z'),
+        app.begin(async (tx) => {
+          const old = new Date('2020-01-01T00:00:00Z');
+          await tx`UPDATE runtime_switches SET is_on = false, changed_by = ${founderId}, changed_at = ${old}
+                   WHERE name = 'agent_nudges'`;
+          await tx`INSERT INTO audit_log (actor, action, entity, at, reason)
+                   VALUES (${`founder:${founderId}`}, 'runtime_switch.change', 'runtime_switch:agent_nudges', ${old}, 'x')`;
         }),
       ).rejects.toThrow(/needs a new changed_at/);
       await expect(
@@ -241,6 +244,64 @@ describe('the audit log and kill switches (plan 3.8, 14.2)', () => {
         ),
       ).toMatchObject({ link: 'https://status.streamerpay.example/incidents/42' });
       await setStatusBanner(app, null, { founderId, reason: 'x', now: tick() });
+    });
+  });
+
+  describe('races and odd input (M0.25 review)', () => {
+    it('lets one of two founders making the same change at once make it, with one audit row', async () => {
+      const second = await issueConsoleInvite(db.sql, {
+        email: 'switch.second@example.test',
+        now: new Date(clockMs),
+      });
+      const now = tick();
+      const results = await Promise.all(
+        [founderId, second.userId].map((id) =>
+          setSwitch(app, 'agent_nudges', false, { founderId: id, reason: 'Spam wave', now }),
+        ),
+      );
+      expect(results.every((state) => !state.isOn)).toBe(true);
+      expect(await auditRows('runtime_switch:agent_nudges')).toHaveLength(1);
+
+      // A server whose clock is behind still records the change, just after the last one.
+      const behind = new Date('2020-01-01T00:00:00Z');
+      const resumed = await setSwitch(app, 'agent_nudges', true, {
+        founderId,
+        reason: 'Over',
+        now: behind,
+      });
+      expect(resumed.isOn).toBe(true);
+      expect(resumed.changedAt.getTime()).toBeGreaterThan(now.getTime());
+      const banner = await setStatusBanner(
+        app,
+        { message: 'Hello.', level: 'info', link: null },
+        { founderId, reason: 'x', now: behind },
+      );
+      expect(banner?.message).toBe('Hello.');
+      await setStatusBanner(app, null, { founderId, reason: 'x', now: tick(60_000) });
+    });
+
+    it('treats a name the table could never hold as unknown', async () => {
+      for (const name of [
+        '\u0000',
+        'Lead_Waves',
+        'checkout:',
+        'a'.repeat(200),
+        'checkout:hor ror',
+      ]) {
+        await expect(
+          setSwitch(app, name, false, { founderId, reason: 'x', now: tick() }),
+        ).rejects.toBeInstanceOf(UnknownSwitchError);
+      }
+    });
+
+    it('reloads when the clock went backwards', async () => {
+      let readerMs = 100_000;
+      const reader = createSwitchReader(app, { clock: () => readerMs });
+      const before = await reader.isPaused('lead_waves');
+      // Flip it: a paused feature is turned on, a running one off.
+      await setSwitch(app, 'lead_waves', before, { founderId, reason: 'x', now: tick(60_000) });
+      readerMs = 40_000;
+      expect(await reader.isPaused('lead_waves')).toBe(!before);
     });
   });
 

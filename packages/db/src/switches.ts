@@ -45,6 +45,16 @@ export interface SwitchState {
  */
 export const SWITCH_CACHE_MS = 5_000;
 
+/** The names runtime_switches accepts (0012). */
+const SWITCH_NAME = /^[a-z_]{1,64}(:[a-z0-9_]{1,64})?$/;
+
+/**
+ * A change's time: the requested one, or just after the last change if that is not earlier (two
+ * founders a millisecond apart, or servers whose clocks differ), so time always moves forward.
+ */
+const stampAfter = (requested: Date, last: Date): Date =>
+  requested.getTime() > last.getTime() ? requested : new Date(last.getTime() + 1);
+
 /** A switch name no migration created. */
 export class UnknownSwitchError extends Error {
   constructor(name: string) {
@@ -121,14 +131,7 @@ export async function setSwitch(
   on: boolean,
   change: SwitchChange,
 ): Promise<SwitchState> {
-  if (name === STATUS_BANNER) throw new UnknownSwitchError(name);
-  const [current] = await sql<SwitchRow[]>`
-    SELECT name, is_on, changed_by, changed_at, message, level, link
-    FROM runtime_switches WHERE name = ${name}
-  `;
-  if (!current) throw new UnknownSwitchError(name);
-  if (current.is_on === on) return toState(current);
-
+  if (name === STATUS_BANNER || !SWITCH_NAME.test(name)) throw new UnknownSwitchError(name);
   return withAudit(
     sql,
     {
@@ -144,15 +147,21 @@ export async function setSwitch(
         FROM runtime_switches WHERE name = ${name} FOR UPDATE
       `;
       if (!before) throw new UnknownSwitchError(name);
-      const [after] = await tx<SwitchRow[]>`
-        UPDATE runtime_switches SET is_on = ${on}, changed_by = ${change.founderId}, changed_at = ${now}
+      // Decided under the lock: a founder who lost a race to make the same change changes nothing.
+      if (before.is_on === on) {
+        return { before: null, after: null, result: toState(before), unchanged: true };
+      }
+      const at = stampAfter(now, before.changed_at);
+      const [updated] = await tx<SwitchRow[]>`
+        UPDATE runtime_switches SET is_on = ${on}, changed_by = ${change.founderId}, changed_at = ${at}
         WHERE name = ${name}
         RETURNING name, is_on, changed_by, changed_at, message, level, link
       `;
       return {
         before: { isOn: before.is_on },
         after: { isOn: on },
-        result: toState(after ?? before),
+        result: toState(updated ?? before),
+        at,
       };
     },
   );
@@ -179,6 +188,7 @@ export async function setStatusBanner(
         FROM runtime_switches WHERE name = ${STATUS_BANNER} FOR UPDATE
       `;
       if (!before) throw new UnknownSwitchError(STATUS_BANNER);
+      const at = stampAfter(now, before.changed_at);
       // Hiding keeps the last text, so it can be shown again as it was.
       const [after] = await tx<SwitchRow[]>`
         UPDATE runtime_switches
@@ -186,11 +196,11 @@ export async function setStatusBanner(
             message = ${banner ? banner.message : before.message},
             level = ${banner ? banner.level : before.level},
             link = ${banner ? banner.link : before.link},
-            changed_by = ${change.founderId}, changed_at = ${now}
+            changed_by = ${change.founderId}, changed_at = ${at}
         WHERE name = ${STATUS_BANNER}
         RETURNING name, is_on, changed_by, changed_at, message, level, link
       `;
-      return { before: toBanner(before), after: toBanner(after), result: toBanner(after) };
+      return { before: toBanner(before), after: toBanner(after), result: toBanner(after), at };
     },
   );
 }
@@ -215,12 +225,14 @@ export function createSwitchReader(
   options: { ttlMs?: number; clock?: () => number } = {},
 ): SwitchReader {
   const ttlMs = options.ttlMs ?? SWITCH_CACHE_MS;
-  const clock = options.clock ?? Date.now;
+  // Monotonic by default: a wall clock stepped back would keep a stale cache for as long.
+  const clock = options.clock ?? (() => performance.now());
   let cached: { at: number; rows: Map<string, SwitchRow> } | null = null;
   let loading: Promise<Map<string, SwitchRow>> | null = null;
 
   const rows = async (): Promise<Map<string, SwitchRow>> => {
-    if (cached && clock() - cached.at < ttlMs) return cached.rows;
+    const age = cached ? clock() - cached.at : Infinity;
+    if (cached && age >= 0 && age < ttlMs) return cached.rows;
     loading ??= (async () => {
       const startedAt = clock();
       try {

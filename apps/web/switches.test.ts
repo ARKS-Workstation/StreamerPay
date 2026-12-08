@@ -90,6 +90,10 @@ describe('kill switches and the status banner in the console (plan 3.8, 14.2)', 
     );
     expect((await setSwitch('checkout:horror', { on: 'no', reason: 'x' })).status).toBe(400);
     expect((await setSwitch('nothing_here', { on: false, reason: 'x' })).status).toBe(404);
+    expect((await setSwitch('\u0000', { on: false, reason: 'x' })).status).toBe(404);
+    expect((await setSwitch('checkout:horror', { on: false, reason: 'a\u0085b' })).status).toBe(
+      400,
+    );
     expect((await setSwitch('status_banner', { on: true, reason: 'x' })).status).toBe(404);
 
     now = new Date('2027-09-01T09:05:00Z');
@@ -147,6 +151,9 @@ describe('kill switches and the status banner in the console (plan 3.8, 14.2)', 
       { ...banner, level: 'critical' },
       { ...banner, message: '' },
       { ...banner, message: 'x'.repeat(201) },
+      // C1 control characters, as mis-decoded Windows-1252 text produces.
+      { ...banner, message: 'Payouts are delayed\u0085 a day.' },
+      { ...banner, link: '/help/\u009bpayouts' },
     ]) {
       expect((await setBanner({ banner: bad, reason: 'x' })).status).toBe(400);
     }

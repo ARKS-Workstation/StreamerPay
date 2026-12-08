@@ -46,7 +46,7 @@ Tests run every migration against a fresh database for each test file (`@sp/test
 ## Adding a migration
 
 1. Run `pnpm --filter @sp/db migration:new <short_name>`. drizzle-kit creates `migrations/NNNN_<short_name>.sql` and its journal entry.
-2. Write the SQL by hand. Put each statement on its own, separated by `--> statement-breakpoint` lines. Include its constraints, triggers and grants. Tables are owned by `sp_migrator` automatically.
+2. Write the SQL by hand. Put each statement on its own, separated by `--> statement-breakpoint` lines. Include its constraints, triggers and grants. Tables are owned by `sp_migrator` automatically. Give every function `SET search_path = public, pg_temp`: PostgreSQL searches `pg_temp` first for unqualified tables, so an unpinned trigger could be shown a temporary table of the same name (0021 pinned the existing ones, `search-path.test.ts` fails on any that is not, and 0022 takes temporary tables from every role but the owner).
 3. Grant `sp_app` exactly what it needs. New tables get SELECT, INSERT, UPDATE and DELETE by default; revoke UPDATE and DELETE on tables that must be append-only or locked.
 4. Add the Drizzle table definition in `src/schema` for typed queries.
 5. Write tests against the real database, including tests that prove what `sp_app` may not do.
@@ -181,7 +181,8 @@ Migration `0018_switch_changes` (plan 3.8, 14.2). `withAudit(sql, { actor, actio
 
 - **Switches.** `runtime_switches` holds `lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` (on: the feature runs; off: paused), and the `status_banner` row (on: shown, with one sentence of at most 200 characters, a level of info, warning or danger, and an optional link to a path on the site or an https URL).
 - **Changes.** Only through the console, `POST /console/api/switches/{name}` (`{ on, reason }`) and `POST /console/api/status-banner` (`{ banner: { message, level, link? } | null, reason }`), for a founder signed in with a passkey; `GET /console/api/switches` lists them. The database enforces it: an update must name a live founder and a new `changed_at`, and by COMMIT a `runtime_switch.change` audit row from that founder at that time, with a reason, must exist.
-- **Reading.** Services read through `createSwitchReader(sql)`: `isPaused(name)` and `statusBanner()`, from one query cached for 5 seconds (`SWITCH_CACHE_MS`), so every service sees a change within 10 seconds. The web app has `webSwitches()`; the api has `app.switches`. A game with no `checkout:` switch counts as paused (a migration that adds a game adds its switch); any other unknown name throws.
+- **Races.** A change is decided under the row's lock: of two founders making the same change at once, one makes it and the other changes nothing (and writes no audit row); its time is the request's, or just after the last change if that is not earlier, so a server whose clock is behind still records it.
+- **Reading.** Services read through `createSwitchReader(sql)`: `isPaused(name)` and `statusBanner()`, from one query cached for 5 seconds (`SWITCH_CACHE_MS`) on a monotonic clock, so every service sees a change within 10 seconds even if the wall clock is stepped. The web app has `webSwitches()`; the api has `app.switches`. A game with no `checkout:` switch counts as paused (a migration that adds a game adds its switch); any other unknown name throws.
 
 ## Webhook events and suppressions
 

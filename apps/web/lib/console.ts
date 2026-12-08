@@ -125,8 +125,10 @@ const authenticationResponse = z.object({
 
 const linkToken = z.string().max(128);
 
-/** Text a person types (a passkey's name, a reason): no control characters, which Postgres or a
- * log line would choke on. */
+/**
+ * Text a person types (a passkey's name, a reason): no control characters, C0 or C1, which
+ * Postgres's [[:cntrl:]] checks refuse and a log line would choke on.
+ */
 const plainText = (max: number) =>
   z
     .string()
@@ -137,7 +139,7 @@ const plainText = (max: number) =>
       (value) =>
         Array.from(value).every((char) => {
           const code = char.charCodeAt(0);
-          return code > 0x1f && code !== 0x7f;
+          return code > 0x1f && (code < 0x7f || code > 0x9f);
         }),
       'no control characters',
     );
@@ -155,7 +157,7 @@ const bannerLink = z
     (value) =>
       Array.from(value).every((char) => {
         const code = char.charCodeAt(0);
-        return code > 0x1f && code !== 0x7f;
+        return code > 0x1f && (code < 0x7f || code > 0x9f);
       }),
     'no control characters',
   );
@@ -649,14 +651,25 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         );
         if (!body.ok) return body.response;
         const { banner, reason } = body.value;
-        const shown = await setStatusBanner(
-          deps.sql,
-          banner
-            ? { message: banner.message, level: banner.level, link: banner.link ?? null }
-            : null,
-          { founderId: founder.userId, reason, now: now(deps) },
-        );
-        return Response.json({ statusBanner: shown }, { headers: { 'Cache-Control': 'no-store' } });
+        try {
+          const shown = await setStatusBanner(
+            deps.sql,
+            banner
+              ? { message: banner.message, level: banner.level, link: banner.link ?? null }
+              : null,
+            { founderId: founder.userId, reason, now: now(deps) },
+          );
+          return Response.json(
+            { statusBanner: shown },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+        } catch (error) {
+          // Whatever the table's own checks refuse is the request's fault, not ours.
+          if (isPgError(error, '23514')) {
+            return errorResponse(request, 400, 'invalid_request', 'The banner is not valid.');
+          }
+          throw error;
+        }
       }, getDeps)(request, {}),
   };
 }

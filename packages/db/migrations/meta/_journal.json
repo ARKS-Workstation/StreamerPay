@@ -148,6 +148,20 @@
       "when": 1796733092480,
       "tag": "0020_alert_incidents",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796733537741,
+      "tag": "0021_pin_search_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796733538285,
+      "tag": "0022_no_temp_tables",
+      "breakpoints": true
     }
   ]
 }
