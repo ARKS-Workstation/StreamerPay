@@ -1,6 +1,6 @@
 /**
  * @sp/db: plain SQL migrations (applied as sp_migrator), the roles that enforce who may change
- * what (plan 4.2), and Drizzle table definitions for typed queries.
+ * what (plan 4.2), Drizzle table definitions for typed queries, and the ledger writer.
  */
 export {
   MIGRATIONS_DIR,
@@ -9,3 +9,14 @@ export {
   type MigrateResult,
   type Migration,
 } from './migrate.js';
+export {
+  IdempotencyConflictError,
+  insertEntryGroup,
+  type LedgerAccountType,
+  type LedgerGroupInput,
+  type LedgerGroupKind,
+  type LedgerGroupResult,
+  type LedgerLineName,
+  type NewLedgerLine,
+  type StoredLedgerLine,
+} from './ledger.js';

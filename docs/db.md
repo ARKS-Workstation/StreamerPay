@@ -41,6 +41,12 @@ Tests run every migration against a fresh database for each test file (`@sp/test
 4. Add the Drizzle table definition in `src/schema` for typed queries.
 5. Write tests against the real database, including tests that prove what `sp_app` may not do.
 
+## The ledger
+
+- **Groups.** A posting is one row in `ledger_entry_groups` plus its lines in `ledger_entries`. The group carries the idempotency key (`alloc:<order_id>`, `boost:<order_id>`, `refund:<stripe_refund_id>` and so on). Plan 4.2 puts the unique key on the entries; here it sits on the group, so one key covers every line of a posting.
+- **Repeated posts.** `insertEntryGroup()` in `@sp/db` writes nothing when a key is posted again and returns the existing group (AT-11). If the earlier post had different lines it throws, because that is a bug, not a retry.
+- **Append-only.** `ledger_entry_groups`, `ledger_entries`, `hold_events` and `creator_boosts` are append-only. The shared trigger `forbid_update_delete()` stops UPDATE, DELETE and TRUNCATE for every role, the owner and superusers included, and `sp_app` has only INSERT and SELECT on them. A correction is a reversal line that points at the line it reverses.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

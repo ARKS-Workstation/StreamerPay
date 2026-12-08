@@ -4,4 +4,5 @@
  * src/schema.test.ts checks these definitions match the migrated database.
  */
 export * from './commerce.js';
+export * from './ledger.js';
 export * from './people.js';

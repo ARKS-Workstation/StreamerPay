@@ -1,0 +1,182 @@
+import { uuidv7 } from '@sp/domain';
+import type postgres from 'postgres';
+
+import type { LEDGER_ACCOUNT_TYPES, LEDGER_GROUP_KINDS, LEDGER_LINES } from './schema/ledger.js';
+
+export type LedgerGroupKind = (typeof LEDGER_GROUP_KINDS)[number];
+export type LedgerAccountType = (typeof LEDGER_ACCOUNT_TYPES)[number];
+export type LedgerLineName = (typeof LEDGER_LINES)[number];
+
+/** One line to post. Amounts are signed bigint cents. */
+export interface NewLedgerLine {
+  accountType: LedgerAccountType;
+  /** The creator or publisher; omit for the platform and company accounts. */
+  accountId?: string;
+  line: LedgerLineName;
+  amountCents: bigint;
+  availableAt: Date;
+  /** Defaults to the group's order. */
+  orderId?: string;
+  reversesEntryId?: string;
+  /** The line this one is computed from: an earlier line in the same group, by index... */
+  sourceIndex?: number;
+  /** ...or a line already in the ledger. */
+  sourceEntryId?: string;
+}
+
+export interface LedgerGroupInput {
+  /** For example `alloc:<order_id>`; a repeat returns the existing group (plan 5.2 step 10). */
+  key: string;
+  kind: LedgerGroupKind;
+  orderId?: string;
+  lines: readonly NewLedgerLine[];
+}
+
+export interface StoredLedgerLine {
+  id: string;
+  position: number;
+  orderId: string | null;
+  accountType: LedgerAccountType;
+  accountId: string | null;
+  line: LedgerLineName;
+  amountCents: bigint;
+  reversesEntryId: string | null;
+  sourceEntryId: string | null;
+  availableAt: Date;
+}
+
+export interface LedgerGroupResult {
+  /** False when the key had already been posted: nothing new was written. */
+  created: boolean;
+  groupId: string;
+  entries: StoredLedgerLine[];
+}
+
+/** A key was reused for different lines: a bug, never a harmless retry. */
+export class IdempotencyConflictError extends Error {
+  constructor(key: string) {
+    super(`Ledger key ${key} was already posted with different lines`);
+    this.name = 'IdempotencyConflictError';
+  }
+}
+
+interface EntryRow {
+  id: string;
+  position: number;
+  order_id: string | null;
+  account_type: LedgerAccountType;
+  account_id: string | null;
+  line: LedgerLineName;
+  amount_cents: string;
+  reverses_entry_id: string | null;
+  source_entry_id: string | null;
+  available_at: Date;
+}
+
+function toStored(row: EntryRow): StoredLedgerLine {
+  return {
+    id: row.id,
+    position: row.position,
+    orderId: row.order_id,
+    accountType: row.account_type,
+    accountId: row.account_id,
+    line: row.line,
+    amountCents: BigInt(row.amount_cents),
+    reversesEntryId: row.reverses_entry_id,
+    sourceEntryId: row.source_entry_id,
+    availableAt: row.available_at,
+  };
+}
+
+/** What a repeat must match: the same kind, order and lines in the same order. */
+function sameContent(
+  input: LedgerGroupInput,
+  group: { kind: string; order_id: string | null },
+  entries: StoredLedgerLine[],
+): boolean {
+  if (group.kind !== input.kind || group.order_id !== (input.orderId ?? null)) return false;
+  if (entries.length !== input.lines.length) return false;
+  return input.lines.every((line, i) => {
+    const stored = entries[i];
+    return (
+      stored !== undefined &&
+      stored.accountType === line.accountType &&
+      stored.accountId === (line.accountId ?? null) &&
+      stored.line === line.line &&
+      stored.amountCents === line.amountCents &&
+      stored.reversesEntryId === (line.reversesEntryId ?? null)
+    );
+  });
+}
+
+/**
+ * Posts a group of ledger lines once. Run it inside the transaction that does the rest of the
+ * business change (plan 3.3). When the key was already posted it writes nothing and returns the
+ * existing group, so a retried job or a duplicated webhook cannot post twice (AT-11); if the
+ * earlier post had different lines it throws, because that is a bug, not a retry.
+ */
+export async function insertEntryGroup(
+  tx: postgres.TransactionSql,
+  input: LedgerGroupInput,
+): Promise<LedgerGroupResult> {
+  if (input.lines.length === 0) throw new Error('A ledger group needs at least one line');
+
+  const groupId = uuidv7();
+  const created = await tx<{ id: string }[]>`
+    INSERT INTO ledger_entry_groups (id, idempotency_key, kind, order_id)
+    VALUES (${groupId}, ${input.key}, ${input.kind}, ${input.orderId ?? null})
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING id
+  `;
+
+  if (created.length === 0) {
+    const [group] = await tx<{ id: string; kind: string; order_id: string | null }[]>`
+      SELECT id, kind, order_id FROM ledger_entry_groups WHERE idempotency_key = ${input.key}
+    `;
+    if (!group) throw new Error(`Ledger key ${input.key} conflicted but no group was found`);
+    const rows = await tx<EntryRow[]>`
+      SELECT id, position, order_id, account_type, account_id, line, amount_cents,
+             reverses_entry_id, source_entry_id, available_at
+      FROM ledger_entries WHERE entry_group_id = ${group.id} ORDER BY position
+    `;
+    const entries = rows.map(toStored);
+    if (!sameContent(input, group, entries)) throw new IdempotencyConflictError(input.key);
+    return { created: false, groupId: group.id, entries };
+  }
+
+  const ids = input.lines.map(() => uuidv7());
+  const rows = input.lines.map((line, position) => {
+    let source: string | null = line.sourceEntryId ?? null;
+    if (line.sourceIndex !== undefined) {
+      const sourceId = ids[line.sourceIndex];
+      if (sourceId === undefined || line.sourceIndex === position) {
+        throw new Error(`Line ${position} has an invalid sourceIndex ${line.sourceIndex}`);
+      }
+      source = sourceId;
+    }
+    return {
+      id: ids[position] ?? uuidv7(),
+      entry_group_id: groupId,
+      position,
+      order_id: line.orderId ?? input.orderId ?? null,
+      account_type: line.accountType,
+      account_id: line.accountId ?? null,
+      line: line.line,
+      amount_cents: line.amountCents.toString(),
+      reverses_entry_id: line.reversesEntryId ?? null,
+      source_entry_id: source,
+      available_at: line.availableAt,
+    };
+  });
+
+  const inserted = await tx<EntryRow[]>`
+    INSERT INTO ledger_entries ${tx(rows)}
+    RETURNING id, position, order_id, account_type, account_id, line, amount_cents,
+              reverses_entry_id, source_entry_id, available_at
+  `;
+  return {
+    created: true,
+    groupId,
+    entries: inserted.map(toStored).sort((a, b) => a.position - b.position),
+  };
+}

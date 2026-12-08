@@ -105,6 +105,9 @@ importers:
       '@sp/config':
         specifier: workspace:*
         version: link:../config
+      '@sp/domain':
+        specifier: workspace:*
+        version: link:../domain
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(postgres@4.2.0)

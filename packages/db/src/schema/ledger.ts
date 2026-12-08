@@ -1,0 +1,97 @@
+import { sql } from 'drizzle-orm';
+import { bigint, pgTable, primaryKey, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+import { orders } from './commerce.js';
+import { creators } from './people.js';
+
+/** Typed views of the append-only tables created by migrations/0003_ledger.sql. */
+
+const at = (name: string) => timestamp(name, { withTimezone: true });
+
+export const LEDGER_GROUP_KINDS = [
+  'sale',
+  'boost',
+  'refund',
+  'refund_failed',
+  'dispute_withdrawn',
+  'dispute_reinstated',
+  'void',
+  'cost',
+] as const;
+
+export const LEDGER_ACCOUNT_TYPES = ['creator', 'publisher', 'platform', 'company_cost'] as const;
+
+export const LEDGER_LINES = [
+  'commission',
+  'referral',
+  'platform_share',
+  'publisher_share',
+  'boost',
+  'reversal',
+  'referral_reversal',
+  'referrer_absorbed',
+  'unreturned_fee',
+  'dispute_fee',
+  'dispute_fee_returned',
+  'void_transfer',
+] as const;
+
+export const ledgerEntryGroups = pgTable('ledger_entry_groups', {
+  id: uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  idempotencyKey: text('idempotency_key').notNull(),
+  kind: text('kind', { enum: LEDGER_GROUP_KINDS }).notNull(),
+  orderId: uuid('order_id').references(() => orders.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const ledgerEntries = pgTable('ledger_entries', {
+  id: uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  entryGroupId: uuid('entry_group_id')
+    .notNull()
+    .references(() => ledgerEntryGroups.id),
+  position: smallint('position').notNull(),
+  orderId: uuid('order_id').references(() => orders.id),
+  accountType: text('account_type', { enum: LEDGER_ACCOUNT_TYPES }).notNull(),
+  accountId: uuid('account_id'),
+  line: text('line', { enum: LEDGER_LINES }).notNull(),
+  amountCents: bigint('amount_cents', { mode: 'bigint' }).notNull(),
+  reversesEntryId: uuid('reverses_entry_id'),
+  sourceEntryId: uuid('source_entry_id'),
+  availableAt: at('available_at').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const creatorBoosts = pgTable(
+  'creator_boosts',
+  {
+    creatorId: uuid('creator_id')
+      .notNull()
+      .references(() => creators.id),
+    slot: smallint('slot').notNull(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    entryGroupId: uuid('entry_group_id')
+      .notNull()
+      .references(() => ledgerEntryGroups.id),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.creatorId, table.slot] })],
+);
+
+export const holdEvents = pgTable('hold_events', {
+  id: uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  ledgerEntryId: uuid('ledger_entry_id').references(() => ledgerEntries.id),
+  creatorId: uuid('creator_id').references(() => creators.id),
+  orderId: uuid('order_id').references(() => orders.id),
+  action: text('action', { enum: ['place', 'release'] }).notNull(),
+  reason: text('reason').notNull(),
+  actor: text('actor').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
