@@ -46,28 +46,26 @@ Tests run every migration against a fresh database for each test file (`@sp/test
 - **Groups.** A posting is one row in `ledger_entry_groups` plus its lines in `ledger_entries`. The group carries the idempotency key (`alloc:<order_id>`, `boost:<order_id>`, `refund:<stripe_refund_id>` and so on). Plan 4.2 puts the unique key on the entries; here it sits on the group, so one key covers every line of a posting.
 - **Repeated posts.** `insertEntryGroup()` in `@sp/db` writes nothing when a key is posted again and returns the existing group (AT-11). If the earlier post had different lines it throws, because that is a bug, not a retry.
 - **Append-only.** `ledger_entry_groups`, `ledger_entries`, `hold_events` and `creator_boosts` are append-only. The shared trigger `forbid_update_delete()` stops UPDATE, DELETE and TRUNCATE for every role, the owner and superusers included, and `sp_app` has only INSERT and SELECT on them. A correction is a reversal line that points at the line it reverses.
-- **Balanced at COMMIT** (migration `0004_ledger_checks`). Deferred constraint triggers run `ledger_check_group()` on every new group and every new line when the transaction commits. Company fee lines (`unreturned_fee`, `dispute_fee`, `dispute_fee_returned`) sit outside N and are not counted.
+- **Post under READ COMMITTED.** Every check below refuses REPEATABLE READ and SERIALIZABLE. Postings for one order, and reversals of one line, are serialized with transaction-level advisory locks, and each check reads what other transactions committed after it takes the lock. A fixed snapshot would hide a posting that committed while the transaction waited, and SSI does not see a READ COMMITTED writer.
+- **Balanced at COMMIT** (migration `0004_ledger_checks`). Deferred constraint triggers run `ledger_check_group()` on every new group and every new line when the transaction commits. `SET CONSTRAINTS ALL IMMEDIATE` runs the checks early; do it only after the transaction's last posting. Company fee lines (`unreturned_fee`, `dispute_fee`, `dispute_fee_returned`) sit outside N: they are not counted, and they never reverse or get reversed by an N line.
 
-  | Group kind                            | Must sum to   | May hold                                                                                      |
-  | ------------------------------------- | ------------- | --------------------------------------------------------------------------------------------- |
-  | `sale`                                | the order's N | `commission`, `referral`, `platform_share`, `publisher_share`; none negative, none a reversal |
-  | `boost`                               | 0             | `boost` (0 or more) and `publisher_share` (0 or less)                                         |
-  | `refund`, `dispute_withdrawn`         | minus N       | reversal lines (`reversal`, `referral_reversal`, `referrer_absorbed`) and company fee lines   |
-  | `refund_failed`, `dispute_reinstated` | plus N        | the same; each line negates a line of the refund or dispute group                             |
-  | `void`                                | 0             | `void_transfer` only                                                                          |
-  | `cost`                                | no rule       | company fee lines only                                                                        |
+  | Group kind                            | Must sum to   | Rules                                                                                                                                                                                                                                                        |
+  | ------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `sale`                                | the order's N | The order is attributed first. One `commission` on a credited order only, to the creator whose code it carries; one `platform_share`; one `publisher_share` for the game's publisher; at most one `referral`, and then `platform_share` is 0. None negative. |
+  | `boost`                               | 0             | `boost` (0 or more) to the creator credited on the order's sale and `publisher_share` (0 or less) from its publisher, while that sale is not reversed.                                                                                                       |
+  | `void`                                | 0             | `void_transfer` lines: 0 or less reversing a `referral`, 0 or more to the platform. A void is never undone.                                                                                                                                                  |
+  | `refund`, `dispute_withdrawn`         | minus N       | Reversals of the order's sale, boost and void lines, plus company fees. Afterwards every one of those lines is at zero (full refunds only, P4), including the platform's side of a void.                                                                     |
+  | `refund_failed`, `dispute_reinstated` | plus N        | Negates every non-fee line of one earlier `refund` or `dispute_withdrawn` group respectively, plus company fees.                                                                                                                                             |
+  | `cost`                                | no rule       | Company fee lines only. The only kind that may have no order.                                                                                                                                                                                                |
 
-  Every line carries its group's order. An order has at most one `sale` group and one `boost` group. A `SET CONSTRAINTS ALL IMMEDIATE` runs the check early. v1 refunds are full refunds (P4), so a refund sums to exactly minus N; partial refunds change this rule when they are built.
+  An order with nothing allocated (N of 0 or less, plan 5.2 step 5) has no `sale` group; its refunds and disputes carry only company fee lines and sum to 0. Every line carries its group's order. An order has at most one `sale` group and one `boost` group. Partial refunds change the refund rules when they are built.
 
 - **No over-reversal.** A BEFORE INSERT trigger checks every line with `reverses_entry_id`:
-  - it has the opposite sign to what is left of the original line and does not take it past zero (`ledger_line_remaining()`); a failed refund or a won dispute negates a reversal line, which puts the money back and allows a later reversal;
-  - it stays on the original line's account and order, except `referrer_absorbed`, which moves a paid referral's reversal to `company_cost`;
-  - a `referral` line is reversed only by `referral_reversal`, `referrer_absorbed` or `void_transfer`;
-  - a line that negates a reversal cannot itself be reversed: reverse the original line instead.
-
-  Reversals of one line are serialized with a transaction-level advisory lock. Post them under READ COMMITTED (the default) or SERIALIZABLE; the trigger refuses REPEATABLE READ, whose snapshot would hide a concurrent reversal.
-
-- **One level.** A `referral` line's `source_entry_id` must point at a `commission` line of the same order on another creator's account.
+  - it has the opposite sign to what is left of the original line and does not take it past zero (`ledger_line_remaining()`);
+  - each kind of line is reversed only by its own kind: `commission`, `platform_share`, `publisher_share`, `boost` and the platform's `void_transfer` by `reversal`; `referral` by `referral_reversal`, `referrer_absorbed` or `void_transfer`; a reversal or a fee line by a line of the same kind, which puts the money back (failed refund, won dispute) and allows a later reversal of the original;
+  - it stays on the original line's account and order, except `referrer_absorbed`, which moves a paid referral's reversal to `company_cost` (T23);
+  - a line that puts back a reversal cannot itself be reversed: reverse the original line instead.
+- **One level.** A `referral` line's `source_entry_id` must point at a `commission` line of the same order, posted before it (an earlier line of the group), on another creator's account.
 
 ## The expand-then-contract rule
 

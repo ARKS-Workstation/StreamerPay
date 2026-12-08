@@ -4,38 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { IdempotencyConflictError, insertEntryGroup, type LedgerGroupInput } from './ledger.js';
 import { migrate } from './migrate.js';
-import { asApp, seedCreator } from './test-helpers.js';
-
-interface Fixture {
-  orderId: string;
-  creatorId: string;
-  referrerId: string;
-  publisherId: string;
-}
-
-async function seedPaidOrder(sql: postgres.Sql, name: string): Promise<Fixture> {
-  const { creatorId } = await seedCreator(sql, `${name}_s`);
-  const referrer = await seedCreator(sql, `${name}_r`);
-  const [buyer] = await sql<{ id: string }[]>`
-    INSERT INTO users (email, email_normalized) VALUES (${`${name}@buyer.test`}, ${`${name}@buyer.test`}) RETURNING id
-  `;
-  const [game] = await sql<{ id: string; publisher_id: string }[]>`
-    SELECT id, publisher_id FROM games WHERE slug = 'horror'
-  `;
-  const [order] = await sql<{ id: string }[]>`
-    INSERT INTO orders (buyer_user_id, game_id, status, list_price_cents, discount_cents, price_cents,
-      snapshot, tax_cents, total_cents, fee_cents, n_cents, paid_at)
-    VALUES (${buyer?.id ?? ''}, ${game?.id ?? ''}, 'paid', 2999, 300, 2699, ${sql.json({})},
-      0, 2699, 159, 2540, now())
-    RETURNING id
-  `;
-  return {
-    orderId: order?.id ?? '',
-    creatorId,
-    referrerId: referrer.creatorId,
-    publisherId: game?.publisher_id ?? '',
-  };
-}
+import { asApp, type PaidOrderFixture as Fixture, seedPaidOrder } from './test-helpers.js';
 
 /** The worked referred horror sale (plan 5.4): 762 + 127 + 0 + 1651 = 2540. */
 function referredSale(f: Fixture, key = `alloc:${f.orderId}`): LedgerGroupInput {
@@ -213,7 +182,9 @@ describe('the append-only ledger (plan 4.1 Ledger, 4.2)', () => {
   });
 
   describe('boost slots (T18, plan 5.3)', () => {
+    /** Posts the order's sale, then a boost on it (a boost needs a standing sale). */
     async function boostGroup(f: Fixture, sql: postgres.Sql): Promise<string> {
+      await sql.begin((tx) => insertEntryGroup(tx, referredSale(f)));
       const { groupId } = await sql.begin((tx) =>
         insertEntryGroup(tx, {
           key: `boost:${f.orderId}`,

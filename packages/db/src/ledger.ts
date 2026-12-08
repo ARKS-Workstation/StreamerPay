@@ -149,8 +149,10 @@ export async function insertEntryGroup(
     let source: string | null = line.sourceEntryId ?? null;
     if (line.sourceIndex !== undefined) {
       const sourceId = ids[line.sourceIndex];
-      if (sourceId === undefined || line.sourceIndex === position) {
-        throw new Error(`Line ${position} has an invalid sourceIndex ${line.sourceIndex}`);
+      if (sourceId === undefined || line.sourceIndex >= position) {
+        throw new Error(
+          `Line ${position} has sourceIndex ${line.sourceIndex}: it must point at an earlier line`,
+        );
       }
       source = sourceId;
     }
