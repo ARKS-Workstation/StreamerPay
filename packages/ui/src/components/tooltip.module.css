@@ -1,0 +1,9 @@
+/* Tooltip (design 7.2): inverted, body-sm, radius 4, at most 280px wide. */
+.content {
+  z-index: var(--sp-z-menu);
+  max-width: 280px;
+  padding: var(--sp-space-4) var(--sp-space-8);
+  border-radius: var(--sp-radius-sm);
+  background-color: var(--sp-text);
+  color: var(--sp-bg);
+}

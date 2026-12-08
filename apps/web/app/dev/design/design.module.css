@@ -484,7 +484,9 @@
   position: relative;
   padding-left: var(--sp-space-24);
   overflow: hidden;
+  border-color: var(--sp-overlay-border);
   background-color: var(--sp-overlay-panel);
+  color: var(--sp-text);
 }
 
 .alertRule {
@@ -507,4 +509,35 @@
 
 .counter > span {
   grid-area: 1 / 1;
+}
+
+/* Buttons (design 7.2). */
+.buttonGallery {
+  display: grid;
+  gap: var(--sp-space-24);
+  overflow-x: auto;
+}
+
+.stateTable {
+  border-collapse: separate;
+  border-spacing: var(--sp-space-8) var(--sp-space-12);
+}
+
+.stateTable th {
+  color: var(--sp-text-2);
+  font-weight: 400;
+  text-align: left;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
+.signIn {
+  display: grid;
+  gap: var(--sp-space-16);
+  max-width: 360px;
 }

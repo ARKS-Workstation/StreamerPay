@@ -1,0 +1,87 @@
+/*
+ * The platform sign-in buttons (design 7.2). Each brand's own colours, not ours, as each brand's
+ * rules require: this is the one stylesheet outside the token files where raw colours are allowed
+ * (stylelint.config.mjs). Our focus ring and loading state.
+ */
+
+.stack {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.caption {
+  color: var(--sp-text-2);
+}
+
+.button {
+  position: relative;
+  display: inline-flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: var(--sp-control-lg);
+  padding: 0 var(--sp-space-24);
+  border: 1px solid transparent;
+  border-radius: var(--sp-radius-md);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Full width on mobile (7.2). */
+@media (max-width: 767.98px) {
+  .button {
+    width: 100%;
+  }
+}
+
+/* Twitch: its purple, white text and glyph. */
+.twitch {
+  background-color: #9146ff;
+  color: #ffffff;
+}
+
+/* Google: its light button on light pages, its dark button on dark ones. */
+.google {
+  border-color: #8e918f;
+  background-color: #131314;
+  color: #e3e3e3;
+  font-family: Roboto, Arial, sans-serif;
+  font-weight: 500;
+}
+
+:global([data-theme='light']) .google {
+  border-color: #747775;
+  background-color: #ffffff;
+  color: #1f1f1f;
+}
+
+@media (prefers-color-scheme: light) {
+  :global([data-theme='system']) .google {
+    border-color: #747775;
+    background-color: #ffffff;
+    color: #1f1f1f;
+  }
+}
+
+.loading {
+  cursor: progress;
+}
+
+.loading .content {
+  opacity: 0;
+}
+
+.content {
+  display: inline-flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
+.loader {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}

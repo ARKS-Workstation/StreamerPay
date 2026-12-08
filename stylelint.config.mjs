@@ -31,5 +31,10 @@ export default {
       files: ['packages/ui/tokens*.css'],
       rules: { 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null },
     },
+    {
+      // Platform sign-in buttons wear each brand's own colours, as its rules require (design 7.2).
+      files: ['packages/ui/src/components/brand/*.css'],
+      rules: { 'color-no-hex': null },
+    },
   ],
 };

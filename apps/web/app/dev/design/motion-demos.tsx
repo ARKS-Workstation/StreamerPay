@@ -256,7 +256,13 @@ export function MotionDemos() {
           <CountUp key={run} cents={1262n} storageKey="dev-design:count-up" className="t-mono-lg" />
         </Demo>
         <Demo name="overlay" title="Overlay alert and counter">
-          <div ref={alertPanel} className={styles.alert} data-demo="overlay-alert">
+          {/* The overlay always uses the dark tokens, whatever the page theme (design 8.3). */}
+          <div
+            ref={alertPanel}
+            className={styles.alert}
+            data-demo="overlay-alert"
+            data-theme="dark"
+          >
             <span ref={alertRule} className={styles.alertRule} />
             <span>Someone just got Horror</span>
           </div>

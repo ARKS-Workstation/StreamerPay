@@ -23,6 +23,7 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 
 import { readerDateContext } from '../../../lib/reader';
+import { ButtonGallery } from './button-gallery';
 import styles from './design.module.css';
 import { MotionDemos } from './motion-demos';
 
@@ -70,6 +71,10 @@ function ColorPanel({ theme }: { theme: ThemeName }) {
           </ul>
         </div>
       ))}
+      <div className={styles.group}>
+        <h3 className={`t-eyebrow ${styles.groupTitle}`}>Buttons</h3>
+        <ButtonGallery theme={theme} />
+      </div>
       <div className={styles.group}>
         <h3 className={`t-eyebrow ${styles.groupTitle}`}>Game accents</h3>
         <ul className={styles.games}>
