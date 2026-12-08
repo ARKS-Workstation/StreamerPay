@@ -1,0 +1,904 @@
+{
+  "generatedFrom": "packages/ui/tokens.ts",
+  "units": {
+    "size": "px at 1920x1080; scale with the vertical resolution",
+    "duration": "seconds",
+    "easing": "cubic-bezier control points [x1, y1, x2, y2]",
+    "color": "hex, and rgba as 0-1 sRGB floats"
+  },
+  "reference": {
+    "width": 1920,
+    "height": 1080
+  },
+  "color": {
+    "dark": {
+      "bg": {
+        "hex": "#0E1013",
+        "rgba": [
+          0.0549,
+          0.0627,
+          0.0745,
+          1
+        ]
+      },
+      "surface-1": {
+        "hex": "#15181C",
+        "rgba": [
+          0.0824,
+          0.0941,
+          0.1098,
+          1
+        ]
+      },
+      "surface-2": {
+        "hex": "#1C2025",
+        "rgba": [
+          0.1098,
+          0.1255,
+          0.1451,
+          1
+        ]
+      },
+      "surface-3": {
+        "hex": "#252A30",
+        "rgba": [
+          0.1451,
+          0.1647,
+          0.1882,
+          1
+        ]
+      },
+      "border": {
+        "hex": "#2B3138",
+        "rgba": [
+          0.1686,
+          0.1922,
+          0.2196,
+          1
+        ]
+      },
+      "border-strong": {
+        "hex": "#6E7782",
+        "rgba": [
+          0.4314,
+          0.4667,
+          0.5098,
+          1
+        ]
+      },
+      "text": {
+        "hex": "#EEF0F2",
+        "rgba": [
+          0.9333,
+          0.9412,
+          0.949,
+          1
+        ]
+      },
+      "text-2": {
+        "hex": "#A9B0B9",
+        "rgba": [
+          0.6627,
+          0.6902,
+          0.7255,
+          1
+        ]
+      },
+      "text-3": {
+        "hex": "#8B939D",
+        "rgba": [
+          0.5451,
+          0.5765,
+          0.6157,
+          1
+        ]
+      },
+      "text-disabled": {
+        "hex": "#5B626B",
+        "rgba": [
+          0.3569,
+          0.3843,
+          0.4196,
+          1
+        ]
+      },
+      "accent": {
+        "hex": "#FFD23F",
+        "rgba": [
+          1,
+          0.8235,
+          0.2471,
+          1
+        ]
+      },
+      "accent-hover": {
+        "hex": "#FFDE70",
+        "rgba": [
+          1,
+          0.8706,
+          0.4392,
+          1
+        ]
+      },
+      "accent-press": {
+        "hex": "#F2C21F",
+        "rgba": [
+          0.949,
+          0.7608,
+          0.1216,
+          1
+        ]
+      },
+      "on-accent": {
+        "hex": "#0E1013",
+        "rgba": [
+          0.0549,
+          0.0627,
+          0.0745,
+          1
+        ]
+      },
+      "accent-edge": {
+        "hex": "#FFD23F",
+        "rgba": [
+          1,
+          0.8235,
+          0.2471,
+          1
+        ]
+      },
+      "link": {
+        "hex": "#FFD23F",
+        "rgba": [
+          1,
+          0.8235,
+          0.2471,
+          1
+        ]
+      },
+      "focus": {
+        "hex": "#FFD23F",
+        "rgba": [
+          1,
+          0.8235,
+          0.2471,
+          1
+        ]
+      },
+      "info": {
+        "hex": "#6FA8FF",
+        "rgba": [
+          0.4353,
+          0.6588,
+          1,
+          1
+        ]
+      },
+      "success": {
+        "hex": "#4CC38A",
+        "rgba": [
+          0.298,
+          0.7647,
+          0.5412,
+          1
+        ]
+      },
+      "warning": {
+        "hex": "#FF9A57",
+        "rgba": [
+          1,
+          0.6039,
+          0.3412,
+          1
+        ]
+      },
+      "danger": {
+        "hex": "#FF6E6E",
+        "rgba": [
+          1,
+          0.4314,
+          0.4314,
+          1
+        ]
+      },
+      "danger-fill": {
+        "hex": "#FF6E6E",
+        "rgba": [
+          1,
+          0.4314,
+          0.4314,
+          1
+        ]
+      },
+      "on-danger": {
+        "hex": "#0E1013",
+        "rgba": [
+          0.0549,
+          0.0627,
+          0.0745,
+          1
+        ]
+      },
+      "live": {
+        "hex": "#FF6E6E",
+        "rgba": [
+          1,
+          0.4314,
+          0.4314,
+          1
+        ]
+      },
+      "money-pending": {
+        "hex": "#6FA8FF",
+        "rgba": [
+          0.4353,
+          0.6588,
+          1,
+          1
+        ]
+      },
+      "money-reserved": {
+        "hex": "#A9B0B9",
+        "rgba": [
+          0.6627,
+          0.6902,
+          0.7255,
+          1
+        ]
+      },
+      "money-held": {
+        "hex": "#FF9A57",
+        "rgba": [
+          1,
+          0.6039,
+          0.3412,
+          1
+        ]
+      },
+      "money-cleared": {
+        "hex": "#4CC38A",
+        "rgba": [
+          0.298,
+          0.7647,
+          0.5412,
+          1
+        ]
+      },
+      "money-in-payout": {
+        "hex": "#4CC38A",
+        "rgba": [
+          0.298,
+          0.7647,
+          0.5412,
+          1
+        ]
+      },
+      "money-paid": {
+        "hex": "#EEF0F2",
+        "rgba": [
+          0.9333,
+          0.9412,
+          0.949,
+          1
+        ]
+      },
+      "on-money-paid": {
+        "hex": "#0E1013",
+        "rgba": [
+          0.0549,
+          0.0627,
+          0.0745,
+          1
+        ]
+      },
+      "money-reversed": {
+        "hex": "#FF6E6E",
+        "rgba": [
+          1,
+          0.4314,
+          0.4314,
+          1
+        ]
+      }
+    },
+    "light": {
+      "bg": {
+        "hex": "#F6F5F2",
+        "rgba": [
+          0.9647,
+          0.9608,
+          0.949,
+          1
+        ]
+      },
+      "surface-1": {
+        "hex": "#FFFFFF",
+        "rgba": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "surface-2": {
+        "hex": "#EFEDE8",
+        "rgba": [
+          0.9373,
+          0.9294,
+          0.9098,
+          1
+        ]
+      },
+      "surface-3": {
+        "hex": "#E5E3DD",
+        "rgba": [
+          0.898,
+          0.8902,
+          0.8667,
+          1
+        ]
+      },
+      "border": {
+        "hex": "#DAD7D0",
+        "rgba": [
+          0.8549,
+          0.8431,
+          0.8157,
+          1
+        ]
+      },
+      "border-strong": {
+        "hex": "#787C82",
+        "rgba": [
+          0.4706,
+          0.4863,
+          0.5098,
+          1
+        ]
+      },
+      "text": {
+        "hex": "#15181C",
+        "rgba": [
+          0.0824,
+          0.0941,
+          0.1098,
+          1
+        ]
+      },
+      "text-2": {
+        "hex": "#454B53",
+        "rgba": [
+          0.2706,
+          0.2941,
+          0.3255,
+          1
+        ]
+      },
+      "text-3": {
+        "hex": "#5A6068",
+        "rgba": [
+          0.3529,
+          0.3765,
+          0.4078,
+          1
+        ]
+      },
+      "text-disabled": {
+        "hex": "#9A9EA4",
+        "rgba": [
+          0.6039,
+          0.6196,
+          0.6431,
+          1
+        ]
+      },
+      "accent": {
+        "hex": "#FFD23F",
+        "rgba": [
+          1,
+          0.8235,
+          0.2471,
+          1
+        ]
+      },
+      "accent-hover": {
+        "hex": "#FFDE70",
+        "rgba": [
+          1,
+          0.8706,
+          0.4392,
+          1
+        ]
+      },
+      "accent-press": {
+        "hex": "#F2C21F",
+        "rgba": [
+          0.949,
+          0.7608,
+          0.1216,
+          1
+        ]
+      },
+      "on-accent": {
+        "hex": "#15181C",
+        "rgba": [
+          0.0824,
+          0.0941,
+          0.1098,
+          1
+        ]
+      },
+      "accent-edge": {
+        "hex": "#6E5300",
+        "rgba": [
+          0.4314,
+          0.3255,
+          0,
+          1
+        ]
+      },
+      "link": {
+        "hex": "#6E5300",
+        "rgba": [
+          0.4314,
+          0.3255,
+          0,
+          1
+        ]
+      },
+      "focus": {
+        "hex": "#15181C",
+        "rgba": [
+          0.0824,
+          0.0941,
+          0.1098,
+          1
+        ]
+      },
+      "info": {
+        "hex": "#1C56B0",
+        "rgba": [
+          0.1098,
+          0.3373,
+          0.6902,
+          1
+        ]
+      },
+      "success": {
+        "hex": "#146640",
+        "rgba": [
+          0.0784,
+          0.4,
+          0.251,
+          1
+        ]
+      },
+      "warning": {
+        "hex": "#934205",
+        "rgba": [
+          0.5765,
+          0.2588,
+          0.0196,
+          1
+        ]
+      },
+      "danger": {
+        "hex": "#B02828",
+        "rgba": [
+          0.6902,
+          0.1569,
+          0.1569,
+          1
+        ]
+      },
+      "danger-fill": {
+        "hex": "#B02828",
+        "rgba": [
+          0.6902,
+          0.1569,
+          0.1569,
+          1
+        ]
+      },
+      "on-danger": {
+        "hex": "#FFFFFF",
+        "rgba": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "live": {
+        "hex": "#B02828",
+        "rgba": [
+          0.6902,
+          0.1569,
+          0.1569,
+          1
+        ]
+      },
+      "money-pending": {
+        "hex": "#1C56B0",
+        "rgba": [
+          0.1098,
+          0.3373,
+          0.6902,
+          1
+        ]
+      },
+      "money-reserved": {
+        "hex": "#454B53",
+        "rgba": [
+          0.2706,
+          0.2941,
+          0.3255,
+          1
+        ]
+      },
+      "money-held": {
+        "hex": "#934205",
+        "rgba": [
+          0.5765,
+          0.2588,
+          0.0196,
+          1
+        ]
+      },
+      "money-cleared": {
+        "hex": "#146640",
+        "rgba": [
+          0.0784,
+          0.4,
+          0.251,
+          1
+        ]
+      },
+      "money-in-payout": {
+        "hex": "#146640",
+        "rgba": [
+          0.0784,
+          0.4,
+          0.251,
+          1
+        ]
+      },
+      "money-paid": {
+        "hex": "#15181C",
+        "rgba": [
+          0.0824,
+          0.0941,
+          0.1098,
+          1
+        ]
+      },
+      "on-money-paid": {
+        "hex": "#FFFFFF",
+        "rgba": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "money-reversed": {
+        "hex": "#B02828",
+        "rgba": [
+          0.6902,
+          0.1569,
+          0.1569,
+          1
+        ]
+      }
+    }
+  },
+  "game": {
+    "horror": {
+      "dark": {
+        "hex": "#7FE0C4",
+        "rgba": [
+          0.498,
+          0.8784,
+          0.7686,
+          1
+        ]
+      },
+      "light": {
+        "hex": "#0C6B58",
+        "rgba": [
+          0.0471,
+          0.4196,
+          0.3451,
+          1
+        ]
+      }
+    },
+    "cozy": {
+      "dark": {
+        "hex": "#FFAA70",
+        "rgba": [
+          1,
+          0.6667,
+          0.4392,
+          1
+        ]
+      },
+      "light": {
+        "hex": "#904400",
+        "rgba": [
+          0.5647,
+          0.2667,
+          0,
+          1
+        ]
+      }
+    },
+    "szr": {
+      "dark": {
+        "hex": "#5CC6FF",
+        "rgba": [
+          0.3608,
+          0.7765,
+          1,
+          1
+        ]
+      },
+      "light": {
+        "hex": "#075F92",
+        "rgba": [
+          0.0275,
+          0.3725,
+          0.5725,
+          1
+        ]
+      }
+    }
+  },
+  "overlay": {
+    "panel": {
+      "hex": "#0E1013",
+      "rgba": [
+        0.0549,
+        0.0627,
+        0.0745,
+        0.92
+      ]
+    },
+    "border": {
+      "hex": "#EEF0F2",
+      "rgba": [
+        0.9333,
+        0.9412,
+        0.949,
+        0.12
+      ]
+    }
+  },
+  "badge": {
+    "panelOpacity": {
+      "min": 0.8,
+      "default": 0.9,
+      "max": 1
+    }
+  },
+  "font": {
+    "sans": "Familjen Grotesk",
+    "mono": "JetBrains Mono"
+  },
+  "type": {
+    "display-xl": {
+      "font": "sans",
+      "size": 64,
+      "lineHeight": 68,
+      "weight": 700,
+      "trackingEm": -0.02,
+      "uppercase": false
+    },
+    "display": {
+      "font": "sans",
+      "size": 48,
+      "lineHeight": 52,
+      "weight": 700,
+      "trackingEm": -0.02,
+      "uppercase": false
+    },
+    "h1": {
+      "font": "sans",
+      "size": 36,
+      "lineHeight": 42,
+      "weight": 600,
+      "trackingEm": -0.015,
+      "uppercase": false
+    },
+    "h2": {
+      "font": "sans",
+      "size": 28,
+      "lineHeight": 34,
+      "weight": 600,
+      "trackingEm": -0.01,
+      "uppercase": false
+    },
+    "h3": {
+      "font": "sans",
+      "size": 22,
+      "lineHeight": 28,
+      "weight": 600,
+      "trackingEm": -0.005,
+      "uppercase": false
+    },
+    "h4": {
+      "font": "sans",
+      "size": 18,
+      "lineHeight": 24,
+      "weight": 600,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "body-lg": {
+      "font": "sans",
+      "size": 18,
+      "lineHeight": 28,
+      "weight": 400,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "body": {
+      "font": "sans",
+      "size": 16,
+      "lineHeight": 24,
+      "weight": 400,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "body-sm": {
+      "font": "sans",
+      "size": 14,
+      "lineHeight": 20,
+      "weight": 400,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "label": {
+      "font": "sans",
+      "size": 14,
+      "lineHeight": 20,
+      "weight": 500,
+      "trackingEm": 0.01,
+      "uppercase": false
+    },
+    "eyebrow": {
+      "font": "sans",
+      "size": 12,
+      "lineHeight": 16,
+      "weight": 600,
+      "trackingEm": 0.08,
+      "uppercase": true
+    },
+    "mono-display": {
+      "font": "mono",
+      "size": 56,
+      "lineHeight": 60,
+      "weight": 500,
+      "trackingEm": -0.02,
+      "uppercase": false
+    },
+    "mono-xl": {
+      "font": "mono",
+      "size": 32,
+      "lineHeight": 40,
+      "weight": 500,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "mono-lg": {
+      "font": "mono",
+      "size": 20,
+      "lineHeight": 28,
+      "weight": 500,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "mono": {
+      "font": "mono",
+      "size": 16,
+      "lineHeight": 24,
+      "weight": 400,
+      "trackingEm": 0,
+      "uppercase": false
+    },
+    "mono-sm": {
+      "font": "mono",
+      "size": 14,
+      "lineHeight": 20,
+      "weight": 400,
+      "trackingEm": 0,
+      "uppercase": false
+    }
+  },
+  "space": {
+    "4": 4,
+    "8": 8,
+    "12": 12,
+    "16": 16,
+    "24": 24,
+    "32": 32,
+    "48": 48,
+    "64": 64,
+    "96": 96,
+    "128": 128
+  },
+  "radius": {
+    "sm": 4,
+    "md": 8,
+    "lg": 12,
+    "pill": 999
+  },
+  "control": {
+    "sm": 32,
+    "md": 40,
+    "lg": 48
+  },
+  "touchTarget": 44,
+  "breakpoints": {
+    "md": 768,
+    "lg": 1024,
+    "xl": 1280
+  },
+  "duration": {
+    "xs": 0.08,
+    "s": 0.16,
+    "m": 0.24,
+    "l": 0.4,
+    "xl": 0.8,
+    "shimmer": 1.4
+  },
+  "hold": {
+    "copied": 1.5,
+    "toast": 5,
+    "milestone": 6,
+    "alert": 6
+  },
+  "easing": {
+    "standard": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "out": [
+      0.16,
+      1,
+      0.3,
+      1
+    ],
+    "in": [
+      0.7,
+      0,
+      0.84,
+      0
+    ],
+    "snap": [
+      0.34,
+      1.56,
+      0.64,
+      1
+    ]
+  },
+  "move": {
+    "2": 2,
+    "4": 4,
+    "8": 8,
+    "12": 12,
+    "24": 24
+  },
+  "scale": {
+    "press": 0.97,
+    "enter": 0.98,
+    "milestone": 0.96,
+    "check": 0.6
+  },
+  "focusRing": {
+    "gap": 2,
+    "width": 2
+  }
+}

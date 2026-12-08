@@ -9,7 +9,8 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint",
+    "lint": "turbo run lint && pnpm lint:css",
+    "lint:css": "stylelint \"**/*.css\" --allow-empty-input",
     "typecheck": "turbo run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -32,6 +33,7 @@
     "fast-check": "^4.11.0",
     "globals": "^17.15.0",
     "prettier": "^3.10.2",
+    "stylelint": "^18.2.0",
     "tsx": "^4.23.15",
     "turbo": "^2.11.14",
     "typescript": "~6.0.3",

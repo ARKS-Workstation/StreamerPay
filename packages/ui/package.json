@@ -5,10 +5,20 @@
   "type": "module",
   "description": "Design system: tokens, motion and components (docs/design.md).",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tokens": "./tokens.ts",
+    "./tokens.css": "./tokens.css",
+    "./tokens.email": "./tokens.email.ts",
+    "./tokens.engine.json": "./tokens.engine.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "tokens": "tsx scripts/build-tokens.ts"
+  },
+  "devDependencies": {
+    "postcss": "^8.5.34",
+    "stylelint": "^18.2.0",
+    "typescript": "~6.0.3"
   }
 }

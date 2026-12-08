@@ -1,4 +1,18 @@
 /**
- * @sp/ui: Design system: tokens, motion and components (docs/design.md).
+ * @sp/ui: the design system (docs/design.md): tokens, colour maths and the copy rules. The token
+ * outputs are imported by path: `@sp/ui/tokens.css`, `@sp/ui/tokens.email`,
+ * `@sp/ui/tokens.engine.json`.
  */
-export {};
+export * from '../tokens';
+export {
+  composite,
+  contrastRatio,
+  hexToRgb,
+  hueDistance,
+  relativeLuminance,
+  rgbToHex,
+  toFloats,
+  toOklch,
+  type Rgb,
+} from './color';
+export { BANNED_PHRASES, copyProblems, SALES_QUALIFIER, sentences } from './copy';

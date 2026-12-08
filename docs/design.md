@@ -110,7 +110,7 @@ Rules:
 | Reversed | `--sp-money-reversed` | `#FF6E6E` | `#B02828` | `Undo2` | Reversed | Cancelled by a refund or dispute |
 | Negative balance | `--sp-danger` (figure only, no chip) | `#FF6E6E` | `#B02828` | `CircleAlert` | (sentence, see 9.4) | Netted against future earnings |
 
-Chip fill is the state colour mixed 14% into surface-1, as an opaque colour (`color-mix(in srgb, <state> 14%, var(--sp-surface-1))`), so the chip's text contrast is the same on every surface it sits on; the label and icon use the full state colour. Paid is a solid chip; Reserved is an outline chip. (A transparent 14% tint would fail 4.5:1 on surface-3: 4.32:1 dark, 4.16:1 light for Reversed.)
+Chip fill is the state colour mixed 14% into surface-1, as an opaque colour (`color-mix(in srgb, <state> 14%, var(--sp-surface-1))`), so the chip's text contrast is the same on every surface it sits on; the label and icon use the full state colour. Paid is a solid chip; Reserved is an outline chip. (A transparent 14% tint would fail 4.5:1 on surface-3: 4.29:1 dark, 4.17:1 light for Reversed.)
 
 ### 2.4 Contrast checks (WCAG AA)
 
