@@ -79,7 +79,7 @@ export function secretScrubber(
   return (line) => {
     let out = line
       .replace(/\b\d{1,5}:[A-Za-z0-9+/_-]{40,}={0,2}/g, '[redacted]')
-      // Unsubscribe tokens in links (`?t=<version>.<sealed address>`).
+      // Unsubscribe and lead tokens in links (`?t=<version>.<sealed claims>`).
       .replace(/([?&]t=)\d{1,4}\.[A-Za-z0-9_-]{40,}/g, '$1[redacted]')
       .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@"]+@/gi, '$1[redacted]@')
       .replace(

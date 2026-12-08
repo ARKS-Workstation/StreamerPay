@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  E2_AFTER_E1_DAYS,
+  SEQUENCE_STEPS,
   companyIdentity,
   DEV_PUBLIC_ORIGIN,
   emailEnvironmentSchema,
@@ -59,6 +61,16 @@ describe('agreed terms (plan section 2)', () => {
     expect(terms.nudge_min_gap_days).toBe(14);
     expect(terms.max_variants_per_step).toBe(3);
     expect(terms.fast_signal_hours).toBe(72);
+  });
+
+  it('P21: E1 on day 0, E2 four days later, E3 never by date, within T31', () => {
+    expect(Object.values(SEQUENCE_STEPS).map((s) => [s.step, s.dated])).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+    ]);
+    expect(Object.keys(SEQUENCE_STEPS)).toHaveLength(terms.pre_engagement_max_emails);
+    expect(E2_AFTER_E1_DAYS).toBe(4);
   });
 
   it('T42, T48 and T60: recap cap, referral correction window and heartbeat', () => {

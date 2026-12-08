@@ -50,3 +50,4 @@ export {
   type CardFeeEstimate,
   type PerSaleExample,
 } from './estimates';
+export { E2_AFTER_E1_DAYS, SEQUENCE_STEPS, type SequenceStepName } from './sequence';

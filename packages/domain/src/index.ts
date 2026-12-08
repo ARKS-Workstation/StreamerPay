@@ -28,6 +28,7 @@ export {
   unsubscribeLinks,
   unsubscribeToken,
 } from './unsubscribe';
+export { JOIN_PATH, joinUrl, leadToken, readLeadToken, type LeadTokenClaims } from './lead-token';
 export {
   channelUrlHint,
   channelUrlInText,

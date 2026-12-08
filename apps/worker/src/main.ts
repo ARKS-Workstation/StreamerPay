@@ -21,11 +21,12 @@ import postgres from 'postgres';
 
 import { weeklyDumpJob } from './backup';
 import { heartbeatJob } from './heartbeat';
-import { registerJobs } from './jobs';
+import { registerJobs, transactionalQueue } from './jobs';
 import { providerEventPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
 import { messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
 import { resendEventJob } from './resend';
+import { sequenceTickJob } from './sequence';
 import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
 import { watchdogJob } from './watchdog';
 
@@ -81,6 +82,17 @@ boss.on('error', (error) => {
   if (sentry) reportError(error, { component: 'pg-boss' });
 });
 
+// Every queued message is rendered and sent by this one job (plan 3.7).
+const sendJob = messageSendJob({
+  sql,
+  mailer,
+  templates: MESSAGE_TEMPLATES,
+  company,
+  origin: publicOrigin(backupEnv),
+  sealing: keyrings.sealing,
+  alerter,
+});
+
 await boss.start();
 await registerJobs(
   boss,
@@ -91,15 +103,9 @@ await registerJobs(
     providerEventPruneJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
-    messageSendJob({
-      sql,
-      mailer,
-      templates: MESSAGE_TEMPLATES,
-      company,
-      origin: publicOrigin(backupEnv),
-      sealing: keyrings.sealing,
-      alerter,
-    }),
+    sendJob,
+    // After the send job, whose queue its messages go to.
+    sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

@@ -611,6 +611,22 @@
       ],
       "triggers": []
     },
+    "lead_waves": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "starts_at timestamptz not null",
+        "created_by uuid",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "lead_waves_created_by_fkey: FOREIGN KEY (created_by) REFERENCES users(id)",
+        "lead_waves_pkey: PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX lead_waves_pkey ON public.lead_waves USING btree (id)"
+      ],
+      "triggers": []
+    },
     "leads": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -623,7 +639,8 @@
         "mx_ok bool not null",
         "status text not null default 'imported'::text",
         "creator_id uuid",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "wave_id uuid"
       ],
       "constraints": [
         "leads_channel_url_hint_check: CHECK ((channel_url_hint ~ '^https://'::text))",
@@ -637,7 +654,8 @@
         "leads_id_email_key: UNIQUE (id, email)",
         "leads_name_check: CHECK ((name <> ''::text))",
         "leads_pkey: PRIMARY KEY (id)",
-        "leads_status_check: CHECK ((status = ANY (ARRAY['imported'::text, 'in_sequence'::text, 'engaged'::text, 'signed_up'::text, 'unsubscribed'::text, 'bounced'::text, 'complained'::text, 'not_a_streamer'::text])))"
+        "leads_status_check: CHECK ((status = ANY (ARRAY['imported'::text, 'in_sequence'::text, 'engaged'::text, 'signed_up'::text, 'unsubscribed'::text, 'bounced'::text, 'complained'::text, 'not_a_streamer'::text])))",
+        "leads_wave_id_fkey: FOREIGN KEY (wave_id) REFERENCES lead_waves(id)"
       ],
       "indexes": [
         "CREATE UNIQUE INDEX leads_creator_id_key ON public.leads USING btree (creator_id)",
@@ -645,9 +663,12 @@
         "CREATE UNIQUE INDEX leads_email_normalized_key ON public.leads USING btree (email_normalized)",
         "CREATE UNIQUE INDEX leads_id_email_key ON public.leads USING btree (id, email)",
         "CREATE INDEX leads_import_batch ON public.leads USING btree (import_batch_id)",
-        "CREATE UNIQUE INDEX leads_pkey ON public.leads USING btree (id)"
+        "CREATE UNIQUE INDEX leads_pkey ON public.leads USING btree (id)",
+        "CREATE INDEX leads_wave ON public.leads USING btree (wave_id) WHERE (wave_id IS NOT NULL)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER leads_wave_fixed BEFORE UPDATE OF wave_id ON public.leads FOR EACH ROW EXECUTE FUNCTION leads_wave_fixed()"
+      ]
     },
     "ledger_entries": {
       "columns": [
@@ -837,7 +858,7 @@
       ],
       "constraints": [
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
-        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text])))",
+        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
         "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text])) OR (creator_id IS NOT NULL)))",
@@ -869,7 +890,8 @@
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
-        "CREATE INDEX messages_unsent ON public.messages USING btree (created_at) WHERE ((sent_at IS NULL) AND (cancelled_at IS NULL))"
+        "CREATE INDEX messages_unsent ON public.messages USING btree (created_at) WHERE ((sent_at IS NULL) AND (cancelled_at IS NULL))",
+        "CREATE INDEX messages_variant ON public.messages USING btree (variant_id, created_at) WHERE (variant_id IS NOT NULL)"
       ],
       "triggers": [
         "CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate()",
@@ -1729,6 +1751,8 @@
     "device_codes_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1596f06b2f23f10f75ab36d9b2f794ef",
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
+    "lead_sequence_stop(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=864d68444d0c6b45f04e9f54cfdc75e1",
+    "leads_wave_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ceaf56699177ed61b1d800099cf63d62",
     "ledger_check_group(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=74e4889f8170e9577eaf94afa0a28d3c",
     "ledger_check_line_links() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3da53004b23bd5b622e3f37b710e61c",
     "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=9edd5f8d38b7b9b26436b72e0007df38",
@@ -1814,6 +1838,7 @@
     "sp_app INSERT games",
     "sp_app INSERT hold_events",
     "sp_app INSERT inbound_replies",
+    "sp_app INSERT lead_waves",
     "sp_app INSERT leads",
     "sp_app INSERT ledger_entries",
     "sp_app INSERT ledger_entry_groups",
@@ -1871,6 +1896,7 @@
     "sp_app SELECT games",
     "sp_app SELECT hold_events",
     "sp_app SELECT inbound_replies",
+    "sp_app SELECT lead_waves",
     "sp_app SELECT leads",
     "sp_app SELECT ledger_entries",
     "sp_app SELECT ledger_entry_groups",
@@ -1937,12 +1963,14 @@
     "sp_app UPDATE games(title)",
     "sp_app UPDATE games(twitch_category_id)",
     "sp_app UPDATE inbound_replies",
+    "sp_app UPDATE lead_waves",
     "sp_app UPDATE leads(channel_url_hint)",
     "sp_app UPDATE leads(creator_id)",
     "sp_app UPDATE leads(form_date)",
     "sp_app UPDATE leads(mx_ok)",
     "sp_app UPDATE leads(name)",
     "sp_app UPDATE leads(status)",
+    "sp_app UPDATE leads(wave_id)",
     "sp_app UPDATE licence_tokens(revoked_at)",
     "sp_app UPDATE live_status",
     "sp_app UPDATE message_variants",

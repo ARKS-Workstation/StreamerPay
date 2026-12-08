@@ -159,3 +159,18 @@ export {
   type VariantChange,
   type VariantStatus,
 } from './variants';
+export {
+  approvedSequenceVariants,
+  createLeadWave,
+  dueSequenceSteps,
+  leadFormDate,
+  leadSequenceStop,
+  markLeadInSequence,
+  SEQUENCE_STOP_CANCEL_REASON,
+  SEQUENCE_TEMPLATE_IDS,
+  sequenceVariant,
+  type DueStep,
+  type SentVariant,
+  type SequenceStop,
+  type SequenceVariant,
+} from './sequence';

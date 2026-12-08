@@ -123,6 +123,14 @@ export async function applyResendEvent(
           SET reason = EXCLUDED.reason, source = EXCLUDED.source
           WHERE suppressions.reason = 'unsubscribe'
       `;
+      // A bounce or complaint ends the lead's sequence (11.2); lead_sequence_stop() also reads the
+      // suppression, so this is the status the console shows.
+      const status = decision?.reason === 'complaint' ? 'complained' : 'bounced';
+      await tx`
+        UPDATE leads SET status = ${status}
+        WHERE email_normalized = ${normalized}
+          AND status IN ('imported', 'in_sequence', 'engaged', 'unsubscribed')
+      `;
       suppressed.push(normalized);
     }
     await tx`

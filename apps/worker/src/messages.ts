@@ -1,12 +1,14 @@
 import type { CompanyIdentity } from '@sp/config';
 import {
   cancelMessage,
+  leadSequenceStop,
   lockMessage,
   markMessageSending,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
   recipientState,
   recordProviderId,
+  SEQUENCE_STOP_CANCEL_REASON,
   type Alerter,
   type MessageCancelReason,
   type QueuedMessage,
@@ -20,6 +22,7 @@ import {
   type Keyring,
   type MessageKind,
 } from '@sp/domain';
+import { SlotError } from '@sp/emails';
 import { EmailRefusedError, EmailTransportError, type Mailer } from '@sp/integrations';
 import type postgres from 'postgres';
 
@@ -41,6 +44,20 @@ export interface RenderContext {
   origin: string;
   /** The footer unsubscribe link, for commercial mail; null otherwise. */
   unsubscribeUrl: string | null;
+  /** The sealing keyring, for tokens in links (the lead token on the sequence button). */
+  sealing: Keyring;
+}
+
+/**
+ * Thrown by a template that can never render its message (a variant that was never approved, a
+ * slot with no value): the message is cancelled as refused and the founders are alerted, rather
+ * than the job retrying something that cannot pass.
+ */
+export class RenderRefused extends Error {
+  constructor(detail: string) {
+    super(detail);
+    this.name = 'RenderRefused';
+  }
 }
 
 export interface RenderedMessage {
@@ -76,12 +93,12 @@ export type SendOutcome =
   | { status: 'sent'; providerId: string | null }
   | { status: 'already_done' }
   | { status: 'missing' }
-  | { status: 'cancelled'; reason: Exclude<MessageCancelReason, 'refused' | 'streamer_action'> }
+  | { status: 'cancelled'; reason: Exclude<MessageCancelReason, 'refused'> }
   | { status: 'refused'; templateId: string; detail: string };
 
 /** Thrown inside the send's savepoint to undo the "sending" mark when the mailer suppresses. */
 class Suppressed extends Error {
-  constructor(readonly reason: Exclude<MessageCancelReason, 'refused' | 'streamer_action'>) {
+  constructor(readonly reason: Exclude<MessageCancelReason, 'refused'>) {
     super(reason);
   }
 }
@@ -132,16 +149,36 @@ export async function sendQueuedMessage(deps: SendDeps, messageId: string): Prom
       await cancelMessage(tx, message.id, decision.reason, now);
       return { status: 'cancelled', reason: decision.reason };
     }
+    // A sequence email goes only while the lead's sequence runs (11.2): checked here, in the
+    // transaction that sends it, with the lead locked, so a sign-up, reply or unsubscribe that
+    // lands first is never followed by another sequence email.
+    if (message.kind === 'sequence' && message.leadId) {
+      const stop = await leadSequenceStop(tx, message.leadId);
+      if (stop) {
+        const reason = SEQUENCE_STOP_CANCEL_REASON[stop];
+        await cancelMessage(tx, message.id, reason, now);
+        return { status: 'cancelled', reason };
+      }
+    }
 
     const links = isCommercial(template.kind)
       ? unsubscribeLinks(deps.origin, unsubscribeToken(deps.sealing, message.recipient))
       : null;
-    const rendered = await template.render(message, {
-      sql: tx,
-      company: deps.company,
-      origin: deps.origin,
-      unsubscribeUrl: links?.page ?? null,
-    });
+    let rendered: RenderedMessage;
+    try {
+      rendered = await template.render(message, {
+        sql: tx,
+        company: deps.company,
+        origin: deps.origin,
+        unsubscribeUrl: links?.page ?? null,
+        sealing: deps.sealing,
+      });
+    } catch (error) {
+      if (error instanceof RenderRefused || error instanceof SlotError) {
+        return refuse(`template ${message.templateId}: ${error.message}`);
+      }
+      throw error;
+    }
 
     try {
       return await tx.savepoint(async (sp): Promise<SendOutcome> => {

@@ -1,0 +1,63 @@
+import { leadFormDate, sequenceVariant } from '@sp/db';
+import { joinUrl, leadToken } from '@sp/domain';
+import { fillSlots, LeadNote, recipientSlotValues, renderEmail, termSlotValues } from '@sp/emails';
+import { createElement } from 'react';
+
+import { RenderRefused, type MessageTemplate } from './messages';
+
+/**
+ * E1 and E2 (plan 11.2): the approved variant the sequence job chose, filled from config and the
+ * lead's form date, laid out as a Note whose one button goes to `/join` with the signed lead token.
+ * The variant and the date the slots are filled for come from the message row, so a retry renders
+ * the same email.
+ */
+export function sequenceTemplate(step: 1 | 2): MessageTemplate {
+  const name = `e${step}`;
+  return {
+    kind: 'lead',
+    render: async (message, context) => {
+      const { leadId, variantId } = message;
+      if (message.sequenceStep !== step || !leadId || !variantId) {
+        throw new RenderRefused(`not an ${name} email with a lead and a variant`);
+      }
+      if (!context.unsubscribeUrl)
+        throw new RenderRefused('a lead email needs its unsubscribe link');
+      const variant = await sequenceVariant(context.sql, variantId);
+      if (
+        !variant ||
+        variant.step !== name ||
+        variant.status === 'draft' ||
+        variant.preheader === null ||
+        variant.signature === null
+      ) {
+        throw new RenderRefused(`variant ${variantId} was never an approved ${name} variant`);
+      }
+      const formDate = await leadFormDate(context.sql, leadId);
+      const values = {
+        ...termSlotValues(),
+        ...recipientSlotValues({
+          formDate: formDate ? new Date(`${formDate}T00:00:00Z`) : null,
+          now: message.createdAt,
+        }),
+      };
+      const token = leadToken(context.sealing, { leadId, messageId: message.id });
+      const { html, text } = await renderEmail(
+        createElement(LeadNote, {
+          variant: {
+            step: name,
+            subject: variant.subject,
+            preheader: variant.preheader,
+            body: variant.body,
+            signature: variant.signature,
+          },
+          values,
+          company: context.company,
+          origin: context.origin,
+          joinUrl: joinUrl(context.origin, token),
+          unsubscribeUrl: context.unsubscribeUrl,
+        }),
+      );
+      return { subject: fillSlots(variant.subject, values), html, text };
+    },
+  };
+}

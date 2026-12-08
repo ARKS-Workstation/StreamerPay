@@ -45,6 +45,14 @@ export const REPLY_CATEGORIES = [
   'other',
 ] as const;
 
+/** 0028: a lead is sent in a wave; E1 goes on its day 0 (plan 11.2, P21). */
+export const leadWaves = pgTable('lead_waves', {
+  id: id(),
+  startsAt: at('starts_at').notNull(),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
 export const leads = pgTable('leads', {
   id: id(),
   email: text('email').notNull(),
@@ -56,6 +64,8 @@ export const leads = pgTable('leads', {
   mxOk: boolean('mx_ok').notNull(),
   status: text('status', { enum: LEAD_STATUSES }).notNull().default('imported'),
   creatorId: uuid('creator_id').references(() => creators.id),
+  /** 0028: fixed once the lead's sequence has begun. */
+  waveId: uuid('wave_id').references(() => leadWaves.id),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
@@ -102,6 +112,7 @@ export const MESSAGE_CANCEL_REASONS = [
   'manual',
   'nudge_gap',
   'refused',
+  'not_a_streamer',
 ] as const;
 export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 
