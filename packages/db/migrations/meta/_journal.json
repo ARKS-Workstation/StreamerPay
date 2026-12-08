@@ -29,6 +29,13 @@
       "when": 1796717191050,
       "tag": "0003_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796717462977,
+      "tag": "0004_ledger_checks",
+      "breakpoints": true
     }
   ]
 }
