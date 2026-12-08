@@ -1,0 +1,259 @@
+import { expect, test, type Browser, type CDPSession, type Page } from '@playwright/test';
+import { issueConsoleInvite } from '@sp/db';
+
+import { CONSOLE_NAV } from '../chrome/nav';
+import { expectNoAxeViolations } from './support/axe';
+import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
+
+/**
+ * The console's sign-in and shell (plan 3.4 Auth, 3.9, 14.2; design 7.2, 7.3), driven with
+ * Chrome's virtual WebAuthn authenticator: an invite registers a passkey and signs in, the console
+ * asks for a second one, sign-out and sign-in work, a used link is refused, only founders get in,
+ * every section says when it arrives, and one owner's recovery link registers another's passkey.
+ */
+
+const DESKTOP = { width: 1280, height: 900 };
+
+/** A platform authenticator with user verification, as a laptop's passkey would be. */
+async function addAuthenticator(page: Page): Promise<{ cdp: CDPSession; id: string }> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable', { enableUI: false });
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  return { cdp, id: authenticatorId };
+}
+
+let invited = 0;
+/** A new owner, invited as `pnpm console:invite` would; returns their address and link token. */
+async function invite(): Promise<{ email: string; token: string; userId: string }> {
+  invited += 1;
+  const email = `owner-${process.pid}-${invited}-${test.info().workerIndex}@example.test`;
+  const link = await withAdmin((sql) => issueConsoleInvite(sql, { email, now: new Date() }));
+  return { email, token: link.token, userId: link.userId };
+}
+
+async function auditActions(userId: string): Promise<string[]> {
+  return withAdmin(async (sql) =>
+    (
+      await sql<{ action: string }[]>`
+        SELECT action FROM audit_log WHERE actor = ${`founder:${userId}`} ORDER BY id
+      `
+    ).map((row) => row.action),
+  );
+}
+
+async function newPage(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ viewport: DESKTOP });
+  return context.newPage();
+}
+
+test('registers through an invite, asks for a second passkey, signs out and back in', async ({
+  browser,
+}) => {
+  const owner = await invite();
+  const page = await newPage(browser);
+  const first = await addAuthenticator(page);
+
+  await page.goto(`/console/register#${owner.token}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up a passkey');
+  // The token is read once and taken out of the address bar.
+  await expect(page).toHaveURL(/\/console\/register$/);
+  await page.getByLabel('Passkey name').fill('Laptop');
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+
+  // Signed in, with one passkey: the account page asks for another.
+  await expect(page).toHaveURL(/\/console\/account\?add$/);
+  await expect(page.getByRole('link', { name: owner.email })).toBeVisible();
+  await expect(page.locator('[data-passkey-notice]')).toContainText('You have one passkey.');
+  await expect(page.getByRole('table', { name: 'Your passkeys' })).toContainText('Laptop');
+  await expect(page.getByLabel('Name for the new passkey (optional)')).toBeFocused();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/console\/sign-in$/);
+  await page.goto('/console/queue');
+  await expect(page).toHaveURL(/\/console\/sign-in$/);
+
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page).toHaveURL(/\/console\/account\?add$/);
+
+  // A second passkey, on another device.
+  await first.cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: first.id });
+  await addAuthenticator(page);
+  await page.getByLabel('Name for the new passkey (optional)').fill('Security key');
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Passkey added.' })).toBeAttached();
+  await expect(page.getByRole('table', { name: 'Your passkeys' })).toContainText('Security key');
+  await expect(page.locator('[data-passkey-notice]')).toHaveCount(0);
+
+  // With two passkeys, sign-in goes straight to the queue.
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/console\/sign-in$/);
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page).toHaveURL(/\/console\/queue$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Queue');
+
+  expect(await auditActions(owner.userId)).toEqual([
+    'console.passkey.register',
+    'console.sign_in',
+    'console.passkey.register',
+    'console.sign_in',
+  ]);
+  await page.context().close();
+});
+
+test('refuses a link that was already used', async ({ browser }) => {
+  const owner = await invite();
+  const page = await newPage(browser);
+  await addAuthenticator(page);
+  await page.goto(`/console/register#${owner.token}`);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(page).toHaveURL(/\/console\/account\?add$/);
+
+  await page.goto(`/console/register#${owner.token}`);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(page.locator('main').getByRole('alert')).toHaveText(
+    'This link has expired or was already used. Ask another owner for a new one.',
+  );
+  await page.context().close();
+});
+
+test('says so when this device holds no passkey for the console', async ({ browser }) => {
+  const page = await newPage(browser);
+  await addAuthenticator(page);
+  await page.goto('/console/sign-in');
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.locator('main').getByRole('alert')).toHaveText(
+    'Sign-in didn’t finish. Try again.',
+    {
+      timeout: 30_000,
+    },
+  );
+  await page.context().close();
+});
+
+test('lets only founders with a passkey session in', async ({ browser }) => {
+  const visitor = await newPage(browser);
+  for (const path of ['/console', '/console/queue', '/console/account', '/console/dev']) {
+    await visitor.goto(path);
+    await expect(visitor).toHaveURL(/\/console\/sign-in$/);
+  }
+  await visitor.context().close();
+
+  // A creator signed in with Twitch is not a founder.
+  const creator = await signedIn(browser, e2eState().creatorUserId, 'twitch');
+  const page = await creator.newPage();
+  await page.goto('/console/queue');
+  await expect(page).toHaveURL(/\/console\/sign-in$/);
+  await creator.close();
+
+  // A founder signed in with something other than a passkey is not let in either.
+  const emailOnly = await signedIn(browser, e2eState().founderUserId, 'email_code');
+  const founderPage = await emailOnly.newPage();
+  await founderPage.goto('/console/queue');
+  await expect(founderPage).toHaveURL(/\/console\/sign-in$/);
+  await emailOnly.close();
+
+  const founder = await asFounder(browser);
+  const inside = await founder.newPage();
+  await inside.goto('/console');
+  await expect(inside).toHaveURL(/\/console\/queue$/);
+  // Signed in already: sign-in sends you in.
+  await inside.goto('/console/sign-in');
+  await expect(inside).toHaveURL(/\/console\/queue$/);
+  await founder.close();
+});
+
+test('every sidebar section says which task brings it', async ({ browser }) => {
+  const context = await asFounder(browser, { viewport: DESKTOP });
+  const page = await context.newPage();
+  for (const item of CONSOLE_NAV) {
+    await page.goto(item.href);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(item.label);
+    await expect(page.locator('main')).toContainText(/Arrives in M\d/);
+    await expect(page.getByRole('link', { name: item.label })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  }
+  const missing = await page.goto('/console/no-such-section');
+  expect(missing?.status()).toBe(404);
+  await expect(page.locator('[data-layout="console"]')).toBeAttached();
+  await context.close();
+});
+
+test('gives another owner a recovery link that registers their new passkey', async ({
+  browser,
+}) => {
+  const other = await invite();
+  const context = await asFounder(browser, {
+    viewport: DESKTOP,
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  const page = await context.newPage();
+  await page.goto('/console/account');
+  const row = page.getByRole('row').filter({ hasText: other.email });
+  await row.getByRole('button', { name: 'Recovery link' }).click();
+  const dialog = page.getByRole('dialog', { name: `Recovery link for ${other.email}` });
+  await dialog.getByRole('button', { name: 'Make the link' }).click();
+  await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+  await expect(dialog.getByLabel('Reason')).toHaveAttribute('aria-invalid', 'true');
+  await dialog.getByLabel('Reason').fill('Lost their laptop on the train');
+  await dialog.getByRole('button', { name: 'Make the link' }).click();
+  // Masked on screen; Copy gives the whole link.
+  await expect(dialog.getByRole('group', { name: 'Recovery link' })).toContainText('••••••••');
+  await dialog.getByRole('button', { name: 'Copy Recovery link' }).click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toMatch(/^http:\/\/localhost:3100\/console\/register#[A-Za-z0-9_-]{43}$/);
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toHaveCount(0);
+  await context.close();
+
+  // The other owner opens it on their new device.
+  const theirs = await newPage(browser);
+  await addAuthenticator(theirs);
+  await theirs.goto(url);
+  await theirs.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(theirs).toHaveURL(/\/console\/account\?add$/);
+  await expect(theirs.getByRole('link', { name: other.email })).toBeVisible();
+  await theirs.context().close();
+
+  const issued = await withAdmin(
+    (sql) => sql<{ action: string; reason: string | null }[]>`
+      SELECT action, reason FROM audit_log
+      WHERE action LIKE 'console.recovery%' AND entity = ${`founder:${other.userId}`}
+    `,
+  );
+  expect(issued).toEqual([expect.objectContaining({ reason: 'Lost their laptop on the train' })]);
+});
+
+test('has no accessibility violations on sign-in, registration, account and a section (axe)', async ({
+  browser,
+}) => {
+  for (const viewport of [DESKTOP, { width: 375, height: 812 }]) {
+    const visitor = await browser.newContext({ viewport });
+    const page = await visitor.newPage();
+    await page.goto('/console/sign-in');
+    await expectNoAxeViolations(page);
+    await page.goto(`/console/register#${(await invite()).token}`);
+    await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await visitor.close();
+
+    const founder = await asFounder(browser, { viewport });
+    const inside = await founder.newPage();
+    await inside.goto('/console/account');
+    await expectNoAxeViolations(inside);
+    await inside.goto('/console/leads');
+    await expectNoAxeViolations(inside);
+    await founder.close();
+  }
+});

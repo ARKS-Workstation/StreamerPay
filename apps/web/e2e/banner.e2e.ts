@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
-import { setBanner } from './support/db';
+import { asFounder, setBanner } from './support/db';
 
 /**
  * The status banner (plan 3.8, design 7.2 Banner) through the M0.25 switch: a founder's change
@@ -28,9 +28,11 @@ test.afterAll(async () => {
 });
 
 test('shows a founder’s banner under the header in every layout within 10 seconds', async ({
-  page,
+  browser,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
+  // Signed in as a founder, so the console's layout is there too.
+  const context = await asFounder(browser, { viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
   const changedAt = Date.now();
   await setBanner({ message: MESSAGE, level: 'warning', link: '/help' });
   for (const path of LAYOUTS) {
@@ -62,6 +64,7 @@ test('shows a founder’s banner under the header in every layout within 10 seco
     expect(width).toBe(column);
     await expectNoAxeViolations(page);
   }
+  await context.close();
 });
 
 test('reaches the banner by keyboard right after the header, and dismisses a warning', async ({
@@ -81,7 +84,9 @@ test('reaches the banner by keyboard right after the header, and dismisses a war
   await expect(page.locator('[data-status-banner]')).toBeEmpty();
 });
 
-test('keeps a danger banner on screen: it cannot be dismissed', async ({ page }) => {
+test('keeps a danger banner on screen: it cannot be dismissed', async ({ browser }) => {
+  const context = await asFounder(browser);
+  const page = await context.newPage();
   await setBanner({
     message: 'Checkout is paused. Nothing was charged.',
     level: 'danger',
@@ -96,9 +101,12 @@ test('keeps a danger banner on screen: it cannot be dismissed', async ({ page })
     await expect(banner.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
     await expect(banner.getByRole('link')).toHaveCount(0);
   }
+  await context.close();
 });
 
-test('clears every layout once the founder hides it', async ({ page }) => {
+test('clears every layout once the founder hides it', async ({ browser }) => {
+  const context = await asFounder(browser);
+  const page = await context.newPage();
   await setBanner(null);
   for (const path of LAYOUTS) {
     await reloadUntil(page, path, async () => {
@@ -106,4 +114,5 @@ test('clears every layout once the founder hides it', async ({ page }) => {
     });
     await expect(page.locator('main#main')).toBeVisible();
   }
+  await context.close();
 });

@@ -1,0 +1,34 @@
+import { MIN_FOUNDER_PASSKEYS } from '@sp/config';
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+
+import { ConsoleChrome } from '../../../chrome/console-chrome';
+import { AccountBar } from '../../../console-ui/account-bar';
+import { PasskeyNotice } from '../../../console-ui/passkey-notice';
+import { requireConsoleViewer } from '../../../lib/console-viewer';
+import { webEnvironment } from '../../../lib/env';
+
+export const metadata: Metadata = {
+  title: 'Console · StreamerPay',
+  robots: { index: false, follow: false },
+};
+
+/**
+ * The ops console's layout (plan 14.2, design 5.2, 7.3), for founders signed in with a passkey
+ * only; anyone else goes to sign in. The top bar names the founder, with Sign out; under two
+ * passkeys, every page asks for another (plan 3.9).
+ */
+export default async function ConsoleLayout({ children }: { children: ReactNode }) {
+  const viewer = await requireConsoleViewer();
+  return (
+    <ConsoleChrome
+      environment={webEnvironment().APP_ENV}
+      topBar={<AccountBar email={viewer.founder.email} />}
+      notice={
+        viewer.passkeys < MIN_FOUNDER_PASSKEYS ? <PasskeyNotice count={viewer.passkeys} /> : null
+      }
+    >
+      {children}
+    </ConsoleChrome>
+  );
+}

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
-import { e2eState, signedIn } from './support/db';
+import { asFounder, e2eState, signedIn } from './support/db';
+import { founderTest } from './support/fixtures';
 
 /**
  * UI checks for the layouts (design 5.2, 7.3) on their development previews: keyboard-only
@@ -247,47 +248,55 @@ test.describe('dashboard layout', () => {
   }
 });
 
-test.describe('console layout', () => {
-  test('shows the environment strip, then goes through the sidebar by keyboard', async ({
-    page,
-  }) => {
-    await page.setViewportSize(DESKTOP);
-    await page.goto('/console/dev');
-    const strip = page.locator('[data-environment-strip]');
-    await expect(strip).toHaveText('DEVELOPMENT');
-    expect((await strip.boundingBox())?.height).toBe(24);
-    await expectSkipLink(page);
+founderTest.describe('console layout', () => {
+  founderTest(
+    'shows the environment strip, then goes through the sidebar by keyboard',
+    async ({ page }) => {
+      await page.setViewportSize(DESKTOP);
+      await page.goto('/console/dev');
+      const strip = page.locator('[data-environment-strip]');
+      await expect(strip).toHaveText('DEVELOPMENT');
+      expect((await strip.boundingBox())?.height).toBe(24);
+      await expectSkipLink(page);
 
-    await page.goto('/console/dev');
-    expect(await tabThrough(page, 16)).toEqual([
-      'a:Skip to content',
-      'a:StreamerPay console',
-      'a:Queue',
-      'a:Leads',
-      'a:Creators',
-      'a:Releases',
-      'a:Games',
-      'a:Disputes',
-      'a:Payouts',
-      'a:Reconciliation',
-      'a:Messages',
-      'a:Metrics',
-      'a:Kill switches',
-      'a:Settings',
-      'a:Audit log',
-      'a:A link in the page',
-    ]);
-    expect((await page.locator('[data-layout="console"] aside').boundingBox())?.width).toBe(220);
-    // Dialogs, menus and tooltips appear at once here (design 6.3).
-    await expect(page.locator('[data-animated="false"]').first()).toBeAttached();
-  });
+      await page.goto('/console/dev');
+      expect(await tabThrough(page, 20)).toEqual([
+        'a:Skip to content',
+        'a:StreamerPay console',
+        'a:owner@example.test',
+        'button:Sign out',
+        'a:Queue',
+        'a:Leads',
+        'a:Creators',
+        'a:Releases',
+        'a:Games',
+        'a:Disputes',
+        'a:Payouts',
+        'a:Reconciliation',
+        'a:Messages',
+        'a:Metrics',
+        'a:Kill switches',
+        'a:Settings',
+        'a:Audit log',
+        // The seeded founder has no passkey, so every page asks for one (plan 3.9).
+        'a:Add a passkey',
+        'button:Dismiss',
+        'a:A link in the page',
+      ]);
+      expect((await page.locator('[data-layout="console"] aside').boundingBox())?.width).toBe(220);
+      // Dialogs, menus and tooltips appear at once here (design 6.3).
+      await expect(page.locator('[data-animated="false"]').first()).toBeAttached();
+    },
+  );
 
-  test('moves the sections into the top bar menu below lg', async ({ page }) => {
+  founderTest('moves the sections into the top bar menu below lg', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/console/dev');
-    expect(await tabThrough(page, 3)).toEqual([
+    expect(await tabThrough(page, 5)).toEqual([
       'a:Skip to content',
       'a:StreamerPay console',
+      'a:owner@example.test',
+      'button:Sign out',
       'button:Sections',
     ]);
     await page.keyboard.press('Enter');
@@ -296,7 +305,7 @@ test.describe('console layout', () => {
     expect(await focused(page)).toBe('a:Queue');
   });
 
-  test('has no accessibility violations (axe)', async ({ page }) => {
+  founderTest('has no accessibility violations (axe)', async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await page.goto('/console/dev');
     await expectNoAxeViolations(page);
@@ -323,9 +332,12 @@ test.describe('system pages', () => {
 
   for (const path of ['/dev/public', '/dashboard/dev', '/console/dev']) {
     test(`shows the 500 page inside the layout when ${path} fails, with Retry`, async ({
-      page,
+      browser,
     }) => {
-      await page.setViewportSize(DESKTOP);
+      const context = path.startsWith('/console')
+        ? await asFounder(browser, { viewport: DESKTOP })
+        : await browser.newContext({ viewport: DESKTOP });
+      const page = await context.newPage();
       await page.goto(`${path}?fail`);
       const state = page.locator('[data-system-state="500"]');
       await expect(state.getByRole('heading', { level: 1 })).toHaveText(
@@ -336,6 +348,7 @@ test.describe('system pages', () => {
       // The layout around it stays: its skip link and its navigation.
       await expect(page.getByRole('link', { name: 'Skip to content' })).toBeAttached();
       await expect(page.locator('[data-layout]')).toBeAttached();
+      await context.close();
     });
   }
 });

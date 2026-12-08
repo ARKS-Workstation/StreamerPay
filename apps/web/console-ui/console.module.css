@@ -1,0 +1,140 @@
+/* The console's sign-in, account and section pages (design 7.2 Ops console). Tokens only (2.5). */
+
+/* Sign-in and registration: one card in the middle of the page. */
+.authPage {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.authMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-space-32) var(--sp-space-16);
+}
+
+.authMain:focus {
+  outline: none;
+}
+
+.card {
+  display: grid;
+  gap: var(--sp-space-16);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 400px;
+  padding: var(--sp-space-32);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+.card h1,
+.card p {
+  margin: 0;
+}
+
+.brand {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: baseline;
+}
+
+.muted {
+  color: var(--sp-text-2);
+}
+
+.form {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.actions {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.error {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--sp-danger);
+}
+
+.error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Signed in: pages in the shell. */
+.page {
+  display: grid;
+  gap: var(--sp-space-32);
+  max-width: 960px;
+  padding: var(--sp-space-32) var(--sp-space-16);
+}
+
+@media (min-width: 768px) {
+  .page {
+    padding-inline: var(--sp-space-32);
+  }
+}
+
+.page h1,
+.page h2,
+.page p {
+  margin: 0;
+}
+
+.section {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.inlineForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: flex-end;
+}
+
+.inlineForm > :first-child {
+  flex: 1 1 240px;
+}
+
+.issued {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.issued p {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+.accountBar {
+  display: flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
+.founder {
+  overflow: hidden;
+  max-width: 240px;
+  border-radius: var(--sp-radius-sm);
+  color: var(--sp-text-2);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .founder:hover {
+    color: var(--sp-text);
+    text-decoration: underline;
+  }
+}

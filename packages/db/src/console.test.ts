@@ -14,6 +14,7 @@ import {
   insertPasskey,
   issueConsoleInvite,
   issueRecoveryLink,
+  listFounders,
   liveFounder,
   pruneWebauthnChallenges,
   recordPasskeyUse,
@@ -323,6 +324,30 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
     await expect(app`INSERT INTO founders (user_id) VALUES (${fan?.id ?? ''})`).rejects.toThrow(
       /permission denied/,
     );
+  });
+
+  it('lists live founders in the order they were added, with their passkeys counted', async () => {
+    const first = await invite(new Date('2027-07-01T09:00:00Z'));
+    const second = await invite(new Date('2027-07-02T09:00:00Z'));
+    const at = new Date('2027-07-03T09:00:00Z');
+    await insertPasskey(app, passkey(first.userId), at);
+    await insertPasskey(app, passkey(first.userId), at);
+    const revoked = passkey(second.userId);
+    await insertPasskey(app, revoked, at);
+    await db.sql`UPDATE passkey_credentials SET revoked_at = ${at} WHERE id = ${revoked.id}`;
+
+    const listed = await listFounders(app);
+    const mine = listed.filter((f) => [first.userId, second.userId].includes(f.userId));
+    expect(mine.map((f) => ({ email: f.email, passkeys: f.passkeys }))).toEqual([
+      { email: first.email, passkeys: 2 },
+      { email: second.email, passkeys: 0 },
+    ]);
+    expect(listed.map((f) => f.addedAt.getTime())).toEqual(
+      [...listed.map((f) => f.addedAt.getTime())].sort((a, b) => a - b),
+    );
+    // A deleted account is no longer listed.
+    await db.sql`UPDATE users SET deleted_at = ${at} WHERE id = ${second.userId}`;
+    expect((await listFounders(app)).some((f) => f.userId === second.userId)).toBe(false);
   });
 
   it('runs as `pnpm console:invite <email>` and prints the link', async () => {

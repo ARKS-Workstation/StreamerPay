@@ -309,6 +309,33 @@ export async function issueRecoveryLink(
   );
 }
 
+/** A live founder as the console's owners list shows them. */
+export interface FounderSummary {
+  userId: string;
+  email: string;
+  addedAt: Date;
+  /** Passkeys that are not revoked. */
+  passkeys: number;
+}
+
+/** Every live founder, in the order they were added (the console's owners list, plan 3.9). */
+export async function listFounders(sql: Sql): Promise<FounderSummary[]> {
+  const rows = await sql<{ user_id: string; email: string; added_at: Date; passkeys: string }[]>`
+    SELECT f.user_id, u.email, f.added_at,
+           (SELECT count(*) FROM passkey_credentials p
+            WHERE p.user_id = f.user_id AND p.revoked_at IS NULL)::text AS passkeys
+    FROM founders f JOIN users u ON u.id = f.user_id
+    WHERE u.deleted_at IS NULL
+    ORDER BY f.added_at, f.user_id
+  `;
+  return rows.map((row) => ({
+    userId: row.user_id,
+    email: row.email,
+    addedAt: row.added_at,
+    passkeys: Number(row.passkeys),
+  }));
+}
+
 /** A founder's passkey as the console lists it (never the key itself). */
 export interface PasskeySummary {
   id: string;

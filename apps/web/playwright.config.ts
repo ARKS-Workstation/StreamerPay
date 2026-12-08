@@ -24,7 +24,13 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: { baseURL: `http://localhost:${port}`, trace: 'off' },
   projects: [
-    { name: 'chromium', use: shared, testIgnore: ['**/banner.e2e.ts', '**/visual.e2e.ts'] },
+    // After the screenshots, which see the seeded founder alone among the console's owners.
+    {
+      name: 'chromium',
+      use: shared,
+      testIgnore: ['**/banner.e2e.ts', '**/visual.e2e.ts'],
+      dependencies: ['visual'],
+    },
     // Screenshots rasterise the same on every machine: Skia's baseline CPU path (not one picked
     // for this CPU's instructions), no font hinting or subpixel positioning, greyscale text.
     {
@@ -46,7 +52,7 @@ export default defineConfig({
       name: 'banner',
       use: shared,
       testMatch: '**/banner.e2e.ts',
-      dependencies: ['chromium', 'visual'],
+      dependencies: ['chromium'],
     },
   ],
   webServer: {
@@ -60,6 +66,8 @@ export default defineConfig({
     env: {
       PORT: String(port),
       APP_ENV: 'development',
+      // WebAuthn checks the page's origin against it (console sign-in).
+      PUBLIC_ORIGIN: `http://localhost:${port}`,
       E2E_PG_ADMIN_URL: process.env.DATABASE_URL ?? '',
       IP_HASH_KEYS: key(),
       ACCOUNT_HASH_KEYS: key(),

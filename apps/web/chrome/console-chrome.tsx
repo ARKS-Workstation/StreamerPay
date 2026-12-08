@@ -24,10 +24,13 @@ export function ConsoleChrome({
   children,
   environment,
   topBar,
+  notice,
 }: {
   children: ReactNode;
   environment: ServiceEnvironment['APP_ENV'];
   topBar?: ReactNode;
+  /** Shown above every page, under the status banner (the second-passkey prompt). */
+  notice?: ReactNode;
 }) {
   return (
     <Animated animated={false}>
@@ -51,6 +54,7 @@ export function ConsoleChrome({
           </aside>
           <div className={styles.column}>
             <StatusBanner />
+            {notice}
             <main id={MAIN_ID} tabIndex={-1} className={`${styles.main} ${styles.consoleMain}`}>
               {children}
             </main>

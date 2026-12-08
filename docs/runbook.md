@@ -65,8 +65,10 @@ delete or re-sign an old manifest.
   - sign a founder out everywhere (`POST /console/api/founders/<id>/sign-out-everywhere` with a
     reason), yourself included.
 
-  Then another owner issues a recovery link (`POST /console/api/founders/<id>/recovery-link`).
-  Registering a passkey through it ends any session the founder still had. Every step is in the
+  Then another owner issues a recovery link: Account (`/console/account`), Owners, "Recovery
+  link" on their row, with a reason (or `POST /console/api/founders/<id>/recovery-link`). The link
+  is shown once; send it yourself, over a channel you trust. Registering a passkey through it ends
+  any session the founder still had. Every step is in the
   audit log with its reason. A leaked buyer or streamer session has no console action yet; end it
   as the migrate login with
   `UPDATE sessions SET revoked_at = now() WHERE user_id = '<id>' AND revoked_at IS NULL;`.

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { Browser, BrowserContext } from '@playwright/test';
+import type { Browser, BrowserContext, BrowserContextOptions } from '@playwright/test';
 import type { SessionMethod } from '@sp/config';
 import { createSessionStore, setStatusBanner, type StatusBanner } from '@sp/db';
 import { SESSION_COOKIE_NAME } from '@sp/domain';
@@ -36,17 +36,43 @@ export async function setBanner(banner: StatusBanner | null): Promise<void> {
 }
 
 /**
- * A browser context signed in as `userId`, as the sign-in flows would leave it (plan 3.4 Auth).
- * The session cookie is `__Host-` prefixed, which a browser takes only from a Set-Cookie over a
- * secure origin, so the context sends it on every request itself.
+ * A browser context signed in as `userId`, as the sign-in flows would leave it (plan 3.4 Auth),
+ * with any `cookies` the page needs beside the session. The session cookie is `__Host-` and
+ * Secure: it goes in through an https URL for localhost, which Chrome then sends to
+ * http://localhost as to any secure origin.
  */
 export async function signedIn(
   browser: Browser,
   userId: string,
   method: SessionMethod,
+  options: BrowserContextOptions & { cookies?: Record<string, string> } = {},
 ): Promise<BrowserContext> {
   const issued = await withAdmin((sql) => createSessionStore(sql).signIn({ userId, method }));
-  return browser.newContext({
-    extraHTTPHeaders: { cookie: `${SESSION_COOKIE_NAME}=${issued.token}` },
-  });
+  const { cookies = {}, ...contextOptions } = options;
+  const context = await browser.newContext(contextOptions);
+  await context.addCookies([
+    {
+      name: SESSION_COOKIE_NAME,
+      value: issued.token,
+      url: `https://localhost:${E2E_PORT}`,
+      httpOnly: true,
+      secure: true,
+      sameSite: 'Lax',
+    },
+    ...Object.entries(cookies).map(([name, value]) => ({
+      name,
+      value,
+      domain: 'localhost',
+      path: '/',
+    })),
+  ]);
+  return context;
+}
+
+/** A context signed in as the seeded founder with a passkey session (the console's own kind). */
+export function asFounder(
+  browser: Browser,
+  options: BrowserContextOptions & { cookies?: Record<string, string> } = {},
+): Promise<BrowserContext> {
+  return signedIn(browser, e2eState().founderUserId, 'passkey', options);
 }
