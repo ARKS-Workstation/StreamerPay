@@ -1,0 +1,68 @@
+# Infrastructure
+
+DigitalOcean App Platform (plan 3.1, T64). Two apps, one per environment, described by
+`infra/app-spec.staging.yaml` and `infra/app-spec.production.yaml`. `pnpm infra:check` checks both
+against the rules below and prints the connection budget; CI runs it through its test.
+
+## Components
+
+| Component | Kind                          | Runs                                                                   | Health                                      |
+| --------- | ----------------------------- | ---------------------------------------------------------------------- | ------------------------------------------- |
+| `web`     | service, port 3000            | `pnpm --filter @sp/web start` (Next.js)                                | `GET /healthz`                              |
+| `api`     | service, port 3001            | `node apps/api/dist/main.js` (Fastify)                                 | `GET /healthz`                              |
+| `worker`  | worker                        | `infra/worker.Dockerfile` (Node 22 and the PostgreSQL 16 client tools) | its heartbeat row (M0.36 watches it)        |
+| `migrate` | job, `PRE_DEPLOY`             | `pnpm db:migrate`, as the migrate login                                | fails the deploy if a migration fails       |
+| `db`      | Managed PostgreSQL 16, pinned |                                                                        | automated backups and point-in-time restore |
+
+People reach `web` and `api` on one origin: `/v1` and `/webhooks` go to `api` with their path kept,
+everything else to `web`. The session cookie is host-only (`__Host-`), so the api sees a session
+only this way. Staging deploys every push to `main`; production deploys only by hand (plan 3.8).
+`PUBLIC_ORIGIN` is App Platform's `${APP_URL}`, which becomes the custom domain once it is added
+(O12, M0.33).
+
+## Database connections (plan 3.6)
+
+`web` and `api` connect through a PgBouncer pool in transaction mode, named `apps`
+(`${db.apps.DATABASE_URL}`), with prepared statements off in the code (`prepare: false`). The
+worker connects directly (`${db.DATABASE_URL}`), because pg-boss needs LISTEN/NOTIFY and session
+state. Create the pool on each cluster once:
+
+```bash
+doctl databases pool create <cluster-id> apps --db streamerpay --user streamerpay_app --mode transaction --size 10
+```
+
+The budget against the smallest plan's limit (1 GB: 25 connections, 3 reserved, 22 usable; M0.35
+verifies the real figure). `pnpm infra:check` computes it from the pool sizes in the code:
+
+| Connections  | What                                                                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10           | The `apps` pool, shared by every `web` and `api` instance (each instance's own client keeps at most 5 client-side connections to PgBouncer, which cost no server connections) |
+| 6            | Each worker instance: postgres.js 2 and pg-boss 4, direct                                                                                                                     |
+| 1            | The weekly dump (`BACKUP_DATABASE_URL`), direct, Sundays                                                                                                                      |
+| 1            | Migrations, during a deploy                                                                                                                                                   |
+| 2            | Headroom: a founder at `psql`, or the restore drill                                                                                                                           |
+| **20 of 22** | One worker instance. A second worker needs a bigger plan or a smaller pool                                                                                                    |
+
+## Database logins
+
+| Login                                        | Member of                                                     | Used by                                                  |
+| -------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------- |
+| `streamerpay_app` (App Platform's `db_user`) | `sp_app`, with `ALTER ROLE streamerpay_app SET role = sp_app` | web, api, worker                                         |
+| the migrate login                            | `sp_migrator`                                                 | the `migrate` job's `DATABASE_URL`                       |
+| the backup login                             | `pg_read_all_data`, may create databases                      | the worker's `BACKUP_DATABASE_URL` (dump, restore drill) |
+
+## Secrets
+
+Every secret is declared in the spec as `type: SECRET` with no value, and set once in the App
+Platform console, where it is stored encrypted; `pnpm infra:check` refuses a secret value in the
+file, a credential in any plain value, and any setting it does not know to be plain. The values
+and what each one is: docs/secrets.md. The owners' company identity and senders are declared as
+secrets too, so that no placeholder sits in the file.
+
+## Not verified here
+
+- The worker image (`infra/worker.Dockerfile`) could not be built in this environment: the build
+  cannot reach Docker Hub reliably or the Debian and PostgreSQL apt repositories. The first staging
+  deploy (M0.33) builds it.
+- The pool binding syntax (`${db.apps.DATABASE_URL}`), the trusted client-IP header
+  (`do-connecting-ip`) and the connection limit are checked on staging (M0.33, M0.35).

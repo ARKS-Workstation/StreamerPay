@@ -32,6 +32,7 @@ export {
 export {
   createLogger,
   LOG_REDACT_PATHS,
+  SECRET_ENV_NAMES,
   type DestinationStream,
   type Logger,
   type LoggerOptions,

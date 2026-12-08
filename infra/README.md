@@ -1,3 +1,4 @@
 # Infrastructure
 
-`app-spec.yaml` (DigitalOcean App Platform spec for staging and production, plan 3.1) is added with the deployment tasks in M0. Deployment waits for the owners' DigitalOcean account and final domain.
+The DigitalOcean App Platform specs for staging and production (plan 3.1) and the worker's image.
+Read docs/infra.md first; `pnpm infra:check` checks the specs.

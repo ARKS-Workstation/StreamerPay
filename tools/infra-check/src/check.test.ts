@@ -1,0 +1,109 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { checkRepository, checkSpec, connectionBudget, CONNECTION_LIMIT } from './check';
+
+const root = join(import.meta.dirname, '..', '..', '..');
+const staging = readFileSync(join(root, 'infra/app-spec.staging.yaml'), 'utf8');
+const production = readFileSync(join(root, 'infra/app-spec.production.yaml'), 'utf8');
+
+/** The staging spec with one edit, which must exist. */
+const edited = (from: string | RegExp, to: string) => {
+  const result = staging.replace(from, to);
+  expect(result).not.toBe(staging);
+  return result;
+};
+
+describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
+  it('pass as committed, with the connection budget under the limit', () => {
+    expect(checkRepository(root)).toEqual([]);
+    expect(checkSpec(staging, 'staging')).toEqual([]);
+    expect(checkSpec(production, 'production')).toEqual([]);
+    const budget = connectionBudget(root, 1);
+    expect(budget.total).toBeLessThanOrEqual(CONNECTION_LIMIT);
+    expect(connectionBudget(root, 3).total).toBeGreaterThan(CONNECTION_LIMIT);
+  });
+
+  it('refuse a secret written into the file', () => {
+    const inline = edited(
+      '      - key: IP_HASH_KEYS\n        type: SECRET\n',
+      '      - key: IP_HASH_KEYS\n        type: SECRET\n        value: "1:c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0"\n',
+    );
+    expect(checkSpec(inline, 'staging')).toContain(
+      'web: IP_HASH_KEYS is a secret, so its value is never written in the spec',
+    );
+    // An encrypted value, as App Platform writes back, is fine.
+    const encrypted = edited(
+      '      - key: IP_HASH_KEYS\n        type: SECRET\n',
+      '      - key: IP_HASH_KEYS\n        type: SECRET\n        value: EV[1:abc:def]\n',
+    );
+    expect(checkSpec(encrypted, 'staging')).toEqual([]);
+    const plain = edited(
+      '      - key: SENTRY_DSN\n        type: SECRET\n',
+      '      - key: SENTRY_DSN\n        value: https://key@o1.ingest.sentry.io/1\n',
+    );
+    expect(checkSpec(plain, 'staging')).toContain(
+      'web: SENTRY_DSN is a SECRET or a binding, never a plain value',
+    );
+    const credential = edited(
+      'value: https://ams3.digitaloceanspaces.com',
+      'value: postgres://admin:hunter2@db.example:25060/streamerpay',
+    );
+    expect(checkSpec(credential, 'staging')).toContain(
+      'worker: SPACES_ENDPOINT holds a credential inline',
+    );
+    const unknown = edited(
+      '      - key: LOG_LEVEL\n        value: info\n',
+      '      - key: LOG_LEVEL\n        value: info\n      - key: STRIPE_SIGNING_THING\n        value: whsec_abc\n',
+    );
+    expect(checkSpec(unknown, 'staging')).toEqual(
+      expect.arrayContaining(['web: STRIPE_SIGNING_THING holds a credential inline']),
+    );
+  });
+
+  it('keep web and api on the pool and the worker on a direct connection', () => {
+    expect(
+      checkSpec(edited('value: ${db.apps.DATABASE_URL}', 'value: ${db.DATABASE_URL}'), 'staging'),
+    ).toContain('web: DATABASE_URL goes through the connection pool (${db.<pool>.DATABASE_URL})');
+    expect(
+      checkSpec(
+        edited(/value: \$\{db\.DATABASE_URL\}/, 'value: ${db.apps.DATABASE_URL}'),
+        'staging',
+      ),
+    ).toContain('worker: DATABASE_URL is the direct connection (${db.DATABASE_URL}), for pg-boss');
+  });
+
+  it('pin PostgreSQL 16, health checks, migrations first and the deploy rules', () => {
+    expect(checkSpec(edited("version: '16'", "version: '15'"), 'staging')).toContain(
+      'PostgreSQL is pinned to version "16"',
+    );
+    expect(checkSpec(edited('http_path: /healthz', 'http_path: /'), 'staging')).toContain(
+      'web has a health check on /healthz',
+    );
+    expect(checkSpec(edited('kind: PRE_DEPLOY', 'kind: POST_DEPLOY'), 'staging')).toContain(
+      'migrate runs before each deploy (PRE_DEPLOY)',
+    );
+    expect(checkSpec(staging, 'production')).toEqual(
+      expect.arrayContaining([
+        'the app is named streamerpay-production',
+        'web: production deploys only by hand (deploy_on_push: false)',
+        'web: APP_ENV is production',
+      ]),
+    );
+    expect(
+      checkSpec(
+        edited(
+          '      - key: RESEND_WEBHOOK_SECRET\n        type: SECRET\n        scope: RUN_TIME\n',
+          '',
+        ),
+        'staging',
+      ),
+    ).toContain('api: RESEND_WEBHOOK_SECRET is set');
+    expect(checkSpec(edited('prefix: /webhooks', 'prefix: /hooks'), 'staging')).toContain(
+      '/webhooks goes to api with its path kept (preserve_path_prefix: true)',
+    );
+    expect(checkSpec('name: [', 'staging')[0]).toMatch(/not valid YAML/);
+  });
+});

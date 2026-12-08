@@ -19,7 +19,8 @@
     "db:migrate": "pnpm --filter @sp/db migrate",
     "console:invite": "pnpm --filter @sp/db console:invite",
     "db:dump": "pnpm --filter @sp/worker db:dump",
-    "db:restore-drill": "pnpm --filter @sp/worker restore-drill"
+    "db:restore-drill": "pnpm --filter @sp/worker restore-drill",
+    "infra:check": "tsx tools/infra-check/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

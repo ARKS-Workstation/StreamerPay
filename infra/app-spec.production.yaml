@@ -1,0 +1,229 @@
+# DigitalOcean App Platform spec for production (plan 3.1, 3.6, 3.8; docs/infra.md).
+# Production deploys only by hand (a manual promote, plan 3.8), never on push. Secrets are
+# declared here as `type: SECRET` with no
+# value: their values are set once in the App Platform console (or with `doctl apps update` from a
+# local, uncommitted copy) and stored encrypted. `pnpm infra:check` enforces these rules.
+name: streamerpay-production
+region: ams
+alerts:
+  - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED
+databases:
+  # Managed PostgreSQL 16, pinned. Connection pools are created on the cluster (docs/infra.md).
+  - name: db
+    engine: PG
+    version: '16'
+    production: true
+    cluster_name: streamerpay-production
+    db_name: streamerpay
+    db_user: streamerpay_app
+ingress:
+  # One origin for people: the session cookie is host-only (__Host-), so api routes are paths.
+  rules:
+    - component:
+        name: api
+        preserve_path_prefix: true
+      match:
+        path:
+          prefix: /v1
+    - component:
+        name: api
+        preserve_path_prefix: true
+      match:
+        path:
+          prefix: /webhooks
+    - component:
+        name: web
+      match:
+        path:
+          prefix: /
+services:
+  - name: web
+    environment_slug: node-js
+    github:
+      repo: ARKS-Workstation/StreamerPay
+      branch: main
+      deploy_on_push: false
+    source_dir: /
+    build_command: pnpm install --frozen-lockfile && pnpm --filter @sp/web build
+    run_command: pnpm --filter @sp/web start
+    http_port: 3000
+    instance_size_slug: apps-s-1vcpu-1gb
+    instance_count: 1
+    health_check:
+      http_path: /healthz
+      initial_delay_seconds: 10
+      period_seconds: 10
+      timeout_seconds: 3
+      failure_threshold: 3
+    envs:
+      - key: APP_ENV
+        value: production
+        scope: RUN_TIME
+      - key: LOG_LEVEL
+        value: info
+        scope: RUN_TIME
+      - key: PUBLIC_ORIGIN
+        value: ${APP_URL}
+        scope: RUN_TIME
+      - key: TRUSTED_PROXY_HEADER
+        value: do-connecting-ip
+        scope: RUN_TIME
+      # Through the PgBouncer pool (transaction mode); the code sets prepare: false.
+      - key: DATABASE_URL
+        value: ${db.apps.DATABASE_URL}
+        scope: RUN_TIME
+      - key: SENTRY_DSN
+        type: SECRET
+        scope: RUN_TIME
+      - key: IP_HASH_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: ACCOUNT_HASH_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: SEALING_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: TURNSTILE_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
+  - name: api
+    environment_slug: node-js
+    github:
+      repo: ARKS-Workstation/StreamerPay
+      branch: main
+      deploy_on_push: false
+    source_dir: /
+    build_command: pnpm install --frozen-lockfile && pnpm --filter @sp/api build
+    run_command: node apps/api/dist/main.js
+    http_port: 3001
+    instance_size_slug: apps-s-1vcpu-1gb
+    instance_count: 1
+    health_check:
+      http_path: /healthz
+      initial_delay_seconds: 10
+      period_seconds: 10
+      timeout_seconds: 3
+      failure_threshold: 3
+    envs:
+      - key: APP_ENV
+        value: production
+        scope: RUN_TIME
+      - key: LOG_LEVEL
+        value: info
+        scope: RUN_TIME
+      - key: PUBLIC_ORIGIN
+        value: ${APP_URL}
+        scope: RUN_TIME
+      - key: TRUSTED_PROXY_HEADER
+        value: do-connecting-ip
+        scope: RUN_TIME
+      # Through the PgBouncer pool (transaction mode); the code sets prepare: false.
+      - key: DATABASE_URL
+        value: ${db.apps.DATABASE_URL}
+        scope: RUN_TIME
+      - key: SENTRY_DSN
+        type: SECRET
+        scope: RUN_TIME
+      - key: IP_HASH_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: ACCOUNT_HASH_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: SEALING_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: RESEND_WEBHOOK_SECRET
+        type: SECRET
+        scope: RUN_TIME
+workers:
+  - name: worker
+    github:
+      repo: ARKS-Workstation/StreamerPay
+      branch: main
+      deploy_on_push: false
+    source_dir: /
+    # A Dockerfile, not the buildpack: the worker needs pg_dump and pg_restore 16 (weekly dump).
+    dockerfile_path: infra/worker.Dockerfile
+    instance_size_slug: apps-s-1vcpu-1gb
+    instance_count: 1
+    envs:
+      - key: APP_ENV
+        value: production
+        scope: RUN_TIME
+      - key: LOG_LEVEL
+        value: info
+        scope: RUN_TIME
+      - key: PUBLIC_ORIGIN
+        value: ${APP_URL}
+        scope: RUN_TIME
+      # Direct, not pooled: pg-boss needs LISTEN/NOTIFY and session state.
+      - key: DATABASE_URL
+        value: ${db.DATABASE_URL}
+        scope: RUN_TIME
+      - key: SENTRY_DSN
+        type: SECRET
+        scope: RUN_TIME
+      - key: IP_HASH_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: ACCOUNT_HASH_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: SEALING_KEYS
+        type: SECRET
+        scope: RUN_TIME
+      - key: RESEND_API_KEY
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_LEGAL_NAME
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_POSTAL_ADDRESS
+        type: SECRET
+        scope: RUN_TIME
+      - key: EMAIL_FROM_TRANSACTIONAL
+        type: SECRET
+        scope: RUN_TIME
+      - key: EMAIL_FROM_LEAD
+        type: SECRET
+        scope: RUN_TIME
+      # A direct connection whose role reads every table, for pg_dump (plan 3.9).
+      - key: BACKUP_DATABASE_URL
+        type: SECRET
+        scope: RUN_TIME
+      - key: SPACES_ENDPOINT
+        value: https://ams3.digitaloceanspaces.com
+        scope: RUN_TIME
+      - key: BACKUPS_BUCKET
+        value: streamerpay-production-backups
+        scope: RUN_TIME
+      - key: BACKUPS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: BACKUPS_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
+      - key: PG_BIN_DIR
+        value: /usr/lib/postgresql/16/bin
+        scope: RUN_TIME
+jobs:
+  # Migrations run before each deploy, as the migrate login (a member of sp_migrator).
+  - name: migrate
+    kind: PRE_DEPLOY
+    environment_slug: node-js
+    github:
+      repo: ARKS-Workstation/StreamerPay
+      branch: main
+      deploy_on_push: false
+    source_dir: /
+    build_command: pnpm install --frozen-lockfile
+    run_command: pnpm db:migrate
+    instance_size_slug: apps-s-1vcpu-1gb
+    instance_count: 1
+    envs:
+      - key: DATABASE_URL
+        type: SECRET
+        scope: RUN_TIME
