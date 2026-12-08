@@ -563,3 +563,8 @@
   gap: var(--sp-space-12);
   align-content: start;
 }
+
+.layerGallery {
+  display: grid;
+  gap: var(--sp-space-16);
+}

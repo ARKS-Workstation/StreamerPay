@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Copy, Download } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // No Vitest globals, so Testing Library does not unmount by itself.
+  cleanup();
   vi.useRealTimers();
   document.body.innerHTML = '';
 });

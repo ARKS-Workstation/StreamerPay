@@ -1,0 +1,73 @@
+/* Dialog and sheet (design 7.2): max 560px, surface-1, border, radius 12, float shadow. */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sp-z-dialog);
+  background-color: var(--sp-scrim);
+}
+
+.content {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--sp-z-dialog);
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--sp-space-16);
+  width: min(560px, calc(100vw - 2 * var(--sp-space-24)));
+  max-height: calc(100vh - 2 * var(--sp-space-48));
+  padding: var(--sp-space-24);
+  overflow-y: auto;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+  color: var(--sp-text);
+  box-shadow: var(--sp-shadow-float);
+  translate: -50% -50%;
+}
+
+/* A bottom sheet below md (7.2). */
+@media (max-width: 767.98px) {
+  .content {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 90vh;
+    border-bottom: 0;
+    border-radius: var(--sp-radius-lg) var(--sp-radius-lg) 0 0;
+    translate: none;
+  }
+}
+
+.title {
+  margin: 0;
+  padding-right: var(--sp-space-32);
+}
+
+.close {
+  position: absolute;
+  top: var(--sp-space-16);
+  right: var(--sp-space-16);
+}
+
+.description {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+.restatement {
+  margin: 0;
+  padding: var(--sp-space-12) var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-2);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  justify-content: flex-end;
+}

@@ -25,6 +25,7 @@ import { cookies } from 'next/headers';
 import { readerDateContext } from '../../../lib/reader';
 import { ButtonGallery } from './button-gallery';
 import { FormGallery } from './form-gallery';
+import { LayerGallery } from './layer-gallery';
 import styles from './design.module.css';
 import { MotionDemos } from './motion-demos';
 
@@ -233,6 +234,13 @@ export default async function DesignGallery() {
         <p className="t-mono" data-sample="date">
           {formatDate(SAMPLE_DATE, reader)}
         </p>
+      </section>
+
+      <section className={styles.section} aria-labelledby="layers-title">
+        <h2 id="layers-title" className={`t-h2 ${styles.sectionTitle}`}>
+          Layers
+        </h2>
+        <LayerGallery />
       </section>
 
       <section className={styles.section} aria-labelledby="micro-title">

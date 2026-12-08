@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   useId,
   type AnchorHTMLAttributes,
-  type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -68,7 +68,8 @@ function Content({
   );
 }
 
-type ButtonProps = CommonProps & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>;
+// React 19 passes `ref` as a prop, so Radix's `asChild` triggers can hold one.
+type ButtonProps = CommonProps & Omit<ComponentPropsWithRef<'button'>, 'children'>;
 
 export function Button({
   variant = 'secondary',

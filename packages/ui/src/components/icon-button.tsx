@@ -1,7 +1,7 @@
 'use client';
 
 import type { LucideIcon } from 'lucide-react';
-import type { ButtonHTMLAttributes, MouseEvent } from 'react';
+import type { ComponentPropsWithRef, MouseEvent } from 'react';
 
 import { buttonClassName } from './button';
 import { Icon } from './icon';
@@ -30,7 +30,7 @@ export function IconButton({
   size?: 'sm' | 'md';
   loading?: boolean;
   forceState?: 'hover' | 'active' | 'focus';
-} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-label'>) {
+} & Omit<ComponentPropsWithRef<'button'>, 'children' | 'aria-label'>) {
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (loading || rest['aria-disabled'] === true || rest['aria-disabled'] === 'true') {
       event.preventDefault();

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react';
+import { cleanup, act, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,6 +49,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // No Vitest globals, so Testing Library does not unmount by itself.
+  cleanup();
   vi.useRealTimers();
   document.body.innerHTML = '';
 });

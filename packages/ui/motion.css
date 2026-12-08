@@ -149,6 +149,58 @@
   animation: sp-sheet-in var(--sp-dur-m) var(--sp-ease-out) both;
 }
 
+@keyframes sp-sheet-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--sp-move-8));
+  }
+}
+
+/*
+ * Dialogs, sheets and toasts driven by their own open state (Radix's data-state), so they also
+ * animate out. They render in a portal, outside any [data-animated] wrapper, so the component
+ * marks itself data-animated="false" in the console (6.3); toasts animate there too.
+ */
+.sp-dialog[data-state='open'] {
+  animation: sp-dialog-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+.sp-dialog[data-state='closed'] {
+  animation: sp-dialog-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+.sp-scrim[data-state='open'] {
+  animation: sp-fade-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+.sp-scrim[data-state='closed'] {
+  animation: sp-fade-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+/* Below md a dialog is a bottom sheet, which travels up instead of scaling. */
+@media (max-width: 767.98px) {
+  .sp-dialog[data-state='open'] {
+    animation-name: sp-sheet-in;
+  }
+
+  .sp-dialog[data-state='closed'] {
+    animation-name: sp-sheet-out;
+  }
+}
+
+.sp-dialog[data-animated='false'],
+.sp-scrim[data-animated='false'] {
+  animation: none;
+}
+
+.sp-toast[data-state='open'] {
+  animation: sp-toast-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+.sp-toast[data-state='closed'] {
+  animation: sp-fade-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
 /* Menu, popover, tooltip: a short drop from their trigger. */
 @keyframes sp-pop-in {
   from {
