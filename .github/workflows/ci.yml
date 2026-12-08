@@ -72,6 +72,14 @@ jobs:
       # UI checks in Chromium against the dev server (design 12.7).
       - run: pnpm --filter @sp/web exec playwright install --with-deps chromium
       - run: pnpm --filter @sp/web test:ui
+      # A failed UI check leaves its screenshots and diffs here (actual, expected and diff).
+      - name: Keep the UI check results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-check-results
+          path: apps/web/test-results
+          retention-days: 7
 
   secrets:
     name: Secret scan

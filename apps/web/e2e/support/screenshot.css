@@ -1,0 +1,4 @@
+/* Screenshots only: the Next.js development overlay is not part of the page. */
+nextjs-portal {
+  display: none !important;
+}
