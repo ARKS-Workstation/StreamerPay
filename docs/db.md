@@ -70,6 +70,16 @@ Tests run every migration against a fresh database for each test file (`@sp/test
   - a line that puts back a reversal cannot itself be reversed: reverse the original line instead.
 - **One level.** A `referral` line's `source_entry_id` must point at a `commission` line of the same order, posted before it (an earlier line of the group), on another creator's account.
 
+## Referrals and the audit log
+
+Migration `0005_referrals_audit` (plan 4.1, 4.2, 12, T48, P33).
+
+- **`referrals`.** One row per referred streamer: `referred_creator_id` is the primary key, so a streamer has one referrer, ever. A streamer cannot refer themself, and the referrer must have signed up before the recruit, which also rules out cycles (AT-22). An `invite_link` referral is written in the transaction that creates the recruit's account, so an already-registered streamer cannot be referred (12.1).
+- **Locked.** `sp_app` may insert and read referrals but has no UPDATE or DELETE (AT-21), and a trigger stops DELETE and TRUNCATE for every role. The only change is a correction of the referrer, recorded with `corrected_at` and `correction_reason`; the recruit, the capture and `locked_at` never change. Corrections go through a `SECURITY DEFINER` function (M0.14).
+- **`referral_voids`.** One permanent row per voided referral, with the founder who confirmed it. `sp_app` may only read it; it is written by `record_referral_void()` (M0.14). Append-only.
+- **`audit_log`.** Who (`system:<job>` or `founder:<user id>`), what action, on which entity (`<kind>:<id>`), the before and after values and the reason. `sp_app` may insert and read; append-only.
+- **Referral lines follow the referrals table.** At COMMIT, a credited sale pays the referral share to the streamer's referrer and only while the referral is not voided; an unreferred or voided streamer's sale pays the platform's 5% instead. A failed refund or won dispute that hands a voided referral's reversed share back to the referrer moves it to the platform with a `void` group in the same transaction; a share the company absorbed because it was already paid stays paid (T23). These checks share an advisory lock per recruit with the M0.14 void and correction functions.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

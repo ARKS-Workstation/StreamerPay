@@ -742,7 +742,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
     });
 
     it('posts an unreferred credited sale and a no-code sale', async () => {
-      const f = await seedPaidOrder(db.sql, 'unreferred');
+      const f = await seedPaidOrder(db.sql, 'unreferred', { referred: false });
       const credited = await post({
         key: `alloc:${f.orderId}`,
         kind: 'sale',

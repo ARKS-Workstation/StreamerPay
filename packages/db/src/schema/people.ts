@@ -96,3 +96,29 @@ export const creatorCodes = pgTable('creator_codes', {
   isPrimary: boolean('is_primary').notNull().default(false),
   createdAt: createdAt(),
 });
+
+/** Typed views of the referral tables created by migrations/0005_referrals_audit.sql. */
+
+export const referrals = pgTable('referrals', {
+  referredCreatorId: uuid('referred_creator_id')
+    .primaryKey()
+    .references(() => creators.id),
+  referrerCreatorId: uuid('referrer_creator_id')
+    .notNull()
+    .references(() => creators.id),
+  capturedVia: text('captured_via', { enum: ['invite_link', 'correction'] }).notNull(),
+  lockedAt: timestamp('locked_at', { withTimezone: true }).notNull().defaultNow(),
+  correctedAt: timestamp('corrected_at', { withTimezone: true }),
+  correctionReason: text('correction_reason'),
+});
+
+export const referralVoids = pgTable('referral_voids', {
+  referredCreatorId: uuid('referred_creator_id')
+    .primaryKey()
+    .references(() => referrals.referredCreatorId),
+  reason: text('reason').notNull(),
+  confirmedBy: uuid('confirmed_by')
+    .notNull()
+    .references(() => users.id),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+});

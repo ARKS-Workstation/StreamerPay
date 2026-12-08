@@ -69,6 +69,8 @@ export interface PaidOrderOptions {
   totalCents?: number;
   /** Another buyer's order through an earlier fixture's code, instead of a fresh streamer. */
   codeOf?: PaidOrderFixture;
+  /** Whether the fresh streamer signed up through the referrer's invite link; defaults to true. */
+  referred?: boolean;
 }
 
 /**
@@ -78,7 +80,7 @@ export interface PaidOrderOptions {
 export async function seedPaidOrder(
   sql: postgres.Sql,
   name: string,
-  { attribution = 'credited', totalCents = 2699, codeOf }: PaidOrderOptions = {},
+  { attribution = 'credited', totalCents = 2699, codeOf, referred = true }: PaidOrderOptions = {},
 ): Promise<PaidOrderFixture> {
   let streamer: Omit<PaidOrderFixture, 'orderId' | 'publisherId'>;
   if (codeOf) {
@@ -89,7 +91,17 @@ export async function seedPaidOrder(
     };
   } else {
     const referrer = await seedCreator(sql, `${name}_r`);
-    const { creatorId } = await seedCreator(sql, `${name}_s`);
+    // The referral is written in the transaction that creates the streamer's account (plan 12.1).
+    const { creatorId } = await sql.begin(async (tx) => {
+      const created = await seedCreator(tx, `${name}_s`);
+      if (referred) {
+        await tx`
+          INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via)
+          VALUES (${created.creatorId}, ${referrer.creatorId}, 'invite_link')
+        `;
+      }
+      return created;
+    });
     const [code] = await sql<{ id: string }[]>`
       INSERT INTO creator_codes (creator_id, code, is_primary)
       VALUES (${creatorId}, ${`C_${name.toUpperCase()}`.slice(0, 20)}, true)
