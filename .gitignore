@@ -26,3 +26,6 @@ test-results/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Reviewers' throwaway probe tests (never committed; deleted after each review)
+zz-probe-*
