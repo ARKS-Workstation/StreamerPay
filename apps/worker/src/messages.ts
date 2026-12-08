@@ -132,8 +132,13 @@ export async function sendQueuedMessage(
     const message = await lockMessage(tx, messageId);
     if (!message) return { status: 'missing' };
     if (message.sentAt || message.cancelledAt) {
-      // A retry after an alert could not be raised raises it again (incidents are de-duplicated).
-      if (message.cancelReason && FAILURE_REASONS.has(message.cancelReason)) {
+      // A retry after an alert could not be raised raises it again, unless it was told already.
+      if (
+        message.cancelledAt &&
+        message.cancelReason &&
+        FAILURE_REASONS.has(message.cancelReason) &&
+        (await alertStillOwed(tx, message.templateId, message.cancelReason, message.cancelledAt))
+      ) {
         failure = {
           templateId: message.templateId,
           reason: message.cancelReason,
@@ -253,6 +258,31 @@ const FAILURE_REASONS: ReadonlySet<MessageCancelReason> = new Set([
   'send_failed',
 ]);
 
+/**
+ * Whether a failed message's alert may still be owed on a retry: not when a later message of the
+ * template has gone (its send closed the incident after telling the founders), unless that
+ * incident is still open and untold. Raising again then would open a second incident, and a
+ * second email, for a failure already reported. Both times compared are the send job's clock.
+ */
+async function alertStillOwed(
+  tx: postgres.TransactionSql,
+  templateId: string,
+  reason: MessageCancelReason,
+  cancelledAt: Date,
+): Promise<boolean> {
+  const [row] = await tx<{ sentSince: boolean; untold: boolean }[]>`
+    SELECT
+      EXISTS (
+        SELECT 1 FROM messages WHERE template_id = ${templateId} AND sent_at >= ${cancelledAt}
+      ) AS "sentSince",
+      EXISTS (
+        SELECT 1 FROM alert_incidents
+        WHERE key = ${failureKey(reason, templateId)} AND cleared_at IS NULL AND notified_at IS NULL
+      ) AS untold
+  `;
+  return !row?.sentSince || Boolean(row?.untold);
+}
+
 /** One incident per template and kind of failure, so a broken template alerts once. */
 const failureKey = (reason: MessageCancelReason, templateId: string) =>
   `${reason === 'send_failed' ? 'message_send_failed' : 'message_refused'}:${templateId}`;
@@ -304,13 +334,29 @@ export async function giveUpMessage(
   const result = await deps.sql.begin(async (tx) => {
     await tx`SET LOCAL lock_timeout = '30s'`;
     const [row] = await tx<
-      { templateId: string; sentAt: Date | null; cancelReason: MessageCancelReason | null }[]
+      {
+        templateId: string;
+        sentAt: Date | null;
+        cancelledAt: Date | null;
+        cancelReason: MessageCancelReason | null;
+      }[]
     >`
-      SELECT template_id AS "templateId", sent_at AS "sentAt", cancel_reason AS "cancelReason"
+      SELECT template_id AS "templateId", sent_at AS "sentAt", cancelled_at AS "cancelledAt",
+             cancel_reason AS "cancelReason"
       FROM messages WHERE id = ${messageId} FOR UPDATE
     `;
     if (!row || row.sentAt || row.cancelReason) {
-      return { state: 'done' as const, templateId: row?.templateId, reason: row?.cancelReason };
+      // Done before: its alert is raised again only if the founders may not have been told.
+      const owed =
+        row?.cancelReason &&
+        row.cancelledAt &&
+        FAILURE_REASONS.has(row.cancelReason) &&
+        (await alertStillOwed(tx, row.templateId, row.cancelReason, row.cancelledAt));
+      return {
+        state: 'done' as const,
+        templateId: row?.templateId,
+        reason: owed ? row.cancelReason : null,
+      };
     }
     await cancelMessage(tx, messageId, 'send_failed', now);
     return {

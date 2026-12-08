@@ -33,6 +33,7 @@ import { registerJobs, transactionalQueue } from './jobs';
 import {
   giveUpMessage,
   messageSendJob,
+  RenderRefused,
   sendQueuedMessage,
   type MessageTemplate,
   type MessageTemplates,
@@ -81,6 +82,14 @@ const TEMPLATES: MessageTemplates = {
   'test.no_footer': template('launch', { withFooterLink: false }),
   // Says it renders a recap; queued as a payout notice below.
   'test.recap': template('recap'),
+  // Refuses the messages whose key ends in ':bad' and renders the rest.
+  'test.picky': {
+    kind: 'payout_notice',
+    render: async (message, context) => {
+      if (message.idempotencyKey.endsWith(':bad')) throw new RenderRefused('a bad message');
+      return template('payout_notice').render(message, context);
+    },
+  },
 };
 
 /** Fails `failures` times as `kind` says, then passes to `inner`. */
@@ -574,6 +583,41 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     await holder;
     expect(await givingUp).toBe('given_up');
     expect(await row(id)).toMatchObject({ cancel_reason: 'send_failed' });
+  });
+
+  it('tells the founders of a refusal once, even when its retry comes after the template sent again', async () => {
+    let mailWorks = false;
+    const notified: string[] = [];
+    const real = createAlerter(db.sql, async (incident) => {
+      if (!mailWorks) throw new Error('the founders could not be emailed');
+      notified.push(incident.key);
+    });
+    const picky = (key: string) =>
+      queue({
+        kind: 'payout_notice',
+        recipient: CREATOR_EMAIL,
+        creatorId,
+        templateId: 'test.picky',
+        idempotencyKey: `payout:${key}`,
+      });
+    const bad = await picky('once:bad');
+    // The refusal is kept; its alert cannot go yet, so the job will retry.
+    await expect(sendQueuedMessage(deps({ alerter: real }), bad.id)).rejects.toThrow(
+      'the founders could not be emailed',
+    );
+    // Mail works again, and another message of the template goes: the incident is told and closed.
+    mailWorks = true;
+    const good = await picky('once:good');
+    expect((await sendQueuedMessage(deps({ alerter: real }), good.id)).status).toBe('sent');
+    // The refused message's retry raises nothing more.
+    expect(await sendQueuedMessage(deps({ alerter: real }), bad.id, 1)).toEqual({
+      status: 'already_done',
+    });
+    expect(notified).toEqual(['message_refused:test.picky']);
+    const open = await db.sql`
+      SELECT 1 FROM alert_incidents WHERE key = 'message_refused:test.picky' AND cleared_at IS NULL
+    `;
+    expect(open).toHaveLength(0);
   });
 
   it('runs end to end on pg-boss: the row and its job are queued together, and the worker sends it', async () => {
