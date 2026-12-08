@@ -1,0 +1,138 @@
+/* The variant review (design 7.2): steps with their variants, then one variant's previews. */
+.steps {
+  display: grid;
+  gap: var(--sp-space-32);
+}
+
+.variantList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  list-style: none;
+}
+
+.variantRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-16);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-space-12) var(--sp-space-16);
+}
+
+.variantRow + .variantRow {
+  border-top: 1px solid var(--sp-border);
+}
+
+.variantLink {
+  display: grid;
+  gap: var(--sp-space-4);
+  min-width: 0;
+  color: var(--sp-text);
+  text-decoration: none;
+}
+
+.variantLink:hover .variantSubject,
+.variantLink:focus-visible .variantSubject {
+  text-decoration: underline;
+}
+
+.variantMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+.review {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+/* The previews show the email at its true widths, so the review page takes the full width and
+   puts the check and the slots beside them only where a 600px frame still fits. */
+.wide {
+  max-width: none;
+}
+
+@media (min-width: 1280px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: start;
+  }
+}
+
+.frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-16);
+  align-items: flex-start;
+  padding-top: var(--sp-space-16);
+}
+
+.frame {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin: 0;
+}
+
+.frame iframe {
+  max-width: 100%;
+  height: 720px;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background: var(--sp-surface-1);
+}
+
+.side {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+.slotTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.slotTable th,
+.slotTable td {
+  padding: var(--sp-space-4) 0;
+  text-align: start;
+  vertical-align: top;
+}
+
+.slotTable td {
+  padding-inline-start: var(--sp-space-12);
+}
+
+.problems {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin: 0;
+  padding-inline-start: var(--sp-space-16);
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+  padding: var(--sp-space-12) 0;
+  border-top: 1px solid var(--sp-border);
+  background: var(--sp-bg);
+}
+
+.editor {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.footerButtons {
+  display: flex;
+  justify-content: flex-end;
+}

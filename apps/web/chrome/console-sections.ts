@@ -54,11 +54,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     arrives: 'M2.35',
     what: 'Unmatched Stripe and bank items, invariant failures and the ledger export.',
   },
-  messages: {
-    label: 'Messages',
-    arrives: 'M1a.16 (variant approval) and M1b.39',
-    what: 'History per person, reply drafts and the variant approval queue.',
-  },
   metrics: {
     label: 'Metrics',
     arrives: 'M1b.35',

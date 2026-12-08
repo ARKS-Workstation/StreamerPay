@@ -190,6 +190,13 @@
       "when": 1796770000000,
       "tag": "0026_lead_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796780000000,
+      "tag": "0027_signature_letters",
+      "breakpoints": true
     }
   ]
 }

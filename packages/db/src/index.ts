@@ -148,3 +148,14 @@ export {
   type TransactionalQueue,
 } from './messages';
 export { MESSAGE_CANCEL_REASONS, type MessageCancelReason } from './schema/messages';
+export {
+  approveVariant,
+  getVariant,
+  listVariants,
+  retireVariant,
+  saveVariantDraft,
+  VariantStateError,
+  type Variant,
+  type VariantChange,
+  type VariantStatus,
+} from './variants';

@@ -26,6 +26,8 @@ const PAGES: readonly {
   mask?: string;
   /** Opened through this address's unsubscribe link (`?t=`). */
   unsubscribe?: UnsubscribeAddress;
+  /** The review page of this step's seeded draft (`/console/messages/<id>`). */
+  variantStep?: string;
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'public', path: '/dev/public' },
@@ -39,6 +41,14 @@ const PAGES: readonly {
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
+  { name: 'console-messages', path: '/console/messages', founder: true, mask: '[data-when]' },
+  {
+    name: 'console-variant',
+    path: '/console/messages/',
+    founder: true,
+    mask: '[data-when]',
+    variantStep: 'e1',
+  },
   { name: '404', path: '/no-such-page' },
   { name: 'unsubscribe', path: '/unsubscribe', unsubscribe: 'visitor' },
   {
@@ -52,7 +62,16 @@ const PAGES: readonly {
 // so the account page) is the same on every run.
 test.describe.configure({ mode: 'serial' });
 let inviteToken = '';
+const variantIds = new Map<string, string>();
 test.beforeAll(async () => {
+  for (const { step, id } of await withAdmin(
+    (sql) =>
+      sql<{ step: string; id: string }[]>`
+      SELECT DISTINCT ON (step) step, id FROM message_variants ORDER BY step, created_at
+    `,
+  )) {
+    variantIds.set(step, id);
+  }
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
@@ -62,7 +81,7 @@ test.beforeAll(async () => {
 
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [375, 1440] as const) {
-    for (const { name, path, founder, invite, mask, unsubscribe } of PAGES) {
+    for (const { name, path, founder, invite, mask, unsubscribe, variantStep } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
           viewport: { width, height: 900 },
@@ -88,7 +107,16 @@ for (const theme of ['dark', 'light'] as const) {
         const page = await context.newPage();
         const token = invite ? inviteToken : null;
         const query = unsubscribe ? `?t=${e2eState().unsubscribeTokens[unsubscribe]}` : '';
-        await page.goto(token ? `${path}#${token}` : `${path}${query}`);
+        const variant = variantStep ? (variantIds.get(variantStep) ?? '') : '';
+        await page.goto(token ? `${path}#${token}` : `${path}${variant}${query}`);
+        // The review page's email frames have rendered.
+        for (const frame of variantStep ? [600, 375] : []) {
+          await expect(
+            page
+              .frameLocator(`iframe[title="The email at ${frame}px, light"]`)
+              .getByRole('link', { name: 'Sign in with Twitch or YouTube' }),
+          ).toBeVisible();
+        }
         if (invite)
           await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
         await page.evaluate(() => document.fonts.ready.then(() => undefined));

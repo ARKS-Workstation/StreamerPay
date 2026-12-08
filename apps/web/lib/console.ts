@@ -136,7 +136,7 @@ const linkToken = z.string().max(128);
  * Text a person types (a passkey's name, a reason): no control characters, C0 or C1, which
  * Postgres's [[:cntrl:]] checks refuse and a log line would choke on.
  */
-const plainText = (max: number) =>
+export const plainText = (max: number) =>
   z
     .string()
     .trim()
@@ -173,7 +173,7 @@ const bannerLink = z
 const storableCredential = (id: string, publicKey: Uint8Array): boolean =>
   /^[A-Za-z0-9_-]{22,1364}$/.test(id) && publicKey.byteLength >= 16 && publicKey.byteLength <= 2048;
 
-async function parse<T>(
+export async function parse<T>(
   request: Request,
   schema: z.ZodType<T>,
 ): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {

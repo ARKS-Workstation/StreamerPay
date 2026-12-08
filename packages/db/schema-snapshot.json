@@ -803,7 +803,7 @@
         "message_variants_check1: CHECK (((approved_by IS NULL) = (approved_at IS NULL)))",
         "message_variants_pkey: PRIMARY KEY (id)",
         "message_variants_preheader_template_check: CHECK ((preheader_template <> ''::text))",
-        "message_variants_signature_check: CHECK ((signature ~ '^[[:alpha:]][[:alpha:] .''-]{0,39}$'::text))",
+        "message_variants_signature_check: CHECK ((signature ~ '^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .''-]{0,39}$'::text))",
         "message_variants_slot_check: CHECK (((slot >= 1) AND (slot <= 3)))",
         "message_variants_status_check: CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text, 'retired'::text])))",
         "message_variants_step_check: CHECK ((step ~ '^[a-z0-9_]+$'::text))",

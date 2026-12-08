@@ -1,0 +1,50 @@
+import type { VariantStatus } from '@sp/db';
+import type { VariantProblem } from '@sp/emails';
+
+/** What each step is, in the order the console lists them (plan 11.2, 11.4). */
+const STEP_NAMES: Readonly<Record<string, string>> = {
+  e1: 'E1, day 0',
+  e2: 'E2, day 4',
+  e3: 'E3, the first playtest or the launch',
+};
+export const stepName = (step: string): string => STEP_NAMES[step] ?? step.replaceAll('_', ' ');
+export const stepOrder = (step: string): number => {
+  const at = Object.keys(STEP_NAMES).indexOf(step);
+  return at === -1 ? Object.keys(STEP_NAMES).length : at;
+};
+
+export const STATUS_LABEL: Readonly<Record<VariantStatus, string>> = {
+  draft: 'Draft',
+  approved: 'Approved',
+  retired: 'Retired',
+};
+
+const PROBLEM_WORDS: Readonly<Record<VariantProblem['kind'], string>> = {
+  digit: 'a figure outside a slot',
+  currency_sign: 'a currency sign',
+  percent_sign: 'a percent sign',
+  number_word: 'a number written out',
+  money_word: 'an amount of money written out',
+  link: 'a link that isn’t ours',
+  unknown_slot: 'a slot there is no value for',
+  malformed_slot: 'a broken slot',
+  joined_slot: 'a slot joined to the text around it',
+  hidden_character: 'a hidden character',
+  lookalike: 'a letter from another alphabet',
+  paragraphs: 'a Note needs two to five paragraphs',
+};
+
+/** One line a founder can act on: "Body: a figure outside a slot, “3”". */
+export function describeProblem(problem: VariantProblem): string {
+  const field = problem.field.charAt(0).toUpperCase() + problem.field.slice(1);
+  const what = PROBLEM_WORDS[problem.kind];
+  if (problem.kind === 'paragraphs') {
+    return problem.found === 'no preheader'
+      ? `${field}: none yet`
+      : `${field}: ${what}, not ${problem.found.replace(' paragraphs', '')}`;
+  }
+  return `${field}: ${what}, “${problem.found}”`;
+}
+
+/** Design 7.2: why Approve is off. */
+export const FULL_REASON = 'Retire one first: at most 3 approved per step.';

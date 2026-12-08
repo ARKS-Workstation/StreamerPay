@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  approveVariant,
+  getVariant,
+  listVariants,
+  retireVariant,
+  saveVariantDraft,
+  VariantStateError,
+} from './variants';
+import { seedCreator, useMigratedDatabase } from './test-helpers';
+
+describe('message variants and their approval (plan 11.6, T34, P25)', () => {
+  const db = useMigratedDatabase();
+  const founder = async (name: string) => {
+    const { userId } = await seedCreator(db.sql, name);
+    await db.sql`INSERT INTO founders (user_id) VALUES (${userId})`;
+    return userId;
+  };
+  const draft = (step: string, subject = 'Subject') =>
+    db.sql<{ id: string }[]>`
+      INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template)
+      VALUES (${step}, 1, ${subject}, 'Preheader', 'First.\n\nSecond.') RETURNING id
+    `.then(([row]) => row?.id ?? '');
+  const audit = (entity: string) =>
+    db.sql<{ action: string; actor: string; reason: string; before: unknown; after: unknown }[]>`
+      SELECT action, actor, reason, before, after FROM audit_log WHERE entity = ${entity} ORDER BY at, id
+    `;
+
+  it('lists the seeded E1 and E2 drafts', async () => {
+    const variants = await listVariants(db.sql);
+    expect(
+      variants.filter((v) => ['e1', 'e2'].includes(v.step)).map((v) => [v.step, v.status]),
+    ).toEqual([
+      ['e1', 'draft'],
+      ['e2', 'draft'],
+    ]);
+  });
+
+  it('approves into the first free slot, signed and audited, and caps a step at three', async () => {
+    const f = await founder('approver');
+    const ids = [await draft('cap'), await draft('cap'), await draft('cap'), await draft('cap')];
+    const slots: number[] = [];
+    for (const id of ids.slice(0, 3)) {
+      const approved = await approveVariant(db.sql, id, {
+        founderId: f,
+        signature: 'Alex',
+        reason: 'Reads well',
+      });
+      expect(approved).toMatchObject({ status: 'approved', signature: 'Alex', approvedBy: f });
+      slots.push(approved.slot);
+    }
+    expect(slots).toEqual([1, 2, 3]);
+    await expect(
+      approveVariant(db.sql, ids[3] ?? '', { founderId: f, signature: 'Alex', reason: 'One more' }),
+    ).rejects.toMatchObject({
+      code: 'full',
+      message: 'Retire one first: at most 3 approved per step.',
+    });
+
+    // Retiring one frees its slot for the next approval.
+    await retireVariant(db.sql, ids[1] ?? '', { founderId: f, reason: 'Weakest of the three' });
+    const fourth = await approveVariant(db.sql, ids[3] ?? '', {
+      founderId: f,
+      signature: 'Sam',
+      reason: 'Replaces the weakest',
+    });
+    expect(fourth.slot).toBe(2);
+
+    const rows = await audit(`message_variant:${ids[0] ?? ''}`);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        action: 'message_variant.approve',
+        actor: `founder:${f}`,
+        reason: 'Reads well',
+        before: expect.objectContaining({ status: 'draft', signature: null }),
+        after: expect.objectContaining({ status: 'approved', signature: 'Alex', slot: 1 }),
+      }),
+    ]);
+  });
+
+  it('decides two approvals of the last slot one after the other', async () => {
+    const f = await founder('racer');
+    const [a, b, c, d] = [
+      await draft('race'),
+      await draft('race'),
+      await draft('race'),
+      await draft('race'),
+    ];
+    for (const id of [a, b]) {
+      await approveVariant(db.sql, id ?? '', { founderId: f, signature: 'Alex', reason: 'Go' });
+    }
+    const results = await Promise.allSettled([
+      approveVariant(db.sql, c ?? '', { founderId: f, signature: 'Alex', reason: 'Race c' }),
+      approveVariant(db.sql, d ?? '', { founderId: f, signature: 'Alex', reason: 'Race d' }),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const failed = results.find((r) => r.status === 'rejected');
+    expect(failed?.status === 'rejected' ? failed.reason : null).toBeInstanceOf(VariantStateError);
+  });
+
+  it('edits only drafts, writes a founder’s rewrite as a new draft, and audits both', async () => {
+    const f = await founder('editor');
+    const id = await draft('edit');
+    const edited = await saveVariantDraft(
+      db.sql,
+      { id, step: 'edit', subject: 'New subject', preheader: 'New line.', body: 'A.\n\nB.' },
+      { founderId: f, reason: 'Tighter subject' },
+    );
+    expect(edited).toMatchObject({ subject: 'New subject', status: 'draft' });
+    await approveVariant(db.sql, id, { founderId: f, signature: 'Alex', reason: 'Good' });
+    await expect(
+      saveVariantDraft(
+        db.sql,
+        { id, step: 'edit', subject: 'Too late', preheader: 'x', body: 'A.\n\nB.' },
+        { founderId: f, reason: 'Change' },
+      ),
+    ).rejects.toMatchObject({ code: 'not_draft' });
+    const rewrite = await saveVariantDraft(
+      db.sql,
+      { step: 'edit', subject: 'A rewrite', preheader: 'Line.', body: 'A.\n\nB.' },
+      { founderId: f, reason: 'Try another angle' },
+    );
+    expect(rewrite).toMatchObject({ step: 'edit', status: 'draft', subject: 'A rewrite' });
+    expect((await audit(`message_variant:${id}`)).map((r) => r.action)).toEqual([
+      'message_variant.edit_draft',
+      'message_variant.approve',
+    ]);
+    expect((await audit('message_variant:edit')).map((r) => r.action)).toEqual([
+      'message_variant.new_draft',
+    ]);
+    await expect(
+      retireVariant(db.sql, '01900000-0000-7000-8000-000000000000', { founderId: f, reason: 'x' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('counts sends, fast signals and harm within the window (T34, P25)', async () => {
+    const f = await founder('metrics');
+    const id = await draft('metrics');
+    await approveVariant(db.sql, id, { founderId: f, signature: 'Alex', reason: 'Go' });
+    const sentAt = new Date('2027-03-01T10:00:00Z');
+    const lead = async (email: string) =>
+      (
+        await db.sql<{ id: string }[]>`
+          INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+          VALUES (${email}, ${email}, '01900000-0000-7000-8000-0000000000b1', true) RETURNING id
+        `
+      )[0]?.id ?? '';
+    const send = async (leadId: string, email: string, n: number) => db.sql`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, variant_id,
+                            idempotency_key, sent_at)
+      VALUES (${email}, ${leadId}, 'sequence', 1, 'e1', ${id}, ${`sequence:metrics:${n}`}, ${sentAt})
+    `;
+    const engaged = await lead('engaged@example.test');
+    const late = await lead('late@example.test');
+    const harmed = await lead('harmed@example.test');
+    const quiet = await lead('quiet@example.test');
+    for (const [i, [leadId, email]] of [
+      [engaged, 'engaged@example.test'],
+      [late, 'late@example.test'],
+      [harmed, 'harmed@example.test'],
+      [quiet, 'quiet@example.test'],
+    ].entries()) {
+      await send(leadId ?? '', email ?? '', i);
+    }
+    const hours = (h: number) => new Date(sentAt.getTime() + h * 3_600_000);
+    await db.sql`
+      INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+      VALUES (${engaged}, 'lead.engaged', ${hours(5)}, 'oauth_callback'),
+             (${late}, 'lead.engaged', ${hours(100)}, 'oauth_callback')
+    `;
+    await db.sql`
+      INSERT INTO suppressions (email_normalized, reason, source, created_at)
+      VALUES ('harmed@example.test', 'complaint', 'resend:evt', ${hours(2)})
+    `;
+    expect(await getVariant(db.sql, id)).toMatchObject({ sends: 4, fastSignals: 1, harms: 1 });
+    expect(await getVariant(db.sql, 'not-a-uuid')).toBeNull();
+  });
+});

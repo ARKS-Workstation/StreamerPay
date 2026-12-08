@@ -9,7 +9,7 @@ import {
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { webPublicOrigin } from './lib/env';
-import { contentSecurityPolicy } from './lib/security-headers';
+import { contentSecurityPolicy, FRAMEABLE_PREFIX } from './lib/security-headers';
 
 /**
  * Paths a POST may reach from anywhere. The one-click unsubscribe (RFC 8058) is posted by mail
@@ -51,7 +51,10 @@ export function proxy(request: NextRequest): NextResponse {
 
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(REQUEST_ID_HEADER, requestId);
-  response.headers.set('Content-Security-Policy', csp);
+  // An email preview sets its own, stricter policy, which our console may frame (lib/variants.ts).
+  if (!request.nextUrl.pathname.startsWith(FRAMEABLE_PREFIX)) {
+    response.headers.set('Content-Security-Policy', csp);
+  }
   return response;
 }
 

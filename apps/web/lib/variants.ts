@@ -1,0 +1,225 @@
+import {
+  approveVariant,
+  getVariant,
+  retireVariant,
+  saveVariantDraft,
+  VariantStateError,
+  type Variant,
+} from '@sp/db';
+import {
+  checkVariant,
+  LeadNote,
+  ourHostsFor,
+  recipientSlotValues,
+  renderEmail,
+  termSlotValues,
+  type VariantProblem,
+} from '@sp/emails';
+import { createElement } from 'react';
+import { z } from 'zod';
+
+import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
+import { webCompany } from './env';
+import { errorResponse } from './http';
+
+/**
+ * The console's variant review (plan 11.6, design 7.2): previews, the draft validator, and a
+ * founder approving, retiring or rewriting a variant. Every change is audited (`@sp/db`).
+ */
+
+/** The text of a variant as the validator and the preview read it. */
+export const variantText = (v: Variant) => ({
+  step: v.step,
+  subject: v.subject,
+  preheader: v.preheader ?? '',
+  body: v.body,
+});
+
+/** What the validator finds in a variant, on this site's own hosts. */
+export function variantProblems(v: Variant, origin: string): VariantProblem[] {
+  const problems = checkVariant(variantText(v), { ourHosts: ourHostsFor(origin) });
+  if (!v.preheader)
+    problems.push({ field: 'preheader', kind: 'paragraphs', found: 'no preheader' });
+  return problems;
+}
+
+/** The example values a preview fills its slots with: the terms in force and a sample form date. */
+export const PREVIEW_FORM_DATE = new Date('2026-11-12T00:00:00Z');
+export function previewValues(now: Date = new Date()) {
+  return { ...termSlotValues(), ...recipientSlotValues({ formDate: PREVIEW_FORM_DATE, now }) };
+}
+
+/** A founder's first name: letters (any Latin, accents included), spaces, dots, hyphens, apostrophes. */
+export const SIGNATURE = /^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .'-]{0,39}$/u;
+
+/** The email a variant sends, as HTML for the preview frame: light, or dark forced on. */
+export async function previewHtml(
+  v: Variant,
+  scheme: 'light' | 'dark',
+  origin: string,
+): Promise<string> {
+  const { html } = await renderEmail(
+    createElement(LeadNote, {
+      variant: { ...variantText(v), signature: v.signature ?? 'First name' },
+      values: previewValues(),
+      company: webCompany(),
+      origin,
+      joinUrl: `${origin}/join?t=preview`,
+      unsubscribeUrl: `${origin}/unsubscribe?t=preview`,
+    }),
+  );
+  // The email's own dark block, applied whatever the viewer's setting (the dark tab).
+  return scheme === 'dark'
+    ? html.replaceAll('@media (prefers-color-scheme: dark)', '@media all')
+    : html;
+}
+
+/**
+ * The preview frame's own policy: our fonts, inline styles, nothing else; no script runs, and only
+ * our own pages may frame it (the site's other pages may not be framed at all).
+ */
+export const PREVIEW_POLICY = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "font-src 'self'",
+  "img-src 'self' data:",
+  "frame-ancestors 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  'sandbox allow-same-origin',
+].join('; ');
+
+const stateError = (request: Request, error: VariantStateError) =>
+  errorResponse(request, error.code === 'not_found' ? 404 : 409, error.code, error.message);
+
+export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
+  const now = (deps: ConsoleDeps) => (deps.clock ?? (() => new Date()))();
+  const run = async <T>(request: Request, body: () => Promise<T>) => {
+    try {
+      return { ok: true as const, value: await body() };
+    } catch (error) {
+      if (error instanceof VariantStateError)
+        return { ok: false as const, response: stateError(request, error) };
+      throw error;
+    }
+  };
+  const json = (variant: Variant) =>
+    Response.json(
+      { id: variant.id, status: variant.status, slot: variant.slot },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+
+  return {
+    /** POST `{ signature, reason }`: approves a draft that passes the validator. */
+    approve: (request: Request, id: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(
+          request,
+          z.object({
+            signature: z.string().trim().regex(SIGNATURE),
+            reason: plainText(500),
+          }),
+        );
+        if (!body.ok) return body.response;
+        const variant = await getVariant(deps.sql, id);
+        if (!variant) return errorResponse(request, 404, 'not_found', 'There is no such variant.');
+        const problems = variantProblems(variant, deps.origin);
+        if (problems.length > 0) {
+          return Response.json(
+            {
+              error: {
+                code: 'draft_refused',
+                message: 'Fix what the check found before approving.',
+                problems,
+              },
+            },
+            { status: 422, headers: { 'Cache-Control': 'no-store' } },
+          );
+        }
+        const result = await run(request, () =>
+          approveVariant(deps.sql, id, {
+            founderId: founder.userId,
+            signature: body.value.signature,
+            reason: body.value.reason,
+            now: now(deps),
+          }),
+        );
+        return result.ok ? json(result.value) : result.response;
+      }, getDeps)(request, {}),
+
+    /** POST `{ reason }`: retires a draft or an approved variant. */
+    retire: (request: Request, id: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(request, z.object({ reason: plainText(500) }));
+        if (!body.ok) return body.response;
+        const result = await run(request, () =>
+          retireVariant(deps.sql, id, {
+            founderId: founder.userId,
+            reason: body.value.reason,
+            now: now(deps),
+          }),
+        );
+        return result.ok ? json(result.value) : result.response;
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ from?, id?, subject, preheader, body, reason }`: saves a draft's new wording (`id`),
+     * or writes a rewrite of the variant `from` as a new draft of its step. Drafts may fail the
+     * validator; approval may not.
+     */
+    saveDraft: (request: Request) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(
+          request,
+          z
+            .object({
+              id: z.string().uuid().optional(),
+              from: z.string().uuid().optional(),
+              subject: z.string().trim().min(1).max(200),
+              preheader: z.string().trim().min(1).max(300),
+              body: z.string().trim().min(1).max(5000),
+              reason: plainText(500),
+            })
+            .refine((value) => Boolean(value.id) !== Boolean(value.from)),
+        );
+        if (!body.ok) return body.response;
+        const source = await getVariant(deps.sql, body.value.id ?? body.value.from ?? '');
+        if (!source) return errorResponse(request, 404, 'not_found', 'There is no such variant.');
+        const result = await run(request, () =>
+          saveVariantDraft(
+            deps.sql,
+            {
+              ...(body.value.id ? { id: body.value.id } : {}),
+              step: source.step,
+              subject: body.value.subject,
+              preheader: body.value.preheader,
+              body: body.value.body.replace(/\r\n/g, '\n'),
+            },
+            { founderId: founder.userId, reason: body.value.reason, now: now(deps) },
+          ),
+        );
+        return result.ok ? json(result.value) : result.response;
+      }, getDeps)(request, {}),
+
+    /** GET `?scheme=light|dark`: the email a variant sends, for the review page's frames. */
+    preview: (request: Request, id: string) =>
+      withConsole<object>(async () => {
+        const deps = getDeps();
+        const variant = await getVariant(deps.sql, id);
+        if (!variant) return errorResponse(request, 404, 'not_found', 'There is no such variant.');
+        const scheme =
+          new URL(request.url).searchParams.get('scheme') === 'dark' ? 'dark' : 'light';
+        return new Response(await previewHtml(variant, scheme, deps.origin), {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy': PREVIEW_POLICY,
+            'X-Frame-Options': 'SAMEORIGIN',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }, getDeps)(request, {}),
+  };
+}

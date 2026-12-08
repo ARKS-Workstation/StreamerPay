@@ -1,0 +1,236 @@
+import {
+  createSessionStore,
+  issueConsoleInvite,
+  migrate,
+  type RateLimiter,
+  type SessionStore,
+} from '@sp/db';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import { NextRequest } from 'next/server';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { FRAMEABLE_PREFIX } from './lib/security-headers';
+import { PREVIEW_POLICY, variantRoutes } from './lib/variants';
+import nextConfig from './next.config';
+import { proxy } from './proxy';
+
+const ORIGIN = 'https://streamerpay.example';
+const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };
+
+/**
+ * The console's variant review routes (plan 11.6, design 7.2) on a real database as the app
+ * role: approving signs a clean draft into a free slot, the check refuses a draft with a figure,
+ * retiring frees a slot, rewrites save as drafts, and the preview is the founders' own frame.
+ */
+describe('variant review routes (plan 11.6)', () => {
+  const db = useTestDatabase();
+  let app: postgres.Sql;
+  let sessions: SessionStore;
+  let founderCookie = '';
+  let buyerCookie = '';
+  const routes = () =>
+    variantRoutes(() => ({
+      sql: app,
+      sessions,
+      limiter: allowAll,
+      origin: ORIGIN,
+      env: { TRUSTED_PROXY_HEADER: undefined },
+    }));
+  const post = (path: string, body: unknown, cookie = founderCookie) =>
+    new Request(`${ORIGIN}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify(body),
+    });
+  const get = (path: string, cookie = founderCookie) =>
+    new Request(`${ORIGIN}${path}`, { headers: { cookie } });
+  const e1 = async () =>
+    (await db.sql<{ id: string }[]>`SELECT id FROM message_variants WHERE step = 'e1'`)[0]?.id ??
+    '';
+  const draft = async (step: string, body: string) =>
+    (
+      await db.sql<{ id: string }[]>`
+        INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template)
+        VALUES (${step}, 1, 'A subject', 'A preheader.', ${body}) RETURNING id
+      `
+    )[0]?.id ?? '';
+
+  beforeAll(async () => {
+    vi.stubEnv('APP_ENV', 'test');
+    vi.stubEnv('PUBLIC_ORIGIN', ORIGIN);
+    vi.stubEnv('COMPANY_LEGAL_NAME', 'StreamerPay Games AB');
+    vi.stubEnv('COMPANY_POSTAL_ADDRESS', 'Storgatan 1, 111 22 Stockholm, Sweden');
+    await migrate(db.url);
+    app = postgres(db.url, {
+      prepare: false,
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    sessions = createSessionStore(app);
+    const { userId } = await issueConsoleInvite(db.sql, {
+      email: 'owner@example.test',
+      now: new Date(),
+    });
+    founderCookie = `__Host-sp_session=${(await sessions.signIn({ userId, method: 'passkey' })).token}`;
+    const [buyer] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES ('buyer@example.test', 'buyer@example.test')
+      RETURNING id
+    `;
+    buyerCookie = `__Host-sp_session=${(await sessions.signIn({ userId: buyer?.id ?? '', method: 'email_code' })).token}`;
+  }, DATABASE_HOOK_TIMEOUT_MS);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await app.end({ timeout: 5 });
+  });
+
+  it('approves the E1 draft, signed with an accented name, into slot 1, audited', async () => {
+    const id = await e1();
+    const response = await routes().approve(
+      post(`/console/api/variants/${id}/approve`, { signature: 'Björn', reason: 'Reads well' }),
+      id,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ id, status: 'approved', slot: 1 });
+    const [row] = await db.sql<{ signature: string }[]>`
+      SELECT signature FROM message_variants WHERE id = ${id}
+    `;
+    expect(row?.signature).toBe('Björn');
+    const [audit] = await db.sql<{ reason: string }[]>`
+      SELECT reason FROM audit_log WHERE action = 'message_variant.approve' AND entity = ${`message_variant:${id}`}
+    `;
+    expect(audit?.reason).toBe('Reads well');
+  });
+
+  it('refuses a draft the check finds a figure in, naming it, and refuses a bad signature', async () => {
+    const id = await draft('checked', 'Earn 30 a copy.\n\nSecond paragraph.');
+    const refused = await routes().approve(
+      post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Go' }),
+      id,
+    );
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      error: {
+        code: 'draft_refused',
+        problems: expect.arrayContaining([{ field: 'body', kind: 'digit', found: '3' }]),
+      },
+    });
+    const clean = await draft(
+      'checked',
+      'Earn {{creator_share}} of each sale after sales tax and card fees.\n\nSecond.',
+    );
+    for (const signature of ['', 'Alex2', '{{name}}']) {
+      const response = await routes().approve(
+        post(`/console/api/variants/${clean}/approve`, { signature, reason: 'Go' }),
+        clean,
+      );
+      expect({ signature, status: response.status }).toEqual({ signature, status: 400 });
+    }
+  });
+
+  it('caps a step at three approved, and retiring one frees its slot', async () => {
+    const body = 'First paragraph.\n\nSecond paragraph.';
+    const ids = [
+      await draft('capped', body),
+      await draft('capped', body),
+      await draft('capped', body),
+      await draft('capped', body),
+    ];
+    for (const id of ids.slice(0, 3)) {
+      const ok = await routes().approve(
+        post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Go' }),
+        id,
+      );
+      expect(ok.status).toBe(200);
+    }
+    const full = await routes().approve(
+      post(`/console/api/variants/${ids[3]}/approve`, { signature: 'Alex', reason: 'Go' }),
+      ids[3] ?? '',
+    );
+    expect(full.status).toBe(409);
+    expect(await full.json()).toMatchObject({
+      error: { code: 'full', message: 'Retire one first: at most 3 approved per step.' },
+    });
+    const retired = await routes().retire(
+      post(`/console/api/variants/${ids[0]}/retire`, { reason: 'Weakest' }),
+      ids[0] ?? '',
+    );
+    expect(await retired.json()).toMatchObject({ status: 'retired' });
+    const again = await routes().approve(
+      post(`/console/api/variants/${ids[3]}/approve`, { signature: 'Alex', reason: 'Go' }),
+      ids[3] ?? '',
+    );
+    expect(await again.json()).toMatchObject({ status: 'approved', slot: 1 });
+  });
+
+  it('saves a rewrite as a new draft of the same step, and edits only drafts', async () => {
+    const approved = await e1();
+    const rewrite = await routes().saveDraft(
+      post('/console/api/variants', {
+        from: approved,
+        subject: 'A sharper subject',
+        preheader: 'One more line.',
+        body: 'Hi,\r\n\r\nShorter.',
+        reason: 'Try a sharper subject',
+      }),
+    );
+    expect(rewrite.status).toBe(200);
+    const { id } = (await rewrite.json()) as { id: string };
+    const [row] = await db.sql<{ step: string; status: string; body_template: string }[]>`
+      SELECT step, status, body_template FROM message_variants WHERE id = ${id}
+    `;
+    expect(row).toEqual({ step: 'e1', status: 'draft', body_template: 'Hi,\n\nShorter.' });
+    const edit = await routes().saveDraft(
+      post('/console/api/variants', {
+        id: approved,
+        subject: 'Too late',
+        preheader: 'x',
+        body: 'a\n\nb',
+        reason: 'Change it',
+      }),
+    );
+    expect(edit.status).toBe(409);
+  });
+
+  it('serves the preview to founders only, under its own strict policy, light or dark', async () => {
+    const id = await e1();
+    const light = await routes().preview(get(`/console/preview/variants/${id}`), id);
+    expect(light.status).toBe(200);
+    expect(light.headers.get('content-security-policy')).toBe(PREVIEW_POLICY);
+    expect(PREVIEW_POLICY).toContain("frame-ancestors 'self'");
+    expect(PREVIEW_POLICY).toContain('sandbox');
+    expect(PREVIEW_POLICY).not.toContain('script-src');
+    expect(light.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    const html = await light.text();
+    expect(html).toContain('about $7.62 a copy');
+    expect(html).toContain('@media (prefers-color-scheme: dark)');
+    const dark = await (
+      await routes().preview(get(`/console/preview/variants/${id}?scheme=dark`), id)
+    ).text();
+    expect(dark).not.toContain('@media (prefers-color-scheme: dark)');
+    expect(dark).toContain('@media all');
+    for (const cookie of ['', buyerCookie]) {
+      const refused = await routes().preview(get(`/console/preview/variants/${id}`, cookie), id);
+      expect([401, 403]).toContain(refused.status);
+    }
+    const missing = await routes().preview(get('/console/preview/variants/x'), 'x');
+    expect(missing.status).toBe(404);
+  });
+
+  it('lets only the preview be framed: the proxy leaves its policy alone, and no other page frames', async () => {
+    const preview = proxy(new NextRequest(`${ORIGIN}${FRAMEABLE_PREFIX}variants/abc`));
+    expect(preview.headers.get('content-security-policy')).toBeNull();
+    const page = proxy(new NextRequest(`${ORIGIN}/console/messages`));
+    expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const rules = await nextConfig.headers?.();
+    const frameRule = rules?.find((rule) => rule.headers.some((h) => h.key === 'X-Frame-Options'));
+    expect(frameRule?.headers).toEqual([{ key: 'X-Frame-Options', value: 'DENY' }]);
+    const pattern = new RegExp(
+      `^${(frameRule?.source ?? '').replace('/:path', '/').replace(/\)$/, ')$')}`,
+    );
+    expect(pattern.test('/console/messages')).toBe(true);
+    expect(pattern.test('/console/preview/variants/abc')).toBe(false);
+  });
+});

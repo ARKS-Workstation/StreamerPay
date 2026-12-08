@@ -6,12 +6,20 @@ export const STATIC_SECURITY_HEADERS: readonly { key: string; value: string }[] 
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'X-Frame-Options', value: 'DENY' },
   {
     key: 'Permissions-Policy',
     value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   },
 ];
+
+/**
+ * No page may be framed, except the console's email previews (`/console/preview/`), which only
+ * our own console frames and which set their own stricter policy (lib/variants.ts).
+ */
+export const FRAME_HEADERS: readonly { key: string; value: string }[] = [
+  { key: 'X-Frame-Options', value: 'DENY' },
+];
+export const FRAMEABLE_PREFIX = '/console/preview/';
 
 /**
  * The email fonts (`public/email-fonts`, design 10.1): a mail client loads them from inside a

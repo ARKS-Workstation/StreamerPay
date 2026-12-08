@@ -1,0 +1,171 @@
+import { expect, type Page } from '@playwright/test';
+import { E1_DRAFT } from '@sp/emails';
+
+import { expectNoAxeViolations } from './support/axe';
+import { e2eState, withAdmin } from './support/db';
+import { founderTest as test } from './support/fixtures';
+
+/**
+ * The console's variant review (plan 11.6, design 7.2 Variant review): a founder opens a draft,
+ * sees it as a lead does in four frames, reads the check and the slots, approves it signed, edits
+ * a failing draft until it passes, meets the three-per-step cap and retires one. Each step uses its
+ * own step name, so a server kept between local runs changes nothing.
+ */
+
+const DESKTOP = { width: 1440, height: 1000 };
+const unique = (name: string) => `${name}_${process.pid}_${test.info().workerIndex}`;
+/** A step's name in letters only, for its subject: a digit there would fail the check. */
+const lettersOf = (step: string) =>
+  step.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)] ?? '').replaceAll('_', ' ');
+
+async function addVariant(step: string, body: string, approved = false): Promise<string> {
+  const founderId = e2eState().founderUserId;
+  return withAdmin(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template,
+                                    signature, status, approved_by, approved_at)
+      VALUES (${step}, 1, ${`Subject for ${lettersOf(step)}`}, 'One more line.', ${body},
+              ${approved ? 'Alex' : null}, 'draft', NULL, NULL)
+      RETURNING id
+    `;
+    const id = row?.id ?? '';
+    if (approved) {
+      const [taken] = await sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM message_variants WHERE step = ${step} AND status = 'approved'
+      `;
+      await sql`
+        UPDATE message_variants SET slot = ${(taken?.n ?? 0) + 1}, status = 'approved',
+               approved_by = ${founderId}, approved_at = now()
+        WHERE id = ${id}
+      `;
+    }
+    return id;
+  });
+}
+
+const openReview = async (page: Page, id: string) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/console/messages/${id}`);
+};
+
+test('shows a draft as a lead gets it and approves it, signed', async ({ page }) => {
+  const step = unique('e2e_approve');
+  const id = await addVariant(step, E1_DRAFT.body);
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/messages');
+  await expect(page.getByRole('heading', { level: 2, name: 'E1, day 0' })).toBeVisible();
+  await page.getByRole('link', { name: new RegExp(`Subject for ${lettersOf(step)}`) }).click();
+  await expect(page).toHaveURL(`/console/messages/${id}`);
+
+  // Four frames: 600px and 375px, light and dark; the email inside has the figures filled.
+  const light = page.frameLocator('iframe[title="The email at 600px, light"]');
+  await expect(light.getByText('about $7.62 a copy')).toBeVisible();
+  await expect(light.getByRole('link', { name: 'Sign in with Twitch or YouTube' })).toBeVisible();
+  await expect(
+    page.frameLocator('iframe[title="The email at 375px, light"]').getByText('Nov 12'),
+  ).toBeVisible();
+  await page.getByRole('tab', { name: 'Dark' }).click();
+  await expect(
+    page.frameLocator('iframe[title="The email at 600px, dark"]').getByText('about $7.62 a copy'),
+  ).toBeVisible();
+
+  await expect(page.getByText('Every figure is a slot and every link is ours.')).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: '{{per_sale.horror}}' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '$7.62' })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  await page.getByRole('button', { name: 'Approve' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Approve this variant?' });
+  await dialog.getByLabel('Signed by').fill('Åsa');
+  await dialog.getByLabel('Reason').fill('First draft reads well');
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Approve' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-variant-review="approved"]')).toBeVisible();
+  await expect(page.getByText(/slot 1, signed Åsa/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+
+  const audit = await withAdmin(
+    (sql) => sql<{ reason: string }[]>`
+    SELECT reason FROM audit_log WHERE action = 'message_variant.approve' AND entity = ${`message_variant:${id}`}
+  `,
+  );
+  expect(audit.map((row) => row.reason)).toEqual(['First draft reads well']);
+});
+
+test('blocks a draft the check fails, naming the text, until an edit fixes it', async ({
+  page,
+}) => {
+  const id = await addVariant(unique('e2e_fix'), 'Earn 7 a copy.\n\nSecond paragraph.');
+  await openReview(page, id);
+  await expect(page.getByText('1 problem')).toBeVisible();
+  await expect(page.getByText('Body: a figure outside a slot, “7”', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/Fix what the check found first\. Body: a figure outside a slot/),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+
+  await page.getByRole('button', { name: 'Edit draft' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit this draft' });
+  await editor
+    .getByLabel('Body')
+    .fill(
+      'Earn {{creator_share}} of each sale after sales tax and card fees.\n\nSecond paragraph.',
+    );
+  await editor.getByLabel('Reason').fill('Use the slot');
+  await editor.getByRole('button', { name: 'Save draft' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByText('Every figure is a slot and every link is ours.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+});
+
+test('caps a step at three approved, and retiring one lets the next in', async ({ page }) => {
+  const step = unique('e2e_cap');
+  const body = 'First paragraph.\n\nSecond paragraph.';
+  const approved = [
+    await addVariant(step, body, true),
+    await addVariant(step, body, true),
+    await addVariant(step, body, true),
+  ];
+  const waiting = await addVariant(step, body);
+  await openReview(page, waiting);
+  await expect(page.getByText('Retire one first: at most 3 approved per step.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+
+  await openReview(page, approved[0] ?? '');
+  await page.getByRole('button', { name: 'Retire' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Retire this variant?' });
+  await confirm.getByLabel('Reason').fill('Weakest of the three');
+  await confirm.getByRole('button', { name: 'Retire' }).click();
+  await expect(page.locator('[data-variant-review="retired"]')).toBeVisible();
+
+  await openReview(page, waiting);
+  await expect(page.getByText('Retire one first: at most 3 approved per step.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+});
+
+test('copies an approved variant into a new draft of its step', async ({ page }) => {
+  const step = unique('e2e_copy');
+  const source = await addVariant(step, 'First paragraph.\n\nSecond paragraph.', true);
+  await openReview(page, source);
+  await page.getByRole('button', { name: 'Copy to a new draft' }).click();
+  const editor = page.getByRole('dialog', { name: 'Copy to a new draft' });
+  await editor.getByLabel('Subject').fill('A sharper subject');
+  await editor.getByLabel('Reason').fill('Try a sharper subject');
+  await editor.getByRole('button', { name: 'Save as a new draft' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'A sharper subject' })).toBeVisible();
+  await expect(page.locator('[data-variant-review="draft"]')).toBeVisible();
+  expect(page.url()).not.toContain(source);
+});

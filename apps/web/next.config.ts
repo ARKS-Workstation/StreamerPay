@@ -1,6 +1,6 @@
 import type { NextConfig } from 'next';
 
-import { EMAIL_FONT_HEADERS, STATIC_SECURITY_HEADERS } from './lib/security-headers';
+import { EMAIL_FONT_HEADERS, FRAME_HEADERS, STATIC_SECURITY_HEADERS } from './lib/security-headers';
 
 /**
  * Pages and routes named `*.dev.tsx` or `*.dev.ts` (the `/dev/design` gallery, the layout and
@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['pino', '@sentry/node', 'postgres'],
   headers: async () => [
     { source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] },
+    // Every path but the console's email previews, which our own console frames.
+    { source: '/:path((?!console/preview/).*)', headers: [...FRAME_HEADERS] },
     // The fonts emails name (design 10.1): fetched by mail clients, from any origin.
     { source: '/email-fonts/:file', headers: [...EMAIL_FONT_HEADERS] },
   ],

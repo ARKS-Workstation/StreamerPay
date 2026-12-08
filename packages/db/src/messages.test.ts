@@ -236,7 +236,12 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
       await expect(
         db.sql`UPDATE message_variants SET signature = '{{name}}' WHERE id = ${id}`,
       ).rejects.toThrow(/message_variants_signature_check/);
-      await db.sql`UPDATE message_variants SET signature = 'Anna-Lena' WHERE id = ${id}`;
+      for (const name of ['Björn', 'Åsa', 'Zoë', 'Anna-Lena', 'Jo O’Neil'.replace('’', "'")]) {
+        await db.sql`UPDATE message_variants SET signature = ${name} WHERE id = ${id}`;
+      }
+      await expect(
+        db.sql`UPDATE message_variants SET signature = 'Alex2' WHERE id = ${id}`,
+      ).rejects.toThrow(/message_variants_signature_check/);
       await approve();
       for (const change of [
         db.sql`UPDATE message_variants SET signature = 'Alex' WHERE id = ${id}`,
