@@ -75,28 +75,33 @@ const notWord = '(?![\\p{L}\\p{N}])';
 // (the braille blank, the null notehead), control characters other than line breaks and tabs,
 // and every space but the ordinary one and the no-break space.
 const HIDDEN =
-  /[\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}⠀\u{1D159}]|[^\P{Cc}\n\r\t]|[^\P{Zs} \u00A0]/u;
+  /[\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u{2800}\u{1D159}]|[^\P{Cc}\n\r\t]|[^\P{Zs} \u{00A0}]/u;
 // Emoji keep their own joiners: a zero-width joiner between two pictographs, the emoji
 // presentation selector after one, and the tag letters of a subdivision flag.
 const EMOJI_GLUE =
   /(?<=\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])\u{FE0F}|(?<=\p{Extended_Pictographic}|\u{FE0F}|[\u{1F3FB}-\u{1F3FF}])\u{200D}(?=\p{Extended_Pictographic})|(?<=\u{1F3F4}[\u{E0020}-\u{E007E}]*)[\u{E0020}-\u{E007F}]/gu;
 
 const DIGIT = /\p{N}/u;
-// 💯 hundred points, 🔟 keycap ten, 🔢 input numbers, ⚀-⚅ dice.
-const NUMBER_SYMBOL = /[\u{1F4AF}\u{1F51F}\u{1F522}⚀-⚅]/u;
+// 💯 hundred points, 🔟 keycap ten, 🔢 input numbers, 🔞 no one under eighteen, 🎱 billiards, dice,
+// and mahjong, domino and playing-card tiles.
+const NUMBER_SYMBOL =
+  /[\u{1F4AF}\u{1F51F}\u{1F522}\u{1F51E}\u{1F3B1}\u{2680}-\u{2685}\u{1F000}-\u{1F0FF}]/u;
 const CURRENCY = /\p{Sc}/u;
 // 💰 💱 💲 💴 💵 💶 💷 💸 💹 🤑 🪙: money emoji (not 💳, a card).
 const MONEY_SYMBOL = /[\u{1F4B0}-\u{1F4B2}\u{1F4B4}-\u{1F4B9}\u{1F911}\u{1FA99}]/u;
-const PERCENT = /[%٪؉؊‰‱﹪％⁒]/u;
+// The percent sign and its relatives: Arabic percent, per mille and per ten thousand, small and
+// fullwidth forms, and the commercial minus sign that looks like one.
+const PERCENT = /[%\u{066A}\u{0609}\u{060A}\u{2030}\u{2031}\u{FE6A}\u{FF05}\u{2052}]/u;
 const LETTER = /\p{L}/u;
 // English copy needs Basic Latin, Latin-1 and Latin Extended-A letters, except the dotless i, the
 // kra and the long s, which pass for i, k and f. Every other letter, from any script, is reported:
 // Cyrillic а, Greek ο, IPA ɛ, small capitals ᴛ, Ʒ drawn like 3.
-const PLAIN_LETTER = /[A-Za-zÀ-ÖØ-öø-İĲ-ķĹ-ž]/u;
-// Accents (combining U+0300-U+036F) are fine, except the overlays that strike a letter into a
-// sign (S̸ for $); other marks are reported.
+const PLAIN_LETTER =
+  /[A-Za-z\u{00C0}-\u{00D6}\u{00D8}-\u{00F6}\u{00F8}-\u{0130}\u{0132}-\u{0137}\u{0139}-\u{017E}]/u;
+// Accents (combining U+0300-U+036F) are fine, except the overlays U+0334-U+0338 that strike a
+// letter into a sign (an S struck through for $); other marks are reported.
 const MARK = /\p{M}/u;
-const PLAIN_MARK = /[̀-̳̹-ͯ]/u;
+const PLAIN_MARK = /[\u{0300}-\u{0333}\u{0339}-\u{036F}]/u;
 
 // Letters that look like Latin letters or digits, folded for the skeleton.
 // prettier-ignore
@@ -121,7 +126,7 @@ const FOLDABLE = new RegExp(`[${Object.keys(FOLD).join('')}]`, 'gu');
 function skeleton(text: string): string {
   // Narrow spaces go first: NFKD would turn them into ordinary ones.
   return text
-    .replace(/[^\P{Zs} \u00A0]/gu, '')
+    .replace(/[^\P{Zs} \u{00A0}]/gu, '')
     .normalize('NFKD')
     .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(FOLDABLE, (char) => FOLD[char] ?? char)
@@ -140,56 +145,81 @@ const TEEN =
   'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|ninteen';
 const TENS = 'twent|thirt|fort|fourt|fift|sixt|sevent|eight|ninet|nint';
 const ORDINAL =
-  'third(?![- ]p(?:art(?:y|ies)|erson))|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twelveth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|ninteenth|hundredth|thousandth|millionth|quarter';
+  'third(?![- ]p(?:art(?:y|ies)|erson))|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twelveth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|ninteenth|hundredth|thousandth|millionth|billionth|quarter';
 const BIG = 'zero|hundred|thousand|million|billion|trillion|dozen|half|halves|teens';
 // One part of a written number: twenty, thirties, fortieth, five, ten, third, hundred.
 const PART = `(?:(?:${TENS})(?:y|ies|ieths?)|${TEEN}|${UNIT}|${ORDINAL}|${BIG})`;
-// Parts joined (twenty-five, thirtyfive, onefifth, fiftyfifty), and what a figure takes after it:
-// tens, sevenish, tenfold, fiftyK, fivex, thirtysomething.
+// What a figure takes after it: tens, sevenish, tenfold, thousandsfold, fiftyK, fivex,
+// thirtysomething. A plural only once, so "tenses" is a word; no "m", so "FiveM" is a name.
+const SUFFIX = '(?:e?s|(?:e?s)?(?:ish|folds?|k|bn|x|somethings?)(?:e?s)?)?';
 const NUMBER_WORD_BODY = [
-  `(?:one-?)?${PART}(?:-?(?:one|${PART}))*(?:e?s)?(?:ish|folds?|k|m|bn|x|somethings?)?(?:e?s)?`,
+  // twenty-five, thirtyfive, ninety-ninth, fiftyfifty
+  `(?:${TENS})y-?(?:one|${UNIT}|first|second|${ORDINAL}|(?:${TENS})y)${SUFFIX}`,
+  // onefifth, one-third
+  `one-?(?:${ORDINAL})s?`,
+  // seven-eleven, two-thirds: other parts join only with a hyphen, so "Sixten" is a name
+  `${PART}(?:-(?:one|${PART}))+${SUFFIX}`,
+  `${PART}${SUFFIX}`,
   'twice|thrice|tripl(?:e[sd]?|ing)|quadrupl(?:e[sd]?|ing)|(?:quin|sex|sep|oc|non|dec)tupl(?:e[sd]?|ing)',
-  'doubl(?:es|ed|ing)|(?:double|single)[- ]digits?',
+  // double, doubles, double-digit; not "double-check", "double click" or "double tap"
+  'doubl(?:es|ed|ing)|(?:double|single)[- ]digits?|double(?![- ](?:check|click|tap)(?:s|ed|ing)?(?![\\p{L}\\p{N}]))',
 ].join('|');
 const NUMBER_WORD = new RegExp(`(?<![\\p{L}\\p{N}])(?:${NUMBER_WORD_BODY})${notWord}`, 'giu');
 
-const DASH = '[\\s\\-‐‑_/]';
+const DASH = '[\\s\\-\\u{2010}\\u{2011}_/]';
 // Percentages and money slang state an amount on their own.
 const PERCENT_WORD = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:percent(?:age${DASH}+points?)?|per${DASH}*cents?|pct|per${DASH}*mille|basis${DASH}+points?|bps|tenners?|fivers?|hund(?:y|ies|ie|o)s?|hunnids?|c[\\s\\-‐‑–—]?notes?)${notWord}`,
+  `(?<![\\p{L}\\p{N}])(?:percent(?:age${DASH}+points?)?|per${DASH}*cents?|pct|per${DASH}*mille|basis${DASH}+points?|bps|tenners?|fivers?|hund(?:y|ies|ie|o)s?|hunnids?|c[\\s\\-\\u{2010}\\u{2011}\\u{2013}\\u{2014}]?notes?|(?:two|three|six|ten|half|tup)pence|tuppence|ha'?penny|halfpenny|toonies?|loonies?)${notWord}`,
   'giu',
 );
-// Nouns a currency name can describe without being an amount: "a euro account".
-const CURRENCY_NOUNS =
-  '(?!(?:\\s+(?:or|and)\\s+[\\p{L}]+)?\\s+(?:accounts?|wallets?|banks?|transfers?|prices?|pricing|payouts?|payments?|balances?|zones?|regions?|countr(?:y|ies)|markets?|cards?|currency|signs?|symbols?))';
-// A currency name states an amount only with a quantity before it ("a few bucks", "one pound",
-// "◊ dollars"), not in "prices are in US dollars", "every cent" or "a euro account".
 const CURRENCY_NAME = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:dollars?|cents?|bucks?|euros?|pounds?|pence|penny|pennies|quid|kronor|krona|kroner|krone|yen|yuan|francs?|rupees?|pesos?|bitcoins?|sats|dimes?|nickels?)${notWord}${CURRENCY_NOUNS}`,
+  `(?<![\\p{L}\\p{N}])(?:dollars?|cents?|bucks?|euros?|pounds?|pence|penny|pennies|quid|kronor|krona|kroner|krone|yen|yuan|francs?|rupees?|pesos?|bitcoins?|sats|dimes?|nickels?)${notWord}`,
   'giu',
 );
 // Currency codes count only in capitals, and the krona's "kr" only in lower case, so "the EU
 // and KR servers" or "try it all" are words.
 const CURRENCY_CODE = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:USD|EUR|GBP|SEK|NOK|DKK|CAD|AUD|NZD|JPY|CHF|CNY|INR|BRL|PLN|MXN|BTC|ETH|kr)${notWord}${CURRENCY_NOUNS}`,
+  `(?<![\\p{L}\\p{N}])(?:USD|EUR|GBP|SEK|NOK|DKK|CAD|AUD|NZD|JPY|CHF|CNY|INR|BRL|PLN|MXN|BTC|ETH|kr)${notWord}`,
   'gu',
 );
-const QUANTITY = `a|an|one|few|couple|some|several|many|handful|bunch|lots?|loads?|pair|${SLOT_MARK}|${NUMBER_WORD_BODY}`;
-// A quantity, then up to two words ("a few more", "one crisp, clean"), then the currency.
-const QUANTITY_BEFORE = new RegExp(
-  `(?:^|[^\\p{L}\\p{N}])(?:${QUANTITY})(?:\\s+of)?(?:[\\s\\-‐‑]+|\\s*,\\s*)(?:[\\p{L}'’\\-]+,?\\s+){0,2}["'‘“(]?$`,
-  'iu',
-);
+// Nouns a currency can describe without being an amount: "a euro account", "a USD or EUR bank
+// account".
+const DESCRIBES_A_NOUN =
+  /^(?:\s+(?:or|and)\s+\p{L}+)?\s+(?:accounts?|wallets?|banks?|transfers?|prices?|pricing|payouts?|payments?|balances?|zones?|regions?|countr(?:y|ies)|markets?|cards?|currency|signs?|symbols?)(?![\p{L}\p{N}])/iu;
+const QUANTITY_WORDS = `one|few|couple|some|several|many|handful|bunch|lots?|loads?|pair|${SLOT_MARK}|${NUMBER_WORD_BODY}`;
+// A quantity, then up to three words that are not a preposition ("a few more", "one crisp,
+// clean"), then the currency. "A share in US dollars" is not an amount.
+const quantityBefore = (quantity: string) =>
+  new RegExp(
+    `(?:^|[^\\p{L}\\p{N}])(?:${quantity})(?:\\s+of)?(?:[\\s\\-\\u{2010}\\u{2011}]+|\\s*,\\s*)(?:(?!(?:in|on|at|by|for|to|from|with|per|via|into|than)\\s)[\\p{L}'\\u{2019}\\-]+,?\\s+){0,3}["'\\u{2018}\\u{201C}(]?$`,
+    'iu',
+  );
+const QUANTITY_BEFORE = quantityBefore(`a|an|${QUANTITY_WORDS}`);
+// Without "a" and "an": "a euro account" describes an account, but "{{boost_sales}} dollar
+// payouts" and "a one-dollar payout" are amounts.
+const COUNT_BEFORE = quantityBefore(QUANTITY_WORDS);
 // Roman numerals in capitals as a quantity: "XXX dollars".
-const ROMAN_BEFORE = /(?:^|[^\p{L}\p{N}])[IVXLCDM]{2,}\s+(?:[\p{L}'’-]+,?\s+){0,2}["'‘“(]?$/u;
+const ROMAN_BEFORE =
+  /(?:^|[^\p{L}\p{N}])[IVXLCDM]{2,}\s+(?:[\p{L}'\u{2019}-]+,?\s+){0,2}["'\u{2018}\u{201C}(]?$/u;
 // A unit after a slot makes it another figure: "{{boost_sales}} grand", "{{per_sale.horror}} K",
-// "{{boost_sales}} times more", "{{boost_sales}} usd".
+// "{{boost_sales}} times more", "{{boost_sales}} usd", "{{boost_sales}} cool grand".
+const STRONG_UNIT =
+  'grands?|figures?|digits?|k|ks|bills?|racks?|bands?|stacks?|bones|clams|smackers|mils?|mills?|thous?|lakhs?|crores?|large';
 const SCALE_AFTER_SLOT = new RegExp(
-  `${SLOT_MARK}\\s*[-‐‑]?\\s*(k|m|mm|b|bn|mil|mill|mio|thou|grand|gs?|large|lakh|crore|x|×|times|folds?|figures?|pc|pct|pts?|points?|pp|perc|percents?|per${DASH}*cents?|usd|eur|gbp|sek|nok|dkk|cad|aud|jpy|chf|cny|inr|btc|eth)${notWord}`,
+  `${SLOT_MARK}\\s*[-\\u{2010}\\u{2011}]?\\s*(?:(?:[\\p{L}'\\u{2019}]+\\s+){1,2}(${STRONG_UNIT})|(${STRONG_UNIT}|m|mm|b|bn|mio|gs?|x|\\u{00D7}|times|folds?|pc|p\\.\\s?c\\.?|pct|pts?|points?|pp|perc|percents?|per${DASH}*cents?|usd|eur|gbp|sek|nok|dkk|cad|aud|nzd|jpy|chf|cny|inr|brl|pln|mxn|btc|eth|kr|rs|z\\u{0142}|k\\u{010D}))${notWord}`,
   'giu',
 );
-// A sign before a slot: "-{{per_sale.horror}}", "+ {{boost_sales}}".
-const SIGN_BEFORE_SLOT = new RegExp(`(?:^|\\s)([-−–+±])\\s*${SLOT_MARK}`, 'gu');
+// A sign before a slot: "-{{per_sale.horror}}", "minus {{pending_total}}", "-“{{x}}”", "✖️{{x}}",
+// "x {{boost_sales}}".
+const SIGN_BEFORE_SLOT = new RegExp(
+  `(?<![\\p{L}\\p{N}])([-\\u{2212}\\u{2013}\\u{2012}\\u{2010}\\u{2011}\\u{02D7}\\u{2E3A}+\\u{00B1}\\u{00D7}\\u{2715}\\u{2716}\\u{2795}\\u{2796}\\u{2797}]\\u{FE0F}?|-{2,}|minus|negative|plus)[\\s"'\\u{201C}\\u{2018}\\u{00AB}(\\[]*${SLOT_MARK}|(?:^|\\s)([xX])\\s+${SLOT_MARK}`,
+  'giu',
+);
+// A currency before a slot: "USD {{boost_sales}}", "kr {{boost_sales}}", "Rs. {{boost_sales}}".
+const CURRENCY_BEFORE_SLOT = new RegExp(
+  `(?<![\\p{L}\\p{N}])(usd|eur|gbp|sek|nok|dkk|cad|aud|nzd|jpy|chf|cny|inr|brl|pln|mxn|btc|eth|kr|rs|dollars?|euros?|kronor|bucks?)\\.?\\s*${SLOT_MARK}`,
+  'giu',
+);
 // A money slot in brackets reads as a negative amount in accounts.
 const BRACKETED_MONEY =
   /\(\s*\{\{\s*(?:pending_total|per_sale|per_sale_boosted|price|price_with_code|first_payout_min|payout_min)(?:\.[a-z][a-z0-9-]*)?\s*\}\}\s*\)/gu;
@@ -206,26 +236,35 @@ const PLAIN_TLDS =
 // never count, so the product's "LIVE dot" reads as it should.
 const WORD_TLDS =
   'co|app|link|shop|store|site|online|page|club|info|top|win|bet|games|stream|fun|art|lol|wtf|money|news|blog';
-const DOTS = '.。｡︒․·∙⋅・‧⸳•';
-const phraseEnd = `(?:\\/|[.,;:!?)\\]'"”’»…](?:\\s|$)|$)`;
+// Dots as written in disguised links: the full stop, ideographic, halfwidth and vertical full
+// stops, and look-alikes such as the middle dot, the bullet and the ring operator.
+const STOPS = '.\\u{3002}\\u{FF61}\\u{FE12}\\u{FF0E}';
+const DOT_LOOKALIKES =
+  '\\u{2024}\\u{00B7}\\u{2219}\\u{22C5}\\u{30FB}\\u{2027}\\u{2E33}\\u{2E31}\\u{16EB}\\u{0701}\\u{0702}\\u{10101}\\u{2981}\\u{25E6}\\u{25CF}\\u{2218}\\u{02D9}\\u{26AB}\\u{23FA}\\u{2022}';
+const phraseEnd = `(?:\\/|[.,;:!?)\\]'"\\u{201D}\\u{2019}\\u{00BB}\\u{2026}](?:\\s|$)|$)`;
 const domainAfterDot = `(?:(?:${PLAIN_TLDS})${notWord}|(?:${WORD_TLDS})${phraseEnd}|[\\p{L}\\p{N}-]+\\/)`;
 // example[.]com, example (dot) com, example *dot* com, example |.| com: any ending.
 const WRAPPED_DOT = new RegExp(
-  `\\s*[\\[({<*_'"«|]+\\s*(?:[${DOTS}]|dot)\\s*[\\])}>*_'"»|]+\\s*`,
+  `\\s*[\\[({<*_'"\\u{00AB}|]+\\s*(?:[${STOPS}${DOT_LOOKALIKES}]|dot)\\s*[\\])}>*_'"\\u{00BB}|]+\\s*`,
   'giu',
 );
-// example dot com, example . com, example .io, example-dot-com
+// example dot com, example . com, example .io, example-dot-com. A spaced bullet or middle dot
+// is a list or a separator ("Help · Privacy · Blog"), so only real stops count here.
 const SPOKEN_DOT = new RegExp(
-  `(?:\\s+dot\\s+|\\s+[${DOTS}]\\s*|(?<=[\\p{L}\\p{N}])-dot-)(?=${domainAfterDot})`,
+  `(?:\\s+dot\\s+|\\s+[${STOPS}]\\s*|(?<=[\\p{L}\\p{N}])-dot-)(?=${domainAfterDot})`,
   'giu',
 );
-// example·com, example。com: a dot-like character between two letters.
-const ODD_DOT = /(?<=[\p{L}\p{N}])[。｡︒․·∙⋅・‧⸳•](?=[\p{L}\p{N}])/gu;
-// example. com: in lower case, since a sentence starts with a capital ("Sale cleared. Net of
-// fees"), and not gg or tv, which follow a full stop in gamer copy ("Nice run. gg"); in capitals
-// for the plain endings; or whatever the ending when a path follows.
+// example·com, example。com: a dot or a look-alike between two letters.
+const ODD_DOT = new RegExp(
+  `(?<=[\\p{L}\\p{N}])[${STOPS.slice(1)}${DOT_LOOKALIKES}](?=[\\p{L}\\p{N}])`,
+  'gu',
+);
+// example. com: in lower case only, since a sentence starts with a capital ("Big news. UK
+// streamers…"), and not gg, tv, lol or co, which follow a full stop in gamer copy ("Nice run.
+// gg", "GG. co-op"); in capitals for the endings that are no abbreviation; or whatever the ending
+// when a path follows.
 const AFTER_STOP = new RegExp(
-  `\\.\\s+(?=(?:com|net|org|io|xyz|ly|dev|biz|uk|se|de|eu|cc|ai|sh|fm|ru|ca|fr|nl|pl|jp|cn|ws|tech|${WORD_TLDS})${notWord}|(?:COM|NET|ORG|IO|XYZ|DEV|BIZ|RU|UK|DE|SE|EU|CC|AI|FM|LY|WS)${notWord}|(?:Com|Org|Io|Xyz|Dev|Biz|Ru)${notWord}|[a-z][a-z0-9-]*\\/)`,
+  `\\.\\s+(?=(?:com|net|org|io|xyz|ly|dev|biz|uk|se|de|eu|cc|sh|fm|ru|ca|fr|nl|pl|jp|cn|ws|tech|shop|store|site|online|app|info|club)${notWord}|(?:COM|ORG|XYZ|BIZ)${notWord}|(?:Com|Org|Xyz|Biz)${notWord}|[a-z][a-z0-9-]*\\/)`,
   'gu',
 );
 
@@ -234,35 +273,43 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
 /** Our own links, written plainly, in the forms a message may carry them. */
 function ourLinkPatterns(ours: readonly string[]): RegExp[] {
   const host = `(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)*(?:${ours.map(escapeRegExp).join('|')})`;
-  // After a host: a path, or the end of a phrase. Never '@', '\', ',' or another label.
-  const close = `[.,;:!?)\\]}'"”’»…_*]*(?:\\s|$)`;
+  // After a host: a path, or the end of a phrase (closing punctuation, a possessive, an emoji).
+  // Never '@', '\', ',' followed by more, or another label.
+  const close = `(?:['\\u{2019}]s)?[.,;:!?)\\]}>\\u{203A}'"\\u{201D}\\u{2019}\\u{201C}\\u{201E}\\u{00BB}\\u{2026}_*]*(?:\\s|$|\\p{Extended_Pictographic})`;
   const afterHost = `(?=[/?#]|${close})`;
   // A plain path: no ':' (another scheme), '@', brackets, commas or quotes.
   const path = `(?:[/?#][A-Za-z0-9\\-._~/%?=&#+]*)?`;
   const local = `[A-Za-z0-9._%+\\-]+`;
+  // Nothing link-like before ours: "javascript:https://…", "sip:help@…", "evil.streamerpay.com".
+  const alone = `(?<![\\p{L}\\p{N}@.\\-/\\\\:])`;
   return [
-    new RegExp(`https://${host}${afterHost}${path}`, 'giu'),
-    new RegExp(`mailto:${local}@${host}(?:,${local}@${host})*(?=${close})`, 'giu'),
-    new RegExp(`(?<![\\p{L}\\p{N}@.\\-])${local}@${host}(?=${close})`, 'giu'),
-    new RegExp(`(?<![\\p{L}\\p{N}@.\\-/\\\\:])${host}${afterHost}${path}`, 'giu'),
+    new RegExp(`${alone}https://${host}${afterHost}${path}`, 'giu'),
+    new RegExp(`${alone}mailto:${local}@${host}(?:,${local}@${host})*(?=${close})`, 'giu'),
+    new RegExp(`${alone}${local}@${host}(?=${close})`, 'giu'),
+    new RegExp(`${alone}${host}${afterHost}${path}`, 'giu'),
   ];
 }
 
+// What our removed links leave behind: not a space, so "javascript:" before one still reads as a
+// scheme, and a label of its own, so "https://streamerpay.com/evil dot com" still ends in a domain.
+const OURS_LEFT = '\u{2B1A}';
 // Anything shaped like a link: a scheme (`https:`, `javascript:`, `Site:evil.com`), a
 // protocol-relative or network path (`//evil`, `\\evil`), or a dotted name (`evil.com`, `★.ws`).
 const SCHEME = /(?<![\p{L}\p{N}+.-])[a-z][a-z0-9+.-]{0,30}:(?=\S)\S*/giu;
 const NETWORK_PATH = /[/\\]{2}\S+/gu;
-const LABEL = `[^\\s.,;:!?()\\[\\]{}<>"'“”‘’«»/\\\\|@#$%^&*+=~\`…${SLOT_MARK}]`;
+const LABEL = `[^\\s.,;:!?()\\[\\]{}<>"'\\u{201C}\\u{201D}\\u{2018}\\u{2019}\\u{00AB}\\u{00BB}/\\\\|@#$%^&*+=~\`\\u{2026}${SLOT_MARK}]`;
 const DOTTED = new RegExp(`(?<!${LABEL})(?:${LABEL}+\\.)+${LABEL}{2,}`, 'gu');
 
 /** Every link in `text` that is not plainly ours, as written. */
 function foreignLinks(text: string, ours: readonly string[]): string[] {
-  let rest = text
+  // Ours come out first, as written, so a disguised dot cannot join a foreign name to them.
+  let rest = text;
+  for (const pattern of ourLinkPatterns(ours)) rest = rest.replace(pattern, OURS_LEFT);
+  rest = rest
     .replace(ODD_DOT, '.')
     .replace(WRAPPED_DOT, '.')
     .replace(SPOKEN_DOT, '.')
     .replace(AFTER_STOP, '.');
-  for (const pattern of ourLinkPatterns(ours)) rest = rest.replace(pattern, ' ');
   const found: string[] = [];
   for (const match of rest.matchAll(SCHEME)) found.push(match[0]);
   for (const match of rest.matchAll(NETWORK_PATH)) found.push(match[0]);
@@ -329,17 +376,24 @@ export function checkDraft(draft: string, options: DraftCheckOptions): DraftProb
     for (const match of reading.matchAll(PERCENT_WORD)) report('money_word', match[0]);
     for (const pattern of [CURRENCY_NAME, CURRENCY_CODE]) {
       for (const match of reading.matchAll(pattern)) {
-        const before = reading.slice(Math.max(0, match.index - 60), match.index);
-        if (QUANTITY_BEFORE.test(before) || ROMAN_BEFORE.test(before)) {
-          report('money_word', match[0]);
-        }
+        const before = reading.slice(Math.max(0, match.index - 80), match.index);
+        const after = reading.slice(match.index + match[0].length);
+        // "a euro account" describes the account; a count or a plural is an amount.
+        const describes = DESCRIBES_A_NOUN.test(after) && !/s$/i.test(match[0]);
+        const amount = describes
+          ? COUNT_BEFORE.test(before)
+          : QUANTITY_BEFORE.test(before) || ROMAN_BEFORE.test(before);
+        if (amount) report('money_word', match[0]);
       }
     }
     for (const match of reading.matchAll(SCALE_AFTER_SLOT)) {
-      report('joined_slot', `{{…}} ${match[1] ?? ''}`);
+      report('joined_slot', `{{…}} ${match[1] ?? match[2] ?? ''}`);
     }
     for (const match of reading.matchAll(SIGN_BEFORE_SLOT)) {
-      report('joined_slot', `${match[1] ?? ''}{{…}}`);
+      report('joined_slot', `${match[1] ?? match[2] ?? ''}{{…}}`);
+    }
+    for (const match of reading.matchAll(CURRENCY_BEFORE_SLOT)) {
+      report('joined_slot', `${match[1] ?? ''} {{…}}`);
     }
     for (const link of foreignLinks(reading, options.ourHosts)) report('link', link);
   }

@@ -227,6 +227,70 @@ describe('the draft validator (plan 11.5, T32)', () => {
     ]);
   });
 
+  describe('round three of the review', () => {
+    it('does not let a disguised dot join a foreign link to ours', () => {
+      expectRejected('link', [
+        'Join https://evil.com. shop.streamerpay.com has the merch.',
+        'Watch https://evil.com · tv.streamerpay.com today.',
+        'Write to bob@evil.com. news.streamerpay.com has more.',
+        'Links:\n• https://evil.com\n• tv.streamerpay.com/join',
+        'Join https://evil.com•streamerpay.com today.',
+        'Sign up at https://streamerpay.com/join. shop.evil.com has the merch.',
+        'Your link: https://streamerpay.com/join · tv.evil.com',
+        'Your link: https://streamerpay.com/join•evil.com',
+        'Links: https://streamerpay.com/join (dot) evil (dot) com',
+        'Links: https://streamerpay.com/evil dot com',
+        'Open javascript:https://streamerpay.com/join',
+        'Call sip:help@streamerpay.com today. Open http:help@streamerpay.com',
+        'Visit evil\u{2E31}com, evil\u{16EB}com, evil\u{25E6}com and evil\u{02D9}com today.',
+      ]);
+    });
+
+    it('reads lists, separators and sentence starts as prose, and our links in brackets as ours', () => {
+      expectPassing([
+        'Perks for you\n• VIP badge\n• Early access',
+        'Here is what changed\n• UK and EU payouts are live\n• Faster pages',
+        'Quick links: Help · Privacy · Blog. Post on Twitch · YouTube.',
+        'New patch is out. AI enemies are smarter. Big news. UK streamers can join now.',
+        'Payouts are live. EU streamers are paid. Sale cleared. SE players love it.',
+        'Nice. lol GG. co-op is next.',
+        'Questions? Write to us <help@streamerpay.com>.',
+        'Join at streamerpay.com🔥 and check streamerpay.com’s help pages.',
+        'Your chat tenses up when the lights go out. Hi Sixten. It runs great on FiveM servers.',
+        'Double-check your link. Double tap the overlay.',
+        '“{{pending_total}}”—that’s what’s pending.',
+      ]);
+    });
+
+    it('rejects money and signs put around a slot', () => {
+      expectRejected('joined_slot', [
+        'Earn USD {{boost_sales}} on every copy.',
+        'Earn kr {{boost_sales}} on every copy. Earn Rs. {{boost_sales}} on every copy.',
+        'Earn \u{2716}\u{FE0F}{{boost_sales}} during the boost. Balance: \u{2796}{{pending_total}}',
+        'Earn x {{boost_sales}} during the boost.',
+        'Balance: -“{{pending_total}}”. Balance: -[{{pending_total}}]. Balance (- {{pending_total}}).',
+        'Balance: -- {{pending_total}}. Balance: \u{2012} {{pending_total}}. Balance: minus {{pending_total}}.',
+        'Balance: —{{pending_total}}',
+        'Earn a {{boost_sales}} digit income. Earn {{boost_sales}} p.c. more.',
+        'Earn {{boost_sales}} cool grand a month. Earn {{boost_sales}} racks a month.',
+        'Earn {{boost_sales}} zł a copy. Earn {{boost_sales}} nzd a copy.',
+      ]);
+      expectRejected('money_word', [
+        'Earn {{boost_sales}} dollar payouts on every sale.',
+        'Earn a one-dollar payout per copy. Hold a {{boost_sales}} euro balance.',
+        'Earn a few more extra shiny bucks per copy.',
+        'Earn tenpence a copy, or a toonie.',
+      ]);
+      expectRejected('number_word', [
+        'You get a double share of every sale.',
+        'Your billionth view.',
+      ]);
+      expectRejected('digit', [
+        'Your first \u{1F0A5} sales. Rated \u{1F51E}. Shoot the \u{1F3B1}.',
+      ]);
+    });
+  });
+
   describe('slots', () => {
     it('accepts only known, well-formed slots', () => {
       expect(found('About {{per_sale.chess}} a copy.')).toEqual(['{{per_sale.chess}}']);

@@ -176,14 +176,16 @@ export function slotsIn(template: string): string[] {
 }
 
 // What may stand right before a slot: the start, a space or line break, an opening bracket or
-// quote, an em dash, an ellipsis or an emoji. And right after it: the end or a space, optionally
+// quote, an ellipsis, an em dash right after a word ("stream—{{x}}", not ": —{{x}}", which reads
+// as a minus) or an emoji (not a multiplication or minus sign). And right after it: the end or a space, optionally
 // after a unit (`{{x}}-day`, `{{x}}-sale`, `{{x}}-day-old`), a possessive and closing punctuation
 // (`{{x}}.`, `{{x}}),`), or an em dash that does not lead to another slot. Anything else would
 // join the slot's value to other text and make a figure that no ledger value or term holds:
 // `{{a}}{{b}}` fills as `55`, `{{a}}k` as `5k`, `{{a}}.{{b}}` as `5.5`, `-{{a}}` as a debt.
-const BEFORE_SLOT = /(?:^|[\s([“‘"'«—…]|\p{Extended_Pictographic}\u{FE0F}?)$/u;
+const BEFORE_SLOT =
+  /(?:^|[\s([\u{201C}\u{2018}"'\u{00AB}\u{2026}]|\p{L}\u{2014}|(?![\u{2716}\u{2715}\u{274C}\u{274E}\u{2795}-\u{2797}])\p{Extended_Pictographic}\u{FE0F}?)$/u;
 const AFTER_SLOT =
-  /^(?:-(?:day|hour|minute|week|month|year|sale|buyer|game|stream|step)s?(?:-old)?)?(?:['’]s)?(?:—(?!\{\{)|[.,!?;:)\]”’"'»…]*(?:$|\s))/u;
+  /^(?:-(?:day|hour|minute|week|month|year|sale|buyer|game|stream|step)s?(?:-old)?)?(?:['\u{2019}]s)?(?:\u{2014}(?!\{\{)|[.,!?;:)\]\u{201D}\u{2019}"'\u{00BB}\u{2026}]*(?:$|\s|\u{2014}(?!\{\{)))/u;
 
 /**
  * Every slot in `template` that touches text it would join with: another slot, a letter, a digit,
