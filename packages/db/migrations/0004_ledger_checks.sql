@@ -66,7 +66,7 @@ CREATE FUNCTION ledger_current_xact() RETURNS bigint
 LANGUAGE sql VOLATILE
 AS $$ SELECT pg_current_xact_id()::text::bigint $$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION ledger_current_xact() TO sp_app, sp_definer;
+GRANT EXECUTE ON FUNCTION ledger_current_xact() TO sp_app;
 --> statement-breakpoint
 CREATE FUNCTION ledger_group_stamp() RETURNS trigger
 LANGUAGE plpgsql
@@ -86,7 +86,7 @@ CREATE FUNCTION ledger_is_fee(p_line text) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$ SELECT p_line IN ('unreturned_fee', 'dispute_fee', 'dispute_fee_returned') $$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION ledger_is_fee(text) TO sp_app, sp_definer;
+GRANT EXECUTE ON FUNCTION ledger_is_fee(text) TO sp_app;
 --> statement-breakpoint
 
 -- What is left of a line: its amount, plus every line that reverses it, plus every line that
@@ -106,7 +106,7 @@ AS $$
   FROM ledger_entries o WHERE o.id = p_entry
 $$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION ledger_line_remaining(uuid) TO sp_app, sp_definer;
+GRANT EXECUTE ON FUNCTION ledger_line_remaining(uuid) TO sp_app;
 --> statement-breakpoint
 
 -- The order's lines that a refund must reverse: every line of its sale, boost, void and
@@ -122,7 +122,7 @@ AS $$
     AND e.reverses_entry_id IS NULL
 $$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION ledger_order_originals(uuid) TO sp_app, sp_definer;
+GRANT EXECUTE ON FUNCTION ledger_order_originals(uuid) TO sp_app;
 --> statement-breakpoint
 
 CREATE FUNCTION ledger_check_group(p_group uuid) RETURNS void
@@ -411,7 +411,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION ledger_check_group(uuid) TO sp_app, sp_definer;
+GRANT EXECUTE ON FUNCTION ledger_check_group(uuid) TO sp_app;
 --> statement-breakpoint
 
 CREATE FUNCTION ledger_group_balanced() RETURNS trigger

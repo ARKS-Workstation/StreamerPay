@@ -57,6 +57,13 @@
       "when": 1796722150157,
       "tag": "0007_definer_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796722936583,
+      "tag": "0008_definer_lockdown",
+      "breakpoints": true
     }
   ]
 }

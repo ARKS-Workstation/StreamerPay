@@ -212,7 +212,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION ledger_check_referrals(uuid) TO sp_app, sp_definer;
+GRANT EXECUTE ON FUNCTION ledger_check_referrals(uuid) TO sp_app;
 --> statement-breakpoint
 CREATE FUNCTION ledger_referrals_followed() RETURNS trigger
 LANGUAGE plpgsql

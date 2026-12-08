@@ -122,3 +122,11 @@ export const referralVoids = pgTable('referral_voids', {
     .references(() => users.id),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Who may act as a founder in the definer functions (migrations/0007_definer_functions.sql). */
+export const founders = pgTable('founders', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+});

@@ -202,7 +202,7 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
       await asApp(db.sql, async (tx) => {
         await tx`
           INSERT INTO audit_log (actor, action, entity, before, after, reason)
-          VALUES ('founder:0190a1b2-0000-7000-8000-000000000000', 'referral.correct',
+          VALUES ('founder:0190a1b2-0000-7000-8000-000000000000', 'variant.approve',
             'referral:0190a1b2-0000-7000-8000-000000000001', ${tx.json({ referrer: 'a' })},
             ${tx.json({ referrer: 'b' })}, 'wrong link')
         `;

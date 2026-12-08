@@ -10,7 +10,7 @@ PostgreSQL 16, managed by plain SQL migrations in `packages/db/migrations`. The 
 | `sp_app`      | No         | What the web, api and worker services act as. It reads and writes data only where a migration grants it, and it cannot create or change objects. Append-only tables give it only INSERT and SELECT.                                           |
 | `sp_definer`  | No         | Owns the `SECURITY DEFINER` functions. These are the only path for changes `sp_app` may not make directly, such as referral corrections and code reassignment.                                                                                |
 
-The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them. `0006_definer_roles.sql` makes `sp_migrator` a member of `sp_definer`; the runner runs only these two, listed by name, as the connecting user.
+The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them. `0006_definer_roles.sql` makes `sp_migrator` a member of `sp_definer`, and `0008_definer_lockdown.sql` takes back `sp_definer`'s CREATE on the schema once its functions exist. The runner starts these three, listed by name, as the connecting user and every other migration as `sp_migrator`. That only picks the starting role (a file could `RESET ROLE`), so every migration is reviewed, and in production the migrate login is a member of `sp_migrator`, not a superuser; the role migrations need an admin login.
 
 No function in the `public` schema is callable by PUBLIC: every role that needs one has its own `GRANT EXECUTE`, and a test checks this. (`0000_roles` tried to set this with `ALTER DEFAULT PRIVILEGES ... IN SCHEMA public`, which cannot revoke the global default; `0006` and `0007` fixed it.)
 
@@ -20,7 +20,7 @@ The `SECURITY DEFINER` functions (`0007_definer_functions`), each owned by `sp_d
 - `record_referral_void(recruit, reason, founder)`: records a confirmed self-referral with the confirming founder (P33). Moving the referral lines still held is the identity-check job's posting.
 - `reassign_code(code, new_creator, reason, founder)`: hands a code to another creator only before the code has any credited sale (P13).
 
-Each runs under READ COMMITTED, needs a reason and an existing founder, and takes the same advisory lock as the ledger check or order update it must not race. `sp_definer` holds only the privileges these functions need.
+Each runs under READ COMMITTED, needs a reason and a founder on the `founders` list (which only the owners fill; the application can only read it), and takes the same advisory lock as the ledger check or order update it must not race. A paid order still awaiting attribution counts as a sale, and marking an order paid through a code takes the code's lock and its owner's referral lock. Only these functions may write `referral.correct`, `referral.void` and `code.reassign` audit entries. `sp_definer` holds only the privileges these functions need and cannot create objects.
 
 In deployment, the database administrator creates one login user per purpose and makes it a member of the role it needs:
 

@@ -18,11 +18,13 @@ function asAppCommitted<T>(
 describe('definer functions (plan 4.2, T48, P13, P33)', () => {
   const db = useMigratedDatabase();
 
+  /** A user on the founders list, as the owners add them (not the application). */
   async function founder(name: string): Promise<string> {
     const [row] = await db.sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized)
       VALUES (${`${name}@group.test`}, ${`${name}@group.test`}) RETURNING id
     `;
+    await db.sql`INSERT INTO founders (user_id) VALUES (${row?.id ?? ''})`;
     return row?.id ?? '';
   }
 
@@ -95,6 +97,131 @@ describe('definer functions (plan 4.2, T48, P13, P33)', () => {
   it('keep the correction window equal to referral_correction_days in @sp/config', async () => {
     const [row] = await db.sql<{ days: number }[]>`SELECT referral_correction_days() AS days`;
     expect(row?.days).toBe(terms.referral_correction_days);
+  });
+
+  describe('review of M0.14', () => {
+    it('counts a paid sale still awaiting attribution as the first sale, for corrections and reassignments', async () => {
+      const f = await founder('rv_pending');
+      const order = await seedPaidOrder(db.sql, 'rvpending', { attribution: null });
+      const { creatorId: other } = await seedCreator(db.sql, 'rvpending_o');
+      await db.sql`UPDATE creators SET created_at = now() - interval '2 days' WHERE id = ${other}`;
+      await expect(
+        asAppCommitted(
+          db.sql,
+          (tx) => tx`SELECT correct_referral(${order.creatorId}, ${other}, 'x', ${f})`,
+        ),
+      ).rejects.toThrow(/after the streamer's first credited sale/);
+      await expect(
+        asAppCommitted(
+          db.sql,
+          (tx) => tx`SELECT reassign_code(${order.codeId}, ${other}, 'x', ${f})`,
+        ),
+      ).rejects.toThrow(/only before it has any credited sale/);
+      expect(await auditFor(`referral:${order.creatorId}`)).toHaveLength(0);
+    });
+
+    it('measures the correction window at the moment of the correction, not the transaction start', async () => {
+      const f = await founder('rv_clock');
+      const { other, recruit } = await referredRecruit('rvclock');
+      await db.sql`
+        UPDATE creators SET created_at = clock_timestamp()
+          - make_interval(days => ${terms.referral_correction_days}) + interval '1 second'
+        WHERE id = ${recruit}
+      `;
+      await db.sql`
+        UPDATE creators SET created_at = now() - make_interval(days => ${terms.referral_correction_days + 5})
+        WHERE id IN (${other}, (SELECT referrer_creator_id FROM referrals WHERE referred_creator_id = ${recruit}))
+      `;
+      await expect(
+        asAppCommitted(db.sql, async (tx) => {
+          await tx`SELECT pg_sleep(1.5)`;
+          await tx`SELECT correct_referral(${recruit}, ${other}, 'late', ${f})`;
+        }),
+      ).rejects.toThrow(/can be corrected only within 30 days of sign-up/);
+    });
+
+    it('serializes a payment through a code with a correction and with a reassignment', async () => {
+      const f = await founder('rv_race');
+      /** A payment through the code, inserted and held open for 0.4 s before it commits. */
+      const holdPayment = async (codeId: string, buyer: string) => {
+        const [user] = await db.sql<{ id: string }[]>`
+          INSERT INTO users (email, email_normalized) VALUES (${`${buyer}@b.test`}, ${`${buyer}@b.test`})
+          RETURNING id
+        `;
+        return db.sql.begin(async (tx) => {
+          await tx`
+            INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, status,
+              list_price_cents, discount_cents, price_cents, snapshot, tax_cents, total_cents,
+              fee_cents, n_cents, paid_at)
+            SELECT ${user?.id ?? ''}, id, ${codeId}, 'link', 'paid', 2999, 300, 2699, ${tx.json({})},
+              0, 2699, 159, 2540, now()
+            FROM games WHERE slug = 'horror'
+          `;
+          await tx`SELECT pg_sleep(0.4)`;
+        });
+      };
+      const codeFor = async (creatorId: string, code: string) => {
+        const [row] = await db.sql<{ id: string }[]>`
+          INSERT INTO creator_codes (creator_id, code, is_primary) VALUES (${creatorId}, ${code}, true)
+          RETURNING id
+        `;
+        return row?.id ?? '';
+      };
+
+      // The correction waits for the payment, then sees the sale and refuses.
+      const { other, recruit } = await referredRecruit('rvrace');
+      const recruitCode = await codeFor(recruit, 'RVRACE_REC');
+      const payment = holdPayment(recruitCode, 'rvrace_buyer');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const correction = asAppCommitted(
+        db.sql,
+        (tx) => tx`SELECT correct_referral(${recruit}, ${other}, 'x', ${f})`,
+      );
+      const first = await Promise.allSettled([payment, correction]);
+      expect(first.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+
+      // The reassignment waits for the payment, then sees the sale and refuses.
+      const { creatorId: holder } = await seedCreator(db.sql, 'rvrace_h');
+      const { creatorId: claimant } = await seedCreator(db.sql, 'rvrace_c');
+      const heldCode = await codeFor(holder, 'RVRACE_HELD');
+      const payment2 = holdPayment(heldCode, 'rvrace_buyer2');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const reassign = asAppCommitted(
+        db.sql,
+        (tx) => tx`SELECT reassign_code(${heldCode}, ${claimant}, 'x', ${f})`,
+      );
+      const second = await Promise.allSettled([payment2, reassign]);
+      expect(second.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    });
+
+    it('lets only the definer functions write their audit actions', async () => {
+      const f = await founder('rv_forge');
+      for (const action of ['referral.correct', 'referral.void', 'code.reassign']) {
+        await expect(
+          asApp(
+            db.sql,
+            (tx) => tx`
+              INSERT INTO audit_log (actor, action, entity, reason)
+              VALUES (${`founder:${f}`}, ${action}, 'referral:x', 'forged')
+            `,
+          ),
+        ).rejects.toThrow(/only the definer functions write/);
+      }
+    });
+
+    it("keeps the founders list out of the application's hands and sp_definer out of the schema", async () => {
+      const [user] = await db.sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized) VALUES ('rvf@x.test', 'rvf@x.test') RETURNING id
+      `;
+      await expect(
+        asApp(db.sql, (tx) => tx`INSERT INTO founders (user_id) VALUES (${user?.id ?? ''})`),
+      ).rejects.toThrow(/permission denied/);
+      const [row] = await db.sql<{ create: boolean; ledger: boolean }[]>`
+        SELECT has_schema_privilege('sp_definer', 'public', 'CREATE') AS create,
+          has_function_privilege('sp_definer', 'ledger_check_group(uuid)', 'EXECUTE') AS ledger
+      `;
+      expect(row).toEqual({ create: false, ledger: false });
+    });
   });
 
   describe('correct_referral (T48)', () => {
@@ -175,7 +302,7 @@ describe('definer functions (plan 4.2, T48, P13, P33)', () => {
           db.sql,
           (tx) => tx`SELECT correct_referral(${recruit}, ${referrer}, 'missed link', ${referrer})`,
         ),
-      ).rejects.toThrow(/unknown founder/);
+      ).rejects.toThrow(/is not a founder/);
       await asAppCommitted(
         db.sql,
         (tx) => tx`SELECT correct_referral(${recruit}, ${referrer}, 'missed link', ${f})`,
@@ -268,8 +395,8 @@ describe('definer functions (plan 4.2, T48, P13, P33)', () => {
       expect(row).toEqual({ creator_id: real, is_primary: true });
       expect((await auditFor(`creator_code:${code?.id ?? ''}`))[0]).toMatchObject({
         action: 'code.reassign',
-        before: { creator_id: impostor, code: 'FAMOUSCHANNEL' },
-        after: { creator_id: real, code: 'FAMOUSCHANNEL' },
+        before: { creator_id: impostor, code: 'FAMOUSCHANNEL', is_primary: true },
+        after: { creator_id: real, code: 'FAMOUSCHANNEL', is_primary: true },
       });
     });
 
