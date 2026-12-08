@@ -45,6 +45,10 @@ export const ledgerEntryGroups = pgTable('ledger_entry_groups', {
   kind: text('kind', { enum: LEDGER_GROUP_KINDS }).notNull(),
   orderId: uuid('order_id').references(() => orders.id),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** The top-level transaction that posted the group; set by a trigger (0004_ledger_checks). */
+  createdXact: bigint('created_xact', { mode: 'bigint' })
+    .notNull()
+    .default(sql`pg_current_xact_id()::text::bigint`),
 });
 
 export const ledgerEntries = pgTable('ledger_entries', {

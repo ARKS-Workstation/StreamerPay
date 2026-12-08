@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type postgres from 'postgres';
+import postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -1334,7 +1334,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       });
       // Not while the order is still credited.
       await expect(post(reattribution(f, sale.entries, boost.entries))).rejects.toThrow(
-        /follows a change of the order's attribution away from credited/,
+        /follows a change of the order's attribution from credited to self_purchase/,
       );
       // Not to the platform instead of the publisher.
       await expect(
@@ -1386,6 +1386,137 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
         lines: reversalOf(left),
       });
       expect(refund.created).toBe(true);
+    });
+  });
+
+  describe('review round 3', () => {
+    it('makes a failed refund or won dispute on a self-purchase bring its reattribution along', async () => {
+      const f = await seedPaidOrder(db.sql, 'r3won');
+      const sale = await postSale(f);
+      const boost = await postBoost({
+        key: `boost:${f.orderId}`,
+        kind: 'boost',
+        orderId: f.orderId,
+        lines: boostLines(f),
+      });
+      const withdrawn = await post({
+        key: 'dispute:dp_r3:withdrawn',
+        kind: 'dispute_withdrawn',
+        orderId: f.orderId,
+        lines: [...reversalOf(sale.entries), ...reversalOf(boost.entries)],
+      });
+      // The self-purchase match while everything is reversed: nothing to move, and an empty
+      // reattribution is refused so it cannot use up the order's one reattribution.
+      await expect(
+        db.sql.begin(async (tx) => {
+          await tx`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+          await insertEntryGroup(tx, {
+            key: `reattribution:${f.orderId}`,
+            kind: 'reattribution',
+            orderId: f.orderId,
+            lines: [
+              {
+                accountType: 'publisher',
+                accountId: f.publisherId,
+                line: 'publisher_share',
+                amountCents: 0n,
+                availableAt,
+              },
+            ],
+          });
+        }),
+      ).rejects.toThrow(/moves a commission, referral or boost that is still there/);
+      await db.sql`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+      // Winning the dispute alone would put the commission, referral and boost back.
+      await expect(
+        post({
+          key: 'dispute:dp_r3:reinstated',
+          kind: 'dispute_reinstated',
+          orderId: f.orderId,
+          lines: negationOf(withdrawn.entries),
+        }),
+      ).rejects.toThrow(/is not credited: post its reattribution in the same transaction/);
+      await db.sql.begin(async (tx) => {
+        await insertEntryGroup(tx, {
+          key: 'dispute:dp_r3:reinstated',
+          kind: 'dispute_reinstated',
+          orderId: f.orderId,
+          lines: negationOf(withdrawn.entries),
+        });
+        await insertEntryGroup(tx, {
+          key: `reattribution:${f.orderId}`,
+          kind: 'reattribution',
+          orderId: f.orderId,
+          lines: [
+            ...reversalOf(sale.entries.slice(0, 2)),
+            ...reversalOf(boost.entries),
+            {
+              accountType: 'publisher',
+              accountId: f.publisherId,
+              line: 'publisher_share',
+              amountCents: 762n,
+              availableAt,
+            },
+            { accountType: 'platform', line: 'platform_share', amountCents: 127n, availableAt },
+          ],
+        });
+      });
+      const [creators] = await db.sql<{ cents: string }[]>`
+        SELECT coalesce(sum(amount_cents), 0)::text AS cents FROM ledger_entries
+        WHERE order_id = ${f.orderId} AND account_type = 'creator'
+      `;
+      expect(creators?.cents).toBe('0');
+    });
+
+    it('keeps one transaction per posting even when several arrive in one message', async () => {
+      const f = await seedPaidOrder(db.sql, 'r3onemsg');
+      const group = randomUUID();
+      const line = (position: number, cents: number) => `
+        INSERT INTO ledger_entries (entry_group_id, position, order_id, account_type, line,
+          amount_cents, available_at)
+        VALUES ('${group}', ${position}, '${f.orderId}', 'company_cost', 'unreturned_fee', ${cents}, now());`;
+      // One simple-query message, two transactions: they share transaction_timestamp().
+      const single = postgres(db.url, { max: 1, onnotice: () => undefined });
+      try {
+        await expect(
+          single.unsafe(`
+            BEGIN;
+            INSERT INTO ledger_entry_groups (id, idempotency_key, kind, order_id)
+            VALUES ('${group}', 'cost:r3onemsg', 'cost', '${f.orderId}');
+            ${line(0, -159)}
+            COMMIT;
+            BEGIN;
+            ${line(1, 100000)}
+            COMMIT;
+          `),
+        ).rejects.toThrow(/only in the transaction that creates it/);
+      } finally {
+        await single.end();
+      }
+      const [count] = await db.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM ledger_entries WHERE entry_group_id = ${group}
+      `;
+      expect(count?.n).toBe(1);
+    });
+
+    it('refuses an empty or NULL attribution after the sale, and lets the payment post the sale first', async () => {
+      const f = await seedPaidOrder(db.sql, 'r3null');
+      await postSale(f);
+      await expect(
+        db.sql`UPDATE orders SET attribution = NULL WHERE id = ${f.orderId}`,
+      ).rejects.toThrow(/attribution is fixed once its sale is posted/);
+
+      // The payment transaction may post the sale and then write the attribution.
+      const g = await seedPaidOrder(db.sql, 'r3order', { attribution: null });
+      await db.sql.begin(async (tx) => {
+        await insertEntryGroup(tx, {
+          key: `alloc:${g.orderId}`,
+          kind: 'sale',
+          orderId: g.orderId,
+          lines: saleLines(g),
+        });
+        await tx`UPDATE orders SET attribution = 'credited' WHERE id = ${g.orderId}`;
+      });
     });
   });
 

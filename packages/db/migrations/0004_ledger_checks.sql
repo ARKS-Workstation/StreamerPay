@@ -56,12 +56,23 @@ CREATE UNIQUE INDEX ledger_entry_groups_one_reattribution ON ledger_entry_groups
   WHERE kind = 'reattribution';
 --> statement-breakpoint
 
--- A group's time is its transaction's, so a line can tell whether its group is from this transaction.
+-- The top-level transaction that created a group, so a line can tell whether its group is from
+-- this transaction. (A timestamp is not enough: transactions sent in one simple-query message share
+-- one transaction_timestamp().) Savepoints report the top-level ID too.
+ALTER TABLE ledger_entry_groups
+  ADD COLUMN created_xact bigint NOT NULL DEFAULT pg_current_xact_id()::text::bigint;
+--> statement-breakpoint
+CREATE FUNCTION ledger_current_xact() RETURNS bigint
+LANGUAGE sql VOLATILE
+AS $$ SELECT pg_current_xact_id()::text::bigint $$;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION ledger_current_xact() TO sp_app, sp_definer;
+--> statement-breakpoint
 CREATE FUNCTION ledger_group_stamp() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  NEW.created_at := transaction_timestamp();
+  NEW.created_xact := ledger_current_xact();
   RETURN NEW;
 END
 $$;
@@ -265,13 +276,22 @@ BEGIN
 
   ELSIF g.kind = 'void' THEN
     expected := 0;
+    IF NOT EXISTS (SELECT 1 FROM ledger_entries WHERE entry_group_id = p_group
+                   AND reverses_entry_id IS NOT NULL AND amount_cents <> 0) THEN
+      RAISE EXCEPTION 'a void moves a referral share that is still there' USING ERRCODE = 'check_violation';
+    END IF;
 
   ELSIF g.kind = 'reattribution' THEN
     expected := 0;
     -- A self-purchase found after the sale (plan 13): the commission goes to the publisher and the
     -- referral share to the platform, as on any self-purchase (plan 5.2), and the boost is taken back.
-    IF o.attribution IS NOT DISTINCT FROM 'credited' THEN
-      RAISE EXCEPTION 'a reattribution follows a change of the order''s attribution away from credited'
+    IF o.attribution IS DISTINCT FROM 'self_purchase' THEN
+      RAISE EXCEPTION 'a reattribution follows a change of the order''s attribution from credited to self_purchase'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ledger_entries WHERE entry_group_id = p_group
+                   AND reverses_entry_id IS NOT NULL AND amount_cents <> 0) THEN
+      RAISE EXCEPTION 'a reattribution moves a commission, referral or boost that is still there'
         USING ERRCODE = 'check_violation';
     END IF;
     SELECT string_agg(DISTINCT r.line, ', ') INTO bad
@@ -378,6 +398,16 @@ BEGIN
     RAISE EXCEPTION 'ledger group % (%) sums to % cents but must sum to %', p_group, g.kind, total, expected
       USING ERRCODE = 'check_violation';
   END IF;
+
+  -- Whatever was posted, nothing a streamer earns stands on an order that is not credited (plan
+  -- 5.7): a failed refund or a won dispute on a reattributed order brings its reattribution along.
+  IF o.attribution IS DISTINCT FROM 'credited' AND EXISTS (
+    SELECT 1 FROM ledger_order_originals(g.order_id) x
+    WHERE x.line IN ('commission', 'referral', 'boost') AND x.remaining <> 0
+  ) THEN
+    RAISE EXCEPTION 'order % is not credited: post its reattribution in the same transaction', g.order_id
+      USING ERRCODE = 'check_violation';
+  END IF;
 END
 $$;
 --> statement-breakpoint
@@ -420,7 +450,7 @@ DECLARE
   source record;
 BEGIN
   -- A posting is written whole in one transaction; nothing is added to it later.
-  IF (SELECT created_at FROM ledger_entry_groups WHERE id = NEW.entry_group_id) IS DISTINCT FROM transaction_timestamp() THEN
+  IF (SELECT created_xact FROM ledger_entry_groups WHERE id = NEW.entry_group_id) IS DISTINCT FROM ledger_current_xact() THEN
     RAISE EXCEPTION 'lines are added to a posting only in the transaction that creates it'
       USING ERRCODE = 'check_violation';
   END IF;
@@ -522,8 +552,11 @@ BEGIN
     RAISE EXCEPTION 'change an order''s attribution under READ COMMITTED' USING ERRCODE = 'check_violation';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('ledger-order:' || NEW.id::text, 0));
-  IF EXISTS (SELECT 1 FROM ledger_entry_groups WHERE order_id = NEW.id AND kind = 'sale')
-     AND NOT (OLD.attribution = 'credited' AND NEW.attribution = 'self_purchase') THEN
+  -- A sale this transaction posted is checked against the final attribution at COMMIT instead.
+  IF EXISTS (SELECT 1 FROM ledger_entry_groups WHERE order_id = NEW.id AND kind = 'sale'
+             AND created_xact <> ledger_current_xact())
+     AND NOT (OLD.attribution IS NOT DISTINCT FROM 'credited'
+              AND NEW.attribution IS NOT DISTINCT FROM 'self_purchase') THEN
     RAISE EXCEPTION 'order %''s attribution is fixed once its sale is posted; only a later self-purchase match changes it',
       NEW.id USING ERRCODE = 'check_violation';
   END IF;
@@ -547,7 +580,7 @@ BEGIN
     SELECT 1 FROM ledger_order_originals(NEW.id) x WHERE x.line IN ('commission', 'referral', 'boost')
       AND x.remaining <> 0
   ) THEN
-    RAISE EXCEPTION 'order % is no longer credited: post its reattribution in the same transaction', NEW.id
+    RAISE EXCEPTION 'order % is not credited: post its reattribution in the same transaction', NEW.id
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
