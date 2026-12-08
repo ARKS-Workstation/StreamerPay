@@ -25,7 +25,8 @@ describe('the signed lead token on the sequence button', () => {
     const token = leadToken(keyring, { leadId: uuidv7(), messageId: uuidv7() });
     const other = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
     const [version, body] = token.split('.') as [string, string];
-    const flipped = `${version}.${body.slice(0, -2)}${body.endsWith('AA') ? 'AB' : 'AA'}`;
+    // A character in the middle: every bit of it is data (the last may carry spare bits).
+    const flipped = `${version}.${body.slice(0, 10)}${body[10] === 'A' ? 'B' : 'A'}${body.slice(11)}`;
     for (const bad of [null, undefined, '', 'preview', flipped, `2.${body}`, `${token}x`]) {
       expect(readLeadToken(keyring, bad)).toBeNull();
     }
