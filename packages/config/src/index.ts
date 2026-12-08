@@ -20,3 +20,4 @@ export {
   type BaseEnvironment,
   type ServiceEnvironment,
 } from './environment';
+export { ROUTE_LIMITS, type Limit, type RateLimitedRoute, type RouteLimits } from './rate-limits';

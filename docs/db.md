@@ -136,6 +136,14 @@ The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss
 - `worker_heartbeats` (migration `0014_worker_heartbeats`): the `heartbeat` job writes the time every minute.
 - On SIGTERM the worker stops taking jobs and lets running ones finish, up to 30 seconds.
 
+## Rate limits
+
+Migration `0015_rate_limits` (plan 3.10). One limiter, `createRateLimiter` in `@sp/db`, serves both services: the api through the `rateLimited(route)` preHandler and the web app through `withRateLimit(route, handler)`. The limits live in one table, `ROUTE_LIMITS` in `@sp/config`, per route and per IP and/or account (or email address, or device code, before there is an account).
+
+- Each limit is a fixed window counted in `rate_limit_hits` with one atomic upsert, so every instance shares one count. Over a limit, the answer is 429 with `Retry-After` and the shared error body (`rate_limited`).
+- A bucket stores only a keyed hash of its subject (`rateLimitHash` under the current IP-hash key). A request without a client IP counts in one shared bucket, so a missing proxy header fails safe.
+- The worker's `rate-limit-prune` job deletes windows older than a day, hourly.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

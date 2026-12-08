@@ -6,9 +6,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   // Workspace packages ship TypeScript source.
-  transpilePackages: ['@sp/config', '@sp/domain', '@sp/integrations'],
-  // pino and Sentry run on the server only, from node_modules.
-  serverExternalPackages: ['pino', '@sentry/node'],
+  transpilePackages: ['@sp/config', '@sp/db', '@sp/domain', '@sp/integrations'],
+  // pino, Sentry and postgres.js run on the server only, from node_modules.
+  serverExternalPackages: ['pino', '@sentry/node', 'postgres'],
   headers: async () => [{ source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] }],
 };
 

@@ -251,6 +251,17 @@ export const accountMatches = (
   stored: KeyedHash,
 ): boolean => matchesWith(keyring, 'account', canonicalBankAccount(account), stored);
 
+/**
+ * The keyed hash a rate-limit bucket stores for its subject (plan 3.10): an IP (canonicalized when
+ * it is one) or an account, email or device code, under the current IP-hash key. Buckets live a
+ * day, so only the current key is ever needed.
+ */
+export function rateLimitHash(keyring: Keyring, scope: 'ip' | 'account', value: string): string {
+  const subject =
+    scope === 'ip' && isIP(value.replace(/%.*$/, '').trim()) !== 0 ? canonicalIp(value) : value;
+  return hmacHex(keyring.key(keyring.current), `rate-limit-${scope}`, subject);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sealing
 

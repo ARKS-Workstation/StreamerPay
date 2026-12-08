@@ -1,0 +1,31 @@
+import { baseEnvironmentSchema, loadEnvironment } from '@sp/config';
+import { createRateLimiter, type RateLimiter } from '@sp/db';
+import { loadKeyrings, rateLimitHash } from '@sp/domain';
+import postgres from 'postgres';
+
+let sql: postgres.Sql | undefined;
+let limiter: RateLimiter | undefined;
+
+/**
+ * The web app's database client, created on first use (so /healthz and the build need no
+ * database). Through App Platform's connection pool: no prepared statements (plan 3.6).
+ */
+export function webSql(): postgres.Sql {
+  sql ??= postgres(loadEnvironment(baseEnvironmentSchema).DATABASE_URL, {
+    prepare: false,
+    max: 5,
+    onnotice: () => undefined,
+  });
+  return sql;
+}
+
+/** The shared rate limiter (plan 3.10), keyed with the IP-hash key. */
+export function webRateLimiter(): RateLimiter {
+  if (!limiter) {
+    const keyrings = loadKeyrings();
+    limiter = createRateLimiter(webSql(), (scope, value) =>
+      rateLimitHash(keyrings.ipHash, scope, value),
+    );
+  }
+  return limiter;
+}

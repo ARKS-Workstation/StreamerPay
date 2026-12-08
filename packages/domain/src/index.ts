@@ -22,6 +22,7 @@ export {
   loadKeyrings,
   open,
   parseKeyring,
+  rateLimitHash,
   seal,
   type BankAccount,
   type KeyedHash,

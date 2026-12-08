@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { heartbeatJob } from './heartbeat';
 import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
+import { rateLimitPruneJob } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
 
 const waitFor = async (check: () => boolean, timeoutMs = 15_000) => {
@@ -100,6 +101,18 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
       cron: '* * * * *',
     });
   }, 30_000);
+
+  it('prunes old rate-limit windows hourly', async () => {
+    await db.sql`
+      INSERT INTO rate_limit_hits (bucket, window_start, count)
+      VALUES (${`visit.log:ip:${'b'.repeat(64)}`}, now() - interval '3 days', 1)
+    `;
+    const prune = rateLimitPruneJob(db.sql);
+    expect(prune.cron).toBe('17 * * * *');
+    await prune.handler({}, { log } as unknown as JobContext);
+    const [row] = await db.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM rate_limit_hits`;
+    expect(row?.n).toBe(0);
+  });
 
   it('lets a running job finish before it stops', async () => {
     const second = createBoss(db.url, { pgOptions: '-c role=sp_app' });

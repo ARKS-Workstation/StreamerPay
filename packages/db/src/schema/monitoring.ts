@@ -193,3 +193,14 @@ export const workerHeartbeats = pgTable('worker_heartbeats', {
   worker: text('worker').primaryKey(),
   beatAt: at('beat_at').notNull(),
 });
+
+/** Rate-limit counters (migrations/0015_rate_limits.sql). */
+export const rateLimitHits = pgTable(
+  'rate_limit_hits',
+  {
+    bucket: text('bucket').notNull(),
+    windowStart: at('window_start').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.bucket, t.windowStart] })],
+);

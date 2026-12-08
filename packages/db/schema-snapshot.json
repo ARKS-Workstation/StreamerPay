@@ -1141,6 +1141,23 @@
       ],
       "triggers": []
     },
+    "rate_limit_hits": {
+      "columns": [
+        "bucket text not null",
+        "window_start timestamptz not null",
+        "count int4 not null"
+      ],
+      "constraints": [
+        "rate_limit_hits_bucket_check: CHECK ((bucket ~ '^[a-z0-9_.]+:(ip|account):[0-9a-f]{64}$'::text))",
+        "rate_limit_hits_count_check: CHECK ((count >= 1))",
+        "rate_limit_hits_pkey: PRIMARY KEY (bucket, window_start)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX rate_limit_hits_pkey ON public.rate_limit_hits USING btree (bucket, window_start)",
+        "CREATE INDEX rate_limit_hits_window ON public.rate_limit_hits USING btree (window_start)"
+      ],
+      "triggers": []
+    },
     "referral_voids": {
       "columns": [
         "referred_creator_id uuid not null",
@@ -1572,6 +1589,7 @@
     "sp_app DELETE notify_signups",
     "sp_app DELETE oauth_identities",
     "sp_app DELETE overlay_tokens",
+    "sp_app DELETE rate_limit_hits",
     "sp_app DELETE sessions",
     "sp_app DELETE streams",
     "sp_app DELETE support_threads",
@@ -1614,6 +1632,7 @@
     "sp_app INSERT payouts",
     "sp_app INSERT play_sessions",
     "sp_app INSERT publishers",
+    "sp_app INSERT rate_limit_hits",
     "sp_app INSERT referrals",
     "sp_app INSERT refunds",
     "sp_app INSERT releases",
@@ -1664,6 +1683,7 @@
     "sp_app SELECT payouts",
     "sp_app SELECT play_sessions",
     "sp_app SELECT publishers",
+    "sp_app SELECT rate_limit_hits",
     "sp_app SELECT referral_voids",
     "sp_app SELECT referrals",
     "sp_app SELECT refunds",
@@ -1745,6 +1765,7 @@
     "sp_app UPDATE play_sessions(ended_at)",
     "sp_app UPDATE play_sessions(last_seq)",
     "sp_app UPDATE publishers(name)",
+    "sp_app UPDATE rate_limit_hits",
     "sp_app UPDATE refunds",
     "sp_app UPDATE releases",
     "sp_app UPDATE runtime_switches(changed_at)",

@@ -1,4 +1,5 @@
 import { type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import type { RateLimiter } from '@sp/db';
 import {
   acceptRequestId,
   clientIp,
@@ -42,6 +43,8 @@ export interface ServerOptions {
   logStream?: DestinationStream;
   /** TRUSTED_PROXY_HEADER: the proxy header that carries the client's address. */
   trustedProxyHeader?: string | undefined;
+  /** The shared limiter routes use through `rateLimited()` (plan 3.10). */
+  rateLimiter?: RateLimiter;
   /** Called for every 5xx, for Sentry when it started. */
   reportError?: ErrorReporter;
   /** Webhook routes, registered under /webhooks with raw bodies. */
@@ -77,6 +80,7 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
     genReqId: (request) => acceptRequestId(firstHeader(request.headers[REQUEST_ID_HEADER])),
   }).withTypeProvider<TypeBoxTypeProvider>();
 
+  app.decorate('rateLimiter', options.rateLimiter ?? null);
   app.decorateRequest('clientIp', null);
   app.addHook('onRequest', async (request, reply) => {
     request.clientIp = clientIp(

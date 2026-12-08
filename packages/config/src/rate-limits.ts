@@ -1,0 +1,49 @@
+/**
+ * The route limits (plan 3.10), one table for every service. Proposed defaults: the plan names the
+ * routes but no numbers, so these are recorded in docs/PROGRESS.md for owner sign-off. A request is
+ * refused when any of its limits is used up in the current window.
+ */
+export interface Limit {
+  limit: number;
+  windowSeconds: number;
+}
+
+export interface RouteLimits {
+  /** Per client IP (hashed). */
+  ip?: Limit;
+  /** Per account, or per email address or device code before there is an account (hashed). */
+  account?: Limit;
+}
+
+export const ROUTE_LIMITS = {
+  'email_code.send': {
+    ip: { limit: 10, windowSeconds: 900 },
+    account: { limit: 5, windowSeconds: 900 },
+  },
+  'email_code.verify': {
+    ip: { limit: 30, windowSeconds: 900 },
+    account: { limit: 10, windowSeconds: 900 },
+  },
+  notify_me: { ip: { limit: 10, windowSeconds: 3600 } },
+  'activate.user_code': {
+    ip: { limit: 20, windowSeconds: 900 },
+    account: { limit: 20, windowSeconds: 900 },
+  },
+  // RFC 8628: a device polling faster than every 5 seconds gets slow_down.
+  'device_code.poll': {
+    ip: { limit: 600, windowSeconds: 60 },
+    account: { limit: 1, windowSeconds: 5 },
+  },
+  'description_code.check': {
+    ip: { limit: 30, windowSeconds: 3600 },
+    account: { limit: 10, windowSeconds: 3600 },
+  },
+  'checkout.create': {
+    ip: { limit: 20, windowSeconds: 3600 },
+    account: { limit: 10, windowSeconds: 3600 },
+  },
+  'crash.upload': { ip: { limit: 30, windowSeconds: 3600 } },
+  'visit.log': { ip: { limit: 120, windowSeconds: 60 } },
+} as const satisfies Record<string, RouteLimits>;
+
+export type RateLimitedRoute = keyof typeof ROUTE_LIMITS;

@@ -20,3 +20,11 @@ export {
   type NewLedgerLine,
   type StoredLedgerLine,
 } from './ledger';
+export {
+  createRateLimiter,
+  pruneRateLimitHits,
+  type RateLimiter,
+  type RateLimitResult,
+  type RateLimitSubject,
+  type SubjectHasher,
+} from './rate-limit';
