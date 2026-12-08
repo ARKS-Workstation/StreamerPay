@@ -10,9 +10,11 @@ export {
   type Migration,
 } from './migrate';
 export {
+  creatorLedgerFigures,
   IdempotencyConflictError,
   insertEntryGroup,
   type LedgerAccountType,
+  type CreatorLedgerFigures,
   type LedgerGroupInput,
   type LedgerGroupKind,
   type LedgerGroupResult,

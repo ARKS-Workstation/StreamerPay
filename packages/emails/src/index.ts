@@ -9,3 +9,23 @@ export { EMAIL_FONT_FILES, emailFontUrl } from './styles';
 export { CODE_PREHEADER, CODE_SUBJECT, CodeEmail, type CodeEmailProps } from './templates/code';
 export { ConfirmEmail, type ConfirmEmailProps } from './templates/confirm';
 export { NoteEmail, type NoteEmailProps } from './templates/note';
+export {
+  checkDraft,
+  fillSlots,
+  formatShare,
+  ledgerSlotValues,
+  ourHostsFor,
+  recipientSlotValues,
+  SlotError,
+  SLOTS,
+  slotKeys,
+  slotsIn,
+  termSlotValues,
+  type DraftCheckOptions,
+  type DraftProblem,
+  type DraftProblemKind,
+  type LedgerFigures,
+  type SlotName,
+  type SlotSource,
+  type SlotValues,
+} from './slots';

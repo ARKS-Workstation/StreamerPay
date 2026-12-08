@@ -182,3 +182,44 @@ export async function insertEntryGroup(
     entries: inserted.map(toStored).sort((a, b) => a.position - b.position),
   };
 }
+
+/** A streamer's figures for message slots (`{{pending_total}}`, `{{sales_count}}`; plan 11.5). */
+export interface CreatorLedgerFigures {
+  /** Their lines still inside the refund window (plan 5.6 Pending), net of any reversal. */
+  pendingCents: bigint;
+  /** Their credited sales, less those whose commission was reversed in full. */
+  salesCount: number;
+}
+
+/**
+ * Reads a streamer's figures from the ledger at `now`. Pending is every line on their account
+ * whose `available_at` is still ahead: commissions, referral shares and boosts, with the reversals
+ * that point back into the window (a reversal takes the later of now and its line's date, plan
+ * 5.5). A sale counts while its commission, followed through every reversal and reinstatement,
+ * is still above zero.
+ */
+export async function creatorLedgerFigures(
+  sql: postgres.Sql | postgres.TransactionSql,
+  creatorId: string,
+  now: Date,
+): Promise<CreatorLedgerFigures> {
+  const [pending] = await sql<{ cents: string }[]>`
+    SELECT coalesce(sum(amount_cents), 0)::text AS cents
+    FROM ledger_entries
+    WHERE account_type = 'creator' AND account_id = ${creatorId} AND available_at > ${now}
+  `;
+  const [sales] = await sql<{ count: number }[]>`
+    WITH RECURSIVE chain AS (
+      SELECT id AS sale, id, amount_cents
+      FROM ledger_entries
+      WHERE account_type = 'creator' AND account_id = ${creatorId} AND line = 'commission'
+      UNION ALL
+      SELECT chain.sale, e.id, e.amount_cents
+      FROM ledger_entries e JOIN chain ON e.reverses_entry_id = chain.id
+      WHERE e.account_type = 'creator' AND e.account_id = ${creatorId}
+    )
+    SELECT count(*)::int AS count
+    FROM (SELECT sale FROM chain GROUP BY sale HAVING sum(amount_cents) > 0) AS standing
+  `;
+  return { pendingCents: BigInt(pending?.cents ?? '0'), salesCount: sales?.count ?? 0 };
+}
