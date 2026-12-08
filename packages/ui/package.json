@@ -12,7 +12,9 @@
     "./tokens.engine.json": "./tokens.engine.json",
     "./tokens.gallery.css": "./tokens.gallery.css",
     "./base.css": "./base.css",
-    "./theme": "./src/theme.ts"
+    "./theme": "./src/theme.ts",
+    "./typography.css": "./typography.css",
+    "./format": "./src/format.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

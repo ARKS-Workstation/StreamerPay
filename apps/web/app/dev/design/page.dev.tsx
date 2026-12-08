@@ -1,5 +1,6 @@
 import '@sp/ui/tokens.gallery.css';
 
+import { formatDate, formatMoney, formatUserCode } from '@sp/ui/format';
 import { THEME_COOKIE, themeFromCookie, THEMES } from '@sp/ui/theme';
 import {
   breakpoints,
@@ -20,6 +21,7 @@ import {
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 
+import { readerDateContext } from '../../../lib/reader';
 import styles from './design.module.css';
 
 /**
@@ -37,12 +39,12 @@ const THEME_LABEL = { dark: 'Dark', light: 'Light', system: 'System' } as const;
 function ColorPanel({ theme }: { theme: ThemeName }) {
   return (
     <section data-theme={theme} className={styles.panel} aria-labelledby={`panel-${theme}`}>
-      <h2 id={`panel-${theme}`} className={styles.panelTitle}>
+      <h2 id={`panel-${theme}`} className={`t-h2 ${styles.panelTitle}`}>
         {THEME_LABEL[theme]}
       </h2>
       {Object.entries(colorGroups).map(([group, tokens]) => (
         <div key={group} className={styles.group}>
-          <h3 className={styles.groupTitle}>{group}</h3>
+          <h3 className={`t-eyebrow ${styles.groupTitle}`}>{group}</h3>
           <ul className={styles.tokens}>
             {Object.entries(tokens).map(([token, value]) => {
               const name = (value as { name?: Partial<Record<ThemeName, string>> }).name?.[theme];
@@ -66,7 +68,7 @@ function ColorPanel({ theme }: { theme: ThemeName }) {
         </div>
       ))}
       <div className={styles.group}>
-        <h3 className={styles.groupTitle}>Game accents</h3>
+        <h3 className={`t-eyebrow ${styles.groupTitle}`}>Game accents</h3>
         <ul className={styles.games}>
           {Object.entries(games).map(([slug, game]) => (
             <li key={slug} data-game={slug} className={styles.game}>
@@ -77,7 +79,7 @@ function ColorPanel({ theme }: { theme: ThemeName }) {
                   data-token={`game:${slug}`}
                   data-hex={game[theme]}
                 />
-                <p className={styles.gameTitle}>{game.name}</p>
+                <p className={`t-h3 ${styles.gameTitle}`}>{game.name}</p>
                 <span className={styles.gameRule} />
                 <p className={styles.onWash}>Text on the wash</p>
                 <p className={styles.onWashSecondary}>
@@ -102,14 +104,19 @@ const rows = (entries: [string, string][]) =>
     </tr>
   ));
 
+/** Sample figures and dates, formatted for this reader (design 4.3). */
+const SAMPLE_CENTS = [120_450n, 762n, 0n, -420n] as const;
+const SAMPLE_DATE = new Date('2027-01-12T03:00:00Z');
+
 export default async function DesignGallery() {
   const current = themeFromCookie((await cookies()).get(THEME_COOKIE)?.value);
+  const reader = await readerDateContext();
   return (
     <main className={styles.page}>
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>Design tokens</h1>
-          <p className={styles.lede}>
+          <h1 className={`t-h1 ${styles.title}`}>Design tokens</h1>
+          <p className={`t-body ${styles.lede}`}>
             Every token in packages/ui/tokens.ts, in both themes. Not part of production builds.
           </p>
         </div>
@@ -141,7 +148,7 @@ export default async function DesignGallery() {
       </div>
 
       <section className={styles.section} aria-labelledby="space-title">
-        <h2 id="space-title" className={styles.sectionTitle}>
+        <h2 id="space-title" className={`t-h2 ${styles.sectionTitle}`}>
           Space, radii and controls
         </h2>
         <ul className={styles.scale}>
@@ -169,23 +176,52 @@ export default async function DesignGallery() {
       </section>
 
       <section className={styles.section} aria-labelledby="type-title">
-        <h2 id="type-title" className={styles.sectionTitle}>
+        <h2 id="type-title" className={`t-h2 ${styles.sectionTitle}`}>
           Type scale
         </h2>
+        <ul className={styles.typeList}>
+          {Object.entries(typeScale).map(([name, t]) => (
+            <li key={name} className={styles.typeRow}>
+              <span className={`t-${name}`} data-type={name}>
+                {t.font === 'mono' ? 'MAYA $1,204.50' : 'Play it, share your code'}
+              </span>
+              <code className={styles.meta}>
+                .t-{name} · {t.size}/{t.lineHeight}, mobile {t.mobileSize}/{t.mobileLineHeight} ·{' '}
+                {t.weight} · {t.tracking}em
+              </code>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="format-title">
+        <h2 id="format-title" className={`t-h2 ${styles.sectionTitle}`}>
+          Money and dates
+        </h2>
+        <p className={`t-body-sm ${styles.meta}`}>
+          Formatted on the server for this reader: {reader.locale}, {reader.timeZone}.
+        </p>
         <table className={styles.table}>
           <tbody>
-            {rows(
-              Object.entries(typeScale).map(([name, t]) => [
-                name,
-                `${t.font} ${t.size}/${t.lineHeight} (mobile ${t.mobileSize}/${t.mobileLineHeight}), ${t.weight}, ${t.tracking}em`,
+            {rows([
+              ...SAMPLE_CENTS.map((cents): [string, string] => [
+                `${cents} cents`,
+                formatMoney(cents),
               ]),
-            )}
+              ['762 cents, as a change', formatMoney(762n, { delta: true })],
+              ['-420 cents, plain text', formatMoney(-420n, { plain: true })],
+              ['12 Jan 2027, 03:00 UTC', formatDate(SAMPLE_DATE, reader)],
+              ['user code', formatUserCode('wdjbmjht')],
+            ])}
           </tbody>
         </table>
+        <p className="t-mono" data-sample="date">
+          {formatDate(SAMPLE_DATE, reader)}
+        </p>
       </section>
 
       <section className={styles.section} aria-labelledby="motion-title">
-        <h2 id="motion-title" className={styles.sectionTitle}>
+        <h2 id="motion-title" className={`t-h2 ${styles.sectionTitle}`}>
           Motion, layers and breakpoints
         </h2>
         <table className={styles.table}>

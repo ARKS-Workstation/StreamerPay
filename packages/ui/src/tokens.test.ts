@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { generate, renderCss, staleOutputs } from '../scripts/build-tokens';
 import { emailColors, emailFonts } from '../tokens.email';
-import { duration, easing, games, themeColors } from '../tokens';
+import { duration, easing, games, themeColors, typeScale } from '../tokens';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 
@@ -84,6 +84,45 @@ describe('the token pipeline (design 12.1, Appendix A)', () => {
       (key) => !expected.has(key) && !key.startsWith(system),
     );
     expect(extra).toEqual([]);
+  });
+
+  it('holds the type scale of design 4.2, row by row', async () => {
+    const design = await readFile(join(root, 'docs', 'design.md'), 'utf8');
+    const table = design.slice(
+      design.indexOf('### 4.2 Type scale'),
+      design.indexOf('### 4.3 Rules'),
+    );
+    const rows = [
+      ...table.matchAll(
+        /^\| `([a-z0-9-]+)` \| (Sans|Mono) \| (\d+) \/ (\d+) \| (\d+) \/ (\d+) \| (\d+) \| ([-0-9.]+)(?:em)?(, uppercase)? \|/gm,
+      ),
+    ];
+    expect(rows.map((row) => row[1])).toEqual(Object.keys(typeScale));
+    for (const row of rows) {
+      const [
+        ,
+        name,
+        font,
+        size,
+        lineHeight,
+        mobileSize,
+        mobileLineHeight,
+        weight,
+        tracking,
+        upper,
+      ] = row;
+      expect({ name, ...typeScale[name as keyof typeof typeScale] }).toEqual({
+        name,
+        font: font === 'Mono' ? 'mono' : 'sans',
+        size: Number(size),
+        lineHeight: Number(lineHeight),
+        mobileSize: Number(mobileSize),
+        mobileLineHeight: Number(mobileLineHeight),
+        weight: Number(weight),
+        tracking: Number(tracking),
+        ...(upper ? { uppercase: true } : {}),
+      });
+    }
   });
 
   it('gives emails resolved hex values, never variables', () => {

@@ -37,7 +37,7 @@ test('renders dark by default, in the first response', async ({ browser, request
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await pageBackground(page)).toBe(rgb(themeColors('dark').bg));
   const html = await (await request.get('/dev/design')).text();
-  expect(html).toMatch(/<html lang="en" data-theme="dark">/);
+  expect(html).toMatch(/<html lang="en" data-theme="dark"[ >]/);
 });
 
 test('reads the light setting from its cookie on the server, with no script', async ({

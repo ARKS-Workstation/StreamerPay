@@ -3,7 +3,7 @@
  * of Appendix A), `tokens.email.ts` (hex values for React Email's inline styles) and
  * `tokens.engine.json` (for the SDKs: hex and 0-1 sRGB floats, sizes at the 1080p reference,
  * durations in seconds, easings as cubic-bezier control points), and the `/dev/design` swatches
- * (`tokens.gallery.css`).
+ * (`tokens.gallery.css`), and the type scale as classes (`typography.css`).
  *
  *   pnpm --filter @sp/ui tokens          writes the three files
  *   pnpm --filter @sp/ui tokens --check  exits 1 if any is stale
@@ -285,6 +285,43 @@ ${rules.join('\n')}
 `;
 }
 
+const rem = (px: number) => `${px / 16}rem`;
+const em = (value: number) => (value === 0 ? '0' : `${value}em`);
+
+/**
+ * The type scale as classes, `.t-display-xl` to `.t-mono-sm` (design 4.2, Appendix A): mobile
+ * sizes below the `md` breakpoint, desktop sizes from it. Sizes in rem (16px root), so they follow
+ * the reader's own text size.
+ */
+export function renderTypographyCss(): string {
+  const base = Object.entries(typeScale).map(([name, t]) =>
+    [
+      `.t-${name} {`,
+      `  font-family: var(--sp-font-${t.font});`,
+      `  font-size: ${rem(t.mobileSize)};`,
+      `  line-height: ${rem(t.mobileLineHeight)};`,
+      `  font-weight: ${t.weight};`,
+      `  letter-spacing: ${em(t.tracking)};`,
+      ...('uppercase' in t ? ['  text-transform: uppercase;'] : []),
+      '}',
+    ].join('\n'),
+  );
+  const desktop = Object.entries(typeScale)
+    .filter(([, t]) => t.size !== t.mobileSize || t.lineHeight !== t.mobileLineHeight)
+    .map(
+      ([name, t]) =>
+        `  .t-${name} {\n    font-size: ${rem(t.size)};\n    line-height: ${rem(t.lineHeight)};\n  }`,
+    );
+  return [
+    `/* ${HEADER} */`,
+    '/* The type scale (design 4.2). Mobile sizes first; desktop from the md breakpoint. */',
+    ...base,
+    `@media (min-width: ${breakpoints.md}px) {\n${desktop.join('\n\n')}\n}`,
+  ]
+    .join('\n\n')
+    .concat('\n');
+}
+
 /** Every generated file, by its path under packages/ui. */
 export function generate(): Record<string, string> {
   return {
@@ -292,6 +329,7 @@ export function generate(): Record<string, string> {
     'tokens.email.ts': renderEmail(),
     'tokens.engine.json': renderEngine(),
     'tokens.gallery.css': renderGalleryCss(),
+    'typography.css': renderTypographyCss(),
   };
 }
 
