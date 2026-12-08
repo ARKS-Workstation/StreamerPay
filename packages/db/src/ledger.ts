@@ -193,9 +193,9 @@ export interface CreatorLedgerFigures {
 
 /**
  * Reads a streamer's figures from the ledger at `now`. Pending is every line on their account
- * whose `available_at` is still ahead: commissions, referral shares and boosts, with the reversals
- * that point back into the window (a reversal takes the later of now and its line's date, plan
- * 5.5). A sale counts while its commission, followed through every reversal and reinstatement,
+ * whose `available_at` is still ahead: commissions and referral shares inside their refund window
+ * (a boost clears when it is posted, plan 5.3), with the reversals that point back into the window
+ * (a reversal takes the later of now and its line's date, plan 5.5). A sale counts while its commission, followed through every reversal and reinstatement,
  * is still above zero.
  */
 export async function creatorLedgerFigures(

@@ -10,22 +10,27 @@ export { CODE_PREHEADER, CODE_SUBJECT, CodeEmail, type CodeEmailProps } from './
 export { ConfirmEmail, type ConfirmEmailProps } from './templates/confirm';
 export { NoteEmail, type NoteEmailProps } from './templates/note';
 export {
-  checkDraft,
   fillSlots,
+  formatPlaytime,
   formatShare,
+  joinedSlots,
   ledgerSlotValues,
-  ourHostsFor,
   recipientSlotValues,
   SlotError,
-  SLOTS,
+  slotKey,
   slotKeys,
+  SLOTS,
   slotsIn,
   termSlotValues,
-  type DraftCheckOptions,
-  type DraftProblem,
-  type DraftProblemKind,
   type LedgerFigures,
   type SlotName,
   type SlotSource,
   type SlotValues,
 } from './slots';
+export {
+  checkDraft,
+  ourHostsFor,
+  type DraftCheckOptions,
+  type DraftProblem,
+  type DraftProblemKind,
+} from './draft-check';

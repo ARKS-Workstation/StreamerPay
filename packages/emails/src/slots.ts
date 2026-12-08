@@ -47,10 +47,36 @@ export const SLOTS = {
     perGame: false,
     means: 'What a creator code takes off the price (T9), such as 10%',
   },
+  referral_share: {
+    source: 'terms',
+    perGame: false,
+    means:
+      "A referrer's share of each recruit's sale after sales tax and card fees (T17), such as 5%",
+  },
   first_payout_min: {
     source: 'terms',
     perGame: false,
     means: 'The first payout minimum (T25)',
+  },
+  first_payout_min_age_days: {
+    source: 'terms',
+    perGame: false,
+    means: 'How old a sale must be to count toward the first payout, in days (T25)',
+  },
+  first_payout_min_buyers: {
+    source: 'terms',
+    perGame: false,
+    means: 'How many different buyers the first payout needs (T25)',
+  },
+  refund_window_days: {
+    source: 'terms',
+    perGame: false,
+    means: 'The refund window in days (T22), when every game has the same one',
+  },
+  refund_max_play: {
+    source: 'terms',
+    perGame: false,
+    means: 'The playtime that ends refunds (T22), such as 2 hours, when every game has the same',
   },
   payout_min: { source: 'terms', perGame: false, means: 'The minimum for later payouts (T26)' },
   price: { source: 'terms', perGame: true, means: "A game's list price (T5)" },
@@ -97,11 +123,31 @@ const SLOT = /^\s*([a-z][a-z0-9_]*)(?:\.([a-z][a-z0-9-]*))?\s*$/;
 /** Anything between double braces, well-formed or not. */
 const BRACED = /\{\{([^{}]*)\}\}/g;
 
-/** The slot keys a template may use under `terms`: every slot, and each per-game one per game. */
+/** A per-game term that every game shares, or null when they differ. */
+function sharedByEveryGame<K extends 'refund_window_days' | 'refund_max_play_minutes'>(
+  terms: Readonly<Terms>,
+  key: K,
+): number | null {
+  const values = new Set(terms.games.map((game) => game[key]));
+  return values.size === 1 ? ([...values][0] ?? null) : null;
+}
+
+/** Slots that exist only while every game shares the term behind them. */
+const SHARED: Partial<Record<SlotName, 'refund_window_days' | 'refund_max_play_minutes'>> = {
+  refund_window_days: 'refund_window_days',
+  refund_max_play: 'refund_max_play_minutes',
+};
+
+/**
+ * The slot keys a template may use under `terms`: every slot, each per-game one per game, and the
+ * shared refund terms only while every game has the same value.
+ */
 export function slotKeys(terms: Readonly<Terms> = agreedTerms): string[] {
-  return Object.entries(SLOTS).flatMap(([name, slot]) =>
-    slot.perGame ? terms.games.map((game) => `${name}.${game.slug}`) : [name],
-  );
+  return (Object.entries(SLOTS) as [SlotName, SlotDefinition][]).flatMap(([name, slot]) => {
+    if (slot.perGame) return terms.games.map((game) => `${name}.${game.slug}`);
+    const shared = SHARED[name];
+    return shared && sharedByEveryGame(terms, shared) === null ? [] : [name];
+  });
 }
 
 /** A template that cannot be filled: a malformed or unknown slot, or a slot with no value. */
@@ -113,7 +159,7 @@ export class SlotError extends Error {
 }
 
 /** The key of the slot inside `{{...}}`, or null if it is not well-formed. */
-function slotKey(inside: string): string | null {
+export function slotKey(inside: string): string | null {
   const match = SLOT.exec(inside);
   if (!match) return null;
   return match[2] ? `${match[1]}.${match[2]}` : (match[1] ?? null);
@@ -129,14 +175,42 @@ export function slotsIn(template: string): string[] {
   return [...keys];
 }
 
+// What may stand right before a slot: the start, a space or line break, or an opening bracket or
+// quote. And right after it: the end or a space, optionally after a unit (`{{x}}-day`) and closing
+// punctuation (`{{x}}.`, `{{x}}),`). Anything else would join the slot's value to other text and
+// make a figure that no ledger value or term holds: `{{a}}{{b}}` fills as `55`, `{{a}}k` as `5k`,
+// `{{a}}.{{b}}` as `5.5`, `-{{a}}` as a negative amount.
+const BEFORE_SLOT = /(?:^|[\s([“‘"'«])$/u;
+const AFTER_SLOT = /^(?:-(?:day|hour|minute|week|month|year)s?)?[.,!?;:)\]”’"'»…]*(?:$|\s)/u;
+
 /**
- * Fills every slot in `template` from `values`. Throws a `SlotError`, so nothing half-filled is
- * ever sent, for a malformed slot, a stray brace, or a slot with no value.
+ * Every slot in `template` that touches text it would join with: another slot, a letter, a digit,
+ * a sign. Each is returned with the characters around it, as written.
+ */
+export function joinedSlots(template: string): string[] {
+  const joined: string[] = [];
+  for (const match of template.matchAll(BRACED)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (!BEFORE_SLOT.test(template.slice(0, start)) || !AFTER_SLOT.test(template.slice(end))) {
+      joined.push(template.slice(Math.max(0, start - 2), Math.min(template.length, end + 2)));
+    }
+  }
+  return joined;
+}
+
+/**
+ * Fills every slot in `template` from `values`. Throws a `SlotError`, so nothing half-filled or
+ * made up is ever sent, for a malformed slot, a stray brace, a slot with no value, or a slot
+ * joined to the text around it (`joinedSlots`).
  */
 export function fillSlots(template: string, values: SlotValues): string {
   if (/[{}]/.test(template.replace(BRACED, ''))) {
     throw new SlotError('the template has a stray brace');
   }
+  const [joined] = joinedSlots(template);
+  if (joined !== undefined)
+    throw new SlotError(`a slot is joined to the text around it: ${joined}`);
   return template.replace(BRACED, (_whole, inside: string) => {
     const key = slotKey(inside);
     if (!key) throw new SlotError(`{{${inside}}} is not a slot`);
@@ -157,6 +231,14 @@ export function formatShare(bps: number): string {
   return fraction ? `${whole}.${fraction}%` : `${whole}%`;
 }
 
+/** Playtime in words: `2 hours`, `1 hour`, `90 minutes`. */
+export function formatPlaytime(minutes: number): string {
+  if (!Number.isInteger(minutes) || minutes <= 0) throw new RangeError('whole minutes, above 0');
+  if (minutes % 60 !== 0) return `${minutes} minutes`;
+  const hours = minutes / 60;
+  return hours === 1 ? '1 hour' : `${hours} hours`;
+}
+
 /** The values of every `terms` slot: shares, minimums, prices and per-sale examples. */
 export function termSlotValues(
   terms: Readonly<Terms> = agreedTerms,
@@ -167,9 +249,16 @@ export function termSlotValues(
     boost_share: formatShare(terms.boost_creator_bps),
     boost_sales: String(terms.boost_sales),
     code_discount: formatShare(terms.code_discount_bps),
+    referral_share: formatShare(terms.referral_bps),
     first_payout_min: formatMoney(BigInt(terms.first_payout_min_cents)),
+    first_payout_min_age_days: String(terms.first_payout_min_age_days),
+    first_payout_min_buyers: String(terms.first_payout_min_buyers),
     payout_min: formatMoney(BigInt(terms.payout_min_cents)),
   };
+  const windowDays = sharedByEveryGame(terms, 'refund_window_days');
+  if (windowDays !== null) values.refund_window_days = String(windowDays);
+  const maxPlay = sharedByEveryGame(terms, 'refund_max_play_minutes');
+  if (maxPlay !== null) values.refund_max_play = formatPlaytime(maxPlay);
   for (const game of terms.games) {
     const example = perSaleExample(game.slug, terms, estimate);
     values[`price.${game.slug}`] = formatMoney(example.listPriceCents);
@@ -205,241 +294,4 @@ export function recipientSlotValues(recipient: { formDate?: Date | null; now?: D
       ...(recipient.now ? { now: recipient.now } : {}),
     }),
   };
-}
-
-// ---------------------------------------------------------------------------------------------
-// The draft validator (plan 11.5, AT-48)
-// ---------------------------------------------------------------------------------------------
-
-export type DraftProblemKind =
-  | 'digit'
-  | 'currency_sign'
-  | 'percent_sign'
-  | 'number_word'
-  | 'money_word'
-  | 'link'
-  | 'unknown_slot'
-  | 'malformed_slot'
-  | 'hidden_character';
-
-export interface DraftProblem {
-  kind: DraftProblemKind;
-  /** The text that broke the rule, as written. */
-  found: string;
-}
-
-export interface DraftCheckOptions {
-  /** Hosts whose links a message may carry; their subdomains are ours too (`ourHostsFor`). */
-  ourHosts: readonly string[];
-  /** The terms whose games the per-game slots may name. */
-  terms?: Readonly<Terms>;
-}
-
-/** The hosts of our own links: PUBLIC_ORIGIN's host, without a leading `www.`. */
-export function ourHostsFor(origin: string): string[] {
-  const host = new URL(origin).hostname.toLowerCase().replace(/^www\./, '');
-  return [host];
-}
-
-// Characters that can hide or reorder text (zero-width spaces, bidi overrides), control
-// characters other than line breaks and tabs, private-use and unassigned code points.
-const HIDDEN = /[\p{Cf}\p{Co}\p{Cn}]|[^\P{Cc}\n\r\t]/u;
-const DIGIT = /\p{N}/u;
-const CURRENCY = /\p{Sc}/u;
-const PERCENT = /[%٪‰‱﹪％]/u;
-// Figures written out: an AI that may not write `30` may not write `thirty` either.
-const NUMBER_WORDS = [
-  'zero',
-  'two',
-  'three',
-  'four',
-  'five',
-  'six',
-  'seven',
-  'eight',
-  'nine',
-  'ten',
-  'eleven',
-  'twelve',
-  'thirteen',
-  'fourteen',
-  'fifteen',
-  'sixteen',
-  'seventeen',
-  'eighteen',
-  'nineteen',
-  'twenty',
-  'thirty',
-  'forty',
-  'fifty',
-  'sixty',
-  'seventy',
-  'eighty',
-  'ninety',
-  'hundred',
-  'hundreds',
-  'thousand',
-  'thousands',
-  'million',
-  'millions',
-  'billion',
-  'billions',
-  'dozen',
-  'dozens',
-  'half',
-];
-const MONEY_WORDS = [
-  'percent',
-  'per cent',
-  'pct',
-  'dollar',
-  'dollars',
-  'cent',
-  'cents',
-  'buck',
-  'bucks',
-  'usd',
-  'eur',
-  'euro',
-  'euros',
-  'gbp',
-  'sek',
-  'kr',
-];
-const wordsPattern = (words: readonly string[]) =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${words.join('|').replace(/ /g, '\\s+')})(?![\\p{L}\\p{N}])`,
-    'giu',
-  );
-const NUMBER_WORD = wordsPattern(NUMBER_WORDS);
-const MONEY_WORD = wordsPattern(MONEY_WORDS);
-
-// Common top-level domains, for links written as `example dot com`.
-const TLDS =
-  'com|net|org|gg|tv|io|co|me|app|dev|ly|xyz|link|info|biz|us|uk|se|de|eu|live|shop|store|site|online|to|cc|ai|so|sh|fm|page|club';
-const OBFUSCATED_DOT = new RegExp(
-  `\\s*(?:[\\[({<]\\s*(?:\\.|dot)\\s*[\\])}>]|\\s+dot\\s+(?=(?:${TLDS})(?![\\p{L}\\p{N}])))\\s*`,
-  'giu',
-);
-// A dot with spaces around it, before a lowercase domain ending that is rarely a word at the
-// start of a sentence: `example . com`.
-const SPACED_DOT = /(?:\s+\.\s*|\s*\.\s+)(?=(?:com|net|org|gg|io|tv|xyz|ly)(?![\p{L}\p{N}]))/gu;
-// Dots a browser also reads as dots in a host name.
-const OTHER_DOTS = /[。｡︒․]/gu;
-// A scheme followed by anything (`https://`, `mailto:`, `javascript:`), `//host`, `www.`, or a
-// bare domain such as `example.com`.
-const SCHEME_LINK = /\b[a-z][a-z0-9+.-]*:(?:\/\/)?[^\s<>"'`)\]]+/giu;
-const PROTOCOL_RELATIVE = /(?<![:\w])\/\/[^\s/<>"'`)\]]+/gu;
-const BARE_DOMAIN =
-  /(?<![\p{L}\p{N}._-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}][\p{L}\p{N}-]*[\p{L}\p{N}](?![\p{L}\p{N}-])/gu;
-// Schemes that are not links in prose: `note: ...`, `ps: ...` have no `//` and are words.
-const LINK_SCHEMES =
-  /^(?:https?|ftp|ftps|file|mailto|javascript|data|vbscript|tel|sms|ws|wss|blob|intent|steam|discord|irc|ircs|magnet|chrome|about|view-source):/i;
-
-function isOurs(host: string, ours: readonly string[]): boolean {
-  const name = host.toLowerCase().replace(/\.$/, '');
-  return ours.some((own) => name === own || name.endsWith(`.${own}`));
-}
-
-/** Every link in `text` that is not an https link to one of `ours`. */
-function foreignLinks(text: string, ours: readonly string[]): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  const report = (link: string) => {
-    if (!seen.has(link)) {
-      seen.add(link);
-      found.push(link);
-    }
-  };
-
-  for (const match of text.matchAll(SCHEME_LINK)) {
-    const link = match[0];
-    if (!LINK_SCHEMES.test(link) && !link.includes('//')) continue;
-    // Mail to one of our own addresses is ours.
-    const mailto = /^mailto:[^@\s]+@([^?\s]+)$/i.exec(link);
-    if (mailto && isOurs(mailto[1] ?? '', ours)) continue;
-    if (!/^https:\/\//i.test(link)) {
-      report(link);
-      continue;
-    }
-    let host: string;
-    try {
-      host = new URL(link).hostname;
-    } catch {
-      report(link);
-      continue;
-    }
-    if (!isOurs(host, ours)) report(link);
-  }
-  // Scheme links are judged above; take them out so their hosts are not judged twice.
-  const rest = text.replace(SCHEME_LINK, ' ');
-  for (const match of rest.matchAll(PROTOCOL_RELATIVE)) {
-    const host = match[0].slice(2);
-    if (!isOurs(host, ours)) report(match[0]);
-  }
-  for (const match of rest.matchAll(BARE_DOMAIN)) {
-    const candidate = match[0];
-    let host: string;
-    try {
-      host = new URL(`https://${candidate}`).hostname;
-    } catch {
-      report(candidate);
-      continue;
-    }
-    if (!isOurs(host, ours)) report(candidate);
-  }
-  return found;
-}
-
-/**
- * Checks a draft (a subject or a body, as a founder or the model wrote it) against plan 11.5:
- * - slots only where they are well-formed and known (`{{per_sale.horror}}`, not `{{per_sale}}`);
- * - outside the slots, no digit (in any script, superscripts and fractions included), no currency
- *   sign, no percent sign, and no figure written out (`thirty`, `percent`, `dollars`);
- * - no link but an https link to our own hosts, however it is written (`example dot com`,
- *   `example[.]com`, a fullwidth dot, `//example.com`, `javascript:`);
- * - no characters that hide or reorder text.
- * The text is also read in its compatibility form (NFKC), so a fullwidth `３０％` counts as `30%`.
- * An empty list means the draft passes.
- */
-export function checkDraft(draft: string, options: DraftCheckOptions): DraftProblem[] {
-  const problems: DraftProblem[] = [];
-  const seen = new Set<string>();
-  const report = (kind: DraftProblemKind, found: string) => {
-    const id = `${kind}\u0000${found}`;
-    if (!seen.has(id)) {
-      seen.add(id);
-      problems.push({ kind, found });
-    }
-  };
-
-  for (const char of draft) if (HIDDEN.test(char)) report('hidden_character', char);
-
-  const known = new Set(slotKeys(options.terms ?? agreedTerms));
-  const outside = draft.replace(BRACED, (whole, inside: string) => {
-    const key = slotKey(inside);
-    if (!key) report('malformed_slot', whole);
-    else if (!known.has(key)) report('unknown_slot', whole);
-    // A slot reads as a word in its sentence, never joined to the text around it.
-    return ' ◊ ';
-  });
-  const stray = outside.match(/\{\{?|\}\}?/g);
-  for (const brace of stray ?? []) report('malformed_slot', brace);
-
-  for (const text of [outside, outside.normalize('NFKC')]) {
-    for (const char of text) {
-      if (DIGIT.test(char)) report('digit', char);
-      else if (CURRENCY.test(char)) report('currency_sign', char);
-      else if (PERCENT.test(char)) report('percent_sign', char);
-    }
-    for (const match of text.matchAll(NUMBER_WORD)) report('number_word', match[0]);
-    for (const match of text.matchAll(MONEY_WORD)) report('money_word', match[0]);
-    // Read links with their obfuscated dots put back.
-    const linkText = text
-      .replace(OTHER_DOTS, '.')
-      .replace(OBFUSCATED_DOT, '.')
-      .replace(SPACED_DOT, '.');
-    for (const link of foreignLinks(linkText, options.ourHosts)) report('link', link);
-  }
-  return problems;
 }
