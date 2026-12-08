@@ -1,0 +1,177 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+import { creatorCodes, users } from './people.js';
+
+/** Typed views of the tables created by migrations/0002_commerce.sql. Money is bigint cents. */
+
+const at = (name: string) => timestamp(name, { withTimezone: true });
+const id = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+const cents = (name: string) => bigint(name, { mode: 'bigint' });
+
+export const publishers = pgTable('publishers', {
+  id: id(),
+  name: text('name').notNull(),
+  isGroup: boolean('is_group').notNull().default(false),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const games = pgTable('games', {
+  id: id(),
+  slug: text('slug').notNull(),
+  title: text('title').notNull(),
+  listPriceCents: cents('list_price_cents').notNull(),
+  refundWindowDays: integer('refund_window_days').notNull(),
+  refundMaxPlayMinutes: integer('refund_max_play_minutes').notNull(),
+  publisherId: uuid('publisher_id')
+    .notNull()
+    .references(() => publishers.id),
+  igdbId: bigint('igdb_id', { mode: 'number' }),
+  twitchCategoryId: text('twitch_category_id'),
+  status: text('status', { enum: ['announced', 'playtest', 'on_sale', 'retired'] })
+    .notNull()
+    .default('announced'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const ORDER_STATUSES = [
+  'created',
+  'paid',
+  'partially_refunded',
+  'refunded',
+  'disputed',
+  'dispute_lost',
+  'expired',
+  'failed',
+] as const;
+
+export const orders = pgTable('orders', {
+  id: id(),
+  buyerUserId: uuid('buyer_user_id')
+    .notNull()
+    .references(() => users.id),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  creatorCodeId: uuid('creator_code_id').references(() => creatorCodes.id),
+  codeSource: text('code_source', { enum: ['link', 'typed', 'none'] })
+    .notNull()
+    .default('none'),
+  trackingTag: text('tracking_tag'),
+  status: text('status', { enum: ORDER_STATUSES }).notNull().default('created'),
+  checkoutAttempt: integer('checkout_attempt').notNull().default(1),
+  listPriceCents: cents('list_price_cents').notNull(),
+  discountCents: cents('discount_cents').notNull().default(0n),
+  priceCents: cents('price_cents').notNull(),
+  taxCents: cents('tax_cents'),
+  totalCents: cents('total_cents'),
+  feeCents: cents('fee_cents'),
+  nCents: cents('n_cents'),
+  feeExchangeRate: numeric('fee_exchange_rate', { precision: 20, scale: 10 }),
+  stripeCheckoutSessionId: text('stripe_checkout_session_id'),
+  stripePaymentIntentId: text('stripe_payment_intent_id'),
+  stripeChargeId: text('stripe_charge_id'),
+  stripeBalanceTransactionId: text('stripe_balance_transaction_id'),
+  radarRiskLevel: text('radar_risk_level', {
+    enum: ['normal', 'elevated', 'highest', 'not_assessed', 'unknown'],
+  }),
+  cardFingerprint: text('card_fingerprint'),
+  ipHmac: text('ip_hmac'),
+  ipKeyVersion: smallint('ip_key_version'),
+  deviceId: text('device_id'),
+  withdrawalConsentAt: at('withdrawal_consent_at'),
+  attribution: text('attribution', {
+    enum: ['credited', 'self_purchase', 'no_code', 'free_copy'],
+  }),
+  snapshot: jsonb('snapshot').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+  paidAt: at('paid_at'),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+export const entitlements = pgTable('entitlements', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  kind: text('kind', { enum: ['purchase', 'creator', 'playtest', 'review'] }).notNull(),
+  orderId: uuid('order_id').references(() => orders.id),
+  status: text('status', { enum: ['active', 'suspended', 'revoked'] })
+    .notNull()
+    .default('active'),
+  createdAt: at('created_at').notNull().defaultNow(),
+  revokedAt: at('revoked_at'),
+});
+
+export const refunds = pgTable('refunds', {
+  id: id(),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id),
+  stripeRefundId: text('stripe_refund_id'),
+  amountCents: cents('amount_cents').notNull(),
+  taxCents: cents('tax_cents'),
+  path: text('path', { enum: ['self_serve', 'review', 'auto_approved', 'external'] }).notNull(),
+  status: text('status', {
+    enum: ['requested', 'pending', 'succeeded', 'failed', 'canceled', 'declined'],
+  })
+    .notNull()
+    .default('requested'),
+  reason: text('reason'),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+export const disputes = pgTable('disputes', {
+  id: id(),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id),
+  stripeDisputeId: text('stripe_dispute_id').notNull(),
+  status: text('status').notNull(),
+  amountCents: cents('amount_cents').notNull(),
+  feeCents: cents('fee_cents'),
+  evidenceSubmittedAt: at('evidence_submitted_at'),
+  outcome: text('outcome', { enum: ['won', 'lost'] }),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+export const stripeEvents = pgTable('stripe_events', {
+  eventId: text('event_id').primaryKey(),
+  type: text('type').notNull(),
+  payload: jsonb('payload').notNull(),
+  receivedAt: at('received_at').notNull().defaultNow(),
+  processedAt: at('processed_at'),
+});
+
+export const apiIdempotency = pgTable(
+  'api_idempotency',
+  {
+    scope: text('scope').notNull(),
+    key: text('key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    statusCode: integer('status_code'),
+    response: jsonb('response'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.scope, table.key] })],
+);

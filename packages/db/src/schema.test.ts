@@ -5,6 +5,21 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from './migrate.js';
 import * as schema from './schema/index.js';
 
+/** PostgreSQL type names (information_schema.columns.udt_name) for each Drizzle column type. */
+const UDT: Record<string, string> = {
+  PgUUID: 'uuid',
+  PgText: 'text',
+  PgTimestamp: 'timestamptz',
+  PgBoolean: 'bool',
+  PgArray: '_text',
+  PgBigInt64: 'int8',
+  PgBigInt53: 'int8',
+  PgInteger: 'int4',
+  PgSmallInt: 'int2',
+  PgNumeric: 'numeric',
+  PgJsonb: 'jsonb',
+};
+
 const tables: PgTable[] = Object.values(schema as Record<string, unknown>).filter(
   (value): value is PgTable => value instanceof PgTable,
 );
@@ -14,6 +29,16 @@ describe('Drizzle definitions match the migrated database', () => {
 
   beforeAll(async () => {
     await migrate(db.url);
+  });
+
+  it('cover every table the migrations create', async () => {
+    const rows = await db.sql<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables
+      WHERE schemaname = 'public' AND tablename <> 'schema_migrations'
+      ORDER BY tablename
+    `;
+    const defined = tables.map((t) => getTableConfig(t).name).sort();
+    expect(defined).toEqual(rows.map((r) => r.tablename));
   });
 
   it.each(tables.map((table) => [getTableConfig(table).name, table] as const))(
@@ -29,14 +54,7 @@ describe('Drizzle definitions match the migrated database', () => {
         .columns.map((c) => ({
           column_name: c.name,
           is_nullable: c.notNull ? 'NO' : 'YES',
-          udt_name:
-            {
-              PgUUID: 'uuid',
-              PgText: 'text',
-              PgTimestamp: 'timestamptz',
-              PgBoolean: 'bool',
-              PgArray: '_text',
-            }[c.columnType] ?? c.columnType,
+          udt_name: UDT[c.columnType] ?? c.columnType,
         }))
         .sort((a, b) => a.column_name.localeCompare(b.column_name));
       expect(columns).toEqual(expected);
