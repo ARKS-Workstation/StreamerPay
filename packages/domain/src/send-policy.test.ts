@@ -84,7 +84,8 @@ describe('unsubscribe links (plan 3.7, RFC 8058)', () => {
 
   it('refuses anything that is not one of ours, untouched', () => {
     const token = unsubscribeToken(keyring, 'maya@example.com');
-    const flipped = `${token.slice(0, -2)}${token.endsWith('A') ? 'B' : 'A'}${token.slice(-1)}`;
+    // A character in the middle: every bit of it is data (the last may carry spare bits).
+    const flipped = `${token.slice(0, 12)}${token[12] === 'A' ? 'B' : 'A'}${token.slice(13)}`;
     const other = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
     for (const bad of [null, '', 'nope', flipped, `2${token.slice(1)}`, `1.${'a'.repeat(60)}`]) {
       expect({ bad, read: readUnsubscribeToken(keyring, bad) }).toEqual({ bad, read: null });
