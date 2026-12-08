@@ -23,6 +23,7 @@ export default {
     'color-named': 'never',
     'function-disallowed-list': RAW_COLOR_FUNCTIONS,
     'sp/animated-properties': true,
+    'sp/motion-tokens': true,
   },
   overrides: [
     {

@@ -1,0 +1,459 @@
+/*
+ * Motion (design 6): the CSS half of the 6.2 catalogue. Movement and fades animate only transform
+ * and opacity, colour changes only colours, and every travel and scale goes through the
+ * --sp-move-* and *-scale tokens, so reduced motion (those tokens at rest, Appendix A) stops them
+ * all at once. Motion that is not travel or scale (the skeleton sweep, the loader, the code
+ * reveal, the payout pulse) has its own reduced-motion rule below. Imported once by the web app.
+ */
+
+/* Button press: scale down fast, come back at the hover pace. Colour follows the state. */
+.sp-press {
+  transition:
+    transform var(--sp-dur-s) var(--sp-ease-standard),
+    background-color var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard),
+    color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.sp-press:active {
+  transform: scale(var(--sp-press-scale));
+  transition-duration: var(--sp-dur-xs);
+}
+
+/* Hover lift on interactive cards (game card, content row, tool card). */
+.sp-lift {
+  transition:
+    transform var(--sp-dur-s) var(--sp-ease-standard),
+    border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+@media (hover: hover) {
+  .sp-lift:hover {
+    border-color: var(--sp-border-strong);
+    transform: translateY(calc(-1 * var(--sp-move-2)));
+  }
+}
+
+/* Copy to clipboard: the check mark snaps in. */
+@keyframes sp-check-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--sp-check-scale));
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.sp-check-in {
+  animation: sp-check-in var(--sp-dur-m) var(--sp-ease-snap) both;
+}
+
+/* The copied chip's border turns accent, then back. */
+.sp-copied {
+  border-color: var(--sp-accent);
+  transition: border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+/* Fades, for exits and anything that only appears. */
+@keyframes sp-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sp-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.sp-fade-in {
+  animation: sp-fade-in var(--sp-dur-s) var(--sp-ease-out) both;
+}
+
+.sp-fade-out {
+  animation: sp-fade-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+/* Toast: up from the bottom right (top centre on mobile), out with a fade. */
+@keyframes sp-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-move-8));
+  }
+}
+
+.sp-toast-enter {
+  animation: sp-toast-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+.sp-toast-exit {
+  animation: sp-fade-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+/* Milestone card enter: from the top right, scaling up with a small overshoot. */
+@keyframes sp-milestone-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--sp-move-12))) scale(var(--sp-milestone-scale));
+  }
+}
+
+.sp-milestone-enter {
+  animation: sp-milestone-in var(--sp-dur-l) var(--sp-ease-snap) both;
+}
+
+/* Dialog: the scrim fades, the panel fades and scales up; out faster. */
+@keyframes sp-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--sp-enter-scale));
+  }
+}
+
+@keyframes sp-dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--sp-enter-scale));
+  }
+}
+
+.sp-dialog-enter {
+  animation: sp-dialog-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+.sp-dialog-exit {
+  animation: sp-dialog-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+.sp-scrim-enter {
+  animation: sp-fade-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+.sp-scrim-exit {
+  animation: sp-fade-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+/* Sheet (mobile): travels up. */
+@keyframes sp-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-move-8));
+  }
+}
+
+.sp-sheet-enter {
+  animation: sp-sheet-in var(--sp-dur-m) var(--sp-ease-out) both;
+}
+
+/* Menu, popover, tooltip: a short drop from their trigger. */
+@keyframes sp-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--sp-move-4)));
+  }
+}
+
+.sp-pop-enter {
+  animation: sp-pop-in var(--sp-dur-s) var(--sp-ease-out) both;
+}
+
+.sp-pop-exit {
+  animation: sp-fade-out var(--sp-dur-s) var(--sp-ease-in) both;
+}
+
+/* Tabs: the 2px current-tab line slides (the component sets its transform). */
+.sp-tab-indicator {
+  transition: transform var(--sp-dur-m) var(--sp-ease-standard);
+}
+
+/* Wrong code: a sideways shake, three times. */
+@keyframes sp-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+
+  16.6%,
+  50%,
+  83.3% {
+    transform: translateX(var(--sp-move-4));
+  }
+
+  33.3%,
+  66.6% {
+    transform: translateX(calc(-1 * var(--sp-move-4)));
+  }
+}
+
+.sp-shake {
+  animation: sp-shake var(--sp-dur-m) linear;
+}
+
+/* Hold to reveal: progress feedback, the same under reduced motion (6.2). */
+.sp-hold-bar {
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--sp-dur-s) linear;
+}
+
+.sp-hold-bar[data-holding='true'] {
+  transform: scaleX(1);
+  transition-duration: 1000ms;
+}
+
+/* Payout bar: segments grow from the left (the component plays the change); the end cap pulses. */
+.sp-bar-segment {
+  transform-origin: left;
+}
+
+@keyframes sp-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.sp-pulse {
+  animation: sp-pulse var(--sp-dur-l) var(--sp-ease-standard);
+}
+
+/* Code reveal at sign-up: characters fade in left to right, 30ms apart. */
+@keyframes sp-char-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.sp-code-reveal > * {
+  animation: sp-char-in var(--sp-dur-s) var(--sp-ease-out) both;
+}
+
+.sp-code-reveal > :nth-child(2) {
+  animation-delay: 30ms;
+}
+.sp-code-reveal > :nth-child(3) {
+  animation-delay: 60ms;
+}
+.sp-code-reveal > :nth-child(4) {
+  animation-delay: 90ms;
+}
+.sp-code-reveal > :nth-child(5) {
+  animation-delay: 120ms;
+}
+.sp-code-reveal > :nth-child(6) {
+  animation-delay: 150ms;
+}
+.sp-code-reveal > :nth-child(7) {
+  animation-delay: 180ms;
+}
+.sp-code-reveal > :nth-child(8) {
+  animation-delay: 210ms;
+}
+.sp-code-reveal > :nth-child(9) {
+  animation-delay: 240ms;
+}
+.sp-code-reveal > :nth-child(10) {
+  animation-delay: 270ms;
+}
+.sp-code-reveal > :nth-child(11) {
+  animation-delay: 300ms;
+}
+.sp-code-reveal > :nth-child(12) {
+  animation-delay: 330ms;
+}
+.sp-code-reveal > :nth-child(13) {
+  animation-delay: 360ms;
+}
+.sp-code-reveal > :nth-child(14) {
+  animation-delay: 390ms;
+}
+.sp-code-reveal > :nth-child(15) {
+  animation-delay: 420ms;
+}
+.sp-code-reveal > :nth-child(16) {
+  animation-delay: 450ms;
+}
+.sp-code-reveal > :nth-child(17) {
+  animation-delay: 480ms;
+}
+.sp-code-reveal > :nth-child(18) {
+  animation-delay: 510ms;
+}
+.sp-code-reveal > :nth-child(19) {
+  animation-delay: 540ms;
+}
+.sp-code-reveal > :nth-child(20) {
+  animation-delay: 570ms;
+}
+
+/* Skeleton: a soft highlight sweeps left to right over surface-2. */
+.sp-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--sp-radius-sm);
+  background-color: var(--sp-surface-2);
+}
+
+.sp-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--sp-text) 6%, transparent),
+    transparent
+  );
+  transform: translateX(-100%);
+  animation: sp-sweep var(--sp-dur-shimmer) linear infinite;
+}
+
+@keyframes sp-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* The three-pixel loader: three 4px squares light up in turn. */
+.sp-loader {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  align-items: center;
+}
+
+.sp-loader > span {
+  width: var(--sp-space-4);
+  height: var(--sp-space-4);
+  background-color: currentcolor;
+  opacity: 0.3;
+  animation: sp-loader 900ms linear infinite;
+}
+
+.sp-loader > span:nth-child(2) {
+  animation-delay: 300ms;
+}
+.sp-loader > span:nth-child(3) {
+  animation-delay: 600ms;
+}
+
+@keyframes sp-loader {
+  0%,
+  33% {
+    opacity: 1;
+  }
+
+  34%,
+  100% {
+    opacity: 0.3;
+  }
+}
+
+/* Milestone: the shine across the icon tile and the burst pixels (playMilestone adds them). */
+.sp-shine-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.sp-shine {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--sp-text) 24%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.sp-burst-pixel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--sp-space-4);
+  height: var(--sp-space-4);
+  background-color: var(--sp-accent);
+  pointer-events: none;
+}
+
+/* The "+$7.62" chip beside a figure that counted up. */
+.sp-delta {
+  animation: sp-fade-in var(--sp-dur-s) var(--sp-ease-out) both;
+}
+
+/* A wrapper that lays out as if it were not there. */
+.sp-contents {
+  display: contents;
+}
+
+/* Screen-reader-only text, for the loader's "Loading" and a count-up's final value. */
+.sp-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * The console (6.3): dialogs, menus, popovers, tooltips and tabs appear and disappear at once.
+ * The `Animated` provider marks its subtree data-animated="false".
+ */
+[data-animated='false'] :is(.sp-dialog-enter, .sp-dialog-exit, .sp-scrim-enter, .sp-scrim-exit),
+[data-animated='false'] :is(.sp-sheet-enter, .sp-pop-enter, .sp-pop-exit) {
+  animation: none;
+}
+
+[data-animated='false'] .sp-tab-indicator {
+  transition: none;
+}
+
+/*
+ * Reduced motion (6.4): the travel and scale tokens are at rest already; what is not travel or
+ * scale stops here too. data-motion is "system" (follow the OS), "reduce" or "full".
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .sp-skeleton::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  :root:not([data-motion='full']) .sp-loader > span {
+    animation: none;
+    opacity: 0.6;
+  }
+
+  :root:not([data-motion='full']) :is(.sp-code-reveal > *, .sp-pulse, .sp-delta) {
+    animation: none;
+  }
+
+  :root:not([data-motion='full']) .sp-tab-indicator {
+    transition: none;
+  }
+}
+
+:root[data-motion='reduce'] .sp-skeleton::after {
+  animation: none;
+  opacity: 0;
+}
+
+:root[data-motion='reduce'] .sp-loader > span {
+  animation: none;
+  opacity: 0.6;
+}
+
+:root[data-motion='reduce'] :is(.sp-code-reveal > *, .sp-pulse, .sp-delta) {
+  animation: none;
+}
+
+:root[data-motion='reduce'] .sp-tab-indicator {
+  transition: none;
+}

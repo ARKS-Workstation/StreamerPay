@@ -42,6 +42,23 @@ describe('stylesheet guardrails (design 2.5, 6.3, 12.7)', () => {
     ]);
   });
 
+  it('makes keyframes travel and scale through the motion tokens', async () => {
+    expect(
+      await broken('@keyframes a { from { transform: translateY(8px); } to { opacity: 1; } }'),
+    ).toEqual(['sp/motion-tokens']);
+    expect(await broken('@keyframes b { from { transform: scale(0.97); } }')).toEqual([
+      'sp/motion-tokens',
+    ]);
+    expect(
+      await broken(
+        [
+          '@keyframes c { from { transform: translateY(calc(-1 * var(--sp-move-12))) scale(var(--sp-milestone-scale)); } to { transform: scale(1); } }',
+          '@keyframes d { to { transform: translateX(100%); } }',
+        ].join('\n'),
+      ),
+    ).toEqual([]);
+  });
+
   it('lets transitions and animations touch only transform, opacity and colours', async () => {
     expect(await broken('.a { transition: width var(--sp-dur-s); }')).toEqual([
       'sp/animated-properties',

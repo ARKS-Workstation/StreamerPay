@@ -14,7 +14,10 @@ test('serves both families from our own domain, within four font files', async (
 
   const foreign = requests.filter((r) => new URL(r.url).hostname !== 'localhost');
   expect(foreign).toEqual([]);
-  const fonts = requests.filter((r) => r.type === 'font');
+  // The Next.js dev overlay loads its own font from /__nextjs_*; it is not in production builds.
+  const fonts = requests.filter(
+    (r) => r.type === 'font' && !new URL(r.url).pathname.startsWith('/__nextjs'),
+  );
   expect(fonts.length).toBeGreaterThan(0);
   expect(fonts.length).toBeLessThanOrEqual(4);
   for (const font of fonts) expect(new URL(font.url).pathname).toMatch(/^\/_next\/static\/media\//);

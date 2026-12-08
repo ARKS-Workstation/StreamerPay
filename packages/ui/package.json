@@ -14,7 +14,10 @@
     "./base.css": "./base.css",
     "./theme": "./src/theme.ts",
     "./typography.css": "./typography.css",
-    "./format": "./src/format.ts"
+    "./format": "./src/format.ts",
+    "./motion": "./src/motion/index.ts",
+    "./motion.css": "./motion.css",
+    "./motion-setting": "./src/motion/reduced-motion.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -22,8 +25,16 @@
     "tokens": "tsx scripts/build-tokens.ts"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.0.1",
     "postcss": "^8.5.34",
     "stylelint": "^18.2.0",
     "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

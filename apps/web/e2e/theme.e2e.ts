@@ -111,10 +111,11 @@ test('stores the setting from the gallery form and comes back to it', async ({ b
     ['System', 'system'],
     ['Dark', 'dark'],
   ] as const) {
-    await page.getByRole('button', { name: label }).click();
+    const form = page.locator('form[action="/settings/theme"]');
+    await form.getByRole('button', { name: label }).click();
     await page.waitForURL('**/dev/design');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await expect(page.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
+    await expect(form.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
     const cookie = (await page.context().cookies()).find((c) => c.name === 'sp_theme');
     expect(cookie?.value).toBe(theme);
   }

@@ -85,4 +85,46 @@ const rule = (enabled) => (root, result) => {
 rule.ruleName = ruleName;
 rule.messages = messages;
 
-export default createPlugin(ruleName, rule);
+/**
+ * Travel and scale in keyframes go through the motion tokens (design 6.1): a raw px distance or a
+ * scale other than 1 would not stop under reduced motion. Percentages (a sweep across its own
+ * width) are not travel distances and are allowed.
+ */
+const tokenRuleName = 'sp/motion-tokens';
+const tokenMessages = ruleMessages(tokenRuleName, {
+  raw: (value) =>
+    `Keyframe transform "${value}" uses a raw distance or scale: use --sp-move-* or the *-scale tokens (design 6.1)`,
+});
+
+function rawMotion(value) {
+  const withoutVars = value.replace(/var\([^)]*\)/g, '');
+  if (/-?\d*\.?\d+px/.test(withoutVars)) return true;
+  for (const match of withoutVars.matchAll(/scale[XYZ3d]*\(([^)]*)\)/gi)) {
+    const numbers = (match[1] ?? '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter((n) => n !== '');
+    if (numbers.some((n) => Number(n) !== 1)) return true;
+  }
+  return false;
+}
+
+const tokenRule = (enabled) => (root, result) => {
+  if (!enabled) return;
+  root.walkAtRules(/^(-webkit-)?keyframes$/i, (atRule) => {
+    atRule.walkDecls(/^transform$/i, (decl) => {
+      if (rawMotion(decl.value)) {
+        report({
+          ruleName: tokenRuleName,
+          result,
+          node: decl,
+          message: tokenMessages.raw(decl.value),
+        });
+      }
+    });
+  });
+};
+tokenRule.ruleName = tokenRuleName;
+tokenRule.messages = tokenMessages;
+
+export default [createPlugin(ruleName, rule), createPlugin(tokenRuleName, tokenRule)];

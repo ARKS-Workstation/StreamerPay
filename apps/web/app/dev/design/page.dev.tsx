@@ -1,6 +1,7 @@
 import '@sp/ui/tokens.gallery.css';
 
 import { formatDate, formatMoney, formatUserCode } from '@sp/ui/format';
+import { MOTION_COOKIE, motionFromCookie, MOTION_SETTINGS } from '@sp/ui/motion-setting';
 import { THEME_COOKIE, themeFromCookie, THEMES } from '@sp/ui/theme';
 import {
   breakpoints,
@@ -23,6 +24,7 @@ import { cookies } from 'next/headers';
 
 import { readerDateContext } from '../../../lib/reader';
 import styles from './design.module.css';
+import { MotionDemos } from './motion-demos';
 
 /**
  * The design gallery (design 12.7): every token in both themes, side by side. The `.dev.tsx`
@@ -35,6 +37,7 @@ export const metadata: Metadata = {
 };
 
 const THEME_LABEL = { dark: 'Dark', light: 'Light', system: 'System' } as const;
+const MOTION_LABEL = { system: 'System', reduce: 'Reduce', full: 'Full' } as const;
 
 function ColorPanel({ theme }: { theme: ThemeName }) {
   return (
@@ -109,7 +112,9 @@ const SAMPLE_CENTS = [120_450n, 762n, 0n, -420n] as const;
 const SAMPLE_DATE = new Date('2027-01-12T03:00:00Z');
 
 export default async function DesignGallery() {
-  const current = themeFromCookie((await cookies()).get(THEME_COOKIE)?.value);
+  const cookieStore = await cookies();
+  const current = themeFromCookie(cookieStore.get(THEME_COOKIE)?.value);
+  const motion = motionFromCookie(cookieStore.get(MOTION_COOKIE)?.value);
   const reader = await readerDateContext();
   return (
     <main className={styles.page}>
@@ -220,9 +225,36 @@ export default async function DesignGallery() {
         </p>
       </section>
 
+      <section className={styles.section} aria-labelledby="micro-title">
+        <h2 id="micro-title" className={`t-h2 ${styles.sectionTitle}`}>
+          Motion
+        </h2>
+        <form method="post" action="/settings/motion" className={styles.themeForm}>
+          <input type="hidden" name="returnTo" value="/dev/design" />
+          <span className={styles.themeLabel} id="motion-label">
+            Motion
+          </span>
+          <div role="group" aria-labelledby="motion-label" className={styles.themeButtons}>
+            {MOTION_SETTINGS.map((setting) => (
+              <button
+                key={setting}
+                type="submit"
+                name="motion"
+                value={setting}
+                aria-pressed={motion === setting}
+                className={styles.themeButton}
+              >
+                {MOTION_LABEL[setting]}
+              </button>
+            ))}
+          </div>
+        </form>
+        <MotionDemos />
+      </section>
+
       <section className={styles.section} aria-labelledby="motion-title">
         <h2 id="motion-title" className={`t-h2 ${styles.sectionTitle}`}>
-          Motion, layers and breakpoints
+          Motion tokens, layers and breakpoints
         </h2>
         <table className={styles.table}>
           <tbody>

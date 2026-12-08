@@ -296,3 +296,215 @@
   display: grid;
   gap: var(--sp-space-4);
 }
+
+/* Motion demos (design 6.2). */
+.motion {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+.motionControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-16);
+  align-items: center;
+}
+
+.inline {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.demos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--sp-space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo {
+  display: grid;
+  gap: var(--sp-space-12);
+  align-content: start;
+  min-height: 120px;
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+.demoTitle {
+  color: var(--sp-text-2);
+}
+
+.stage {
+  position: relative;
+  height: 72px;
+  border-radius: var(--sp-radius-md);
+  overflow: hidden;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--sp-scrim);
+}
+
+.panelDemo,
+.menuDemo,
+.toast,
+.liftCard,
+.milestone,
+.alert {
+  padding: var(--sp-space-12) var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-2);
+}
+
+.panelDemo {
+  position: absolute;
+  inset: var(--sp-space-12) var(--sp-space-24);
+}
+
+.tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding-bottom: var(--sp-space-8);
+}
+
+.tabLine {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: calc(100% / 3);
+  height: 2px;
+  background-color: var(--sp-accent);
+}
+
+.liftCard {
+  cursor: pointer;
+}
+
+.chip {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  justify-self: start;
+  padding: var(--sp-space-4) var(--sp-space-12);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-md);
+}
+
+.check {
+  width: var(--sp-space-8);
+  height: var(--sp-space-8);
+  background-color: var(--sp-success);
+}
+
+.toast {
+  justify-self: start;
+  box-shadow: var(--sp-shadow-float);
+}
+
+.milestone {
+  position: relative;
+  display: flex;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
+.tile {
+  position: relative;
+  width: var(--sp-space-32);
+  height: var(--sp-space-32);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+}
+
+.bar {
+  position: relative;
+  display: block;
+  height: var(--sp-space-8);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-surface-3);
+}
+
+.segment {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-money-cleared);
+  transform: scaleX(0.8);
+}
+
+.cap {
+  position: absolute;
+  top: calc(-1 * var(--sp-space-4));
+  right: 0;
+  width: 2px;
+  height: var(--sp-space-16);
+  background-color: var(--sp-text);
+}
+
+.skeletonLine {
+  display: block;
+  height: var(--sp-space-16);
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--sp-control-md);
+  padding: 0 var(--sp-space-12);
+  border: 1px solid var(--sp-danger);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text);
+  font: inherit;
+}
+
+.holdTrack {
+  display: block;
+  height: var(--sp-space-4);
+  background-color: var(--sp-surface-3);
+}
+
+.holdFill {
+  display: block;
+  height: 100%;
+  background-color: var(--sp-accent);
+}
+
+.alert {
+  position: relative;
+  padding-left: var(--sp-space-24);
+  overflow: hidden;
+  background-color: var(--sp-overlay-panel);
+}
+
+.alertRule {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--sp-space-4);
+  background-color: var(--sp-accent);
+  transform-origin: bottom;
+}
+
+.counter {
+  position: relative;
+  display: inline-grid;
+  height: 1.5em;
+  overflow: hidden;
+  font-family: var(--sp-font-mono);
+}
+
+.counter > span {
+  grid-area: 1 / 1;
+}
