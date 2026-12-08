@@ -127,6 +127,15 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 - **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when; the console writes the audit log (M0.25).
 - **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
 
+## The job queue
+
+The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss`). The schema is created by a privileged migration, owned by `sp_migrator`, from pg-boss's own construction plan with its BEGIN and COMMIT removed; `sp_app` can read and write it and create nothing, and the worker starts pg-boss with `migrate: false`. To upgrade pg-boss, add a migration from `getMigrationPlans('pgboss', <installed version>)` the same way; never let the worker migrate its own schema.
+
+- The worker uses a direct connection (`DATABASE_URL` without the pool), because pg-boss relies on LISTEN/NOTIFY and session state that a transaction-mode pool breaks (plan 3.6).
+- Every job is defined once with `defineJob` (retry limit, first retry delay, backoff on, maximum delay, timeout, optional cron) and queued with `enqueue(boss, job, payload, requestId)`. The payload travels with the request ID of whatever queued it, and every log line of the run carries it.
+- `worker_heartbeats` (migration `0014_worker_heartbeats`): the `heartbeat` job writes the time every minute.
+- On SIGTERM the worker stops taking jobs and lets running ones finish, up to 30 seconds.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

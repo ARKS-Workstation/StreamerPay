@@ -92,6 +92,20 @@
       "when": 1796724443770,
       "tag": "0012_monitoring_ops",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796725476937,
+      "tag": "0013_pgboss",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796725487775,
+      "tag": "0014_worker_heartbeats",
+      "breakpoints": true
     }
   ]
 }

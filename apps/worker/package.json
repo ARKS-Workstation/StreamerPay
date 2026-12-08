@@ -5,14 +5,25 @@
   "type": "module",
   "description": "Background jobs and schedules on pg-boss: ledger posting, clearing, payouts, email, AI sorting, monitoring (plan 3.1).",
   "scripts": {
-    "build": "tsup src/main.ts --format esm --target node22 --platform node --clean",
+    "build": "tsup",
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "devDependencies": {
+    "@sp/db": "workspace:*",
+    "@sp/testing": "workspace:*",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
+  },
+  "dependencies": {
+    "@sentry/node": "11.24.0",
+    "@sp/config": "workspace:*",
+    "@sp/domain": "workspace:*",
+    "@sp/integrations": "workspace:*",
+    "pg-boss": "12.41.0",
+    "pino": "10.4.0",
+    "postgres": "^4.2.0"
   }
 }

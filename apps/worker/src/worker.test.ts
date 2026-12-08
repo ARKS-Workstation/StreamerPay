@@ -1,0 +1,125 @@
+import { Writable } from 'node:stream';
+
+import { migrate } from '@sp/db';
+import { createLogger } from '@sp/domain';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import type { PgBoss } from 'pg-boss';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { heartbeatJob } from './heartbeat';
+import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
+import { createBoss, stopGracefully } from './queue';
+
+const waitFor = async (check: () => boolean, timeoutMs = 15_000) => {
+  const start = Date.now();
+  while (!check()) {
+    if (Date.now() - start > timeoutMs) throw new Error('timed out waiting');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+
+describe('worker (plan 3.1, 3.3, 3.8)', () => {
+  const db = useTestDatabase();
+  let boss: PgBoss;
+  const lines: string[] = [];
+  const log = createLogger(
+    { level: 'info', base: { service: 'worker' } },
+    new Writable({
+      write(chunk: Buffer, _encoding, done) {
+        lines.push(chunk.toString());
+        done();
+      },
+    }),
+  );
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    // As the application role, as in production.
+    boss = createBoss(db.url, { pgOptions: '-c role=sp_app' });
+    await boss.start();
+  }, DATABASE_HOOK_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await boss.stop({ graceful: false });
+  });
+
+  it('runs a queued job with the request ID of whatever queued it', async () => {
+    const seen: JobContext[] = [];
+    const job = defineJob<{ orderId: string }>({
+      name: 'test-request-id',
+      retryLimit: 0,
+      retryDelaySeconds: 1,
+      handler: async (payload, context) => {
+        expect(payload).toEqual({ orderId: 'ord_1' });
+        seen.push(context);
+      },
+    });
+    await registerJobs(boss, [job as never], log, { pollingIntervalSeconds: 0.5 });
+    await enqueue(boss, job, { orderId: 'ord_1' }, 'req_from_web_01');
+    await waitFor(() => seen.length === 1);
+    expect(seen[0]?.requestId).toBe('req_from_web_01');
+    await waitFor(() => lines.some((line) => line.includes('"msg":"job finished"')));
+    const logged = lines.map((line) => JSON.parse(line) as { requestId?: string; job?: string });
+    expect(
+      logged.some((line) => line.requestId === 'req_from_web_01' && line.job === 'test-request-id'),
+    ).toBe(true);
+  }, 30_000);
+
+  it('retries a failing job with growing delays', async () => {
+    const attempts: number[] = [];
+    const job = defineJob<Record<string, never>>({
+      name: 'test-backoff',
+      retryLimit: 2,
+      retryDelaySeconds: 1,
+      handler: async () => {
+        attempts.push(Date.now());
+        if (attempts.length < 3) throw new Error('not yet');
+      },
+    });
+    await registerJobs(boss, [job as never], log, { pollingIntervalSeconds: 0.5 });
+    const queue = await boss.getQueue('test-backoff');
+    expect(queue).toMatchObject({ retryLimit: 2, retryDelay: 1, retryBackoff: true });
+    await enqueue(boss, job, {}, 'req_backoff_01');
+    await waitFor(() => attempts.length === 3, 25_000);
+    const [first, second, third] = attempts as [number, number, number];
+    expect(second - first).toBeGreaterThanOrEqual(900);
+    expect(third - second).toBeGreaterThan(second - first);
+  }, 40_000);
+
+  it('writes a heartbeat and schedules it every minute', async () => {
+    const sql = db.sql;
+    const heartbeat = heartbeatJob(sql, 'worker-test');
+    await heartbeat.handler({}, {} as JobContext);
+    const [row] = await sql<{ age: number }[]>`
+      SELECT extract(epoch FROM now() - beat_at)::int AS age FROM worker_heartbeats WHERE worker = 'worker-test'
+    `;
+    expect(row?.age).toBeLessThan(5);
+    await registerJobs(boss, [heartbeat as never], log, { pollingIntervalSeconds: 0.5 });
+    const schedules = await boss.getSchedules();
+    expect(schedules.find((schedule) => schedule.name === 'heartbeat')).toMatchObject({
+      cron: '* * * * *',
+    });
+  }, 30_000);
+
+  it('lets a running job finish before it stops', async () => {
+    const second = createBoss(db.url, { pgOptions: '-c role=sp_app' });
+    await second.start();
+    let started = false;
+    let finished = false;
+    const job = defineJob<Record<string, never>>({
+      name: 'test-graceful',
+      retryLimit: 0,
+      retryDelaySeconds: 1,
+      handler: async () => {
+        started = true;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        finished = true;
+      },
+    });
+    await registerJobs(second, [job as never], log, { pollingIntervalSeconds: 0.5 });
+    await enqueue(second, job, {}, 'req_graceful_1');
+    await waitFor(() => started);
+    await stopGracefully(second, 10_000);
+    expect(finished).toBe(true);
+  }, 30_000);
+});

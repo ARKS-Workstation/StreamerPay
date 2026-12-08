@@ -1498,6 +1498,20 @@
         "CREATE UNIQUE INDEX visits_pkey ON public.visits USING btree (id)"
       ],
       "triggers": []
+    },
+    "worker_heartbeats": {
+      "columns": [
+        "worker text not null",
+        "beat_at timestamptz not null"
+      ],
+      "constraints": [
+        "worker_heartbeats_pkey: PRIMARY KEY (worker)",
+        "worker_heartbeats_worker_check: CHECK ((worker ~ '^[a-z0-9_-]{1,64}$'::text))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX worker_heartbeats_pkey ON public.worker_heartbeats USING btree (worker)"
+      ],
+      "triggers": []
     }
   },
   "functions": [
@@ -1612,6 +1626,7 @@
     "sp_app INSERT users",
     "sp_app INSERT videos",
     "sp_app INSERT visits",
+    "sp_app INSERT worker_heartbeats",
     "sp_app SELECT account_sightings",
     "sp_app SELECT api_idempotency",
     "sp_app SELECT audit_log",
@@ -1663,6 +1678,7 @@
     "sp_app SELECT users",
     "sp_app SELECT videos",
     "sp_app SELECT visits",
+    "sp_app SELECT worker_heartbeats",
     "sp_app UPDATE account_sightings",
     "sp_app UPDATE api_idempotency(response)",
     "sp_app UPDATE api_idempotency(status_code)",
@@ -1741,6 +1757,7 @@
     "sp_app UPDATE users",
     "sp_app UPDATE videos",
     "sp_app UPDATE visits",
+    "sp_app UPDATE worker_heartbeats",
     "sp_definer INSERT audit_log",
     "sp_definer INSERT referral_voids",
     "sp_definer INSERT referrals",

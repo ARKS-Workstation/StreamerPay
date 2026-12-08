@@ -187,3 +187,9 @@ export const accountSightings = pgTable('account_sightings', {
   keyVersion: smallint('key_version'),
   seenAt: at('seen_at').notNull().defaultNow(),
 });
+
+/** The worker's last heartbeat (migrations/0014_worker_heartbeats.sql). */
+export const workerHeartbeats = pgTable('worker_heartbeats', {
+  worker: text('worker').primaryKey(),
+  beatAt: at('beat_at').notNull(),
+});
