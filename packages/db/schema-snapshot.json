@@ -682,7 +682,7 @@
         "CREATE TRIGGER ledger_entries_links BEFORE INSERT ON public.ledger_entries FOR EACH ROW EXECUTE FUNCTION ledger_check_line_links()",
         "CREATE TRIGGER ledger_entries_no_truncate BEFORE TRUNCATE ON public.ledger_entries FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()",
         "CREATE TRIGGER ledger_entries_referral_reversal BEFORE INSERT ON public.ledger_entries FOR EACH ROW EXECUTE FUNCTION ledger_referral_reversal_follows_payout()",
-        "CREATE CONSTRAINT TRIGGER ledger_entries_referrals AFTER INSERT ON public.ledger_entries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.line = ANY (ARRAY['commission'::text, 'referral'::text, 'referral_reversal'::text]))) EXECUTE FUNCTION ledger_referrals_followed()"
+        "CREATE CONSTRAINT TRIGGER ledger_entries_referrals AFTER INSERT ON public.ledger_entries DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.line = ANY (ARRAY['commission'::text, 'referral'::text, 'referral_reversal'::text, 'void_transfer'::text]))) EXECUTE FUNCTION ledger_referrals_followed()"
       ]
     },
     "ledger_entry_groups": {
@@ -716,7 +716,7 @@
         "CREATE TRIGGER ledger_entry_groups_append_only BEFORE DELETE OR UPDATE ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
         "CREATE CONSTRAINT TRIGGER ledger_entry_groups_balanced AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ledger_group_balanced()",
         "CREATE TRIGGER ledger_entry_groups_no_truncate BEFORE TRUNCATE ON public.ledger_entry_groups FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()",
-        "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'refund_failed'::text, 'dispute_reinstated'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
+        "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'refund_failed'::text, 'dispute_reinstated'::text, 'void'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
         "CREATE TRIGGER ledger_entry_groups_stamp BEFORE INSERT ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION ledger_group_stamp()"
       ]
     },
@@ -1705,7 +1705,7 @@
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
     "ledger_check_group(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=74e4889f8170e9577eaf94afa0a28d3c",
     "ledger_check_line_links() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3da53004b23bd5b622e3f37b710e61c",
-    "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=e60696c69e221c2ac6bbdd1a3510e642",
+    "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=9edd5f8d38b7b9b26436b72e0007df38",
     "ledger_current_xact() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=f6c81febba93b2af0bb7dbbfe4ed6ef1",
     "ledger_group_balanced() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=09aec74c50da380929e8feb7e1c7d191",
     "ledger_group_stamp() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=fc3689b7736f90c6733fca8f2be5b35c",

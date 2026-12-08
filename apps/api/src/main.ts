@@ -4,6 +4,7 @@ import {
   createSessionStore,
   createSwitchReader,
   pgBossPolicy,
+  postgresSsl,
   RESEND_EVENT_JOB,
   RESEND_EVENT_POLICY,
 } from '@sp/db';
@@ -38,7 +39,13 @@ if (env.RESEND_WEBHOOK_SECRET && !isSvixSecret(env.RESEND_WEBHOOK_SECRET)) {
 
 const keyrings = loadKeyrings();
 // Through App Platform's connection pool (PgBouncer, transaction mode): no prepared statements (3.6).
-const sql = postgres(env.DATABASE_URL, { prepare: false, max: 5, onnotice: () => undefined });
+// TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
+const sql = postgres(env.DATABASE_URL, {
+  prepare: false,
+  max: 5,
+  ssl: postgresSsl(env.DATABASE_CA_CERT),
+  onnotice: () => undefined,
+});
 
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'api' });
 const queueLog = createLogger({
@@ -49,6 +56,7 @@ const queue = await startJobQueue(
   env.DATABASE_URL,
   [{ name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) }],
   {
+    ...(env.DATABASE_CA_CERT ? { ca: env.DATABASE_CA_CERT } : {}),
     // Logged and reported, never fatal: pg-boss reconnects once the database is back.
     onError: (error) => {
       queueLog.error({ err: error }, 'queue error');

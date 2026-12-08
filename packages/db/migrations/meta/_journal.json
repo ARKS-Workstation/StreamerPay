@@ -162,6 +162,13 @@
       "when": 1796733538285,
       "tag": "0022_no_temp_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796733539285,
+      "tag": "0023_void_needs_record",
+      "breakpoints": true
     }
   ]
 }

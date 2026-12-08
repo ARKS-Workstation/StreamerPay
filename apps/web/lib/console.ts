@@ -9,7 +9,14 @@ import {
   consoleRegistrationUrl,
   consumeChallenge,
   founderPasskeys,
+  FounderNotFoundError,
   insertPasskey,
+  LastOwnPasskeyError,
+  listFounderPasskeys,
+  PasskeyNotFoundError,
+  revokePasskey,
+  revokeUserSessions,
+  signOutFounderEverywhere,
   issueRecoveryLink,
   liveFounder,
   recordPasskeyUse,
@@ -381,6 +388,9 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
       try {
         await deps.sql.begin(async (tx) => {
           if (link && !(await useLink(tx, link.tokenHash, at))) throw new LinkAlreadyUsed();
+          // A recovery replaces a lost passkey: whoever holds it may hold a session too, so every
+          // session of the founder ends here (the new one starts below).
+          if (link?.kind === 'recovery') await revokeUserSessions(tx, userId, at);
           count = (await founderPasskeys(tx, userId)).length + 1;
           const name = body.value.name ?? `Passkey ${count}`;
           await insertPasskey(
@@ -579,6 +589,106 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         } catch (error) {
           if (error instanceof RecoveryTargetError) {
             return errorResponse(request, 404, 'not_found', 'No other owner has that ID.');
+          }
+          throw error;
+        }
+      }, getDeps)(request, {}),
+
+    /** GET: a founder's passkeys (names and dates, never keys), for revoking a lost one. */
+    passkeys: (request: Request, userId: string) =>
+      withConsole<object>(async () => {
+        const deps = getDeps();
+        const list = z.uuid().safeParse(userId).success
+          ? await listFounderPasskeys(deps.sql, userId)
+          : null;
+        if (!list) return errorResponse(request, 404, 'not_found', 'No owner has that ID.');
+        return Response.json(
+          {
+            passkeys: list.map((p) => ({
+              id: p.id,
+              name: p.name,
+              createdAt: p.createdAt.toISOString(),
+              lastUsedAt: p.lastUsedAt?.toISOString() ?? null,
+            })),
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ reason }`: revokes a founder's passkey and ends every session of theirs (a lost or
+     * leaked passkey, runbook). Owners only, audited. Any owner's passkey, but not your own last
+     * one: another owner revokes that and sends you a recovery link.
+     */
+    revokePasskey: (request: Request, userId: string, passkeyId: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        if (!z.uuid().safeParse(userId).success) {
+          return errorResponse(request, 404, 'not_found', 'No owner has that passkey.');
+        }
+        const body = await parse(request, z.object({ reason: plainText(500) }));
+        if (!body.ok) return body.response;
+        try {
+          const result = await revokePasskey(deps.sql, {
+            actorId: founder.userId,
+            userId,
+            passkeyId,
+            reason: body.value.reason,
+            now: now(deps),
+          });
+          const response = Response.json(
+            { revoked: true, ...result },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+          // Your own sessions ended with it, this one included.
+          return founder.userId === userId
+            ? withCookie(response, await endSession(request, deps.sessions))
+            : response;
+        } catch (error) {
+          if (error instanceof PasskeyNotFoundError) {
+            return errorResponse(request, 404, 'not_found', 'No owner has that passkey.');
+          }
+          if (error instanceof LastOwnPasskeyError) {
+            return errorResponse(
+              request,
+              409,
+              'last_passkey',
+              'This is your last passkey. Add another first, or ask another owner to revoke it.',
+            );
+          }
+          throw error;
+        }
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ reason }`: ends every session of a founder, yourself or another owner (a leaked
+     * session, runbook). Owners only, audited.
+     */
+    signOutEverywhere: (request: Request, userId: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        if (!z.uuid().safeParse(userId).success) {
+          return errorResponse(request, 404, 'not_found', 'No owner has that ID.');
+        }
+        const body = await parse(request, z.object({ reason: plainText(500) }));
+        if (!body.ok) return body.response;
+        try {
+          const result = await signOutFounderEverywhere(deps.sql, {
+            actorId: founder.userId,
+            userId,
+            reason: body.value.reason,
+            now: now(deps),
+          });
+          const response = Response.json(
+            { signedOut: true, ...result },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+          return founder.userId === userId
+            ? withCookie(response, await endSession(request, deps.sessions))
+            : response;
+        } catch (error) {
+          if (error instanceof FounderNotFoundError) {
+            return errorResponse(request, 404, 'not_found', 'No owner has that ID.');
           }
           throw error;
         }

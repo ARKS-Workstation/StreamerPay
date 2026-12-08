@@ -22,8 +22,51 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     expect(checkSpec(staging, 'staging')).toEqual([]);
     expect(checkSpec(production, 'production')).toEqual([]);
     const budget = connectionBudget(root, 1);
+    // Pool 10, worker 2 + 4, the dump's snapshot holder and pg_dump 2, migrations 1, psql or drill 2.
+    expect(budget.lines.map((line) => line.connections)).toEqual([10, 6, 2, 1, 2]);
+    expect(budget.total).toBe(21);
     expect(budget.total).toBeLessThanOrEqual(CONNECTION_LIMIT);
     expect(connectionBudget(root, 3).total).toBeGreaterThan(CONNECTION_LIMIT);
+  });
+
+  it('give every component that connects the cluster CA, so TLS is verified', () => {
+    const migrateCa =
+      "      # The cluster's CA certificate: every connection verifies the server (plan 3.6).\n" +
+      '      - key: DATABASE_CA_CERT\n        value: ${db.CA_CERT}\n        scope: RUN_TIME\n';
+    const parts = staging.split(migrateCa);
+    expect(parts).toHaveLength(5);
+    // Drop the migrate job's, the last one.
+    const withoutMigrateCa = parts.slice(0, 4).join(migrateCa) + parts[4];
+    expect(checkSpec(withoutMigrateCa, 'staging')).toEqual(
+      expect.arrayContaining([
+        'migrate: DATABASE_CA_CERT is set',
+        "migrate: DATABASE_CA_CERT is the cluster's CA (${db.CA_CERT}), so TLS is verified",
+      ]),
+    );
+    expect(
+      checkSpec(edited('value: ${db.CA_CERT}', 'value: ${db.DATABASE_URL}'), 'staging'),
+    ).toContain("web: DATABASE_CA_CERT is the cluster's CA (${db.CA_CERT}), so TLS is verified");
+  });
+
+  it('start web and api themselves, so the SIGTERM of a deploy reaches the server', () => {
+    expect(
+      checkSpec(
+        edited(
+          'run_command: cd apps/web && exec ./node_modules/.bin/next start',
+          'run_command: pnpm --filter @sp/web start',
+        ),
+        'staging',
+      ),
+    ).toContain('web: run_command starts the server itself (node, or exec), not through pnpm');
+    expect(
+      checkSpec(
+        edited(
+          'run_command: node apps/api/dist/main.js',
+          'run_command: pnpm --filter @sp/api start',
+        ),
+        'staging',
+      ),
+    ).toContain('api: run_command starts the server itself (node, or exec), not through pnpm');
   });
 
   it('refuse a secret written into the file', () => {

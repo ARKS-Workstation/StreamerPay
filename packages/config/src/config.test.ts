@@ -78,6 +78,13 @@ describe('agreed terms (plan section 2)', () => {
   it('rejects inconsistent terms', () => {
     expect(() => validateTerms({ ...terms, creator_bps: 9600 })).toThrow(/exceeds 100%/);
     expect(() => validateTerms({ ...terms, boost_creator_bps: 2000 })).toThrow(/below creator_bps/);
+    // The ledger's rule (M0 review): exactly 100% with a third share could post a cent over N.
+    expect(() => validateTerms({ ...terms, boost_creator_bps: 9500 })).toThrow(
+      /the split rates: rates could allocate more than N/,
+    );
+    expect(() =>
+      validateTerms({ ...terms, boost_creator_bps: 10_000, platform_bps: 0, referral_bps: 0 }),
+    ).not.toThrow();
     expect(() => validateTerms({ ...terms, code_discount_bps: 1.5 })).toThrow(/code_discount_bps/);
     expect(() => validateTerms({ ...terms, games: [...terms.games, terms.games[0]] })).toThrow(
       /unique/,
@@ -127,6 +134,16 @@ describe('environment', () => {
     }
   });
 
+  it('takes an empty value as unset: an optional setting is off, a required one missing', () => {
+    // A secret declared in App Platform but not filled in arrives empty.
+    const env = loadEnvironment(baseEnvironmentSchema, { ...valid, SENTRY_DSN: '', LOG_LEVEL: '' });
+    expect(env.SENTRY_DSN).toBeUndefined();
+    expect(env.LOG_LEVEL).toBe('info');
+    expect(() => loadEnvironment(baseEnvironmentSchema, { ...valid, DATABASE_URL: '' })).toThrow(
+      /DATABASE_URL is missing/,
+    );
+  });
+
   it('stops start-up when a variable is malformed, without echoing its value', () => {
     const attempt = () =>
       loadEnvironment(baseEnvironmentSchema, {
@@ -163,12 +180,17 @@ describe('environment', () => {
     );
     expect(problems({ APP_ENV: 'production', PUBLIC_ORIGIN: 'https://shop.example' })).toEqual([]);
     // A value that is not a URL at all is named, never echoed, and never crashes start-up.
-    for (const value of ['streamerpay.com', '', 'ftp://shop.example']) {
+    for (const value of ['streamerpay.com', 'ftp://shop.example']) {
       const named = problems({ APP_ENV: 'development', PUBLIC_ORIGIN: value });
       expect(named.length).toBeGreaterThan(0);
       expect(named.every((problem) => problem.startsWith('PUBLIC_ORIGIN is malformed'))).toBe(true);
-      if (value) expect(named.join(' ')).not.toContain(value);
+      expect(named.join(' ')).not.toContain(value);
     }
+    // Empty is unset: missing where it is required, the dev server's origin elsewhere.
+    expect(problems({ APP_ENV: 'production', PUBLIC_ORIGIN: '' })).toEqual([
+      'PUBLIC_ORIGIN is missing',
+    ]);
+    expect(problems({ APP_ENV: 'development', PUBLIC_ORIGIN: '' })).toEqual([]);
     // Not an object at all: a validation failure, never a crash.
     expect(serviceEnvironmentSchema.safeParse(undefined).success).toBe(false);
     expect(baseEnvironmentSchema.safeParse(null).success).toBe(false);

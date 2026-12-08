@@ -252,13 +252,36 @@ export const accountMatches = (
 ): boolean => matchesWith(keyring, 'account', canonicalBankAccount(account), stored);
 
 /**
- * The keyed hash a rate-limit bucket stores for its subject (plan 3.10): an IP (canonicalized when
- * it is one) or an account, email or device code, under the current IP-hash key. Buckets live a
- * day, so only the current key is ever needed.
+ * The network a per-IP rate limit counts as one client: an IPv4 address on its own, an IPv6
+ * address by its /64. Any ordinary IPv6 host can use every address in its /64, so counting each
+ * address apart would let one host start afresh with every request.
+ */
+export function rateLimitIpBucket(ip: string): string {
+  const canonical = canonicalIp(ip);
+  if (isIP(canonical) === 4) return canonical;
+  const [head = '', tail] = canonical.split('::');
+  const front = head === '' ? [] : head.split(':');
+  const back = tail === undefined || tail === '' ? [] : tail.split(':');
+  const groups =
+    tail === undefined
+      ? front
+      : [...front, ...Array<string>(8 - front.length - back.length).fill('0'), ...back];
+  return `${groups
+    .slice(0, 4)
+    .map((group) => parseInt(group, 16).toString(16))
+    .join(':')}::/64`;
+}
+
+/**
+ * The keyed hash a rate-limit bucket stores for its subject (plan 3.10): an IP (by its bucket,
+ * rateLimitIpBucket, when it is one) or an account, email or device code, under the current
+ * IP-hash key. Buckets live a day, so only the current key is ever needed.
  */
 export function rateLimitHash(keyring: Keyring, scope: 'ip' | 'account', value: string): string {
   const subject =
-    scope === 'ip' && isIP(value.replace(/%.*$/, '').trim()) !== 0 ? canonicalIp(value) : value;
+    scope === 'ip' && isIP(value.replace(/%.*$/, '').trim()) !== 0
+      ? rateLimitIpBucket(value)
+      : value;
   return hmacHex(keyring.key(keyring.current), `rate-limit-${scope}`, subject);
 }
 

@@ -1,7 +1,7 @@
 import { Writable } from 'node:stream';
 
 import { migrate } from '@sp/db';
-import { createLogger } from '@sp/domain';
+import { acceptRequestId, createLogger } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -97,9 +97,12 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     expect(row?.age).toBeLessThan(5);
     await registerJobs(boss, [heartbeat as never], log, { pollingIntervalSeconds: 0.5 });
     const schedules = await boss.getSchedules();
-    expect(schedules.find((schedule) => schedule.name === 'heartbeat')).toMatchObject({
-      cron: '* * * * *',
-    });
+    const scheduled = schedules.find((schedule) => schedule.name === 'heartbeat');
+    expect(scheduled).toMatchObject({ cron: '* * * * *' });
+    // Each run logs the schedule's own stable request ID, not a random one.
+    const requestId = (scheduled?.data as { requestId?: string } | undefined)?.requestId;
+    expect(requestId).toBe('schedule.heartbeat');
+    expect(acceptRequestId(requestId)).toBe('schedule.heartbeat');
   }, 30_000);
 
   it('prunes old rate-limit windows hourly', async () => {

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { DATABASE_HOOK_TIMEOUT_MS, type TestDatabase, useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
 import { beforeAll } from 'vitest';
@@ -138,6 +140,10 @@ export async function payOut(
   sql: postgres.Sql,
   creatorId: string,
   lineIds: readonly string[],
+  options: {
+    /** Runs while the lines sit in the draft batch's payout ('included'), before approval. */
+    whileIncluded?: () => Promise<void>;
+  } = {},
 ): Promise<string> {
   payoutPeriod += 1;
   const period = `${2100 + Math.floor(payoutPeriod / 12)}-${String((payoutPeriod % 12) + 1).padStart(2, '0')}-01`;
@@ -170,6 +176,7 @@ export async function payOut(
     }
     return payout?.id ?? '';
   });
+  await options.whileIncluded?.();
   await sql`
     UPDATE payout_batches SET status = 'approved', approved_by = ${founder?.id ?? ''}, approved_at = now()
     WHERE id = ${batch?.id ?? ''}
@@ -183,4 +190,24 @@ export async function payOut(
   });
   await sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'TEST-REF' WHERE id = ${payoutId}`;
   return payoutId;
+}
+
+/**
+ * A founder records a referral void through record_referral_void() (P33), as the console will: the
+ * definer function, called by the application role, with a reason and an audit entry.
+ */
+export async function recordReferralVoid(
+  sql: postgres.Sql,
+  recruitId: string,
+  reason = 'same bank account',
+): Promise<void> {
+  const email = `voider_${randomUUID()}@group.test`;
+  const [founder] = await sql<{ id: string }[]>`
+    INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+  `;
+  await sql`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
+  await sql.begin(async (tx) => {
+    await tx`SET LOCAL ROLE sp_app`;
+    await tx`SELECT record_referral_void(${recruitId}, ${reason}, ${founder?.id ?? ''})`;
+  });
 }

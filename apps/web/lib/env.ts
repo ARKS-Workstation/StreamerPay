@@ -1,9 +1,11 @@
 import {
+  baseEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
   type ServiceEnvironment,
 } from '@sp/config';
+import { loadKeyrings } from '@sp/domain';
 
 let cached: ServiceEnvironment | undefined;
 
@@ -16,4 +18,16 @@ export function webEnvironment(): ServiceEnvironment {
 /** PUBLIC_ORIGIN: the one origin a state-changing request may come from (CSRF). */
 export function webPublicOrigin(): string {
   return publicOrigin(webEnvironment());
+}
+
+/**
+ * Everything the web app needs to serve, checked when the server starts (instrumentation), as the
+ * api and the worker check theirs: a missing or malformed setting, database CA or key stops the
+ * deploy at start-up instead of failing the first request that needs it.
+ */
+export function checkWebStartup(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  loadEnvironment(baseEnvironmentSchema, { ...env });
+  loadKeyrings(env);
 }

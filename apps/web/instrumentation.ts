@@ -1,6 +1,7 @@
 /**
- * Server start-up (Next.js instrumentation): Sentry starts only when SENTRY_DSN is set (plan 3.8),
- * and server errors are reported with the request's ID. Everything runs on the Node.js runtime
+ * Server start-up (Next.js instrumentation): every setting and key is checked first (a bad one
+ * stops the server), Sentry starts only when SENTRY_DSN is set (plan 3.8), and server errors are
+ * reported with the request's ID. Everything runs on the Node.js runtime
  * only: each import sits in a `NEXT_RUNTIME === 'nodejs'` branch, which the Edge bundle drops.
  */
 let started = false;
@@ -8,7 +9,17 @@ let started = false;
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { startSentry } = await import('@sp/integrations');
-    const { webEnvironment } = await import('./lib/env');
+    const { checkWebStartup, webEnvironment } = await import('./lib/env');
+    // Not while building: the build has none of the run-time settings. Next.js would keep a server
+    // whose instrumentation failed running (answering 500), so stop it, as the api and worker stop.
+    if (process.env.NEXT_PHASE !== 'phase-production-build') {
+      try {
+        checkWebStartup();
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : 'The web app cannot start.');
+        process.exit(1);
+      }
+    }
     const env = webEnvironment();
     started = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'web' });
   }

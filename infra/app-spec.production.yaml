@@ -46,7 +46,8 @@ services:
       deploy_on_push: false
     source_dir: /
     build_command: pnpm install --frozen-lockfile && pnpm --filter @sp/web build
-    run_command: pnpm --filter @sp/web start
+    # exec: Next.js itself gets SIGTERM on a deploy, not a pnpm wrapper.
+    run_command: cd apps/web && exec ./node_modules/.bin/next start
     http_port: 3000
     instance_size_slug: apps-s-1vcpu-1gb
     instance_count: 1
@@ -72,6 +73,10 @@ services:
       # Through the PgBouncer pool (transaction mode); the code sets prepare: false.
       - key: DATABASE_URL
         value: ${db.apps.DATABASE_URL}
+        scope: RUN_TIME
+      # The cluster's CA certificate: every connection verifies the server (plan 3.6).
+      - key: DATABASE_CA_CERT
+        value: ${db.CA_CERT}
         scope: RUN_TIME
       - key: SENTRY_DSN
         type: SECRET
@@ -123,6 +128,10 @@ services:
       - key: DATABASE_URL
         value: ${db.apps.DATABASE_URL}
         scope: RUN_TIME
+      # The cluster's CA certificate: every connection verifies the server (plan 3.6).
+      - key: DATABASE_CA_CERT
+        value: ${db.CA_CERT}
+        scope: RUN_TIME
       - key: SENTRY_DSN
         type: SECRET
         scope: RUN_TIME
@@ -162,6 +171,10 @@ workers:
       # Direct, not pooled: pg-boss needs LISTEN/NOTIFY and session state.
       - key: DATABASE_URL
         value: ${db.DATABASE_URL}
+        scope: RUN_TIME
+      # The cluster's CA certificate: every connection verifies the server (plan 3.6).
+      - key: DATABASE_CA_CERT
+        value: ${db.CA_CERT}
         scope: RUN_TIME
       - key: SENTRY_DSN
         type: SECRET
@@ -210,7 +223,8 @@ workers:
         value: /usr/lib/postgresql/16/bin
         scope: RUN_TIME
 jobs:
-  # Migrations run before each deploy, as the migrate login (a member of sp_migrator).
+  # Migrations run before each deploy, as the migrate login (a member of sp_migrator). A new
+  # database, and any role migration, is applied first with the admin login (docs/db.md).
   - name: migrate
     kind: PRE_DEPLOY
     environment_slug: node-js
@@ -226,4 +240,8 @@ jobs:
     envs:
       - key: DATABASE_URL
         type: SECRET
+        scope: RUN_TIME
+      # The cluster's CA certificate: every connection verifies the server (plan 3.6).
+      - key: DATABASE_CA_CERT
+        value: ${db.CA_CERT}
         scope: RUN_TIME

@@ -60,7 +60,8 @@ export async function registerJobs(
       await boss.schedule(
         job.name,
         job.cron,
-        { requestId: `schedule:${job.name}`, payload: {} },
+        // A stable ID per scheduled job, in the form acceptRequestId keeps (plan 3.8).
+        { requestId: `schedule.${job.name}`, payload: {} },
         { tz: 'UTC' },
       );
     const work = { pollingIntervalSeconds: options.pollingIntervalSeconds ?? 2 };

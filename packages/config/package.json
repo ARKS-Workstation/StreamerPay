@@ -12,6 +12,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@sp/ledger": "workspace:*",
     "zod": "^4.6.7"
   }
 }

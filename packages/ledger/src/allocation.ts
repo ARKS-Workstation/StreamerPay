@@ -47,7 +47,11 @@ export type AllocationResult =
   /** N is zero or less: post nothing and flag the order for a founder (plan 5.2 step 5). */
   | { kind: 'flag'; reason: 'non_positive_n' };
 
-function checkRates(rates: SplitRates): void {
+/**
+ * Throws a RangeError for rates that could allocate more than N or break the plan's order of shares.
+ * @sp/config checks the terms with this same rule, so the two cannot drift.
+ */
+export function checkSplitRates(rates: SplitRates): void {
   for (const [name, value] of Object.entries(rates)) {
     if (value < 0n || value > BPS_DENOMINATOR) {
       throw new RangeError(`${name} must be between 0 and 10000, got ${value}`);
@@ -77,7 +81,7 @@ function checkRates(rates: SplitRates): void {
  * One level is guaranteed here: a referral line exists only for the order's own streamer.
  */
 export function allocate(input: AllocationInput): AllocationResult {
-  checkRates(input.rates);
+  checkSplitRates(input.rates);
   const { n, rates } = input;
   if (n <= 0n) return { kind: 'flag', reason: 'non_positive_n' };
 
@@ -89,7 +93,7 @@ export function allocate(input: AllocationInput): AllocationResult {
   const platform = referred ? 0n : bpsOf(n, rates.platform_bps);
   const publisher = n - creator - referrer - platform;
   if (publisher < 0n) {
-    // Unreachable with rates that pass checkRates; kept so a future change cannot post it.
+    // Unreachable with rates that pass checkSplitRates; kept so a future change cannot post it.
     throw new RangeError(`Allocation would leave the publisher at ${publisher} cents`);
   }
 
@@ -118,7 +122,7 @@ export function boostTopUp(
   saleLines: readonly AllocationLine[],
   rates: SplitRates,
 ): AllocationLine[] {
-  checkRates(rates);
+  checkSplitRates(rates);
   if (n <= 0n) throw new RangeError('A boost needs a sale with a positive N');
   if (sumLines(saleLines) !== n) throw new RangeError('The sale lines do not sum to N');
 

@@ -23,6 +23,7 @@ export {
   open,
   parseKeyring,
   rateLimitHash,
+  rateLimitIpBucket,
   seal,
   type BankAccount,
   type KeyedHash,

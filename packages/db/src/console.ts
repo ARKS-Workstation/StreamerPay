@@ -9,6 +9,7 @@ import {
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
+import { revokeUserSessions } from './sessions';
 
 /**
  * The ops console's sign-in records (plan 3.4 Auth, 3.9): founders, their passkeys, one-time
@@ -304,6 +305,123 @@ export async function issueRecoveryLink(
         after: { kind: 'recovery', expiresAt: link.expiresAt.toISOString() },
         result: link,
       };
+    },
+  );
+}
+
+/** A founder's passkey as the console lists it (never the key itself). */
+export interface PasskeySummary {
+  id: string;
+  name: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+}
+
+/** A live founder's passkeys that are not revoked, oldest first; null if not a live founder. */
+export async function listFounderPasskeys(
+  sql: Sql,
+  userId: string,
+): Promise<PasskeySummary[] | null> {
+  if (!(await liveFounder(sql, userId))) return null;
+  const rows = await sql<
+    { id: string; name: string; created_at: Date; last_used_at: Date | null }[]
+  >`
+    SELECT id, name, created_at, last_used_at
+    FROM passkey_credentials WHERE user_id = ${userId} AND revoked_at IS NULL
+    ORDER BY created_at, id
+  `;
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  }));
+}
+
+/** Thrown for a passkey that is not a live founder's, or is already revoked. */
+export class PasskeyNotFoundError extends Error {
+  constructor() {
+    super('no such passkey');
+    this.name = 'PasskeyNotFoundError';
+  }
+}
+
+/** Thrown when a founder would revoke their own last passkey and lock themselves out. */
+export class LastOwnPasskeyError extends Error {
+  constructor() {
+    super('this is your last passkey');
+    this.name = 'LastOwnPasskeyError';
+  }
+}
+
+/**
+ * Revokes a founder's passkey and ends every session of theirs, audited with the reason, in one
+ * transaction (runbook: a lost or leaked passkey). Any owner may revoke any owner's passkey, the
+ * last one included (a recovery link then replaces it), but not their own last one.
+ */
+export async function revokePasskey(
+  sql: postgres.Sql,
+  input: { actorId: string; userId: string; passkeyId: string; reason: string; now: Date },
+): Promise<{ remaining: number; sessionsEnded: number }> {
+  return withAudit(
+    sql,
+    {
+      actor: `founder:${input.actorId}`,
+      action: 'console.passkey.revoke',
+      entity: `founder:${input.userId}`,
+      reason: input.reason,
+      now: input.now,
+    },
+    async (tx, now) => {
+      if (!(await liveFounder(tx, input.actorId))) throw new PasskeyNotFoundError();
+      if (!(await liveFounder(tx, input.userId))) throw new PasskeyNotFoundError();
+      const live = await tx<{ id: string; name: string }[]>`
+        SELECT id, name FROM passkey_credentials
+        WHERE user_id = ${input.userId} AND revoked_at IS NULL
+        ORDER BY created_at, id
+        FOR UPDATE
+      `;
+      const passkey = live.find((p) => p.id === input.passkeyId);
+      if (!passkey) throw new PasskeyNotFoundError();
+      if (input.actorId === input.userId && live.length === 1) throw new LastOwnPasskeyError();
+      await tx`UPDATE passkey_credentials SET revoked_at = ${now} WHERE id = ${passkey.id}`;
+      const sessionsEnded = await revokeUserSessions(tx, input.userId, now);
+      return {
+        before: { passkey: passkey.id, name: passkey.name },
+        after: { passkey: passkey.id, revoked: true, sessionsEnded },
+        result: { remaining: live.length - 1, sessionsEnded },
+      };
+    },
+  );
+}
+
+/** Thrown when sign-out-everywhere names someone who is not a live founder. */
+export class FounderNotFoundError extends Error {
+  constructor() {
+    super('no such owner');
+    this.name = 'FounderNotFoundError';
+  }
+}
+
+/** Ends every session of a founder (their own or another owner's), audited with the reason. */
+export async function signOutFounderEverywhere(
+  sql: postgres.Sql,
+  input: { actorId: string; userId: string; reason: string; now: Date },
+): Promise<{ sessionsEnded: number }> {
+  return withAudit(
+    sql,
+    {
+      actor: `founder:${input.actorId}`,
+      action: 'console.sessions.revoke_all',
+      entity: `founder:${input.userId}`,
+      reason: input.reason,
+      now: input.now,
+    },
+    async (tx, now) => {
+      if (!(await liveFounder(tx, input.actorId))) throw new FounderNotFoundError();
+      if (!(await liveFounder(tx, input.userId))) throw new FounderNotFoundError();
+      const sessionsEnded = await revokeUserSessions(tx, input.userId, now);
+      return { before: null, after: { sessionsEnded }, result: { sessionsEnded } };
     },
   );
 }

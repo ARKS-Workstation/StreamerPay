@@ -56,8 +56,18 @@ delete or re-sign an old manifest.
   between are retried by Resend.
 - **Database logins**: reset the password with `doctl databases user reset`, set the new URL as the
   secret, deploy.
-- **A leaked session or passkey**: revoke it (sign the account out everywhere; revoke the passkey);
-  a lost founder passkey is replaced through another owner's recovery link.
+- **A leaked session or a lost or stolen founder passkey**: from the console, any owner can
+  - revoke the passkey (`POST /console/api/founders/<id>/passkeys/<passkey>/revoke` with a reason;
+    `GET /console/api/founders/<id>/passkeys` lists them by name). This also ends every session of
+    that founder. You cannot revoke your own last passkey: another owner does that.
+  - sign a founder out everywhere (`POST /console/api/founders/<id>/sign-out-everywhere` with a
+    reason), yourself included.
+
+  Then another owner issues a recovery link (`POST /console/api/founders/<id>/recovery-link`).
+  Registering a passkey through it ends any session the founder still had. Every step is in the
+  audit log with its reason. A leaked buyer or streamer session has no console action yet; end it
+  as the migrate login with
+  `UPDATE sessions SET revoked_at = now() WHERE user_id = '<id>' AND revoked_at IS NULL;`.
 
 ## Alerts
 

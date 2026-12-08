@@ -6,6 +6,7 @@ import {
   asApp,
   type PaidOrderFixture,
   payOut,
+  recordReferralVoid,
   seedCreator,
   seedPaidOrder,
   useMigratedDatabase,
@@ -572,6 +573,155 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
           lines: negate(withdrawn.entries),
         });
         expect(won.created).toBe(true);
+      });
+    });
+
+    describe('review of M0', () => {
+      const negate = (entries: readonly StoredLedgerLine[]): NewLedgerLine[] =>
+        entries.map((e) => ({
+          accountType: e.accountType,
+          ...(e.accountId === null ? {} : { accountId: e.accountId }),
+          line: e.line,
+          amountCents: -e.amountCents,
+          availableAt,
+          reversesEntryId: e.id,
+        }));
+      /** A refund or withdrawn dispute that reverses the referral share on the referrer's account. */
+      const heldReversal = (sale: readonly StoredLedgerLine[]): NewLedgerLine[] =>
+        sale.map((e) => ({
+          accountType: e.accountType,
+          ...(e.accountId === null ? {} : { accountId: e.accountId }),
+          line: e.line === 'referral' ? 'referral_reversal' : 'reversal',
+          amountCents: -e.amountCents,
+          availableAt,
+          reversesEntryId: e.id,
+        }));
+      const asAppPost = (input: Parameters<typeof insertEntryGroup>[1]) =>
+        db.sql.begin(async (tx) => {
+          await tx`SET LOCAL ROLE sp_app`;
+          return insertEntryGroup(tx, input);
+        });
+      const remaining = async (lineId: string) => {
+        const [row] = await db.sql<{ cents: string }[]>`
+          SELECT ledger_line_remaining(${lineId})::text AS cents
+        `;
+        return row?.cents;
+      };
+
+      it('refuses a void group until a founder has recorded the void (P33)', async () => {
+        const f = await seedPaidOrder(db.sql, 'm0_void');
+        const sale = await postSale(f, f.referrerId);
+        const referral = sale.entries.find((e) => e.line === 'referral') as StoredLedgerLine;
+        const voidGroup = {
+          key: `void:${referral.id}`,
+          kind: 'void' as const,
+          orderId: f.orderId,
+          lines: [
+            {
+              accountType: 'creator' as const,
+              accountId: f.referrerId,
+              line: 'void_transfer' as const,
+              amountCents: -127n,
+              availableAt,
+              reversesEntryId: referral.id,
+            },
+            {
+              accountType: 'platform' as const,
+              line: 'void_transfer' as const,
+              amountCents: 127n,
+              availableAt,
+            },
+          ],
+        };
+        await expect(asAppPost(voidGroup)).rejects.toThrow(
+          /a void follows a founder's record of it \(record_referral_void\)/,
+        );
+        expect(await remaining(referral.id)).toBe('127');
+        await recordReferralVoid(db.sql, f.creatorId);
+        expect((await asAppPost(voidGroup)).created).toBe(true);
+        expect(await remaining(referral.id)).toBe('0');
+      });
+
+      it('lets a won dispute or failed refund stand on a voided referral whose share was paid after a held reversal', async () => {
+        for (const kind of ['dispute', 'refund'] as const) {
+          const f = await seedPaidOrder(db.sql, `m0_draft_${kind}`);
+          const sale = await postSale(f, f.referrerId);
+          const referral = sale.entries.find((e) => e.line === 'referral') as StoredLedgerLine;
+          let reversal: Awaited<ReturnType<typeof asAppPost>> | undefined;
+          // The share sits in the month's draft payout ('included') when the dispute or refund
+          // reverses it on the referrer's account; the draft is then approved, exported and paid.
+          await payOut(db.sql, f.referrerId, [referral.id], {
+            whileIncluded: async () => {
+              reversal = await asAppPost({
+                key: kind === 'dispute' ? 'dispute:dp_m0:withdrawn' : 'refund:re_m0',
+                kind: kind === 'dispute' ? 'dispute_withdrawn' : 'refund',
+                orderId: f.orderId,
+                lines: heldReversal(sale.entries),
+              });
+            },
+          });
+          await recordReferralVoid(db.sql, f.creatorId);
+          const undo = {
+            key: kind === 'dispute' ? 'dispute:dp_m0:reinstated' : 'refund_failed:re_m0',
+            kind: kind === 'dispute' ? ('dispute_reinstated' as const) : ('refund_failed' as const),
+            orderId: f.orderId,
+            lines: negate(reversal?.entries ?? []),
+          };
+          // With a void group in the same transaction, the void cannot move the paid share (T23)...
+          await expect(
+            db.sql.begin(async (tx) => {
+              await tx`SET LOCAL ROLE sp_app`;
+              await insertEntryGroup(tx, undo);
+              await insertEntryGroup(tx, {
+                key: `void:${referral.id}`,
+                kind: 'void',
+                orderId: f.orderId,
+                lines: [
+                  {
+                    accountType: 'creator',
+                    accountId: f.referrerId,
+                    line: 'void_transfer',
+                    amountCents: -127n,
+                    availableAt,
+                    reversesEntryId: referral.id,
+                  },
+                  {
+                    accountType: 'platform',
+                    line: 'void_transfer',
+                    amountCents: 127n,
+                    availableAt,
+                  },
+                ],
+              });
+            }),
+          ).rejects.toThrow(/the company absorbs its reversal/);
+          // ...so the win or the failed refund posts on its own, and the paid share stays paid.
+          const undone = await asAppPost(undo);
+          expect(undone.created).toBe(true);
+          expect(await remaining(referral.id)).toBe('127');
+        }
+      });
+
+      it('still asks for the void group while the share is unpaid', async () => {
+        const f = await seedPaidOrder(db.sql, 'm0_unpaid');
+        const sale = await postSale(f, f.referrerId);
+        const withdrawn = await asAppPost({
+          key: 'dispute:dp_m0u:withdrawn',
+          kind: 'dispute_withdrawn',
+          orderId: f.orderId,
+          lines: heldReversal(sale.entries),
+        });
+        await recordReferralVoid(db.sql, f.creatorId);
+        await expect(
+          asAppPost({
+            key: 'dispute:dp_m0u:reinstated',
+            kind: 'dispute_reinstated',
+            orderId: f.orderId,
+            lines: negate(withdrawn.entries),
+          }),
+        ).rejects.toThrow(
+          /the referral is voided: move the returned referral share to the platform/,
+        );
       });
     });
   });

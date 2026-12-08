@@ -12,6 +12,7 @@ const result = await restoreDrill({
   storage: settings.storage,
   keep: process.argv.includes('--keep'),
   ...(settings.pgBin ? { pgBin: settings.pgBin } : {}),
+  ...(settings.ca ? { ca: settings.ca } : {}),
 });
 console.info(
   `Restored ${result.dumpKey} (dumped ${result.createdAt}) into ${result.database}: ` +

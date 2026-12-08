@@ -3,6 +3,7 @@ import {
   createRateLimiter,
   createSessionStore,
   createSwitchReader,
+  postgresSsl,
   type RateLimiter,
   type SessionStore,
   type SwitchReader,
@@ -17,14 +18,19 @@ let switches: SwitchReader | undefined;
 
 /**
  * The web app's database client, created on first use (so /healthz and the build need no
- * database). Through App Platform's connection pool: no prepared statements (plan 3.6).
+ * database). Through App Platform's connection pool: no prepared statements (plan 3.6). TLS is
+ * verified against the cluster's CA certificate wherever one is bound.
  */
 export function webSql(): postgres.Sql {
-  sql ??= postgres(loadEnvironment(baseEnvironmentSchema).DATABASE_URL, {
-    prepare: false,
-    max: 5,
-    onnotice: () => undefined,
-  });
+  if (!sql) {
+    const env = loadEnvironment(baseEnvironmentSchema);
+    sql = postgres(env.DATABASE_URL, {
+      prepare: false,
+      max: 5,
+      ssl: postgresSsl(env.DATABASE_CA_CERT),
+      onnotice: () => undefined,
+    });
+  }
   return sql;
 }
 

@@ -6,13 +6,17 @@ against the rules below and prints the connection budget; CI runs it through its
 
 ## Components
 
-| Component | Kind                          | Runs                                                                   | Health                                      |
-| --------- | ----------------------------- | ---------------------------------------------------------------------- | ------------------------------------------- |
-| `web`     | service, port 3000            | `pnpm --filter @sp/web start` (Next.js)                                | `GET /healthz`                              |
-| `api`     | service, port 3001            | `node apps/api/dist/main.js` (Fastify)                                 | `GET /healthz`                              |
-| `worker`  | worker                        | `infra/worker.Dockerfile` (Node 22 and the PostgreSQL 16 client tools) | its heartbeat row (M0.36 watches it)        |
-| `migrate` | job, `PRE_DEPLOY`             | `pnpm db:migrate`, as the migrate login                                | fails the deploy if a migration fails       |
-| `db`      | Managed PostgreSQL 16, pinned |                                                                        | automated backups and point-in-time restore |
+| Component | Kind                          | Runs                                                                   | Health                                                     |
+| --------- | ----------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `web`     | service, port 3000            | `cd apps/web && exec ./node_modules/.bin/next start` (Next.js)         | `GET /healthz`                                             |
+| `api`     | service, port 3001            | `node apps/api/dist/main.js` (Fastify)                                 | `GET /healthz`                                             |
+| `worker`  | worker                        | `infra/worker.Dockerfile` (Node 22 and the PostgreSQL 16 client tools) | its heartbeat, read by the web app's `GET /healthz/worker` |
+| `migrate` | job, `PRE_DEPLOY`             | `pnpm db:migrate`, as the migrate login                                | fails the deploy if a migration fails                      |
+| `db`      | Managed PostgreSQL 16, pinned |                                                                        | automated backups and point-in-time restore                |
+
+`web` and `api` start the server process itself (`exec`, or `node`), so the SIGTERM of a deploy
+reaches it rather than a pnpm wrapper; `pnpm infra:check` enforces this. Each checks its settings,
+database CA and keys at start-up and exits if one is missing or malformed.
 
 People reach `web` and `api` on one origin: `/v1` and `/webhooks` go to `api` with their path kept,
 everything else to `web`. The session cookie is host-only (`__Host-`), so the api sees a session
@@ -25,7 +29,18 @@ only this way. Staging deploys every push to `main`; production deploys only by 
 `web` and `api` connect through a PgBouncer pool in transaction mode, named `apps`
 (`${db.apps.DATABASE_URL}`), with prepared statements off in the code (`prepare: false`). The
 worker connects directly (`${db.DATABASE_URL}`), because pg-boss needs LISTEN/NOTIFY and session
-state. Create the pool on each cluster once:
+state.
+
+Every connection verifies the server's certificate. The managed cluster's certificate is signed
+by the cluster's own CA, which App Platform binds as `${db.CA_CERT}`; each component that connects
+(`web`, `api`, `worker`, `migrate`) has it as `DATABASE_CA_CERT`, required on staging and
+production, and `pnpm infra:check` enforces the binding. postgres.js and pg-boss verify against it
+(`postgresSsl` and `pgConnection` in `@sp/db`), and `pg_dump` and `pg_restore` run with
+`sslmode=verify-full` and the CA as `sslrootcert`. Without the CA (development, tests) the URL's
+`sslmode` applies with libpq's meaning, in both drivers: node-postgres on its own reads
+`sslmode=require` as verify-full, so pg-boss refused the managed URL before.
+
+Create the pool on each cluster once:
 
 ```bash
 doctl databases pool create <cluster-id> apps --db streamerpay --user streamerpay_app --mode transaction --size 10
@@ -38,10 +53,10 @@ verifies the real figure). `pnpm infra:check` computes it from the pool sizes in
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 10           | The `apps` pool, shared by every `web` and `api` instance (each instance's own client keeps at most 5 client-side connections to PgBouncer, which cost no server connections) |
 | 6            | Each worker instance: postgres.js 2 and pg-boss 4, direct                                                                                                                     |
-| 1            | The weekly dump (`BACKUP_DATABASE_URL`), direct, Sundays                                                                                                                      |
+| 2            | The weekly dump (`BACKUP_DATABASE_URL`), direct, Sundays: the transaction holding the exported snapshot, and `pg_dump` reading it                                             |
 | 1            | Migrations, during a deploy                                                                                                                                                   |
 | 2            | Headroom: a founder at `psql`, or the restore drill                                                                                                                           |
-| **20 of 22** | One worker instance. A second worker needs a bigger plan or a smaller pool                                                                                                    |
+| **21 of 22** | One worker instance. A second worker needs a bigger plan or a smaller pool                                                                                                    |
 
 ## Database logins
 
@@ -50,6 +65,26 @@ verifies the real figure). `pnpm infra:check` computes it from the pool sizes in
 | `streamerpay_app` (App Platform's `db_user`) | `sp_app`, with `ALTER ROLE streamerpay_app SET role = sp_app` | web, api, worker                                         |
 | the migrate login                            | `sp_migrator`                                                 | the `migrate` job's `DATABASE_URL`                       |
 | the backup login                             | `pg_read_all_data`, may create databases                      | the worker's `BACKUP_DATABASE_URL` (dump, restore drill) |
+
+The migrate login cannot create roles, so a new database is first migrated with the admin login
+(`doadmin`) from a trusted machine, and the logins are created after it; a later role migration is
+applied the same way before its deploy (docs/db.md, "A new database, and later role migrations").
+The `migrate` job refuses a pending role migration with a message naming it, before changing
+anything, so such a deploy fails without a half-applied migration.
+
+## Uptime checks (M0.36)
+
+The uptime checks come through the public origin, so they use paths the ingress routes:
+
+| Check  | URL               | Down when                                                                                      |
+| ------ | ----------------- | ---------------------------------------------------------------------------------------------- |
+| web    | `/healthz`        | the web app does not answer 200                                                                |
+| api    | `/v1/healthz`     | the api does not answer 200 (its `/healthz` is reachable only by App Platform's health check)  |
+| worker | `/healthz/worker` | 503: the last heartbeat is 3 minutes old or more, there is none, or the database is unreadable |
+
+The worker serves no HTTP; its heartbeat job writes `worker_heartbeats` every minute and the web
+app reads it, reusing one answer for 5 seconds. The alerts watchdog runs in the worker, so only
+this check can report the worker itself down.
 
 ## Secrets
 

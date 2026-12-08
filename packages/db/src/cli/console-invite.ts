@@ -1,8 +1,14 @@
-import { loadEnvironment, publicOrigin, serviceEnvironmentSchema } from '@sp/config';
+import {
+  databaseCaCert,
+  loadEnvironment,
+  publicOrigin,
+  serviceEnvironmentSchema,
+} from '@sp/config';
 import postgres from 'postgres';
 import { z } from 'zod';
 
 import { consoleRegistrationUrl, issueConsoleInvite } from '../console';
+import { postgresSsl } from '../tls';
 
 /**
  * `pnpm console:invite <email>`: makes the account a founder (creating it if needed) and prints a
@@ -18,9 +24,16 @@ if (!email || process.argv.length > 3) {
 }
 
 const env = loadEnvironment(
-  serviceEnvironmentSchema.extend({ DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }) }),
+  serviceEnvironmentSchema.extend({
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    DATABASE_CA_CERT: databaseCaCert,
+  }),
 );
-const sql = postgres(env.DATABASE_URL, { max: 1, onnotice: () => undefined });
+const sql = postgres(env.DATABASE_URL, {
+  max: 1,
+  ssl: postgresSsl(env.DATABASE_CA_CERT),
+  onnotice: () => undefined,
+});
 try {
   const invite = await issueConsoleInvite(sql, { email, now: new Date() });
   const account = invite.newAccount

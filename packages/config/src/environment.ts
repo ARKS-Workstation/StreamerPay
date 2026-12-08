@@ -124,6 +124,15 @@ export function companyIdentity(
 }
 
 /**
+ * The managed cluster's CA certificate (App Platform's `${db.CA_CERT}`), so every connection
+ * verifies the server (plan 3.6). Required on staging and production.
+ */
+export const databaseCaCert = z
+  .string()
+  .regex(/-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/, 'a PEM certificate')
+  .optional();
+
+/**
  * Where the weekly database dump goes, and what reads it back (plan 3.1, 3.9). In staging and
  * production the backups bucket on Spaces, with its own credentials; in development and tests a
  * local directory may stand in. BACKUP_DATABASE_URL is a direct connection (not the pool) with
@@ -131,6 +140,8 @@ export function companyIdentity(
  */
 export const backupEnvironmentSchema = z.object({
   BACKUP_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  /** The dump and the drill verify the server against it, as the apps do. */
+  DATABASE_CA_CERT: databaseCaCert,
   /** For example https://ams3.digitaloceanspaces.com. */
   SPACES_ENDPOINT: z.url({ protocol: /^https$/ }).optional(),
   /** The SDK needs a region name; Spaces documents us-east-1 with a regional endpoint. */
@@ -161,11 +172,32 @@ export function publicOrigin(env: Pick<ServiceEnvironment, 'PUBLIC_ORIGIN'>): st
 }
 
 /** Settings every service with a database reads. Each app extends this with its own. */
-export const baseEnvironmentSchema = serviceEnvironmentSchema.extend({
-  DATABASE_URL: z
-    .url({ protocol: /^postgres(ql)?$/ })
-    .describe('PostgreSQL connection URL, postgres://user:password@host:port/database'),
-});
+export const baseEnvironmentSchema = serviceEnvironmentSchema
+  .extend({
+    DATABASE_URL: z
+      .url({ protocol: /^postgres(ql)?$/ })
+      .describe('PostgreSQL connection URL, postgres://user:password@host:port/database'),
+    DATABASE_CA_CERT: databaseCaCert,
+  })
+  .superRefine(
+    (env, context) => {
+      if ((env.APP_ENV === 'staging' || env.APP_ENV === 'production') && !env.DATABASE_CA_CERT) {
+        context.addIssue({
+          code: 'custom',
+          path: ['DATABASE_CA_CERT'],
+          message: 'required on staging and production',
+        });
+      }
+    },
+    {
+      when: (payload) =>
+        typeof payload.value === 'object' &&
+        payload.value !== null &&
+        !payload.issues.some((issue) =>
+          ['APP_ENV', 'DATABASE_CA_CERT'].includes(String(issue.path?.[0])),
+        ),
+    },
+  );
 
 export type ServiceEnvironment = z.infer<typeof serviceEnvironmentSchema>;
 
@@ -181,12 +213,17 @@ export class EnvironmentError extends Error {
 /**
  * Reads and validates environment variables. Throws an EnvironmentError naming every missing
  * or malformed variable, so a misconfigured service stops at start-up instead of failing later.
- * Values are never echoed back, because some of them are secrets.
+ * Values are never echoed back, because some of them are secrets. An empty value counts as unset:
+ * a secret declared in App Platform but not filled in (such as SENTRY_DSN before Sentry exists)
+ * arrives empty, and an optional setting should then be off, not malformed.
  */
 export function loadEnvironment<S extends z.ZodType>(
   schema: S,
-  source: Record<string, string | undefined> = process.env,
+  environment: Record<string, string | undefined> = process.env,
 ): z.infer<S> {
+  const source = Object.fromEntries(
+    Object.entries(environment).filter(([, value]) => value !== undefined && value !== ''),
+  );
   const parsed = schema.safeParse(source);
   if (!parsed.success) {
     throw new EnvironmentError(

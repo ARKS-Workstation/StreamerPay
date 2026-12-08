@@ -1,5 +1,5 @@
+import { pgConnection, type pgBossPolicy } from '@sp/db';
 import { PgBoss } from 'pg-boss';
-import type { pgBossPolicy } from '@sp/db';
 import type postgres from 'postgres';
 
 /**
@@ -24,6 +24,8 @@ export async function startJobQueue(
   queues: readonly { name: string; policy: QueuePolicy }[],
   options: {
     pgOptions?: string;
+    /** The cluster's CA certificate: with it, the server is verified against it (@sp/db tls). */
+    ca?: string;
     /**
      * Connection errors pg-boss reports (a database restart, a dropped pooled connection). Without
      * a listener Node would treat them as uncaught and stop the whole api; with one, the api keeps
@@ -33,7 +35,7 @@ export async function startJobQueue(
   },
 ): Promise<JobQueue> {
   const boss = new PgBoss({
-    connectionString: databaseUrl,
+    ...pgConnection(databaseUrl, options.ca),
     schema: 'pgboss',
     migrate: false,
     createSchema: false,

@@ -105,15 +105,19 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
   installErrorHandling(app, options.reportError);
   installSessions(app, options.sessions, [options.publicOrigin ?? DEV_PUBLIC_ORIGIN]);
 
-  // Liveness for App Platform and the uptime monitor (plan 3.8).
-  app.get(
-    '/healthz',
-    { schema: { response: { 200: Type.Object({ status: Type.Literal('ok') }) } } },
-    async (_request, reply) => {
-      reply.header('cache-control', 'no-store');
-      return { status: 'ok' as const };
-    },
-  );
+  // Liveness (plan 3.8): /healthz for App Platform's health check, which reaches the component
+  // directly, and /v1/healthz for the uptime monitor, which comes through the ingress and so only
+  // reaches the api under /v1 and /webhooks.
+  for (const path of ['/healthz', '/v1/healthz']) {
+    app.get(
+      path,
+      { schema: { response: { 200: Type.Object({ status: Type.Literal('ok') }) } } },
+      async (_request, reply) => {
+        reply.header('cache-control', 'no-store');
+        return { status: 'ok' as const };
+      },
+    );
+  }
 
   if (options.webhooks) app.register(webhookScope(options.webhooks), { prefix: '/webhooks' });
   options.routes?.(app);

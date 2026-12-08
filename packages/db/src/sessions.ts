@@ -187,18 +187,27 @@ export function createSessionStore(
       return revoked.some((row) => row.live);
     },
 
-    async revokeAllForUser(userId) {
-      const now = clock();
-      const revoked = await sql<{ live: boolean }[]>`
-        UPDATE sessions s SET revoked_at = ${now}
-        FROM users u
-        WHERE s.user_id = ${userId} AND s.revoked_at IS NULL AND u.id = s.user_id
-        RETURNING (s.idle_expires_at > ${now} AND s.absolute_expires_at > ${now}
-                   AND u.deleted_at IS NULL) AS live
-      `;
-      return revoked.filter((row) => row.live).length;
-    },
+    revokeAllForUser: (userId) => revokeUserSessions(sql, userId, clock()),
   };
+}
+
+/**
+ * Ends every session of an account ("sign out everywhere"), in the caller's transaction if it is
+ * one. Returns how many were live.
+ */
+export async function revokeUserSessions(
+  sql: postgres.Sql | postgres.TransactionSql,
+  userId: string,
+  now: Date,
+): Promise<number> {
+  const revoked = await sql<{ live: boolean }[]>`
+    UPDATE sessions s SET revoked_at = ${now}
+    FROM users u
+    WHERE s.user_id = ${userId} AND s.revoked_at IS NULL AND u.id = s.user_id
+    RETURNING (s.idle_expires_at > ${now} AND s.absolute_expires_at > ${now}
+               AND u.deleted_at IS NULL) AS live
+  `;
+  return revoked.filter((row) => row.live).length;
 }
 
 /**

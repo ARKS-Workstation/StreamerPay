@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import postgres from 'postgres';
 
+import { postgresSsl } from './tls';
+
 /** Folder with the drizzle-kit journal and the plain SQL migrations. */
 export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 
@@ -61,14 +63,20 @@ export async function loadMigrations(dir: string = MIGRATIONS_DIR): Promise<Migr
  * Applies every pending migration in order, each in its own transaction, recording it in
  * `schema_migrations`. Migrations after the roles migration run as sp_migrator, so it owns
  * everything they create. An applied migration whose file has since changed stops the run:
- * migrations are never edited once applied (expand then contract, docs/db.md).
+ * migrations are never edited once applied (expand then contract, docs/db.md). With the cluster's
+ * CA certificate (`ca`), the server is verified against it.
  */
 export async function migrate(
   databaseUrl: string,
   dir: string = MIGRATIONS_DIR,
+  options: { ca?: string } = {},
 ): Promise<MigrateResult> {
   const migrations = await loadMigrations(dir);
-  const sql = postgres(databaseUrl, { max: 1, onnotice: () => undefined });
+  const sql = postgres(databaseUrl, {
+    max: 1,
+    ssl: postgresSsl(options.ca),
+    onnotice: () => undefined,
+  });
   const result: MigrateResult = { applied: [], alreadyApplied: [] };
 
   try {
@@ -101,6 +109,18 @@ export async function migrate(
         }
 
         const asOwner = !ROLE_MIGRATIONS.has(migration.tag);
+        if (!asOwner) {
+          // Roles, memberships and database privileges need the admin login (one that can create
+          // roles). The routine migrate login cannot apply these; say so instead of failing halfway.
+          const [admin] = await tx<{ ok: boolean }[]>`
+            SELECT rolsuper OR rolcreaterole AS ok FROM pg_roles WHERE rolname = current_user
+          `;
+          if (!admin?.ok) {
+            throw new Error(
+              `Migration ${migration.tag} changes roles or database privileges: apply it with the admin login first (docs/db.md, "Applying migrations")`,
+            );
+          }
+        }
         await tx.savepoint(async (step) => {
           if (asOwner) await step`SET LOCAL ROLE sp_migrator`;
           for (const statement of migration.sql.split(BREAKPOINT)) {

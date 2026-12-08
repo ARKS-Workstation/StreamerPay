@@ -22,12 +22,23 @@ BEGIN
 END
 $$;
 
--- The user running migrations must be able to act as the owner role.
+-- The user running migrations must be able to act as the owner roles: become them (SET) and
+-- use their privileges (USAGE), not merely hold them. On PostgreSQL 16 a non-superuser admin with
+-- CREATEROLE (DigitalOcean's doadmin) that creates a role gets only ADMIN OPTION on it, with
+-- INHERIT and SET off, so membership alone is not enough. A superuser has all of this already.
 DO $$
+DECLARE
+  role_name text;
 BEGIN
-  IF NOT pg_has_role(current_user, 'sp_migrator', 'MEMBER') THEN
-    EXECUTE format('GRANT sp_migrator TO %I', current_user);
-  END IF;
+  FOREACH role_name IN ARRAY ARRAY['sp_migrator', 'sp_definer'] LOOP
+    IF NOT (pg_has_role(current_user, role_name, 'SET') AND pg_has_role(current_user, role_name, 'USAGE')) THEN
+      BEGIN
+        EXECUTE format('GRANT %I TO %I WITH INHERIT TRUE, SET TRUE', role_name, current_user);
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN
+        NULL; -- granted by a concurrent migration in another database
+      END;
+    END IF;
+  END LOOP;
 END
 $$;
 

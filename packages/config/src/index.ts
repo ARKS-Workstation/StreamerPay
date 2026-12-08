@@ -15,6 +15,7 @@ export {
 export {
   backupEnvironmentSchema,
   companyIdentity,
+  databaseCaCert,
   DEV_PUBLIC_ORIGIN,
   emailEnvironmentSchema,
   EnvironmentError,

@@ -37,6 +37,22 @@ describe('the shared rate limiter (plan 3.10)', () => {
     });
   });
 
+  it('counts every address in one IPv6 /64 as one client', async () => {
+    const rl = limiter();
+    const when = at('2027-01-02T10:15:00Z');
+    // A host rotating through its own /64 gets the same 10 a fresh address would.
+    for (let i = 1; i <= 10; i += 1) {
+      expect(await rl.check('notify_me', { ip: `2001:db8:7:7::${i.toString(16)}` }, when)).toEqual({
+        allowed: true,
+      });
+    }
+    expect(await rl.check('notify_me', { ip: '2001:db8:7:7:ffff::1' }, when)).toMatchObject({
+      allowed: false,
+    });
+    // The next /64 is another client.
+    expect(await rl.check('notify_me', { ip: '2001:db8:7:8::1' }, when)).toEqual({ allowed: true });
+  });
+
   it('limits per account as well as per IP, and the stricter one wins', async () => {
     const rl = limiter();
     const now = at('2027-01-02T10:00:01Z');

@@ -4,13 +4,15 @@ PostgreSQL 16, managed by plain SQL migrations in `packages/db/migrations`. The 
 
 ## Roles
 
-| Role          | Can log in | Purpose                                                                                                                                                                                                                                       |
-| ------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sp_migrator` | No         | Owns every table, view, sequence and trigger. Every migration except the role migrations (`0000_roles`, `0006_definer_roles`) runs as this role. It is a member of `sp_definer`, so migrations can create the definer functions as that role. |
-| `sp_app`      | No         | What the web, api and worker services act as. It reads and writes data only where a migration grants it, and it cannot create or change objects. Append-only tables give it only INSERT and SELECT.                                           |
-| `sp_definer`  | No         | Owns the `SECURITY DEFINER` functions. These are the only path for changes `sp_app` may not make directly, such as referral corrections and code reassignment.                                                                                |
+| Role          | Can log in | Purpose                                                                                                                                                                                                              |
+| ------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sp_migrator` | No         | Owns every table, view, sequence and trigger. Every migration except the six role migrations (below) runs as this role. It is a member of `sp_definer`, so migrations can create the definer functions as that role. |
+| `sp_app`      | No         | What the web, api and worker services act as. It reads and writes data only where a migration grants it, and it cannot create or change objects. Append-only tables give it only INSERT and SELECT.                  |
+| `sp_definer`  | No         | Owns the `SECURITY DEFINER` functions. These are the only path for changes `sp_app` may not make directly, such as referral corrections and code reassignment.                                                       |
 
-The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them. `0006_definer_roles.sql` makes `sp_migrator` a member of `sp_definer`, and `0008_definer_lockdown.sql` takes back `sp_definer`'s CREATE on the schema once its functions exist. The runner starts these three, listed by name, as the connecting user and every other migration as `sp_migrator`. That only picks the starting role (a file could `RESET ROLE`), so every migration is reviewed, and in production the migrate login is a member of `sp_migrator`, not a superuser; the role migrations need an admin login.
+The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them. `0006_definer_roles.sql` makes `sp_migrator` a member of `sp_definer`, and `0008_definer_lockdown.sql` takes back `sp_definer`'s CREATE on the schema once its functions exist.
+
+Six migrations change roles, memberships, schema or database privileges, or extensions, so the runner starts them as the connecting user: `0000_roles`, `0006_definer_roles`, `0008_definer_lockdown`, `0009_extensions`, `0013_pgboss` and `0022_no_temp_tables` (`ROLE_MIGRATIONS` in `migrate.ts`). Every other migration starts as `sp_migrator`. That only picks the starting role (a file could `RESET ROLE`), so every migration is reviewed. These six need the admin login, one that may create roles (DigitalOcean's `doadmin`); the routine migrate login is a member of `sp_migrator`, not an admin, and the runner refuses a pending role migration under it with a message naming the migration, before changing anything.
 
 No function in the `public` schema is callable by PUBLIC: every role that needs one has its own `GRANT EXECUTE`, and a test checks this. (`0000_roles` tried to set this with `ALTER DEFAULT PRIVILEGES ... IN SCHEMA public`, which cannot revoke the global default; `0006` and `0007` fixed it.)
 
@@ -39,7 +41,19 @@ DATABASE_URL=postgres://... pnpm db:migrate
 
 - Each migration runs in its own savepoint inside one transaction, behind an advisory lock.
 - Each is recorded in `schema_migrations` with a SHA-256 checksum.
-- A migration whose file changed after it was applied stops the run. Once a migration has been applied to a shared database (from the first staging deploy, M0.34), fix it with a new migration, never by editing it. Before then, only test databases have applied them, and review fixes were made in place.
+- A migration whose file changed after it was applied stops the run. Once a migration has been applied to a shared database (from the first staging deploy, M0.33), fix it with a new migration, never by editing it. Before then, only test databases have applied them, and review fixes were made in place.
+
+### A new database, and later role migrations
+
+A new database is migrated the first time with the admin login, because its first migration creates the roles and the role migrations run through to `0022`. Once, before the first deploy of each environment (M0.33, M0.34):
+
+1. Create the cluster and the `streamerpay` database (docs/infra.md), and download the cluster's CA certificate.
+2. From a trusted machine, run every migration as the admin:
+   `DATABASE_URL=<doadmin URL to streamerpay> DATABASE_CA_CERT="$(cat ca.crt)" pnpm db:migrate`.
+3. As the admin, create the two logins: `CREATE ROLE streamerpay_migrate LOGIN PASSWORD '...' IN ROLE sp_migrator;` and `ALTER ROLE streamerpay_migrate SET role = sp_migrator;`; then `GRANT sp_app TO streamerpay_app;` and `ALTER ROLE streamerpay_app SET role = sp_app;` (App Platform creates `streamerpay_app`).
+4. Set `streamerpay_migrate`'s URL as the `migrate` job's `DATABASE_URL` secret. From then on each deploy's `PRE_DEPLOY` job applies new migrations as that login.
+
+A later migration in `ROLE_MIGRATIONS` is applied the same way as step 2, before the deploy that brings it; the deploy's own job then finds it applied. `packages/db/src/bootstrap.test.ts` checks this on its own cluster: an admin that is not a superuser but may create roles and databases migrates a new database; a login in `sp_migrator` then finds nothing to do, and refuses a pending role migration until the admin applies it.
 
 Tests run every migration against a fresh database for each test file (`@sp/testing`).
 
@@ -96,7 +110,7 @@ Migration `0005_referrals_audit` (plan 4.1, 4.2, 12, T48, P33).
 Migrations `0009_extensions` (`btree_gist`, run as the connecting user) and `0010_leads_messages` (plan 4.1, 4.2, 11, T31, T32, T34).
 
 - **`leads`.** One row per address (both the address and its normalized form are unique, and neither changes once imported), with the address to send to, the form date E1 quotes, the import batch, an unverified channel-URL hint and the MX result. A lead becomes `signed_up` exactly when it is linked to its creator.
-- **`suppressions`.** Addresses never emailed again (unsubscribe, bounce, complaint, manual), with their source. The application can add one but never lift or change one.
+- **`suppressions`.** Addresses never emailed again (unsubscribe, bounce, complaint, manual), with their source. The application can add one but never lift one; from `0019` it may only turn an unsubscribe into a bounce, complaint or manual suppression (with its new source), never the reverse.
 - **`message_variants`.** At most 3 approved variants per step: slots 1 to 3, one approved variant per slot (T34). A variant goes draft, approved, retired and never back; an approved variant's wording and approval are fixed (a new wording is a new draft).
 - **`messages`.** Every email and message, with an idempotency key. A sequence email belongs to a lead, goes to the lead's own address and is step 1, 2 or 3, once each (T31, the database half of AT-47). `creator_id` is always the recipient creator: service, recap and nudge messages have one; a launch email goes to a viewer and never has one. Any other agent-initiated message to a creator is a nudge (11.4). A queued nudge cancelled by the streamer's action records `cancelled_at`. A sent or cancelled message is a record: only a missing provider ID may still be filled in, and a provider ID means it was sent.
 - **At most one nudge per creator per `nudge_min_gap_days`** (T32): an EXCLUDE constraint over `tstzrange(sent_at, gate_until)` for sent nudges. A trigger sets `gate_until` to `sent_at` plus `24 × nudge_min_gap_days()` hours (kept equal to `@sp/config` by a test), so neither the application nor the session time zone and its daylight-saving changes can shorten the gap, and refuses a nudge send time in the past; a nudge at exactly day 14 is allowed.
@@ -124,7 +138,7 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 - **`notify_signups`** (9.5): double opt-in with a hashed confirmation token; one confirmed sign-up per game and normalized email (partial unique index), and a confirmed sign-up keeps its game, address, credit and confirmation time.
 - **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
 - **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default.
-- **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when; the console writes the audit log (M0.25).
+- **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when (and, for the status banner from `0018`, set its message, level and link); the console writes the audit log (M0.25).
 - **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
 
 ## The job queue
@@ -142,6 +156,7 @@ Migration `0015_rate_limits` (plan 3.10). One limiter, `createRateLimiter` in `@
 
 - Each limit is a fixed window counted in `rate_limit_hits` with one atomic upsert, so every instance shares one count. Over a limit, the answer is 429 with `Retry-After` and the shared error body (`rate_limited`).
 - A bucket stores only a keyed hash of its subject (`rateLimitHash` under the current IP-hash key). A request without a client IP counts in one shared bucket, so a missing proxy header fails safe.
+- A per-IP limit counts an IPv4 address on its own and an IPv6 address by its /64 (`rateLimitIpBucket`), because any ordinary IPv6 host can use every address in its /64. Stored IP hashes (`hashIp`) keep the whole address.
 - The worker's `rate-limit-prune` job deletes windows older than a day, hourly.
 
 ## Sessions and CSRF
@@ -167,10 +182,14 @@ Migration `0017_console_passkeys` (plan 3.4 Auth, 3.9). Founders sign in to the 
 | `POST /console/api/sign-out`                                     | Signs out                                                                                   |
 | `GET /console/api/session`                                       | The signed-in founder and whether they still need a second passkey                          |
 | `POST /console/api/founders/{userId}/recovery-link`              | A recovery link for another owner, with a reason (3.9)                                      |
+| `GET /console/api/founders/{userId}/passkeys`                    | A founder's passkeys by name and date (never the keys)                                      |
+| `POST /console/api/founders/{userId}/passkeys/{id}/revoke`       | Revokes the passkey and ends every session of its founder, with a reason                    |
+| `POST /console/api/founders/{userId}/sign-out-everywhere`        | Ends every session of a founder, another owner or yourself, with a reason                   |
 
 - **Founders only.** `passkey_credentials`, `console_registration_links` and `webauthn_challenges` all reference `founders`, which only the owners fill, so no one else can hold a passkey or a link. Console routes take a `passkey` session of a live founder: 401 without one, 403 if the account is no longer a founder.
 - **Invites.** `pnpm console:invite <email>` runs with the privileged connection the migrations use (`DATABASE_URL`) and `PUBLIC_ORIGIN`: it creates the account if needed (an existing account matches by its normalized address, and the script names that account's own address), adds it to `founders`, writes `console.invite` to the audit log and prints a link, `<PUBLIC_ORIGIN>/console/register#<token>`. The token sits in the fragment, so it never reaches a server log or a Referer.
 - **Links.** An invite or recovery link works once, within a day (`CONSOLE_LINK_SECONDS`); only its hash is stored. A recovery link is for another owner only, its issuer must be a live founder (the database checks both) and stay one (deleting the issuer's account cancels their links), and it is audited (`console.recovery_link.issue`) with the reason.
+- **Revoking.** Any owner may revoke any owner's passkey, the last one included (a recovery link replaces it), but not their own last one (409 `last_passkey`). Revoking a passkey ends every session of its founder in the same transaction, and a revoked passkey stays revoked (a trigger). Registering a passkey through a recovery link ends every session the founder had before the new one starts, since whoever holds a lost passkey may hold a session too. Each is audited with its reason (`console.passkey.revoke`, `console.sessions.revoke_all`).
 - **Challenges.** Each ceremony gets 32 random bytes, stored with its purpose (and for a registration, the founder and the link), used once within five minutes. The challenge is used up before the response is checked, so a failed attempt cannot be retried with it. The worker deletes challenges a day after they expire.
 - **Checks.** The response must come from `PUBLIC_ORIGIN` with its host as the relying-party ID, with user verification (a PIN or biometric), and a sign-in's user handle must match the passkey's founder. Names and reasons may not hold control characters, and a credential must fit the table's limits, or the request is refused with 400. A passkey's signature counter (unsigned 32-bit, stored as bigint) only moves forward (`recordPasskeyUse`, and a trigger), so a replayed or cloned authenticator is refused; a counter of 0 means the authenticator keeps none. Registrations and sign-ins are audited (`console.passkey.register`, `console.sign_in`). The passkey routes share one rate limit (`console.passkey`, 30 per IP per 15 minutes).
 - **Tests** verify a registration and three sign-ins recorded from Chromium's virtual authenticator (`apps/web/test-fixtures/passkey.json`, re-recorded with `record-passkeys.ts` there).

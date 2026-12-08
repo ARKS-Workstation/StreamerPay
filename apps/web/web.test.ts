@@ -1,11 +1,12 @@
 import { Writable } from 'node:stream';
 
-import { isUuidv7 } from '@sp/domain';
+import { generateKeyEntry, isUuidv7 } from '@sp/domain';
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 
 import { GET } from './app/healthz/route';
 import { requestClientIp } from './lib/client-ip';
+import { checkWebStartup } from './lib/env';
 import { requestLogger, webLogger } from './lib/log';
 import { contentSecurityPolicy, STATIC_SECURITY_HEADERS } from './lib/security-headers';
 import { proxy } from './proxy';
@@ -81,5 +82,47 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
       '203.0.113.7',
     );
     expect(requestClientIp(headers, {})).toBeNull();
+  });
+});
+
+describe('web start-up checks (instrumentation)', () => {
+  const ca = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+  const complete = {
+    APP_ENV: 'production',
+    PUBLIC_ORIGIN: 'https://streamerpay.example',
+    DATABASE_URL: 'postgres://app@db.example:25061/apps?sslmode=require',
+    DATABASE_CA_CERT: ca,
+    IP_HASH_KEYS: generateKeyEntry(1),
+    ACCOUNT_HASH_KEYS: generateKeyEntry(1),
+    SEALING_KEYS: generateKeyEntry(1),
+  };
+  const without = (name: keyof typeof complete) =>
+    Object.fromEntries(Object.entries(complete).filter(([key]) => key !== name));
+
+  it('passes with every setting and key', () => {
+    expect(() => checkWebStartup(complete)).not.toThrow();
+  });
+
+  it.each([
+    ['DATABASE_URL', /DATABASE_URL/],
+    ['DATABASE_CA_CERT', /DATABASE_CA_CERT/],
+    ['PUBLIC_ORIGIN', /PUBLIC_ORIGIN/],
+    ['SEALING_KEYS', /SEALING_KEYS is not set/],
+    ['IP_HASH_KEYS', /IP_HASH_KEYS is not set/],
+  ] as const)('stops the server without %s', (name, message) => {
+    expect(() => checkWebStartup(without(name))).toThrow(message);
+  });
+
+  it('stops the server on a malformed key, naming it but never its value', () => {
+    const error = (() => {
+      try {
+        checkWebStartup({ ...complete, SEALING_KEYS: '1:c2hvcnQ=' });
+      } catch (e) {
+        return e as Error;
+      }
+      return undefined;
+    })();
+    expect(error?.message).toMatch(/SEALING_KEYS/);
+    expect(error?.message).not.toContain('c2hvcnQ=');
   });
 });

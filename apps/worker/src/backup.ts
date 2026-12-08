@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { postgresSsl } from '@sp/db';
 import type { ObjectStorage } from '@sp/integrations';
 import postgres from 'postgres';
 
@@ -36,13 +37,36 @@ const stamp = (date: Date): string =>
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}Z$/, 'Z');
 
-/** Runs a PostgreSQL client tool; the password goes through the environment, never argv. */
-async function runTool(binary: string, args: string[], databaseUrl: string): Promise<void> {
+/**
+ * The connection a PostgreSQL client tool gets: the URL without its password, which goes through
+ * the environment, never argv. With the cluster's CA certificate (a file), the tool verifies the
+ * server against it (verify-full), as the apps' own clients do; the URL's own sslmode would
+ * otherwise win over any environment setting.
+ */
+export function clientToolConnection(
+  databaseUrl: string,
+  caFile: string | undefined,
+): { dbname: string; password: string } {
   const url = new URL(databaseUrl);
   const password = decodeURIComponent(url.password);
   url.password = '';
+  if (caFile) {
+    url.searchParams.set('sslmode', 'verify-full');
+    url.searchParams.set('sslrootcert', caFile);
+  }
+  return { dbname: url.toString(), password };
+}
+
+/** Runs a PostgreSQL client tool on the database. */
+async function runTool(
+  binary: string,
+  args: string[],
+  databaseUrl: string,
+  caFile: string | undefined,
+): Promise<void> {
+  const { dbname, password } = clientToolConnection(databaseUrl, caFile);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(binary, [...args, `--dbname=${url.toString()}`], {
+    const child = spawn(binary, [...args, `--dbname=${dbname}`], {
       env: { ...process.env, PGPASSWORD: password, PGCONNECT_TIMEOUT: '10' },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
@@ -61,19 +85,34 @@ async function runTool(binary: string, args: string[], databaseUrl: string): Pro
 
 const tool = (pgBin: string | undefined, name: string) => (pgBin ? join(pgBin, name) : name);
 
+/** Writes the CA certificate where the client tools can read it, when there is one. */
+async function caFileIn(dir: string, ca: string | undefined): Promise<string | undefined> {
+  if (!ca) return undefined;
+  const file = join(dir, 'ca.crt');
+  await writeFile(file, ca, { mode: 0o600 });
+  return file;
+}
+
 /** Dumps the database to `storage` under dumps/, with its manifest of row counts. */
 export async function dumpDatabase(options: {
   databaseUrl: string;
   storage: ObjectStorage;
   pgBin?: string;
+  /** The cluster's CA certificate: every connection verifies the server against it. */
+  ca?: string;
   now?: Date;
 }): Promise<DumpManifest> {
   const now = options.now ?? new Date();
   const base = `${DUMP_PREFIX}${stamp(now)}`;
   const dir = await mkdtemp(join(tmpdir(), 'sp-dump-'));
-  const sql = postgres(options.databaseUrl, { max: 1, onnotice: () => undefined });
+  const sql = postgres(options.databaseUrl, {
+    max: 1,
+    ssl: postgresSsl(options.ca),
+    onnotice: () => undefined,
+  });
   try {
     const file = join(dir, 'database.dump');
+    const caFile = await caFileIn(dir, options.ca);
     const tables = await sql.begin('isolation level repeatable read read only', async (tx) => {
       const [{ snapshot } = { snapshot: '' }] = await tx<{ snapshot: string }[]>`
         SELECT pg_export_snapshot() AS snapshot
@@ -96,6 +135,7 @@ export async function dumpDatabase(options: {
         tool(options.pgBin, 'pg_dump'),
         ['--format=custom', '--compress=6', `--snapshot=${snapshot}`, `--file=${file}`],
         options.databaseUrl,
+        caFile,
       );
       return counted;
     });
@@ -139,6 +179,8 @@ export async function restoreDrill(options: {
   adminUrl: string;
   storage: ObjectStorage;
   pgBin?: string;
+  /** The cluster's CA certificate: every connection verifies the server against it. */
+  ca?: string;
   keep?: boolean;
 }): Promise<DrillResult> {
   const manifests = (await options.storage.list(DUMP_PREFIX)).filter((o) =>
@@ -153,18 +195,21 @@ export async function restoreDrill(options: {
   const database = `restore_drill_${stamp(new Date()).toLowerCase()}_${randomBytes(3).toString('hex')}`;
   const scratchUrl = new URL(options.adminUrl);
   scratchUrl.pathname = `/${database}`;
-  const admin = postgres(options.adminUrl, { max: 1, onnotice: () => undefined });
+  const ssl = postgresSsl(options.ca);
+  const admin = postgres(options.adminUrl, { max: 1, ssl, onnotice: () => undefined });
   const dir = await mkdtemp(join(tmpdir(), 'sp-drill-'));
   try {
     const file = join(dir, 'database.dump');
+    const caFile = await caFileIn(dir, options.ca);
     await options.storage.getToFile(manifest.dumpKey, file);
     await admin.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`);
     await runTool(
       tool(options.pgBin, 'pg_restore'),
       ['--no-owner', '--no-privileges', '--exit-on-error', file],
       scratchUrl.toString(),
+      caFile,
     );
-    const scratch = postgres(scratchUrl.toString(), { max: 1, onnotice: () => undefined });
+    const scratch = postgres(scratchUrl.toString(), { max: 1, ssl, onnotice: () => undefined });
     const mismatches: DrillResult['mismatches'] = [];
     try {
       for (const { schema, table, rows } of manifest.tables) {
@@ -206,6 +251,7 @@ export const weeklyDumpJob = (options: {
   databaseUrl: string;
   storage: ObjectStorage;
   pgBin?: string;
+  ca?: string;
 }) =>
   defineJob<Record<string, never>>({
     name: 'weekly-dump',

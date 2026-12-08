@@ -2,7 +2,7 @@
 
 ## Service settings
 
-Every service reads these (`serviceEnvironmentSchema` in `@sp/config`); one with a database also reads `DATABASE_URL`. A missing or malformed value stops the service at start-up, naming the variable but never echoing its value.
+Every service reads these (`serviceEnvironmentSchema` in `@sp/config`); one with a database also reads `DATABASE_URL` and `DATABASE_CA_CERT` (`baseEnvironmentSchema`). A missing or malformed value stops the service at start-up, naming the variable but never echoing its value (an empty value counts as unset, so a declared secret not yet filled in, such as `SENTRY_DSN`, leaves its feature off); the web app checks at start-up too (its instrumentation), keys included.
 
 | Variable               | Meaning                                                                                                                                                                                                                                                                                                                       |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,6 +10,7 @@ Every service reads these (`serviceEnvironmentSchema` in `@sp/config`); one with
 | `LOG_LEVEL`            | pino level; `info` by default.                                                                                                                                                                                                                                                                                                |
 | `SENTRY_DSN`           | Sentry starts only when this is set (plan 3.8). It collects no user info, cookies, headers, bodies or query strings, and `/o` and `/join` tokens are removed from URLs.                                                                                                                                                       |
 | `TRUSTED_PROXY_HEADER` | The header App Platform's proxy sets to the client's address (plan 3.6 says to verify the exact name on staging, M0.35). Unset, no client IP is read at all. A list takes its last entry.                                                                                                                                     |
+| `DATABASE_CA_CERT`     | The managed cluster's CA certificate (PEM), bound from App Platform's `${db.CA_CERT}`: every database connection, `pg_dump` and `pg_restore` included, verifies the server against it (docs/infra.md). Required on staging and production. Not a secret, but never written into a spec.                                       |
 | `PUBLIC_ORIGIN`        | The site's origin as people reach it, such as `https://streamerpay.com`, with no path or trailing slash. The only origin a state-changing request may come from (the CSRF check), and the base of links in emails. Required and `https` on staging and production; development and test fall back to `http://localhost:3000`. |
 
 Keys live only in App Platform's encrypted environment variables (plan 3.6), never in the database or the repository. `loadKeyrings()` in `@sp/domain` reads them; an error names the variable, never its value, and a keyring prints as `[Keyring versions 2,1]`, so it cannot leak through a log line.
@@ -47,6 +48,7 @@ The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp
 | `BACKUPS_BUCKET`, `BACKUPS_ACCESS_KEY_ID`, `BACKUPS_SECRET_KEY` | The private backups bucket and its own access key, separate from the other buckets' (3.9). The secret is redacted from logs.          |
 | `LOCAL_STORAGE_DIR`                                             | Development and tests only: a directory standing in for the buckets.                                                                  |
 | `PG_BIN_DIR`                                                    | Where `pg_dump` and `pg_restore` 16 are, if not on `PATH`.                                                                            |
+| `DATABASE_CA_CERT`                                              | Read by the dump and the drill too, which verify the server with `sslmode=verify-full`.                                               |
 
 ## Keyed hashes and sealing
 

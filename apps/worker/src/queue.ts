@@ -1,16 +1,18 @@
+import { pgConnection } from '@sp/db';
 import { PgBoss } from 'pg-boss';
 
 /**
  * The job queue on a direct database connection (plan 3.6: pg-boss needs LISTEN/NOTIFY and session
  * state, which a transaction-mode pool breaks). The schema comes from migration 0013, so pg-boss
- * neither creates nor migrates it.
+ * neither creates nor migrates it. With the cluster's CA certificate, the server is verified against
+ * it (plan 3.6, @sp/db tls).
  */
 export function createBoss(
   databaseUrl: string,
-  options: { max?: number; pgOptions?: string } = {},
+  options: { max?: number; pgOptions?: string; ca?: string } = {},
 ): PgBoss {
   return new PgBoss({
-    connectionString: databaseUrl,
+    ...pgConnection(databaseUrl, options.ca),
     schema: 'pgboss',
     migrate: false,
     createSchema: false,

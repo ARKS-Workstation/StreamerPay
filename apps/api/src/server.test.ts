@@ -28,11 +28,14 @@ describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
     await app?.close();
   });
 
-  it('answers /healthz, uncached', async () => {
-    const response = await build().inject({ method: 'GET', url: '/healthz' });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: 'ok' });
-    expect(response.headers['cache-control']).toBe('no-store');
+  it('answers /healthz and, for the uptime monitor through the ingress, /v1/healthz, uncached', async () => {
+    const server = build();
+    for (const url of ['/healthz', '/v1/healthz']) {
+      const response = await server.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ status: 'ok' });
+      expect(response.headers['cache-control']).toBe('no-store');
+    }
   });
 
   it('gives every request an ID, keeping a plausible incoming one, and logs it', async () => {

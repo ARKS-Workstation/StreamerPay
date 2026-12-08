@@ -31,6 +31,7 @@ export {
 export {
   createSessionStore,
   pruneSessions,
+  revokeUserSessions,
   SessionUserError,
   type IssuedSession,
   type Session,
@@ -43,7 +44,14 @@ export {
   consoleRegistrationUrl,
   consumeChallenge,
   founderPasskeys,
+  FounderNotFoundError,
   insertPasskey,
+  LastOwnPasskeyError,
+  listFounderPasskeys,
+  PasskeyNotFoundError,
+  revokePasskey,
+  signOutFounderEverywhere,
+  type PasskeySummary,
   issueConsoleInvite,
   issueRecoveryLink,
   liveFounder,
@@ -103,3 +111,5 @@ export {
   type Incident,
   type RaiseResult,
 } from './alerts';
+export { pgConnection, postgresSsl, type VerifiedTls } from './tls';
+export { WORKER_STALE_SECONDS, workerHeartbeatAge } from './heartbeat';

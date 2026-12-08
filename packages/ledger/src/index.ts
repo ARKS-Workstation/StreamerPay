@@ -5,6 +5,7 @@ export { BPS_DENOMINATOR, bpsOf, rhu } from './rounding';
 export {
   allocate,
   boostTopUp,
+  checkSplitRates,
   discountedPrice,
   distributableAmount,
   sumLines,

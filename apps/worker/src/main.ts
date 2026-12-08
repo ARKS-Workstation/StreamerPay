@@ -6,7 +6,7 @@ import {
   loadEnvironment,
   serviceEnvironmentSchema,
 } from '@sp/config';
-import { createAlerter, founderAlertRecipients, suppressionReason } from '@sp/db';
+import { createAlerter, founderAlertRecipients, postgresSsl, suppressionReason } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import {
   alertEmailNotifier,
@@ -44,8 +44,13 @@ if (
 }
 const log = createLogger({ level: env.LOG_LEVEL, base: { service: 'worker' } });
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'worker' });
-const sql = postgres(env.DATABASE_URL, { max: 2, onnotice: () => undefined });
-const boss = createBoss(env.DATABASE_URL);
+// TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
+const sql = postgres(env.DATABASE_URL, {
+  max: 2,
+  ssl: postgresSsl(env.DATABASE_CA_CERT),
+  onnotice: () => undefined,
+});
+const boss = createBoss(env.DATABASE_URL, env.DATABASE_CA_CERT ? { ca: env.DATABASE_CA_CERT } : {});
 const company = companyIdentity(emailEnv);
 const mailer = createMailer({
   transport: emailTransportFor({ APP_ENV: env.APP_ENV, RESEND_API_KEY: emailEnv.RESEND_API_KEY }),
@@ -85,6 +90,7 @@ await registerJobs(
             databaseUrl: backupEnv.BACKUP_DATABASE_URL,
             storage: backupTarget,
             ...(backupEnv.PG_BIN_DIR ? { pgBin: backupEnv.PG_BIN_DIR } : {}),
+            ...(env.DATABASE_CA_CERT ? { ca: env.DATABASE_CA_CERT } : {}),
           }),
         ]
       : []),

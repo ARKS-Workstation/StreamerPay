@@ -12,6 +12,7 @@ import {
 import {
   type PaidOrderFixture as Fixture,
   payOut,
+  recordReferralVoid,
   seedPaidOrder,
   useMigratedDatabase,
 } from './test-helpers';
@@ -669,6 +670,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       const f = await seedPaidOrder(db.sql, 'void');
       const sale = await postSale(f);
       const referral = sale.entries.find((e) => e.line === 'referral');
+      await recordReferralVoid(db.sql, f.creatorId);
       const voided = await post({
         key: `void:${referral?.id ?? ''}`,
         kind: 'void',
@@ -912,6 +914,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       const f = await seedPaidOrder(db.sql, 'voidrefund');
       const sale = await postSale(f);
       const referral = sale.entries[1] as StoredLedgerLine;
+      await recordReferralVoid(db.sql, f.creatorId);
       const voided = await post({
         key: `void:${referral.id}`,
         kind: 'void',

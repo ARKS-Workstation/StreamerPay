@@ -1,3 +1,4 @@
+import { checkSplitRates } from '@sp/ledger';
 import { z } from 'zod';
 
 /**
@@ -71,8 +72,19 @@ export const termsSchema = z
     if (terms.boost_creator_bps < terms.creator_bps) {
       ctx.addIssue({ code: 'custom', message: 'boost_creator_bps is below creator_bps' });
     }
-    if (terms.boost_creator_bps + Math.max(terms.platform_bps, terms.referral_bps) > 10_000) {
-      ctx.addIssue({ code: 'custom', message: 'a boosted split exceeds 100%' });
+    // The ledger's own rule, so terms that pass here never make every allocation throw: two shares
+    // rounded half-up can take a cent more than their sum, so 100% is allowed only when the third
+    // share is zero.
+    try {
+      checkSplitRates({
+        creator_bps: BigInt(terms.creator_bps),
+        platform_bps: BigInt(terms.platform_bps),
+        referral_bps: BigInt(terms.referral_bps),
+        boost_creator_bps: BigInt(terms.boost_creator_bps),
+      });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      ctx.addIssue({ code: 'custom', message: `the split rates: ${error.message}` });
     }
     const slugs = terms.games.map((g) => g.slug);
     if (new Set(slugs).size !== slugs.length) {

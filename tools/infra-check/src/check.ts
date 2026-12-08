@@ -42,6 +42,7 @@ const REQUIRED: Record<string, string[]> = {
     'APP_ENV',
     'PUBLIC_ORIGIN',
     'DATABASE_URL',
+    'DATABASE_CA_CERT',
     'IP_HASH_KEYS',
     'ACCOUNT_HASH_KEYS',
     'SEALING_KEYS',
@@ -50,6 +51,7 @@ const REQUIRED: Record<string, string[]> = {
     'APP_ENV',
     'PUBLIC_ORIGIN',
     'DATABASE_URL',
+    'DATABASE_CA_CERT',
     'IP_HASH_KEYS',
     'ACCOUNT_HASH_KEYS',
     'SEALING_KEYS',
@@ -59,6 +61,7 @@ const REQUIRED: Record<string, string[]> = {
     'APP_ENV',
     'PUBLIC_ORIGIN',
     'DATABASE_URL',
+    'DATABASE_CA_CERT',
     'IP_HASH_KEYS',
     'ACCOUNT_HASH_KEYS',
     'SEALING_KEYS',
@@ -73,7 +76,7 @@ const REQUIRED: Record<string, string[]> = {
     'BACKUPS_ACCESS_KEY_ID',
     'BACKUPS_SECRET_KEY',
   ],
-  migrate: ['DATABASE_URL'],
+  migrate: ['DATABASE_URL', 'DATABASE_CA_CERT'],
 };
 
 const SECRET_NAMES = new Set(SECRET_ENV_NAMES);
@@ -99,6 +102,7 @@ interface Component {
   instance_count?: unknown;
   kind?: unknown;
   dockerfile_path?: unknown;
+  run_command?: unknown;
 }
 interface Spec {
   name?: unknown;
@@ -166,6 +170,12 @@ export function checkSpec(raw: string, environment: Environment): string[] {
       problems.push(`${name} has a health check on /healthz`);
     }
     if (typeof service.http_port !== 'number') problems.push(`${name} names its http_port`);
+    // A deploy stops the old instance with SIGTERM; through a pnpm wrapper the server never sees it.
+    if (!/^(node |cd [\w/.-]+ && exec )/.test(String(service.run_command ?? ''))) {
+      problems.push(
+        `${name}: run_command starts the server itself (node, or exec), not through pnpm`,
+      );
+    }
   }
   const migrate = byName.get('migrate')?.component;
   if (migrate && migrate.kind !== 'PRE_DEPLOY')
@@ -237,6 +247,11 @@ export function checkSpec(raw: string, environment: Environment): string[] {
     if (name === 'migrate' && envs.get('DATABASE_URL')?.type !== 'SECRET') {
       problems.push('migrate: DATABASE_URL is the migrate login, a SECRET');
     }
+    if (envs.has('DATABASE_URL') && envs.get('DATABASE_CA_CERT')?.value !== '${db.CA_CERT}') {
+      problems.push(
+        `${name}: DATABASE_CA_CERT is the cluster's CA (\${db.CA_CERT}), so TLS is verified`,
+      );
+    }
   }
 
   const rules = spec.ingress?.rules ?? [];
@@ -264,7 +279,7 @@ export function connectionBudget(
   };
   const workerSql = number(
     read('apps/worker/src/main.ts'),
-    /postgres\(env\.DATABASE_URL, \{ max: (\d+)/,
+    /postgres\(env\.DATABASE_URL, \{\s*max: (\d+)/,
     'the worker pool size',
   );
   const workerBoss = number(
@@ -278,7 +293,11 @@ export function connectionBudget(
       what: `worker: ${workerInstances} x (postgres.js ${workerSql} + pg-boss ${workerBoss}), direct`,
       connections: workerInstances * (workerSql + workerBoss),
     },
-    { what: 'weekly dump (BACKUP_DATABASE_URL), direct', connections: 1 },
+    // The transaction holding the exported snapshot, and pg_dump reading it.
+    {
+      what: 'weekly dump (BACKUP_DATABASE_URL: snapshot holder and pg_dump), direct',
+      connections: 2,
+    },
     { what: 'migrations before a deploy, direct', connections: 1 },
     { what: 'a founder at psql, or the restore drill', connections: 2 },
   ];

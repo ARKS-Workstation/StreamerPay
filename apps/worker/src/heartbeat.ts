@@ -2,7 +2,11 @@ import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
 
-/** Writes the time every minute; the uptime check and the alerts watchdog read it (plan 3.8). */
+/**
+ * Writes the time every minute (plan 3.8). The uptime check reads it through the web app's
+ * /healthz/worker, which turns 503 once the beat is WORKER_STALE_SECONDS old: the watchdog runs in
+ * this same worker, so it cannot report the worker's own death.
+ */
 export const heartbeatJob = (sql: postgres.Sql, worker = 'worker') =>
   defineJob<Record<string, never>>({
     name: 'heartbeat',

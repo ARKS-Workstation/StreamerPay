@@ -16,6 +16,8 @@ import {
   loadKeyrings,
   open,
   parseKeyring,
+  rateLimitHash,
+  rateLimitIpBucket,
   seal,
 } from './keys';
 
@@ -87,6 +89,24 @@ describe('keyed hashes and sealing (plan 3.6, 7.4, 10.6)', () => {
       expect(canonicalIp('fe80::1%eth0')).toBe('fe80::1');
       expect(() => canonicalIp('not-an-ip')).toThrow(KeyError);
       expect(canonicalIban('se45 5000 0000 0583 9825 7466')).toBe('SE4550000000058398257466');
+    });
+
+    it('counts an IPv6 host by its /64 and an IPv4 host by its address, for rate limits', () => {
+      expect(rateLimitIpBucket('203.0.113.7')).toBe('203.0.113.7');
+      expect(rateLimitIpBucket('::ffff:203.0.113.7')).toBe('203.0.113.7');
+      expect(rateLimitIpBucket('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+      expect(rateLimitIpBucket('2001:DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2::/64');
+      expect(rateLimitIpBucket('2001:db8::5')).toBe('2001:db8:0:0::/64');
+      expect(rateLimitIpBucket('::1')).toBe('0:0:0:0::/64');
+      expect(rateLimitIpBucket('2001:db8:1:2:3::')).toBe('2001:db8:1:2::/64');
+      expect(rateLimitIpBucket('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+      const ring = parseKeyring(`1:${key()}`, hmac, 'IP_HASH_KEYS');
+      const bucket = (ip: string) => rateLimitHash(ring, 'ip', ip);
+      expect(bucket('2001:db8:1:2::1')).toBe(bucket('2001:db8:1:2:ffff::9'));
+      expect(bucket('2001:db8:1:2::1')).not.toBe(bucket('2001:db8:1:3::1'));
+      expect(bucket('203.0.113.7')).not.toBe(bucket('203.0.113.8'));
+      // Not an address (an email or device code in the ip scope): hashed as it is.
+      expect(bucket('someone@example.test')).toBe(bucket('someone@example.test'));
     });
 
     it('stores a hash with its key version, as the database columns expect', () => {
