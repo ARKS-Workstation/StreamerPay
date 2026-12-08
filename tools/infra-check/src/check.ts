@@ -46,6 +46,8 @@ const REQUIRED: Record<string, string[]> = {
     'IP_HASH_KEYS',
     'ACCOUNT_HASH_KEYS',
     'SEALING_KEYS',
+    'COMPANY_LEGAL_NAME',
+    'COMPANY_POSTAL_ADDRESS',
   ],
   api: [
     'APP_ENV',

@@ -1,0 +1,18 @@
+/* The layout previews' content (development only). Tokens only (2.5). */
+.preview {
+  display: grid;
+  gap: var(--sp-space-16);
+  max-width: 680px;
+  padding: var(--sp-space-48) var(--sp-space-16);
+}
+
+.preview h1,
+.preview p {
+  margin: 0;
+}
+
+@media (min-width: 768px) {
+  .preview {
+    padding-inline: var(--sp-space-32);
+  }
+}

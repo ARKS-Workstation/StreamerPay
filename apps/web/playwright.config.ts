@@ -3,12 +3,17 @@ import { randomBytes } from 'node:crypto';
 import { defineConfig } from '@playwright/test';
 
 /**
- * UI checks (design 12.7) against the dev server, where the `/dev/design` gallery exists. The
- * server gets throwaway keys and a database URL it never connects to: the pages checked here need
- * neither.
+ * UI checks (design 12.7) against the dev server, where the `/dev/...` previews exist. The server
+ * (`scripts/e2e-server.ts`) runs on a throwaway, migrated database, with throwaway keys and
+ * company details; CI's postgres service stands in for the throwaway cluster when DATABASE_URL is
+ * set.
+ *
+ * The status-banner checks change a setting every layout reads, so they run as their own project
+ * after the others, where the banner they show cannot land in another check's page.
  */
 const port = 3100;
 const key = () => `1:${randomBytes(32).toString('base64')}`;
+const shared = { browserName: 'chromium' } as const;
 
 export default defineConfig({
   testDir: './e2e',
@@ -17,18 +22,27 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: { baseURL: `http://localhost:${port}`, trace: 'off' },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [
+    { name: 'chromium', use: shared, testIgnore: '**/banner.e2e.ts' },
+    { name: 'banner', use: shared, testMatch: '**/banner.e2e.ts', dependencies: ['chromium'] },
+  ],
   webServer: {
-    command: `next dev -p ${port}`,
+    // One process (not the tsx CLI, which force-kills a child that is slow to answer a signal), so
+    // SIGTERM reaches the script and it stops its database before it exits.
+    command: 'node --import tsx scripts/e2e-server.ts',
     url: `http://localhost:${port}/healthz`,
     reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
+    timeout: 240_000,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 20_000 },
     env: {
+      PORT: String(port),
       APP_ENV: 'development',
-      DATABASE_URL: 'postgres://localhost:1/unused',
+      E2E_PG_ADMIN_URL: process.env.DATABASE_URL ?? '',
       IP_HASH_KEYS: key(),
       ACCOUNT_HASH_KEYS: key(),
       SEALING_KEYS: key(),
+      COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
+      COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
     },
   },
 });

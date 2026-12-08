@@ -1,8 +1,11 @@
 import {
   baseEnvironmentSchema,
+  companyEnvironmentSchema,
+  companyIdentity,
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
+  type CompanyIdentity,
   type ServiceEnvironment,
 } from '@sp/config';
 import { loadKeyrings } from '@sp/domain';
@@ -13,6 +16,14 @@ let cached: ServiceEnvironment | undefined;
 export function webEnvironment(): ServiceEnvironment {
   cached ??= loadEnvironment(serviceEnvironmentSchema);
   return cached;
+}
+
+let company: CompanyIdentity | undefined;
+
+/** The company's legal name and postal address, for the public footer (design 7.3). */
+export function webCompany(): CompanyIdentity {
+  company ??= companyIdentity(loadEnvironment(companyEnvironmentSchema));
+  return company;
 }
 
 /** PUBLIC_ORIGIN: the one origin a state-changing request may come from (CSRF). */
@@ -29,5 +40,6 @@ export function checkWebStartup(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): void {
   loadEnvironment(baseEnvironmentSchema, { ...env });
+  loadEnvironment(companyEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

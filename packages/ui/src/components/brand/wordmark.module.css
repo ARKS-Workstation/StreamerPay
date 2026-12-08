@@ -1,0 +1,30 @@
+/* The wordmark (design 2.2): the pixel, then the name. Tokens only (2.5). */
+.wordmark {
+  font-family: var(--sp-font-sans);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: var(--sp-text);
+  white-space: nowrap;
+}
+
+.md {
+  font-size: 20px;
+}
+
+.sm {
+  font-size: 16px;
+}
+
+/*
+ * The brand pixel: from the baseline to the cap height. In the light theme an inset edge in
+ * accent-edge keeps the yellow square visible on a light page.
+ */
+.pixel {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.3em;
+  background-color: var(--sp-accent);
+  box-shadow: inset 0 0 0 1px var(--sp-accent-edge);
+}

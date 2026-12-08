@@ -75,12 +75,11 @@ const domainOf = (sender: string): string => {
 };
 
 /**
- * What sending email needs (plan 3.7): the company identity every commercial email carries, and
- * one sender per stream, on two different subdomains, so complaints about lead mail never hurt
- * sign-in codes and receipts. The owners provide these values (docs/secrets.md).
+ * The company identity (plan 3.7, design 7.3): every commercial email and the public footer
+ * carry the legal name and postal address. The owners provide these values (docs/secrets.md).
  */
-export const emailEnvironmentSchema = z
-  .object({
+function companyEnvironmentSchemaShape() {
+  return z.object({
     COMPANY_LEGAL_NAME: z.string().trim().min(1).max(120),
     /** One line, as it appears in every email footer: street, city, postcode, country. */
     COMPANY_POSTAL_ADDRESS: z
@@ -91,6 +90,20 @@ export const emailEnvironmentSchema = z
       .regex(/^[^\r\n]+$/, 'one line')
       // As it reads in the plain-text part, which collapses runs of spaces and tabs.
       .transform((value) => value.replace(/\s+/g, ' ')),
+  });
+}
+
+export const companyEnvironmentSchema = companyEnvironmentSchemaShape();
+
+export type CompanyEnvironment = z.infer<typeof companyEnvironmentSchema>;
+
+/**
+ * What sending email needs (plan 3.7): the company identity every commercial email carries, and
+ * one sender per stream, on two different subdomains, so complaints about lead mail never hurt
+ * sign-in codes and receipts. The owners provide these values (docs/secrets.md).
+ */
+export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
+  .extend({
     EMAIL_FROM_TRANSACTIONAL: mailbox,
     EMAIL_FROM_LEAD: mailbox,
     /** Unset only where mail goes to the in-memory transport (development and tests). */
@@ -117,9 +130,7 @@ export interface CompanyIdentity {
   postalAddress: string;
 }
 
-export function companyIdentity(
-  env: Pick<EmailEnvironment, 'COMPANY_LEGAL_NAME' | 'COMPANY_POSTAL_ADDRESS'>,
-): CompanyIdentity {
+export function companyIdentity(env: CompanyEnvironment): CompanyIdentity {
   return { legalName: env.COMPANY_LEGAL_NAME, postalAddress: env.COMPANY_POSTAL_ADDRESS };
 }
 

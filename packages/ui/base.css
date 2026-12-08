@@ -11,3 +11,33 @@ body {
   margin: 0;
   font-family: var(--sp-font-sans);
 }
+
+/*
+ * Inline links (design 2.2): the link colour, always underlined. Components and layouts that use
+ * links as controls (buttons, navigation) set their own colour.
+ */
+a {
+  color: var(--sp-link);
+  text-underline-offset: 0.15em;
+}
+
+/*
+ * The focus ring (design 7.1) on anything focusable that has none of its own: two rings, bg then
+ * focus colour, plus a transparent outline that forced-colours mode draws. It appears at once and
+ * is never animated. A container focused only from code (`tabindex="-1"`, the skip link's
+ * target) draws none: it is not a control. `:where` keeps this below every component's own rule.
+ */
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex='-1'])
+):focus-visible {
+  outline: 2px solid transparent;
+  box-shadow:
+    0 0 0 2px var(--sp-bg),
+    0 0 0 4px var(--sp-focus);
+}

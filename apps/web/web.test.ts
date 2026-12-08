@@ -95,6 +95,8 @@ describe('web start-up checks (instrumentation)', () => {
     IP_HASH_KEYS: generateKeyEntry(1),
     ACCOUNT_HASH_KEYS: generateKeyEntry(1),
     SEALING_KEYS: generateKeyEntry(1),
+    COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
+    COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
   };
   const without = (name: keyof typeof complete) =>
     Object.fromEntries(Object.entries(complete).filter(([key]) => key !== name));
@@ -109,6 +111,9 @@ describe('web start-up checks (instrumentation)', () => {
     ['PUBLIC_ORIGIN', /PUBLIC_ORIGIN/],
     ['SEALING_KEYS', /SEALING_KEYS is not set/],
     ['IP_HASH_KEYS', /IP_HASH_KEYS is not set/],
+    // The public footer carries them (design 7.3).
+    ['COMPANY_LEGAL_NAME', /COMPANY_LEGAL_NAME/],
+    ['COMPANY_POSTAL_ADDRESS', /COMPANY_POSTAL_ADDRESS/],
   ] as const)('stops the server without %s', (name, message) => {
     expect(() => checkWebStartup(without(name))).toThrow(message);
   });

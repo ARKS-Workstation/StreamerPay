@@ -84,16 +84,19 @@ export function EmptyState({
   title,
   children,
   action,
+  titleAs: Title = 'p',
 }: {
   icon: LucideIcon;
   title: string;
   children: ReactNode;
   action?: ReactNode;
+  /** `h1` where the empty state is the whole page (the 404 and 500 pages, design 7.3). */
+  titleAs?: 'p' | 'h1' | 'h2';
 }) {
   return (
     <div className={styles.empty}>
       <Icon icon={icon} size={24} className={styles.emptyIcon} />
-      <p className={`t-h4 ${styles.emptyTitle}`}>{title}</p>
+      <Title className={`t-h4 ${styles.emptyTitle}`}>{title}</Title>
       <p className={`t-body ${styles.emptyBody}`}>{children}</p>
       {action ? <div className={styles.emptyAction}>{action}</div> : null}
     </div>

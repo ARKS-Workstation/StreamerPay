@@ -93,6 +93,13 @@ services:
       - key: TURNSTILE_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
+      # The public footer carries them (design 7.3), as every email does.
+      - key: COMPANY_LEGAL_NAME
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_POSTAL_ADDRESS
+        type: SECRET
+        scope: RUN_TIME
   - name: api
     environment_slug: node-js
     github:

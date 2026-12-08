@@ -28,7 +28,9 @@ The one sentence under the header on every page, for an incident or maintenance.
 `POST /console/api/status-banner` and `{"banner": {"message": "...", "level": "info" | "warning" |
 "danger", "link": "/status"}, "reason": "..."}`; hide it with `{"banner": null, "reason": "..."}`.
 The row is `status_banner` in `runtime_switches`. Keep the message to one plain sentence; the link
-is a path on the site or an https URL.
+is a path on the site or an https URL, shown as "Details". Every layout (public pages, dashboard,
+console) shows it within 10 seconds; info and warning can be dismissed per page view, danger
+cannot. Say whether money moved, as errors do ("Payouts are running late today. Nothing is lost.").
 
 ## Roll back a deploy
 

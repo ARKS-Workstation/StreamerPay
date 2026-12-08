@@ -1,0 +1,109 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { expectNoAxeViolations } from './support/axe';
+import { setBanner } from './support/db';
+
+/**
+ * The status banner (plan 3.8, design 7.2 Banner) through the M0.25 switch: a founder's change
+ * shows under the header in every layout within 10 seconds, and hiding it clears every layout.
+ * These checks change what every page shows, so the `banner` project runs them on their own,
+ * after the others (playwright.config.ts), one at a time.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const LAYOUTS = ['/dev/public', '/dashboard/dev', '/console/dev'] as const;
+const MESSAGE = 'Payouts are running late today. Nothing is lost.';
+/** The switch cache plus a margin: a change shows within 10 seconds (plan 3.8, M0.25). */
+const WITHIN_MS = 10_000;
+
+async function reloadUntil(page: Page, path: string, check: () => Promise<void>): Promise<void> {
+  await expect(async () => {
+    await page.goto(path);
+    await check();
+  }).toPass({ timeout: WITHIN_MS, intervals: [250, 500, 1000] });
+}
+
+test.afterAll(async () => {
+  await setBanner(null);
+});
+
+test('shows a founder’s banner under the header in every layout within 10 seconds', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const changedAt = Date.now();
+  await setBanner({ message: MESSAGE, level: 'warning', link: '/help' });
+  for (const path of LAYOUTS) {
+    const banner = page.locator('[data-status-banner]');
+    await reloadUntil(page, path, async () => {
+      await expect(banner).toContainText(MESSAGE, { timeout: 1000 });
+    });
+    expect(Date.now() - changedAt).toBeLessThan(WITHIN_MS + 5_000);
+    await expect(banner.getByRole('status')).toBeVisible();
+    await expect(banner.getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/help');
+    // Under the header (or the top bar): nothing but the page comes between it and its bar.
+    const place = await banner.evaluate((el) => {
+      const bar = el.parentElement?.querySelector(':scope > header');
+      const main = el.parentElement?.querySelector(':scope > main');
+      return {
+        afterBar: bar ? Boolean(bar.compareDocumentPosition(el) & 4) : 'no bar here',
+        beforeMain: Boolean(main && el.compareDocumentPosition(main) & 4),
+      };
+    });
+    expect({ path, ...place }).toEqual({
+      path,
+      afterBar: path === '/console/dev' ? 'no bar here' : true,
+      beforeMain: true,
+    });
+    const width = await banner.evaluate((el) => el.getBoundingClientRect().width);
+    const column = await banner.evaluate(
+      (el) => el.parentElement?.getBoundingClientRect().width ?? 0,
+    );
+    expect(width).toBe(column);
+    await expectNoAxeViolations(page);
+  }
+});
+
+test('reaches the banner by keyboard right after the header, and dismisses a warning', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await reloadUntil(page, '/dev/public', async () => {
+    await expect(page.locator('[data-status-banner]')).toContainText(MESSAGE, { timeout: 1000 });
+  });
+  await page.getByRole('link', { name: 'Library' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Details' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const dismiss = page.getByRole('button', { name: 'Dismiss' });
+  await expect(dismiss).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-status-banner]')).toBeEmpty();
+});
+
+test('keeps a danger banner on screen: it cannot be dismissed', async ({ page }) => {
+  await setBanner({
+    message: 'Checkout is paused. Nothing was charged.',
+    level: 'danger',
+    link: null,
+  });
+  for (const path of LAYOUTS) {
+    const banner = page.locator('[data-status-banner]');
+    await reloadUntil(page, path, async () => {
+      await expect(banner).toContainText('Checkout is paused.', { timeout: 1000 });
+    });
+    await expect(banner.getByRole('alert')).toBeVisible();
+    await expect(banner.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+    await expect(banner.getByRole('link')).toHaveCount(0);
+  }
+});
+
+test('clears every layout once the founder hides it', async ({ page }) => {
+  await setBanner(null);
+  for (const path of LAYOUTS) {
+    await reloadUntil(page, path, async () => {
+      await expect(page.locator('[data-status-banner]')).toHaveCount(0, { timeout: 1000 });
+    });
+    await expect(page.locator('main#main')).toBeVisible();
+  }
+});

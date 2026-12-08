@@ -1,0 +1,93 @@
+'use client';
+
+import { Icon } from '@sp/ui/components';
+import {
+  ArrowLeftRight,
+  Banknote,
+  ChartColumn,
+  Gamepad2,
+  House,
+  Inbox,
+  MessageSquare,
+  MonitorPlay,
+  Package,
+  Power,
+  Scale,
+  ScrollText,
+  Settings,
+  UserPlus,
+  Users,
+  UserSearch,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+import styles from './chrome.module.css';
+import { isCurrent, type NavIcon, type NavItem } from './nav';
+
+const ICONS: Record<NavIcon, LucideIcon> = {
+  home: House,
+  money: Banknote,
+  content: MonitorPlay,
+  tools: Wrench,
+  invite: UserPlus,
+  settings: Settings,
+  queue: Inbox,
+  leads: UserSearch,
+  creators: Users,
+  releases: Package,
+  games: Gamepad2,
+  disputes: Scale,
+  reconciliation: ArrowLeftRight,
+  messages: MessageSquare,
+  metrics: ChartColumn,
+  switches: Power,
+  audit: ScrollText,
+};
+
+/** Tab labels are `body-sm`, the smallest size for text a person must read (design 4.2). */
+const TEXT = { header: 't-body', sidebar: 't-body', tabs: 't-body-sm', menu: 't-body' } as const;
+
+/**
+ * A layout's links as a list, the current page marked with `aria-current="page"` and the 2px
+ * current-item line (design 2.4). `variant` picks the look: the header's row, a sidebar's column,
+ * the dashboard's bottom tab bar, or the rows of an open menu.
+ */
+export function NavList({
+  items,
+  variant,
+  root,
+  onNavigate,
+}: {
+  items: readonly NavItem[];
+  variant: 'header' | 'sidebar' | 'tabs' | 'menu';
+  /** The section's home, current only on itself (the dashboard's Home). */
+  root?: string;
+  onNavigate?: () => void;
+}) {
+  const pathname = usePathname();
+  return (
+    <ul className={`${styles.navList} ${styles[`nav-${variant}`]}`}>
+      {items.map((item) => {
+        const current = isCurrent(item.href, pathname, root);
+        return (
+          <li key={item.href}>
+            <Link
+              href={item.href}
+              className={styles.navLink}
+              aria-current={current ? 'page' : undefined}
+              onClick={onNavigate}
+            >
+              {item.icon ? (
+                <Icon icon={ICONS[item.icon]} size={variant === 'tabs' ? 20 : 16} />
+              ) : null}
+              <span className={TEXT[variant]}>{item.label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

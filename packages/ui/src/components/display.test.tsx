@@ -4,7 +4,16 @@ import userEvent from '@testing-library/user-event';
 import { Gamepad2 } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Avatar, Banner, Button, EmptyState, Keycap, LiveIndicator, Skeleton } from './index';
+import {
+  Avatar,
+  Banner,
+  Button,
+  EmptyState,
+  Keycap,
+  LiveIndicator,
+  Skeleton,
+  Wordmark,
+} from './index';
 
 beforeEach(() => {
   globalThis.ResizeObserver ??= class {
@@ -69,6 +78,24 @@ describe('Skeleton, empty state, keycap and LIVE (design 7.2)', () => {
     expect(screen.getByText("That's fixable.")).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Browse games' })).toBeTruthy();
     expect(document.querySelector('svg')?.getAttribute('width')).toBe('24');
+  });
+
+  it('heads a whole-page empty state (the 404 and 500 pages) with the h1', () => {
+    render(
+      <EmptyState icon={Gamepad2} title="This page respawned somewhere else." titleAs="h1">
+        Or it never existed.
+      </EmptyState>,
+    );
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toBe('This page respawned somewhere else.');
+    expect(heading.className).toContain('t-h4');
+  });
+
+  it('writes the wordmark as live text with a decorative pixel (design 2.2)', () => {
+    const { container } = render(<Wordmark />);
+    const mark = container.querySelector('[data-wordmark]');
+    expect(mark?.textContent).toBe('StreamerPay');
+    expect(mark?.querySelector('[aria-hidden="true"]')).not.toBeNull();
   });
 
   it('marks keys as keyboard input', () => {

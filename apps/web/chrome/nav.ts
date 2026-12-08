@@ -1,0 +1,101 @@
+/** The icons the layouts' links use (design 5.5 mapping), by name: `nav-list.tsx` draws them. */
+export type NavIcon =
+  | 'home'
+  | 'money'
+  | 'content'
+  | 'tools'
+  | 'invite'
+  | 'settings'
+  | 'queue'
+  | 'leads'
+  | 'creators'
+  | 'releases'
+  | 'games'
+  | 'disputes'
+  | 'reconciliation'
+  | 'messages'
+  | 'metrics'
+  | 'switches'
+  | 'audit';
+
+/** One link in a layout's navigation: plain data, so a server layout can hand it to the client. */
+export interface NavItem {
+  href: string;
+  label: string;
+  icon?: NavIcon;
+}
+
+/**
+ * The public header (design 7.3): "Games", "For streamers" (or "Dashboard" for a signed-in
+ * creator), "Help" and "Library" (which asks for the email code when signed out). Help stays in
+ * the same place on every page (WCAG 3.2.6).
+ */
+export function publicNav(viewer: { creator: boolean }): NavItem[] {
+  return [
+    { href: '/#games', label: 'Games' },
+    viewer.creator
+      ? { href: '/dashboard', label: 'Dashboard' }
+      : { href: '/join', label: 'For streamers' },
+    { href: '/help', label: 'Help' },
+    { href: '/library', label: 'Library' },
+  ];
+}
+
+/** The public footer's links (design 7.3). */
+export const FOOTER_NAV: readonly NavItem[] = [
+  { href: '/help', label: 'Help' },
+  { href: '/terms', label: 'Terms' },
+  { href: '/privacy', label: 'Privacy' },
+  { href: '/disclosure', label: 'Disclosure guidelines' },
+  { href: '/about', label: 'About' },
+  { href: '/contact', label: 'Contact' },
+];
+
+/**
+ * The creator dashboard (design 5.2, 7.3): Home, Money, Content, Tools, Invite and Settings in
+ * the sidebar from `lg` up; below it the first four are the bottom tab bar and Invite and
+ * Settings live in the top-bar menu.
+ */
+export const DASHBOARD_NAV: readonly NavItem[] = [
+  { href: '/dashboard', label: 'Home', icon: 'home' },
+  { href: '/dashboard/money', label: 'Money', icon: 'money' },
+  { href: '/dashboard/content', label: 'Content', icon: 'content' },
+  { href: '/dashboard/tools', label: 'Tools', icon: 'tools' },
+  { href: '/dashboard/invite', label: 'Invite', icon: 'invite' },
+  { href: '/dashboard/settings', label: 'Settings', icon: 'settings' },
+];
+
+/** How many dashboard sections the bottom tab bar holds below `lg` (design 5.2). */
+export const DASHBOARD_TABS = 4;
+
+/**
+ * The ops console's sidebar (plan 14.2, design 7.3): the §14.2 sections in the design's order,
+ * with Games after Releases and Metrics after Messages.
+ */
+export const CONSOLE_NAV: readonly NavItem[] = [
+  { href: '/console/queue', label: 'Queue', icon: 'queue' },
+  { href: '/console/leads', label: 'Leads', icon: 'leads' },
+  { href: '/console/creators', label: 'Creators', icon: 'creators' },
+  { href: '/console/releases', label: 'Releases', icon: 'releases' },
+  { href: '/console/games', label: 'Games', icon: 'games' },
+  { href: '/console/disputes', label: 'Disputes', icon: 'disputes' },
+  { href: '/console/payouts', label: 'Payouts', icon: 'money' },
+  { href: '/console/reconciliation', label: 'Reconciliation', icon: 'reconciliation' },
+  { href: '/console/messages', label: 'Messages', icon: 'messages' },
+  { href: '/console/metrics', label: 'Metrics', icon: 'metrics' },
+  { href: '/console/switches', label: 'Kill switches', icon: 'switches' },
+  { href: '/console/settings', label: 'Settings', icon: 'settings' },
+  { href: '/console/audit-log', label: 'Audit log', icon: 'audit' },
+];
+
+/**
+ * Whether `href` is the page at `pathname` or one of its sub-pages. A section's root (the
+ * dashboard's Home) is current only on itself, not under its siblings; a link with a fragment
+ * (`/#games`) points into a page and is never current.
+ */
+export function isCurrent(href: string, pathname: string, root?: string): boolean {
+  if (href.includes('#')) return false;
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (href === root || href === '/') return path === href;
+  return path === href || path.startsWith(`${href}/`);
+}

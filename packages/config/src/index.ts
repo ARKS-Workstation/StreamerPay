@@ -14,6 +14,7 @@ export {
 } from './terms';
 export {
   backupEnvironmentSchema,
+  companyEnvironmentSchema,
   companyIdentity,
   databaseCaCert,
   DEV_PUBLIC_ORIGIN,
@@ -25,6 +26,7 @@ export {
   serviceEnvironmentSchema,
   type BackupEnvironment,
   type BaseEnvironment,
+  type CompanyEnvironment,
   type CompanyIdentity,
   type EmailEnvironment,
   type ServiceEnvironment,

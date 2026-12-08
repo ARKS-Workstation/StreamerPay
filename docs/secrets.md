@@ -30,8 +30,8 @@ Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/con
 
 | Variable                   | Meaning                                                                                                              |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `COMPANY_LEGAL_NAME`       | The company's legal name, in every email footer.                                                                     |
-| `COMPANY_POSTAL_ADDRESS`   | Its postal address on one line, in every email footer (commercial mail must carry it).                               |
+| `COMPANY_LEGAL_NAME`       | The company's legal name, in every email footer and the site footer (web and worker).                                |
+| `COMPANY_POSTAL_ADDRESS`   | Its postal address on one line, in every email footer (commercial mail must carry it) and the site footer.           |
 | `EMAIL_FROM_TRANSACTIONAL` | The sender for sign-in codes, receipts, payout and service messages, such as `StreamerPay <hello@mail.example.com>`. |
 | `EMAIL_FROM_LEAD`          | The sender for lead and launch mail, on a different subdomain from the transactional one (enforced).                 |
 

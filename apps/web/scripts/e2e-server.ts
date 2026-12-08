@@ -1,0 +1,127 @@
+/**
+ * The UI checks' server (design 12.7). It makes a throwaway database, migrates it, adds the app
+ * login a deploy uses (a member of `sp_app` that runs as `sp_app`, docs/db.md), seeds a founder
+ * and a creator, then runs `next dev` on that database. The checks read the admin URL and the
+ * seeded IDs from a state file, to change what a test needs (the status banner) and to sign in.
+ *
+ * The database server is `E2E_PG_ADMIN_URL` when set (CI's postgres service, through its admin
+ * login), otherwise a throwaway PostgreSQL 16 cluster. Everything is removed on SIGTERM or SIGINT
+ * and when the dev server exits.
+ */
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+
+import { issueConsoleInvite, migrate } from '@sp/db';
+import { startThrowawayCluster } from '@sp/testing/cluster';
+import postgres from 'postgres';
+
+import { E2E_LOGIN, e2eStatePath, type E2eState } from '../e2e/support/state';
+
+const port = Number(process.env.PORT ?? 3100);
+const statePath = e2eStatePath(port);
+
+function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
+  const next = new URL(url);
+  next.pathname = `/${database}`;
+  if (login) {
+    next.username = login.user;
+    next.password = login.password;
+  }
+  return next.toString();
+}
+
+const external = process.env.E2E_PG_ADMIN_URL || undefined;
+const cluster = external ? undefined : await startThrowawayCluster();
+const serverAdminUrl = external ?? cluster?.adminUrl ?? '';
+const database = `sp_e2e_${randomUUID().replaceAll('-', '')}`;
+let created = false;
+
+async function cleanUp(): Promise<void> {
+  await rm(statePath, { force: true });
+  if (cluster) {
+    await cluster.stop();
+    return;
+  }
+  if (!created) return;
+  const admin = postgres(serverAdminUrl, { max: 1, onnotice: () => undefined });
+  try {
+    await admin.unsafe(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+  } finally {
+    await admin.end();
+  }
+}
+
+/** Makes, migrates and seeds the database; returns the dev server's database URL. */
+async function prepare(): Promise<string> {
+  const adminUrl = withDatabase(serverAdminUrl, database);
+  const server = postgres(serverAdminUrl, { max: 1, onnotice: () => undefined });
+  try {
+    await server.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`);
+    created = true;
+  } finally {
+    await server.end();
+  }
+  await migrate(adminUrl);
+
+  const sql = postgres(adminUrl, { max: 1, onnotice: () => undefined });
+  let state: E2eState;
+  try {
+    // The login is cluster-wide: a second run against the same server finds it there.
+    await sql.unsafe(`
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${E2E_LOGIN.user}') THEN
+          CREATE ROLE ${E2E_LOGIN.user} LOGIN PASSWORD '${E2E_LOGIN.password}' IN ROLE sp_app;
+        END IF;
+      END $$;
+      ALTER ROLE ${E2E_LOGIN.user} SET role = 'sp_app';
+    `);
+    const founder = await issueConsoleInvite(sql, { email: 'owner@example.test', now: new Date() });
+    const [user] = await sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized)
+      VALUES ('maya@example.test', 'maya@example.test') RETURNING id
+    `;
+    await sql`INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, 'maya')`;
+    state = { adminUrl, founderUserId: founder.userId, creatorUserId: user?.id ?? '' };
+  } finally {
+    await sql.end();
+  }
+  await writeFile(statePath, JSON.stringify(state), { mode: 0o600 });
+  return withDatabase(serverAdminUrl, database, E2E_LOGIN);
+}
+
+let databaseUrl: string;
+try {
+  databaseUrl = await prepare();
+} catch (error) {
+  await cleanUp();
+  throw error;
+}
+
+const next = spawn(
+  process.execPath,
+  [createRequire(import.meta.url).resolve('next/dist/bin/next'), 'dev', '-p', String(port)],
+  {
+    stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: databaseUrl },
+  },
+);
+
+let stopping = false;
+async function stop(code: number): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  try {
+    await cleanUp();
+  } finally {
+    process.exit(code);
+  }
+}
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    next.kill('SIGTERM');
+  });
+}
+next.on('exit', (code) => void stop(code ?? 0));
