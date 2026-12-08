@@ -1346,17 +1346,29 @@
         "name text not null",
         "is_on bool not null default true",
         "changed_by uuid",
-        "changed_at timestamptz not null default now()"
+        "changed_at timestamptz not null default now()",
+        "message text",
+        "level text",
+        "link text"
       ],
       "constraints": [
+        "runtime_switches_audited: TRIGGER DEFERRABLE INITIALLY DEFERRED",
+        "runtime_switches_banner_only: CHECK (((name = 'status_banner'::text) OR ((message IS NULL) AND (level IS NULL) AND (link IS NULL))))",
+        "runtime_switches_banner_shown: CHECK (((name <> 'status_banner'::text) OR (NOT is_on) OR ((message IS NOT NULL) AND (level IS NOT NULL))))",
         "runtime_switches_changed_by_fkey: FOREIGN KEY (changed_by) REFERENCES users(id)",
+        "runtime_switches_level_check: CHECK (((level IS NULL) OR (level = ANY (ARRAY['info'::text, 'warning'::text, 'danger'::text]))))",
+        "runtime_switches_link_check: CHECK (((link IS NULL) OR ((char_length(link) <= 500) AND (link ~ '^(https://[^[:space:][:cntrl:]]+|/([^/[:space:][:cntrl:]][^[:space:][:cntrl:]]*)?)$'::text))))",
+        "runtime_switches_message_check: CHECK (((message IS NULL) OR (((char_length(message) >= 1) AND (char_length(message) <= 200)) AND (message !~ '[[:cntrl:]]'::text))))",
         "runtime_switches_name_check: CHECK ((name ~ '^[a-z_]+(:[a-z0-9_]+)?$'::text))",
         "runtime_switches_pkey: PRIMARY KEY (name)"
       ],
       "indexes": [
         "CREATE UNIQUE INDEX runtime_switches_pkey ON public.runtime_switches USING btree (name)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE CONSTRAINT TRIGGER runtime_switches_audited AFTER UPDATE ON public.runtime_switches DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION runtime_switches_audited()",
+        "CREATE TRIGGER runtime_switches_by_founder BEFORE UPDATE ON public.runtime_switches FOR EACH ROW EXECUTE FUNCTION runtime_switches_by_founder()"
+      ]
     },
     "sessions": {
       "columns": [
@@ -1671,6 +1683,8 @@
     "referral_correction_days() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=594448e8f3246a188d86298da8860b75",
     "referrals_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bcf05018cd6ebe592b24f5e13972c82c",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
+    "runtime_switches_audited() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
+    "runtime_switches_by_founder() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
     "sessions_revoked_final() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
     "uuidv7() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab",
     "webauthn_challenges_once() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"
@@ -1881,6 +1895,9 @@
     "sp_app UPDATE runtime_switches(changed_at)",
     "sp_app UPDATE runtime_switches(changed_by)",
     "sp_app UPDATE runtime_switches(is_on)",
+    "sp_app UPDATE runtime_switches(level)",
+    "sp_app UPDATE runtime_switches(link)",
+    "sp_app UPDATE runtime_switches(message)",
     "sp_app UPDATE sessions(idle_expires_at)",
     "sp_app UPDATE sessions(last_seen_at)",
     "sp_app UPDATE sessions(revoked_at)",

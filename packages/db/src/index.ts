@@ -55,8 +55,6 @@ export {
   storeChallenge,
   usableLink,
   useLink,
-  writeAudit,
-  type AuditEntry,
   type ConsumedChallenge,
   type Founder,
   type IssuedLink,
@@ -65,3 +63,21 @@ export {
   type StoredPasskey,
   type UsableLink,
 } from './console';
+export { withAudit, writeAudit, type AuditedChange, type AuditEntry } from './audit';
+export {
+  createSwitchReader,
+  KILL_SWITCHES,
+  listSwitches,
+  setStatusBanner,
+  setSwitch,
+  STATUS_BANNER,
+  storedBanner,
+  SWITCH_CACHE_MS,
+  UnknownSwitchError,
+  type BannerLevel,
+  type KillSwitch,
+  type StatusBanner,
+  type SwitchChange,
+  type SwitchReader,
+  type SwitchState,
+} from './switches';

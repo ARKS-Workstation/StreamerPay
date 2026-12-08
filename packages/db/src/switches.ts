@@ -1,0 +1,252 @@
+import type postgres from 'postgres';
+
+import { withAudit } from './audit';
+
+/**
+ * Kill switches and the status banner (plan 3.8, 14.2). A switch that is on lets its feature run;
+ * an owner turns it off to pause the feature. Every change is a founder's, with a reason, audited
+ * in the same transaction (migration 0018 refuses anything else). Services read the switches
+ * through `createSwitchReader`, whose cache sees a change within SWITCH_CACHE_MS.
+ */
+
+/** The switches every service knows; checkout has one per game, `checkout:<slug>`. */
+export const KILL_SWITCHES = [
+  'lead_waves',
+  'agent_nudges',
+  'overlay_alerts',
+  'payout_drafting',
+] as const;
+
+export type KillSwitch = (typeof KILL_SWITCHES)[number] | `checkout:${string}`;
+
+/** The row that holds the site's status banner. */
+export const STATUS_BANNER = 'status_banner';
+
+export type BannerLevel = 'info' | 'warning' | 'danger';
+
+/** One sentence under the header in every layout (design 7.3 Banner). */
+export interface StatusBanner {
+  message: string;
+  level: BannerLevel;
+  /** A path on the site (`/status`) or an https URL. */
+  link: string | null;
+}
+
+export interface SwitchState {
+  name: string;
+  isOn: boolean;
+  changedBy: string | null;
+  changedAt: Date;
+}
+
+/**
+ * How long a reader trusts what it read. A change committed at time t is seen by every read from
+ * t + SWITCH_CACHE_MS on (plus the time of one query): within 10 seconds, as 14.2 asks.
+ */
+export const SWITCH_CACHE_MS = 5_000;
+
+/** A switch name no migration created. */
+export class UnknownSwitchError extends Error {
+  constructor(name: string) {
+    super(`no switch named ${name}`);
+    this.name = 'UnknownSwitchError';
+  }
+}
+
+interface SwitchRow {
+  name: string;
+  is_on: boolean;
+  changed_by: string | null;
+  changed_at: Date;
+  message: string | null;
+  level: BannerLevel | null;
+  link: string | null;
+}
+
+const toState = (row: SwitchRow): SwitchState => ({
+  name: row.name,
+  isOn: row.is_on,
+  changedBy: row.changed_by,
+  changedAt: row.changed_at,
+});
+
+const toBanner = (row: SwitchRow | undefined): StatusBanner | null =>
+  row?.is_on && row.message && row.level
+    ? { message: row.message, level: row.level, link: row.link }
+    : null;
+
+async function readAll(sql: postgres.Sql | postgres.TransactionSql): Promise<SwitchRow[]> {
+  return sql<SwitchRow[]>`
+    SELECT name, is_on, changed_by, changed_at, message, level, link
+    FROM runtime_switches ORDER BY name
+  `;
+}
+
+/** Every kill switch (not the banner), for the console. */
+export async function listSwitches(sql: postgres.Sql): Promise<SwitchState[]> {
+  return (await readAll(sql)).filter((row) => row.name !== STATUS_BANNER).map(toState);
+}
+
+/** The banner as stored, shown or not, for the console. */
+export async function storedBanner(
+  sql: postgres.Sql,
+): Promise<{ shown: boolean; banner: StatusBanner | null; changedAt: Date }> {
+  const [row] = await sql<SwitchRow[]>`
+    SELECT name, is_on, changed_by, changed_at, message, level, link
+    FROM runtime_switches WHERE name = ${STATUS_BANNER}
+  `;
+  if (!row) throw new UnknownSwitchError(STATUS_BANNER);
+  return {
+    shown: row.is_on,
+    banner:
+      row.message && row.level ? { message: row.message, level: row.level, link: row.link } : null,
+    changedAt: row.changed_at,
+  };
+}
+
+export interface SwitchChange {
+  founderId: string;
+  reason: string;
+  now?: Date;
+}
+
+/**
+ * Turns a kill switch on (the feature runs) or off (paused), as a founder, with a reason, audited.
+ * Returns the switch as it now is; setting it to what it already is changes nothing and writes
+ * nothing.
+ */
+export async function setSwitch(
+  sql: postgres.Sql,
+  name: string,
+  on: boolean,
+  change: SwitchChange,
+): Promise<SwitchState> {
+  if (name === STATUS_BANNER) throw new UnknownSwitchError(name);
+  const [current] = await sql<SwitchRow[]>`
+    SELECT name, is_on, changed_by, changed_at, message, level, link
+    FROM runtime_switches WHERE name = ${name}
+  `;
+  if (!current) throw new UnknownSwitchError(name);
+  if (current.is_on === on) return toState(current);
+
+  return withAudit(
+    sql,
+    {
+      actor: `founder:${change.founderId}`,
+      action: 'runtime_switch.change',
+      entity: `runtime_switch:${name}`,
+      reason: change.reason,
+      now: change.now,
+    },
+    async (tx, now) => {
+      const [before] = await tx<SwitchRow[]>`
+        SELECT name, is_on, changed_by, changed_at, message, level, link
+        FROM runtime_switches WHERE name = ${name} FOR UPDATE
+      `;
+      if (!before) throw new UnknownSwitchError(name);
+      const [after] = await tx<SwitchRow[]>`
+        UPDATE runtime_switches SET is_on = ${on}, changed_by = ${change.founderId}, changed_at = ${now}
+        WHERE name = ${name}
+        RETURNING name, is_on, changed_by, changed_at, message, level, link
+      `;
+      return {
+        before: { isOn: before.is_on },
+        after: { isOn: on },
+        result: toState(after ?? before),
+      };
+    },
+  );
+}
+
+/** Shows the status banner (or hides it, with null), as a founder, with a reason, audited. */
+export async function setStatusBanner(
+  sql: postgres.Sql,
+  banner: StatusBanner | null,
+  change: SwitchChange,
+): Promise<StatusBanner | null> {
+  return withAudit(
+    sql,
+    {
+      actor: `founder:${change.founderId}`,
+      action: 'runtime_switch.change',
+      entity: `runtime_switch:${STATUS_BANNER}`,
+      reason: change.reason,
+      now: change.now,
+    },
+    async (tx, now) => {
+      const [before] = await tx<SwitchRow[]>`
+        SELECT name, is_on, changed_by, changed_at, message, level, link
+        FROM runtime_switches WHERE name = ${STATUS_BANNER} FOR UPDATE
+      `;
+      if (!before) throw new UnknownSwitchError(STATUS_BANNER);
+      // Hiding keeps the last text, so it can be shown again as it was.
+      const [after] = await tx<SwitchRow[]>`
+        UPDATE runtime_switches
+        SET is_on = ${banner !== null},
+            message = ${banner ? banner.message : before.message},
+            level = ${banner ? banner.level : before.level},
+            link = ${banner ? banner.link : before.link},
+            changed_by = ${change.founderId}, changed_at = ${now}
+        WHERE name = ${STATUS_BANNER}
+        RETURNING name, is_on, changed_by, changed_at, message, level, link
+      `;
+      return { before: toBanner(before), after: toBanner(after), result: toBanner(after) };
+    },
+  );
+}
+
+export interface SwitchReader {
+  /**
+   * True when the feature is paused. A game with no checkout switch counts as paused: its switch
+   * comes with the migration that adds the game. Any other unknown name throws.
+   */
+  isPaused(name: KillSwitch): Promise<boolean>;
+  /** The banner to show, or null. */
+  statusBanner(): Promise<StatusBanner | null>;
+}
+
+/**
+ * Reads the switches through a cache: one query loads them all, and is trusted for `ttlMs`
+ * (SWITCH_CACHE_MS). Concurrent reads share one query. A failed query throws to the caller and
+ * leaves nothing cached, so the next read tries again.
+ */
+export function createSwitchReader(
+  sql: postgres.Sql,
+  options: { ttlMs?: number; clock?: () => number } = {},
+): SwitchReader {
+  const ttlMs = options.ttlMs ?? SWITCH_CACHE_MS;
+  const clock = options.clock ?? Date.now;
+  let cached: { at: number; rows: Map<string, SwitchRow> } | null = null;
+  let loading: Promise<Map<string, SwitchRow>> | null = null;
+
+  const rows = async (): Promise<Map<string, SwitchRow>> => {
+    if (cached && clock() - cached.at < ttlMs) return cached.rows;
+    loading ??= (async () => {
+      const startedAt = clock();
+      try {
+        const loaded = new Map((await readAll(sql)).map((row) => [row.name, row]));
+        cached = { at: startedAt, rows: loaded };
+        return loaded;
+      } finally {
+        loading = null;
+      }
+    })();
+    return loading;
+  };
+
+  return {
+    async isPaused(name) {
+      // The banner is not a kill switch, whatever a caller passes at run time.
+      if ((name as string) === STATUS_BANNER) throw new UnknownSwitchError(name);
+      const row = (await rows()).get(name);
+      if (!row) {
+        if (name.startsWith('checkout:')) return true;
+        throw new UnknownSwitchError(name);
+      }
+      return !row.is_on;
+    },
+    async statusBanner() {
+      return toBanner((await rows()).get(STATUS_BANNER));
+    },
+  };
+}

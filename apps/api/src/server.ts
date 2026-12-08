@@ -1,6 +1,6 @@
 import { type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { DEV_PUBLIC_ORIGIN } from '@sp/config';
-import type { RateLimiter, SessionStore } from '@sp/db';
+import type { RateLimiter, SessionStore, SwitchReader } from '@sp/db';
 import {
   acceptRequestId,
   clientIp,
@@ -28,6 +28,9 @@ declare module 'fastify' {
     /** From the trusted proxy header only (plan 3.6); null when there is none. Hash before storing. */
     clientIp: string | null;
   }
+  interface FastifyInstance {
+    switches: SwitchReader | null;
+  }
 }
 
 /** The api service: Fastify with TypeBox schemas as route types. */
@@ -51,6 +54,8 @@ export interface ServerOptions {
   sessions?: SessionStore;
   /** PUBLIC_ORIGIN: the one origin a state-changing request may come from (CSRF). */
   publicOrigin?: string;
+  /** The kill switches, cached (plan 3.8): routes check `app.switches.isPaused(...)`. */
+  switches?: SwitchReader;
   /** Called for every 5xx, for Sentry when it started. */
   reportError?: ErrorReporter;
   /** Webhook routes, registered under /webhooks with raw bodies. */
@@ -87,6 +92,7 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.decorate('rateLimiter', options.rateLimiter ?? null);
+  app.decorate('switches', options.switches ?? null);
   app.decorateRequest('clientIp', null);
   app.addHook('onRequest', async (request, reply) => {
     request.clientIp = clientIp(

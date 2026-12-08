@@ -16,6 +16,11 @@ import {
   RecoveryTargetError,
   signInPasskey,
   storeChallenge,
+  listSwitches,
+  setStatusBanner,
+  setSwitch,
+  storedBanner,
+  UnknownSwitchError,
   usableLink,
   useLink,
   writeAudit,
@@ -136,6 +141,24 @@ const plainText = (max: number) =>
         }),
       'no control characters',
     );
+
+/** A banner's link: a path on this site or an https URL, with no spaces or control characters. */
+const bannerLink = z
+  .string()
+  .max(500)
+  .refine(
+    (value) =>
+      /^\/(?!\/)\S*$/.test(value) || (/^https:\/\/\S+$/.test(value) && URL.canParse(value)),
+    'a path on the site or an https URL',
+  )
+  .refine(
+    (value) =>
+      Array.from(value).every((char) => {
+        const code = char.charCodeAt(0);
+        return code > 0x1f && code !== 0x7f;
+      }),
+    'no control characters',
+  );
 
 /** What migration 0017 accepts for a credential: a 16 to 1023 byte ID and a COSE key up to 2 KB. */
 const storableCredential = (id: string, publicKey: Uint8Array): boolean =>
@@ -557,6 +580,83 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
           }
           throw error;
         }
+      }, getDeps)(request, {}),
+
+    /** GET: every kill switch and the status banner, for the console (3.8, 14.2). */
+    switches: (request: Request) =>
+      withConsole<object>(async () => {
+        const deps = getDeps();
+        const [switches, banner] = await Promise.all([
+          listSwitches(deps.sql),
+          storedBanner(deps.sql),
+        ]);
+        return Response.json(
+          {
+            switches: switches.map((s) => ({ ...s, changedAt: s.changedAt.toISOString() })),
+            statusBanner: { ...banner, changedAt: banner.changedAt.toISOString() },
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ on, reason }`: turns a kill switch on (the feature runs) or off (paused). Owners
+     * only, with a reason, audited; every service sees the change within 10 seconds.
+     */
+    setSwitch: (request: Request, name: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(request, z.object({ on: z.boolean(), reason: plainText(500) }));
+        if (!body.ok) return body.response;
+        try {
+          const state = await setSwitch(deps.sql, name, body.value.on, {
+            founderId: founder.userId,
+            reason: body.value.reason,
+            now: now(deps),
+          });
+          return Response.json(
+            { name: state.name, isOn: state.isOn, changedAt: state.changedAt.toISOString() },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+        } catch (error) {
+          if (error instanceof UnknownSwitchError) {
+            return errorResponse(request, 404, 'not_found', 'There is no switch by that name.');
+          }
+          throw error;
+        }
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ banner: { message, level, link? } | null, reason }`: shows the site's status banner
+     * in every layout, or hides it with null (the runbook's status message, 3.8). Owners only,
+     * with a reason, audited.
+     */
+    setStatusBanner: (request: Request) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(
+          request,
+          z.object({
+            banner: z
+              .object({
+                message: plainText(200),
+                level: z.enum(['info', 'warning', 'danger']),
+                link: bannerLink.nullable().optional(),
+              })
+              .nullable(),
+            reason: plainText(500),
+          }),
+        );
+        if (!body.ok) return body.response;
+        const { banner, reason } = body.value;
+        const shown = await setStatusBanner(
+          deps.sql,
+          banner
+            ? { message: banner.message, level: banner.level, link: banner.link ?? null }
+            : null,
+          { founderId: founder.userId, reason, now: now(deps) },
+        );
+        return Response.json({ statusBanner: shown }, { headers: { 'Cache-Control': 'no-store' } });
       }, getDeps)(request, {}),
   };
 }

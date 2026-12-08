@@ -1,11 +1,19 @@
 import { baseEnvironmentSchema, loadEnvironment } from '@sp/config';
-import { createRateLimiter, createSessionStore, type RateLimiter, type SessionStore } from '@sp/db';
+import {
+  createRateLimiter,
+  createSessionStore,
+  createSwitchReader,
+  type RateLimiter,
+  type SessionStore,
+  type SwitchReader,
+} from '@sp/db';
 import { loadKeyrings, rateLimitHash } from '@sp/domain';
 import postgres from 'postgres';
 
 let sql: postgres.Sql | undefined;
 let limiter: RateLimiter | undefined;
 let sessions: SessionStore | undefined;
+let switches: SwitchReader | undefined;
 
 /**
  * The web app's database client, created on first use (so /healthz and the build need no
@@ -35,4 +43,10 @@ export function webRateLimiter(): RateLimiter {
 export function webSessionStore(): SessionStore {
   sessions ??= createSessionStore(webSql());
   return sessions;
+}
+
+/** The kill switches and status banner, cached (a change shows within 10 seconds; plan 3.8). */
+export function webSwitches(): SwitchReader {
+  switches ??= createSwitchReader(webSql());
+  return switches;
 }

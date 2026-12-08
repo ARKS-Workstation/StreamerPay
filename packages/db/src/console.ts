@@ -8,6 +8,8 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { withAudit, writeAudit } from './audit';
+
 /**
  * The ops console's sign-in records (plan 3.4 Auth, 3.9): founders, their passkeys, one-time
  * registration links and WebAuthn challenges. The WebAuthn checks themselves run in the web app;
@@ -262,26 +264,6 @@ export async function recordPasskeyUse(
   return updated.count === 1;
 }
 
-export interface AuditEntry {
-  actor: string;
-  action: string;
-  entity: string;
-  before?: unknown;
-  after?: unknown;
-  reason?: string | null;
-}
-
-/** Appends an audit row in the caller's transaction (plan 3.8). */
-export async function writeAudit(sql: Sql, entry: AuditEntry, now: Date): Promise<void> {
-  await sql`
-    INSERT INTO audit_log (actor, action, entity, before, after, reason, at)
-    VALUES (${entry.actor}, ${entry.action}, ${entry.entity},
-            ${entry.before === undefined ? null : sql.json(entry.before as postgres.JSONValue)},
-            ${entry.after === undefined ? null : sql.json(entry.after as postgres.JSONValue)},
-            ${entry.reason ?? null}, ${now})
-  `;
-}
-
 /** Thrown when a recovery link is asked for someone who is not another live founder. */
 export class RecoveryTargetError extends Error {
   constructor() {
@@ -299,28 +281,31 @@ export async function issueRecoveryLink(
   sql: postgres.Sql,
   input: { issuerId: string; targetUserId: string; reason: string; now: Date },
 ): Promise<IssuedLink> {
-  return sql.begin(async (tx) => {
-    const target = await liveFounder(tx, input.targetUserId);
-    if (!target || target.userId === input.issuerId) throw new RecoveryTargetError();
-    const link = await insertLink(tx, {
-      userId: target.userId,
-      kind: 'recovery',
-      createdBy: `founder:${input.issuerId}`,
+  return withAudit(
+    sql,
+    {
+      actor: `founder:${input.issuerId}`,
+      action: 'console.recovery_link.issue',
+      entity: `founder:${input.targetUserId}`,
+      reason: input.reason,
       now: input.now,
-    });
-    await writeAudit(
-      tx,
-      {
-        actor: `founder:${input.issuerId}`,
-        action: 'console.recovery_link.issue',
-        entity: `founder:${target.userId}`,
+    },
+    async (tx, now) => {
+      const target = await liveFounder(tx, input.targetUserId);
+      if (!target || target.userId === input.issuerId) throw new RecoveryTargetError();
+      const link = await insertLink(tx, {
+        userId: target.userId,
+        kind: 'recovery',
+        createdBy: `founder:${input.issuerId}`,
+        now,
+      });
+      return {
+        before: null,
         after: { kind: 'recovery', expiresAt: link.expiresAt.toISOString() },
-        reason: input.reason,
-      },
-      input.now,
-    );
-    return link;
-  });
+        result: link,
+      };
+    },
+  );
 }
 
 /**

@@ -147,6 +147,10 @@ export const runtimeSwitches = pgTable('runtime_switches', {
   isOn: boolean('is_on').notNull().default(true),
   changedBy: uuid('changed_by').references(() => users.id),
   changedAt: at('changed_at').notNull().defaultNow(),
+  // The status banner row only (0018).
+  message: text('message'),
+  level: text('level', { enum: ['info', 'warning', 'danger'] }),
+  link: text('link'),
 });
 
 export const FOUNDER_QUEUE_KINDS = [

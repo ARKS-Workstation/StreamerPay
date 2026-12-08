@@ -48,7 +48,7 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
     ).rejects.toThrow(/overlay_tokens_token_hash_check/);
   });
 
-  it('seeds the kill switches, which the application can flip but not add or remove', async () => {
+  it('seeds the kill switches, which the application cannot add, remove or flip on its own', async () => {
     const rows = await db.sql<
       { name: string; is_on: boolean }[]
     >`SELECT name, is_on FROM runtime_switches ORDER BY name`;
@@ -60,13 +60,17 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
       'lead_waves',
       'overlay_alerts',
       'payout_drafting',
+      'status_banner',
     ]);
-    expect(rows.every((r) => r.is_on)).toBe(true);
-    await asApp(
-      db.sql,
-      (tx) =>
-        tx`UPDATE runtime_switches SET is_on = false, changed_at = now() WHERE name = 'lead_waves'`,
-    );
+    expect(rows.every((r) => r.is_on === (r.name !== 'status_banner'))).toBe(true);
+    // Flipping one is a founder's audited change (0018, switches.test.ts), never a bare update.
+    await expect(
+      asApp(
+        db.sql,
+        (tx) =>
+          tx`UPDATE runtime_switches SET is_on = false, changed_at = now() WHERE name = 'lead_waves'`,
+      ),
+    ).rejects.toThrow(/only an owner changes a switch/);
     await expect(
       asApp(db.sql, (tx) => tx`INSERT INTO runtime_switches (name) VALUES ('something_new')`),
     ).rejects.toThrow(/permission denied/);

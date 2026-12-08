@@ -158,6 +158,25 @@ describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
     expect(untrusted.json()).toEqual({ ip: null });
   });
 
+  it('gives routes the cached kill switches', async () => {
+    const paused = new Set(['overlay_alerts']);
+    const server = build({
+      switches: {
+        isPaused: async (name) => paused.has(name),
+        statusBanner: async () => null,
+      },
+      routes: (scope) => {
+        scope.get('/t/alerts', async (request) => ({
+          paused: await request.server.switches?.isPaused('overlay_alerts'),
+        }));
+      },
+    });
+    expect((await server.inject({ method: 'GET', url: '/t/alerts' })).json()).toEqual({
+      paused: true,
+    });
+    expect(build().switches).toBeNull();
+  });
+
   it('keeps overlay and invite tokens, and client addresses, out of the logs', async () => {
     const server = build({ trustedProxyHeader: 'do-connecting-ip' });
     await server.inject({

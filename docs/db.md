@@ -175,6 +175,14 @@ Migration `0017_console_passkeys` (plan 3.4 Auth, 3.9). Founders sign in to the 
 - **Checks.** The response must come from `PUBLIC_ORIGIN` with its host as the relying-party ID, with user verification (a PIN or biometric), and a sign-in's user handle must match the passkey's founder. Names and reasons may not hold control characters, and a credential must fit the table's limits, or the request is refused with 400. A passkey's signature counter (unsigned 32-bit, stored as bigint) only moves forward (`recordPasskeyUse`, and a trigger), so a replayed or cloned authenticator is refused; a counter of 0 means the authenticator keeps none. Registrations and sign-ins are audited (`console.passkey.register`, `console.sign_in`). The passkey routes share one rate limit (`console.passkey`, 30 per IP per 15 minutes).
 - **Tests** verify a registration and three sign-ins recorded from Chromium's virtual authenticator (`apps/web/test-fixtures/passkey.json`, re-recorded with `record-passkeys.ts` there).
 
+## Kill switches, the status banner and the audit log
+
+Migration `0018_switch_changes` (plan 3.8, 14.2). `withAudit(sql, { actor, action, entity, reason }, change)` in `@sp/db` runs a change and writes its `audit_log` row (with the values before and after) in one transaction: a change that throws leaves no row, and a row the log refuses undoes the change. Console actions and owner scripts write their audit rows this way or with `writeAudit` in the same transaction.
+
+- **Switches.** `runtime_switches` holds `lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` (on: the feature runs; off: paused), and the `status_banner` row (on: shown, with one sentence of at most 200 characters, a level of info, warning or danger, and an optional link to a path on the site or an https URL).
+- **Changes.** Only through the console, `POST /console/api/switches/{name}` (`{ on, reason }`) and `POST /console/api/status-banner` (`{ banner: { message, level, link? } | null, reason }`), for a founder signed in with a passkey; `GET /console/api/switches` lists them. The database enforces it: an update must name a live founder and a new `changed_at`, and by COMMIT a `runtime_switch.change` audit row from that founder at that time, with a reason, must exist.
+- **Reading.** Services read through `createSwitchReader(sql)`: `isPaused(name)` and `statusBanner()`, from one query cached for 5 seconds (`SWITCH_CACHE_MS`), so every service sees a change within 10 seconds. The web app has `webSwitches()`; the api has `app.switches`. A game with no `checkout:` switch counts as paused (a migration that adds a game adds its switch); any other unknown name throws.
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:
