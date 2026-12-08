@@ -59,6 +59,11 @@
   gap: var(--sp-space-24);
 }
 
+/* A panel may be narrower than its widest demo, which then scrolls inside it (reflow, design 11). */
+.panels > * {
+  min-width: 0;
+}
+
 @media (min-width: 1024px) {
   .panels {
     grid-template-columns: 1fr 1fr;

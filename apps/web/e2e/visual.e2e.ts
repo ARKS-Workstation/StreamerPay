@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
  * `visual.e2e.ts-snapshots/`. The component gallery covers every component in every state.
  * Motion is reduced and the clock's zone fixed, so nothing moves between runs; the Next.js
  * development overlay is hidden (`support/screenshot.css`). After an intended change, refresh the baselines with
- * `pnpm --filter @sp/web test:ui visual --update-snapshots` and review the images.
+ * `pnpm --filter @sp/web test:ui --project=visual --update-snapshots` and review the images.
  */
 
 const PAGES = [

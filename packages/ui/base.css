@@ -13,6 +13,14 @@ body {
 }
 
 /*
+ * Form controls take the page's font, not the system's: a control's text then measures the same
+ * on every machine. Components set their own type on top (`:where` keeps this below them).
+ */
+:where(button, input, select, textarea) {
+  font: inherit;
+}
+
+/*
  * Inline links (design 2.2): the link colour, always underlined. Components and layouts that use
  * links as controls (buttons, navigation) set their own colour.
  */

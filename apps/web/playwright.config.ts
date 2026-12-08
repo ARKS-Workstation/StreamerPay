@@ -9,7 +9,8 @@ import { defineConfig } from '@playwright/test';
  * set.
  *
  * The status-banner checks change a setting every layout reads, so they run as their own project
- * after the others, where the banner they show cannot land in another check's page.
+ * after the others, where the banner they show cannot land in another check's page. Screenshots
+ * (`visual`) run in a Chromium set up to draw the same pixels on any machine.
  */
 const port = 3100;
 const key = () => `1:${randomBytes(32).toString('base64')}`;
@@ -23,8 +24,30 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: { baseURL: `http://localhost:${port}`, trace: 'off' },
   projects: [
-    { name: 'chromium', use: shared, testIgnore: '**/banner.e2e.ts' },
-    { name: 'banner', use: shared, testMatch: '**/banner.e2e.ts', dependencies: ['chromium'] },
+    { name: 'chromium', use: shared, testIgnore: ['**/banner.e2e.ts', '**/visual.e2e.ts'] },
+    // Screenshots rasterise the same on every machine: Skia's baseline CPU path (not one picked
+    // for this CPU's instructions), no font hinting or subpixel positioning, greyscale text.
+    {
+      name: 'visual',
+      testMatch: '**/visual.e2e.ts',
+      use: {
+        ...shared,
+        launchOptions: {
+          args: [
+            '--disable-skia-runtime-opts',
+            '--font-render-hinting=none',
+            '--disable-font-subpixel-positioning',
+            '--disable-lcd-text',
+          ],
+        },
+      },
+    },
+    {
+      name: 'banner',
+      use: shared,
+      testMatch: '**/banner.e2e.ts',
+      dependencies: ['chromium', 'visual'],
+    },
   ],
   webServer: {
     // One process (not the tsx CLI, which force-kills a child that is slow to answer a signal), so
