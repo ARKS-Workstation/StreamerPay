@@ -49,8 +49,9 @@ M0 builds no web pages. The console shell's server side (passkeys, audit log, ki
   - Verified: from a clean copy of the tree, `pnpm install --frozen-lockfile && pnpm build && pnpm lint && pnpm typecheck && pnpm test` all exit 0 (Next.js 16.5 build, tsup builds of api and worker, 14 lint and 14 typecheck tasks, 1 test passing); `pnpm format:check` clean.
 - [ ] **M0.2** CI on every push (§15 M0 exit 1)
   - Done when: `.github/workflows/ci.yml` runs install, lint, typecheck, test (with a `postgres:16` service), build and a gitleaks secret scan on every push and pull request, with the Turborepo cache; the run for the pushed commit is green (`gh run list --limit 1`, or the Actions page).
-- [ ] **M0.3** Real-Postgres test harness (§3.4 Tests)
+- [x] **M0.3** Real-Postgres test harness (§3.4 Tests)
   - Done when: `@sp/testing` starts a throwaway PostgreSQL 16 with `/usr/lib/postgresql/16/bin/initdb` and `pg_ctl` on a free port (or uses `DATABASE_URL` when set, as in CI), gives each test file a fresh database, and tears everything down; Vitest global setup uses it in every package; `pnpm --filter @sp/testing test` proves `CREATE EXTENSION btree_gist` and `CREATE EXTENSION pgcrypto` work.
+  - Verified: `pnpm --filter @sp/testing test` passes 3 tests (PostgreSQL 16, `CREATE EXTENSION btree_gist` and `pgcrypto`, separate per-file databases dropped afterwards) on a throwaway cluster started by the Vitest global setup; the full `pnpm test` also passes with `DATABASE_URL` pointed at an existing server; no `/tmp/sp-pg-*` directories remain after a run.
 - [ ] **M0.4** Acceptance-test report (§16)
   - Done when: `pnpm at:report` runs the suites with Vitest's JSON reporter and prints AT-01 to AT-48 as missing, passing or failing, read from test titles that start with `AT-NN` (several tests may share a number: the number passes when at least one test carries it and every test carrying it passes, and is failing if any of them fails or is skipped); `--require 1-3,11` exits non-zero unless all listed numbers pass; a self-test covers missing, passing, failing and partly failing cases.
 - [ ] **M0.5** Decided-term config (§2, §6.3)

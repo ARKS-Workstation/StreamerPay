@@ -5,10 +5,15 @@
   "type": "module",
   "description": "Test harness: throwaway PostgreSQL 16 clusters and shared fixtures.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./global-setup": "./src/global-setup.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run --root ../.. --project @sp/testing"
+  },
+  "dependencies": {
+    "postgres": "^4.2.0"
   }
 }

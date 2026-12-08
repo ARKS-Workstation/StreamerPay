@@ -1,4 +1,6 @@
 /**
- * @sp/testing: Test harness: throwaway PostgreSQL 16 clusters and shared fixtures.
+ * @sp/testing: test harness. Every test run gets a PostgreSQL 16 cluster (a throwaway one locally,
+ * the CI service when DATABASE_URL is set), and each test file that asks gets its own database.
  */
-export {};
+export { DEFAULT_PG_BIN, startThrowawayCluster, type ThrowawayCluster } from './cluster.js';
+export { createTestDatabase, useTestDatabase, type TestDatabase } from './database.js';
