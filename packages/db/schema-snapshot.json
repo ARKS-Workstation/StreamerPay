@@ -827,9 +827,12 @@
         "gate_until timestamptz",
         "provider_id text",
         "cancelled_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "cancel_reason text"
       ],
       "constraints": [
+        "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
+        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
         "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text])) OR (creator_id IS NOT NULL)))",
@@ -860,7 +863,8 @@
         "CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON public.messages USING btree (lead_id, sequence_step)",
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
-        "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)"
+        "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
+        "CREATE INDEX messages_unsent ON public.messages USING btree (created_at) WHERE ((sent_at IS NULL) AND (cancelled_at IS NULL))"
       ],
       "triggers": [
         "CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate()",
@@ -1734,7 +1738,7 @@
     "licence_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7044bf356060bb98207949e9e3a66216",
     "message_variants_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=4f142e129145654f8a7020becfa84233",
     "messages_nudge_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bbf0699cb3725a04d5c851d3902cde8d",
-    "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3072365499b7502d28d1038d2fcb65e",
+    "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=914f4c9a91eeaf4042cb765c98122a3d",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=86de48a398c3ec51c45e0144109acd81",
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
     "orders_amounts_written_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=c98e028f6437b19a7b9130174406a375",

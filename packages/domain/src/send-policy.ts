@@ -47,6 +47,29 @@ export const MESSAGE_KINDS = {
 
 export type MessageKind = keyof typeof MESSAGE_KINDS;
 
+/** The kinds a `messages` row records (plan 4.1). */
+export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'launch';
+
+/**
+ * How a kind of mail is recorded in `messages` (plan 4.1, 11.4): E1-E3 are the sequence, any other
+ * message the agent starts to a creator is a nudge, and the rest are service messages. Founder
+ * alerts go to the founders, not to a lead or creator, and are never queued as messages.
+ */
+export const STORED_MESSAGE_KIND: Readonly<Record<MessageKind, StoredMessageKind | null>> = {
+  lead: 'sequence',
+  launch: 'launch',
+  playtest_invite: 'service',
+  nudge: 'nudge',
+  invite_ask: 'nudge',
+  recap: 'recap',
+  receipt: 'service',
+  payout_notice: 'service',
+  sign_in_code: 'service',
+  confirm: 'service',
+  security_notice: 'service',
+  founder_alert: null,
+};
+
 export type SuppressionReason = 'unsubscribe' | 'bounce' | 'complaint' | 'manual';
 
 /** What we know about an address when deciding to send. */
@@ -82,8 +105,9 @@ export function sendPolicy(kind: MessageKind, state: RecipientState): SendDecisi
   const { category } = MESSAGE_KINDS[kind];
   if (category === null) return { send: true };
   const choice = state.preferences[category] ?? null;
-  if (choice === false) return { send: false, reason: 'opted_out' };
-  if (suppression === 'unsubscribe' && choice !== true)
+  if (suppression === 'unsubscribe' && choice !== true) {
     return { send: false, reason: 'unsubscribed' };
+  }
+  if (choice === false) return { send: false, reason: 'opted_out' };
   return { send: true };
 }

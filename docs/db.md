@@ -151,6 +151,15 @@ The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss
 - `worker_heartbeats` (migration `0014_worker_heartbeats`): the `heartbeat` job writes the time every minute.
 - On SIGTERM the worker stops taking jobs and lets running ones finish, up to 30 seconds.
 
+## The message send pipeline
+
+Every email to a lead or creator is a `messages` row first (plan 4.1, 3.7; migration `0025_message_outcomes` adds `cancel_reason`).
+
+- **Queue.** `queueMessage(tx, queue, input)` (`@sp/db`) writes the row (its stored kind from the mail's kind through `STORED_MESSAGE_KIND`, the step, template, variant and idempotency key) and queues the `message-send` job in the caller's transaction, so both are written or neither. The same key again changes nothing and queues nothing; the same key for a different message is refused (`MessageKeyConflictError`). The worker queues with `transactionalQueue(boss, jobs)`, the api with its own queue, both carrying the job's retry policy.
+- **Send.** The job (`messageSendJob`, worker) locks the row for the whole send, so two jobs never send it together (the second finds it locked and retries), and leaves a row already sent or cancelled alone. It asks the send policy first, renders with the template the row names (`MESSAGE_TEMPLATES`), marks the row sent before the email goes (a nudge thereby takes its place in the gap, T32), sends through the mailer with the row's idempotency key, and records the provider's ID. The mailer picks the sending stream from the kind and adds the unsubscribe headers to commercial mail.
+- **At most once.** Retries back off from 30 seconds to an hour, about two hours in all, well inside the 24 hours Resend keeps a key: a retry after a lost answer gets Resend's first answer, not a second email. A key Resend says was used for other content means an earlier attempt was accepted, and it is recorded as sent without a provider ID. Templates must render the same message every time for the same row.
+- **Outcomes.** A row ends sent, or cancelled with a reason: `unsubscribed`, `opted_out`, `bounce`, `complaint`, `manual` (the send policy), `nudge_gap` (another nudge holds the gap), `refused` (an unknown template, a template of another kind, or a message the mailer or Resend refuses; this alerts the founders once per template), or `streamer_action` (T32). A transient failure (Resend unreachable, rate limited or failing; the database) leaves the row as it was and the job is retried; once its retries run out the job fails and the watchdog alerts. Logs name the message, never the address.
+
 ## Rate limits
 
 Migration `0015_rate_limits` (plan 3.10). One limiter, `createRateLimiter` in `@sp/db`, serves both services: the api through the `rateLimited(route)` preHandler and the web app through `withRateLimit(route, handler)`. The limits live in one table, `ROUTE_LIMITS` in `@sp/config`, per route and per IP and/or account (or email address, or device code, before there is an account).

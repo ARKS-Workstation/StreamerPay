@@ -131,3 +131,18 @@ export {
 export { pgConnection, postgresSsl, type VerifiedTls } from './tls';
 export { WORKER_STALE_SECONDS, workerHeartbeatAge } from './heartbeat';
 export { importLeads, knownAddresses, type NewLead } from './leads';
+export {
+  cancelMessage,
+  lockMessage,
+  markMessageSending,
+  MESSAGE_SEND_JOB,
+  MESSAGE_SEND_POLICY,
+  MessageBusyError,
+  MessageKeyConflictError,
+  queueMessage,
+  recordProviderId,
+  type QueuedMessage,
+  type QueueMessageInput,
+  type TransactionalQueue,
+} from './messages';
+export { MESSAGE_CANCEL_REASONS, type MessageCancelReason } from './schema/messages';

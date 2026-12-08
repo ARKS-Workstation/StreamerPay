@@ -1,0 +1,516 @@
+import { Writable } from 'node:stream';
+
+import {
+  migrate,
+  MESSAGE_SEND_JOB,
+  MessageBusyError,
+  MessageKeyConflictError,
+  queueMessage,
+  recipientState,
+  unsubscribeAddress,
+  type Alert,
+  type Alerter,
+  type QueueMessageInput,
+  type TransactionalQueue,
+} from '@sp/db';
+import { createLogger, generateKeyEntry, parseKeyring } from '@sp/domain';
+import { BaseLayout, renderEmail } from '@sp/emails';
+import {
+  createMailer,
+  EmailTransportError,
+  memoryTransport,
+  type EmailTransport,
+  type MemoryTransport,
+} from '@sp/integrations';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import postgres from 'postgres';
+import { createElement } from 'react';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { registerJobs, transactionalQueue } from './jobs';
+import {
+  messageSendJob,
+  sendQueuedMessage,
+  type MessageTemplate,
+  type MessageTemplates,
+  type SendDeps,
+} from './messages';
+import { createBoss } from './queue';
+
+const ORIGIN = 'https://streamerpay.example';
+const company = {
+  legalName: 'StreamerPay Games AB',
+  postalAddress: 'Storgatan 1, 111 22 Stockholm, Sweden',
+};
+const senders = {
+  transactional: 'StreamerPay <hello@mail.streamerpay.example>',
+  lead: 'StreamerPay <hello@news.streamerpay.example>',
+};
+const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+
+/** A template that renders the base layout; `withFooterLink: false` leaves the link out. */
+const template = (
+  kind: MessageTemplate['kind'],
+  options: { withFooterLink?: boolean } = {},
+): MessageTemplate => ({
+  kind,
+  render: async (message, context) => {
+    const subject = `A ${kind} for you`;
+    return {
+      subject,
+      ...(await renderEmail(
+        createElement(BaseLayout, {
+          company: context.company,
+          unsubscribeUrl: options.withFooterLink === false ? null : context.unsubscribeUrl,
+          subject,
+          preheader: subject,
+          children: `Message ${message.idempotencyKey}.`,
+        }),
+      )),
+    };
+  },
+});
+
+const TEMPLATES: MessageTemplates = {
+  'test.lead': template('lead'),
+  'test.payout': template('payout_notice'),
+  'test.nudge': template('nudge'),
+  'test.no_footer': template('launch', { withFooterLink: false }),
+  // Says it renders a recap; queued as a payout notice below.
+  'test.recap': template('recap'),
+};
+
+/** Fails `failures` times as `kind` says, then passes to `inner`. */
+function flaky(
+  inner: MemoryTransport,
+  failures: number,
+  kind: 'before' | 'after_accept',
+): EmailTransport {
+  let left = failures;
+  return {
+    async send(message) {
+      if (left > 0) {
+        left -= 1;
+        if (kind === 'after_accept') await inner.send(message);
+        throw new EmailTransportError('Resend could not be reached', true);
+      }
+      return inner.send(message);
+    },
+  };
+}
+
+/**
+ * The send pipeline (plan 4.1 messages, 3.7) on a real database as the app role: queueing,
+ * sending through the mailer with the in-memory transport, retries and the at-most-once rule.
+ */
+describe('message send pipeline (plan 4.1, 3.7)', () => {
+  const db = useTestDatabase();
+  let app: postgres.Sql;
+  let creatorId = '';
+  let leadId = '';
+  let variantId = '';
+  const LEAD_EMAIL = 'maya.streams@gmail.com';
+  const CREATOR_EMAIL = 'kai@example.test';
+  let transport: MemoryTransport;
+  let alerts: Alert[];
+  const jobs: { name: string; payload: object }[] = [];
+  const fakeQueue: TransactionalQueue = {
+    send: async (name, envelope) => {
+      jobs.push({ name, payload: envelope.payload });
+      return `job_${jobs.length}`;
+    },
+  };
+  const alerter = {
+    raise: async (alert: Alert) => {
+      alerts.push(alert);
+      return { opened: true, notified: true } as never;
+    },
+    clear: async () => false,
+    open: async () => [],
+  } satisfies Alerter;
+
+  const mailerOver = (inner: EmailTransport) =>
+    createMailer({ transport: inner, senders, company, recipient: (e) => recipientState(app, e) });
+  const deps = (over: Partial<SendDeps> = {}): SendDeps => ({
+    sql: app,
+    mailer: mailerOver(transport),
+    templates: TEMPLATES,
+    company,
+    origin: ORIGIN,
+    sealing,
+    alerter,
+    ...over,
+  });
+
+  const queue = (input: Omit<QueueMessageInput, 'requestId'>, q = fakeQueue) =>
+    app.begin((tx) => queueMessage(tx, q, { requestId: 'req_test_queue', ...input }));
+  const row = async (id: string) =>
+    (
+      await db.sql<
+        {
+          kind: string;
+          sequence_step: number | null;
+          template_id: string;
+          variant_id: string | null;
+          idempotency_key: string;
+          sent_at: Date | null;
+          provider_id: string | null;
+          cancelled_at: Date | null;
+          cancel_reason: string | null;
+        }[]
+      >`SELECT * FROM messages WHERE id = ${id}`
+    )[0];
+  const payout = (key: string) =>
+    queue({
+      kind: 'payout_notice',
+      recipient: CREATOR_EMAIL,
+      creatorId,
+      templateId: 'test.payout',
+      idempotencyKey: `payout:${key}`,
+    });
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    app = postgres(db.url, {
+      prepare: false,
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${CREATOR_EMAIL}, ${CREATOR_EMAIL})
+      RETURNING id
+    `;
+    const [creator] = await db.sql<{ id: string }[]>`
+      INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, 'kai') RETURNING id
+    `;
+    creatorId = creator?.id ?? '';
+    const [lead] = await db.sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+      VALUES (${LEAD_EMAIL}, 'mayastreams@gmail.com', '01900000-0000-7000-8000-0000000000b1', true)
+      RETURNING id
+    `;
+    leadId = lead?.id ?? '';
+    const [variant] = await db.sql<{ id: string }[]>`
+      INSERT INTO message_variants (step, slot, subject_template, body_template)
+      VALUES ('e1', 1, 'A subject', 'A body') RETURNING id
+    `;
+    variantId = variant?.id ?? '';
+  }, DATABASE_HOOK_TIMEOUT_MS);
+
+  beforeEach(() => {
+    transport = memoryTransport();
+    alerts = [];
+    jobs.length = 0;
+  });
+
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+
+  it('queues a row with its kind, step, template, variant and key, and one job, once', async () => {
+    const input = {
+      kind: 'lead' as const,
+      recipient: 'Maya.Streams@gmail.com',
+      leadId,
+      sequenceStep: 1 as const,
+      templateId: 'test.lead',
+      variantId,
+      idempotencyKey: `sequence:e1:${leadId}`,
+    };
+    const first = await queue(input);
+    expect(first.queued).toBe(true);
+    expect(await row(first.id)).toMatchObject({
+      kind: 'sequence',
+      sequence_step: 1,
+      template_id: 'test.lead',
+      variant_id: variantId,
+      idempotency_key: `sequence:e1:${leadId}`,
+      sent_at: null,
+    });
+    expect(jobs).toEqual([{ name: MESSAGE_SEND_JOB, payload: { messageId: first.id } }]);
+
+    // The same key again: the same message, no second job.
+    expect(await queue(input)).toEqual({ id: first.id, queued: false });
+    expect(jobs).toHaveLength(1);
+    // The same key for something else is refused.
+    await expect(queue({ ...input, templateId: 'test.nudge' })).rejects.toBeInstanceOf(
+      MessageKeyConflictError,
+    );
+    // A fourth sequence email, or E1 twice, is the database's to refuse (T31).
+    await expect(
+      queue({ ...input, idempotencyKey: `sequence:e1b:${leadId}` }),
+    ).rejects.toMatchObject({
+      code: '23505',
+    });
+  });
+
+  it('sends lead mail from the lead stream with the unsubscribe headers, and stores the provider ID', async () => {
+    const { id } = await queue({
+      kind: 'lead',
+      recipient: LEAD_EMAIL,
+      leadId,
+      sequenceStep: 2,
+      templateId: 'test.lead',
+      idempotencyKey: `sequence:e2:${leadId}`,
+    });
+    const outcome = await sendQueuedMessage(deps(), id);
+    expect(outcome).toEqual({ status: 'sent', providerId: expect.stringMatching(/^mem_/) });
+    const [sent] = transport.sent;
+    expect(sent?.from).toBe(senders.lead);
+    expect(sent?.to).toBe(LEAD_EMAIL);
+    expect(sent?.idempotencyKey).toBe(`sequence:e2:${leadId}`);
+    expect(sent?.headers['List-Unsubscribe']).toMatch(
+      /^<https:\/\/streamerpay\.example\/unsubscribe\/one-click\?t=\d+\.[A-Za-z0-9_-]+>$/,
+    );
+    expect(sent?.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+    expect(sent?.text).toContain('https://streamerpay.example/unsubscribe?t=');
+    expect(await row(id)).toMatchObject({
+      provider_id: outcome.status === 'sent' ? outcome.providerId : 'none',
+      cancelled_at: null,
+    });
+    expect((await row(id))?.sent_at).toBeInstanceOf(Date);
+  });
+
+  it('sends a payout notice from the transactional stream, with no unsubscribe header', async () => {
+    const { id } = await payout('stream');
+    expect((await sendQueuedMessage(deps(), id)).status).toBe('sent');
+    expect(transport.sent[0]?.from).toBe(senders.transactional);
+    expect(transport.sent[0]?.headers).toEqual({});
+  });
+
+  it('never sends one key twice: a second run, or two jobs at once', async () => {
+    const { id } = await payout('twice');
+    expect((await sendQueuedMessage(deps(), id)).status).toBe('sent');
+    expect(await sendQueuedMessage(deps(), id)).toEqual({ status: 'already_done' });
+    expect(transport.sent).toHaveLength(1);
+
+    const { id: raced } = await payout('raced');
+    const results = await Promise.allSettled([
+      sendQueuedMessage(deps(), raced),
+      sendQueuedMessage(deps(), raced),
+    ]);
+    expect(transport.sent).toHaveLength(2);
+    const outcomes = results.map((r) =>
+      r.status === 'fulfilled' ? r.value.status : (r.reason as Error).name,
+    );
+    expect(outcomes.filter((o) => o === 'sent')).toHaveLength(1);
+    // The other found it locked (retried later) or already sent.
+    for (const other of outcomes.filter((o) => o !== 'sent')) {
+      expect([MessageBusyError.name, 'already_done']).toContain(other);
+    }
+  });
+
+  it('retries a transient failure: nothing is recorded until it goes, and it goes once', async () => {
+    const { id } = await payout('transient');
+    const mailer = mailerOver(flaky(transport, 2, 'before'));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(sendQueuedMessage(deps({ mailer }), id)).rejects.toBeInstanceOf(
+        EmailTransportError,
+      );
+      expect(await row(id)).toMatchObject({ sent_at: null, cancelled_at: null });
+    }
+    expect((await sendQueuedMessage(deps({ mailer }), id)).status).toBe('sent');
+    expect(transport.sent).toHaveLength(1);
+  });
+
+  it('records the first answer after a lost one: the retry gets the same provider ID, not a second email', async () => {
+    const { id } = await payout('lost-answer');
+    const mailer = mailerOver(flaky(transport, 1, 'after_accept'));
+    await expect(sendQueuedMessage(deps({ mailer }), id)).rejects.toBeInstanceOf(
+      EmailTransportError,
+    );
+    const outcome = await sendQueuedMessage(deps({ mailer }), id);
+    expect(outcome).toEqual({ status: 'sent', providerId: expect.stringMatching(/^mem_/) });
+    expect(transport.sent).toHaveLength(1);
+    expect((await row(id))?.provider_id).toBe(outcome.status === 'sent' ? outcome.providerId : '');
+  });
+
+  it('counts a key Resend says was used for other content as sent, since that attempt was accepted', async () => {
+    const { id } = await payout('key-used');
+    await transport.send({
+      from: senders.transactional,
+      to: CREATOR_EMAIL,
+      subject: 'An earlier rendering',
+      html: '<p>Earlier</p>',
+      text: 'Earlier',
+      headers: {},
+      idempotencyKey: 'payout:key-used',
+      tags: [],
+    });
+    expect(await sendQueuedMessage(deps(), id)).toEqual({ status: 'sent', providerId: null });
+    expect(transport.sent).toHaveLength(1);
+    expect(await row(id)).toMatchObject({ provider_id: null, cancelled_at: null });
+  });
+
+  it('cancels what the send policy stops, and sends nothing', async () => {
+    await unsubscribeAddress(app, LEAD_EMAIL, { source: 'test', now: new Date() });
+    const { id } = await queue({
+      kind: 'lead',
+      recipient: LEAD_EMAIL,
+      leadId,
+      sequenceStep: 3,
+      templateId: 'test.lead',
+      idempotencyKey: `sequence:e3:${leadId}`,
+    });
+    expect(await sendQueuedMessage(deps(), id)).toEqual({
+      status: 'cancelled',
+      reason: 'unsubscribed',
+    });
+    expect(transport.sent).toHaveLength(0);
+    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'unsubscribed' });
+    // Done: a later run leaves it alone.
+    expect(await sendQueuedMessage(deps(), id)).toEqual({ status: 'already_done' });
+  });
+
+  it('cancels a nudge that would break the gap (T32), before it goes', async () => {
+    const nudge = (key: string) =>
+      queue({
+        kind: 'nudge',
+        recipient: CREATOR_EMAIL,
+        creatorId,
+        templateId: 'test.nudge',
+        idempotencyKey: `nudge:${key}`,
+      });
+    const first = await nudge('first');
+    const second = await nudge('second');
+    expect((await sendQueuedMessage(deps(), first.id)).status).toBe('sent');
+    expect(await sendQueuedMessage(deps(), second.id)).toEqual({
+      status: 'cancelled',
+      reason: 'nudge_gap',
+    });
+    expect(transport.sent).toHaveLength(1);
+    expect(await row(second.id)).toMatchObject({ sent_at: null, cancel_reason: 'nudge_gap' });
+  });
+
+  it('refuses what can never go, cancels it and alerts once per template', async () => {
+    const unknown = await queue({
+      kind: 'payout_notice',
+      recipient: CREATOR_EMAIL,
+      creatorId,
+      templateId: 'test.gone',
+      idempotencyKey: 'payout:no-template',
+    });
+    const mismatch = await queue({
+      kind: 'payout_notice',
+      recipient: CREATOR_EMAIL,
+      creatorId,
+      templateId: 'test.recap',
+      idempotencyKey: 'payout:wrong-kind',
+    });
+    const noFooter = await queue({
+      kind: 'launch',
+      recipient: 'viewer@example.test',
+      templateId: 'test.no_footer',
+      idempotencyKey: 'launch:no-footer',
+    });
+    expect(await sendQueuedMessage(deps(), unknown.id)).toMatchObject({ status: 'refused' });
+    expect(await sendQueuedMessage(deps(), mismatch.id)).toMatchObject({
+      status: 'refused',
+      detail: 'template test.recap sends recap, not service',
+    });
+    expect(await sendQueuedMessage(deps(), noFooter.id)).toMatchObject({
+      status: 'refused',
+      detail: 'the HTML part lacks the unsubscribe link',
+    });
+    expect(transport.sent).toHaveLength(0);
+    for (const { id } of [unknown, mismatch, noFooter]) {
+      expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'refused' });
+    }
+    expect(alerts.map((a) => a.key)).toEqual([
+      'message_refused:test.gone',
+      'message_refused:test.recap',
+      'message_refused:test.no_footer',
+    ]);
+    // No address in an alert.
+    expect(JSON.stringify(alerts)).not.toContain('@');
+  });
+
+  it('never refuses silently: if the alert cannot be raised, nothing is recorded and the job retries', async () => {
+    const { id } = await queue({
+      kind: 'payout_notice',
+      recipient: CREATOR_EMAIL,
+      creatorId,
+      templateId: 'test.gone',
+      idempotencyKey: 'payout:alert-down',
+    });
+    const down = {
+      ...alerter,
+      raise: async () => {
+        throw new Error('the alert store is down');
+      },
+    } satisfies Alerter;
+    await expect(sendQueuedMessage(deps({ alerter: down }), id)).rejects.toThrow(
+      'the alert store is down',
+    );
+    expect(await row(id)).toMatchObject({ sent_at: null, cancelled_at: null });
+    expect(await sendQueuedMessage(deps(), id)).toMatchObject({ status: 'refused' });
+    expect(alerts.map((a) => a.key)).toEqual(['message_refused:test.gone']);
+  });
+
+  it('runs end to end on pg-boss: the row and its job are queued together, and the worker sends it', async () => {
+    const lines: string[] = [];
+    const log = createLogger(
+      { level: 'info', base: { service: 'worker' } },
+      new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          lines.push(chunk.toString());
+          done();
+        },
+      }),
+    );
+    const boss = createBoss(db.url, { pgOptions: '-c role=sp_app' });
+    await boss.start();
+    try {
+      const job = messageSendJob(deps());
+      // The worker creates its queues when it registers its jobs, before anything is queued.
+      await registerJobs(boss, [job as never], log, { pollingIntervalSeconds: 0.5 });
+      const realQueue = transactionalQueue(boss, [job as never]);
+      // A transaction that rolls back leaves neither the row nor the job.
+      await expect(
+        app.begin(async (tx) => {
+          await queueMessage(tx, realQueue, {
+            kind: 'payout_notice',
+            recipient: CREATOR_EMAIL,
+            creatorId,
+            templateId: 'test.payout',
+            idempotencyKey: 'payout:rolled-back',
+            requestId: 'req_rolled_back',
+          });
+          throw new Error('the caller failed');
+        }),
+      ).rejects.toThrow('the caller failed');
+      expect(
+        await db.sql`SELECT 1 FROM messages WHERE idempotency_key = 'payout:rolled-back'`,
+      ).toHaveLength(0);
+      expect(await db.sql`SELECT 1 FROM pgboss.job WHERE name = ${MESSAGE_SEND_JOB}`).toHaveLength(
+        0,
+      );
+
+      const { id } = await queue(
+        {
+          kind: 'payout_notice',
+          recipient: CREATOR_EMAIL,
+          creatorId,
+          templateId: 'test.payout',
+          idempotencyKey: 'payout:end-to-end',
+        },
+        realQueue,
+      );
+      const started = Date.now();
+      while (!(await row(id))?.provider_id) {
+        if (Date.now() - started > 15_000) throw new Error('not sent within 15 s');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(transport.sent.map((m) => m.idempotencyKey)).toEqual(['payout:end-to-end']);
+      const logged = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(logged.some((l) => l.msg === 'message send' && l.requestId === 'req_test_queue')).toBe(
+        true,
+      );
+      // The log names the message, never the address.
+      expect(lines.join('')).not.toContain(CREATOR_EMAIL);
+    } finally {
+      await boss.stop({ graceful: false });
+    }
+  }, 30_000);
+});

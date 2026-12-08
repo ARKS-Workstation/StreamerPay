@@ -99,8 +99,11 @@ describe('the base layout (plan 3.7)', () => {
 describe('the mailer (plan 3.7, T29)', () => {
   it('sends each stream from its own subdomain', async () => {
     const { transport, mailer } = setup();
-    expect(await mailer.send(await leadMail())).toEqual({ status: 'sent', id: 'mem_1' });
-    expect(await mailer.send(await receipt())).toEqual({ status: 'sent', id: 'mem_2' });
+    const first = await mailer.send(await leadMail());
+    const second = await mailer.send(await receipt());
+    expect(first).toEqual({ status: 'sent', id: expect.stringMatching(/^mem_[0-9a-f-]{36}$/) });
+    expect(second).toEqual({ status: 'sent', id: expect.stringMatching(/^mem_[0-9a-f-]{36}$/) });
+    expect(first).not.toEqual(second);
     expect(transport.sent.map((m) => [m.from, m.to])).toEqual([
       [senders.lead, 'maya@example.test'],
       [senders.transactional, 'buyer@example.test'],

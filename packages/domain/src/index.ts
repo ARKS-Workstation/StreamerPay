@@ -8,10 +8,12 @@ export { CsvError, parseCsv, type CsvRecord } from './csv';
 export {
   isCommercial,
   MESSAGE_KINDS,
+  STORED_MESSAGE_KIND,
   PREFERENCE_CATEGORIES,
   sendPolicy,
   type MailStreamName,
   type MessageKind,
+  type StoredMessageKind,
   type PreferenceCategory,
   type RecipientState,
   type SendDecision,

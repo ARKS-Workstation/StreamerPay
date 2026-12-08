@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { CompanyIdentity } from '@sp/config';
 import {
   canonicalEmail,
@@ -275,7 +277,8 @@ export function memoryTransport(): MemoryTransport {
         }
         return { id: previous.id };
       }
-      const id = `mem_${sent.length + 1}`;
+      // Unique like Resend's, across instances too: `messages.provider_id` is unique.
+      const id = `mem_${randomUUID()}`;
       byKey.set(idempotencyKey, { id, fingerprint });
       sent.push(message);
       return { id };

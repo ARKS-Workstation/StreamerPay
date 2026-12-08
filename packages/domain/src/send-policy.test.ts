@@ -28,6 +28,12 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
       send: false,
       reason: 'unsubscribed',
     });
+    // An unsubscribe turns every switch off too; it still reads as the unsubscribe it was.
+    const unsubscribed = {
+      suppression: 'unsubscribe' as const,
+      preferences: { lead_mail: false, nudges: false, recaps: false },
+    };
+    expect(sendPolicy('nudge', unsubscribed)).toEqual({ send: false, reason: 'unsubscribed' });
   });
 
   it('lets one kind back in only when its switch is turned back on', () => {

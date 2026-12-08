@@ -1,3 +1,4 @@
+import { pgBossPolicy, type TransactionalQueue } from '@sp/db';
 import { acceptRequestId, type Logger } from '@sp/domain';
 import type { PgBoss } from 'pg-boss';
 
@@ -101,4 +102,33 @@ export function enqueue<P>(
     ...(options.singletonKey ? { singletonKey: options.singletonKey } : {}),
     ...(options.startAfterSeconds ? { startAfter: options.startAfterSeconds } : {}),
   });
+}
+
+/**
+ * Queues jobs inside a caller's transaction (`queueMessage()` in @sp/db), each with its own
+ * retry policy, as the api's queue does: the row and its job are written together or not at all.
+ */
+export function transactionalQueue(
+  boss: PgBoss,
+  jobs: readonly JobDefinition<never>[],
+): TransactionalQueue {
+  const policies = new Map(jobs.map((job) => [job.name, pgBossPolicy(job)]));
+  return {
+    send: (name, envelope, tx) => {
+      const policy = policies.get(name);
+      if (!policy) throw new Error(`the worker does not queue ${name}`);
+      return boss.send(
+        name,
+        { requestId: acceptRequestId(envelope.requestId), payload: envelope.payload },
+        {
+          ...policy,
+          db: {
+            executeSql: async (text: string, values?: unknown[]) => ({
+              rows: await tx.unsafe(text, (values ?? []) as never[]),
+            }),
+          },
+        },
+      );
+    },
+  };
 }

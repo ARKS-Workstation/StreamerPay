@@ -100,9 +100,26 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
         INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key)
         VALUES ('s@example.test', ${creatorId}, 'nudge', 'nudge.stall', 'nudge:cancel') RETURNING id
       `;
-      await db.sql`UPDATE messages SET cancelled_at = now() WHERE id = ${row?.id ?? ''}`;
+      // A cancellation says why (0025).
+      await expect(
+        db.sql`UPDATE messages SET cancelled_at = now() WHERE id = ${row?.id ?? ''}`,
+      ).rejects.toThrow(/messages_cancel_reason/);
+      await expect(
+        db.sql`
+          UPDATE messages SET cancelled_at = now(), cancel_reason = 'lost_interest'
+          WHERE id = ${row?.id ?? ''}
+        `,
+      ).rejects.toThrow(/messages_cancel_reason_check/);
+      await db.sql`
+        UPDATE messages SET cancelled_at = now(), cancel_reason = 'streamer_action'
+        WHERE id = ${row?.id ?? ''}
+      `;
       await expect(
         db.sql`UPDATE messages SET sent_at = now() WHERE id = ${row?.id ?? ''}`,
+      ).rejects.toThrow(/a sent or cancelled message is a record/);
+      // Its reason is part of the record.
+      await expect(
+        db.sql`UPDATE messages SET cancel_reason = 'refused' WHERE id = ${row?.id ?? ''}`,
       ).rejects.toThrow(/a sent or cancelled message is a record/);
     });
 

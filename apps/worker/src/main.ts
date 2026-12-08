@@ -4,10 +4,11 @@ import {
   companyIdentity,
   emailEnvironmentSchema,
   loadEnvironment,
+  publicOrigin,
   serviceEnvironmentSchema,
 } from '@sp/config';
 import { createAlerter, founderAlertRecipients, postgresSsl, recipientState } from '@sp/db';
-import { createLogger } from '@sp/domain';
+import { createLogger, loadKeyrings } from '@sp/domain';
 import {
   alertEmailNotifier,
   backupStorage,
@@ -22,8 +23,10 @@ import { weeklyDumpJob } from './backup';
 import { heartbeatJob } from './heartbeat';
 import { registerJobs } from './jobs';
 import { providerEventPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
+import { messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
 import { resendEventJob } from './resend';
+import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
 import { watchdogJob } from './watchdog';
 
 /**
@@ -69,6 +72,10 @@ const alerter = createAlerter(
   }),
 );
 
+// Unsubscribe links in commercial mail are sealed with the sealing key (plan 3.7).
+const keyrings = loadKeyrings();
+checkTemplates(MESSAGE_TEMPLATES);
+
 boss.on('error', (error) => {
   log.error({ err: error }, 'queue error');
   if (sentry) reportError(error, { component: 'pg-boss' });
@@ -84,6 +91,15 @@ await registerJobs(
     providerEventPruneJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
+    messageSendJob({
+      sql,
+      mailer,
+      templates: MESSAGE_TEMPLATES,
+      company,
+      origin: publicOrigin(backupEnv),
+      sealing: keyrings.sealing,
+      alerter,
+    }),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

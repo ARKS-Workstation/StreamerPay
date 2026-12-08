@@ -89,6 +89,19 @@ export const messageVariants = pgTable('message_variants', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
+/** Why a queued message did not go (0025). */
+export const MESSAGE_CANCEL_REASONS = [
+  'streamer_action',
+  'unsubscribed',
+  'opted_out',
+  'bounce',
+  'complaint',
+  'manual',
+  'nudge_gap',
+  'refused',
+] as const;
+export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
+
 export const messages = pgTable('messages', {
   id: id(),
   recipient: text('recipient').notNull(),
@@ -103,8 +116,9 @@ export const messages = pgTable('messages', {
   /** Set from sent_at by a trigger for nudges (T32). */
   gateUntil: at('gate_until'),
   providerId: text('provider_id'),
-  /** A queued nudge cancelled by the streamer's action (T32). */
+  /** A queued message that did not go (0025): the streamer's action (T32) or the send pipeline. */
   cancelledAt: at('cancelled_at'),
+  cancelReason: text('cancel_reason', { enum: MESSAGE_CANCEL_REASONS }),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 

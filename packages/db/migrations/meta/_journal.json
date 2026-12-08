@@ -176,6 +176,13 @@
       "when": 1796753424573,
       "tag": "0024_email_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796760000000,
+      "tag": "0025_message_outcomes",
+      "breakpoints": true
     }
   ]
 }
