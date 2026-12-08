@@ -24,6 +24,7 @@ import { cookies } from 'next/headers';
 
 import { readerDateContext } from '../../../lib/reader';
 import { ButtonGallery } from './button-gallery';
+import { DisplayGallery } from './display-gallery';
 import { FormGallery } from './form-gallery';
 import { LayerGallery } from './layer-gallery';
 import styles from './design.module.css';
@@ -80,6 +81,10 @@ function ColorPanel({ theme }: { theme: ThemeName }) {
       <div className={styles.group}>
         <h3 className={`t-eyebrow ${styles.groupTitle}`}>Form controls</h3>
         <FormGallery theme={theme} />
+      </div>
+      <div className={styles.group}>
+        <h3 className={`t-eyebrow ${styles.groupTitle}`}>Status and display</h3>
+        <DisplayGallery theme={theme} />
       </div>
       <div className={styles.group}>
         <h3 className={`t-eyebrow ${styles.groupTitle}`}>Game accents</h3>

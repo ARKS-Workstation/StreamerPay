@@ -347,6 +347,8 @@
   overflow: hidden;
   border-radius: var(--sp-radius-sm);
   background-color: var(--sp-surface-2);
+  /* Shown only after 300ms (7.1), so a fast load never flickers. No script needed. */
+  animation: sp-fade-in var(--sp-dur-s) var(--sp-ease-out) 300ms both;
 }
 
 .sp-skeleton::after {

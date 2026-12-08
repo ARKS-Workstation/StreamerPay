@@ -1,0 +1,163 @@
+/* Status and display components (design 7.2 Foundations). Tokens only (2.5). */
+
+/* Banner: full width under the header; the tone's tint, its icon, our text. */
+.banner {
+  display: flex;
+  gap: var(--sp-space-12);
+  align-items: flex-start;
+  padding: var(--sp-space-12) var(--sp-space-24);
+  border-bottom: 1px solid var(--sp-border);
+  color: var(--sp-text);
+}
+
+.banner[data-level='info'] {
+  background-color: color-mix(in srgb, var(--sp-info) 14%, var(--sp-surface-1));
+}
+
+.banner[data-level='warning'] {
+  background-color: color-mix(in srgb, var(--sp-warning) 14%, var(--sp-surface-1));
+}
+
+.banner[data-level='danger'] {
+  background-color: color-mix(in srgb, var(--sp-danger) 14%, var(--sp-surface-1));
+}
+
+.bannerIcon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.banner[data-level='info'] .bannerIcon {
+  color: var(--sp-info);
+}
+
+.banner[data-level='warning'] .bannerIcon {
+  color: var(--sp-warning);
+}
+
+.banner[data-level='danger'] .bannerIcon {
+  color: var(--sp-danger);
+}
+
+.bannerText {
+  flex: 1;
+  margin: 0;
+}
+
+.bannerText a {
+  margin-left: var(--sp-space-8);
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.bannerText a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Skeleton: surface-2 blocks shaped like the content; radius 4 for lines, 12 for media. */
+.line {
+  display: block;
+  height: 1em;
+}
+
+.media {
+  display: block;
+  border-radius: var(--sp-radius-lg);
+}
+
+/* Empty state: a 24px icon in text-3, an h4 line, one sentence, one action (7.1). */
+.empty {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+  padding: var(--sp-space-24) 0;
+}
+
+.emptyIcon {
+  color: var(--sp-text-3);
+}
+
+.emptyTitle {
+  margin: var(--sp-space-4) 0 0;
+}
+
+.emptyBody {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+.emptyAction {
+  margin-top: var(--sp-space-8);
+}
+
+/* Keycap: mono at 12px, surface-2, a 1px border with a 2px bottom edge, radius 4. */
+.keycap {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--sp-space-4);
+  border: 1px solid var(--sp-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--sp-radius-sm);
+  background-color: var(--sp-surface-2);
+  color: var(--sp-text);
+  font-family: var(--sp-font-mono);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Avatar: a circle with a 1px ring; the first letter on surface-3 without a picture. */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  flex: none;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-surface-3);
+  color: var(--sp-text);
+  font-weight: 600;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.size32 {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+
+.size48 {
+  width: 48px;
+  height: 48px;
+  font-size: 18px;
+}
+
+.size96 {
+  width: 96px;
+  height: 96px;
+  font-size: 36px;
+}
+
+/* LIVE: a static 8px dot and the word, never pulsing (7.2). */
+.live {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text);
+}
+
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-live);
+}

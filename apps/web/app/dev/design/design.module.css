@@ -568,3 +568,45 @@
   display: grid;
   gap: var(--sp-space-16);
 }
+
+/* Status and display (design 7.2). */
+.displayGallery {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+.banners {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+}
+
+.skeletons {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--sp-space-16);
+  align-items: start;
+}
+
+.skeletonMedia {
+  width: 96px;
+  height: 128px;
+}
+
+.skeletonLines {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.skeletonWide {
+  width: 100%;
+}
+
+.skeletonHalf {
+  width: 50%;
+}
+
+.skeletonThird {
+  width: 33%;
+}
