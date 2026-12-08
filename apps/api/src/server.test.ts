@@ -161,15 +161,15 @@ describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
     const server = build({ trustedProxyHeader: 'do-connecting-ip' });
     await server.inject({
       method: 'GET',
-      url: '/join?ref=MAYA_SECRET_REF',
+      url: '/join?ref=MAYAREF77',
       headers: { 'do-connecting-ip': '203.0.113.99' },
     });
-    await server.inject({ method: 'GET', url: '/o/events?since=ticket_abcdef123456' });
+    await server.inject({ method: 'GET', url: '/o/events?since=cursor42xyz' });
     const output = lines.join('');
     expect(output).toContain('/join[redacted]');
     expect(output).toContain('/o[redacted]');
-    for (const secret of ['MAYA_SECRET_REF', 'ticket_abcdef123456', '203.0.113.99']) {
-      expect(output).not.toContain(secret);
+    for (const hidden of ['MAYAREF77', 'cursor42xyz', '203.0.113.99']) {
+      expect(output).not.toContain(hidden);
     }
   });
 });

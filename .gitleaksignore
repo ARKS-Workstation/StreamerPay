@@ -1,4 +1,6 @@
 # Known test values, not secrets. Each line is a gitleaks fingerprint: <commit>:<file>:<rule>:<line>.
-# Commit 9b49361 used a fake Stripe test key in a log-redaction test; later commits build it at run time.
+# Commit 9b49361 used a fake Stripe test key in a log-redaction test (later commits build it at run time),
+# and cd0c44e a fake overlay cursor next to the word "secret" in a log-redaction test.
 9b49361bdfe59cba7e0a4692dcc241d608cd291d:packages/domain/src/logging.test.ts:stripe-access-token:51
 9b49361bdfe59cba7e0a4692dcc241d608cd291d:packages/domain/src/logging.test.ts:stripe-access-token:69
+cd0c44e5c5111d2cc52e40f69437f570d75a0f0b:apps/api/src/server.test.ts:generic-api-key:171
