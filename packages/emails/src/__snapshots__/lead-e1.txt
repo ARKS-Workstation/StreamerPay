@@ -1,0 +1,17 @@
+StreamerPay
+
+Hi,
+
+On Nov 12 you filled in our form, and we promised: “We will reach out to you with a prospect of revenue from your streams.” This is that email.
+
+We make games, and we pay streamers to sell them. Play one on stream with your own code, and you get 30% of each sale after sales tax and card fees. On our horror game that’s about $7.62 a copy.
+
+It’s free to join. Sign in with Twitch or YouTube and your code and links are ready in about a minute.
+
+Sign in with Twitch or YouTube https://streamerpay.example/join?t=sample-lead-token
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

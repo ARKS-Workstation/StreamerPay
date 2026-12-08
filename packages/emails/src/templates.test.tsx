@@ -21,6 +21,11 @@ describe('email templates (design 10)', () => {
     for (const email of await rendered) {
       await expect(email.html).toMatchFileSnapshot(`./__snapshots__/${email.name}.html`);
       await expect(email.text).toMatchFileSnapshot(`./__snapshots__/${email.name}.txt`);
+      // The founders' previews of the lead emails stay current with the drafts (docs/emails).
+      if (email.name.startsWith('lead-')) {
+        await expect(email.html).toMatchFileSnapshot(`../../../docs/emails/${email.name}.html`);
+        await expect(email.text).toMatchFileSnapshot(`../../../docs/emails/${email.name}.txt`);
+      }
     }
   });
 

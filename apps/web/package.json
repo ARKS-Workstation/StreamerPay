@@ -11,7 +11,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "check:routes": "node scripts/check-routes.mjs",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "email-previews": "TSX_TSCONFIG_PATH=../../packages/emails/tsconfig.json node --import tsx scripts/email-previews.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",

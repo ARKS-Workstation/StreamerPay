@@ -1,8 +1,11 @@
 import type { CompanyIdentity } from '@sp/config';
 import type { ReactElement } from 'react';
 
+import { E1_DRAFT, E2_DRAFT, type VariantText } from './lead-drafts';
+import { recipientSlotValues, termSlotValues } from './slots';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
+import { LeadNote } from './templates/lead-note';
 import { NoteEmail } from './templates/note';
 
 /**
@@ -24,9 +27,43 @@ export interface EmailSample {
   element: ReactElement;
 }
 
+/**
+ * A lead draft as a lead would get it: the terms in force, a sample form date (seen on a fixed
+ * day, so the preview never changes with the calendar) and an example founder's first name; the
+ * real one is the approving founder's (M1a.16).
+ */
+function leadSample(draft: VariantText, origin: string): ReactElement {
+  return (
+    <LeadNote
+      variant={{ ...draft, signature: 'Alex' }}
+      values={{
+        ...termSlotValues(),
+        ...recipientSlotValues({
+          formDate: new Date('2026-11-12T00:00:00Z'),
+          now: new Date('2026-12-08T12:00:00Z'),
+        }),
+      }}
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      joinUrl={`${origin}/join?t=sample-lead-token`}
+      unsubscribeUrl={`${origin}/unsubscribe?t=sample-unsubscribe-token`}
+    />
+  );
+}
+
 /** The samples, with links and font files on `origin` (the previews pass the dev server's). */
 export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
   return [
+    {
+      name: 'lead-e1',
+      description: 'E1, the first lead email (draft), as a Note.',
+      element: leadSample(E1_DRAFT, origin),
+    },
+    {
+      name: 'lead-e2',
+      description: 'E2, the second lead email (draft), as a Note.',
+      element: leadSample(E2_DRAFT, origin),
+    },
     {
       name: 'note-lead',
       description: 'Note: a lead email (E1), with the one sign-in button.',

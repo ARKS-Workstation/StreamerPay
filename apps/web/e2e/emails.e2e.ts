@@ -11,6 +11,8 @@ import { expectNoAxeViolations } from './support/axe';
  */
 
 const SAMPLES = [
+  'lead-e1',
+  'lead-e2',
   'note-lead',
   'note-link-fix',
   'code',
@@ -19,6 +21,8 @@ const SAMPLES = [
   'confirm-security',
 ] as const;
 const WITH_BUTTON = new Set([
+  'lead-e1',
+  'lead-e2',
   'note-lead',
   'note-link-fix',
   'confirm-opt-in',

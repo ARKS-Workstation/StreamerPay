@@ -177,8 +177,10 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
 
   describe('message variants (T34)', () => {
     const variant = (step: string, slot: number) => db.sql<{ id: string }[]>`
-      INSERT INTO message_variants (step, slot, subject_template, body_template)
-      VALUES (${step}, ${slot}, 'Subject', 'Body {{per_sale_example}}') RETURNING id
+      INSERT INTO message_variants (step, slot, subject_template, preheader_template,
+                                    body_template, signature)
+      VALUES (${step}, ${slot}, 'Subject', 'Preheader', 'Body {{per_sale.horror}}', 'Alex')
+      RETURNING id
     `;
 
     it('rejects a fourth approved variant for a step', async () => {
@@ -217,14 +219,41 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
         asApp(db.sql, (tx) => tx`DELETE FROM message_variants WHERE id = ${id}`),
       ).rejects.toThrow(/permission denied/);
     });
+
+    it('approves a variant only with its preheader and signature, which are then fixed (0026)', async () => {
+      const f = await founder('signed');
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO message_variants (step, slot, subject_template, body_template)
+        VALUES ('nudge_signed', 1, 'Subject', 'Body') RETURNING id
+      `;
+      const id = row?.id ?? '';
+      const approve = () =>
+        db.sql`UPDATE message_variants SET status = 'approved', approved_by = ${f}, approved_at = now() WHERE id = ${id}`;
+      await expect(approve()).rejects.toThrow(/message_variants_approved_complete/);
+      await db.sql`UPDATE message_variants SET preheader_template = 'One more line.' WHERE id = ${id}`;
+      await expect(approve()).rejects.toThrow(/message_variants_approved_complete/);
+      // A first name: letters, with spaces, dots, hyphens or apostrophes after the first.
+      await expect(
+        db.sql`UPDATE message_variants SET signature = '{{name}}' WHERE id = ${id}`,
+      ).rejects.toThrow(/message_variants_signature_check/);
+      await db.sql`UPDATE message_variants SET signature = 'Anna-Lena' WHERE id = ${id}`;
+      await approve();
+      for (const change of [
+        db.sql`UPDATE message_variants SET signature = 'Alex' WHERE id = ${id}`,
+        db.sql`UPDATE message_variants SET preheader_template = 'Another line.' WHERE id = ${id}`,
+      ]) {
+        await expect(change).rejects.toThrow(/wording and approval are fixed/);
+      }
+    });
   });
 
   describe('review of M0.15', () => {
     it('never lets an approved variant go back to draft or change its approval', async () => {
       const f = await founder('back_draft');
       const [row] = await db.sql<{ id: string }[]>`
-        INSERT INTO message_variants (step, slot, subject_template, body_template, status, approved_by, approved_at)
-        VALUES ('e3', 1, 'S', 'B', 'approved', ${f}, now()) RETURNING id
+        INSERT INTO message_variants (step, slot, subject_template, preheader_template,
+                                      body_template, signature, status, approved_by, approved_at)
+        VALUES ('e3', 1, 'S', 'P', 'B', 'Alex', 'approved', ${f}, now()) RETURNING id
       `;
       const id = row?.id ?? '';
       await expect(

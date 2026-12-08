@@ -1,0 +1,17 @@
+StreamerPay
+
+Hi,
+
+Our games aren’t out yet, and that’s your head start. Sign in today and you get a link your viewers can use to say “notify me at launch.”
+
+Everyone who signs up through your link is credited to you. When the game launches, we email them your link, with your code on it. You get 30% of each sale after sales tax and card fees made with your code.
+
+Signing in is free and takes about a minute.
+
+Sign in with Twitch or YouTube https://streamerpay.example/join?t=sample-lead-token
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

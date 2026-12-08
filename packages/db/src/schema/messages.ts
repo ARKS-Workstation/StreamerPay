@@ -81,6 +81,9 @@ export const messageVariants = pgTable('message_variants', {
   slot: smallint('slot').notNull(),
   subjectTemplate: text('subject_template').notNull(),
   bodyTemplate: text('body_template').notNull(),
+  /** 0026: the preheader and the signing founder's first name; both required to approve. */
+  preheaderTemplate: text('preheader_template'),
+  signature: text('signature'),
   status: text('status', { enum: ['draft', 'approved', 'retired'] })
     .notNull()
     .default('draft'),

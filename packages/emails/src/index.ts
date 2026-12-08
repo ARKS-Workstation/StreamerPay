@@ -34,3 +34,18 @@ export {
   type DraftProblem,
   type DraftProblemKind,
 } from './draft-check';
+export {
+  E1_DRAFT,
+  E2_DRAFT,
+  FORM_PROMISE,
+  LEAD_DRAFTS,
+  SIGN_IN_BUTTON,
+  type VariantText,
+} from './lead-drafts';
+export {
+  checkVariant,
+  LeadNote,
+  paragraphsOf,
+  type LeadNoteProps,
+  type VariantProblem,
+} from './templates/lead-note';
