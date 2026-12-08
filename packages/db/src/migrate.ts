@@ -8,8 +8,11 @@ import postgres from 'postgres';
 /** Folder with the drizzle-kit journal and the plain SQL migrations. */
 export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 
-/** The migration that creates the roles runs as the connecting user; all others as sp_migrator. */
-const ROLES_MIGRATION = '0000_roles';
+/**
+ * Migrations that create roles or role memberships (cluster-wide) run as the connecting user; all
+ * others run as sp_migrator. Listed by name so no other file can run with those rights.
+ */
+const ROLE_MIGRATIONS: ReadonlySet<string> = new Set(['0000_roles', '0006_definer_roles']);
 
 /** Statement separator drizzle-kit writes into migration files. */
 const BREAKPOINT = '--> statement-breakpoint';
@@ -87,7 +90,7 @@ export async function migrate(
           continue;
         }
 
-        const asOwner = migration.tag !== ROLES_MIGRATION;
+        const asOwner = !ROLE_MIGRATIONS.has(migration.tag);
         await tx.savepoint(async (step) => {
           if (asOwner) await step`SET LOCAL ROLE sp_migrator`;
           for (const statement of migration.sql.split(BREAKPOINT)) {

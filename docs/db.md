@@ -4,13 +4,23 @@ PostgreSQL 16, managed by plain SQL migrations in `packages/db/migrations`. The 
 
 ## Roles
 
-| Role          | Can log in | Purpose                                                                                                                                                                                             |
-| ------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sp_migrator` | No         | Owns every table, view, sequence and trigger. Every migration after `0000_roles` runs as this role.                                                                                                 |
-| `sp_app`      | No         | What the web, api and worker services act as. It reads and writes data only where a migration grants it, and it cannot create or change objects. Append-only tables give it only INSERT and SELECT. |
-| `sp_definer`  | No         | Owns the `SECURITY DEFINER` functions. These are the only path for changes `sp_app` may not make directly, such as referral corrections and code reassignment.                                      |
+| Role          | Can log in | Purpose                                                                                                                                                                                                                                       |
+| ------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sp_migrator` | No         | Owns every table, view, sequence and trigger. Every migration except the role migrations (`0000_roles`, `0006_definer_roles`) runs as this role. It is a member of `sp_definer`, so migrations can create the definer functions as that role. |
+| `sp_app`      | No         | What the web, api and worker services act as. It reads and writes data only where a migration grants it, and it cannot create or change objects. Append-only tables give it only INSERT and SELECT.                                           |
+| `sp_definer`  | No         | Owns the `SECURITY DEFINER` functions. These are the only path for changes `sp_app` may not make directly, such as referral corrections and code reassignment.                                                                                |
 
-The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them.
+The roles are created by `0000_roles.sql`, which is idempotent. Roles are cluster-wide, so every database in a cluster shares them. `0006_definer_roles.sql` makes `sp_migrator` a member of `sp_definer`; the runner runs only these two, listed by name, as the connecting user.
+
+No function in the `public` schema is callable by PUBLIC: every role that needs one has its own `GRANT EXECUTE`, and a test checks this. (`0000_roles` tried to set this with `ALTER DEFAULT PRIVILEGES ... IN SCHEMA public`, which cannot revoke the global default; `0006` and `0007` fixed it.)
+
+The `SECURITY DEFINER` functions (`0007_definer_functions`), each owned by `sp_definer` with `search_path` pinned to `public, pg_temp`, callable by `sp_app` and writing `audit_log` in the same transaction:
+
+- `correct_referral(recruit, new_referrer, reason, founder)`: changes a referral's referrer, or adds a missing referral, only within `referral_correction_days` of the recruit's sign-up and before their first credited sale; a voided referral is final (T48, AT-21).
+- `record_referral_void(recruit, reason, founder)`: records a confirmed self-referral with the confirming founder (P33). Moving the referral lines still held is the identity-check job's posting.
+- `reassign_code(code, new_creator, reason, founder)`: hands a code to another creator only before the code has any credited sale (P13).
+
+Each runs under READ COMMITTED, needs a reason and an existing founder, and takes the same advisory lock as the ledger check or order update it must not race. `sp_definer` holds only the privileges these functions need.
 
 In deployment, the database administrator creates one login user per purpose and makes it a member of the role it needs:
 
@@ -29,7 +39,7 @@ DATABASE_URL=postgres://... pnpm db:migrate
 
 - Each migration runs in its own savepoint inside one transaction, behind an advisory lock.
 - Each is recorded in `schema_migrations` with a SHA-256 checksum.
-- A migration whose file changed after it was applied stops the run. Fix it with a new migration, never by editing an old one.
+- A migration whose file changed after it was applied stops the run. Once a migration has been applied to a shared database (from the first staging deploy, M0.34), fix it with a new migration, never by editing it. Before then, only test databases have applied them, and review fixes were made in place.
 
 Tests run every migration against a fresh database for each test file (`@sp/testing`).
 

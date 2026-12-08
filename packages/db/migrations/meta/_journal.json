@@ -43,6 +43,20 @@
       "when": 1796721470637,
       "tag": "0005_referrals_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796722149646,
+      "tag": "0006_definer_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796722150157,
+      "tag": "0007_definer_functions",
+      "breakpoints": true
     }
   ]
 }
