@@ -1,7 +1,7 @@
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
-import { insertEntryGroup, type NewLedgerLine, type StoredLedgerLine } from './ledger.js';
+import { insertEntryGroup, type NewLedgerLine, type StoredLedgerLine } from './ledger';
 import {
   asApp,
   type PaidOrderFixture,
@@ -9,7 +9,7 @@ import {
   seedCreator,
   seedPaidOrder,
   useMigratedDatabase,
-} from './test-helpers.js';
+} from './test-helpers';
 
 /** Creates a recruit's account and its invite-link referral in one transaction, as sign-up does. */
 async function signUpReferred(

@@ -1,9 +1,9 @@
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
-import { useMigratedDatabase } from './test-helpers.js';
+import { useMigratedDatabase } from './test-helpers';
 
-import * as schema from './schema/index.js';
+import * as schema from './schema/index';
 
 /** PostgreSQL type names (information_schema.columns.udt_name) for each Drizzle column type. */
 const UDT: Record<string, string> = {

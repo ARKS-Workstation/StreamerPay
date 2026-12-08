@@ -10,7 +10,7 @@ import {
   summarize,
   unmetRequirements,
   type VitestJsonReport,
-} from './report.js';
+} from './report';
 
 /**
  * pnpm at:report [--require 1-3,11] [--from vitest-report.json]

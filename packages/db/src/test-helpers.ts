@@ -2,7 +2,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, type TestDatabase, useTestDatabase } from '@s
 import type postgres from 'postgres';
 import { beforeAll } from 'vitest';
 
-import { migrate } from './migrate.js';
+import { migrate } from './migrate';
 
 /** The calling test file's own database, with every migration applied before its tests. */
 export function useMigratedDatabase(): TestDatabase {

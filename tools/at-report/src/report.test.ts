@@ -12,7 +12,7 @@ import {
   summarize,
   unmetRequirements,
   type VitestJsonReport,
-} from './report.js';
+} from './report';
 
 function report(tests: [title: string, status: string][]): VitestJsonReport {
   return {

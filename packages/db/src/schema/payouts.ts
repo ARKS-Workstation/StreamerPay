@@ -10,9 +10,9 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { bytea } from './columns.js';
-import { ledgerEntries } from './ledger.js';
-import { creators, users } from './people.js';
+import { bytea } from './columns';
+import { ledgerEntries } from './ledger';
+import { creators, users } from './people';
 
 /** Typed views of the payout tables created by migrations/0011_payouts_game.sql. */
 

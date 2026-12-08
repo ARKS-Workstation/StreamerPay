@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { asApp, seedCreator, seedPaidOrder, useMigratedDatabase } from './test-helpers.js';
+import { asApp, seedCreator, seedPaidOrder, useMigratedDatabase } from './test-helpers';
 
 describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', () => {
   const db = useMigratedDatabase();

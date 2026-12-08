@@ -2,7 +2,7 @@ import { snapshot, terms } from '@sp/config';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
-import { asApp, seedCreator, useMigratedDatabase } from './test-helpers.js';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 
 const ACTIVE = ['created', 'paid', 'partially_refunded', 'disputed'] as const;
 const CLOSED = ['refunded', 'dispute_lost', 'expired', 'failed'] as const;

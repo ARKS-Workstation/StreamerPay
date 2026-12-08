@@ -1,0 +1,53 @@
+import type { ErrorEvent } from '@sentry/node';
+import { describe, expect, it, vi } from 'vitest';
+
+import { redactTokenUrl, scrubEvent, startSentry } from './sentry';
+
+describe('Sentry (plan 3.8)', () => {
+  it('starts only when a DSN is set', () => {
+    const sdk = { init: vi.fn() };
+    expect(startSentry({ dsn: undefined, environment: 'test', service: 'web' }, sdk)).toBe(false);
+    expect(sdk.init).not.toHaveBeenCalled();
+    expect(
+      startSentry(
+        { dsn: 'https://k@o0.ingest.sentry.io/1', environment: 'staging', service: 'api' },
+        sdk,
+      ),
+    ).toBe(true);
+    expect(sdk.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'staging',
+        serverName: 'api',
+        dataCollection: expect.objectContaining({ userInfo: false, cookies: false }),
+      }),
+    );
+  });
+
+  it('removes cookies, credentials, the client IP and URL tokens before sending', () => {
+    const event = scrubEvent({
+      type: undefined,
+      request: {
+        url: 'https://streamerpay.example/join?ref=MAYA',
+        cookies: { sp_session: 'secret' },
+        headers: {
+          Authorization: 'Bearer x',
+          'do-connecting-ip': '203.0.113.7',
+          accept: 'text/html',
+        },
+        query_string: 'ref=MAYA',
+      },
+      user: { ip_address: '203.0.113.7', id: 'u1' },
+    } as ErrorEvent);
+    expect(event.request?.cookies).toBeUndefined();
+    expect(event.request?.headers).toEqual({ accept: 'text/html' });
+    expect(event.request?.url).toBe('https://streamerpay.example/join[redacted]');
+    expect(event.request?.query_string).toBeUndefined();
+    expect(event.user).toEqual({ id: 'u1' });
+    expect(redactTokenUrl('https://streamerpay.example/o#abcdef0123456789')).toBe(
+      'https://streamerpay.example/o[redacted]',
+    );
+    expect(redactTokenUrl('https://streamerpay.example/o/events?since=4')).toBe(
+      'https://streamerpay.example/o[redacted]',
+    );
+  });
+});

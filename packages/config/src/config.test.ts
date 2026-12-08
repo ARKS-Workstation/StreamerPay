@@ -9,7 +9,7 @@ import {
   snapshot,
   terms,
   validateTerms,
-} from './index.js';
+} from './index';
 
 describe('agreed terms (plan section 2)', () => {
   it('T5: game list prices, with cozy and SZR as placeholders', () => {

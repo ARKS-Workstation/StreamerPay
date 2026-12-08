@@ -1,6 +1,6 @@
 import type { TestProject } from 'vitest/node';
 
-import { startThrowawayCluster } from './cluster.js';
+import { startThrowawayCluster } from './cluster';
 import './provided-context.js';
 
 /**

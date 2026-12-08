@@ -1,4 +1,4 @@
-import { BPS_DENOMINATOR, bpsOf, rhu } from './rounding.js';
+import { BPS_DENOMINATOR, bpsOf, rhu } from './rounding';
 
 /**
  * Sale allocation and the launch boost (plan 5.2 and 5.3). Pure functions: amounts in, ledger

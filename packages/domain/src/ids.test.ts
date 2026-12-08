@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isUuidv7, uuidv7, uuidv7Time } from './ids.js';
+import { isUuidv7, uuidv7, uuidv7Time } from './ids';
 
 describe('uuidv7', () => {
   it('produces RFC 9562 version-7 UUIDs with the right variant', () => {

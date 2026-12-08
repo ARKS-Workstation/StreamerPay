@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { describe, expect, it } from 'vitest';
 
-import { schemaSnapshot, type SchemaSnapshot } from './schema-snapshot.js';
+import { schemaSnapshot, type SchemaSnapshot } from './schema-snapshot';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const snapshotFile = join(root, 'packages', 'db', 'schema-snapshot.json');

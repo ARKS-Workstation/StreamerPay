@@ -10,8 +10,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { bytea } from './columns.js';
-import { creators, users } from './people.js';
+import { bytea } from './columns';
+import { creators, users } from './people';
 
 /** Typed views of the lead and message tables created by migrations/0009_leads_messages.sql. */
 

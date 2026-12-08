@@ -16,7 +16,7 @@ import {
   open,
   parseKeyring,
   seal,
-} from './keys.js';
+} from './keys';
 
 const key = () => randomBytes(32).toString('base64');
 const hmac = { min: 32, max: 64 };

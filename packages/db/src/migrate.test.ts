@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { describe, expect, it } from 'vitest';
 
-import { MIGRATIONS_DIR, migrate } from './migrate.js';
+import { MIGRATIONS_DIR, migrate } from './migrate';
 
 describe('migrations', () => {
   const db = useTestDatabase();

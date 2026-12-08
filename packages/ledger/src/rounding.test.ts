@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { bpsOf, rhu } from './rounding.js';
+import { bpsOf, rhu } from './rounding';
 
 /** Independent reference: quotient plus one when the remainder is at least half the divisor. */
 function referenceHalfUp(a: bigint, b: bigint): bigint {

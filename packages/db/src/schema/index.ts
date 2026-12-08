@@ -3,11 +3,11 @@
  * plain SQL migrations in ../../migrations, which also hold every constraint and trigger;
  * src/schema.test.ts checks these definitions match the migrated database.
  */
-export * from './audit.js';
-export * from './commerce.js';
-export * from './game.js';
-export * from './ledger.js';
-export * from './messages.js';
-export * from './monitoring.js';
-export * from './payouts.js';
-export * from './people.js';
+export * from './audit';
+export * from './commerce';
+export * from './game';
+export * from './ledger';
+export * from './messages';
+export * from './monitoring';
+export * from './payouts';
+export * from './people';

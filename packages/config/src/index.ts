@@ -11,10 +11,12 @@ export {
   type GameTerms,
   type Terms,
   type TermsSnapshot,
-} from './terms.js';
+} from './terms';
 export {
   EnvironmentError,
   baseEnvironmentSchema,
   loadEnvironment,
+  serviceEnvironmentSchema,
   type BaseEnvironment,
-} from './environment.js';
+  type ServiceEnvironment,
+} from './environment';

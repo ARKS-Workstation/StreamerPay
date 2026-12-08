@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { terms } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
-import { asApp, seedCreator, useMigratedDatabase } from './test-helpers.js';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 
 describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
   const db = useMigratedDatabase();

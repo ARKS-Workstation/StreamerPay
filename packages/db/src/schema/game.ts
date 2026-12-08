@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
-import { bytea, int4multirange } from './columns.js';
-import { entitlements, games } from './commerce.js';
-import { users } from './people.js';
+import { bytea, int4multirange } from './columns';
+import { entitlements, games } from './commerce';
+import { users } from './people';
 
 /** Typed views of the game tables created by migrations/0011_payouts_game.sql. */
 

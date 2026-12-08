@@ -10,8 +10,8 @@ import {
   type AllocationLine,
   type Attribution,
   type SplitRates,
-} from './allocation.js';
-import { bpsOf } from './rounding.js';
+} from './allocation';
+import { bpsOf } from './rounding';
 
 /** The agreed rates (plan section 2: T16, T17, T18). */
 const RATES: SplitRates = {

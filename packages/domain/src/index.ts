@@ -3,8 +3,8 @@
  * shared conventions they rely on: time-ordered IDs, email normalization, keyed hashes, sealing
  * and log redaction.
  */
-export { canonicalEmail, normalizeEmail } from './email.js';
-export { isUuidv7, uuidv7, uuidv7Time } from './ids.js';
+export { canonicalEmail, normalizeEmail } from './email';
+export { isUuidv7, uuidv7, uuidv7Time } from './ids';
 export {
   accountHashCandidates,
   accountMatches,
@@ -25,5 +25,12 @@ export {
   type KeyedHash,
   type Keyrings,
   type Sealed,
-} from './keys.js';
-export { createLogger, LOG_REDACT_PATHS } from './logging.js';
+} from './keys';
+export {
+  createLogger,
+  LOG_REDACT_PATHS,
+  type DestinationStream,
+  type Logger,
+  type LoggerOptions,
+} from './logging';
+export { acceptRequestId, clientIp, REQUEST_ID_HEADER } from './requests';

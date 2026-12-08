@@ -8,13 +8,13 @@ import {
   type LedgerGroupInput,
   type NewLedgerLine,
   type StoredLedgerLine,
-} from './ledger.js';
+} from './ledger';
 import {
   type PaidOrderFixture as Fixture,
   payOut,
   seedPaidOrder,
   useMigratedDatabase,
-} from './test-helpers.js';
+} from './test-helpers';
 
 const N = 2540n;
 

@@ -11,8 +11,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { games, orders } from './commerce.js';
-import { creatorCodes, creators, users } from './people.js';
+import { games, orders } from './commerce';
+import { creatorCodes, creators, users } from './people';
 
 /** Typed views of the tables created by migrations/0012_monitoring_ops.sql. */
 

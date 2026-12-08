@@ -13,7 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { creatorCodes, users } from './people.js';
+import { creatorCodes, users } from './people';
 
 /** Typed views of the tables created by migrations/0002_commerce.sql. Money is bigint cents. */
 

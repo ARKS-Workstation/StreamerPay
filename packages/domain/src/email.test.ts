@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { canonicalEmail, normalizeEmail } from './email.js';
+import { canonicalEmail, normalizeEmail } from './email';
 
 describe('email normalization (plan section 4)', () => {
   it('stores addresses trimmed and lowercased', () => {

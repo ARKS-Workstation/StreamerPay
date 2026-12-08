@@ -1,7 +1,7 @@
 import { uuidv7 } from '@sp/domain';
 import type postgres from 'postgres';
 
-import type { LEDGER_ACCOUNT_TYPES, LEDGER_GROUP_KINDS, LEDGER_LINES } from './schema/ledger.js';
+import type { LEDGER_ACCOUNT_TYPES, LEDGER_GROUP_KINDS, LEDGER_LINES } from './schema/ledger';
 
 export type LedgerGroupKind = (typeof LEDGER_GROUP_KINDS)[number];
 export type LedgerAccountType = (typeof LEDGER_ACCOUNT_TYPES)[number];

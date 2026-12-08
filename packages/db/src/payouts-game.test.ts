@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
-import { insertEntryGroup } from './ledger.js';
+import { insertEntryGroup } from './ledger';
 import {
   asApp,
   type PaidOrderFixture,
   payOut,
   seedPaidOrder,
   useMigratedDatabase,
-} from './test-helpers.js';
+} from './test-helpers';
 
 describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
   const db = useMigratedDatabase();

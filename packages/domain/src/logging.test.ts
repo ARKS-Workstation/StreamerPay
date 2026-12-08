@@ -3,8 +3,8 @@ import { Writable } from 'node:stream';
 
 import { describe, expect, it } from 'vitest';
 
-import { loadKeyrings } from './keys.js';
-import { createLogger } from './logging.js';
+import { loadKeyrings } from './keys';
+import { createLogger } from './logging';
 
 describe('log redaction (plan 3.6)', () => {
   it('keeps key material and credentials out of the logs', async () => {

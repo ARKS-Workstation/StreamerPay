@@ -1,7 +1,7 @@
 import { loadEnvironment } from '@sp/config';
 import { z } from 'zod';
 
-import { migrate } from '../migrate.js';
+import { migrate } from '../migrate';
 
 const env = loadEnvironment(
   z.object({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { asApp, seedCreator, useMigratedDatabase } from './test-helpers.js';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 
 describe('people, creators, channels and codes (plan 4.1, 4.2)', () => {
   const db = useMigratedDatabase();

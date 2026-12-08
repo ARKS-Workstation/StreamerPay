@@ -2,7 +2,7 @@ import { terms } from '@sp/config';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
-import { asApp, seedCreator, seedPaidOrder, useMigratedDatabase } from './test-helpers.js';
+import { asApp, seedCreator, seedPaidOrder, useMigratedDatabase } from './test-helpers';
 
 /** Runs `body` as the application role in a transaction that commits. */
 function asAppCommitted<T>(

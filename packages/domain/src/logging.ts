@@ -1,6 +1,8 @@
 import { pino, type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 
-import { KEY_ENV } from './keys.js';
+export type { DestinationStream, Logger, LoggerOptions };
+
+import { KEY_ENV } from './keys';
 
 /**
  * Paths pino removes from every log line: key material, credentials and session secrets. A

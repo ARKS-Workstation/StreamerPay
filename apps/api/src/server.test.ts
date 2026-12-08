@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { buildServer } from './server.js';
+import { buildServer } from './server';
 
 describe('api server', () => {
   const app = buildServer();

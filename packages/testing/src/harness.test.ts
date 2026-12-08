@@ -1,6 +1,6 @@
 import { describe, expect, inject, it } from 'vitest';
 
-import { createTestDatabase, useTestDatabase } from './database.js';
+import { createTestDatabase, useTestDatabase } from './database';
 
 describe('test database harness', () => {
   const db = useTestDatabase();

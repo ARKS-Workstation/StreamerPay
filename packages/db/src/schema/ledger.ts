@@ -1,8 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { bigint, pgTable, primaryKey, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
-import { orders } from './commerce.js';
-import { creators } from './people.js';
+import { orders } from './commerce';
+import { creators } from './people';
 
 /** Typed views of the append-only tables created by migrations/0003_ledger.sql. */
 

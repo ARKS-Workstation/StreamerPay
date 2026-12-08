@@ -8,7 +8,7 @@ export {
   migrate,
   type MigrateResult,
   type Migration,
-} from './migrate.js';
+} from './migrate';
 export {
   IdempotencyConflictError,
   insertEntryGroup,
@@ -19,4 +19,4 @@ export {
   type LedgerLineName,
   type NewLedgerLine,
   type StoredLedgerLine,
-} from './ledger.js';
+} from './ledger';

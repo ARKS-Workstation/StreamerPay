@@ -1,13 +1,13 @@
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
-import { IdempotencyConflictError, insertEntryGroup, type LedgerGroupInput } from './ledger.js';
+import { IdempotencyConflictError, insertEntryGroup, type LedgerGroupInput } from './ledger';
 import {
   asApp,
   type PaidOrderFixture as Fixture,
   seedPaidOrder,
   useMigratedDatabase,
-} from './test-helpers.js';
+} from './test-helpers';
 
 /** The worked referred horror sale (plan 5.4): 762 + 127 + 0 + 1651 = 2540. */
 function referredSale(f: Fixture, key = `alloc:${f.orderId}`): LedgerGroupInput {

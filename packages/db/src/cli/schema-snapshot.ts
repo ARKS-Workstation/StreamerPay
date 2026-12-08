@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createTestDatabase, startThrowawayCluster } from '@sp/testing';
 
-import { migrate } from '../migrate.js';
-import { schemaSnapshot } from '../schema-snapshot.js';
+import { migrate } from '../migrate';
+import { schemaSnapshot } from '../schema-snapshot';
 
 /**
  * Regenerates packages/db/schema-snapshot.json: migrates a fresh database (in the server at

@@ -1,4 +1,15 @@
-# Secrets and keys
+# Secrets, keys and service settings
+
+## Service settings
+
+Every service reads these (`serviceEnvironmentSchema` in `@sp/config`); one with a database also reads `DATABASE_URL`. A missing or malformed value stops the service at start-up, naming the variable but never echoing its value.
+
+| Variable               | Meaning                                                                                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ENV`              | `development`, `test`, `staging` or `production`.                                                                                                                                         |
+| `LOG_LEVEL`            | pino level; `info` by default.                                                                                                                                                            |
+| `SENTRY_DSN`           | Sentry starts only when this is set (plan 3.8). It collects no user info, cookies, headers, bodies or query strings, and `/o` and `/join` tokens are removed from URLs.                   |
+| `TRUSTED_PROXY_HEADER` | The header App Platform's proxy sets to the client's address (plan 3.6 says to verify the exact name on staging, M0.35). Unset, no client IP is read at all. A list takes its last entry. |
 
 Keys live only in App Platform's encrypted environment variables (plan 3.6), never in the database or the repository. `loadKeyrings()` in `@sp/domain` reads them; an error names the variable, never its value, and a keyring prints as `[Keyring versions 2,1]`, so it cannot leak through a log line.
 
