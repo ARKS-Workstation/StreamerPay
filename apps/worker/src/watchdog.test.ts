@@ -45,7 +45,7 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
         lead: 'StreamerPay <hello@news.streamerpay.example>',
       },
       company,
-      suppression: async () => null,
+      recipient: async () => ({ suppression: null, preferences: {} }),
     });
     alerter = createAlerter(
       app,

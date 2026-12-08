@@ -372,6 +372,23 @@
       ],
       "triggers": []
     },
+    "email_preferences": {
+      "columns": [
+        "email_normalized text not null",
+        "lead_mail bool",
+        "nudges bool",
+        "recaps bool",
+        "updated_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "email_preferences_email_normalized_check: CHECK ((email_normalized = lower(email_normalized)))",
+        "email_preferences_pkey: PRIMARY KEY (email_normalized)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX email_preferences_pkey ON public.email_preferences USING btree (email_normalized)"
+      ],
+      "triggers": []
+    },
     "entitlements": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1780,6 +1797,7 @@
     "sp_app INSERT device_codes",
     "sp_app INSERT devices",
     "sp_app INSERT disputes",
+    "sp_app INSERT email_preferences",
     "sp_app INSERT entitlements",
     "sp_app INSERT founder_queue_items",
     "sp_app INSERT funnel_events",
@@ -1835,6 +1853,7 @@
     "sp_app SELECT device_codes",
     "sp_app SELECT devices",
     "sp_app SELECT disputes",
+    "sp_app SELECT email_preferences",
     "sp_app SELECT entitlements",
     "sp_app SELECT founder_queue_items",
     "sp_app SELECT founders",
@@ -1900,6 +1919,7 @@
     "sp_app UPDATE device_codes",
     "sp_app UPDATE devices",
     "sp_app UPDATE disputes",
+    "sp_app UPDATE email_preferences",
     "sp_app UPDATE entitlements(revoked_at)",
     "sp_app UPDATE entitlements(status)",
     "sp_app UPDATE founder_queue_items",

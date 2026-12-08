@@ -57,9 +57,10 @@ describe('log redaction (plan 3.6)', () => {
       'config',
     );
     log.info({ request: { url: 'https://user:hunter3@example.test/' } }, 'url');
+    log.info({ request: { url: `/unsubscribe?t=1.${'Q'.repeat(64)}` } }, 'unsubscribe');
     await new Promise((resolve) => setImmediate(resolve));
     const output = lines.join('');
-    expect(lines).toHaveLength(11);
+    expect(lines).toHaveLength(12);
     for (const value of [
       ...Object.values(secrets).map((v) => v.slice(2)),
       'Bearer abc.def',
@@ -71,6 +72,7 @@ describe('log redaction (plan 3.6)', () => {
       's3cr3t-db-pass',
       fakeStripeKey,
       'hunter3',
+      'Q'.repeat(64),
     ]) {
       expect(output).not.toContain(value);
     }

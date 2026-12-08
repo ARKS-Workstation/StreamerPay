@@ -6,7 +6,7 @@ import {
   loadEnvironment,
   serviceEnvironmentSchema,
 } from '@sp/config';
-import { createAlerter, founderAlertRecipients, postgresSsl, suppressionReason } from '@sp/db';
+import { createAlerter, founderAlertRecipients, postgresSsl, recipientState } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import {
   alertEmailNotifier,
@@ -56,7 +56,7 @@ const mailer = createMailer({
   transport: emailTransportFor({ APP_ENV: env.APP_ENV, RESEND_API_KEY: emailEnv.RESEND_API_KEY }),
   senders: { transactional: emailEnv.EMAIL_FROM_TRANSACTIONAL, lead: emailEnv.EMAIL_FROM_LEAD },
   company,
-  suppression: (email) => suppressionReason(sql, email),
+  recipient: (email) => recipientState(sql, email),
 });
 // Every alert in the worker goes through this one notifier (plan 3.8).
 const alerter = createAlerter(

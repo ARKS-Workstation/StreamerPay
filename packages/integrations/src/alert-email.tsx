@@ -65,8 +65,7 @@ export function alertEmailNotifier(options: AlertEmailOptions) {
       const recipient = createHash('sha256').update(to.toLowerCase()).digest('hex').slice(0, 16);
       try {
         const result = await options.mailer.send({
-          stream: 'transactional',
-          commercial: false,
+          kind: 'founder_alert',
           to,
           subject: `Alert: ${incident.title}`,
           html,

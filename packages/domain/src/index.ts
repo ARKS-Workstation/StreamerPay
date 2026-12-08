@@ -6,6 +6,27 @@
 export { canonicalEmail, normalizeEmail } from './email';
 export { CsvError, parseCsv, type CsvRecord } from './csv';
 export {
+  isCommercial,
+  MESSAGE_KINDS,
+  PREFERENCE_CATEGORIES,
+  sendPolicy,
+  type MailStreamName,
+  type MessageKind,
+  type PreferenceCategory,
+  type RecipientState,
+  type SendDecision,
+  type SuppressionReason,
+} from './send-policy';
+export {
+  maskEmail,
+  ONE_CLICK_PATH,
+  PREFERENCES_PATH,
+  readUnsubscribeToken,
+  UNSUBSCRIBE_PAGE_PATH,
+  unsubscribeLinks,
+  unsubscribeToken,
+} from './unsubscribe';
+export {
   channelUrlHint,
   channelUrlInText,
   checkLeadRow,

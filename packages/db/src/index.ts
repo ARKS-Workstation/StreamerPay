@@ -98,7 +98,15 @@ export {
   type SwitchReader,
   type SwitchState,
 } from './switches';
-export { suppressionReason, type SuppressionReason } from './suppressions';
+export {
+  emailPreferences,
+  recipientState,
+  saveEmailPreferences,
+  suppressionReason,
+  unsubscribeAddress,
+  type EmailPreferences,
+  type SuppressionReason,
+} from './suppressions';
 export {
   applyResendEvent,
   PROVIDER_EVENT_RETENTION_DAYS,

@@ -13,11 +13,18 @@ import { randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
-import { issueConsoleInvite, migrate } from '@sp/db';
+import { issueConsoleInvite, migrate, unsubscribeAddress } from '@sp/db';
+import { loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/domain';
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
-import { E2E_LOGIN, e2eStatePath, type E2eState } from '../e2e/support/state';
+import {
+  E2E_LOGIN,
+  e2eStatePath,
+  UNSUBSCRIBE_ADDRESSES,
+  type E2eState,
+  type UnsubscribeAddress,
+} from '../e2e/support/state';
 
 const port = Number(process.env.PORT ?? 3100);
 const statePath = e2eStatePath(port);
@@ -83,7 +90,28 @@ async function prepare(): Promise<string> {
       VALUES ('maya@example.test', 'maya@example.test') RETURNING id
     `;
     await sql`INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, 'maya')`;
-    state = { adminUrl, founderUserId: founder.userId, creatorUserId: user?.id ?? '' };
+    await unsubscribeAddress(sql, UNSUBSCRIBE_ADDRESSES.unsubscribed, {
+      source: 'e2e_seed',
+      now: new Date(),
+    });
+    await sql`
+      INSERT INTO suppressions (email_normalized, reason, source)
+      VALUES (${normalizeEmail(UNSUBSCRIBE_ADDRESSES.bounced)}, 'bounce', 'e2e_seed')
+    `;
+    // Links as an email would carry them, made with the key the dev server reads.
+    const { sealing } = loadKeyrings();
+    const unsubscribeTokens = Object.fromEntries(
+      Object.entries(UNSUBSCRIBE_ADDRESSES).map(([name, email]) => [
+        name,
+        unsubscribeToken(sealing, email),
+      ]),
+    ) as Record<UnsubscribeAddress, string>;
+    state = {
+      adminUrl,
+      founderUserId: founder.userId,
+      creatorUserId: user?.id ?? '',
+      unsubscribeTokens,
+    };
   } finally {
     await sql.end();
   }

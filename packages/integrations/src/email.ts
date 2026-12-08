@@ -1,31 +1,41 @@
 import type { CompanyIdentity } from '@sp/config';
-import { canonicalEmail } from '@sp/domain';
+import {
+  canonicalEmail,
+  isCommercial,
+  MESSAGE_KINDS,
+  sendPolicy,
+  type MailStreamName,
+  type MessageKind,
+  type RecipientState,
+  type SendDecision,
+  type SuppressionReason,
+} from '@sp/domain';
 
 /**
  * Sending email through Resend (plan 3.7, T29). Two streams, each from its own subdomain, so
  * complaints about lead mail never hurt sign-in codes and receipts. Every message carries an
- * idempotency key, so a retried job never sends twice. Commercial mail carries the company's
- * postal address, a footer unsubscribe link and the one-click unsubscribe headers (RFC 8058), and
- * nothing is sent to a suppressed address, except a transactional message (a receipt, a payout
- * notice) to someone who only unsubscribed from commercial mail.
+ * idempotency key, so a retried job never sends twice, and its kind, which decides its stream and
+ * whether it goes at all (`sendPolicy`: after an unsubscribe only receipts, payout notices and
+ * what the person asked for). Commercial kinds carry the company's postal address, a footer
+ * unsubscribe link and the one-click unsubscribe headers (RFC 8058).
  */
 
-export type MailStream = 'transactional' | 'lead';
+export type MailStream = MailStreamName;
 
-export type SuppressionReason = 'unsubscribe' | 'bounce' | 'complaint' | 'manual';
+export type { SuppressionReason };
 
 export interface EmailMessage {
-  stream: MailStream;
+  kind: MessageKind;
   to: string;
   subject: string;
   html: string;
   text: string;
   /** Stable across retries of the same message (for example `receipt:<order id>`). */
   idempotencyKey: string;
-  /** Lead mail is always commercial; a receipt or a sign-in code is not. Defaults by stream. */
-  commercial?: boolean;
-  /** The one-click unsubscribe URL (https); required for commercial mail. */
+  /** The footer's unsubscribe page (https); required for a commercial kind, and in both parts. */
   unsubscribeUrl?: string;
+  /** The List-Unsubscribe header's one-click URL (https, RFC 8058); required with the above. */
+  oneClickUrl?: string;
   /** Resend tags, for the bounce and complaint webhooks: ASCII letters, digits, _ and -. */
   tags?: Record<string, string>;
 }
@@ -47,7 +57,8 @@ export interface EmailTransport {
 }
 
 export type SendResult =
-  { status: 'sent'; id: string } | { status: 'suppressed'; reason: SuppressionReason };
+  | { status: 'sent'; id: string }
+  | { status: 'suppressed'; reason: Extract<SendDecision, { send: false }>['reason'] };
 
 /** A message that breaks a rule and must not be sent; a bug in the caller, never retried. */
 export class EmailRefusedError extends Error {
@@ -92,8 +103,8 @@ export interface MailerOptions {
   senders: Record<MailStream, string>;
   /** COMPANY_LEGAL_NAME and COMPANY_POSTAL_ADDRESS. */
   company: CompanyIdentity;
-  /** Why an address gets no mail, or null (`suppressionReason` in @sp/db). */
-  suppression: (email: string) => Promise<SuppressionReason | null>;
+  /** An address's suppression and switches (`recipientState` in @sp/db). */
+  recipient: (email: string) => Promise<RecipientState>;
 }
 
 export interface Mailer {
@@ -125,20 +136,24 @@ export function createMailer(options: MailerOptions): Mailer {
         throw new EmailRefusedError('tags take ASCII letters, digits, _ and - only');
       }
 
-      const commercial = message.commercial ?? message.stream === 'lead';
-      if (message.stream === 'lead' && !commercial) {
-        throw new EmailRefusedError('lead mail is commercial');
+      if (!(message.kind in MESSAGE_KINDS)) {
+        throw new EmailRefusedError('every message needs a known kind');
       }
+      const stream = MESSAGE_KINDS[message.kind].stream;
+      const commercial = isCommercial(message.kind);
       const headers: Record<string, string> = {};
       if (commercial) {
+        const https = (url: string | undefined): url is string =>
+          Boolean(url) &&
+          URL.canParse(url ?? '') &&
+          new URL(url ?? '').protocol === 'https:' &&
+          !/[\s<>]/.test(url ?? '');
         const url = message.unsubscribeUrl;
-        if (
-          !url ||
-          !URL.canParse(url) ||
-          new URL(url).protocol !== 'https:' ||
-          /[\s<>]/.test(url)
-        ) {
+        if (!https(url)) {
           throw new EmailRefusedError('commercial mail needs an https unsubscribe URL');
+        }
+        if (!https(message.oneClickUrl)) {
+          throw new EmailRefusedError('commercial mail needs an https one-click unsubscribe URL');
         }
         const { postalAddress } = options.company;
         for (const [part, holds] of [
@@ -152,17 +167,15 @@ export function createMailer(options: MailerOptions): Mailer {
             throw new EmailRefusedError(`the ${part} part lacks the unsubscribe link`);
           }
         }
-        headers['List-Unsubscribe'] = `<${url}>`;
+        headers['List-Unsubscribe'] = `<${message.oneClickUrl}>`;
         headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
       }
 
-      const reason = await options.suppression(to);
-      if (reason && !(reason === 'unsubscribe' && !commercial)) {
-        return { status: 'suppressed', reason };
-      }
+      const decision = sendPolicy(message.kind, await options.recipient(to));
+      if (!decision.send) return { status: 'suppressed', reason: decision.reason };
 
       const { id } = await options.transport.send({
-        from: options.senders[message.stream],
+        from: options.senders[stream],
         to,
         subject: message.subject,
         html: message.html,

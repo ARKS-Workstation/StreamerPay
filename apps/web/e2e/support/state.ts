@@ -9,7 +9,26 @@ export interface E2eState {
   founderUserId: string;
   /** A creator, handle `maya`. */
   creatorUserId: string;
+  /** An unsubscribe token for each of `UNSUBSCRIBE_ADDRESSES`, made with the server's key. */
+  unsubscribeTokens: Record<UnsubscribeAddress, string>;
 }
+
+/**
+ * Addresses the server makes unsubscribe links for (design 7.3 pages). `unsubscribed` is seeded
+ * unsubscribed and `bounced` with a bounce; the others start with no suppression.
+ */
+export const UNSUBSCRIBE_ADDRESSES = {
+  /** Only ever opened, never unsubscribed: GET checks and the confirm page's screenshots. */
+  visitor: 'visitor@example.test',
+  /** Presses the button and saves preferences. */
+  button: 'button.press@example.test',
+  /** Takes a one-click POST. */
+  oneClick: 'one.click@example.test',
+  unsubscribed: 'already.gone@example.test',
+  bounced: 'bounced.away@example.test',
+} as const;
+
+export type UnsubscribeAddress = keyof typeof UNSUBSCRIBE_ADDRESSES;
 
 /** The dev server's database login: throwaway, on a throwaway database. */
 export const E2E_LOGIN = { user: 'sp_e2e_web', password: 'e2e' };

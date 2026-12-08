@@ -49,7 +49,7 @@ const notifierFor = (transport: EmailTransport, recipients: string[]) =>
         lead: 'StreamerPay <hello@news.streamerpay.example>',
       },
       company,
-      suppression: async () => null,
+      recipient: async () => ({ suppression: null, preferences: {} }),
     }),
     company,
     recipients: async () => recipients,

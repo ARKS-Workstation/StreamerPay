@@ -1,0 +1,67 @@
+/* The unsubscribe and email-preference pages (design 7.3): one narrow column, no card. */
+.column {
+  display: grid;
+  gap: var(--sp-space-24);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--sp-space-96) var(--sp-space-16);
+}
+
+.column h1,
+.column p {
+  margin: 0;
+}
+
+.intro {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.muted {
+  color: var(--sp-text-2);
+}
+
+.address {
+  color: var(--sp-text);
+  font-weight: 600;
+}
+
+.form {
+  display: grid;
+  gap: var(--sp-space-24);
+  justify-items: start;
+}
+
+.switches {
+  display: grid;
+  gap: var(--sp-space-16);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-16);
+  align-items: center;
+}
+
+.saved {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+.savedIcon {
+  color: var(--sp-success);
+}
+
+.legend {
+  margin-bottom: var(--sp-space-8);
+  padding: 0;
+}

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { issueConsoleInvite } from '@sp/db';
 
-import { asFounder, withAdmin } from './support/db';
+import { asFounder, e2eState, withAdmin } from './support/db';
+import type { UnsubscribeAddress } from './support/state';
 
 /**
  * Screenshot baselines (UI check 2, docs/PROGRESS.md): every page built so far, at 375px and
@@ -23,6 +24,8 @@ const PAGES: readonly {
   invite?: boolean;
   /** Cells that hold today's date, hidden from the comparison. */
   mask?: string;
+  /** Opened through this address's unsubscribe link (`?t=`). */
+  unsubscribe?: UnsubscribeAddress;
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'public', path: '/dev/public' },
@@ -37,6 +40,12 @@ const PAGES: readonly {
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
   { name: '404', path: '/no-such-page' },
+  { name: 'unsubscribe', path: '/unsubscribe', unsubscribe: 'visitor' },
+  {
+    name: 'unsubscribe-preferences',
+    path: '/unsubscribe/preferences',
+    unsubscribe: 'unsubscribed',
+  },
 ];
 
 // In this order, in one worker, after one invite made up front: the console's owners list (and
@@ -53,7 +62,7 @@ test.beforeAll(async () => {
 
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [375, 1440] as const) {
-    for (const { name, path, founder, invite, mask } of PAGES) {
+    for (const { name, path, founder, invite, mask, unsubscribe } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
           viewport: { width, height: 900 },
@@ -78,7 +87,8 @@ for (const theme of ['dark', 'light'] as const) {
         }
         const page = await context.newPage();
         const token = invite ? inviteToken : null;
-        await page.goto(token ? `${path}#${token}` : path);
+        const query = unsubscribe ? `?t=${e2eState().unsubscribeTokens[unsubscribe]}` : '';
+        await page.goto(token ? `${path}#${token}` : `${path}${query}`);
         if (invite)
           await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
         await page.evaluate(() => document.fonts.ready.then(() => undefined));

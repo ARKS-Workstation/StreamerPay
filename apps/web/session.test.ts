@@ -46,6 +46,32 @@ describe('CSRF on every state-changing web request (plan 3.4 Auth)', () => {
     );
     expect(read.headers.get('x-middleware-next')).toBe('1');
   });
+
+  it("lets only the one-click unsubscribe through without an origin (RFC 8058: the mail provider's servers post it)", () => {
+    const at = (path: string, headers: Record<string, string> = {}) =>
+      proxy(
+        new NextRequest(`${ORIGIN}${path}?t=1.abc`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+          body: 'List-Unsubscribe=One-Click',
+        }),
+      );
+    expect(at('/unsubscribe/one-click').headers.get('x-middleware-next')).toBe('1');
+    expect(
+      at('/unsubscribe/one-click', { origin: 'https://mail.example' }).headers.get(
+        'x-middleware-next',
+      ),
+    ).toBe('1');
+    // The page's button and the preferences still need our origin; so does a near miss.
+    for (const path of [
+      '/unsubscribe/confirm',
+      '/unsubscribe/preferences/save',
+      '/unsubscribe/one-click/x',
+      '/unsubscribe/one-click/',
+    ]) {
+      expect(at(path).status).toBe(403);
+    }
+  });
 });
 
 describe('cookie sessions in web route handlers (plan 3.4 Auth)', () => {

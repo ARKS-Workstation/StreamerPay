@@ -22,7 +22,8 @@ const senders = {
   transactional: 'StreamerPay <hello@mail.streamerpay.example>',
   lead: 'StreamerPay <hello@news.streamerpay.example>',
 };
-const UNSUBSCRIBE = 'https://streamerpay.example/unsubscribe/one-click?t=abc&s=lead';
+const UNSUBSCRIBE = 'https://streamerpay.example/unsubscribe?t=abc&s=lead';
+const ONE_CLICK = 'https://streamerpay.example/unsubscribe/one-click?t=abc';
 
 const rendered = (unsubscribeUrl: string | null, body = 'A new game is coming.') =>
   renderEmail(
@@ -41,7 +42,10 @@ function setup(suppressed: Record<string, SuppressionReason> = {}) {
     transport,
     senders,
     company,
-    suppression: async (email) => suppressed[email] ?? null,
+    recipient: async (email: string) => ({
+      suppression: suppressed[email] ?? null,
+      preferences: {},
+    }),
   });
   return { transport, mailer };
 }
@@ -49,13 +53,14 @@ function setup(suppressed: Record<string, SuppressionReason> = {}) {
 async function leadMail(overrides: Partial<EmailMessage> = {}): Promise<EmailMessage> {
   const { html, text } = await rendered(UNSUBSCRIBE);
   return {
-    stream: 'lead',
+    kind: 'lead',
     to: 'Maya@Example.test',
     subject: 'A new game from the founders',
     html,
     text,
     idempotencyKey: 'lead:E1:lead-123',
     unsubscribeUrl: UNSUBSCRIBE,
+    oneClickUrl: ONE_CLICK,
     ...overrides,
   };
 }
@@ -63,7 +68,7 @@ async function leadMail(overrides: Partial<EmailMessage> = {}): Promise<EmailMes
 async function receipt(overrides: Partial<EmailMessage> = {}): Promise<EmailMessage> {
   const { html, text } = await rendered(null, 'Your receipt.');
   return {
-    stream: 'transactional',
+    kind: 'receipt',
     to: 'buyer@example.test',
     subject: 'Your receipt',
     html,
@@ -81,7 +86,7 @@ describe('the base layout (plan 3.7)', () => {
       expect(part).toContain(company.postalAddress);
     }
     expect(commercial.html).toContain(
-      'href="https://streamerpay.example/unsubscribe/one-click?t=abc&amp;s=lead"',
+      'href="https://streamerpay.example/unsubscribe?t=abc&amp;s=lead"',
     );
     expect(commercial.text).toContain(UNSUBSCRIBE);
     expect(commercial.html).toContain('News from StreamerPay');
@@ -125,22 +130,24 @@ describe('the mailer (plan 3.7, T29)', () => {
     const { transport, mailer } = setup();
     await mailer.send(await leadMail());
     expect(transport.sent[0]?.headers).toEqual({
-      'List-Unsubscribe': `<${UNSUBSCRIBE}>`,
+      'List-Unsubscribe': `<${ONE_CLICK}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     });
     await mailer.send(await receipt());
     expect(transport.sent[1]?.headers).toEqual({});
-    // Commercial mail on the transactional stream (a launch email to a buyer) gets them too.
+    // A commercial kind on the transactional stream (a recap to a creator) gets them too.
     const { html, text } = await rendered(UNSUBSCRIBE);
     await mailer.send(
       await receipt({
-        commercial: true,
+        kind: 'recap',
         html,
         text,
         unsubscribeUrl: UNSUBSCRIBE,
-        idempotencyKey: 'launch:buyer',
+        oneClickUrl: ONE_CLICK,
+        idempotencyKey: 'recap:stream-1',
       }),
     );
+    expect(transport.sent[2]?.from).toBe(senders.transactional);
     expect(transport.sent[2]?.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
   });
 
@@ -154,7 +161,9 @@ describe('the mailer (plan 3.7, T29)', () => {
       { html: withoutLink.html, text: withoutLink.text },
       { text: 'Hi. No footer here.' },
       { html: '<p>No footer here.</p>' },
-      { commercial: false },
+      { oneClickUrl: undefined },
+      { oneClickUrl: 'http://streamerpay.example/unsubscribe/one-click' },
+      { kind: 'made_up' as never },
     ];
     for (const overrides of cases) {
       await expect(mailer.send(await leadMail(overrides))).rejects.toBeInstanceOf(
@@ -182,6 +191,7 @@ describe('the mailer (plan 3.7, T29)', () => {
   });
 
   it('sends nothing to a suppressed address, but lets a receipt reach someone who unsubscribed', async () => {
+    // The decision itself is `sendPolicy` (@sp/domain); here, that the mailer follows it.
     const { transport, mailer } = setup({
       'bounced@example.test': 'bounce',
       'angry@example.test': 'complaint',
@@ -192,7 +202,7 @@ describe('the mailer (plan 3.7, T29)', () => {
       ['bounced@example.test', 'bounce'],
       ['angry@example.test', 'complaint'],
       ['blocked@example.test', 'manual'],
-      ['quiet@example.test', 'unsubscribe'],
+      ['quiet@example.test', 'unsubscribed'],
     ] as const) {
       expect(await mailer.send(await leadMail({ to }))).toEqual({ status: 'suppressed', reason });
     }

@@ -24,3 +24,102 @@ export async function suppressionReason(
   `;
   return row?.reason ?? null;
 }
+
+/** An address's choices (0024): null is the default, on. */
+export interface EmailPreferences {
+  lead_mail: boolean | null;
+  nudges: boolean | null;
+  recaps: boolean | null;
+}
+
+const NO_CHOICES: EmailPreferences = { lead_mail: null, nudges: null, recaps: null };
+
+/** What the send policy needs about an address (`sendPolicy` in @sp/domain). */
+export async function recipientState(
+  sql: postgres.Sql | postgres.TransactionSql,
+  email: string,
+): Promise<{ suppression: SuppressionReason | null; preferences: EmailPreferences }> {
+  let normalized: string;
+  try {
+    normalized = normalizeEmail(email);
+  } catch {
+    return { suppression: 'manual', preferences: NO_CHOICES };
+  }
+  const [row] = await sql<
+    {
+      reason: SuppressionReason | null;
+      lead_mail: boolean | null;
+      nudges: boolean | null;
+      recaps: boolean | null;
+    }[]
+  >`
+    SELECT s.reason, p.lead_mail, p.nudges, p.recaps
+    FROM (SELECT ${normalized}::text AS email_normalized) a
+    LEFT JOIN suppressions s USING (email_normalized)
+    LEFT JOIN email_preferences p USING (email_normalized)
+  `;
+  return {
+    suppression: row?.reason ?? null,
+    preferences: {
+      lead_mail: row?.lead_mail ?? null,
+      nudges: row?.nudges ?? null,
+      recaps: row?.recaps ?? null,
+    },
+  };
+}
+
+/** An address's stored choices, or the defaults. */
+export async function emailPreferences(
+  sql: postgres.Sql,
+  email: string,
+): Promise<EmailPreferences> {
+  return (await recipientState(sql, email)).preferences;
+}
+
+/**
+ * Unsubscribes an address from every kind of mail with a switch (plan 3.7, 11.2, AT-42), in one
+ * transaction: a suppression (`unsubscribe`, kept if a stricter one is there), every switch off,
+ * and the lead's sequence stopped. Receipts and payout notices still go (`sendPolicy`). Doing it
+ * twice changes nothing more.
+ */
+export async function unsubscribeAddress(
+  sql: postgres.Sql,
+  email: string,
+  input: { source: string; now: Date },
+): Promise<void> {
+  const normalized = normalizeEmail(email);
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO suppressions (email_normalized, reason, source, created_at)
+      VALUES (${normalized}, 'unsubscribe', ${input.source}, ${input.now})
+      ON CONFLICT (email_normalized) DO NOTHING
+    `;
+    await tx`
+      INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
+      VALUES (${normalized}, false, false, false, ${input.now})
+      ON CONFLICT (email_normalized) DO UPDATE
+      SET lead_mail = false, nudges = false, recaps = false, updated_at = excluded.updated_at
+    `;
+    await tx`
+      UPDATE leads SET status = 'unsubscribed'
+      WHERE email_normalized = ${normalized} AND status IN ('imported', 'in_sequence', 'engaged')
+    `;
+  });
+}
+
+/** Saves an address's switches from the preferences page; true turns a kind back on. */
+export async function saveEmailPreferences(
+  sql: postgres.Sql,
+  email: string,
+  choices: { lead_mail: boolean; nudges: boolean; recaps: boolean },
+  now: Date,
+): Promise<void> {
+  const normalized = normalizeEmail(email);
+  await sql`
+    INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
+    VALUES (${normalized}, ${choices.lead_mail}, ${choices.nudges}, ${choices.recaps}, ${now})
+    ON CONFLICT (email_normalized) DO UPDATE
+    SET lead_mail = excluded.lead_mail, nudges = excluded.nudges, recaps = excluded.recaps,
+        updated_at = excluded.updated_at
+  `;
+}

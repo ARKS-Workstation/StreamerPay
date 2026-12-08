@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+
+import { generateKeyEntry, parseKeyring } from './keys';
+import { isCommercial, MESSAGE_KINDS, sendPolicy, type MessageKind } from './send-policy';
+import { maskEmail, readUnsubscribeToken, unsubscribeToken } from './unsubscribe';
+
+const KINDS = Object.keys(MESSAGE_KINDS) as MessageKind[];
+const sent = (state: Parameters<typeof sendPolicy>[1]) =>
+  KINDS.filter((kind) => sendPolicy(kind, state).send);
+
+describe('who gets which email (plan 3.7, 11.2)', () => {
+  it('sends everything to an address with no suppression and default preferences', () => {
+    expect(sent({ suppression: null, preferences: {} })).toEqual(KINDS);
+  });
+
+  it('after an unsubscribe, sends no kind with a switch: receipts and payout notices still go', () => {
+    const after = sent({ suppression: 'unsubscribe', preferences: {} });
+    expect(after).toEqual([
+      'receipt',
+      'payout_notice',
+      'sign_in_code',
+      'confirm',
+      'security_notice',
+      'founder_alert',
+    ]);
+    expect(after.filter(isCommercial)).toEqual([]);
+    expect(sendPolicy('lead', { suppression: 'unsubscribe', preferences: {} })).toEqual({
+      send: false,
+      reason: 'unsubscribed',
+    });
+  });
+
+  it('lets one kind back in only when its switch is turned back on', () => {
+    const state = { suppression: 'unsubscribe' as const, preferences: { recaps: true } };
+    expect(sendPolicy('recap', state)).toEqual({ send: true });
+    expect(sendPolicy('nudge', state).send).toBe(false);
+  });
+
+  it('stops a switched-off kind without an unsubscribe', () => {
+    const state = { suppression: null, preferences: { nudges: false } };
+    expect(sendPolicy('nudge', state)).toEqual({ send: false, reason: 'opted_out' });
+    expect(sendPolicy('invite_ask', state).send).toBe(false);
+    expect(sendPolicy('lead', state).send).toBe(true);
+  });
+
+  it('stops everything after a bounce, a complaint or a manual suppression', () => {
+    for (const suppression of ['bounce', 'complaint', 'manual'] as const) {
+      expect({
+        suppression,
+        sent: sent({ suppression, preferences: { lead_mail: true } }),
+      }).toEqual({
+        suppression,
+        sent: [],
+      });
+    }
+  });
+
+  it('sends lead and launch mail from the lead stream, the rest from the transactional one', () => {
+    for (const kind of KINDS) {
+      const lead = MESSAGE_KINDS[kind].category === 'lead_mail';
+      expect({ kind, stream: MESSAGE_KINDS[kind].stream }).toEqual({
+        kind,
+        stream: lead ? 'lead' : 'transactional',
+      });
+    }
+  });
+});
+
+describe('unsubscribe links (plan 3.7, RFC 8058)', () => {
+  const keyring = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+
+  it('seals the address, and reads it back canonical', () => {
+    const token = unsubscribeToken(keyring, ' Maya.Plays@Gmail.com ');
+    expect(token).toMatch(/^1\.[A-Za-z0-9_-]+$/);
+    expect(token).not.toContain('maya');
+    expect(readUnsubscribeToken(keyring, token)).toBe('maya.plays@gmail.com');
+  });
+
+  it('refuses anything that is not one of ours, untouched', () => {
+    const token = unsubscribeToken(keyring, 'maya@example.com');
+    const flipped = `${token.slice(0, -2)}${token.endsWith('A') ? 'B' : 'A'}${token.slice(-1)}`;
+    const other = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+    for (const bad of [null, '', 'nope', flipped, `2${token.slice(1)}`, `1.${'a'.repeat(60)}`]) {
+      expect({ bad, read: readUnsubscribeToken(keyring, bad) }).toEqual({ bad, read: null });
+    }
+    expect(readUnsubscribeToken(other, token)).toBeNull();
+  });
+
+  it('shows the address masked', () => {
+    expect(maskEmail('maya.plays@gmail.com')).toBe('m•••@gmail.com');
+  });
+});

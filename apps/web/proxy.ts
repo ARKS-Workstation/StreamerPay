@@ -2,6 +2,7 @@ import {
   acceptRequestId,
   checkCsrf,
   CSRF_REFUSAL_MESSAGE,
+  ONE_CLICK_PATH,
   REQUEST_ID_HEADER,
   SAFE_METHODS,
 } from '@sp/domain';
@@ -9,6 +10,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { webPublicOrigin } from './lib/env';
 import { contentSecurityPolicy } from './lib/security-headers';
+
+/**
+ * Paths a POST may reach from anywhere. The one-click unsubscribe (RFC 8058) is posted by mail
+ * providers' servers, which send no origin; the sealed token in its URL is the permission, and
+ * the only thing it can do is unsubscribe the address it names.
+ */
+const CSRF_EXEMPT_PATHS: ReadonlySet<string> = new Set([ONE_CLICK_PATH]);
 
 /**
  * Runs before every route (Next 16 Proxy, formerly middleware): gives the request an ID that its
@@ -20,7 +28,7 @@ export function proxy(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
 
-  if (!SAFE_METHODS.has(request.method)) {
+  if (!SAFE_METHODS.has(request.method) && !CSRF_EXEMPT_PATHS.has(request.nextUrl.pathname)) {
     const verdict = checkCsrf(request.method, (name) => request.headers.get(name), [
       webPublicOrigin(),
     ]);

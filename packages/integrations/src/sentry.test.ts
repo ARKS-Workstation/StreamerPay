@@ -49,5 +49,11 @@ describe('Sentry (plan 3.8)', () => {
     expect(redactTokenUrl('https://streamerpay.example/o/events?since=4')).toBe(
       'https://streamerpay.example/o[redacted]',
     );
+    expect(redactTokenUrl(`https://streamerpay.example/unsubscribe?t=1.${'A'.repeat(60)}`)).toBe(
+      'https://streamerpay.example/unsubscribe[redacted]',
+    );
+    expect(redactTokenUrl(`/unsubscribe/one-click?t=1.${'A'.repeat(60)}`)).toBe(
+      '/unsubscribe/one-click[redacted]',
+    );
   });
 });

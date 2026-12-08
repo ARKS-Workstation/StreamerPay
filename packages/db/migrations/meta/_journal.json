@@ -169,6 +169,13 @@
       "when": 1796733539285,
       "tag": "0023_void_needs_record",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796753424573,
+      "tag": "0024_email_preferences",
+      "breakpoints": true
     }
   ]
 }

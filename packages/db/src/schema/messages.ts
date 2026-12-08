@@ -66,6 +66,15 @@ export const suppressions = pgTable('suppressions', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
+/** 0024: the switches on the preferences page; null is the default, on. */
+export const emailPreferences = pgTable('email_preferences', {
+  emailNormalized: text('email_normalized').primaryKey(),
+  leadMail: boolean('lead_mail'),
+  nudges: boolean('nudges'),
+  recaps: boolean('recaps'),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
 export const messageVariants = pgTable('message_variants', {
   id: id(),
   step: text('step').notNull(),
