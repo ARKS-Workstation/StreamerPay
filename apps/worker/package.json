@@ -9,7 +9,9 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "db:dump": "tsx src/cli/dump.ts",
+    "restore-drill": "tsx src/cli/restore-drill.ts"
   },
   "devDependencies": {
     "@sp/testing": "workspace:*",

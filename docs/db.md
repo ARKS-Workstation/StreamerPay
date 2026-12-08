@@ -208,6 +208,14 @@ The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns th
 
 Later tasks raise their own keys through the same alerter: EventSub revocation (M1b.14), WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
 
+## Backups and the restore drill
+
+Besides the managed backups and point-in-time restore (plan 3.9), the worker's `weekly-dump` job (Sundays 02:23 UTC) writes a logical dump to the backups target: `dumps/<time>.dump` (`pg_dump --format=custom`) and, last, its manifest `dumps/<time>.json`. The dump runs inside one repeatable-read transaction that exports its snapshot, counts every table of `public` and `pgboss` in that snapshot, and has `pg_dump --snapshot` read the same one, so the manifest's counts are exactly what the dump holds however busy the database is.
+
+- `pnpm db:dump` makes one now; `pnpm db:restore-drill [--keep]` restores the latest finished dump into a new scratch database (`pg_restore --no-owner --no-privileges`), compares every table's count with the manifest, prints the result, drops the scratch database and exits 1 on any difference.
+- Both read `BACKUP_DATABASE_URL` (a direct connection, not the pool, whose role can read every table and create databases), the backups target (`BACKUPS_BUCKET` on Spaces with its own credentials, or `LOCAL_STORAGE_DIR` in development) and optionally `PG_BIN_DIR`. The worker's image needs `pg_dump` and `pg_restore` 16 (M0.30).
+- Object storage is `ObjectStorage` in `@sp/integrations`: `spacesStorage` (the S3 API, presigned GETs of at most 7 days, Content-Disposition for downloads) and `localDirectoryStorage` (development and tests, with signed local URLs).
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

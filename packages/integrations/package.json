@@ -12,6 +12,8 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1186.0",
+    "@aws-sdk/s3-request-presigner": "3.1186.0",
     "@react-email/components": "1.0.12",
     "@sentry/node": "11.24.0",
     "@sp/config": "workspace:*",
@@ -20,6 +22,7 @@
     "react": "^19.3.1"
   },
   "devDependencies": {
+    "@smithy/protocol-http": "5.6.2",
     "@types/react": "^19.2.0"
   }
 }

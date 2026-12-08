@@ -55,3 +55,15 @@ export {
   type SvixResult,
 } from './svix';
 export { alertEmailNotifier, type AlertEmailOptions, type AlertIncident } from './alert-email';
+export {
+  assertKey,
+  backupStorage,
+  localDirectoryStorage,
+  spacesStorage,
+  StorageKeyError,
+  type LocalStorageOptions,
+  type ObjectStorage,
+  type PresignOptions,
+  type SpacesConfig,
+  type StoredObject,
+} from './storage';

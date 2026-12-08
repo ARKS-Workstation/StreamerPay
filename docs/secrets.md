@@ -36,6 +36,18 @@ Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/con
 
 The mailer (`createMailer` in `@sp/integrations`) sends each stream from its sender, with an idempotency key per message (Resend sends a key once within 24 hours, so a retried job never sends twice). Commercial mail (all lead mail, and launch mail to buyers) must carry the postal address and the unsubscribe link in both its HTML and text parts, and gets `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058); the mailer refuses it otherwise. Nothing is sent to an address suppressed for a bounce, a complaint or by a founder; an unsubscribe stops commercial mail, while transactional messages such as receipts still arrive. The base layout is `BaseLayout` in `@sp/emails`, rendered to HTML and text with `renderEmail`.
 
+## Backups
+
+The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp/config`, plan 3.9). Staging and production need `BACKUP_DATABASE_URL` and the backups bucket; the worker refuses to start without them there.
+
+| Variable                                                        | Meaning                                                                                                                               |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `BACKUP_DATABASE_URL`                                           | A direct connection (not the pool) whose role can read every table and create databases, for `pg_dump` and the restore drill. Secret. |
+| `SPACES_ENDPOINT`, `SPACES_REGION`                              | The Spaces endpoint (`https://<region>.digitaloceanspaces.com`) and the SDK region (`us-east-1` by default).                          |
+| `BACKUPS_BUCKET`, `BACKUPS_ACCESS_KEY_ID`, `BACKUPS_SECRET_KEY` | The private backups bucket and its own access key, separate from the other buckets' (3.9). The secret is redacted from logs.          |
+| `LOCAL_STORAGE_DIR`                                             | Development and tests only: a directory standing in for the buckets.                                                                  |
+| `PG_BIN_DIR`                                                    | Where `pg_dump` and `pg_restore` 16 are, if not on `PATH`.                                                                            |
+
 ## Keyed hashes and sealing
 
 | Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                                                                                                                               |

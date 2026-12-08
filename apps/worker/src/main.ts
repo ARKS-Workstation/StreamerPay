@@ -1,13 +1,16 @@
 import {
+  backupEnvironmentSchema,
   baseEnvironmentSchema,
   companyIdentity,
   emailEnvironmentSchema,
   loadEnvironment,
+  serviceEnvironmentSchema,
 } from '@sp/config';
 import { createAlerter, founderAlertRecipients, suppressionReason } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import {
   alertEmailNotifier,
+  backupStorage,
   createMailer,
   emailTransportFor,
   reportError,
@@ -15,6 +18,7 @@ import {
 } from '@sp/integrations';
 import postgres from 'postgres';
 
+import { weeklyDumpJob } from './backup';
 import { heartbeatJob } from './heartbeat';
 import { registerJobs } from './jobs';
 import { providerEventPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
@@ -28,6 +32,16 @@ import { watchdogJob } from './watchdog';
  */
 const env = loadEnvironment(baseEnvironmentSchema);
 const emailEnv = loadEnvironment(emailEnvironmentSchema);
+const backupEnv = loadEnvironment(serviceEnvironmentSchema.extend(backupEnvironmentSchema.shape));
+// The weekly dump needs its own direct connection and the backups target; staging and production
+// must have both (plan 3.9).
+const backupTarget = backupStorage(backupEnv);
+if (
+  (env.APP_ENV === 'staging' || env.APP_ENV === 'production') &&
+  (!backupEnv.BACKUP_DATABASE_URL || !backupTarget)
+) {
+  throw new Error('BACKUP_DATABASE_URL and BACKUPS_BUCKET are required');
+}
 const log = createLogger({ level: env.LOG_LEVEL, base: { service: 'worker' } });
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'worker' });
 const sql = postgres(env.DATABASE_URL, { max: 2, onnotice: () => undefined });
@@ -65,6 +79,15 @@ await registerJobs(
     providerEventPruneJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
+    ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
+      ? [
+          weeklyDumpJob({
+            databaseUrl: backupEnv.BACKUP_DATABASE_URL,
+            storage: backupTarget,
+            ...(backupEnv.PG_BIN_DIR ? { pgBin: backupEnv.PG_BIN_DIR } : {}),
+          }),
+        ]
+      : []),
   ],
   log,
 );

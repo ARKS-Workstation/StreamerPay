@@ -13,6 +13,7 @@ export {
   type TermsSnapshot,
 } from './terms';
 export {
+  backupEnvironmentSchema,
   companyIdentity,
   DEV_PUBLIC_ORIGIN,
   emailEnvironmentSchema,
@@ -21,6 +22,7 @@ export {
   publicOrigin,
   loadEnvironment,
   serviceEnvironmentSchema,
+  type BackupEnvironment,
   type BaseEnvironment,
   type CompanyIdentity,
   type EmailEnvironment,

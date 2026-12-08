@@ -1,0 +1,114 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { migrate } from '@sp/db';
+import { localDirectoryStorage } from '@sp/integrations';
+import { DATABASE_HOOK_TIMEOUT_MS, DEFAULT_PG_BIN, useTestDatabase } from '@sp/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { dumpDatabase, restoreDrill, type DumpManifest } from './backup';
+
+describe('weekly dump and restore drill (plan 3.9, M0 exit)', () => {
+  const db = useTestDatabase();
+  let dir: string;
+  let adminUrl: string;
+  const pgBin = process.env.PG_BIN ?? DEFAULT_PG_BIN;
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    dir = await mkdtemp(join(tmpdir(), 'sp-backup-test-'));
+    const admin = new URL(db.url);
+    admin.pathname = '/postgres';
+    adminUrl = admin.toString();
+    // Some data across ours and the job queue's schemas.
+    for (let i = 0; i < 25; i += 1) {
+      await db.sql`
+        INSERT INTO users (email, email_normalized)
+        VALUES (${`fan${i}@example.test`}, ${`fan${i}@example.test`})
+      `;
+    }
+    await db.sql`
+      INSERT INTO suppressions (email_normalized, reason, source)
+      VALUES ('gone@example.test', 'bounce', 'resend:msg_1')
+    `;
+  }, DATABASE_HOOK_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('dumps with a manifest of row counts, and the drill restores it with every count equal', async () => {
+    const storage = localDirectoryStorage(join(dir, 'backups'));
+    const manifest = await dumpDatabase({
+      databaseUrl: db.url,
+      storage,
+      pgBin,
+      now: new Date('2027-12-05T02:23:00Z'),
+    });
+    expect(manifest.dumpKey).toBe('dumps/20271205T022300Z.dump');
+    expect(manifest.bytes).toBeGreaterThan(1000);
+    const count = (table: string) =>
+      manifest.tables.find((t) => t.schema === 'public' && t.table === table)?.rows;
+    expect(count('users')).toBe(25);
+    expect(count('suppressions')).toBe(1);
+    expect(count('runtime_switches')).toBeGreaterThan(0);
+    expect(manifest.tables.some((t) => t.schema === 'pgboss')).toBe(true);
+    expect((await storage.list('dumps/')).map((o) => o.key)).toEqual([
+      'dumps/20271205T022300Z.dump',
+      'dumps/20271205T022300Z.json',
+    ]);
+
+    const result = await restoreDrill({ adminUrl, storage, pgBin });
+    expect(result).toMatchObject({
+      ok: true,
+      dumpKey: manifest.dumpKey,
+      tables: manifest.tables.length,
+      mismatches: [],
+    });
+    // The scratch database is gone afterwards.
+    const [left] = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pg_database WHERE datname = ${result.database}
+    `;
+    expect(left?.n).toBe(0);
+  }, 120_000);
+
+  it('restores the latest dump, and fails when a count differs', async () => {
+    const storage = localDirectoryStorage(join(dir, 'tampered'));
+    await dumpDatabase({
+      databaseUrl: db.url,
+      storage,
+      pgBin,
+      now: new Date('2027-12-12T02:23:00Z'),
+    });
+    await db.sql`
+      INSERT INTO users (email, email_normalized) VALUES ('late@example.test', 'late@example.test')
+    `;
+    const latest = await dumpDatabase({
+      databaseUrl: db.url,
+      storage,
+      pgBin,
+      now: new Date('2027-12-19T02:23:00Z'),
+    });
+    // A manifest that does not match its dump (here edited by hand) fails the drill.
+    const manifestKey = 'dumps/20271219T022300Z.json';
+    const edited: DumpManifest = JSON.parse((await storage.get(manifestKey)).toString());
+    const users = edited.tables.find((t) => t.schema === 'public' && t.table === 'users');
+    if (users) users.rows += 1;
+    await storage.put(manifestKey, Buffer.from(JSON.stringify(edited)));
+
+    const result = await restoreDrill({ adminUrl, storage, pgBin });
+    expect(result.dumpKey).toBe(latest.dumpKey);
+    expect(result.ok).toBe(false);
+    expect(result.mismatches).toEqual([
+      { schema: 'public', table: 'users', expected: 27, found: 26 },
+    ]);
+  }, 120_000);
+
+  it('refuses to drill without a finished dump', async () => {
+    const empty = localDirectoryStorage(join(dir, 'empty'));
+    await expect(restoreDrill({ adminUrl, storage: empty, pgBin })).rejects.toThrow(
+      'no finished dump to restore',
+    );
+  });
+});

@@ -1,0 +1,223 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { ObjectStorage } from '@sp/integrations';
+import postgres from 'postgres';
+
+import { defineJob } from './jobs';
+
+/**
+ * The weekly logical dump and the restore drill (plan 3.9, M0 exit). The dump runs inside one
+ * repeatable-read transaction: it exports that transaction's snapshot, counts every table in it,
+ * and has pg_dump read the same snapshot, so the manifest's counts are exactly what the dump holds,
+ * however busy the database is. The drill restores the latest dump into a scratch database and
+ * compares every count with the manifest.
+ */
+
+export const DUMP_PREFIX = 'dumps/';
+
+export interface DumpManifest {
+  version: 1;
+  createdAt: string;
+  dumpKey: string;
+  bytes: number;
+  tables: { schema: string; table: string; rows: number }[];
+}
+
+/** The schemas whose tables are counted: ours and the job queue's. */
+const COUNTED_SCHEMAS = ['public', 'pgboss'];
+
+const stamp = (date: Date): string =>
+  date
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
+
+/** Runs a PostgreSQL client tool; the password goes through the environment, never argv. */
+async function runTool(binary: string, args: string[], databaseUrl: string): Promise<void> {
+  const url = new URL(databaseUrl);
+  const password = decodeURIComponent(url.password);
+  url.password = '';
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(binary, [...args, `--dbname=${url.toString()}`], {
+      env: { ...process.env, PGPASSWORD: password, PGCONNECT_TIMEOUT: '10' },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (stderr.length < 4000) stderr += chunk.toString();
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      // The tool's own words, which never include the password.
+      else reject(new Error(`${binary.split('/').pop()} exited with ${code}: ${stderr.trim()}`));
+    });
+  });
+}
+
+const tool = (pgBin: string | undefined, name: string) => (pgBin ? join(pgBin, name) : name);
+
+/** Dumps the database to `storage` under dumps/, with its manifest of row counts. */
+export async function dumpDatabase(options: {
+  databaseUrl: string;
+  storage: ObjectStorage;
+  pgBin?: string;
+  now?: Date;
+}): Promise<DumpManifest> {
+  const now = options.now ?? new Date();
+  const base = `${DUMP_PREFIX}${stamp(now)}`;
+  const dir = await mkdtemp(join(tmpdir(), 'sp-dump-'));
+  const sql = postgres(options.databaseUrl, { max: 1, onnotice: () => undefined });
+  try {
+    const file = join(dir, 'database.dump');
+    const tables = await sql.begin('isolation level repeatable read read only', async (tx) => {
+      const [{ snapshot } = { snapshot: '' }] = await tx<{ snapshot: string }[]>`
+        SELECT pg_export_snapshot() AS snapshot
+      `;
+      const names = await tx<{ schema: string; table: string }[]>`
+        SELECT n.nspname AS schema, c.relname AS table
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind = 'r' AND n.nspname IN ${tx(COUNTED_SCHEMAS)}
+        ORDER BY 1, 2
+      `;
+      const counted: DumpManifest['tables'] = [];
+      for (const { schema, table } of names) {
+        const [row] = await tx<{ rows: string }[]>`
+          SELECT count(*)::text AS rows FROM ${tx(schema)}.${tx(table)}
+        `;
+        counted.push({ schema, table, rows: Number(row?.rows ?? 0) });
+      }
+      // pg_dump reads the same snapshot while this transaction holds it open.
+      await runTool(
+        tool(options.pgBin, 'pg_dump'),
+        ['--format=custom', '--compress=6', `--snapshot=${snapshot}`, `--file=${file}`],
+        options.databaseUrl,
+      );
+      return counted;
+    });
+    const { size } = await stat(file);
+    const manifest: DumpManifest = {
+      version: 1,
+      createdAt: now.toISOString(),
+      dumpKey: `${base}.dump`,
+      bytes: size,
+      tables,
+    };
+    await options.storage.putFile(manifest.dumpKey, file, {
+      contentType: 'application/octet-stream',
+    });
+    // The manifest goes last: a dump without its manifest is never taken for a finished one.
+    await options.storage.put(`${base}.json`, Buffer.from(JSON.stringify(manifest, null, 2)), {
+      contentType: 'application/json',
+    });
+    return manifest;
+  } finally {
+    await sql.end({ timeout: 5 });
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export interface DrillResult {
+  ok: boolean;
+  dumpKey: string;
+  createdAt: string;
+  database: string;
+  tables: number;
+  mismatches: { schema: string; table: string; expected: number; found: number | null }[];
+}
+
+/**
+ * Restores the latest finished dump into a new scratch database on the server at `adminUrl` (a
+ * role that may create databases), counts every table the manifest lists, and drops the scratch
+ * database unless `keep`.
+ */
+export async function restoreDrill(options: {
+  adminUrl: string;
+  storage: ObjectStorage;
+  pgBin?: string;
+  keep?: boolean;
+}): Promise<DrillResult> {
+  const manifests = (await options.storage.list(DUMP_PREFIX)).filter((o) =>
+    o.key.endsWith('.json'),
+  );
+  const latest = manifests.at(-1);
+  if (!latest) throw new Error('no finished dump to restore');
+  const manifest = JSON.parse(
+    (await options.storage.get(latest.key)).toString('utf8'),
+  ) as DumpManifest;
+
+  const database = `restore_drill_${stamp(new Date()).toLowerCase()}_${randomBytes(3).toString('hex')}`;
+  const scratchUrl = new URL(options.adminUrl);
+  scratchUrl.pathname = `/${database}`;
+  const admin = postgres(options.adminUrl, { max: 1, onnotice: () => undefined });
+  const dir = await mkdtemp(join(tmpdir(), 'sp-drill-'));
+  try {
+    const file = join(dir, 'database.dump');
+    await options.storage.getToFile(manifest.dumpKey, file);
+    await admin.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`);
+    await runTool(
+      tool(options.pgBin, 'pg_restore'),
+      ['--no-owner', '--no-privileges', '--exit-on-error', file],
+      scratchUrl.toString(),
+    );
+    const scratch = postgres(scratchUrl.toString(), { max: 1, onnotice: () => undefined });
+    const mismatches: DrillResult['mismatches'] = [];
+    try {
+      for (const { schema, table, rows } of manifest.tables) {
+        let found: number | null;
+        try {
+          const [row] = await scratch<{ rows: string }[]>`
+            SELECT count(*)::text AS rows FROM ${scratch(schema)}.${scratch(table)}
+          `;
+          found = Number(row?.rows ?? 0);
+        } catch {
+          found = null;
+        }
+        if (found !== rows) mismatches.push({ schema, table, expected: rows, found });
+      }
+    } finally {
+      await scratch.end({ timeout: 5 });
+    }
+    return {
+      ok: mismatches.length === 0 && manifest.tables.length > 0,
+      dumpKey: manifest.dumpKey,
+      createdAt: manifest.createdAt,
+      database,
+      tables: manifest.tables.length,
+      mismatches,
+    };
+  } finally {
+    if (!options.keep) {
+      await admin
+        .unsafe(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`)
+        .catch(() => undefined);
+    }
+    await admin.end({ timeout: 5 });
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The weekly dump, Sundays at 02:23 UTC. */
+export const weeklyDumpJob = (options: {
+  databaseUrl: string;
+  storage: ObjectStorage;
+  pgBin?: string;
+}) =>
+  defineJob<Record<string, never>>({
+    name: 'weekly-dump',
+    cron: '23 2 * * 0',
+    retryLimit: 3,
+    retryDelaySeconds: 600,
+    expireInSeconds: 3600,
+    handler: async (_payload, context) => {
+      const manifest = await dumpDatabase(options);
+      context.log.info(
+        { dumpKey: manifest.dumpKey, bytes: manifest.bytes, tables: manifest.tables.length },
+        'database dumped',
+      );
+    },
+  });

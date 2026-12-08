@@ -1,0 +1,197 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+
+import { HttpResponse, type HttpRequest } from '@smithy/protocol-http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { assertKey, backupStorage, localDirectoryStorage, spacesStorage } from './storage';
+
+// Made-up credentials, assembled at run time so secret scanners do not take them for real ones.
+const FAKE_KEY_ID = ['DO00', 'EXAMPLE', 'KEY000000'].join('');
+const FAKE_SECRET = ['example', 'secret', 'access', 'key', 'not', 'real'].join('-');
+
+describe('object storage (plan 3.1, 3.9)', () => {
+  let root: string;
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'sp-storage-'));
+  });
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('accepts only plain relative keys', () => {
+    for (const key of ['dumps/20271201T022300Z.dump', 'builds/horror/1.0.3/game.zip', 'a']) {
+      expect(() => assertKey(key)).not.toThrow();
+    }
+    for (const key of [
+      '',
+      '/abs',
+      'a/../b',
+      'a//b',
+      './a',
+      'a/',
+      'sp ace',
+      'a\\b',
+      'x'.repeat(1025),
+    ]) {
+      expect(() => assertKey(key)).toThrow(/not a valid object key/);
+    }
+  });
+
+  it('keeps objects in a local directory, files streamed both ways', async () => {
+    const storage = localDirectoryStorage(join(root, 'local'));
+    await storage.put('dumps/b.json', Buffer.from('{"b":1}'));
+    await storage.put('dumps/a.json', Buffer.from('{"a":1}'));
+    await storage.put('other/c.txt', Buffer.from('c'));
+    const source = join(root, 'big.bin');
+    await writeFile(source, Buffer.alloc(300_000, 7));
+    await storage.putFile('dumps/c.dump', source);
+
+    expect((await storage.list('dumps/')).map((o) => [o.key, o.size])).toEqual([
+      ['dumps/a.json', 7],
+      ['dumps/b.json', 7],
+      ['dumps/c.dump', 300_000],
+    ]);
+    expect((await storage.get('dumps/a.json')).toString()).toBe('{"a":1}');
+    const copy = join(root, 'copy', 'c.dump');
+    await storage.getToFile('dumps/c.dump', copy);
+    expect((await readFile(copy)).equals(Buffer.alloc(300_000, 7))).toBe(true);
+    await storage.delete('dumps/b.json');
+    expect((await storage.list('dumps/b')).length).toBe(0);
+    expect(await storage.list('missing/')).toEqual([]);
+    await expect(storage.get('../outside')).rejects.toThrow(/not a valid object key/);
+  });
+
+  it('signs local URLs that expire', async () => {
+    let now = new Date('2027-12-01T10:00:00Z');
+    const storage = localDirectoryStorage(join(root, 'signed'), {
+      baseUrl: 'http://localhost:3000/__storage',
+      secret: 'test-secret',
+      clock: () => now,
+    });
+    const url = await storage.presignGet('builds/horror/game.zip', {
+      expiresInSeconds: 900,
+      downloadName: 'Horror.zip',
+    });
+    expect(url).toMatch(
+      /^http:\/\/localhost:3000\/__storage\/builds\/horror\/game\.zip\?expires=\d+&download=Horror\.zip&signature=/,
+    );
+    expect(storage.verifyPresigned(url)).toBe(true);
+    expect(storage.verifyPresigned(url.replace('horror', 'cozy'))).toBe(false);
+    now = new Date('2027-12-01T10:15:01Z');
+    expect(storage.verifyPresigned(url)).toBe(false);
+    await expect(storage.presignGet('a', { expiresInSeconds: 8 * 24 * 3600 })).rejects.toThrow(
+      /between 1 second and 7 days/,
+    );
+  });
+
+  describe('Spaces', () => {
+    const requests: HttpRequest[] = [];
+    let listPage = 0;
+    const requestHandler = {
+      handle: async (request: HttpRequest) => {
+        requests.push(request);
+        if (request.method === 'GET' && request.query['list-type'] === '2') {
+          listPage += 1;
+          const xml =
+            listPage === 1
+              ? `<?xml version="1.0"?><ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>t2</NextContinuationToken><Contents><Key>dumps/b.json</Key><Size>2</Size><LastModified>2027-12-01T10:00:00.000Z</LastModified></Contents></ListBucketResult>`
+              : `<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>dumps/a.json</Key><Size>1</Size><LastModified>2027-12-01T09:00:00.000Z</LastModified></Contents></ListBucketResult>`;
+          return {
+            response: new HttpResponse({
+              statusCode: 200,
+              headers: { 'content-type': 'application/xml' },
+              body: Readable.from([Buffer.from(xml)]),
+            }),
+          };
+        }
+        if (request.method === 'GET') {
+          return {
+            response: new HttpResponse({
+              statusCode: 200,
+              headers: { 'content-length': '5' },
+              body: Readable.from([Buffer.from('hello')]),
+            }),
+          };
+        }
+        return {
+          response: new HttpResponse({ statusCode: 200, headers: {}, body: Readable.from([]) }),
+        };
+      },
+    };
+    const spaces = () =>
+      spacesStorage({
+        endpoint: 'https://ams3.digitaloceanspaces.com',
+        region: 'us-east-1',
+        bucket: 'sp-backups',
+        accessKeyId: FAKE_KEY_ID,
+        secretAccessKey: FAKE_SECRET,
+        requestHandler,
+      });
+
+    it('talks to the bucket over its S3 API', async () => {
+      const storage = spaces();
+      await storage.put('dumps/a.json', Buffer.from('{}'), { contentType: 'application/json' });
+      const put = requests.at(-1);
+      expect(put?.method).toBe('PUT');
+      expect(put?.hostname).toBe('sp-backups.ams3.digitaloceanspaces.com');
+      expect(put?.path).toBe('/dumps/a.json');
+      expect(put?.headers['content-type']).toBe('application/json');
+      expect(put?.headers.authorization).toMatch(
+        new RegExp(`^AWS4-HMAC-SHA256 Credential=${FAKE_KEY_ID}/`),
+      );
+
+      expect((await storage.get('dumps/a.json')).toString()).toBe('hello');
+      expect((await storage.list('dumps/')).map((o) => o.key)).toEqual([
+        'dumps/a.json',
+        'dumps/b.json',
+      ]);
+      expect(
+        requests.filter((r) => r.query['list-type'] === '2').at(-1)?.query['continuation-token'],
+      ).toBe('t2');
+      await storage.delete('dumps/a.json');
+      expect(requests.at(-1)?.method).toBe('DELETE');
+    });
+
+    it('presigns a GET that expires, without a network call', async () => {
+      const before = requests.length;
+      const url = new URL(
+        await spaces().presignGet('builds/horror/game.zip', {
+          expiresInSeconds: 900,
+          downloadName: 'Horror "Deluxe".zip',
+        }),
+      );
+      expect(requests.length).toBe(before);
+      expect(url.host).toBe('sp-backups.ams3.digitaloceanspaces.com');
+      expect(url.pathname).toBe('/builds/horror/game.zip');
+      expect(url.searchParams.get('X-Amz-Expires')).toBe('900');
+      expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+      expect(url.searchParams.get('response-content-disposition')).toBe(
+        `attachment; filename="Horror _Deluxe_.zip"; filename*=UTF-8''Horror%20%22Deluxe%22.zip`,
+      );
+    });
+  });
+
+  it('picks the backups target by environment', () => {
+    expect(backupStorage({ APP_ENV: 'production' })).toBeNull();
+    expect(backupStorage({ APP_ENV: 'production', LOCAL_STORAGE_DIR: '/tmp/x' })).toBeNull();
+    expect(backupStorage({ APP_ENV: 'test', LOCAL_STORAGE_DIR: '/tmp/x' })?.bucket).toBe(
+      '/tmp/x/backups',
+    );
+    expect(() => backupStorage({ APP_ENV: 'production', BACKUPS_BUCKET: 'sp-backups' })).toThrow(
+      /needs SPACES_ENDPOINT/,
+    );
+    expect(
+      backupStorage({
+        APP_ENV: 'production',
+        BACKUPS_BUCKET: 'sp-backups',
+        SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+        BACKUPS_ACCESS_KEY_ID: FAKE_KEY_ID,
+        BACKUPS_SECRET_KEY: FAKE_SECRET,
+      })?.bucket,
+    ).toBe('sp-backups');
+  });
+});

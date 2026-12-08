@@ -114,6 +114,35 @@ export function companyIdentity(
   return { legalName: env.COMPANY_LEGAL_NAME, postalAddress: env.COMPANY_POSTAL_ADDRESS };
 }
 
+/**
+ * Where the weekly database dump goes, and what reads it back (plan 3.1, 3.9). In staging and
+ * production the backups bucket on Spaces, with its own credentials; in development and tests a
+ * local directory may stand in. BACKUP_DATABASE_URL is a direct connection (not the pool) with
+ * read access to every table, which pg_dump needs.
+ */
+export const backupEnvironmentSchema = z.object({
+  BACKUP_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  /** For example https://ams3.digitaloceanspaces.com. */
+  SPACES_ENDPOINT: z.url({ protocol: /^https$/ }).optional(),
+  /** The SDK needs a region name; Spaces documents us-east-1 with a regional endpoint. */
+  SPACES_REGION: z
+    .string()
+    .regex(/^[a-z0-9-]{2,32}$/)
+    .default('us-east-1'),
+  BACKUPS_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, 'a bucket name')
+    .optional(),
+  BACKUPS_ACCESS_KEY_ID: z.string().min(10).optional(),
+  BACKUPS_SECRET_KEY: z.string().min(20).optional(),
+  /** Development and tests only: a directory standing in for the buckets. */
+  LOCAL_STORAGE_DIR: z.string().min(1).optional(),
+  /** Where pg_dump and pg_restore are, if not on PATH. */
+  PG_BIN_DIR: z.string().min(1).optional(),
+});
+
+export type BackupEnvironment = z.infer<typeof backupEnvironmentSchema>;
+
 /** The origin development and test use when PUBLIC_ORIGIN is not set: the web app's dev server. */
 export const DEV_PUBLIC_ORIGIN = 'http://localhost:3000';
 
