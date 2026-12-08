@@ -15,7 +15,9 @@ CREATE TABLE referrals (
   corrected_at timestamptz,
   correction_reason text CHECK (correction_reason <> ''),
   CONSTRAINT referrals_not_self CHECK (referrer_creator_id <> referred_creator_id),
-  CONSTRAINT referrals_correction_recorded CHECK ((corrected_at IS NULL) = (correction_reason IS NULL))
+  CONSTRAINT referrals_correction_recorded CHECK ((corrected_at IS NULL) = (correction_reason IS NULL)),
+  -- A referral added by a correction says when and why.
+  CONSTRAINT referrals_correction_explained CHECK (captured_via <> 'correction' OR corrected_at IS NOT NULL)
 );
 --> statement-breakpoint
 CREATE INDEX referrals_referrer ON referrals (referrer_creator_id);
@@ -32,6 +34,24 @@ DECLARE
   referrer_created timestamptz;
   referred_created timestamptz;
 BEGIN
+  -- Writes to one recruit's referral run one at a time with the ledger's referral check and the
+  -- M0.14 correction and void functions, which take the same lock.
+  PERFORM pg_advisory_xact_lock(hashtextextended('referral:' || NEW.referred_creator_id::text, 0));
+
+  IF TG_OP = 'INSERT' THEN
+    -- Locked when written; the application cannot choose the time or claim a correction.
+    NEW.locked_at := now();
+    IF NEW.captured_via = 'invite_link' AND (NEW.corrected_at IS NOT NULL OR NEW.correction_reason IS NOT NULL) THEN
+      RAISE EXCEPTION 'an invite-link referral is not a correction' USING ERRCODE = 'check_violation';
+    END IF;
+    -- Any other referral comes only from correct_referral() (M0.14), which checks T48's window and
+    -- first-sale rule and writes the audit log.
+    IF NEW.captured_via <> 'invite_link' AND current_user <> 'sp_definer'
+       AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+      RAISE EXCEPTION 'only correct_referral() adds a referral after sign-up' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+
   IF TG_OP = 'UPDATE' AND (NEW.referred_creator_id <> OLD.referred_creator_id
       OR NEW.captured_via <> OLD.captured_via OR NEW.locked_at <> OLD.locked_at) THEN
     RAISE EXCEPTION 'a referral keeps its recruit, capture and lock time; only a correction changes the referrer'
@@ -62,6 +82,25 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER referrals_check BEFORE INSERT OR UPDATE ON referrals
   FOR EACH ROW EXECUTE FUNCTION referrals_check();
+--> statement-breakpoint
+-- A creator's sign-up time decides who may refer whom, so it is the database's and never changes
+-- for the application: set on insert, and left out of sp_app's UPDATE grant.
+CREATE FUNCTION creators_signed_up_now() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.created_at := now();
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER creators_signed_up_now BEFORE INSERT ON creators
+  FOR EACH ROW EXECUTE FUNCTION creators_signed_up_now();
+--> statement-breakpoint
+REVOKE UPDATE ON creators FROM sp_app;
+--> statement-breakpoint
+GRANT UPDATE (handle, tier, status, invite_unlocked_at, activated_at, paused_until, first_payout_at)
+  ON creators TO sp_app;
 --> statement-breakpoint
 -- A referral is never removed, by anyone.
 CREATE TRIGGER referrals_no_delete BEFORE DELETE ON referrals
@@ -164,7 +203,8 @@ BEGIN
       AND ledger_line_remaining(r.id) <> 0
       AND EXISTS (SELECT 1 FROM ledger_entries rr WHERE rr.reverses_entry_id = r.id
                   AND rr.line = 'referral_reversal' AND rr.amount_cents <> 0
-                  AND ledger_line_remaining(rr.id) = 0)
+                  AND EXISTS (SELECT 1 FROM ledger_entries z
+                              WHERE z.entry_group_id = p_group AND z.reverses_entry_id = rr.id))
   ) THEN
     RAISE EXCEPTION 'the referral is voided: move the returned referral share to the platform in the same transaction'
       USING ERRCODE = 'check_violation';
@@ -192,4 +232,12 @@ CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals
   AFTER INSERT ON ledger_entry_groups
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.kind IN ('sale', 'refund_failed', 'dispute_reinstated'))
+  EXECUTE FUNCTION ledger_referrals_followed();
+--> statement-breakpoint
+-- Lines queue the check too, so running the checks early (SET CONSTRAINTS ... IMMEDIATE) before the
+-- lines exist cannot skip it.
+CREATE CONSTRAINT TRIGGER ledger_entries_referrals
+  AFTER INSERT ON ledger_entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.line IN ('commission', 'referral', 'referral_reversal'))
   EXECUTE FUNCTION ledger_referrals_followed();

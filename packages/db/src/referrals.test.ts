@@ -397,5 +397,172 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
       );
       expect((await postSale(f, null)).created).toBe(true);
     });
+
+    describe('review of M0.13', () => {
+      it('lets only the correction function add a referral after sign-up', async () => {
+        const { creatorId: referrer } = await seedCreator(db.sql, 'rv_ref');
+        const { creatorId: existing } = await seedCreator(db.sql, 'rv_old');
+        await expect(
+          asApp(
+            db.sql,
+            (tx) => tx`
+            INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via)
+            VALUES (${existing}, ${referrer}, 'correction')
+          `,
+          ),
+        ).rejects.toThrow(/only correct_referral\(\) adds a referral after sign-up/);
+        // A correction row always says when and why.
+        await expect(
+          db.sql`
+          INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via)
+          VALUES (${existing}, ${referrer}, 'correction')
+        `,
+        ).rejects.toThrow(/referrals_correction_explained/);
+      });
+
+      it('sets the lock time itself and refuses correction fields on an invite-link referral', async () => {
+        const { creatorId: referrer } = await seedCreator(db.sql, 'rv_lock');
+        const locked = await asApp(db.sql, async (tx) => {
+          const { creatorId } = await seedCreator(tx, 'rv_lockrec');
+          const [row] = await tx<{ future: boolean }[]>`
+          INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via, locked_at)
+          VALUES (${creatorId}, ${referrer}, 'invite_link', '2999-01-01')
+          RETURNING locked_at > now() + interval '1 day' AS future
+        `;
+          return row?.future;
+        });
+        expect(locked).toBe(false);
+        await expect(
+          asApp(db.sql, async (tx) => {
+            const { creatorId } = await seedCreator(tx, 'rv_fake');
+            await tx`
+            INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via,
+              corrected_at, correction_reason)
+            VALUES (${creatorId}, ${referrer}, 'invite_link', now(), 'made up')
+          `;
+          }),
+        ).rejects.toThrow(/an invite-link referral is not a correction/);
+      });
+
+      it("keeps a creator's sign-up time out of the application's hands", async () => {
+        const { creatorId } = await seedCreator(db.sql, 'rv_time');
+        await expect(
+          asApp(db.sql, (tx) => tx`UPDATE creators SET created_at = now() WHERE id = ${creatorId}`),
+        ).rejects.toThrow(/permission denied/);
+        // Other fields stay editable.
+        await asApp(db.sql, (tx) => tx`UPDATE creators SET tier = 'full' WHERE id = ${creatorId}`);
+        const backdated = await asApp(db.sql, async (tx) => {
+          const [user] = await tx<{ id: string }[]>`
+          INSERT INTO users (email, email_normalized) VALUES ('rvb@x.test', 'rvb@x.test') RETURNING id
+        `;
+          const [row] = await tx<{ backdated: boolean }[]>`
+          INSERT INTO creators (user_id, handle, created_at)
+          VALUES (${user?.id ?? ''}, 'rv_backdated', '2000-01-01')
+          RETURNING created_at < now() - interval '1 day' AS backdated
+        `;
+          return row?.backdated;
+        });
+        expect(backdated).toBe(false);
+      });
+
+      it('checks referral lines even when the checks are run early, before the lines exist', async () => {
+        const f = await seedPaidOrder(db.sql, 'rv_early');
+        const { creatorId: stranger } = await seedCreator(db.sql, 'rv_stranger');
+        await expect(
+          db.sql.begin(async (tx) => {
+            await tx`SET LOCAL ROLE sp_app`;
+            const [group] = await tx<{ id: string }[]>`
+            INSERT INTO ledger_entry_groups (idempotency_key, kind, order_id)
+            VALUES (${`alloc:${f.orderId}`}, 'sale', ${f.orderId}) RETURNING id
+          `;
+            await tx`SET CONSTRAINTS ledger_entry_groups_referrals IMMEDIATE`;
+            const [commission] = await tx<{ id: string }[]>`
+            INSERT INTO ledger_entries (entry_group_id, position, order_id, account_type, account_id,
+              line, amount_cents, available_at)
+            VALUES (${group?.id ?? ''}, 0, ${f.orderId}, 'creator', ${f.creatorId}, 'commission', 762, now())
+            RETURNING id
+          `;
+            await tx`
+            INSERT INTO ledger_entries (entry_group_id, position, order_id, account_type, account_id,
+              line, amount_cents, source_entry_id, available_at)
+            VALUES (${group?.id ?? ''}, 1, ${f.orderId}, 'creator', ${stranger}, 'referral', 127,
+              ${commission?.id ?? ''}, now())
+          `;
+            await tx`
+            INSERT INTO ledger_entries (entry_group_id, position, order_id, account_type, account_id,
+              line, amount_cents, available_at)
+            VALUES (${group?.id ?? ''}, 2, ${f.orderId}, 'platform', NULL, 'platform_share', 0, now()),
+                   (${group?.id ?? ''}, 3, ${f.orderId}, 'publisher', ${f.publisherId}, 'publisher_share', 1651, now())
+          `;
+          }),
+        ).rejects.toThrow(/pays the referral share to the streamer's referrer/);
+      });
+
+      it('lets a won dispute stand after a void when the share it puts back was paid and absorbed', async () => {
+        const f = await seedPaidOrder(db.sql, 'rv_paid');
+        const sale = await postSale(f, f.referrerId);
+        const negate = (entries: readonly StoredLedgerLine[]): NewLedgerLine[] =>
+          entries.map((e) => ({
+            accountType: e.accountType,
+            ...(e.accountId === null ? {} : { accountId: e.accountId }),
+            line: e.line,
+            amountCents: -e.amountCents,
+            availableAt,
+            reversesEntryId: e.id,
+          }));
+        const reverse = (absorbed: boolean) =>
+          sale.entries.map((e): NewLedgerLine => ({
+            accountType: absorbed && e.line === 'referral' ? 'company_cost' : e.accountType,
+            ...((absorbed && e.line === 'referral') || e.accountId === null
+              ? {}
+              : { accountId: e.accountId }),
+            line:
+              e.line === 'referral'
+                ? absorbed
+                  ? 'referrer_absorbed'
+                  : 'referral_reversal'
+                : 'reversal',
+            amountCents: -e.amountCents,
+            availableAt,
+            reversesEntryId: e.id,
+          }));
+        const post = (input: Parameters<typeof insertEntryGroup>[1]) =>
+          db.sql.begin((tx) => insertEntryGroup(tx, input));
+        // A held reversal, undone before any void; the share is then paid out.
+        const refund = await post({
+          key: 'refund:re_rvp',
+          kind: 'refund',
+          orderId: f.orderId,
+          lines: reverse(false),
+        });
+        await post({
+          key: 'refund_failed:re_rvp',
+          kind: 'refund_failed',
+          orderId: f.orderId,
+          lines: negate(refund.entries),
+        });
+        const [founder] = await db.sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized) VALUES ('rvp@group.test', 'rvp@group.test') RETURNING id
+      `;
+        await db.sql`
+        INSERT INTO referral_voids (referred_creator_id, reason, confirmed_by)
+        VALUES (${f.creatorId}, 'self-referral', ${founder?.id ?? ''})
+      `;
+        // A dispute absorbs the paid share; winning it puts it back on the company account (T23).
+        const withdrawn = await post({
+          key: 'dispute:dp_rvp:withdrawn',
+          kind: 'dispute_withdrawn',
+          orderId: f.orderId,
+          lines: reverse(true),
+        });
+        const won = await post({
+          key: 'dispute:dp_rvp:reinstated',
+          kind: 'dispute_reinstated',
+          orderId: f.orderId,
+          lines: negate(withdrawn.entries),
+        });
+        expect(won.created).toBe(true);
+      });
+    });
   });
 });
