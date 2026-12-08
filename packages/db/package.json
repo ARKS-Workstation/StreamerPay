@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "migrate": "tsx src/cli/migrate.ts",
     "migration:new": "drizzle-kit generate --custom --name",
-    "schema:snapshot": "tsx src/cli/schema-snapshot.ts"
+    "schema:snapshot": "tsx src/cli/schema-snapshot.ts",
+    "console:invite": "tsx src/cli/console-invite.ts"
   },
   "dependencies": {
     "@sp/config": "workspace:*",

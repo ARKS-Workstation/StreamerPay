@@ -1,4 +1,4 @@
-import { pruneRateLimitHits, pruneSessions } from '@sp/db';
+import { pruneRateLimitHits, pruneSessions, pruneWebauthnChallenges } from '@sp/db';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
@@ -16,7 +16,10 @@ export const rateLimitPruneJob = (sql: postgres.Sql) =>
     },
   });
 
-/** Deletes sessions 30 days after they ended (plan 3.4 Auth), daily at 03:43 UTC. */
+/**
+ * Deletes sessions 30 days after they ended, and console WebAuthn challenges a day after they
+ * expired (plan 3.4 Auth), daily at 03:43 UTC.
+ */
 export const sessionPruneJob = (sql: postgres.Sql) =>
   defineJob<Record<string, never>>({
     name: 'session-prune',
@@ -25,6 +28,7 @@ export const sessionPruneJob = (sql: postgres.Sql) =>
     retryDelaySeconds: 300,
     handler: async (_payload, context) => {
       const deleted = await pruneSessions(sql);
-      context.log.info({ deleted }, 'pruned ended sessions');
+      const challenges = await pruneWebauthnChallenges(sql);
+      context.log.info({ deleted, challenges }, 'pruned ended sessions and old challenges');
     },
   });

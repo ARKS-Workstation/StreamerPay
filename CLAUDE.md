@@ -79,6 +79,7 @@ Run from the repository root:
 | `pnpm lint`                         | Lint every workspace with the shared ESLint config                            |
 | `pnpm format` / `pnpm format:check` | Write or check Prettier formatting                                            |
 | `pnpm db:migrate`                   | Apply database migrations (added by task M0.8)                                |
+| `pnpm console:invite <email>`       | Make an account a founder and print its one-time passkey link (M0.24b)        |
 
 Run one workspace's script with `pnpm --filter @sp/<name> <script>`, for example `pnpm --filter @sp/api dev`.
 

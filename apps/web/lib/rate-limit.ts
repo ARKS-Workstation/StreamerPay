@@ -1,10 +1,10 @@
 import type { RateLimitedRoute, ServiceEnvironment } from '@sp/config';
 import type { RateLimiter } from '@sp/db';
-import { REQUEST_ID_HEADER } from '@sp/domain';
 
 import { requestClientIp } from './client-ip';
 import { webRateLimiter } from './db';
 import { webEnvironment } from './env';
+import { errorResponse } from './http';
 
 export interface RateLimitOptions {
   /** The account, email or device code to limit as well as the IP. */
@@ -30,18 +30,12 @@ export function withRateLimit<Context>(
     const account = (await options.account?.(request)) ?? null;
     const result = await limiter.check(route, { ip, account });
     if (!result.allowed) {
-      return Response.json(
-        {
-          error: {
-            code: 'rate_limited',
-            message: 'Too many requests. Please try again later.',
-            requestId: request.headers.get(REQUEST_ID_HEADER) ?? '',
-          },
-        },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(result.retryAfterSeconds), 'Cache-Control': 'no-store' },
-        },
+      return errorResponse(
+        request,
+        429,
+        'rate_limited',
+        'Too many requests. Please try again later.',
+        { 'Retry-After': String(result.retryAfterSeconds) },
       );
     }
     return handler(request, context);

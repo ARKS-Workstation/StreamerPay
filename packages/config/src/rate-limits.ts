@@ -44,6 +44,8 @@ export const ROUTE_LIMITS = {
   },
   'crash.upload': { ip: { limit: 30, windowSeconds: 3600 } },
   'visit.log': { ip: { limit: 120, windowSeconds: 60 } },
+  // Console passkey ceremonies (options and verification, sign-in and registration).
+  'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
 } as const satisfies Record<string, RouteLimits>;
 
 export type RateLimitedRoute = keyof typeof ROUTE_LIMITS;

@@ -1,13 +1,9 @@
 import type { SessionMethod } from '@sp/config';
 import type { IssuedSession, Session, SessionStore } from '@sp/db';
-import {
-  clearSessionCookie,
-  readSessionCookie,
-  REQUEST_ID_HEADER,
-  serializeSessionCookie,
-} from '@sp/domain';
+import { clearSessionCookie, readSessionCookie, serializeSessionCookie } from '@sp/domain';
 
 import { webSessionStore } from './db';
+import { errorResponse } from './http';
 
 /** Anything with request headers: a route handler's Request, or `await headers()` on a page. */
 export interface HeaderSource {
@@ -85,15 +81,6 @@ export function withSession<Context>(
     if (session && (!options.methods || options.methods.includes(session.method))) {
       return handler(request, context, session);
     }
-    return Response.json(
-      {
-        error: {
-          code: 'unauthorized',
-          message: 'Sign in to continue.',
-          requestId: request.headers.get(REQUEST_ID_HEADER) ?? '',
-        },
-      },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } },
-    );
+    return errorResponse(request, 401, 'unauthorized', 'Sign in to continue.');
   };
 }

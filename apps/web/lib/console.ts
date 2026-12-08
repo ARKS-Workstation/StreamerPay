@@ -1,0 +1,535 @@
+import { randomBytes } from 'node:crypto';
+
+import {
+  MIN_FOUNDER_PASSKEYS,
+  WEBAUTHN_CHALLENGE_SECONDS,
+  type ServiceEnvironment,
+} from '@sp/config';
+import {
+  consoleRegistrationUrl,
+  consumeChallenge,
+  founderPasskeys,
+  insertPasskey,
+  issueRecoveryLink,
+  liveFounder,
+  recordPasskeyUse,
+  RecoveryTargetError,
+  signInPasskey,
+  storeChallenge,
+  usableLink,
+  useLink,
+  writeAudit,
+  type Founder,
+  type RateLimiter,
+  type Session,
+  type SessionStore,
+  type UsableLink,
+} from '@sp/db';
+import { hashSessionToken, isSessionToken } from '@sp/domain';
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import { decodeClientDataJSON } from '@simplewebauthn/server/helpers';
+import type postgres from 'postgres';
+import { z } from 'zod';
+
+import { webRateLimiter, webSessionStore, webSql } from './db';
+import { webEnvironment, webPublicOrigin } from './env';
+import { errorResponse, readJsonBody } from './http';
+import { withRateLimit } from './rate-limit';
+import { currentSession, endSession, startSession, withCookie } from './session';
+
+/**
+ * The ops console's sign-in, server side (plan 3.4 Auth, 3.9): founders register passkeys through
+ * a one-time link (an invite or an owner's recovery link) or, once signed in, add another; they
+ * sign in with a passkey, which starts a `passkey` session; console routes take only those.
+ * WebAuthn is checked with @simplewebauthn/server against PUBLIC_ORIGIN, with user verification
+ * required, and every challenge is used once.
+ */
+
+export interface ConsoleDeps {
+  sql: postgres.Sql;
+  sessions: SessionStore;
+  limiter: RateLimiter;
+  /** PUBLIC_ORIGIN: the WebAuthn origin, and its host the relying-party ID. */
+  origin: string;
+  env: Pick<ServiceEnvironment, 'TRUSTED_PROXY_HEADER'>;
+  clock?: () => Date;
+}
+
+/** The web app's own dependencies, created on first use. */
+export function webConsoleDeps(): ConsoleDeps {
+  return {
+    sql: webSql(),
+    sessions: webSessionStore(),
+    limiter: webRateLimiter(),
+    origin: webPublicOrigin(),
+    env: webEnvironment(),
+  };
+}
+
+const RP_NAME = 'StreamerPay';
+const BODY_LIMIT = 65_536;
+
+/** A founder's WebAuthn user handle: the 16 bytes of their account ID. */
+export function userHandle(userId: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(Buffer.from(userId.replaceAll('-', ''), 'hex'));
+}
+
+const base64url = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[A-Za-z0-9_-]+$/);
+
+const credentialFields = {
+  id: base64url(1364),
+  rawId: base64url(1364),
+  type: z.literal('public-key'),
+  authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
+  clientExtensionResults: z.record(z.string(), z.unknown()),
+};
+
+const registrationResponse = z.object({
+  ...credentialFields,
+  response: z.object({
+    clientDataJSON: base64url(4096),
+    attestationObject: base64url(16_384),
+    authenticatorData: base64url(8192).optional(),
+    transports: z.array(z.string().max(32)).max(10).optional(),
+    publicKeyAlgorithm: z.number().int().optional(),
+    publicKey: base64url(4096).optional(),
+  }),
+});
+
+const authenticationResponse = z.object({
+  ...credentialFields,
+  response: z.object({
+    clientDataJSON: base64url(4096),
+    authenticatorData: base64url(8192),
+    signature: base64url(2048),
+    userHandle: base64url(128).optional(),
+  }),
+});
+
+const linkToken = z.string().max(128);
+
+async function parse<T>(
+  request: Request,
+  schema: z.ZodType<T>,
+): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
+  const body = await readJsonBody(request, BODY_LIMIT);
+  if (!body.ok) return body;
+  const parsed = schema.safeParse(body.value);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      response: errorResponse(request, 400, 'invalid_request', 'The request is malformed.'),
+    };
+  }
+  return { ok: true, value: parsed.data };
+}
+
+/** The challenge a WebAuthn response answers, or null for a client data blob we cannot read. */
+function answeredChallenge(clientDataJSON: string): string | null {
+  try {
+    const { challenge } = decodeClientDataJSON(clientDataJSON);
+    return typeof challenge === 'string' ? challenge : null;
+  } catch {
+    return null;
+  }
+}
+
+const challengeUnusable = (request: Request) =>
+  errorResponse(request, 400, 'challenge_unusable', 'This attempt timed out. Start again.');
+
+const linkUnusable = (request: Request) =>
+  errorResponse(
+    request,
+    410,
+    'link_unusable',
+    'This link has expired or was already used. Ask another owner for a new one.',
+  );
+
+const passkeyRefused = (request: Request) =>
+  errorResponse(request, 401, 'passkey_refused', 'That passkey could not sign you in.');
+
+/**
+ * The signed-in founder for a console request: a passkey session whose account is still a live
+ * founder. Otherwise the answer to send: 401 without a passkey session, 403 for one that is not a
+ * founder's any more.
+ */
+export async function consoleFounder(
+  request: Request,
+  deps: ConsoleDeps,
+): Promise<{ session: Session; founder: Founder } | Response> {
+  const session = await currentSession(request.headers, deps.sessions);
+  if (!session || session.method !== 'passkey') {
+    return errorResponse(request, 401, 'unauthorized', 'Sign in to the console with a passkey.');
+  }
+  const founder = await liveFounder(deps.sql, session.userId);
+  if (!founder) {
+    return errorResponse(request, 403, 'forbidden', 'This account is not an owner.');
+  }
+  return { session, founder };
+}
+
+/** Wraps a console route handler: it runs only for a founder signed in with a passkey. */
+export function withConsole<Context>(
+  handler: (
+    request: Request,
+    context: Context,
+    who: { session: Session; founder: Founder },
+  ) => Response | Promise<Response>,
+  deps: () => ConsoleDeps = webConsoleDeps,
+) {
+  return async (request: Request, context: Context): Promise<Response> => {
+    const who = await consoleFounder(request, deps());
+    return who instanceof Response ? who : handler(request, context, who);
+  };
+}
+
+const passkeyState = (count: number) => ({
+  passkeys: count,
+  needsAnotherPasskey: count < MIN_FOUNDER_PASSKEYS,
+});
+
+class LinkAlreadyUsed extends Error {}
+class CounterRefused extends Error {}
+
+const isPgError = (error: unknown, code: string): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
+
+/** The console's sign-in route handlers, for `app/console/api`. */
+export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
+  const limited = (handler: (request: Request) => Promise<Response>) => {
+    return async (request: Request): Promise<Response> => {
+      const deps = getDeps();
+      return withRateLimit('console.passkey', handler, { limiter: deps.limiter, env: deps.env })(
+        request,
+        {},
+      );
+    };
+  };
+  const now = (deps: ConsoleDeps) => (deps.clock ?? (() => new Date()))();
+  const rpID = (deps: ConsoleDeps) => new URL(deps.origin).hostname;
+
+  return {
+    /** POST: options to register a passkey, through a link or for the signed-in founder. */
+    registrationOptions: limited(async (request) => {
+      const deps = getDeps();
+      const body = await parse(request, z.object({ link: linkToken.optional() }));
+      if (!body.ok) return body.response;
+      const at = now(deps);
+
+      let userId: string;
+      let link: UsableLink | null = null;
+      if (body.value.link !== undefined) {
+        link = await usableLink(deps.sql, body.value.link, at);
+        if (!link) return linkUnusable(request);
+        userId = link.userId;
+      } else {
+        const who = await consoleFounder(request, deps);
+        if (who instanceof Response) return who;
+        userId = who.founder.userId;
+      }
+      const founder = await liveFounder(deps.sql, userId);
+      if (!founder) return linkUnusable(request);
+      const existing = await founderPasskeys(deps.sql, userId);
+
+      const options = await generateRegistrationOptions({
+        rpName: RP_NAME,
+        rpID: rpID(deps),
+        userName: founder.email,
+        userDisplayName: founder.email,
+        userID: userHandle(userId),
+        challenge: randomBytes(32),
+        timeout: WEBAUTHN_CHALLENGE_SECONDS * 1000,
+        attestationType: 'none',
+        excludeCredentials: existing.map((p) => ({ id: p.id, transports: p.transports })),
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      });
+      await storeChallenge(deps.sql, {
+        challenge: options.challenge,
+        purpose: 'registration',
+        userId,
+        linkTokenHash: link?.tokenHash ?? null,
+        now: at,
+      });
+      return Response.json(options, { headers: { 'Cache-Control': 'no-store' } });
+    }),
+
+    /**
+     * POST: registers the passkey. Through a link, the link is used up and the founder is signed
+     * in; otherwise the signed-in founder adds another passkey.
+     */
+    register: limited(async (request) => {
+      const deps = getDeps();
+      const body = await parse(
+        request,
+        z.object({
+          link: linkToken.optional(),
+          name: z.string().trim().min(1).max(64).optional(),
+          response: registrationResponse,
+        }),
+      );
+      if (!body.ok) return body.response;
+      const at = now(deps);
+
+      const challenge = answeredChallenge(body.value.response.response.clientDataJSON);
+      const consumed = challenge
+        ? await consumeChallenge(deps.sql, challenge, 'registration', at)
+        : null;
+      if (!challenge || !consumed?.userId) return challengeUnusable(request);
+      const userId = consumed.userId;
+
+      let link: UsableLink | null = null;
+      if (consumed.linkTokenHash) {
+        const presented = body.value.link;
+        if (!isSessionToken(presented) || hashSessionToken(presented) !== consumed.linkTokenHash) {
+          return linkUnusable(request);
+        }
+        link = await usableLink(deps.sql, presented, at);
+        if (!link || link.userId !== userId) return linkUnusable(request);
+      } else {
+        const who = await consoleFounder(request, deps);
+        if (who instanceof Response) return who;
+        if (who.founder.userId !== userId) return challengeUnusable(request);
+      }
+
+      let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
+      try {
+        verification = await verifyRegistrationResponse({
+          response: body.value.response as RegistrationResponseJSON,
+          expectedChallenge: challenge,
+          expectedOrigin: deps.origin,
+          expectedRPID: rpID(deps),
+          requireUserVerification: true,
+        });
+      } catch {
+        verification = { verified: false };
+      }
+      if (!verification.verified) {
+        return errorResponse(
+          request,
+          400,
+          'passkey_refused',
+          'That passkey could not be registered. Try again.',
+        );
+      }
+      const info = verification.registrationInfo;
+
+      let count = 0;
+      try {
+        await deps.sql.begin(async (tx) => {
+          if (link && !(await useLink(tx, link.tokenHash, at))) throw new LinkAlreadyUsed();
+          count = (await founderPasskeys(tx, userId)).length + 1;
+          const name = body.value.name ?? `Passkey ${count}`;
+          await insertPasskey(
+            tx,
+            {
+              id: info.credential.id,
+              userId,
+              publicKey: info.credential.publicKey,
+              signCount: info.credential.counter,
+              transports: info.credential.transports ?? [],
+              deviceType: info.credentialDeviceType,
+              backedUp: info.credentialBackedUp,
+              name,
+            },
+            at,
+          );
+          await writeAudit(
+            tx,
+            {
+              actor: `founder:${userId}`,
+              action: 'console.passkey.register',
+              entity: `founder:${userId}`,
+              after: { passkey: info.credential.id, name, via: link?.kind ?? 'session' },
+            },
+            at,
+          );
+        });
+      } catch (error) {
+        if (error instanceof LinkAlreadyUsed) return linkUnusable(request);
+        if (isPgError(error, '23505')) {
+          return errorResponse(request, 409, 'conflict', 'That passkey is already registered.');
+        }
+        throw error;
+      }
+
+      const response = Response.json(
+        { registered: true, ...passkeyState(count) },
+        { status: 201, headers: { 'Cache-Control': 'no-store' } },
+      );
+      if (!link) return response;
+      const { setCookie } = await startSession(
+        request,
+        { userId, method: 'passkey' },
+        deps.sessions,
+      );
+      return withCookie(response, setCookie);
+    }),
+
+    /** POST: options to sign in with any registered passkey (a discoverable credential). */
+    signInOptions: limited(async () => {
+      const deps = getDeps();
+      const options = await generateAuthenticationOptions({
+        rpID: rpID(deps),
+        challenge: randomBytes(32),
+        timeout: WEBAUTHN_CHALLENGE_SECONDS * 1000,
+        userVerification: 'required',
+      });
+      await storeChallenge(deps.sql, {
+        challenge: options.challenge,
+        purpose: 'authentication',
+        now: now(deps),
+      });
+      return Response.json(options, { headers: { 'Cache-Control': 'no-store' } });
+    }),
+
+    /** POST: checks the passkey's signature and starts a passkey session. */
+    signIn: limited(async (request) => {
+      const deps = getDeps();
+      const body = await parse(request, z.object({ response: authenticationResponse }));
+      if (!body.ok) return body.response;
+      const at = now(deps);
+      const response = body.value.response as AuthenticationResponseJSON;
+
+      const challenge = answeredChallenge(response.response.clientDataJSON);
+      const consumed = challenge
+        ? await consumeChallenge(deps.sql, challenge, 'authentication', at)
+        : null;
+      if (!challenge || !consumed) return challengeUnusable(request);
+
+      const passkey = await signInPasskey(deps.sql, response.id);
+      if (!passkey || !(await liveFounder(deps.sql, passkey.userId))) {
+        return passkeyRefused(request);
+      }
+      const handle = Buffer.from(userHandle(passkey.userId)).toString('base64url');
+      if (response.response.userHandle !== undefined && response.response.userHandle !== handle) {
+        return passkeyRefused(request);
+      }
+
+      let newCounter: number;
+      try {
+        const verification = await verifyAuthenticationResponse({
+          response,
+          expectedChallenge: challenge,
+          expectedOrigin: deps.origin,
+          expectedRPID: rpID(deps),
+          credential: {
+            id: passkey.id,
+            publicKey: new Uint8Array(passkey.publicKey),
+            counter: passkey.signCount,
+            transports: passkey.transports,
+          },
+          requireUserVerification: true,
+        });
+        if (!verification.verified) return passkeyRefused(request);
+        newCounter = verification.authenticationInfo.newCounter;
+      } catch {
+        return passkeyRefused(request);
+      }
+
+      let count = 0;
+      try {
+        await deps.sql.begin(async (tx) => {
+          if (!(await recordPasskeyUse(tx, passkey.id, newCounter, at))) {
+            throw new CounterRefused();
+          }
+          count = (await founderPasskeys(tx, passkey.userId)).length;
+          await writeAudit(
+            tx,
+            {
+              actor: `founder:${passkey.userId}`,
+              action: 'console.sign_in',
+              entity: `founder:${passkey.userId}`,
+              after: { passkey: passkey.id },
+            },
+            at,
+          );
+        });
+      } catch (error) {
+        if (error instanceof CounterRefused) return passkeyRefused(request);
+        throw error;
+      }
+
+      const { setCookie } = await startSession(
+        request,
+        { userId: passkey.userId, method: 'passkey' },
+        deps.sessions,
+      );
+      return withCookie(
+        Response.json(
+          { signedIn: true, ...passkeyState(count) },
+          { headers: { 'Cache-Control': 'no-store' } },
+        ),
+        setCookie,
+      );
+    }),
+
+    /** POST: signs out of the console (and the site). */
+    signOut: async (request: Request): Promise<Response> => {
+      const deps = getDeps();
+      const cleared = await endSession(request, deps.sessions);
+      return withCookie(Response.json({ signedOut: true }), cleared);
+    },
+
+    /** GET: the signed-in founder, and whether they still need a second passkey. */
+    session: (request: Request) =>
+      withConsole<object>(async (_request, _context, { session, founder }) => {
+        const passkeys = await founderPasskeys(getDeps().sql, founder.userId);
+        return Response.json(
+          {
+            userId: founder.userId,
+            email: founder.email,
+            idleExpiresAt: session.idleExpiresAt.toISOString(),
+            absoluteExpiresAt: session.absoluteExpiresAt.toISOString(),
+            ...passkeyState(passkeys.length),
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }, getDeps)(request, {}),
+
+    /**
+     * POST: a recovery registration link for another owner who lost their passkeys (3.9). Owners
+     * only, with a reason, and audited; the link is shown once and works once, within a day.
+     */
+    recoveryLink: (request: Request, targetUserId: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        if (!z.uuid().safeParse(targetUserId).success) {
+          return errorResponse(request, 404, 'not_found', 'No other owner has that ID.');
+        }
+        const body = await parse(request, z.object({ reason: z.string().trim().min(1).max(500) }));
+        if (!body.ok) return body.response;
+        try {
+          const link = await issueRecoveryLink(deps.sql, {
+            issuerId: founder.userId,
+            targetUserId,
+            reason: body.value.reason,
+            now: now(deps),
+          });
+          return Response.json(
+            {
+              url: consoleRegistrationUrl(deps.origin, link.token),
+              expiresAt: link.expiresAt.toISOString(),
+            },
+            { status: 201, headers: { 'Cache-Control': 'no-store' } },
+          );
+        } catch (error) {
+          if (error instanceof RecoveryTargetError) {
+            return errorResponse(request, 404, 'not_found', 'No other owner has that ID.');
+          }
+          throw error;
+        }
+      }, getDeps)(request, {}),
+  };
+}

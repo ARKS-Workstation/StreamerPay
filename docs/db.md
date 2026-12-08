@@ -155,6 +155,26 @@ Migration `0016_sessions` (plan 3.4 Auth). Both services sign people in through 
 - `sp_app` may update only `last_seen_at`, `idle_expires_at` and `revoked_at`; a CHECK keeps the idle limit within the absolute one, and a trigger keeps a revoked session revoked. These guard against application bugs: `sp_app` still inserts sessions at sign-in and deletes ended ones. The worker's `session-prune` job deletes sessions 30 days after they ended, daily.
 - **CSRF.** Every request that is not GET, HEAD or OPTIONS passes `checkCsrf` in `@sp/domain`: `Sec-Fetch-Site` must be `same-origin` (or `none`, a request the person started), and without it `Origin` must equal `PUBLIC_ORIGIN`; a request with neither header is refused. The web app checks in `proxy.ts`, before any route handler or Server Action; the api checks in an `onRequest` hook. Machine routes opt out with route config `csrf: false` (the `/webhooks` scope does this for all its routes), and such a route cannot read the session cookie. A refusal is 403 `csrf_refused`. The OAuth callback is a GET and is protected by its signed `state` instead (M1a).
 
+## Console passkeys
+
+Migration `0017_console_passkeys` (plan 3.4 Auth, 3.9). Founders sign in to the ops console with passkeys only; the server side is `apps/web/lib/console.ts` (WebAuthn through `@simplewebauthn/server`) and `packages/db/src/console.ts`, under `/console/api`:
+
+| Route                                                            | What it does                                                                                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `POST /console/api/passkeys/options`                             | Registration options, through a link (`{ link }`) or, signed in, for another passkey        |
+| `POST /console/api/passkeys`                                     | Registers the passkey; through a link this uses the link up and signs the founder in        |
+| `POST /console/api/sign-in/options`, `POST /console/api/sign-in` | Sign-in with any registered passkey (a discoverable credential); starts a `passkey` session |
+| `POST /console/api/sign-out`                                     | Signs out                                                                                   |
+| `GET /console/api/session`                                       | The signed-in founder and whether they still need a second passkey                          |
+| `POST /console/api/founders/{userId}/recovery-link`              | A recovery link for another owner, with a reason (3.9)                                      |
+
+- **Founders only.** `passkey_credentials`, `console_registration_links` and `webauthn_challenges` all reference `founders`, which only the owners fill, so no one else can hold a passkey or a link. Console routes take a `passkey` session of a live founder: 401 without one, 403 if the account is no longer a founder.
+- **Invites.** `pnpm console:invite <email>` runs with the privileged connection the migrations use (`DATABASE_URL`) and `PUBLIC_ORIGIN`: it creates the account if needed, adds it to `founders`, writes `console.invite` to the audit log and prints a link, `<PUBLIC_ORIGIN>/console/register#<token>`. The token sits in the fragment, so it never reaches a server log or a Referer.
+- **Links.** An invite or recovery link works once, within a day (`CONSOLE_LINK_SECONDS`); only its hash is stored. A recovery link is for another owner only, its issuer must be a live founder (the database checks both), and it is audited (`console.recovery_link.issue`) with the reason.
+- **Challenges.** Each ceremony gets 32 random bytes, stored with its purpose (and for a registration, the founder and the link), used once within five minutes. The challenge is used up before the response is checked, so a failed attempt cannot be retried with it. The worker deletes challenges a day after they expire.
+- **Checks.** The response must come from `PUBLIC_ORIGIN` with its host as the relying-party ID, with user verification (a PIN or biometric), and a sign-in's user handle must match the passkey's founder. A passkey's signature counter only moves forward (`recordPasskeyUse`, and a trigger), so a replayed or cloned authenticator is refused; a counter of 0 means the authenticator keeps none. Registrations and sign-ins are audited (`console.passkey.register`, `console.sign_in`). The passkey routes share one rate limit (`console.passkey`, 30 per IP per 15 minutes).
+- **Tests** verify a registration and three sign-ins recorded from Chromium's virtual authenticator (`apps/web/test-fixtures/passkey.json`, re-recorded with `record-passkeys.ts` there).
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

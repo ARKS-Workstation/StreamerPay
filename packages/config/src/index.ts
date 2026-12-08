@@ -31,3 +31,4 @@ export {
   type SessionMethod,
   type SessionPolicy,
 } from './sessions';
+export { CONSOLE_LINK_SECONDS, MIN_FOUNDER_PASSKEYS, WEBAUTHN_CHALLENGE_SECONDS } from './console';

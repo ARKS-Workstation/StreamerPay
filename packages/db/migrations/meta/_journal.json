@@ -120,6 +120,13 @@
       "when": 1796726266347,
       "tag": "0016_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796729433973,
+      "tag": "0017_console_passkeys",
+      "breakpoints": true
     }
   ]
 }

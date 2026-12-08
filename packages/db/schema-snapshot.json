@@ -117,6 +117,34 @@
       ],
       "triggers": []
     },
+    "console_registration_links": {
+      "columns": [
+        "token_hash text not null",
+        "user_id uuid not null",
+        "kind text not null",
+        "created_by text not null",
+        "created_at timestamptz not null default now()",
+        "expires_at timestamptz not null",
+        "used_at timestamptz"
+      ],
+      "constraints": [
+        "console_registration_links_check: CHECK (((expires_at > created_at) AND (expires_at <= (created_at + '7 days'::interval))))",
+        "console_registration_links_check1: CHECK (((kind = 'recovery'::text) = (created_by ~~ 'founder:%'::text)))",
+        "console_registration_links_check2: CHECK ((created_by <> ('founder:'::text || (user_id)::text)))",
+        "console_registration_links_created_by_check: CHECK ((created_by ~ '^(system|founder):.+$'::text))",
+        "console_registration_links_kind_check: CHECK ((kind = ANY (ARRAY['invite'::text, 'recovery'::text])))",
+        "console_registration_links_pkey: PRIMARY KEY (token_hash)",
+        "console_registration_links_token_hash_check: CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))",
+        "console_registration_links_user_id_fkey: FOREIGN KEY (user_id) REFERENCES founders(user_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX console_registration_links_pkey ON public.console_registration_links USING btree (token_hash)",
+        "CREATE INDEX console_registration_links_user ON public.console_registration_links USING btree (user_id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER console_registration_links_check BEFORE INSERT OR UPDATE ON public.console_registration_links FOR EACH ROW EXECUTE FUNCTION console_registration_links_check()"
+      ]
+    },
     "crash_reports": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -953,6 +981,38 @@
       ],
       "triggers": []
     },
+    "passkey_credentials": {
+      "columns": [
+        "id text not null",
+        "user_id uuid not null",
+        "public_key bytea not null",
+        "sign_count int8 not null",
+        "transports _text not null default '{}'::text[]",
+        "device_type text not null",
+        "backed_up bool not null",
+        "name text not null",
+        "created_at timestamptz not null default now()",
+        "last_used_at timestamptz",
+        "revoked_at timestamptz"
+      ],
+      "constraints": [
+        "passkey_credentials_device_type_check: CHECK ((device_type = ANY (ARRAY['singleDevice'::text, 'multiDevice'::text])))",
+        "passkey_credentials_id_check: CHECK (((id ~ '^[A-Za-z0-9_-]+$'::text) AND ((char_length(id) >= 22) AND (char_length(id) <= 1364))))",
+        "passkey_credentials_name_check: CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64)))",
+        "passkey_credentials_pkey: PRIMARY KEY (id)",
+        "passkey_credentials_public_key_check: CHECK (((octet_length(public_key) >= 16) AND (octet_length(public_key) <= 2048)))",
+        "passkey_credentials_sign_count_check: CHECK ((sign_count >= 0))",
+        "passkey_credentials_transports_check: CHECK ((transports <@ ARRAY['ble'::text, 'cable'::text, 'hybrid'::text, 'internal'::text, 'nfc'::text, 'smart-card'::text, 'usb'::text]))",
+        "passkey_credentials_user_id_fkey: FOREIGN KEY (user_id) REFERENCES founders(user_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX passkey_credentials_pkey ON public.passkey_credentials USING btree (id)",
+        "CREATE INDEX passkey_credentials_user ON public.passkey_credentials USING btree (user_id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER passkey_credentials_forward BEFORE UPDATE ON public.passkey_credentials FOR EACH ROW EXECUTE FUNCTION passkey_credentials_forward()"
+      ]
+    },
     "payout_batches": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1522,6 +1582,34 @@
       ],
       "triggers": []
     },
+    "webauthn_challenges": {
+      "columns": [
+        "challenge text not null",
+        "purpose text not null",
+        "user_id uuid",
+        "link_token_hash text",
+        "created_at timestamptz not null default now()",
+        "expires_at timestamptz not null",
+        "used_at timestamptz"
+      ],
+      "constraints": [
+        "webauthn_challenges_challenge_check: CHECK ((challenge ~ '^[A-Za-z0-9_-]{43}$'::text))",
+        "webauthn_challenges_check: CHECK (((expires_at > created_at) AND (expires_at <= (created_at + '00:15:00'::interval))))",
+        "webauthn_challenges_check1: CHECK (((purpose = 'registration'::text) = (user_id IS NOT NULL)))",
+        "webauthn_challenges_check2: CHECK (((link_token_hash IS NULL) OR (purpose = 'registration'::text)))",
+        "webauthn_challenges_link_token_hash_fkey: FOREIGN KEY (link_token_hash) REFERENCES console_registration_links(token_hash)",
+        "webauthn_challenges_pkey: PRIMARY KEY (challenge)",
+        "webauthn_challenges_purpose_check: CHECK ((purpose = ANY (ARRAY['registration'::text, 'authentication'::text])))",
+        "webauthn_challenges_user_id_fkey: FOREIGN KEY (user_id) REFERENCES founders(user_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX webauthn_challenges_expiry ON public.webauthn_challenges USING btree (expires_at)",
+        "CREATE UNIQUE INDEX webauthn_challenges_pkey ON public.webauthn_challenges USING btree (challenge)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER webauthn_challenges_once BEFORE UPDATE ON public.webauthn_challenges FOR EACH ROW EXECUTE FUNCTION webauthn_challenges_once()"
+      ]
+    },
     "worker_heartbeats": {
       "columns": [
         "worker text not null",
@@ -1539,6 +1627,7 @@
   },
   "functions": [
     "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1b2b6fe93837af40a831b9e45dd56e14",
+    "console_registration_links_check() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=7b1dd3e589beaf991df40bf72ba04360",
     "correct_referral(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=45979f4fc4a67de7b5508989516d1b36",
     "creator_codes_never_deleted() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=ee886e257d1345cafd2254a6f707bac4",
     "creator_codes_store_in_capitals() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=eeea4b4385e084c1803f43c6627fc497",
@@ -1569,6 +1658,7 @@
     "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b9ea9605e50f720461a594ea43d79c",
     "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e5cc1498167aba6ffc2b708c9d7fc1a9",
     "orders_paid_locks() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f87b5cac3e10e997e7b0d46460358eea",
+    "passkey_credentials_forward() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=3bc217c6f967bd11bb4fe03813df7a76",
     "payout_batches_forward() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=d067d24855705a153bc87fe49ca471c9",
     "payout_batches_new() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=eba7d9665cf71bd4dcd79a1ffcd9800c",
     "payout_items_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3c447a938bdb3f5bb6c9f294203b4180",
@@ -1582,7 +1672,8 @@
     "referrals_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bcf05018cd6ebe592b24f5e13972c82c",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
     "sessions_revoked_final() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
-    "uuidv7() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab"
+    "uuidv7() owner=sp_migrator acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab",
+    "webauthn_challenges_once() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"
   ],
   "grants": [
     "sp_app DELETE account_sightings",
@@ -1603,11 +1694,13 @@
     "sp_app DELETE users",
     "sp_app DELETE videos",
     "sp_app DELETE visits",
+    "sp_app DELETE webauthn_challenges",
     "sp_app INSERT account_sightings",
     "sp_app INSERT api_idempotency",
     "sp_app INSERT audit_log",
     "sp_app INSERT channels",
     "sp_app INSERT command_hits",
+    "sp_app INSERT console_registration_links",
     "sp_app INSERT crash_reports",
     "sp_app INSERT creator_boosts",
     "sp_app INSERT creator_codes",
@@ -1633,6 +1726,7 @@
     "sp_app INSERT oauth_identities",
     "sp_app INSERT orders",
     "sp_app INSERT overlay_tokens",
+    "sp_app INSERT passkey_credentials",
     "sp_app INSERT payout_batches",
     "sp_app INSERT payout_items",
     "sp_app INSERT payout_profiles",
@@ -1652,12 +1746,14 @@
     "sp_app INSERT users",
     "sp_app INSERT videos",
     "sp_app INSERT visits",
+    "sp_app INSERT webauthn_challenges",
     "sp_app INSERT worker_heartbeats",
     "sp_app SELECT account_sightings",
     "sp_app SELECT api_idempotency",
     "sp_app SELECT audit_log",
     "sp_app SELECT channels",
     "sp_app SELECT command_hits",
+    "sp_app SELECT console_registration_links",
     "sp_app SELECT crash_reports",
     "sp_app SELECT creator_boosts",
     "sp_app SELECT creator_codes",
@@ -1684,6 +1780,7 @@
     "sp_app SELECT oauth_identities",
     "sp_app SELECT orders",
     "sp_app SELECT overlay_tokens",
+    "sp_app SELECT passkey_credentials",
     "sp_app SELECT payout_batches",
     "sp_app SELECT payout_items",
     "sp_app SELECT payout_profiles",
@@ -1705,12 +1802,14 @@
     "sp_app SELECT users",
     "sp_app SELECT videos",
     "sp_app SELECT visits",
+    "sp_app SELECT webauthn_challenges",
     "sp_app SELECT worker_heartbeats",
     "sp_app UPDATE account_sightings",
     "sp_app UPDATE api_idempotency(response)",
     "sp_app UPDATE api_idempotency(status_code)",
     "sp_app UPDATE channels",
     "sp_app UPDATE command_hits",
+    "sp_app UPDATE console_registration_links(used_at)",
     "sp_app UPDATE creator_codes(is_primary)",
     "sp_app UPDATE creators(activated_at)",
     "sp_app UPDATE creators(first_payout_at)",
@@ -1762,6 +1861,10 @@
     "sp_app UPDATE orders(total_cents)",
     "sp_app UPDATE orders(withdrawal_consent_at)",
     "sp_app UPDATE overlay_tokens",
+    "sp_app UPDATE passkey_credentials(last_used_at)",
+    "sp_app UPDATE passkey_credentials(name)",
+    "sp_app UPDATE passkey_credentials(revoked_at)",
+    "sp_app UPDATE passkey_credentials(sign_count)",
     "sp_app UPDATE payout_batches",
     "sp_app UPDATE payout_items",
     "sp_app UPDATE payout_profiles(needs_update_at)",
@@ -1787,6 +1890,7 @@
     "sp_app UPDATE users",
     "sp_app UPDATE videos",
     "sp_app UPDATE visits",
+    "sp_app UPDATE webauthn_challenges(used_at)",
     "sp_app UPDATE worker_heartbeats",
     "sp_definer INSERT audit_log",
     "sp_definer INSERT referral_voids",

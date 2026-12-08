@@ -5,6 +5,7 @@
  */
 export * from './audit';
 export * from './commerce';
+export * from './console';
 export * from './game';
 export * from './ledger';
 export * from './messages';
