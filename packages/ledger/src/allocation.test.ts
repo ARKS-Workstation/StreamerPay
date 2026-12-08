@@ -30,6 +30,12 @@ function amountsByAccount(lines: AllocationLine[]): Record<string, bigint> {
   return totals;
 }
 
+function posted2(n: bigint, rates: SplitRates): AllocationLine[] {
+  const result = allocate({ n, attribution: 'credited', referred: false, rates });
+  if (result.kind !== 'post') throw new Error(`expected lines, got ${result.kind}`);
+  return result.lines;
+}
+
 function posted(n: bigint, attribution: Attribution, referred: boolean): AllocationLine[] {
   const result = allocate({ n, attribution, referred, rates: RATES });
   if (result.kind !== 'post') throw new Error(`expected lines, got ${result.kind}`);
@@ -39,8 +45,7 @@ function posted(n: bigint, attribution: Attribution, referred: boolean): Allocat
 /** The streamer's and publisher's totals after a boost top-up, as plan 5.4 lists them. */
 function withBoost(n: bigint, referred: boolean): Record<string, bigint> {
   const sale = posted(n, 'credited', referred);
-  const commission = sale.find((l) => l.line === 'commission')?.amount ?? 0n;
-  return amountsByAccount([...sale, ...boostTopUp(n, commission, RATES)]);
+  return amountsByAccount([...sale, ...boostTopUp(n, sale, RATES)]);
 }
 
 describe('allocation (plan 5.2-5.4)', () => {
@@ -75,8 +80,7 @@ describe('allocation (plan 5.2-5.4)', () => {
     });
     expect(groupKeeps(boostedReferred)).toBe(1143n);
 
-    const commission = 762n;
-    expect(boostTopUp(n, commission, RATES)[0]?.amount).toBe(508n); // the $5.08 top-up
+    expect(boostTopUp(n, posted(n, 'credited', false), RATES)[0]?.amount).toBe(508n); // $5.08
   });
 
   it('AT-01 reproduces the cozy, SZR and no-code examples to the cent', () => {
@@ -121,8 +125,7 @@ describe('allocation (plan 5.2-5.4)', () => {
           if (sumLines(sale) !== n) return false;
           let all = sale;
           if (boost && attribution === 'credited') {
-            const commission = sale.find((l) => l.line === 'commission')?.amount ?? -1n;
-            const topUp = boostTopUp(n, commission, RATES);
+            const topUp = boostTopUp(n, sale, RATES);
             if (sumLines(topUp) !== 0n) return false;
             all = [...sale, ...topUp];
             if (amountsByAccount(all).creator !== bpsOf(n, 5000n)) return false;
@@ -139,13 +142,13 @@ describe('allocation (plan 5.2-5.4)', () => {
     const sale = posted(801n, 'credited', false);
     const commission = sale.find((l) => l.line === 'commission')?.amount ?? 0n;
     expect(commission).toBe(240n);
-    const topUp = boostTopUp(801n, commission, RATES);
+    const topUp = boostTopUp(801n, sale, RATES);
     expect(topUp[0]?.amount).toBe(161n);
     expect(commission + (topUp[0]?.amount ?? 0n)).toBe(401n);
   });
 
-  it('gives no streamer or referrer line on self-purchases and orders with no code', () => {
-    for (const attribution of ['self_purchase', 'no_code'] as const) {
+  it('gives no streamer or referrer line on self-purchases, orders with no code and free copies', () => {
+    for (const attribution of ['self_purchase', 'no_code', 'free_copy'] as const) {
       const lines = posted(2540n, attribution, true);
       expect(lines.map((l) => l.account)).toEqual(['platform', 'publisher']);
       expect(amountsByAccount(lines)).toEqual({
@@ -155,6 +158,16 @@ describe('allocation (plan 5.2-5.4)', () => {
         publisher: 2413n,
       });
     }
+  });
+
+  it('posts a platform line of 0 on a referred sale (plan 5.2 step 8)', () => {
+    const lines = posted(2540n, 'credited', true);
+    expect(lines.map((l) => [l.line, l.amount])).toEqual([
+      ['commission', 762n],
+      ['referral', 127n],
+      ['platform_share', 0n],
+      ['publisher_share', 1651n],
+    ]);
   });
 
   it('marks the referral line as computed from the commission (one level, plan 5.2)', () => {
@@ -169,33 +182,99 @@ describe('allocation (plan 5.2-5.4)', () => {
     expect(lines.filter((l) => l.account === 'referrer')).toHaveLength(1);
   });
 
-  it('posts nothing and flags the order when N is zero or less', () => {
-    for (const n of [0n, -1n, -2540n]) {
-      expect(allocate({ n, attribution: 'credited', referred: false, rates: RATES })).toEqual({
-        kind: 'flag',
-        reason: 'non_positive_n',
-      });
+  it('posts nothing and flags the order when N is zero or less, whatever the attribution', () => {
+    const attributions: Attribution[] = ['credited', 'self_purchase', 'no_code', 'free_copy'];
+    for (const attribution of attributions) {
+      for (const n of [0n, -1n, -2540n]) {
+        expect(allocate({ n, attribution, referred: true, rates: RATES })).toEqual({
+          kind: 'flag',
+          reason: 'non_positive_n',
+        });
+      }
     }
   });
 
-  it('posts nothing for a free review copy', () => {
-    expect(allocate({ n: 0n, attribution: 'free_copy', referred: false, rates: RATES })).toEqual({
-      kind: 'none',
-      reason: 'free_copy',
+  it('boosts only a credited sale with its own commission line', () => {
+    for (const attribution of ['no_code', 'self_purchase', 'free_copy'] as const) {
+      expect(() => boostTopUp(1n, posted(1n, attribution, false), RATES)).toThrow(/credited/);
+      expect(() => boostTopUp(2540n, posted(2540n, attribution, true), RATES)).toThrow(/credited/);
+    }
+    const sale = posted(2540n, 'credited', false);
+    const tampered = sale.map((l) =>
+      l.line === 'commission'
+        ? { ...l, amount: 700n }
+        : l.line === 'publisher_share'
+          ? { ...l, amount: 1713n }
+          : l,
+    );
+    expect(() => boostTopUp(2540n, tampered, RATES)).toThrow(/streamer share/);
+    expect(() => boostTopUp(2541n, sale, RATES)).toThrow(/sum to N/);
+    expect(() => boostTopUp(0n, [], RATES)).toThrow(RangeError);
+  });
+
+  it('rejects rates that could allocate more than N, including exactly 100% with two shares', () => {
+    const over = [
+      { ...RATES, boost_creator_bps: 9600n },
+      { ...RATES, boost_creator_bps: 9500n }, // 9500 + 500 = 100%: 10 cents could post 11
+      { creator_bps: 5000n, platform_bps: 5000n, referral_bps: 5000n, boost_creator_bps: 5000n },
+      { creator_bps: 3000n, platform_bps: 5000n, referral_bps: 0n, boost_creator_bps: 5000n },
+    ];
+    for (const rates of over) {
+      expect(() => allocate({ n: 10n, attribution: 'credited', referred: false, rates })).toThrow(
+        /more than N/,
+      );
+    }
+  });
+
+  it('accepts 100% to the streamer when there is no third share', () => {
+    const rates = {
+      creator_bps: 10_000n,
+      platform_bps: 0n,
+      referral_bps: 0n,
+      boost_creator_bps: 10_000n,
+    };
+    const lines = posted2(1n, rates);
+    expect(amountsByAccount(lines)).toEqual({
+      creator: 1n,
+      referrer: 0n,
+      platform: 0n,
+      publisher: 0n,
     });
   });
 
-  it('refuses a boost computed from the wrong commission or rates that exceed N', () => {
-    expect(() => boostTopUp(2540n, 700n, RATES)).toThrow(RangeError);
-    expect(() => boostTopUp(0n, 0n, RATES)).toThrow(RangeError);
-    expect(() =>
-      allocate({
-        n: 100n,
-        attribution: 'credited',
-        referred: false,
-        rates: { ...RATES, boost_creator_bps: 9600n },
-      }),
-    ).toThrow(RangeError);
+  it('never over-allocates for any accepted rates (boundary property)', () => {
+    const bps = fc.bigInt({ min: 0n, max: 10_000n });
+    fc.assert(
+      fc.property(
+        fc.bigInt({ min: 1n, max: 1_000_000n }),
+        bps,
+        bps,
+        bps,
+        bps,
+        fc.boolean(),
+        (n, creator, platform, referral, boost, referred) => {
+          const rates = {
+            creator_bps: creator,
+            platform_bps: platform,
+            referral_bps: referral,
+            boost_creator_bps: boost,
+          };
+          let result;
+          try {
+            result = allocate({ n, attribution: 'credited', referred, rates });
+          } catch {
+            return true; // rejected rates are fine; accepted ones must hold
+          }
+          if (result.kind !== 'post') return false;
+          const all = [...result.lines, ...boostTopUp(n, result.lines, rates)];
+          return (
+            sumLines(result.lines) === n &&
+            Object.values(amountsByAccount(all)).every((v) => v >= 0n)
+          );
+        },
+      ),
+      { numRuns: 20_000 },
+    );
   });
 
   it('computes N and the discounted price', () => {

@@ -45,9 +45,7 @@ export type AllocationResult =
   /** Post these lines as one group; they sum to N. */
   | { kind: 'post'; lines: AllocationLine[] }
   /** N is zero or less: post nothing and flag the order for a founder (plan 5.2 step 5). */
-  | { kind: 'flag'; reason: 'non_positive_n' }
-  /** A free review copy: there is no sale to allocate (plan 6.2). */
-  | { kind: 'none'; reason: 'free_copy' };
+  | { kind: 'flag'; reason: 'non_positive_n' };
 
 function checkRates(rates: SplitRates): void {
   for (const [name, value] of Object.entries(rates)) {
@@ -58,22 +56,27 @@ function checkRates(rates: SplitRates): void {
   if (rates.boost_creator_bps < rates.creator_bps) {
     throw new RangeError('boost_creator_bps must not be below creator_bps');
   }
+  // Two shares that are each rounded half-up can take one cent more than their exact sum. So
+  // the largest streamer share plus the third share must stay below 100% when both are posted;
+  // exactly 100% is safe only when the third share is zero.
   const third = rates.referral_bps > rates.platform_bps ? rates.referral_bps : rates.platform_bps;
-  if (rates.boost_creator_bps + third > BPS_DENOMINATOR) {
-    throw new RangeError('rates would allocate more than N');
+  const total = rates.boost_creator_bps + third;
+  if (total > BPS_DENOMINATOR || (total === BPS_DENOMINATOR && third > 0n)) {
+    throw new RangeError('rates could allocate more than N');
   }
 }
 
 /**
- * Splits N for one paid order (plan 5.2 steps 6-9):
- * - credited: streamer S = rhu(N x creator_bps); referrer R = rhu(N x referral_bps) and no
- *   platform share when referred, otherwise platform = rhu(N x platform_bps);
- * - self_purchase and no_code: no streamer or referrer line, platform share only;
+ * Splits N for one paid order (plan 5.2 steps 5-9), in the plan's order:
+ * - step 5: N of zero or less posts nothing and flags the order;
+ * - credited: streamer S = rhu(N x creator_bps); when referred, the referrer gets
+ *   R = rhu(N x referral_bps) and the platform line is 0, otherwise platform = rhu(N x platform_bps);
+ * - self_purchase, no_code and free_copy: no streamer or referrer line, platform share only
+ *   (free review copies normally have no order at all, plan 6.2);
  * - the publisher takes the remainder, so the lines always sum to N.
  * One level is guaranteed here: a referral line exists only for the order's own streamer.
  */
 export function allocate(input: AllocationInput): AllocationResult {
-  if (input.attribution === 'free_copy') return { kind: 'none', reason: 'free_copy' };
   checkRates(input.rates);
   const { n, rates } = input;
   if (n <= 0n) return { kind: 'flag', reason: 'non_positive_n' };
@@ -85,13 +88,17 @@ export function allocate(input: AllocationInput): AllocationResult {
   const referrer = referred ? bpsOf(n, rates.referral_bps) : 0n;
   const platform = referred ? 0n : bpsOf(n, rates.platform_bps);
   const publisher = n - creator - referrer - platform;
+  if (publisher < 0n) {
+    // Unreachable with rates that pass checkRates; kept so a future change cannot post it.
+    throw new RangeError(`Allocation would leave the publisher at ${publisher} cents`);
+  }
 
   const lines: AllocationLine[] = [];
   if (credited) lines.push({ account: 'creator', line: 'commission', amount: creator });
   if (referred) {
     lines.push({ account: 'referrer', line: 'referral', amount: referrer, source: 'commission' });
   }
-  if (!referred) lines.push({ account: 'platform', line: 'platform_share', amount: platform });
+  lines.push({ account: 'platform', line: 'platform_share', amount: platform });
   lines.push({ account: 'publisher', line: 'publisher_share', amount: publisher });
 
   return { kind: 'post', lines };
@@ -102,14 +109,35 @@ export function allocate(input: AllocationInput): AllocationResult {
  * the sale becomes rhu(N x boost_creator_bps) exactly, and the publisher gives up the same
  * amount, so the group sums to 0. Computed as a difference, not as "add 20%", because two
  * separately rounded shares can miss the half-up 50% by a cent.
+ *
+ * Takes the sale's posted lines, so only a credited sale (one with this sale's commission
+ * line) can be boosted, and the publisher can never end up below zero for the order.
  */
-export function boostTopUp(n: bigint, commission: bigint, rates: SplitRates): AllocationLine[] {
+export function boostTopUp(
+  n: bigint,
+  saleLines: readonly AllocationLine[],
+  rates: SplitRates,
+): AllocationLine[] {
   checkRates(rates);
   if (n <= 0n) throw new RangeError('A boost needs a sale with a positive N');
-  if (commission !== bpsOf(n, rates.creator_bps)) {
-    throw new RangeError("The commission passed in is not this sale's streamer line");
+  if (sumLines(saleLines) !== n) throw new RangeError('The sale lines do not sum to N');
+
+  const commission = saleLines.filter((l) => l.account === 'creator' && l.line === 'commission');
+  if (commission.length !== 1) {
+    throw new RangeError('Only a credited sale, with one commission line, can be boosted');
   }
-  const topUp = rhu(n * rates.boost_creator_bps, BPS_DENOMINATOR) - commission;
+  const streamerLine = commission[0]?.amount ?? 0n;
+  if (streamerLine !== bpsOf(n, rates.creator_bps)) {
+    throw new RangeError("The commission line is not this sale's streamer share");
+  }
+
+  const topUp = rhu(n * rates.boost_creator_bps, BPS_DENOMINATOR) - streamerLine;
+  const publisher = saleLines
+    .filter((l) => l.account === 'publisher')
+    .reduce((total, l) => total + l.amount, 0n);
+  if (publisher - topUp < 0n) {
+    throw new RangeError(`The boost would leave the publisher at ${publisher - topUp} cents`);
+  }
   return [
     { account: 'creator', line: 'boost', amount: topUp },
     { account: 'publisher', line: 'publisher_share', amount: -topUp },
