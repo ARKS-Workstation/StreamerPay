@@ -3,4 +3,9 @@
  * the CI service when DATABASE_URL is set), and each test file that asks gets its own database.
  */
 export { DEFAULT_PG_BIN, startThrowawayCluster, type ThrowawayCluster } from './cluster.js';
-export { createTestDatabase, useTestDatabase, type TestDatabase } from './database.js';
+export {
+  createTestDatabase,
+  DATABASE_HOOK_TIMEOUT_MS,
+  useTestDatabase,
+  type TestDatabase,
+} from './database.js';

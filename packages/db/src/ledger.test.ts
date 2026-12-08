@@ -1,10 +1,13 @@
-import { useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { IdempotencyConflictError, insertEntryGroup, type LedgerGroupInput } from './ledger.js';
-import { migrate } from './migrate.js';
-import { asApp, type PaidOrderFixture as Fixture, seedPaidOrder } from './test-helpers.js';
+import {
+  asApp,
+  type PaidOrderFixture as Fixture,
+  seedPaidOrder,
+  useMigratedDatabase,
+} from './test-helpers.js';
 
 /** The worked referred horror sale (plan 5.4): 762 + 127 + 0 + 1651 = 2540. */
 function referredSale(f: Fixture, key = `alloc:${f.orderId}`): LedgerGroupInput {
@@ -42,11 +45,7 @@ function referredSale(f: Fixture, key = `alloc:${f.orderId}`): LedgerGroupInput 
 }
 
 describe('the append-only ledger (plan 4.1 Ledger, 4.2)', () => {
-  const db = useTestDatabase();
-
-  beforeAll(async () => {
-    await migrate(db.url);
-  });
+  const db = useMigratedDatabase();
 
   it('posts a group with its lines in order and links the referral to its commission', async () => {
     const f = await seedPaidOrder(db.sql, 'post');

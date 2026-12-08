@@ -1,4 +1,17 @@
+import { DATABASE_HOOK_TIMEOUT_MS, type TestDatabase, useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
+import { beforeAll } from 'vitest';
+
+import { migrate } from './migrate.js';
+
+/** The calling test file's own database, with every migration applied before its tests. */
+export function useMigratedDatabase(): TestDatabase {
+  const db = useTestDatabase();
+  beforeAll(async () => {
+    await migrate(db.url);
+  }, DATABASE_HOOK_TIMEOUT_MS);
+  return db;
+}
 
 /** Runs `body` as the application role inside a transaction that is always rolled back. */
 export async function asApp<T>(

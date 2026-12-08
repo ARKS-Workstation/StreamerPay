@@ -1,8 +1,8 @@
-import { useTestDatabase } from '@sp/testing';
 import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { migrate } from './migrate.js';
+import { useMigratedDatabase } from './test-helpers.js';
+
 import * as schema from './schema/index.js';
 
 /** PostgreSQL type names (information_schema.columns.udt_name) for each Drizzle column type. */
@@ -25,11 +25,7 @@ const tables: PgTable[] = Object.values(schema as Record<string, unknown>).filte
 );
 
 describe('Drizzle definitions match the migrated database', () => {
-  const db = useTestDatabase();
-
-  beforeAll(async () => {
-    await migrate(db.url);
-  });
+  const db = useMigratedDatabase();
 
   it('cover every table the migrations create', async () => {
     const rows = await db.sql<{ tablename: string }[]>`

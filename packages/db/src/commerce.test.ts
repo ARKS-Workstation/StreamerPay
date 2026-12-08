@@ -1,10 +1,8 @@
 import { snapshot, terms } from '@sp/config';
-import { useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { migrate } from './migrate.js';
-import { asApp, seedCreator } from './test-helpers.js';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers.js';
 
 const ACTIVE = ['created', 'paid', 'partially_refunded', 'disputed'] as const;
 const CLOSED = ['refunded', 'dispute_lost', 'expired', 'failed'] as const;
@@ -44,11 +42,7 @@ async function order(
 }
 
 describe('games and commerce (plan 4.1, 4.2)', () => {
-  const db = useTestDatabase();
-
-  beforeAll(async () => {
-    await migrate(db.url);
-  });
+  const db = useMigratedDatabase();
 
   it('seeds the three games under the group publisher, matching the agreed terms', async () => {
     const rows = await db.sql<

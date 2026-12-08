@@ -2,7 +2,7 @@ import { mkdtemp, cp, appendFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { useTestDatabase } from '@sp/testing';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { describe, expect, it } from 'vitest';
 
 import { MIGRATIONS_DIR, migrate } from './migrate.js';
@@ -10,18 +10,22 @@ import { MIGRATIONS_DIR, migrate } from './migrate.js';
 describe('migrations', () => {
   const db = useTestDatabase();
 
-  it('apply from an empty database, then report nothing pending', async () => {
-    const first = await migrate(db.url);
-    expect(first.applied[0]).toBe('0000_roles');
-    expect(first.alreadyApplied).toEqual([]);
+  it(
+    'apply from an empty database, then report nothing pending',
+    async () => {
+      const first = await migrate(db.url);
+      expect(first.applied[0]).toBe('0000_roles');
+      expect(first.alreadyApplied).toEqual([]);
 
-    const second = await migrate(db.url);
-    expect(second.applied).toEqual([]);
-    expect(second.alreadyApplied).toEqual(first.applied);
+      const second = await migrate(db.url);
+      expect(second.applied).toEqual([]);
+      expect(second.alreadyApplied).toEqual(first.applied);
 
-    const rows = await db.sql<{ tag: string }[]>`SELECT tag FROM schema_migrations ORDER BY tag`;
-    expect(rows.map((r) => r.tag)).toEqual(first.applied);
-  });
+      const rows = await db.sql<{ tag: string }[]>`SELECT tag FROM schema_migrations ORDER BY tag`;
+      expect(rows.map((r) => r.tag)).toEqual(first.applied);
+    },
+    DATABASE_HOOK_TIMEOUT_MS,
+  );
 
   it('create the three roles, none of which can log in', async () => {
     const roles = await db.sql<{ rolname: string; rolcanlogin: boolean }[]>`
@@ -60,14 +64,18 @@ describe('migrations', () => {
     ).rejects.toThrow(/permission denied/);
   });
 
-  it('refuse to run when an applied migration file was edited', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sp-migrations-'));
-    try {
-      await cp(MIGRATIONS_DIR, dir, { recursive: true });
-      await appendFile(join(dir, '0000_roles.sql'), '\n-- edited after it was applied\n');
-      await expect(migrate(db.url, dir)).rejects.toThrow(/changed after it was applied/);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+  it(
+    'refuse to run when an applied migration file was edited',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'sp-migrations-'));
+      try {
+        await cp(MIGRATIONS_DIR, dir, { recursive: true });
+        await appendFile(join(dir, '0000_roles.sql'), '\n-- edited after it was applied\n');
+        await expect(migrate(db.url, dir)).rejects.toThrow(/changed after it was applied/);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    DATABASE_HOOK_TIMEOUT_MS,
+  );
 });

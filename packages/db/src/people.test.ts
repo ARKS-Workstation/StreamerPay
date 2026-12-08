@@ -1,15 +1,9 @@
-import { useTestDatabase } from '@sp/testing';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { migrate } from './migrate.js';
-import { asApp, seedCreator } from './test-helpers.js';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers.js';
 
 describe('people, creators, channels and codes (plan 4.1, 4.2)', () => {
-  const db = useTestDatabase();
-
-  beforeAll(async () => {
-    await migrate(db.url);
-  });
+  const db = useMigratedDatabase();
 
   it('creates every table', async () => {
     const rows = await db.sql<{ tablename: string }[]>`

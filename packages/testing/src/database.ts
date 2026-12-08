@@ -49,6 +49,14 @@ export async function createTestDatabase(
 }
 
 /**
+ * Time allowed for a hook or test that creates, migrates or drops a database. Every test file
+ * migrates its own database at the same time, and the migrations queue on the cluster-wide roles,
+ * so on a slow CI runner one file can wait for several others; Vitest's 10-second default was
+ * not always enough. Folder projects do not inherit a root `hookTimeout`, so hooks pass it.
+ */
+export const DATABASE_HOOK_TIMEOUT_MS = 60_000;
+
+/**
  * Gives the calling test file its own fresh database for all its tests, dropped afterwards.
  * Read `.sql` and `.url` inside tests or hooks, not at module load.
  */
@@ -57,12 +65,12 @@ export function useTestDatabase(): TestDatabase {
 
   beforeAll(async () => {
     current = await createTestDatabase();
-  });
+  }, DATABASE_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     await current?.drop();
     current = undefined;
-  });
+  }, DATABASE_HOOK_TIMEOUT_MS);
 
   const missing = (): never => {
     throw new Error('The test database is only available inside tests and hooks');

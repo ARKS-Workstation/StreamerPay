@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   insertEntryGroup,
@@ -10,8 +9,11 @@ import {
   type NewLedgerLine,
   type StoredLedgerLine,
 } from './ledger.js';
-import { migrate } from './migrate.js';
-import { type PaidOrderFixture as Fixture, seedPaidOrder } from './test-helpers.js';
+import {
+  type PaidOrderFixture as Fixture,
+  seedPaidOrder,
+  useMigratedDatabase,
+} from './test-helpers.js';
 
 const N = 2540n;
 
@@ -96,11 +98,7 @@ function negationOf(reversal: readonly StoredLedgerLine[]): NewLedgerLine[] {
 }
 
 describe('ledger balance and reversal checks (plan 4.2)', () => {
-  const db = useTestDatabase();
-
-  beforeAll(async () => {
-    await migrate(db.url);
-  });
+  const db = useMigratedDatabase();
 
   const post = (input: LedgerGroupInput) => db.sql.begin((tx) => insertEntryGroup(tx, input));
 
