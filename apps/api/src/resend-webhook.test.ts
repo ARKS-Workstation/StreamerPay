@@ -2,7 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { applyResendEvent, migrate, RESEND_EVENT_JOB } from '@sp/db';
+import {
+  applyResendEvent,
+  migrate,
+  pgBossPolicy,
+  RESEND_EVENT_JOB,
+  RESEND_EVENT_POLICY,
+} from '@sp/db';
 import { parseResendEvent, suppressionFromEvent, svixSignature } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -22,10 +28,15 @@ describe('POST /webhooks/resend (plan 3.3, 3.7)', () => {
   const db = useTestDatabase();
   let queue: JobQueue;
   let app: ApiServer;
+  const queueErrors: unknown[] = [];
 
   beforeAll(async () => {
     await migrate(db.url);
-    queue = await startJobQueue(db.url, [RESEND_EVENT_JOB]);
+    queue = await startJobQueue(
+      db.url,
+      [{ name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) }],
+      { onError: (error) => queueErrors.push(error) },
+    );
     app = buildServer({
       logLevel: 'silent',
       webhooks: resendWebhook({ sql: db.sql, queue, secret, clock: () => NOW }),
@@ -88,6 +99,14 @@ describe('POST /webhooks/resend (plan 3.3, 3.7)', () => {
     const jobs = await jobsFor(id);
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.data.requestId).toBe(response.headers['x-request-id']);
+    // The job carries the worker's retry policy, whoever created the queue.
+    const [policy] = await db.sql<
+      { retry_limit: number; retry_delay: number; retry_backoff: boolean }[]
+    >`
+      SELECT retry_limit, retry_delay, retry_backoff FROM pgboss.job
+      WHERE name = ${RESEND_EVENT_JOB} AND data->'payload'->>'eventId' = ${id}
+    `;
+    expect(policy).toEqual({ retry_limit: 10, retry_delay: 10, retry_backoff: true });
 
     expect(await apply(id)).toEqual({ status: 'applied', suppressed: ['gone.away@example.test'] });
     expect(await suppression('gone.away@example.test')).toEqual({
@@ -163,6 +182,33 @@ describe('POST /webhooks/resend (plan 3.3, 3.7)', () => {
       stored: false,
     });
     expect(await jobsFor(delivered)).toHaveLength(0);
+  });
+
+  it('stores a signed event whose text holds a NUL or a lone surrogate (jsonb cannot)', async () => {
+    const id = 'msg_2nulInBounceMessage01';
+    const body = fixture('email.bounced').replace(
+      "The recipient's email address does not exist.",
+      'mailbox unavailable\\u0000 \\ud83d',
+    );
+    const response = await deliver(body, { id });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ received: true, stored: true });
+    expect(await apply(id)).toEqual({ status: 'applied', suppressed: ['gone.away@example.test'] });
+  });
+
+  it('keeps serving when the database drops the queue connections', async () => {
+    await db.sql`
+      SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE application_name = 'streamerpay-api' AND pid <> pg_backend_pid()
+    `;
+    const started = Date.now();
+    while (queueErrors.length === 0 && Date.now() - started < 5000) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(queueErrors.length).toBeGreaterThan(0);
+    // The process is still here, and the next webhook is still stored and queued.
+    const response = await deliver(fixture('email.complained'), { id: 'msg_2afterDroppedConn01' });
+    expect(response.json()).toEqual({ received: true, stored: true });
   });
 
   it('refuses a signed body that is not a Resend event', async () => {

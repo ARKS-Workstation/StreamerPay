@@ -11,8 +11,57 @@ export type Provider = 'resend' | 'twitch' | 'youtube';
 /** The job that applies a stored Resend event; `{ eventId }` is its payload. */
 export const RESEND_EVENT_JOB = 'resend-event';
 
+/**
+ * Its retry policy. The worker registers the queue with it, and the api's jobs carry it too, so
+ * a job queued before the worker ever started (or the api creating the queue first) still gets it.
+ */
+export const RESEND_EVENT_POLICY = {
+  retryLimit: 10,
+  retryDelaySeconds: 10,
+  retryDelayMaxSeconds: 3600,
+  expireInSeconds: 900,
+} as const;
+
+/** A policy in pg-boss's terms, for a queue or a single job. */
+export function pgBossPolicy(policy: {
+  retryLimit: number;
+  retryDelaySeconds: number;
+  retryDelayMaxSeconds?: number;
+  expireInSeconds?: number;
+}) {
+  return {
+    retryLimit: policy.retryLimit,
+    retryDelay: policy.retryDelaySeconds,
+    retryBackoff: true,
+    retryDelayMax: policy.retryDelayMaxSeconds ?? 3600,
+    expireInSeconds: policy.expireInSeconds ?? 900,
+  };
+}
+
 /** Processed events are kept this long, then deleted (they hold email addresses). */
 export const PROVIDER_EVENT_RETENTION_DAYS = 90;
+
+/**
+ * The value with every string made storable as jsonb: PostgreSQL refuses the NUL character and
+ * unpaired UTF-16 surrogates, both of which valid JSON may carry (a remote mail server's bounce
+ * text, for one). They become U+FFFD, so a signed event is always stored rather than refused on
+ * every retry.
+ */
+const UNPAIRED_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+export function jsonbSafe(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return value.replace(UNPAIRED_SURROGATE, '\ufffd').replaceAll('\u0000', '\ufffd');
+  }
+  if (Array.isArray(value)) return value.map(jsonbSafe);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [jsonbSafe(key) as string, jsonbSafe(item)]),
+    );
+  }
+  return value;
+}
 
 /** Stores an event unless it is already stored. True for the first delivery, false for a replay. */
 export async function storeProviderEvent(
@@ -22,7 +71,7 @@ export async function storeProviderEvent(
   const stored = await sql`
     INSERT INTO provider_events (provider, event_id, type, payload, received_at)
     VALUES (${event.provider}, ${event.eventId}, ${event.type},
-            ${sql.json(event.payload as postgres.JSONValue)}, ${event.now})
+            ${sql.json(jsonbSafe(event.payload) as postgres.JSONValue)}, ${event.now})
     ON CONFLICT (provider, event_id) DO NOTHING
   `;
   return stored.count === 1;

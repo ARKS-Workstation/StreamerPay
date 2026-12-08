@@ -46,6 +46,7 @@ export {
   type ResendEvent,
 } from './resend-events';
 export {
+  isSvixSecret,
   resendWebhookSecret,
   SVIX_TOLERANCE_SECONDS,
   svixSignature,

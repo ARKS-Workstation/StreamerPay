@@ -1,8 +1,10 @@
 import { defineConfig } from 'tsup';
 
 /**
- * The deployable bundle. Workspace packages ship TypeScript source, so they are bundled in; every
- * third-party dependency stays external and is installed from package.json.
+ * The deployable bundle. Workspace packages ship TypeScript source, so they are bundled in, with
+ * whatever they import that this app does not list as a dependency (React Email, for one); the
+ * app's own dependencies stay external and are installed from package.json. Bundled CommonJS
+ * code (react-dom/server) calls require(), which an ESM bundle lacks, so the banner provides it.
  */
 export default defineConfig({
   entry: ['src/main.ts'],
@@ -11,4 +13,7 @@ export default defineConfig({
   platform: 'node',
   clean: true,
   noExternal: [/^@sp\//],
+  banner: {
+    js: "import { createRequire as __spCreateRequire } from 'node:module'; const require = __spCreateRequire(import.meta.url);",
+  },
 });

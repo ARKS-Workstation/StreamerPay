@@ -37,8 +37,15 @@ export interface RaiseResult {
 }
 
 export interface Alerter {
+  /**
+   * Opens an incident, or notes that the open one is still happening. Its detail stays as it was
+   * when it opened, so a retried notification is the same message.
+   */
   raise(alert: Alert): Promise<RaiseResult>;
-  /** Closes the open incident with this key, if any. True if one was open. */
+  /**
+   * Closes the open incident with this key, if any, after notifying the founders if that never
+   * happened (throwing, and leaving it open, if that fails). True if one was open.
+   */
   clear(key: string): Promise<boolean>;
   /** Open incidents whose key starts with one of `prefixes`. */
   open(prefixes: readonly string[]): Promise<Incident[]>;
@@ -79,8 +86,7 @@ export function createAlerter(
         VALUES (${alert.key}, ${alert.title}, ${sql.json((alert.detail ?? {}) as postgres.JSONValue)},
                 ${now}, ${now})
         ON CONFLICT (key) WHERE cleared_at IS NULL DO UPDATE
-          SET last_seen_at = GREATEST(alert_incidents.last_seen_at, EXCLUDED.last_seen_at),
-              detail = EXCLUDED.detail
+          SET last_seen_at = GREATEST(alert_incidents.last_seen_at, EXCLUDED.last_seen_at)
         RETURNING id, key, title, detail, opened_at, last_seen_at, notified_at, (xmax = 0) AS inserted
       `;
       if (!row) throw new Error('the incident was not recorded');
@@ -98,8 +104,22 @@ export function createAlerter(
     },
 
     async clear(key) {
+      const [open] = await sql<IncidentRow[]>`
+        SELECT id, key, title, detail, opened_at, last_seen_at, notified_at, false AS inserted
+        FROM alert_incidents WHERE key = ${key} AND cleared_at IS NULL
+      `;
+      if (!open) return false;
+      // An incident nobody was told about is told before it closes: a short incident during a
+      // mail outage is still reported once the mail works. Until then it stays open.
+      if (!open.notified_at) {
+        await notify(toIncident(open));
+        await sql`
+          UPDATE alert_incidents SET notified_at = ${clock()}
+          WHERE id = ${open.id} AND notified_at IS NULL AND cleared_at IS NULL
+        `;
+      }
       const cleared = await sql`
-        UPDATE alert_incidents SET cleared_at = ${clock()} WHERE key = ${key} AND cleared_at IS NULL
+        UPDATE alert_incidents SET cleared_at = ${clock()} WHERE id = ${open.id} AND cleared_at IS NULL
       `;
       return cleared.count > 0;
     },

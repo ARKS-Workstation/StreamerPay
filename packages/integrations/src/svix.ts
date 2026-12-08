@@ -60,6 +60,11 @@ export function verifySvix(
   return matches ? { ok: true, id, timestamp: sentAt } : { ok: false, reason: 'bad_signature' };
 }
 
+/** True for a secret verifySvix can use: `whsec_` and at least 16 bytes of base64. */
+export function isSvixSecret(secret: string): boolean {
+  return secretKey(secret) !== null;
+}
+
 /** RESEND_WEBHOOK_SECRET, from the environment only. */
 export function resendWebhookSecret(env: NodeJS.ProcessEnv = process.env): string {
   const secret = env.RESEND_WEBHOOK_SECRET;

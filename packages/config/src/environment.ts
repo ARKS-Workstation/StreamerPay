@@ -57,15 +57,22 @@ export const serviceEnvironmentSchema = z
     },
   );
 
-/** A sender as Resend takes it: `Display name <local@sub.domain>`. */
+/**
+ * A sender as Resend takes it: `Display name <local@sub.domain>`. The display name holds no
+ * RFC 5322 specials (no comma to split it into two mailboxes, no @ to hide a second address).
+ */
 const mailbox = z
   .string()
   .regex(
-    /^[^<>\r\n"]{1,64} <[a-z0-9._+-]+@([a-z0-9-]+\.)+[a-z]{2,}>$/,
+    /^[^<>()[\]:;@\\,."\r\n]{1,64} <[a-z0-9._+-]+@([a-z0-9-]+\.)+[a-z]{2,}>$/,
     'a sender such as StreamerPay <hello@mail.example.com>',
   );
 
-const domainOf = (sender: string): string => sender.slice(sender.indexOf('@') + 1, -1);
+/** The domain of the address inside the angle brackets. */
+const domainOf = (sender: string): string => {
+  const address = /<([^>]+)>$/.exec(sender)?.[1] ?? '';
+  return address.slice(address.lastIndexOf('@') + 1);
+};
 
 /**
  * What sending email needs (plan 3.7): the company identity every commercial email carries, and
@@ -81,7 +88,9 @@ export const emailEnvironmentSchema = z
       .trim()
       .min(10)
       .max(300)
-      .regex(/^[^\r\n]+$/, 'one line'),
+      .regex(/^[^\r\n]+$/, 'one line')
+      // As it reads in the plain-text part, which collapses runs of spaces and tabs.
+      .transform((value) => value.replace(/\s+/g, ' ')),
     EMAIL_FROM_TRANSACTIONAL: mailbox,
     EMAIL_FROM_LEAD: mailbox,
     /** Unset only where mail goes to the in-memory transport (development and tests). */

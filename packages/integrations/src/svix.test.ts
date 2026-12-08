@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { resendWebhookSecret, svixSignature, verifySvix } from './svix';
+import { isSvixSecret, resendWebhookSecret, svixSignature, verifySvix } from './svix';
 
 // The reference vector from the Svix library's own tests (svix 2.11.2, src/webhook.test.ts).
 // Assembled at run time so secret scanners do not mistake the published test value for ours.
@@ -92,6 +92,12 @@ describe('Svix signatures (Resend webhooks)', () => {
       ok: false,
       reason: 'bad_secret',
     });
+  });
+
+  it('tells a usable signing secret from one the verifier would refuse', () => {
+    expect(isSvixSecret(REFERENCE.secret)).toBe(true);
+    expect(isSvixSecret(`whsec_${'A'.repeat(21)}`)).toBe(false);
+    expect(isSvixSecret('whsec_not base64!')).toBe(false);
   });
 
   it('reads RESEND_WEBHOOK_SECRET from the environment only', () => {

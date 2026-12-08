@@ -238,6 +238,26 @@ describe('email settings (plan 3.7)', () => {
     expect(problems({ ...valid, RESEND_API_KEY: 'sk_live_wrong' })[0]).toMatch(
       /RESEND_API_KEY is malformed/,
     );
+    // A display name with @ (or any other RFC 5322 special) cannot hide a same-subdomain sender.
+    expect(
+      problems({
+        ...valid,
+        EMAIL_FROM_LEAD: 'News @ StreamerPay <news@mail.streamerpay.example>',
+      })[0],
+    ).toMatch(/EMAIL_FROM_LEAD is malformed/);
+    expect(
+      problems({
+        ...valid,
+        EMAIL_FROM_LEAD: 'StreamerPay, News <news@news.streamerpay.example>',
+      })[0],
+    ).toMatch(/EMAIL_FROM_LEAD is malformed/);
+    // The address reads as the plain-text part will show it.
+    expect(
+      loadEnvironment(emailEnvironmentSchema, {
+        ...valid,
+        COMPANY_POSTAL_ADDRESS: 'Storgatan 1,  111 22\tStockholm, Sweden',
+      }).COMPANY_POSTAL_ADDRESS,
+    ).toBe('Storgatan 1, 111 22 Stockholm, Sweden');
     const { COMPANY_LEGAL_NAME: _omit, ...missing } = valid;
     expect(problems(missing)).toEqual(['COMPANY_LEGAL_NAME is missing']);
   });

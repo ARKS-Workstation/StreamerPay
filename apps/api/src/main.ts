@@ -3,10 +3,12 @@ import {
   createRateLimiter,
   createSessionStore,
   createSwitchReader,
+  pgBossPolicy,
   RESEND_EVENT_JOB,
+  RESEND_EVENT_POLICY,
 } from '@sp/db';
-import { loadKeyrings, rateLimitHash } from '@sp/domain';
-import { reportError, startSentry } from '@sp/integrations';
+import { createLogger, loadKeyrings, rateLimitHash } from '@sp/domain';
+import { isSvixSecret, reportError, startSentry } from '@sp/integrations';
 import postgres from 'postgres';
 import { z } from 'zod';
 
@@ -28,13 +30,32 @@ const env = loadEnvironment(
 if (!env.RESEND_WEBHOOK_SECRET && (env.APP_ENV === 'staging' || env.APP_ENV === 'production')) {
   throw new Error('RESEND_WEBHOOK_SECRET is not set');
 }
+// The same rule the verifier applies, so a secret it would refuse stops start-up instead of
+// failing every webhook.
+if (env.RESEND_WEBHOOK_SECRET && !isSvixSecret(env.RESEND_WEBHOOK_SECRET)) {
+  throw new Error('RESEND_WEBHOOK_SECRET is malformed: a Svix signing secret of at least 16 bytes');
+}
 
 const keyrings = loadKeyrings();
 // Through App Platform's connection pool (PgBouncer, transaction mode): no prepared statements (3.6).
 const sql = postgres(env.DATABASE_URL, { prepare: false, max: 5, onnotice: () => undefined });
 
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'api' });
-const queue = await startJobQueue(env.DATABASE_URL, [RESEND_EVENT_JOB]);
+const queueLog = createLogger({
+  level: env.LOG_LEVEL,
+  base: { service: 'api', component: 'pg-boss' },
+});
+const queue = await startJobQueue(
+  env.DATABASE_URL,
+  [{ name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) }],
+  {
+    // Logged and reported, never fatal: pg-boss reconnects once the database is back.
+    onError: (error) => {
+      queueLog.error({ err: error }, 'queue error');
+      if (sentry) reportError(error, { component: 'pg-boss' });
+    },
+  },
+);
 const resendSecret = env.RESEND_WEBHOOK_SECRET;
 const app = buildServer({
   logLevel: env.LOG_LEVEL,

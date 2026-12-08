@@ -65,6 +65,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # The worker's bundle must render email (founder alerts, receipts) as deployed.
+      - run: pnpm --filter @sp/worker render-check
 
   secrets:
     name: Secret scan

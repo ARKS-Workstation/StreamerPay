@@ -52,9 +52,10 @@ export async function registerJobs(
       retryDelayMax: job.retryDelayMaxSeconds ?? 3600,
       expireInSeconds: job.expireInSeconds ?? 900,
     };
-    const existing = await boss.getQueue(job.name);
-    if (existing) await boss.updateQueue(job.name, policy);
-    else await boss.createQueue(job.name, policy);
+    // Create if missing, then always apply the policy: another service (the api) may have
+    // created the queue with pg-boss's defaults in between.
+    if (!(await boss.getQueue(job.name))) await boss.createQueue(job.name, policy);
+    await boss.updateQueue(job.name, policy);
     if (job.cron)
       await boss.schedule(
         job.name,

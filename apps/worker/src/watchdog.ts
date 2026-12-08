@@ -127,8 +127,11 @@ export async function runWatchdog(
   const active = new Set(alerts.map((alert) => alert.key));
   const cleared: string[] = [];
   for (const incident of await alerter.open(WATCHDOG_PREFIXES)) {
-    if (!active.has(incident.key) && (await alerter.clear(incident.key))) {
-      cleared.push(incident.key);
+    if (active.has(incident.key)) continue;
+    try {
+      if (await alerter.clear(incident.key)) cleared.push(incident.key);
+    } catch (error) {
+      failures.push(error);
     }
   }
   // A notification that could not go out fails the run; the next run tries it again.

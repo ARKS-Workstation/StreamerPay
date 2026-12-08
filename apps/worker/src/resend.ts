@@ -1,4 +1,4 @@
-import { applyResendEvent, RESEND_EVENT_JOB } from '@sp/db';
+import { applyResendEvent, RESEND_EVENT_JOB, RESEND_EVENT_POLICY } from '@sp/db';
 import { parseResendEvent, suppressionFromEvent } from '@sp/integrations';
 import type postgres from 'postgres';
 
@@ -12,8 +12,7 @@ import { defineJob } from './jobs';
 export const resendEventJob = (sql: postgres.Sql) =>
   defineJob<{ eventId: string }>({
     name: RESEND_EVENT_JOB,
-    retryLimit: 10,
-    retryDelaySeconds: 10,
+    ...RESEND_EVENT_POLICY,
     handler: async ({ eventId }, context) => {
       const result = await applyResendEvent(sql, eventId, (payload) => {
         const event = parseResendEvent(payload);

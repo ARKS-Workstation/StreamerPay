@@ -11,10 +11,12 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "db:dump": "tsx src/cli/dump.ts",
-    "restore-drill": "tsx src/cli/restore-drill.ts"
+    "restore-drill": "tsx src/cli/restore-drill.ts",
+    "render-check": "node dist/render-check.js"
   },
   "devDependencies": {
     "@sp/testing": "workspace:*",
+    "@types/react": "^19.3.3",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
   },
@@ -23,9 +25,11 @@
     "@sp/config": "workspace:*",
     "@sp/db": "workspace:*",
     "@sp/domain": "workspace:*",
+    "@sp/emails": "workspace:*",
     "@sp/integrations": "workspace:*",
     "pg-boss": "12.41.0",
     "pino": "10.4.0",
-    "postgres": "^4.2.0"
+    "postgres": "^4.2.0",
+    "react": "^19.3.1"
   }
 }

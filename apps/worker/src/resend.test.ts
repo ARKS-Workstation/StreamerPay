@@ -7,7 +7,7 @@ import type { PgBoss } from 'pg-boss';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { enqueue, registerJobs } from './jobs';
+import { defineJob, enqueue, registerJobs } from './jobs';
 import { createBoss } from './queue';
 import { resendEventJob } from './resend';
 
@@ -35,6 +35,36 @@ describe('applying Resend events (plan 3.7)', () => {
   afterAll(async () => {
     await boss.stop({ graceful: false });
     await app.end({ timeout: 5 });
+  });
+
+  it('applies its retry policy to a queue another service created first', async () => {
+    // The api creates the queue with pg-boss's defaults just after the worker looked for it.
+    await boss.createQueue('policy-race');
+    const racing = new Proxy(boss, {
+      get: (target, property) => {
+        if (property === 'getQueue') return async () => null;
+        const value = Reflect.get(target, property) as unknown;
+        return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+      },
+    });
+    await registerJobs(
+      racing,
+      [
+        defineJob<Record<string, never>>({
+          name: 'policy-race',
+          retryLimit: 7,
+          retryDelaySeconds: 3,
+          handler: async () => undefined,
+        }) as never,
+      ],
+      log,
+      { pollingIntervalSeconds: 0.5 },
+    );
+    expect(await boss.getQueue('policy-race')).toMatchObject({
+      retryLimit: 7,
+      retryDelay: 3,
+      retryBackoff: true,
+    });
   });
 
   it('suppresses a complained address within seconds of the webhook', async () => {

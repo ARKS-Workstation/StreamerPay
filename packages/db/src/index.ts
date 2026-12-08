@@ -85,8 +85,10 @@ export { suppressionReason, type SuppressionReason } from './suppressions';
 export {
   applyResendEvent,
   PROVIDER_EVENT_RETENTION_DAYS,
+  pgBossPolicy,
   pruneProviderEvents,
   RESEND_EVENT_JOB,
+  RESEND_EVENT_POLICY,
   storeProviderEvent,
   type ApplyResult,
   type Provider,

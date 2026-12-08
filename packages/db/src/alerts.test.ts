@@ -30,10 +30,11 @@ describe('founder alerts (plan 3.8)', () => {
 
     expect(await alerter.raise(alert)).toMatchObject({ opened: true, notified: true });
     now = new Date('2027-11-01T09:01:00Z');
+    // Still happening: seen again, but the detail stays as it opened (the notification's text).
     expect(await alerter.raise({ ...alert, detail: { waiting: 5 } })).toMatchObject({
       opened: false,
       notified: false,
-      incident: { detail: { waiting: 5 }, lastSeenAt: now },
+      incident: { detail: { waiting: 3 }, lastSeenAt: now },
     });
     expect(told).toHaveLength(1);
 
@@ -50,6 +51,24 @@ describe('founder alerts (plan 3.8)', () => {
     expect((await alerter.open(['queue_stalled:', 'db_'])).map((i) => i.key)).toEqual([
       'queue_stalled:resend-event',
     ]);
+  });
+
+  it('tells the founders about an incident before it clears, even one that came and went during a mail outage', async () => {
+    const told: string[] = [];
+    let mailDown = true;
+    const alerter = createAlerter(db.sql, async (incident) => {
+      if (mailDown) throw new Error('mail is down');
+      told.push(incident.key);
+    });
+    const alert = { key: 'events_unprocessed:stripe', title: 'Stripe events waiting' };
+    await expect(alerter.raise(alert)).rejects.toThrow('mail is down');
+    // The condition is gone, but nobody was told: the incident does not close yet.
+    await expect(alerter.clear(alert.key)).rejects.toThrow('mail is down');
+    expect((await alerter.open(['events_unprocessed:'])).map((i) => i.key)).toEqual([alert.key]);
+    mailDown = false;
+    expect(await alerter.clear(alert.key)).toBe(true);
+    expect(told).toEqual([alert.key]);
+    expect(await alerter.open(['events_unprocessed:'])).toEqual([]);
   });
 
   it('keeps incidents append-only for the application', async () => {
