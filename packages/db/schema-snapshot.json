@@ -24,6 +24,33 @@
       ],
       "triggers": []
     },
+    "alert_incidents": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "key text not null",
+        "title text not null",
+        "detail jsonb not null default '{}'::jsonb",
+        "opened_at timestamptz not null",
+        "last_seen_at timestamptz not null",
+        "notified_at timestamptz",
+        "cleared_at timestamptz"
+      ],
+      "constraints": [
+        "alert_incidents_check: CHECK ((last_seen_at >= opened_at))",
+        "alert_incidents_check1: CHECK (((cleared_at IS NULL) OR (cleared_at >= opened_at)))",
+        "alert_incidents_detail_check: CHECK ((jsonb_typeof(detail) = 'object'::text))",
+        "alert_incidents_key_check: CHECK (((key ~ '^[a-z0-9_]+(:[a-z0-9_.:-]+)?$'::text) AND (char_length(key) <= 200)))",
+        "alert_incidents_pkey: PRIMARY KEY (id)",
+        "alert_incidents_title_check: CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200)))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX alert_incidents_open ON public.alert_incidents USING btree (key) WHERE (cleared_at IS NULL)",
+        "CREATE UNIQUE INDEX alert_incidents_pkey ON public.alert_incidents USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER alert_incidents_forward BEFORE UPDATE ON public.alert_incidents FOR EACH ROW EXECUTE FUNCTION alert_incidents_forward()"
+      ]
+    },
     "api_idempotency": {
       "columns": [
         "scope text not null",
@@ -1664,6 +1691,7 @@
     }
   },
   "functions": [
+    "alert_incidents_forward() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
     "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1b2b6fe93837af40a831b9e45dd56e14",
     "console_registration_links_check() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=7b1dd3e589beaf991df40bf72ba04360",
     "correct_referral(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=45979f4fc4a67de7b5508989516d1b36",
@@ -1739,6 +1767,7 @@
     "sp_app DELETE visits",
     "sp_app DELETE webauthn_challenges",
     "sp_app INSERT account_sightings",
+    "sp_app INSERT alert_incidents",
     "sp_app INSERT api_idempotency",
     "sp_app INSERT audit_log",
     "sp_app INSERT channels",
@@ -1793,6 +1822,7 @@
     "sp_app INSERT webauthn_challenges",
     "sp_app INSERT worker_heartbeats",
     "sp_app SELECT account_sightings",
+    "sp_app SELECT alert_incidents",
     "sp_app SELECT api_idempotency",
     "sp_app SELECT audit_log",
     "sp_app SELECT channels",
@@ -1850,6 +1880,10 @@
     "sp_app SELECT webauthn_challenges",
     "sp_app SELECT worker_heartbeats",
     "sp_app UPDATE account_sightings",
+    "sp_app UPDATE alert_incidents(cleared_at)",
+    "sp_app UPDATE alert_incidents(detail)",
+    "sp_app UPDATE alert_incidents(last_seen_at)",
+    "sp_app UPDATE alert_incidents(notified_at)",
     "sp_app UPDATE api_idempotency(response)",
     "sp_app UPDATE api_idempotency(status_code)",
     "sp_app UPDATE channels",

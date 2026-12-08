@@ -218,3 +218,17 @@ export const providerEvents = pgTable('provider_events', {
   receivedAt: at('received_at').notNull().defaultNow(),
   processedAt: at('processed_at'),
 });
+
+/** Founder alert incidents, one open per key (0020). */
+export const alertIncidents = pgTable('alert_incidents', {
+  id: uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  key: text('key').notNull(),
+  title: text('title').notNull(),
+  detail: jsonb('detail').notNull().default({}),
+  openedAt: at('opened_at').notNull(),
+  lastSeenAt: at('last_seen_at').notNull(),
+  notifiedAt: at('notified_at'),
+  clearedAt: at('cleared_at'),
+});

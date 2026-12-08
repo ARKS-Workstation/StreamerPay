@@ -92,3 +92,12 @@ export {
   type Provider,
   type SuppressionDecision,
 } from './provider-events';
+export {
+  createAlerter,
+  founderAlertRecipients,
+  type Alert,
+  type Alerter,
+  type AlertNotifier,
+  type Incident,
+  type RaiseResult,
+} from './alerts';

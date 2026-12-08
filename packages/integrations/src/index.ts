@@ -4,6 +4,7 @@
  */
 export {
   redactTokenUrl,
+  reportAlert,
   reportError,
   scrubEvent,
   startSentry,
@@ -53,3 +54,4 @@ export {
   type SvixHeaders,
   type SvixResult,
 } from './svix';
+export { alertEmailNotifier, type AlertEmailOptions, type AlertIncident } from './alert-email';

@@ -25,7 +25,7 @@ Each is read only from the environment by the integration that needs it, and red
 
 ## Email settings
 
-Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/config`, plan 3.7). The owners provide them with the email domain (M0.37).
+Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/config`, plan 3.7), the worker included (founder alerts are email). The owners provide them with the email domain (M0.37).
 
 | Variable                   | Meaning                                                                                                              |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |

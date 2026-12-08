@@ -12,13 +12,14 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@react-email/components": "1.0.12",
     "@sentry/node": "11.24.0",
     "@sp/config": "workspace:*",
-    "@sp/domain": "workspace:*"
+    "@sp/domain": "workspace:*",
+    "@sp/emails": "workspace:*",
+    "react": "^19.3.1"
   },
   "devDependencies": {
-    "@sp/emails": "workspace:*",
-    "@types/react": "^19.2.0",
-    "react": "^19.3.1"
+    "@types/react": "^19.2.0"
   }
 }

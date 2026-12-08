@@ -192,6 +192,21 @@ Migration `0019_provider_events` (plan 3.3, 3.7). `provider_events` stores each 
 - **Suppressions** are never lifted; an unsubscribe can only become a bounce, complaint or manual block (a trigger refuses any other change), because those stop receipts too.
 - The api queues jobs through a send-only pg-boss instance (`startJobQueue`) and creates the queues it sends to if the worker has not yet; the worker sets their retry policy.
 
+## Founder alerts
+
+Migration `0020_alert_incidents` (plan 3.8). Every alert goes through one notifier: `createAlerter(sql, notify)` in `@sp/db`, whose `raise({ key, title, detail })` opens an incident (one open per key) or notes that the open one is still happening, and notifies the founders once per incident; a failed notification is retried at the next raise, and `clear(key)` closes the incident so its next occurrence alerts again. The worker's notifier (`alertEmailNotifier` in `@sp/integrations`) emails every live founder on the transactional stream (the incident ID in the idempotency key) and, where Sentry started, reports the incident to Sentry, grouped by key, for the phone push its alert rules send (M0.36).
+
+The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns these incidents, raising each while it holds and clearing it once it is gone:
+
+| Key                           | Condition (defaults)                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| `job_failed:<queue>`          | A job of that queue failed in the last 15 minutes                                     |
+| `queue_stalled:<queue>`       | A job due over 15 minutes ago has not started                                         |
+| `events_unprocessed:<source>` | A Stripe event, or a Resend, Twitch or YouTube event, unprocessed for over 15 minutes |
+| `db_connections`              | Connections in use (`pg_stat_database`) above 80% of what ordinary roles may open     |
+
+Later tasks raise their own keys through the same alerter: EventSub revocation (M1b.14), WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
+
 ## The expand-then-contract rule
 
 A deploy must be safe to roll back without a schema rollback (plan 3.8). So every schema change that could break the running version is split across releases:

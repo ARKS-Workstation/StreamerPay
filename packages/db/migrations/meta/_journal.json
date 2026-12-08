@@ -141,6 +141,13 @@
       "when": 1796732678864,
       "tag": "0019_provider_events",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796733092480,
+      "tag": "0020_alert_incidents",
+      "breakpoints": true
     }
   ]
 }

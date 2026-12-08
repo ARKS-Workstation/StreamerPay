@@ -68,3 +68,15 @@ export function startSentry(
 export function reportError(error: unknown, context: Record<string, string> = {}): void {
   Sentry.captureException(error, { tags: context });
 }
+
+/**
+ * Reports an alert incident as a Sentry message, grouped by its key, if Sentry was started; a
+ * no-op otherwise. Sentry's alert rules push it to the founders' phones (M0.36).
+ */
+export function reportAlert(alert: { key: string; title: string }): void {
+  Sentry.captureMessage(alert.title, {
+    level: 'error',
+    fingerprint: ['alert', alert.key],
+    tags: { alert: alert.key },
+  });
+}
