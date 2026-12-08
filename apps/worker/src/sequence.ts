@@ -61,7 +61,7 @@ export interface TickResult {
   queued: QueuedStep[];
   /** Leads due a step that no approved variant of it can be filled for. */
   waiting: Record<DatedStep, number>;
-  /** Steps held after a refusal until a probe goes out (`sequenceStepGate`). */
+  /** Steps held: a batch still on its way, or a failure until a probe goes out (`sequenceStepGate`). */
   held: DatedStep[];
 }
 
@@ -126,14 +126,15 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
       const gate = await sequenceStepGate(tx, SEQUENCE_TEMPLATE_IDS[step], {
         now,
         probeMinutes: SEQUENCE_PROBE_MINUTES,
+        batch,
       });
-      if (gate === 'held') {
+      if (gate.state === 'held') {
         held.push(step);
         continue;
       }
       const leads = await dueSequenceLeads(tx, step, {
         ...due,
-        limit: gate === 'probe' ? 1 : batch,
+        limit: gate.room,
         withFormDate: !undated,
       });
       for (const lead of leads) {

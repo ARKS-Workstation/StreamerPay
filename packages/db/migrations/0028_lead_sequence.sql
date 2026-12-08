@@ -37,17 +37,21 @@ $$;
 CREATE TRIGGER leads_wave_fixed BEFORE UPDATE OF wave_id ON leads
   FOR EACH ROW EXECUTE FUNCTION leads_wave_fixed();
 --> statement-breakpoint
--- "Not a streamer" ends a sequence like the streamer's own action does, and says so.
+-- "Not a streamer" ends a sequence like the streamer's own action does, and says so. Two outcomes
+-- of the send job are told apart from a plain refusal, because the email may have reached Resend:
+-- 'refused_maybe_sent', refused on a later try after an earlier try may have been accepted, and
+-- 'send_failed', given up after every retry failed for a reason a retry could have fixed.
 ALTER TABLE messages DROP CONSTRAINT messages_cancel_reason_check;
 --> statement-breakpoint
 ALTER TABLE messages ADD CONSTRAINT messages_cancel_reason_check CHECK (cancel_reason IN (
   'streamer_action', 'unsubscribed', 'opted_out', 'bounce', 'complaint', 'manual', 'nudge_gap',
-  'refused', 'not_a_streamer'
+  'refused', 'not_a_streamer', 'refused_maybe_sent', 'send_failed'
 ));
 --> statement-breakpoint
--- A step refused before it was sent (an unknown or broken template, a message Resend or the mailer
+-- A step refused on its first try (an unknown or broken template, a message Resend or the mailer
 -- refused) was never received, so it does not count as the lead's email for that step: the step
--- may be tried again. T31 still holds: at most one email per step that is sent or on its way, and
+-- may be tried again. A step that may have reached Resend ('refused_maybe_sent', 'send_failed')
+-- counts as received and is never sent again. T31 still holds: at most one email per step that is sent or on its way, and
 -- steps 1 to 3 only. Refused rows are a record and never change (messages_sent_fixed).
 ALTER TABLE messages DROP CONSTRAINT messages_lead_id_sequence_step_key;
 --> statement-breakpoint

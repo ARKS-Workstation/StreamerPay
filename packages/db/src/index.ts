@@ -166,6 +166,7 @@ export {
   leadFormDate,
   leadSequenceStop,
   markLeadInSequence,
+  SEND_WINDOW_HOURS,
   SEQUENCE_STOP_CANCEL_REASON,
   SEQUENCE_TEMPLATE_IDS,
   sequenceStepGate,
@@ -177,4 +178,5 @@ export {
   type SentVariant,
   type SequenceStop,
   type SequenceVariant,
+  type StepGate,
 } from './sequence';

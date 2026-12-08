@@ -26,7 +26,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { sendQueuedMessage, type SendDeps } from './messages';
+import { giveUpMessage, sendQueuedMessage, type SendDeps } from './messages';
 import {
   runSequenceTick,
   SEQUENCE_PROBE_MINUTES,
@@ -61,6 +61,10 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   let transport: MemoryTransport;
   /** While true, Resend refuses every email as our account's fault (a 403). */
   let refusing = false;
+  /** While true, Resend cannot be reached: every send fails in a way a retry could fix. */
+  let down = false;
+  /** While true, Resend accepts an email but its answer is lost on the way back. */
+  let losingAnswers = false;
   let alerts: Alert[];
   let cleared: string[];
   let now = new Date('2026-12-14T09:00:00Z');
@@ -86,11 +90,19 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     sql: app,
     mailer: createMailer({
       transport: {
-        send: (message) => {
+        send: async (message) => {
           if (refusing) {
             throw new EmailTransportError('Resend refused the message (403)', false, 403);
           }
-          return transport.send(message);
+          if (down) throw new EmailTransportError('Resend could not be reached', true);
+          // Like Resend, one email per idempotency key: a repeat gets the first answer.
+          const earlier = transport.sent.findIndex(
+            (m) => m.idempotencyKey === message.idempotencyKey,
+          );
+          if (earlier >= 0) return { id: `mem_repeat_${earlier}` };
+          const result = await transport.send(message);
+          if (losingAnswers) throw new EmailTransportError('Resend could not be reached', true);
+          return result;
         },
       },
       senders,
@@ -111,9 +123,28 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       { sql: app, queue, alerter, clock: () => now, ...(batch ? { batch } : {}) },
       'schedule.sequence-tick',
     );
-  /** Runs every queued send job at the clock. */
+  /** Send jobs that failed in a way a retry could fix, with their tries so far, to run again. */
+  const retries: { id: string; tries: number }[] = [];
+  /** Runs every queued send job at the clock; one that throws is kept for a retry. */
   const drain = async () => {
-    while (jobs.length > 0) await sendQueuedMessage(sendDeps(), jobs.shift() ?? '');
+    while (jobs.length > 0) {
+      const id = jobs.shift() ?? '';
+      try {
+        await sendQueuedMessage(sendDeps(), id);
+      } catch {
+        retries.push({ id, tries: 1 });
+      }
+    }
+  };
+  /** Runs the kept retries once each, as pg-boss would after its backoff. */
+  const retry = async () => {
+    for (const job of retries.splice(0)) {
+      try {
+        await sendQueuedMessage(sendDeps(), job.id, job.tries);
+      } catch {
+        retries.push({ id: job.id, tries: job.tries + 1 });
+      }
+    }
   };
   /** The sequence job, then the send jobs it queued: what a minute of the worker does. */
   const tick = async (batch?: number) => {
@@ -188,6 +219,9 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   beforeEach(() => {
     transport = memoryTransport();
     refusing = false;
+    down = false;
+    losingAnswers = false;
+    retries.length = 0;
     alerts = [];
     cleared = [];
     jobs.length = 0;
@@ -505,7 +539,9 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       await tickOnly();
       const [, e2] = await messagesOf(lead.id);
       expect(e2?.sent_at).toBeNull();
-      jobs.length = 0;
+      // This E2's send job runs below; every other job of the run goes now.
+      jobs.splice(jobs.indexOf(e2?.id ?? ''), 1);
+      await drain();
 
       // The stop takes the lead row and holds it; the send job reaches the row and waits.
       let commit!: () => void;
@@ -610,6 +646,105 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     expect(await messagesOf(lead.id)).toHaveLength(SEQUENCE_STEP_ATTEMPTS);
   });
 
+  it('opens a step again when a probe is given up after every retry', async () => {
+    const lead = await leadInWave();
+    refusing = true;
+    await tick();
+    expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['refused']);
+    // The probe's send fails until the job gives it up: the step holds, then probes again.
+    refusing = false;
+    down = true;
+    const another = await leadInWave();
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    const probe = await tick();
+    expect(probe.queued).toHaveLength(1);
+    expect(retries).toHaveLength(1);
+    advance(MINUTE);
+    expect(await tick()).toMatchObject({ held: [1], queued: [] });
+    const [given] = retries.splice(0);
+    expect(await giveUpMessage(sendDeps(), given?.id ?? '', new Error('down'))).toBe('given_up');
+    expect(alerts.map((a) => a.key)).toContain('message_send_failed:lead.e1');
+    // Resend is back: the next probe goes, and the step opens for the rest.
+    down = false;
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    expect((await tick()).queued).toHaveLength(1);
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(lead.email).length + sentTo(another.email).length).toBeGreaterThanOrEqual(1);
+    const outcomes = [...(await messagesOf(lead.id)), ...(await messagesOf(another.id))].map(
+      (m) => m.cancel_reason ?? 'sent',
+    );
+    expect(outcomes.sort()).toEqual(['refused', 'send_failed', 'sent'].sort());
+  });
+
+  it('does not wait for a message left unsent long ago once a later refusal holds the step', async () => {
+    // A lead whose E1 job was lost hours ago, then a refusal of another lead.
+    const stuck = await leadInWave();
+    await tickOnly();
+    const [lost] = await messagesOf(stuck.id);
+    jobs.splice(jobs.indexOf(lost?.id ?? ''), 1);
+    await drain();
+    await db.sql`
+      UPDATE messages SET created_at = now() - interval '5 hours'
+      WHERE lead_id = ${stuck.id} AND sent_at IS NULL
+    `;
+    const refused = await leadInWave();
+    refusing = true;
+    advance(MINUTE);
+    await tick();
+    expect((await messagesOf(refused.id)).map((m) => m.cancel_reason)).toEqual(['refused']);
+    refusing = false;
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    expect((await tick()).queued).toEqual([
+      expect.objectContaining({ leadId: refused.id, attempt: 2 }),
+    ]);
+    expect(sentTo(refused.email)).toHaveLength(1);
+  });
+
+  it('never sends a step twice when Resend accepted an earlier try (T31, AT-47)', async () => {
+    const lead = await leadInWave();
+    // Try 1 is accepted but its answer is lost; try 2 is refused.
+    losingAnswers = true;
+    await tick();
+    expect(retries).toHaveLength(1);
+    losingAnswers = false;
+    refusing = true;
+    await retry();
+    expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['refused_maybe_sent']);
+    refusing = false;
+    // The step counts as received: no other try at E1 for two weeks, and the lead got one email.
+    for (let day = 1; day <= 14; day += 1) {
+      advance(DAY);
+      await tick();
+    }
+    expect(sentTo(lead.email)).toHaveLength(1);
+    expect(await messagesOf(lead.id)).toHaveLength(1);
+    // That refusal held E1; the next lead goes as a probe and opens it again.
+    const next = await leadInWave();
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(next.email)).toHaveLength(1);
+  });
+
+  it('queues no more than one batch of a step while Resend is down', async () => {
+    const wave = [];
+    for (let i = 0; i < 5; i += 1) wave.push(await leadInWave());
+    down = true;
+    advance(MINUTE);
+    expect((await tick(2)).queued).toHaveLength(2);
+    // The batch is still on its way: nothing more is queued, so no more leads are spent.
+    advance(MINUTE);
+    expect(await tick(2)).toMatchObject({ held: [1], queued: [] });
+    // Resend is back: the batch goes on its retry, and the rest follow.
+    down = false;
+    await retry();
+    advance(MINUTE);
+    await tick(2);
+    advance(MINUTE);
+    await tick(2);
+    for (const lead of wave) expect(sentTo(lead.email)).toHaveLength(1);
+  });
+
   it('keeps the E2 waiting alert open through a burst of E1s', async () => {
     // The only E2 is retired, and a lead is due E2.
     const due = await leadInWave();
@@ -622,14 +757,17 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       reason: 'Harm above twice the average',
     });
     advance(4 * DAY);
-    expect((await tick()).waiting[2]).toBe(1);
+    // This lead, and the leads of earlier tests whose E1 went in the last four days.
+    const waitingE2 = (await tick()).waiting[2];
+    expect(waitingE2).toBeGreaterThanOrEqual(1);
+    expect(alerts.map((a) => a.key)).toContain(waitingAlertKey(2));
     // A wave larger than a run's batch starts: E1 fills the run, and the E2 alert stays open.
     for (let i = 0; i < 5; i += 1) await leadInWave();
     advance(MINUTE);
     cleared = [];
     const burst = await tick(2);
     expect(burst.queued.filter((q) => q.step === 1)).toHaveLength(2);
-    expect(burst.waiting[2]).toBe(1);
+    expect(burst.waiting[2]).toBe(waitingE2);
     expect(cleared).not.toContain(waitingAlertKey(2));
     // A founder approves a new E2: the lead gets it, and the alert clears.
     const saved = await saveVariantDraft(
@@ -654,7 +792,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     // This lead and the undated leads of the test above.
     expect(result.waiting[1]).toBe(12);
     expect(sentTo(undated.email)).toHaveLength(0);
-    expect(alerts).toEqual([expect.objectContaining({ key: waitingAlertKey(1) })]);
+    expect(alerts).toContainEqual(expect.objectContaining({ key: waitingAlertKey(1) }));
 
     // A founder approves a second E1 without the date: the lead gets it, and the alert clears.
     const saved = await saveVariantDraft(

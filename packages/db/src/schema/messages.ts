@@ -113,6 +113,8 @@ export const MESSAGE_CANCEL_REASONS = [
   'nudge_gap',
   'refused',
   'not_a_streamer',
+  'refused_maybe_sent',
+  'send_failed',
 ] as const;
 export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 

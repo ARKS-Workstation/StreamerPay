@@ -230,6 +230,15 @@ export function resendTransport(
         name?: unknown;
       };
       if (response.ok && typeof body.id === 'string') return { id: body.id };
+      // Accepted, but the answer was cut off or unreadable: the email may be on its way, so it is
+      // retried under the same key, which Resend answers with what it did the first time.
+      if (response.ok) {
+        throw new EmailTransportError(
+          `Resend accepted the message but its answer could not be read (${response.status})`,
+          true,
+          response.status,
+        );
+      }
       // Retry what may pass later: rate limits, Resend's own errors, and a request with the same
       // key still in flight. Anything else (a bad request, a key reused for another message) is
       // the message's fault.

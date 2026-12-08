@@ -176,33 +176,63 @@ export async function waitingSequenceLeads(
   return row?.count ?? 0;
 }
 
+/** How a step's template has fared: whether the sequence job may queue it now, and how many. */
+export interface StepGate {
+  state: 'open' | 'probe' | 'held';
+  /** Emails it may queue now. */
+  room: number;
+}
+
 /**
- * Whether the sequence job may queue a template now, after its last refusal (a broken template, or
- * Resend refusing our key or domain): one refusal holds the step, so a fault cannot spend a whole
- * wave's tries. While the last message that finished was refused, it waits `probeMinutes` after
- * that refusal, then sends one lead as a probe, and nothing more while that probe is on its way.
- * A probe that goes out opens the step again, and the leads refused meanwhile are tried again.
+ * Hours after which an unsent message no longer counts as on its way: well past the send job's
+ * whole retry window (MESSAGE_SEND_POLICY, about three hours with every try timing out), after
+ * which the job has given it up. Only a message whose job was lost stays unsent that long.
+ */
+export const SEND_WINDOW_HOURS = 4;
+
+/** The outcomes that say a template, or Resend, is not working. */
+const FAILED = ['refused', 'refused_maybe_sent', 'send_failed'];
+
+/**
+ * Whether the sequence job may queue a template now, so that a fault costs one batch, never a
+ * wave:
+ * - emails of it still on their way count against `batch`, so while Resend is down or slow no
+ *   more are queued than one batch;
+ * - after a failure (a refusal, or a message given up after every retry), the step is held for
+ *   `probeMinutes`, then one lead is sent as a probe, and nothing more while that probe is on its
+ *   way; a probe that goes out opens the step again, and leads refused meanwhile are tried again.
+ * Unsent messages queued before the failure, or longer ago than SEND_WINDOW_HOURS, are not
+ * waited for: their jobs have finished or were lost.
  */
 export async function sequenceStepGate(
   tx: postgres.TransactionSql,
   templateId: string,
-  input: { now: Date; probeMinutes: number },
-): Promise<'open' | 'probe' | 'held'> {
-  const [last] = await tx<{ refused: boolean; at: Date }[]>`
-    SELECT cancel_reason = 'refused' AS refused, coalesce(sent_at, cancelled_at) AS at
+  input: { now: Date; probeMinutes: number; batch: number },
+): Promise<StepGate> {
+  const [last] = await tx<{ failed: boolean; at: Date; createdAt: Date }[]>`
+    SELECT cancel_reason IS NOT NULL AS failed, coalesce(sent_at, cancelled_at) AS at,
+           created_at AS "createdAt"
     FROM messages
-    WHERE template_id = ${templateId} AND (sent_at IS NOT NULL OR cancel_reason = 'refused')
+    WHERE template_id = ${templateId}
+      AND (sent_at IS NOT NULL OR cancel_reason = ANY(${FAILED}::text[]))
     ORDER BY coalesce(sent_at, cancelled_at) DESC, id DESC
     LIMIT 1
   `;
-  if (!last?.refused) return 'open';
-  if (last.at.getTime() > input.now.getTime() - input.probeMinutes * 60_000) return 'held';
-  const [pending] = await tx`
-    SELECT 1 FROM messages
+  const since = last?.failed ? last.createdAt : null;
+  const [row] = await tx<{ pending: number }[]>`
+    SELECT count(*)::int AS pending FROM messages
     WHERE template_id = ${templateId} AND sent_at IS NULL AND cancelled_at IS NULL
-    LIMIT 1
+      AND created_at > now() - make_interval(hours => ${SEND_WINDOW_HOURS})
+      AND (${since}::timestamptz IS NULL OR created_at > ${since}::timestamptz)
   `;
-  return pending ? 'held' : 'probe';
+  const pending = row?.pending ?? 0;
+  if (!last?.failed) {
+    const room = Math.max(0, input.batch - pending);
+    return { state: room > 0 ? 'open' : 'held', room };
+  }
+  const probeAt = last.at.getTime() + input.probeMinutes * 60_000;
+  if (input.now.getTime() < probeAt || pending > 0) return { state: 'held', room: 0 };
+  return { state: 'probe', room: 1 };
 }
 
 /** A lead whose E1 is queued is in the sequence. */

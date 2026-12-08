@@ -269,6 +269,11 @@ describe('the Resend transport', () => {
     ] as const) {
       await expect(answer(status, name)).rejects.toMatchObject({ retryable, status });
     }
+    // Accepted, but the answer was cut off: retried under the same key, never refused.
+    const cutOff = resendTransport('re_test_key_123', {
+      fetch: async () => new Response('{"id":"re_1', { status: 200 }),
+    });
+    await expect(cutOff.send(message)).rejects.toMatchObject({ retryable: true, status: 200 });
     const down = resendTransport('re_test_key_123', {
       fetch: async () => {
         throw new TypeError('fetch failed');

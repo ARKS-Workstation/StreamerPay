@@ -4,6 +4,7 @@ import {
   leadSequenceStop,
   lockMessage,
   markMessageSending,
+  MessageBusyError,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
   recipientState,
@@ -119,7 +120,12 @@ const isPgError = (error: unknown, code: string): boolean =>
  *   the job is retried with backoff; one that cannot pass later (an unknown template, a message
  *   the mailer or Resend refuses) cancels the message and alerts the founders.
  */
-export async function sendQueuedMessage(deps: SendDeps, messageId: string): Promise<SendOutcome> {
+export async function sendQueuedMessage(
+  deps: SendDeps,
+  messageId: string,
+  /** Tries of this message before this one (the job's retry count); 0 on its first. */
+  previousTries = 0,
+): Promise<SendOutcome> {
   const now = (deps.clock ?? (() => new Date()))();
   return deps.sql.begin(async (tx): Promise<SendOutcome> => {
     const message = await lockMessage(tx, messageId);
@@ -129,8 +135,15 @@ export async function sendQueuedMessage(deps: SendDeps, messageId: string): Prom
     // Cancelled and alerted before the commit: if the alert cannot be raised, nothing commits and
     // the job is retried, so a refusal is never silent. One incident per template, so a broken
     // template alerts once rather than once per message.
+    // A refusal on a later try may follow an earlier try Resend accepted with its answer lost, so
+    // it is recorded as possibly received: a sequence step is then never sent again (T31).
     const refuse = async (detail: string): Promise<SendOutcome> => {
-      await cancelMessage(tx, message.id, 'refused', now);
+      await cancelMessage(
+        tx,
+        message.id,
+        previousTries > 0 ? 'refused_maybe_sent' : 'refused',
+        now,
+      );
       await deps.alerter.raise({
         key: `message_refused:${message.templateId}`,
         title: `Messages from template ${message.templateId} could not be sent`,
@@ -225,13 +238,57 @@ export async function sendQueuedMessage(deps: SendDeps, messageId: string): Prom
   });
 }
 
+/**
+ * Gives a message up after its last try failed for a reason a retry could have fixed (Resend
+ * unreachable or failing for the whole retry window): it is cancelled as `send_failed`, which a
+ * sequence counts as possibly received since a try may have been accepted, and the founders are
+ * alerted once per template. A message another job is sending is left to that job.
+ */
+export async function giveUpMessage(
+  deps: SendDeps,
+  messageId: string,
+  cause: unknown,
+): Promise<'given_up' | 'busy' | 'done'> {
+  const now = (deps.clock ?? (() => new Date()))();
+  try {
+    return await deps.sql.begin(async (tx) => {
+      const message = await lockMessage(tx, messageId);
+      if (!message || message.sentAt || message.cancelledAt) return 'done' as const;
+      await cancelMessage(tx, message.id, 'send_failed', now);
+      await deps.alerter.raise({
+        key: `message_send_failed:${message.templateId}`,
+        title: `Messages from template ${message.templateId} could not be sent after every retry`,
+        detail: {
+          messageId: message.id,
+          reason: cause instanceof Error ? cause.message : 'unknown error',
+        },
+      });
+      return 'given_up' as const;
+    });
+  } catch (error) {
+    if (error instanceof MessageBusyError) return 'busy';
+    throw error;
+  }
+}
+
 /** The worker job behind `queueMessage()` (@sp/db). */
 export const messageSendJob = (deps: SendDeps) =>
   defineJob<{ messageId: string }>({
     name: MESSAGE_SEND_JOB,
     ...MESSAGE_SEND_POLICY,
     handler: async ({ messageId }, context) => {
-      const outcome = await sendQueuedMessage(deps, messageId);
+      let outcome: SendOutcome;
+      try {
+        outcome = await sendQueuedMessage(deps, messageId, context.retryCount);
+      } catch (error) {
+        // The last try: finish the message rather than leave it unsent for good.
+        if (context.retryCount >= MESSAGE_SEND_POLICY.retryLimit) {
+          const result = await giveUpMessage(deps, messageId, error);
+          context.log.error({ messageId, err: error, result }, 'message given up');
+          return;
+        }
+        throw error;
+      }
       // The message ID and outcome only: never the address.
       if (outcome.status === 'refused')
         context.log.error({ messageId, ...outcome }, 'message refused');

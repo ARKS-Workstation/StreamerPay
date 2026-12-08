@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import {
   migrate,
   MESSAGE_SEND_JOB,
+  MESSAGE_SEND_POLICY,
   MessageBusyError,
   MessageKeyConflictError,
   queueMessage,
@@ -29,6 +30,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerJobs, transactionalQueue } from './jobs';
 import {
+  giveUpMessage,
   messageSendJob,
   sendQueuedMessage,
   type MessageTemplate,
@@ -446,6 +448,46 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await row(id)).toMatchObject({ sent_at: null, cancelled_at: null });
     expect(await sendQueuedMessage(deps(), id)).toMatchObject({ status: 'refused' });
     expect(alerts.map((a) => a.key)).toEqual(['message_refused:test.gone']);
+  });
+
+  it('records a refusal on a later try as possibly received, since an earlier try may have gone', async () => {
+    const { id } = await payout('refused-later');
+    const refusing = mailerOver({
+      send: async () => {
+        throw new EmailTransportError('Resend refused the message (401)', false, 401);
+      },
+    });
+    expect(await sendQueuedMessage(deps({ mailer: refusing }), id, 1)).toMatchObject({
+      status: 'refused',
+    });
+    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'refused_maybe_sent' });
+  });
+
+  it('gives a message up on its last try, and alerts, rather than leave it unsent for good', async () => {
+    const { id } = await payout('given-up');
+    const down = mailerOver({
+      send: async () => {
+        throw new EmailTransportError('Resend could not be reached', true);
+      },
+    });
+    const job = messageSendJob(deps({ mailer: down }));
+    const context = (retryCount: number) => ({
+      requestId: 'req_test_give_up',
+      jobId: `job_${retryCount}`,
+      retryCount,
+      log: createLogger({ level: 'silent' }),
+      signal: new AbortController().signal,
+    });
+    // Before the last try the failure is thrown, so pg-boss retries it.
+    await expect(job.handler({ messageId: id }, context(0))).rejects.toBeInstanceOf(
+      EmailTransportError,
+    );
+    expect(await row(id)).toMatchObject({ sent_at: null, cancelled_at: null });
+    // On the last try the message is finished as send_failed, once, with an alert.
+    await job.handler({ messageId: id }, context(MESSAGE_SEND_POLICY.retryLimit));
+    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'send_failed' });
+    expect(alerts.map((a) => a.key)).toEqual(['message_send_failed:test.payout']);
+    expect(await giveUpMessage(deps(), id, new Error('again'))).toBe('done');
   });
 
   it('runs end to end on pg-boss: the row and its job are queued together, and the worker sends it', async () => {
