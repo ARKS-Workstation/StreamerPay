@@ -126,3 +126,61 @@ export async function seedPaidOrder(
   `;
   return { ...streamer, orderId: order?.id ?? '', publisherId: game?.publisher_id ?? '' };
 }
+
+let payoutPeriod = 0;
+
+/**
+ * Pays ledger lines to a creator the way plan 7.2 does: a verified, screened profile, a draft batch,
+ * the payout and its items, then a founder's approval, export and mark-paid. Each call uses its own
+ * month (from 2100 on), so tests never collide on a batch period.
+ */
+export async function payOut(
+  sql: postgres.Sql,
+  creatorId: string,
+  lineIds: readonly string[],
+): Promise<string> {
+  payoutPeriod += 1;
+  const period = `${2100 + Math.floor(payoutPeriod / 12)}-${String((payoutPeriod % 12) + 1).padStart(2, '0')}-01`;
+  const [founder] = await sql<{ id: string }[]>`
+    INSERT INTO users (email, email_normalized)
+    VALUES (${`payer${payoutPeriod}@group.test`}, ${`payer${payoutPeriod}@group.test`}) RETURNING id
+  `;
+  await sql`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
+  const [profile] = await sql<{ id: string }[]>`
+    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version, account_hmac,
+      hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
+    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1, ${'f'.repeat(64)}, 1,
+      'Test Payee', 'SE', now(), now()
+    FROM payout_profiles WHERE creator_id = ${creatorId}
+    RETURNING id
+  `;
+  const [batch] = await sql<
+    { id: string }[]
+  >`INSERT INTO payout_batches (period) VALUES (${period}) RETURNING id`;
+  const payoutId = await sql.begin(async (tx) => {
+    const [total] = await tx<{ cents: string }[]>`
+      SELECT sum(amount_cents)::text AS cents FROM ledger_entries WHERE id IN ${tx(lineIds as string[])}
+    `;
+    const [payout] = await tx<{ id: string }[]>`
+      INSERT INTO payouts (batch_id, creator_id, payout_profile_id, amount_cents)
+      VALUES (${batch?.id ?? ''}, ${creatorId}, ${profile?.id ?? ''}, ${total?.cents ?? '0'}) RETURNING id
+    `;
+    for (const line of lineIds) {
+      await tx`INSERT INTO payout_items (payout_id, ledger_entry_id) VALUES (${payout?.id ?? ''}, ${line})`;
+    }
+    return payout?.id ?? '';
+  });
+  await sql`
+    UPDATE payout_batches SET status = 'approved', approved_by = ${founder?.id ?? ''}, approved_at = now()
+    WHERE id = ${batch?.id ?? ''}
+  `;
+  await sql.begin(async (tx) => {
+    await tx`UPDATE payouts SET status = 'exported' WHERE id = ${payoutId}`;
+    await tx`
+      UPDATE payout_batches SET status = 'exported', exported_at = now(), file_sha256 = ${'e'.repeat(64)}
+      WHERE id = ${batch?.id ?? ''}
+    `;
+  });
+  await sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'TEST-REF' WHERE id = ${payoutId}`;
+  return payoutId;
+}

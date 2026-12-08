@@ -11,6 +11,7 @@ import {
 } from './ledger.js';
 import {
   type PaidOrderFixture as Fixture,
+  payOut,
   seedPaidOrder,
   useMigratedDatabase,
 } from './test-helpers.js';
@@ -567,6 +568,8 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
     it('lets a won dispute put the money back and a later refund reverse it again', async () => {
       const f = await seedPaidOrder(db.sql, 'won');
       const sale = await postSale(f);
+      // The referrer was already paid, so the company absorbs the referral share's reversal (T23).
+      await payOut(db.sql, f.referrerId, [sale.entries[1]?.id ?? '']);
       const withdrawn = await post({
         key: 'dispute:dp_won:withdrawn',
         kind: 'dispute_withdrawn',
@@ -605,7 +608,8 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
         key: 'refund:re_after_won',
         kind: 'refund',
         orderId: f.orderId,
-        lines: reversalOf(sale.entries),
+        // The referral share stays paid, so the company absorbs it again.
+        lines: reversalOf(sale.entries, 'referrer_absorbed'),
       });
       expect(refund.created).toBe(true);
     });

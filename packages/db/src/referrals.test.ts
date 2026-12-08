@@ -5,6 +5,7 @@ import { insertEntryGroup, type NewLedgerLine, type StoredLedgerLine } from './l
 import {
   asApp,
   type PaidOrderFixture,
+  payOut,
   seedCreator,
   seedPaidOrder,
   useMigratedDatabase,
@@ -305,6 +306,12 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
       for (const absorbed of [false, true]) {
         const f = await seedPaidOrder(db.sql, absorbed ? 'voidback_paid' : 'voidback');
         const sale = await postSale(f, f.referrerId);
+        if (absorbed) {
+          // Paid out before the refund, so the company absorbs it (T23).
+          await payOut(db.sql, f.referrerId, [
+            sale.entries.find((e) => e.line === 'referral')?.id ?? '',
+          ]);
+        }
         const reverse = (e: StoredLedgerLine): NewLedgerLine => {
           const referralAbsorbed = absorbed && e.line === 'referral';
           return {
@@ -541,6 +548,9 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
           orderId: f.orderId,
           lines: negate(refund.entries),
         });
+        await payOut(db.sql, f.referrerId, [
+          sale.entries.find((e) => e.line === 'referral')?.id ?? '',
+        ]);
         const [founder] = await db.sql<{ id: string }[]>`
         INSERT INTO users (email, email_normalized) VALUES ('rvp@group.test', 'rvp@group.test') RETURNING id
       `;
