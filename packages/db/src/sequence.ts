@@ -209,21 +209,22 @@ export async function sequenceStepGate(
   templateId: string,
   input: { now: Date; probeMinutes: number; batch: number },
 ): Promise<StepGate> {
-  const [last] = await tx<{ failed: boolean; at: Date; createdAt: Date }[]>`
-    SELECT cancel_reason IS NOT NULL AS failed, coalesce(sent_at, cancelled_at) AS at,
-           created_at AS "createdAt"
+  const [last] = await tx<{ id: string; failed: boolean; at: Date }[]>`
+    SELECT id, cancel_reason IS NOT NULL AS failed, coalesce(sent_at, cancelled_at) AS at
     FROM messages
     WHERE template_id = ${templateId}
       AND (sent_at IS NOT NULL OR cancel_reason = ANY(${FAILED}::text[]))
     ORDER BY coalesce(sent_at, cancelled_at) DESC, id DESC
     LIMIT 1
   `;
-  const since = last?.failed ? last.createdAt : null;
+  // Compared in SQL: created_at has microseconds, which a JavaScript Date would lose.
+  const failedId = last?.failed ? last.id : null;
   const [row] = await tx<{ pending: number }[]>`
     SELECT count(*)::int AS pending FROM messages
     WHERE template_id = ${templateId} AND sent_at IS NULL AND cancelled_at IS NULL
       AND created_at > now() - make_interval(hours => ${SEND_WINDOW_HOURS})
-      AND (${since}::timestamptz IS NULL OR created_at > ${since}::timestamptz)
+      AND (${failedId}::uuid IS NULL
+           OR created_at > (SELECT created_at FROM messages WHERE id = ${failedId}::uuid))
   `;
   const pending = row?.pending ?? 0;
   if (!last?.failed) {

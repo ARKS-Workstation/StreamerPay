@@ -1,6 +1,7 @@
 import {
   applyResendEvent,
   approveVariant,
+  createAlerter,
   retireVariant,
   createLeadWave,
   migrate,
@@ -86,7 +87,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     },
     open: async () => [],
   } satisfies Alerter;
-  const sendDeps = (): SendDeps => ({
+  const sendDeps = (over: Partial<SendDeps> = {}): SendDeps => ({
     sql: app,
     mailer: createMailer({
       transport: {
@@ -115,6 +116,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     sealing,
     alerter,
     clock: () => now,
+    ...over,
   });
 
   /** Runs the sequence job at the clock, without sending what it queued. */
@@ -592,7 +594,8 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
         detail: expect.objectContaining({ leads: 11 }),
       }),
     ]);
-    expect(cleared).toEqual([waitingAlertKey(2)]);
+    expect(cleared).toContain(waitingAlertKey(2));
+    expect(cleared).not.toContain(waitingAlertKey(1));
     for (const lead of undated) expect(await messagesOf(lead.id)).toEqual([]);
   });
 
@@ -743,6 +746,55 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     advance(MINUTE);
     await tick(2);
     for (const lead of wave) expect(sentTo(lead.email)).toHaveLength(1);
+  });
+
+  it('records refusals while the founders cannot be emailed, so the step still holds', async () => {
+    // The founders' alert email goes through the same Resend that refuses our key.
+    const shared = createAlerter(db.sql, async () => {
+      if (refusing) throw new Error('no founder could be emailed');
+    });
+    const leads = [await leadInWave(), await leadInWave()];
+    refusing = true;
+    advance(MINUTE);
+    await tickOnly();
+    for (const id of jobs.splice(0)) {
+      await expect(sendQueuedMessage(sendDeps({ alerter: shared }), id)).rejects.toThrow(
+        'no founder could be emailed',
+      );
+    }
+    for (const lead of leads) {
+      expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['refused']);
+    }
+    advance(MINUTE);
+    expect(await tick()).toMatchObject({ held: [1], queued: [] });
+    // Resend works again: the probe goes, and the refused leads follow.
+    refusing = false;
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    await tick();
+    advance(MINUTE);
+    await tick();
+    for (const lead of leads) expect(sentTo(lead.email)).toHaveLength(1);
+  });
+
+  it('after a refusal, does not wait for the emails queued in the same run whose jobs were lost', async () => {
+    const leads = [await leadInWave(), await leadInWave(), await leadInWave()];
+    advance(MINUTE);
+    const run = await tickOnly(3);
+    expect(run.queued).toHaveLength(3);
+    // The first is refused; the other two jobs are lost (their rows stay unsent).
+    refusing = true;
+    await sendQueuedMessage(sendDeps(), run.queued[0]?.messageId ?? '');
+    refusing = false;
+    jobs.length = 0;
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    const probe = await tick();
+    expect(probe.queued).toEqual([expect.objectContaining({ leadId: leads[0]?.id, attempt: 2 })]);
+    expect(sentTo(leads[0]?.email ?? '')).toHaveLength(1);
+    // The lost rows are their leads' E1 (never sent twice); they age out of the in-flight count.
+    await db.sql`
+      UPDATE messages SET created_at = now() - interval '5 hours'
+      WHERE id = ANY(${run.queued.slice(1).map((q) => q.messageId)}::uuid[])
+    `;
   });
 
   it('keeps the E2 waiting alert open through a burst of E1s', async () => {

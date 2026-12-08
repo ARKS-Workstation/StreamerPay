@@ -4,7 +4,6 @@ import {
   leadSequenceStop,
   lockMessage,
   markMessageSending,
-  MessageBusyError,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
   recipientState,
@@ -127,28 +126,29 @@ export async function sendQueuedMessage(
   previousTries = 0,
 ): Promise<SendOutcome> {
   const now = (deps.clock ?? (() => new Date()))();
-  return deps.sql.begin(async (tx): Promise<SendOutcome> => {
+  // The alert a failed message raises, once its outcome has committed.
+  let failure: { templateId: string; reason: MessageCancelReason; detail: string } | null = null;
+  const outcome = await deps.sql.begin(async (tx): Promise<SendOutcome> => {
     const message = await lockMessage(tx, messageId);
     if (!message) return { status: 'missing' };
-    if (message.sentAt || message.cancelledAt) return { status: 'already_done' };
+    if (message.sentAt || message.cancelledAt) {
+      // A retry after an alert could not be raised raises it again (incidents are de-duplicated).
+      if (message.cancelReason && FAILURE_REASONS.has(message.cancelReason)) {
+        failure = {
+          templateId: message.templateId,
+          reason: message.cancelReason,
+          detail: `cancelled as ${message.cancelReason}`,
+        };
+      }
+      return { status: 'already_done' };
+    }
 
-    // Cancelled and alerted before the commit: if the alert cannot be raised, nothing commits and
-    // the job is retried, so a refusal is never silent. One incident per template, so a broken
-    // template alerts once rather than once per message.
     // A refusal on a later try may follow an earlier try Resend accepted with its answer lost, so
     // it is recorded as possibly received: a sequence step is then never sent again (T31).
     const refuse = async (detail: string): Promise<SendOutcome> => {
-      await cancelMessage(
-        tx,
-        message.id,
-        previousTries > 0 ? 'refused_maybe_sent' : 'refused',
-        now,
-      );
-      await deps.alerter.raise({
-        key: `message_refused:${message.templateId}`,
-        title: `Messages from template ${message.templateId} could not be sent`,
-        detail: { messageId: message.id, reason: detail },
-      });
+      const reason = previousTries > 0 ? 'refused_maybe_sent' : 'refused';
+      await cancelMessage(tx, message.id, reason, now);
+      failure = { templateId: message.templateId, reason, detail };
       return { status: 'refused', templateId: message.templateId, detail };
     };
     const template = deps.templates[message.templateId];
@@ -236,39 +236,102 @@ export async function sendQueuedMessage(
       throw error;
     }
   });
+
+  // The outcome is committed first, so it is recorded even when the founders cannot be told (the
+  // alert email goes through the same Resend). If the alert cannot be raised, this throws and the
+  // job is retried, and the retry raises it again: a failure is never silent.
+  if (failure) await raiseFailure(deps, messageId, failure, previousTries);
+  // A template that sends again ends its failure incidents, so the next failure alerts afresh.
+  if (outcome.status === 'sent') await clearFailures(deps, messageId);
+  return outcome;
+}
+
+/** The cancel reasons that mean a message failed rather than was stopped on purpose. */
+const FAILURE_REASONS: ReadonlySet<MessageCancelReason> = new Set([
+  'refused',
+  'refused_maybe_sent',
+  'send_failed',
+]);
+
+/** One incident per template and kind of failure, so a broken template alerts once. */
+const failureKey = (reason: MessageCancelReason, templateId: string) =>
+  `${reason === 'send_failed' ? 'message_send_failed' : 'message_refused'}:${templateId}`;
+
+async function raiseFailure(
+  deps: SendDeps,
+  messageId: string,
+  failure: { templateId: string; reason: MessageCancelReason; detail: string },
+  previousTries: number,
+): Promise<void> {
+  await deps.alerter.raise({
+    key: failureKey(failure.reason, failure.templateId),
+    title:
+      failure.reason === 'send_failed'
+        ? `Messages from template ${failure.templateId} could not be sent after every retry`
+        : `Messages from template ${failure.templateId} could not be sent`,
+    detail: { messageId, reason: failure.detail, tries: previousTries + 1 },
+  });
+}
+
+/** Best effort: a send that went never fails for want of closing an incident. */
+async function clearFailures(deps: SendDeps, messageId: string): Promise<void> {
+  try {
+    const [row] = await deps.sql<{ templateId: string }[]>`
+      SELECT template_id AS "templateId" FROM messages WHERE id = ${messageId}
+    `;
+    if (!row) return;
+    await deps.alerter.clear(failureKey('refused', row.templateId));
+    await deps.alerter.clear(failureKey('send_failed', row.templateId));
+  } catch {
+    // The next send of the template tries again.
+  }
 }
 
 /**
  * Gives a message up after its last try failed for a reason a retry could have fixed (Resend
  * unreachable or failing for the whole retry window): it is cancelled as `send_failed`, which a
- * sequence counts as possibly received since a try may have been accepted, and the founders are
- * alerted once per template. A message another job is sending is left to that job.
+ * sequence counts as possibly received since a try may have been accepted, and then the founders
+ * are alerted once per template. It waits up to 30 seconds for a try still holding the message;
+ * if that try does not finish, or the alert cannot be raised, it throws, so the job ends failed
+ * and the watchdog reports it.
  */
 export async function giveUpMessage(
   deps: SendDeps,
   messageId: string,
   cause: unknown,
-): Promise<'given_up' | 'busy' | 'done'> {
+): Promise<'given_up' | 'done'> {
   const now = (deps.clock ?? (() => new Date()))();
-  try {
-    return await deps.sql.begin(async (tx) => {
-      const message = await lockMessage(tx, messageId);
-      if (!message || message.sentAt || message.cancelledAt) return 'done' as const;
-      await cancelMessage(tx, message.id, 'send_failed', now);
-      await deps.alerter.raise({
-        key: `message_send_failed:${message.templateId}`,
-        title: `Messages from template ${message.templateId} could not be sent after every retry`,
-        detail: {
-          messageId: message.id,
-          reason: cause instanceof Error ? cause.message : 'unknown error',
-        },
-      });
-      return 'given_up' as const;
-    });
-  } catch (error) {
-    if (error instanceof MessageBusyError) return 'busy';
-    throw error;
+  const result = await deps.sql.begin(async (tx) => {
+    await tx`SET LOCAL lock_timeout = '30s'`;
+    const [row] = await tx<
+      { templateId: string; sentAt: Date | null; cancelReason: MessageCancelReason | null }[]
+    >`
+      SELECT template_id AS "templateId", sent_at AS "sentAt", cancel_reason AS "cancelReason"
+      FROM messages WHERE id = ${messageId} FOR UPDATE
+    `;
+    if (!row || row.sentAt || row.cancelReason) {
+      return { state: 'done' as const, templateId: row?.templateId, reason: row?.cancelReason };
+    }
+    await cancelMessage(tx, messageId, 'send_failed', now);
+    return {
+      state: 'given_up' as const,
+      templateId: row.templateId,
+      reason: 'send_failed' as const,
+    };
+  });
+  if (result.templateId && result.reason && FAILURE_REASONS.has(result.reason)) {
+    await raiseFailure(
+      deps,
+      messageId,
+      {
+        templateId: result.templateId,
+        reason: result.reason,
+        detail: cause instanceof Error ? cause.message : 'unknown error',
+      },
+      MESSAGE_SEND_POLICY.retryLimit,
+    );
   }
+  return result.state;
 }
 
 /** The worker job behind `queueMessage()` (@sp/db). */

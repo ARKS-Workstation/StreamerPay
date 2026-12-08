@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 
 import {
+  createAlerter,
   migrate,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
@@ -428,7 +429,7 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(JSON.stringify(alerts)).not.toContain('@');
   });
 
-  it('never refuses silently: if the alert cannot be raised, nothing is recorded and the job retries', async () => {
+  it('never refuses silently: the refusal is kept, and the job retries until the alert is raised', async () => {
     const { id } = await queue({
       kind: 'payout_notice',
       recipient: CREATOR_EMAIL,
@@ -445,9 +446,12 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     await expect(sendQueuedMessage(deps({ alerter: down }), id)).rejects.toThrow(
       'the alert store is down',
     );
-    expect(await row(id)).toMatchObject({ sent_at: null, cancelled_at: null });
-    expect(await sendQueuedMessage(deps(), id)).toMatchObject({ status: 'refused' });
+    // The outcome is recorded even though the founders could not be told (their alert email may
+    // go through the very Resend that is failing); the retry raises the alert.
+    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'refused' });
+    expect(await sendQueuedMessage(deps(), id, 1)).toEqual({ status: 'already_done' });
     expect(alerts.map((a) => a.key)).toEqual(['message_refused:test.gone']);
+    expect(await row(id)).toMatchObject({ cancel_reason: 'refused' });
   });
 
   it('records a refusal on a later try as possibly received, since an earlier try may have gone', async () => {
@@ -488,6 +492,88 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'send_failed' });
     expect(alerts.map((a) => a.key)).toEqual(['message_send_failed:test.payout']);
     expect(await giveUpMessage(deps(), id, new Error('again'))).toBe('done');
+  });
+
+  it('records a give-up even when the founders cannot be emailed, and alerts once they can', async () => {
+    const { id } = await payout('give-up-mail-down');
+    let mailWorks = false;
+    const notified: string[] = [];
+    const real = createAlerter(db.sql, async (incident) => {
+      if (!mailWorks) throw new Error('no founder could be emailed');
+      notified.push(incident.key);
+    });
+    const down = mailerOver({
+      send: async () => {
+        throw new EmailTransportError('Resend could not be reached', true);
+      },
+    });
+    const job = messageSendJob(deps({ mailer: down, alerter: real }));
+    const lastTry = {
+      requestId: 'req_test_mail_down',
+      jobId: 'job_last',
+      retryCount: MESSAGE_SEND_POLICY.retryLimit,
+      log: createLogger({ level: 'silent' }),
+      signal: new AbortController().signal,
+    };
+    // The job ends failed (the watchdog reports it), but the message is finished.
+    await expect(job.handler({ messageId: id }, lastTry)).rejects.toThrow(
+      'no founder could be emailed',
+    );
+    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'send_failed' });
+    // Once mail works, the incident is told (here by the next send of the template clearing it).
+    mailWorks = true;
+    const again = await payout('give-up-mail-back');
+    expect((await sendQueuedMessage(deps({ alerter: real }), again.id)).status).toBe('sent');
+    expect(notified).toEqual(['message_send_failed:test.payout']);
+    const open = await db.sql`
+      SELECT 1 FROM alert_incidents
+      WHERE key = 'message_send_failed:test.payout' AND cleared_at IS NULL
+    `;
+    expect(open).toHaveLength(0);
+  });
+
+  it('alerts each outage: a template that sends again ends its failure incident', async () => {
+    const notified: string[] = [];
+    const real = createAlerter(db.sql, async (incident) => {
+      notified.push(incident.key);
+    });
+    const down = mailerOver({
+      send: async () => {
+        throw new EmailTransportError('Resend could not be reached', true);
+      },
+    });
+    for (const outage of ['one', 'two']) {
+      const { id } = await payout(`outage-${outage}`);
+      expect(
+        await giveUpMessage(deps({ mailer: down, alerter: real }), id, new Error('down')),
+      ).toBe('given_up');
+      const { id: next } = await payout(`after-${outage}`);
+      expect((await sendQueuedMessage(deps({ alerter: real }), next)).status).toBe('sent');
+    }
+    expect(notified).toEqual([
+      'message_send_failed:test.payout',
+      'message_send_failed:test.payout',
+    ]);
+  });
+
+  it('on the last try, waits for an earlier try still holding the message, then finishes it', async () => {
+    const { id } = await payout('held-on-last-try');
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = db.sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM messages WHERE id = ${id} FOR UPDATE`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const givingUp = giveUpMessage(deps(), id, new Error('down'));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    await holder;
+    expect(await givingUp).toBe('given_up');
+    expect(await row(id)).toMatchObject({ cancel_reason: 'send_failed' });
   });
 
   it('runs end to end on pg-boss: the row and its job are queued together, and the worker sends it', async () => {

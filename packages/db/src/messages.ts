@@ -122,6 +122,7 @@ export interface QueuedMessage {
   idempotencyKey: string;
   sentAt: Date | null;
   cancelledAt: Date | null;
+  cancelReason: MessageCancelReason | null;
   createdAt: Date;
 }
 
@@ -145,7 +146,8 @@ export async function lockMessage(
     SELECT id, recipient, kind, creator_id AS "creatorId", lead_id AS "leadId",
            sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
            idempotency_key AS "idempotencyKey", sent_at AS "sentAt",
-           cancelled_at AS "cancelledAt", created_at AS "createdAt"
+           cancelled_at AS "cancelledAt", cancel_reason AS "cancelReason",
+           created_at AS "createdAt"
     FROM messages WHERE id = ${id}
     FOR UPDATE SKIP LOCKED
   `;
