@@ -14,15 +14,17 @@ import { rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 import { issueConsoleInvite, migrate, unsubscribeAddress } from '@sp/db';
-import { loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/domain';
+import { leadToken, loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/domain';
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
 import {
   E2E_LOGIN,
   e2eStatePath,
+  JOIN_LEADS,
   UNSUBSCRIBE_ADDRESSES,
   type E2eState,
+  type JoinLead,
   type UnsubscribeAddress,
 } from '../e2e/support/state';
 
@@ -106,11 +108,31 @@ async function prepare(): Promise<string> {
         unsubscribeToken(sealing, email),
       ]),
     ) as Record<UnsubscribeAddress, string>;
+    // Leads with E1 sent, and the `/join` link its button carries (plan 11.2).
+    const joinLinks: Partial<E2eState['joinLinks']> = {};
+    for (const [name, email] of Object.entries(JOIN_LEADS) as [JoinLead, string][]) {
+      const [lead] = await sql<{ id: string }[]>`
+        INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok, status)
+        VALUES (${email}, ${email}, gen_random_uuid(), true, 'in_sequence') RETURNING id
+      `;
+      const leadId = lead?.id ?? '';
+      const [message] = await sql<{ id: string }[]>`
+        INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id,
+                              idempotency_key, sent_at)
+        VALUES (${email}, ${leadId}, 'sequence', 1, 'lead.e1', ${`sequence:${leadId}:1`}, now())
+        RETURNING id
+      `;
+      joinLinks[name] = {
+        leadId,
+        token: leadToken(sealing, { leadId, messageId: message?.id ?? '' }),
+      };
+    }
     state = {
       adminUrl,
       founderUserId: founder.userId,
       creatorUserId: user?.id ?? '',
       unsubscribeTokens,
+      joinLinks: joinLinks as E2eState['joinLinks'],
     };
   } finally {
     await sql.end();

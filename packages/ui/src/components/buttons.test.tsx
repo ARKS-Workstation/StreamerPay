@@ -230,4 +230,27 @@ describe('SignInButton (design 7.2)', () => {
     const second = fireEvent.click(link);
     expect(second).toBe(false); // default prevented
   });
+
+  it('can be its form’s submit button, posted once, and ready again when the page comes back', () => {
+    const onSubmit = vi.fn((event: SubmitEvent) => event.preventDefault());
+    render(
+      <form onSubmit={(e) => onSubmit(e.nativeEvent as SubmitEvent)}>
+        <SignInButton provider="google" submit={{ name: 'provider', value: 'google' }} />
+      </form>,
+    );
+    const button = screen.getByRole('button', { name: 'Sign in with Google' });
+    expect(button.getAttribute('type')).toBe('submit');
+    expect(button.getAttribute('name')).toBe('provider');
+    expect(button.getAttribute('value')).toBe('google');
+    fireEvent.click(button);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(button);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    // Restored from the back/forward cache: no longer busy.
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    expect(button.getAttribute('aria-busy')).toBeNull();
+  });
 });

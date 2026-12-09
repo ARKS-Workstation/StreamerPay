@@ -31,6 +31,7 @@ const PAGES: readonly {
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
+  { name: 'join', path: '/join' },
   { name: 'public', path: '/dev/public' },
   { name: 'dashboard', path: '/dashboard/dev' },
   { name: 'console', path: '/console/dev', founder: true },

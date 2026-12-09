@@ -1,0 +1,111 @@
+import { recordJoinClick } from '@sp/db';
+import { JOIN_PATH, loadKeyrings, readLeadToken, type Keyring } from '@sp/domain';
+import type postgres from 'postgres';
+
+import { webSql } from './db';
+import { errorResponse, readFormBody } from './http';
+import { requestLogger } from './log';
+
+/**
+ * `/join` (plan 11.2, T31, design 7.3): the page every lead email's button leads to, and the
+ * header's "For streamers". Opening it records nothing, because link scanners open links; a
+ * press of one of its sign-in buttons posts to `/join/start`, which records the lead's engagement
+ * and goes on to that platform's sign-in, carrying the lead token and any referral code.
+ */
+export const JOIN_START_PATH = `${JOIN_PATH}/start`;
+
+/** The platforms one signs in with: Twitch, or Google for YouTube creators (plan 9.1). */
+export const SIGN_IN_PROVIDERS = ['twitch', 'google'] as const;
+export type JoinProvider = (typeof SIGN_IN_PROVIDERS)[number];
+
+/** Where each platform's sign-in starts (Twitch M1a.24, Google M1a.25). */
+export const SIGN_IN_START_PATH: Record<JoinProvider, string> = {
+  twitch: '/auth/twitch',
+  google: '/auth/google',
+};
+
+/**
+ * A referral code as `/join?ref=` carries it (T49, P26): a creator code (3 to 20 capitals,
+ * digits or underscores, P13), in capitals; anything else is dropped. Who it belongs to is read
+ * at sign-up (M1b.12).
+ */
+export function referralCode(value: string | null | undefined): string | null {
+  const code = (value ?? '').trim().toUpperCase();
+  return /^[A-Z0-9_]{3,20}$/.test(code) ? code : null;
+}
+
+/** The page's `t` or `ref`, when it is given exactly once. */
+export const oneParam = (value: string | string[] | undefined): string | null =>
+  typeof value === 'string' ? value : null;
+
+/** The sign-in start for a platform, with the lead token and the referral code it carries on. */
+export function signInStart(
+  provider: JoinProvider,
+  carried: { token: string | null; ref: string | null },
+): string {
+  const query = new URLSearchParams();
+  if (carried.token) query.set('t', carried.token);
+  if (carried.ref) query.set('ref', carried.ref);
+  const search = query.toString();
+  return `${SIGN_IN_START_PATH[provider]}${search ? `?${search}` : ''}`;
+}
+
+export interface JoinDeps {
+  sql: postgres.Sql;
+  sealing: Keyring;
+  clock?: () => Date;
+}
+
+let sealing: Keyring | undefined;
+
+const webJoinDeps = (): JoinDeps => {
+  sealing ??= loadKeyrings().sealing;
+  return { sql: webSql(), sealing };
+};
+
+/** The lead and email a `/join` link names, or null for a plain or unreadable link. */
+export function joinLead(token: string | null, deps: Pick<JoinDeps, 'sealing'> = webJoinDeps()) {
+  return readLeadToken(deps.sealing, token);
+}
+
+export function joinRoutes(getDeps: () => JoinDeps = webJoinDeps) {
+  return {
+    /**
+     * POST `provider`, and `t` and `ref` when the page had them: a person pressed a sign-in
+     * button. A lead token that reads engages its lead (once); one that does not is ignored, so a
+     * forwarded or mangled link still signs in. The proxy has already refused a post from another
+     * origin (CSRF). Answers a 303 to the platform's sign-in start.
+     */
+    start: async (request: Request): Promise<Response> => {
+      const form = await readFormBody(request, 2048);
+      if (!form.ok) return form.response;
+      const provider = SIGN_IN_PROVIDERS.find((p) => p === form.value.get('provider'));
+      if (!provider) {
+        return errorResponse(request, 400, 'invalid_request', 'Choose Twitch or Google.');
+      }
+      const deps = getDeps();
+      const token = form.value.get('t');
+      const lead = joinLead(token, deps);
+      if (lead) {
+        const outcome = await recordJoinClick(deps.sql, {
+          ...lead,
+          now: (deps.clock ?? (() => new Date()))(),
+        });
+        requestLogger(request.headers).info(
+          { event: 'join.click', provider, outcome },
+          'join button pressed',
+        );
+      }
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: signInStart(provider, {
+            token: lead ? token : null,
+            ref: referralCode(form.value.get('ref')),
+          }),
+          'Cache-Control': 'no-store',
+        },
+      });
+    },
+  };
+}

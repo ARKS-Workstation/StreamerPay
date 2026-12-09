@@ -1,0 +1,44 @@
+/* `/join` (design 7.3): one narrow column on bg, the pitch in three short lines, two buttons. */
+.column {
+  display: grid;
+  gap: var(--sp-space-32);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--sp-space-48) var(--sp-space-16) var(--sp-space-96);
+}
+
+@media (min-width: 768px) {
+  .column {
+    padding-top: var(--sp-space-96);
+  }
+}
+
+.pitch {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.pitch h1,
+.pitch p {
+  margin: 0;
+}
+
+.pitch h1 {
+  text-wrap: balance;
+}
+
+.more {
+  color: var(--sp-text-2);
+}
+
+/* The two platforms, one under the other, each full width. */
+.buttons {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+.buttons [data-provider] {
+  width: 100%;
+}

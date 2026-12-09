@@ -11,7 +11,20 @@ export interface E2eState {
   creatorUserId: string;
   /** An unsubscribe token for each of `UNSUBSCRIBE_ADDRESSES`, made with the server's key. */
   unsubscribeTokens: Record<UnsubscribeAddress, string>;
+  /** Each of `JOIN_LEADS` and the lead token its E1's button carries to `/join`. */
+  joinLinks: Record<JoinLead, { leadId: string; token: string }>;
 }
+
+/**
+ * Leads the server sends E1 to, for `/join` (plan 11.2). `scanner`'s link is only ever opened and
+ * crawled, never pressed, so it stays unengaged across reruns; `clicker` presses a button.
+ */
+export const JOIN_LEADS = {
+  scanner: 'scanned.link@example.test',
+  clicker: 'pressed.button@example.test',
+} as const;
+
+export type JoinLead = keyof typeof JOIN_LEADS;
 
 /**
  * Addresses the server makes unsubscribe links for (design 7.3 pages). `unsubscribed` is seeded

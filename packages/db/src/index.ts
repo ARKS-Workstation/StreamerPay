@@ -223,3 +223,4 @@ export {
   type WaveStatus,
 } from './waves';
 export { isPreLaunch, listStoreGames, type StoreGame } from './games';
+export { recordJoinClick, type JoinClick } from './engagement';
