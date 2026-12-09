@@ -65,7 +65,12 @@ export default async function LeadsPage({
     listSwitches(sql),
     waveStarts(sql),
     readerDateContext(),
-    listLeads(sql, { ...(status ? { status } : {}), ...(before ? { before } : {}), limit: PAGE }),
+    // One more than a page, to know whether an older page has any.
+    listLeads(sql, {
+      ...(status ? { status } : {}),
+      ...(before ? { before } : {}),
+      limit: PAGE + 1,
+    }),
     leadStatusCounts(sql),
   ]);
   const now = new Date();
@@ -100,7 +105,8 @@ export default async function LeadsPage({
     };
   });
   const day = new Intl.DateTimeFormat(dates.locale, { dateStyle: 'medium', timeZone: 'UTC' });
-  const leadRows: LeadListRow[] = leads.map((lead) => ({
+  const shown = leads.slice(0, PAGE);
+  const leadRows: LeadListRow[] = shown.map((lead) => ({
     id: lead.id,
     email: lead.email,
     name: lead.name ?? '',
@@ -112,9 +118,9 @@ export default async function LeadsPage({
     imported: when.format(lead.createdAt),
   }));
   const total = LEAD_STATUSES.reduce((sum, s) => sum + counts[s], 0);
-  const last = leads.at(-1);
+  const last = shown.at(-1);
   const older =
-    leads.length === PAGE && last
+    leads.length > PAGE && last
       ? `/console/leads?${new URLSearchParams({ ...(status ? { status } : {}), before: last.id }).toString()}#leads`
       : null;
   const filterLink = (s: LeadStatus | null) => `/console/leads${s ? `?status=${s}` : ''}#leads`;
@@ -190,7 +196,7 @@ export default async function LeadsPage({
             </li>
           ))}
         </ul>
-        <LeadList rows={leadRows} filtered={Boolean(status)} />
+        <LeadList rows={leadRows} filtered={Boolean(status)} older={Boolean(before)} />
         {older ? (
           <a className="t-body-sm" href={older}>
             Older leads

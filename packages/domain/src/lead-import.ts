@@ -25,8 +25,18 @@ const key = (header: string) =>
     .toLowerCase()
     .replace(/[\s_-]+/g, '');
 
+/** Why a file's columns cannot be read: none of them, or which field is wrong. */
+export type LeadImportProblem = 'empty' | 'no_email' | 'unknown_header' | 'shared_column';
+
 export class LeadImportError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly problem: LeadImportProblem,
+    /** The file's header, when it has one, so the columns can be chosen again. */
+    readonly header: readonly string[] = [],
+    /** The header each field was read from so far. */
+    readonly columns: Partial<Record<LeadColumn, string>> = {},
+  ) {
     super(message);
     this.name = 'LeadImportError';
   }
@@ -47,26 +57,39 @@ export function mapColumns(
   overrides: Partial<Record<LeadColumn, string | null>> = {},
 ): ColumnMapping {
   const found: Partial<Record<LeadColumn, number>> = {};
+  const fail = (message: string, problem: LeadImportProblem): never => {
+    const columns: Partial<Record<LeadColumn, string>> = {};
+    for (const column of LEAD_COLUMNS) {
+      const at = found[column];
+      if (at !== undefined) columns[column] = (header[at] ?? '').trim();
+    }
+    throw new LeadImportError(
+      message,
+      problem,
+      header.map((h) => h.trim()),
+      columns,
+    );
+  };
+  let unknown: string | undefined;
   for (const column of LEAD_COLUMNS) {
     const named = overrides[column];
     if (named === null) continue;
     if (named !== undefined) {
       const at = header.findIndex((h) => h.trim() === named.trim());
-      if (at === -1) throw new LeadImportError(`No column is headed "${named}".`);
-      found[column] = at;
+      if (at === -1) unknown ??= named;
+      else found[column] = at;
       continue;
     }
     const at = header.findIndex((h) => ALIASES[column].map(key).includes(key(h)));
     if (at !== -1) found[column] = at;
   }
+  if (unknown !== undefined) fail(`No column is headed "${unknown}".`, 'unknown_header');
   if (found.email === undefined) {
-    throw new LeadImportError(
-      `No email column: name it "email", or pass the header with --email-column.`,
-    );
+    fail('No column holds the email address: choose the one that does.', 'no_email');
   }
   const used = Object.values(found);
   if (new Set(used).size !== used.length) {
-    throw new LeadImportError('Two fields map to the same column. Name each column once.');
+    fail('Two fields are read from the same column: give each its own.', 'shared_column');
   }
   return found as ColumnMapping;
 }
@@ -90,7 +113,7 @@ export function readLeadFile(
   overrides: Partial<Record<LeadColumn, string | null>> = {},
 ): { header: string[]; mapping: ColumnMapping; rows: RawLead[] } {
   const [header, ...records] = parseCsv(text);
-  if (!header) throw new LeadImportError('The file is empty.');
+  if (!header) throw new LeadImportError('The file is empty.', 'empty');
   const mapping = mapColumns(header.fields, overrides);
   const cell = (record: CsvRecord, column: LeadColumn) => {
     const at = mapping[column];

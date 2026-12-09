@@ -38,6 +38,7 @@ export {
   isEmailSyntaxOk,
   LEAD_COLUMNS,
   LeadImportError,
+  type LeadImportProblem,
   addressesToLookUp,
   domainsToCheck,
   mapColumns,
@@ -54,7 +55,7 @@ export {
   type MailDomain,
   type RawLead,
 } from './lead-import';
-export { isUuidv7, uuidv7, uuidv7Time } from './ids';
+export { isUuid, isUuidv7, uuidv7, uuidv7Time } from './ids';
 export {
   accountHashCandidates,
   accountMatches,

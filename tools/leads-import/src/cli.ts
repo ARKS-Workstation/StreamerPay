@@ -87,7 +87,17 @@ try {
   });
   console.info(result.report);
 } catch (error) {
-  if (error instanceof CsvError || error instanceof LeadImportError) {
+  if (error instanceof LeadImportError) {
+    // The console offers the columns to choose from; here they are named with a flag.
+    const hint =
+      error.problem === 'no_email'
+        ? ` Pass its header with --email-column. The file's columns: ${error.header.join(', ')}.`
+        : error.problem === 'shared_column'
+          ? ' Name the columns with the --…-column flags.'
+          : '';
+    console.error(`${error.message}${hint}`);
+    process.exitCode = 1;
+  } else if (error instanceof CsvError) {
     console.error(error.message);
     process.exitCode = 1;
   } else {

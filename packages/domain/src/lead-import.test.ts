@@ -60,6 +60,33 @@ describe('lead columns (plan 11.1)', () => {
     expect(() => mapColumns(['email'], { name: 'Nope' })).toThrow(/No column is headed "Nope"/);
     expect(() => mapColumns(['email', 'x'], { name: 'email' })).toThrow(/same column/);
   });
+
+  it('says which problem it is, with the header and the columns found, so they can be chosen', () => {
+    const problem = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (error) {
+        return error instanceof LeadImportError
+          ? { problem: error.problem, header: error.header, columns: error.columns }
+          : error;
+      }
+      return null;
+    };
+    expect(problem(() => mapColumns([' Your name ', 'Contact email']))).toEqual({
+      problem: 'no_email',
+      header: ['Your name', 'Contact email'],
+      columns: { name: 'Your name' },
+    });
+    expect(problem(() => mapColumns(['Email', 'Channel'], { notes: 'Channel' }))).toEqual({
+      problem: 'shared_column',
+      header: ['Email', 'Channel'],
+      columns: { email: 'Email', channelUrl: 'Channel', notes: 'Channel' },
+    });
+    expect(problem(() => mapColumns(['Email'], { email: 'Mail' }))).toMatchObject({
+      problem: 'unknown_header',
+    });
+    expect(problem(() => readLeadFile(''))).toMatchObject({ problem: 'empty', header: [] });
+  });
 });
 
 describe('lead rows (plan 11.1)', () => {

@@ -1,11 +1,20 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { importLeads, previewLeadImport, type LeadImportPreview, type MailCheck } from '@sp/db';
+import {
+  importLeads,
+  previewLeadImport,
+  type LeadImportPreview,
+  type MailBudget,
+  type MailCheck,
+  type NewLead,
+} from '@sp/db';
 import {
   CsvError,
   LEAD_COLUMNS,
   LeadImportError,
   OUTCOME_TEXT,
+  REQUEST_ID_HEADER,
+  type LeadColumn,
   type LeadDecision,
   type LeadOutcome,
 } from '@sp/domain';
@@ -19,8 +28,9 @@ import { errorResponse } from './http';
 /**
  * The console's lead import (plan 11.1, 14.2 Leads, design 7.2 CSV import): a founder uploads the
  * form's CSV, checks which column holds each field, sees every row's outcome, and imports the new
- * ones, audited. The rules are the script's (`previewLeadImport` in @sp/db), run again on commit
- * so what is written is what the founder saw.
+ * ones, audited. The rules are the script's (`previewLeadImport` in @sp/db). The commit reads the
+ * file again with the preview's mail answers (no lookups of its own) and writes only if its new
+ * leads are exactly those the founder saw, by digest.
  */
 
 /** The largest file the console takes: some 20 000 rows of a form export. */
@@ -39,9 +49,15 @@ export const OUTCOME_TILES = [
   { key: 'no_address', label: 'No address', outcomes: ['missing_email', 'bad_syntax'] },
 ] as const satisfies readonly { key: string; label: string; outcomes: readonly LeadOutcome[] }[];
 
+/**
+ * The mail checking one preview may do: some 2 000 domains, for 15 seconds; past that a domain is
+ * left unchecked and its leads kept (plan 11.1: a failed check never drops a lead).
+ */
+export const MAIL_BUDGET: MailBudget = { domains: 2000, ms: 15_000 };
+
 export interface LeadImportDeps extends ConsoleDeps {
-  /** How each domain's mail is checked. */
-  mail: MailCheck;
+  /** A mail check for one request: answers are not kept from one request to the next. */
+  mail: () => MailCheck;
 }
 
 /**
@@ -53,23 +69,32 @@ const FIXTURE_MAIL: Readonly<Record<string, 'no_mail' | 'unknown'>> = {
   'slowdns.example': 'unknown',
 };
 
-let checker: MailCheck | undefined;
+const fixtureMail: MailCheck = Object.assign(
+  async (domain: string) => FIXTURE_MAIL[domain] ?? ('ok' as const),
+  { dnsWorks: async () => true },
+);
 
-/** The web app's: real DNS, or the fixture's answers when a test server asks for them. */
+/**
+ * The web app's: real DNS with a new checker per request (a DNS blip or a timed-out domain is
+ * asked again next time), or the fixture's answers when a test server asks for them.
+ */
 export function webLeadImportDeps(): LeadImportDeps {
   const env = webEnvironment();
   const fixture =
     process.env.LEAD_MAIL_CHECK === 'fixture' &&
     (env.APP_ENV === 'test' || env.APP_ENV === 'development');
-  checker ??= fixture
-    ? Object.assign(async (domain: string) => FIXTURE_MAIL[domain] ?? ('ok' as const), {
-        dnsWorks: async () => true,
-      })
-    : createMailDomainChecker();
-  return { ...webConsoleDeps(), mail: checker };
+  return {
+    ...webConsoleDeps(),
+    mail: fixture ? () => fixtureMail : () => createMailDomainChecker(),
+  };
 }
 
 const columnName = z.string().trim().min(1).max(200).nullable();
+/** Mail answers from an earlier preview of the file: at most the budget's domains. */
+const mailAnswers = z
+  .record(z.string().min(1).max(253), z.enum(['ok', 'no_mail', 'unknown']))
+  .refine((answers) => Object.keys(answers).length <= MAIL_BUDGET.domains)
+  .default({});
 const fileBody = z.object({
   text: z.string().min(1).max(LEAD_FILE_LIMIT),
   file: z.string().trim().min(1).max(200),
@@ -79,6 +104,7 @@ const fileBody = z.object({
     .partial()
     .default({}),
   dateOrder: z.enum(['iso', 'mdy', 'dmy']).default('iso'),
+  mail: mailAnswers,
 });
 type FileBody = z.infer<typeof fileBody>;
 
@@ -101,10 +127,45 @@ export interface PreviewAnswer {
   /** All such rows, when more than are shown. */
   rowsTotal: number;
   newLeads: number;
+  /** The new leads as the import will write them, hashed: the commit must match it. */
+  digest: string;
   dnsDown: boolean;
+  /** Domains not checked within the budget; their leads are kept, unchecked. */
+  unchecked: number;
+  /** The mail answers, sent back with a later preview or the commit. */
+  mail: LeadImportPreview['mail'];
+}
+
+/** A file whose columns cannot be read as chosen: its header, to choose them again. */
+export interface ColumnsProblem {
+  error: { code: 'columns'; message: string; requestId: string };
+  header: string[];
+  columns: Partial<Record<LeadColumn, string>>;
 }
 
 const ROWS_SHOWN = 500;
+
+const newLeads = (preview: LeadImportPreview): NewLead[] =>
+  preview.decisions.flatMap((d) => (d.lead ? [d.lead] : []));
+
+/** A digest of exactly what the import writes, in file order. */
+function digestOf(leads: readonly NewLead[]): string {
+  const hash = createHash('sha256');
+  for (const lead of leads) {
+    hash.update(
+      JSON.stringify([
+        lead.email,
+        lead.emailNormalized,
+        lead.name,
+        lead.formDate,
+        lead.channelUrlHint,
+        lead.mxOk,
+      ]),
+    );
+    hash.update('\n');
+  }
+  return hash.digest('hex');
+}
 
 function answer(preview: LeadImportPreview): PreviewAnswer {
   const listed = [
@@ -129,30 +190,57 @@ function answer(preview: LeadImportPreview): PreviewAnswer {
     rows: listed.slice(0, ROWS_SHOWN).map(row),
     rowsTotal: listed.length,
     newLeads: preview.counts.new,
+    digest: digestOf(newLeads(preview)),
     dnsDown: preview.dnsDown,
+    unchecked: preview.unchecked,
+    mail: preview.mail,
   };
 }
 
 export function leadImportRoutes(getDeps: () => LeadImportDeps = webLeadImportDeps) {
-  /** Reads the file as the body says, or answers why it cannot be read. */
+  /**
+   * Reads the file as the body says, or answers why it cannot be read: a broken file names the
+   * line and column; a column problem gives the header back so the columns can be chosen again.
+   * The commit looks nothing up: it decides with the preview's mail answers.
+   */
   const prepare = async (
     request: Request,
     deps: LeadImportDeps,
     body: FileBody,
+    commit: boolean,
   ): Promise<{ ok: true; preview: LeadImportPreview } | { ok: false; response: Response }> => {
     try {
       const preview = await previewLeadImport(
         deps.sql,
         {
           text: body.text,
-          overrides: body.columns as Partial<Record<(typeof LEAD_COLUMNS)[number], string | null>>,
+          overrides: body.columns as Partial<Record<LeadColumn, string | null>>,
           dateOrder: body.dateOrder,
+          mail: body.mail,
+          budget: commit ? { domains: 0, ms: 0 } : MAIL_BUDGET,
         },
-        deps.mail,
+        deps.mail(),
       );
       return { ok: true, preview };
     } catch (error) {
-      // A file it cannot read: the message names the line (CsvError) or the column.
+      if (error instanceof LeadImportError && error.problem !== 'empty') {
+        const problem: ColumnsProblem = {
+          error: {
+            code: 'columns',
+            message: error.message,
+            requestId: request.headers.get(REQUEST_ID_HEADER) ?? '',
+          },
+          header: [...error.header],
+          columns: error.columns,
+        };
+        return {
+          ok: false,
+          response: Response.json(problem, {
+            status: 422,
+            headers: { 'Cache-Control': 'no-store' },
+          }),
+        };
+      }
       if (error instanceof CsvError || error instanceof LeadImportError) {
         return {
           ok: false,
@@ -164,13 +252,16 @@ export function leadImportRoutes(getDeps: () => LeadImportDeps = webLeadImportDe
   };
 
   return {
-    /** POST `{ text, file, columns?, dateOrder? }`: every row's outcome; writes nothing. */
+    /**
+     * POST `{ text, file, columns?, dateOrder?, mail? }`: every row's outcome; writes nothing.
+     * `mail` (from an earlier preview of the file) spares looking the same domains up again.
+     */
     preview: (request: Request) =>
       withConsole<object>(async () => {
         const deps = getDeps();
         const body = await parse(request, fileBody, LEAD_FILE_LIMIT * 2);
         if (!body.ok) return body.response;
-        const prepared = await prepare(request, deps, body.value);
+        const prepared = await prepare(request, deps, body.value, false);
         if (!prepared.ok) return prepared.response;
         return Response.json(answer(prepared.preview), {
           headers: { 'Cache-Control': 'no-store' },
@@ -178,28 +269,29 @@ export function leadImportRoutes(getDeps: () => LeadImportDeps = webLeadImportDe
       }, getDeps)(request, {}),
 
     /**
-     * POST `{ text, file, columns?, dateOrder?, expectNew }`: imports the new leads, audited. The
-     * file is read again; if its new leads are no longer the `expectNew` the founder saw (someone
-     * imported or unsubscribed in between), nothing is written and the preview must be redone.
+     * POST `{ text, file, columns?, dateOrder?, mail, expectDigest }`: imports the new leads,
+     * audited. The file is read again with the preview's mail answers; if its new leads are no
+     * longer exactly those the founder saw (`expectDigest`: someone imported or unsubscribed in
+     * between, or another file was sent), nothing is written and the preview must be redone.
      */
     import: (request: Request) =>
       withConsole<object>(async (_request, _context, { founder }) => {
         const deps = getDeps();
         const body = await parse(
           request,
-          fileBody.extend({ expectNew: z.number().int().min(1) }),
+          fileBody.extend({ expectDigest: z.string().regex(/^[0-9a-f]{64}$/) }),
           LEAD_FILE_LIMIT * 2,
         );
         if (!body.ok) return body.response;
-        const prepared = await prepare(request, deps, body.value);
+        const prepared = await prepare(request, deps, body.value, true);
         if (!prepared.ok) return prepared.response;
-        const leads = prepared.preview.decisions.flatMap((d) => (d.lead ? [d.lead] : []));
-        if (leads.length !== body.value.expectNew) {
+        const leads = newLeads(prepared.preview);
+        if (leads.length === 0 || digestOf(leads) !== body.value.expectDigest) {
           return errorResponse(
             request,
             409,
             'changed',
-            `The file now has ${leads.length} new ${leads.length === 1 ? 'lead' : 'leads'}, not ${body.value.expectNew}. Check it again.`,
+            `The file’s new leads changed since you checked it: it now has ${leads.length === 1 ? '1 new lead' : `${leads.length} new leads`}. Check them again.`,
           );
         }
         const imported = await importLeads(deps.sql, leads, {

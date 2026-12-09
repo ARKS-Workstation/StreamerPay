@@ -1,3 +1,4 @@
+import { isUuid } from '@sp/domain';
 import type postgres from 'postgres';
 
 /**
@@ -97,7 +98,7 @@ export async function listAuditRecords(
   options: { before?: string; limit?: number; search?: string } = {},
 ): Promise<AuditRecord[]> {
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
-  const before = options.before && /^[0-9a-f-]{36}$/i.test(options.before) ? options.before : null;
+  const before = options.before && isUuid(options.before) ? options.before : null;
   const pattern = options.search?.trim()
     ? `%${options.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
     : null;

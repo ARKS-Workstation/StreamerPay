@@ -1,5 +1,6 @@
 import {
   addressesToLookUp,
+  isUuid,
   countOutcomes,
   decideLeads,
   domainsToCheck,
@@ -115,12 +116,19 @@ export async function importLeads(
 export interface LeadImportPreview {
   /** The file's header, for choosing which column holds each field. */
   header: string[];
-  /** The header each field was read from; a field the file does not hold is left out. */
+  /** The header each field is read from (absent: the file does not hold it). */
   mapping: Partial<Record<LeadColumn, string>>;
   decisions: LeadDecision[];
   counts: Record<LeadOutcome, number>;
   /** The mail check could not run (DNS gave no answer): new leads are kept unchecked. */
   dnsDown: boolean;
+  /**
+   * Each domain's mail answer, given or looked up (not those skipped), so the import decides as
+   * the preview did.
+   */
+  mail: Record<string, MailDomain>;
+  /** Domains left unchecked because the check ran out of its budget: their leads are kept. */
+  unchecked: number;
 }
 
 /** How a domain's mail is checked (`createMailDomainChecker` in @sp/integrations). */
@@ -129,31 +137,62 @@ export interface MailCheck {
   dnsWorks?: () => Promise<boolean>;
 }
 
-/** Runs `check` on each domain once, `limit` at a time, so a big file stays polite. */
+/** How much mail checking one file may take: at most `domains` domains, until `ms` have passed. */
+export interface MailBudget {
+  domains: number;
+  ms: number;
+}
+
+/**
+ * Runs `check` on each domain once, `limit` at a time, so a big file stays polite. Answers in
+ * `given` are used as they are; past the budget a domain is not checked (`unknown`: kept).
+ */
 async function mailOf(
   domains: readonly string[],
   check: MailCheck,
-  limit = 8,
-): Promise<Map<string, MailDomain>> {
-  const result = new Map<string, MailDomain>();
+  options: { given?: Readonly<Record<string, MailDomain>>; budget?: MailBudget; limit?: number },
+): Promise<{ mail: Map<string, MailDomain>; checked: Set<string>; skipped: Set<string> }> {
+  const mail = new Map<string, MailDomain>();
+  const checked = new Set<string>();
+  const given = options.given ?? {};
+  const toCheck: string[] = [];
+  for (const domain of domains) {
+    const answer = Object.hasOwn(given, domain) ? given[domain] : undefined;
+    if (answer) mail.set(domain, answer);
+    else toCheck.push(domain);
+  }
+  const deadline = options.budget ? Date.now() + options.budget.ms : Infinity;
+  const allowed = options.budget
+    ? Math.min(options.budget.domains, toCheck.length)
+    : toCheck.length;
   let next = 0;
   await Promise.all(
-    Array.from({ length: Math.min(limit, domains.length) }, async () => {
-      while (next < domains.length) {
-        const domain = domains[next] ?? '';
+    Array.from({ length: Math.min(options.limit ?? 8, allowed) }, async () => {
+      while (next < allowed && Date.now() < deadline) {
+        const domain = toCheck[next] ?? '';
         next += 1;
-        result.set(domain, await check(domain));
+        mail.set(domain, await check(domain));
+        checked.add(domain);
       }
     }),
   );
-  return result;
+  const skipped = new Set<string>();
+  for (const domain of toCheck) {
+    if (!mail.has(domain)) {
+      mail.set(domain, 'unknown');
+      skipped.add(domain);
+    }
+  }
+  return { mail, checked, skipped };
 }
 
 /**
  * Reads a lead file and decides every row (plan 11.1): its columns (found by their usual headers,
  * or as `overrides` name them), what the database already holds, then each new address's mail
- * domain, checked once. Writes nothing: `importLeads` stores the new ones. Throws `CsvError`
- * (naming the line) or `LeadImportError` (a column problem) for a file it cannot read.
+ * domain, checked once (or answered by `mail`, the preview's answers, on commit), within
+ * `budget` when one is given. Writes nothing: `importLeads` stores the new ones. Throws
+ * `CsvError` (naming the line and column) or `LeadImportError` (a column problem, with the
+ * header) for a file it cannot read.
  */
 export async function previewLeadImport(
   sql: postgres.Sql,
@@ -161,6 +200,8 @@ export async function previewLeadImport(
     text: string;
     overrides?: Partial<Record<LeadColumn, string | null>>;
     dateOrder?: DateOrder;
+    mail?: Readonly<Record<string, MailDomain>>;
+    budget?: MailBudget;
   },
   check: MailCheck,
 ): Promise<LeadImportPreview> {
@@ -169,15 +210,27 @@ export async function previewLeadImport(
   // What the database knows first, so no mail is checked for an address that is not new.
   const known = await knownAddresses(sql, addressesToLookUp(rows, order));
   const domains = domainsToCheck(rows, known, order);
-  const mail = await mailOf(domains, check);
-  const dnsDown = domains.length > 0 && check.dnsWorks ? !(await check.dnsWorks()) : false;
+  const { mail, checked, skipped } = await mailOf(domains, check, {
+    ...(input.mail ? { given: input.mail } : {}),
+    ...(input.budget ? { budget: input.budget } : {}),
+  });
+  // Whether DNS answered matters only for what this run looked up itself.
+  const dnsDown = checked.size > 0 && check.dnsWorks ? !(await check.dnsWorks()) : false;
   const decisions = decideLeads(rows, known, mail, order);
   const named: Partial<Record<LeadColumn, string>> = {};
   for (const column of LEAD_COLUMNS) {
     const at = mapping[column];
     if (at !== undefined) named[column] = header[at] ?? '';
   }
-  return { header, mapping: named, decisions, counts: countOutcomes(decisions), dnsDown };
+  return {
+    header,
+    mapping: named,
+    decisions,
+    counts: countOutcomes(decisions),
+    dnsDown,
+    mail: Object.fromEntries([...mail].filter(([domain]) => !skipped.has(domain))),
+    unchecked: skipped.size,
+  };
 }
 
 /** A lead as the console's list shows it (plan 14.2 Leads). */
@@ -187,7 +240,7 @@ export interface LeadRow {
   name: string | null;
   formDate: string | null;
   status: (typeof LEAD_STATUSES)[number];
-  /** The mail check could not run when it was imported. */
+  /** Its domain's mail check passed when it was imported. */
   mxOk: boolean;
   /** Its wave's start, or null while it waits for one (or its wave was unscheduled). */
   waveStartsAt: Date | null;
@@ -202,7 +255,7 @@ export async function listLeads(
   sql: postgres.Sql,
   options: { status?: (typeof LEAD_STATUSES)[number]; before?: string; limit: number },
 ): Promise<LeadRow[]> {
-  const before = options.before && /^[0-9a-f-]{36}$/i.test(options.before) ? options.before : null;
+  const before = options.before && isUuid(options.before) ? options.before : null;
   return sql<LeadRow[]>`
     SELECT l.id, l.email, l.name, l.form_date::text AS "formDate", l.status, l.mx_ok AS "mxOk",
            CASE WHEN w.cancelled_at IS NULL THEN w.starts_at END AS "waveStartsAt",

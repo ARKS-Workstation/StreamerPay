@@ -140,6 +140,7 @@ export {
   previewLeadImport,
   type LeadRow,
   type LeadImportPreview,
+  type MailBudget,
   type MailCheck,
   type NewLead,
 } from './leads';

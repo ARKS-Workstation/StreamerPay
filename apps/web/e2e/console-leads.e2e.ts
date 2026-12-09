@@ -69,7 +69,7 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   await page.setViewportSize(DESKTOP);
   await page.goto('/console/leads#import');
   const section = page.getByRole('region', { name: 'Import leads' });
-  await section.getByLabel(/Drop the form’s CSV here/).setInputFiles({
+  await section.getByLabel('The form’s CSV file').setInputFiles({
     name: 'leads.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(taggedFixture(tag)),
@@ -100,6 +100,21 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   await expect(tile('new')).toHaveText('4');
   await section.getByLabel('Name', { exact: true }).selectOption('Your name');
   await expect(section.getByLabel('Name', { exact: true })).toHaveValue('Your name');
+  // By keyboard: each arrow press checks the file again, and the select keeps focus throughout.
+  // A column feeds one field: giving Notes the Channel column takes it from Channel URL.
+  const notes = section.getByLabel('Notes', { exact: true });
+  await notes.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(notes).toHaveValue('Channel');
+  await expect(section.getByLabel('Channel URL', { exact: true })).toHaveValue('');
+  await expect(tile('new')).toHaveText('4');
+  await expect(notes).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(notes).toHaveValue('Comments');
+  await expect(notes).toBeFocused();
+  await section.getByLabel('Channel URL', { exact: true }).selectOption('Channel');
+  await expect(notes).toHaveValue('Comments');
+  await expect(section.getByLabel('Channel URL', { exact: true })).toHaveValue('Channel');
 
   // Nothing is written until the import.
   const count = () =>
@@ -120,8 +135,23 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   );
   expect(audit).toEqual({ actor: `founder:${e2eState().founderUserId}`, file: 'leads.csv' });
 
+  // A file whose email column has another name: the founder chooses it.
+  await section.getByLabel('The form’s CSV file').setInputFiles({
+    name: 'contacts.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`Your name,Contact email\nBea,bea.${tag}@example.com\n`),
+  });
+  const email = section.getByLabel('Email', { exact: true });
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(section.getByText('No column holds the email address')).toBeVisible();
+  await expect(section.getByRole('button', { name: /^Import/ })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+  await email.selectOption('Contact email');
+  await expect(tile('new')).toHaveText('1');
+  await expect(section.getByRole('button', { name: 'Import 1 lead' })).toBeVisible();
+
   // A file it cannot read says where: the line and the column.
-  await section.getByLabel(/Drop the form’s CSV here/).setInputFiles({
+  await section.getByLabel('The form’s CSV file').setInputFiles({
     name: 'broken.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('Email,Your name\nbea@example.com,"Bea\n'),

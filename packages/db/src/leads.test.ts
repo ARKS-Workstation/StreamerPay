@@ -198,4 +198,48 @@ describe('importing leads (plan 11.1, T28)', () => {
     expect(counts.bounced).toBe(1);
     expect(counts.not_a_streamer).toBe(0);
   });
+
+  it('checks mail within a budget, and takes answers it is given instead of asking', async () => {
+    const text = ['Email', 'a@one.example', 'b@two.example', 'c@three.example'].join('\n');
+    const asked: string[] = [];
+    const check: MailCheck = async (domain) => {
+      asked.push(domain);
+      return 'ok';
+    };
+    // One domain allowed: the others are left unchecked, kept, and not passed on as answers.
+    const capped = await previewLeadImport(
+      app,
+      { text, budget: { domains: 1, ms: 60_000 } },
+      check,
+    );
+    expect(asked).toEqual(['one.example']);
+    expect(capped.unchecked).toBe(2);
+    expect(capped.mail).toEqual({ 'one.example': 'ok' });
+    expect(capped.counts.new).toBe(3);
+    expect(capped.decisions.map((d) => d.lead?.mxOk)).toEqual([true, false, false]);
+    // No time left: nothing is looked up.
+    asked.length = 0;
+    const late = await previewLeadImport(app, { text, budget: { domains: 10, ms: 0 } }, check);
+    expect(asked).toEqual([]);
+    expect(late.unchecked).toBe(3);
+    // Given answers are used as they are; only the rest is looked up.
+    const given = await previewLeadImport(
+      app,
+      { text, mail: { 'one.example': 'no_mail', 'two.example': 'ok' } },
+      check,
+    );
+    expect(asked).toEqual(['three.example']);
+    expect(given.decisions.map((d) => d.outcome)).toEqual(['bad_domain', 'new', 'new']);
+    expect(given.mail).toEqual({
+      'one.example': 'no_mail',
+      'two.example': 'ok',
+      'three.example': 'ok',
+    });
+  });
+
+  it('ignores a page cursor that is not a lead ID', async () => {
+    for (const before of ['0'.repeat(36), '-'.repeat(36), 'not-an-id']) {
+      await expect(listLeads(app, { before, limit: 1 })).resolves.toHaveLength(1);
+    }
+  });
 });

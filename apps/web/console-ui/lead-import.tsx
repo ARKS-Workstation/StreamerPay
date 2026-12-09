@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, DataTable, SelectField, StatusChip, type Column } from '@sp/ui/components';
+import { Button, DataTable, Loader, SelectField, StatusChip, type Column } from '@sp/ui/components';
 import {
   CircleAlert,
   CircleCheck,
@@ -47,6 +47,10 @@ interface PreviewRow {
   notes: string[];
 }
 
+type Columns = Partial<Record<Field, string | null>>;
+type DateOrder = (typeof DATE_ORDERS)[number]['value'];
+
+/** What the preview found (the route's PreviewAnswer). */
 interface Preview {
   header: string[];
   columns: Partial<Record<Field, string>>;
@@ -54,27 +58,52 @@ interface Preview {
   rows: PreviewRow[];
   rowsTotal: number;
   newLeads: number;
+  digest: string;
   dnsDown: boolean;
+  unchecked: number;
+  mail: Record<string, string>;
 }
 
-async function post<T>(
-  path: string,
-  body: unknown,
-): Promise<{ ok: true; value: T } | { ok: false; code: string; message: string }> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    credentials: 'same-origin',
-  });
-  const json = (await response.json().catch(() => null)) as
-    (T & { error?: { code?: string; message?: string } }) | null;
-  if (response.ok && json) return { ok: true, value: json };
-  return {
-    ok: false,
-    code: json?.error?.code ?? 'unknown',
-    message: json?.error?.message ?? 'That didn’t work. Try again.',
-  };
+type Answer<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      code: string;
+      message: string;
+      /** A column problem: the file's header and the columns read so far. */
+      header?: string[];
+      columns?: Partial<Record<Field, string>>;
+    };
+
+const TRY_AGAIN = 'That didn’t work. Try again.';
+
+async function post<T>(path: string, body: unknown): Promise<Answer<T>> {
+  try {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+    });
+    const json = (await response.json().catch(() => null)) as
+      | (T & {
+          error?: { code?: string; message?: string };
+          header?: string[];
+          columns?: Partial<Record<Field, string>>;
+        })
+      | null;
+    if (response.ok && json) return { ok: true, value: json };
+    return {
+      ok: false,
+      code: json?.error?.code ?? 'unknown',
+      message: json?.error?.message ?? TRY_AGAIN,
+      ...(json?.header ? { header: json.header } : {}),
+      ...(json?.columns ? { columns: json.columns } : {}),
+    };
+  } catch {
+    // Offline, or the connection dropped.
+    return { ok: false, code: 'network', message: TRY_AGAIN };
+  }
 }
 
 const ROW_COLUMNS: readonly Column<PreviewRow>[] = [
@@ -99,99 +128,161 @@ const ROW_COLUMNS: readonly Column<PreviewRow>[] = [
 
 const leadsCount = (n: number) => (n === 1 ? '1 lead' : `${n} leads`);
 
+/** Every field as the file is read: its column, or null where the file does not hold it. */
+const allColumns = (found: Partial<Record<Field, string>>): Columns =>
+  Object.fromEntries(FIELDS.map((f) => [f.key, found[f.key] ?? null])) as Columns;
+
+/** The outcome in words, for screen readers: "4 new, 3 duplicate, …". */
+const summary = (preview: Preview) =>
+  preview.tiles.map((tile) => `${tile.count} ${tile.label.toLowerCase()}`).join(', ');
+
 /**
  * The CSV import (plan 11.1, design 7.2): drop the form's CSV, check which column holds each
  * field, see every row's outcome in tiles and the rows not imported with their reason, then
- * "Import 212 leads". Nothing is written before that button; the import is audited.
+ * "Import 212 leads". Nothing is written before that button; the import is audited and writes
+ * exactly the leads shown (the route compares a digest). Only the latest request's answer is
+ * shown, so a second file or a quick change of column never shows an older file's outcome.
  */
 export function LeadImport() {
   const router = useRouter();
   const inputId = useId();
   const rowsId = useId();
+  const chosenId = useId();
+  const hintId = useId();
+  const mappingProblemId = useId();
   const input = useRef<HTMLInputElement>(null);
+  /** The latest request: an answer to any earlier one is dropped. */
+  const latest = useRef(0);
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
-  const [columns, setColumns] = useState<Partial<Record<Field, string | null>>>({});
-  const [dateOrder, setDateOrder] = useState<'iso' | 'mdy' | 'dmy'>('iso');
+  /** The file's header and how each field is read, kept through a column problem. */
+  const [header, setHeader] = useState<string[] | null>(null);
+  const [columns, setColumns] = useState<Columns>({});
+  const [dateOrder, setDateOrder] = useState<DateOrder>('iso');
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** Mail answers so far for this file, so a new choice of column looks nothing up again. */
+  const [mail, setMail] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState<{ text: string; columns: boolean } | null>(null);
+  const [status, setStatus] = useState('');
+  const [done, setDone] = useState(false);
+  const [pending, setPending] = useState<'preview' | 'import' | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const read = async (
     next: { name: string; text: string },
-    choice: { columns: Partial<Record<Field, string | null>>; dateOrder: typeof dateOrder },
+    choice: { columns: Columns; dateOrder: DateOrder; mail: Record<string, string> },
   ) => {
-    setBusy(true);
+    const id = (latest.current += 1);
+    setPending('preview');
     setProblem(null);
+    setDone(false);
+    setStatus(`Checking ${next.name}…`);
     const result = await post<Preview>('/console/api/leads/preview', {
       text: next.text,
       file: next.name,
       columns: choice.columns,
       dateOrder: choice.dateOrder,
+      mail: choice.mail,
     });
-    setBusy(false);
-    if (!result.ok) {
-      setPreview(null);
-      setProblem(result.message);
+    if (id !== latest.current) return;
+    setPending(null);
+    if (result.ok) {
+      setHeader(result.value.header);
+      setColumns(allColumns(result.value.columns));
+      setMail(result.value.mail);
+      setPreview(result.value);
+      setStatus(`${next.name}: ${summary(result.value)}.`);
       return;
     }
-    setPreview(result.value);
+    setPreview(null);
+    setStatus('');
+    if (result.code === 'columns' && result.header) {
+      // The file reads, but not with these columns: keep them on show to choose again.
+      setHeader(result.header);
+      setColumns(allColumns(result.columns ?? {}));
+      setProblem({ text: result.message, columns: true });
+      return;
+    }
+    setHeader(null);
+    setProblem({ text: result.message, columns: false });
   };
 
   const take = async (chosen: File | undefined) => {
-    if (!chosen) return;
-    setDone(null);
+    if (!chosen || pending === 'import') return;
+    setDone(false);
     if (chosen.size > MAX_BYTES) {
+      latest.current += 1;
+      setPending(null);
       setFile(null);
+      setHeader(null);
       setPreview(null);
-      setProblem('That file is over 2 MB. Split it, and import each part.');
+      setStatus('');
+      setProblem({
+        text: 'That file is over 2 MB. Split it, and import each part.',
+        columns: false,
+      });
       return;
     }
-    const next = { name: chosen.name, text: await chosen.text() };
+    let text: string;
+    try {
+      text = await chosen.text();
+    } catch {
+      setProblem({ text: 'That file could not be read. Choose it again.', columns: false });
+      return;
+    }
+    const next = { name: chosen.name, text };
     setFile(next);
+    setHeader(null);
+    setPreview(null);
     setColumns({});
     setDateOrder('iso');
-    await read(next, { columns: {}, dateOrder: 'iso' });
+    setMail({});
+    await read(next, { columns: {}, dateOrder: 'iso', mail: {} });
   };
 
-  const choose = async (field: Field, header: string) => {
-    if (!file || !preview) return;
-    // Every field as it is read now, with this one changed: the file holds it, or not.
-    const all: Partial<Record<Field, string | null>> = {};
-    for (const f of FIELDS) all[f.key] = preview.columns[f.key] ?? null;
-    all[field] = header === '' ? null : header;
-    setColumns(all);
-    await read(file, { columns: all, dateOrder });
+  const choose = async (field: Field, chosen: string) => {
+    if (!file || pending === 'import') return;
+    const next: Columns = { ...columns, [field]: chosen === '' ? null : chosen };
+    // A column feeds one field: the field that had it gives it up.
+    if (chosen !== '') {
+      for (const f of FIELDS) if (f.key !== field && next[f.key] === chosen) next[f.key] = null;
+    }
+    setColumns(next);
+    await read(file, { columns: next, dateOrder, mail });
   };
 
-  const order = async (value: typeof dateOrder) => {
+  const order = async (value: DateOrder) => {
+    if (pending === 'import') return;
     setDateOrder(value);
-    if (file) await read(file, { columns, dateOrder: value });
+    if (file) await read(file, { columns, dateOrder: value, mail });
   };
 
   const commit = async () => {
-    if (!file || !preview) return;
-    setBusy(true);
+    if (!file || !preview || pending) return;
+    const id = (latest.current += 1);
+    setPending('import');
     setProblem(null);
     const result = await post<{ imported: number }>('/console/api/leads/import', {
       text: file.text,
       file: file.name,
       columns,
       dateOrder,
-      expectNew: preview.newLeads,
+      mail,
+      expectDigest: preview.digest,
     });
-    setBusy(false);
+    if (id !== latest.current) return;
+    setPending(null);
     if (!result.ok) {
       // The file's outcome changed under us: show it as it is now, then say why.
-      if (result.code === 'changed') await read(file, { columns, dateOrder });
-      setProblem(result.message);
+      if (result.code === 'changed') await read(file, { columns, dateOrder, mail });
+      setProblem({ text: result.message, columns: false });
       return;
     }
-    setDone(`Imported ${leadsCount(result.value.imported)} from ${file.name}.`);
+    setStatus(`Imported ${leadsCount(result.value.imported)} from ${file.name}.`);
+    setDone(true);
     setFile(null);
+    setHeader(null);
     setPreview(null);
-    if (input.current) input.current.value = '';
+    setMail({});
     router.refresh();
   };
 
@@ -201,24 +292,39 @@ export function LeadImport() {
     void take(event.dataTransfer.files[0]);
   };
 
+  const importing = pending === 'import';
+  /** The status line shows while the first check runs and once imported; else it only speaks. */
+  const showStatus = done || (pending === 'preview' && !preview);
+  const emailProblem = problem?.columns && !columns.email ? problem.text : undefined;
+  const options = (field: Field) => [
+    ...(field === 'email'
+      ? columns.email
+        ? []
+        : [{ value: '', label: 'Choose a column' }]
+      : [{ value: '', label: 'Not in the file' }]),
+    // A header written twice is offered once.
+    ...[...new Set(header ?? [])].filter((h) => h !== '').map((h) => ({ value: h, label: h })),
+  ];
+
   return (
-    <div className={imports.import}>
+    <div className={imports.import} aria-busy={pending ? 'true' : undefined}>
       <label
         htmlFor={inputId}
         className={imports.dropzone}
         data-dragging={dragging || undefined}
+        data-disabled={importing || undefined}
         onDragOver={(event) => {
           event.preventDefault();
-          setDragging(true);
+          if (!importing) setDragging(true);
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
       >
         <Upload size={20} aria-hidden="true" />
-        <span className="t-body">
+        <span className="t-body" id={chosenId}>
           {file ? file.name : 'Drop the form’s CSV here, or choose a file'}
         </span>
-        <span className={`t-body-sm ${styles.muted}`}>
+        <span className={`t-body-sm ${styles.muted}`} id={hintId}>
           A header row, then one lead per row. Up to 2 MB.
         </span>
         <input
@@ -227,47 +333,74 @@ export function LeadImport() {
           type="file"
           accept=".csv,text/csv"
           className={imports.fileInput}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => void take(event.target.files?.[0])}
+          // One name whatever file is chosen; the file and the hint describe it.
+          aria-label="The form’s CSV file"
+          aria-describedby={`${chosenId} ${hintId}`}
+          disabled={importing}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => {
+            const chosen = event.target.files?.[0];
+            // Cleared at once, so choosing the same file again (once fixed) reads it again.
+            event.target.value = '';
+            void take(chosen);
+          }}
         />
       </label>
 
-      {problem ? (
+      {/* One live region, always there: what is being checked, the outcome, what was imported. */}
+      <p
+        role="status"
+        className={showStatus ? `t-body-sm ${imports.status}` : 'sp-visually-hidden'}
+        data-import-done={done ? '' : undefined}
+      >
+        {pending === 'preview' && !preview ? <Loader label="" /> : null}
+        {status}
+      </p>
+      {problem && !problem.columns ? (
         <p role="alert" className={`t-body-sm ${imports.problem}`}>
-          {problem}
+          {problem.text}
         </p>
       ) : null}
-      {done ? (
-        <p role="status" className="t-body-sm" data-import-done="">
-          {done}
-        </p>
+
+      {file && header ? (
+        <fieldset
+          className={imports.mapping}
+          // Only while importing: during a check the selects stay usable, and keep focus.
+          disabled={importing}
+          aria-describedby={problem?.columns && !emailProblem ? mappingProblemId : undefined}
+        >
+          <legend className="t-label">Which column holds each field</legend>
+          {problem?.columns && !emailProblem ? (
+            <p
+              id={mappingProblemId}
+              role="alert"
+              className={`t-body-sm ${imports.problem} ${imports.wide}`}
+            >
+              {problem.text}
+            </p>
+          ) : null}
+          {FIELDS.map((field) => (
+            <SelectField
+              key={field.key}
+              label={field.label}
+              {...('help' in field ? { help: field.help } : {})}
+              {...(field.key === 'email' && emailProblem ? { error: emailProblem } : {})}
+              value={columns[field.key] ?? ''}
+              onChange={(event) => void choose(field.key, event.target.value)}
+              options={options(field.key)}
+            />
+          ))}
+          <SelectField
+            label="Dates in the file"
+            value={dateOrder}
+            onChange={(event) => void order(event.target.value as DateOrder)}
+            options={DATE_ORDERS}
+          />
+        </fieldset>
       ) : null}
 
       {preview && file ? (
         <>
-          <fieldset className={imports.mapping} disabled={busy}>
-            <legend className="t-label">Which column holds each field</legend>
-            {FIELDS.map((field) => (
-              <SelectField
-                key={field.key}
-                label={field.label}
-                {...('help' in field ? { help: field.help } : {})}
-                value={preview.columns[field.key] ?? ''}
-                onChange={(event) => void choose(field.key, event.target.value)}
-                options={[
-                  ...(field.key === 'email' ? [] : [{ value: '', label: 'Not in the file' }]),
-                  ...preview.header.map((h) => ({ value: h, label: h })),
-                ]}
-              />
-            ))}
-            <SelectField
-              label="Dates in the file"
-              value={dateOrder}
-              onChange={(event) => void order(event.target.value as typeof dateOrder)}
-              options={DATE_ORDERS}
-            />
-          </fieldset>
-
-          <ul className={imports.tiles} aria-label="Outcomes">
+          <ul className={imports.tiles} aria-label="Outcomes" data-stale={pending ? '' : undefined}>
             {preview.tiles.map((tile) => (
               <li key={tile.key} className={imports.tile} data-tile={tile.key}>
                 <span className="t-label">{tile.label}</span>
@@ -278,6 +411,12 @@ export function LeadImport() {
           {preview.dnsDown ? (
             <p className={`t-body-sm ${styles.muted}`}>
               The mail check could not run: new leads are kept, marked unchecked.
+            </p>
+          ) : preview.unchecked > 0 ? (
+            <p className={`t-body-sm ${styles.muted}`}>
+              The mail check ran out of time:{' '}
+              {preview.unchecked === 1 ? '1 domain was' : `${preview.unchecked} domains were`} not
+              checked, and their leads are kept, marked unchecked.
             </p>
           ) : null}
 
@@ -304,9 +443,13 @@ export function LeadImport() {
           <div className={imports.commit}>
             <Button
               variant="primary"
-              loading={busy}
+              loading={importing}
               onClick={() => void commit()}
-              {...(preview.newLeads === 0 ? { disabledReason: 'No new leads in this file.' } : {})}
+              {...(preview.newLeads === 0
+                ? { disabledReason: 'No new leads in this file.' }
+                : pending === 'preview'
+                  ? { disabledReason: 'Checking the file again…' }
+                  : {})}
             >
               {`Import ${leadsCount(preview.newLeads)}`}
             </Button>
@@ -366,7 +509,16 @@ const LEAD_COLUMNS: readonly Column<LeadListRow>[] = [
 ];
 
 /** The leads, newest first, with their status (plan 14.2 Leads). */
-export function LeadList({ rows, filtered }: { rows: readonly LeadListRow[]; filtered: boolean }) {
+export function LeadList({
+  rows,
+  filtered,
+  older,
+}: {
+  rows: readonly LeadListRow[];
+  filtered: boolean;
+  /** A page past the newest: an empty one is past the last lead. */
+  older: boolean;
+}) {
   return (
     <DataTable
       label="Leads"
@@ -375,9 +527,11 @@ export function LeadList({ rows, filtered }: { rows: readonly LeadListRow[]; fil
       rowId={(row) => row.id}
       compact
       empty={
-        filtered
-          ? { title: 'No leads in this status.', body: 'Pick another status above.' }
-          : { title: 'No leads yet.', body: 'Import the form’s CSV above.' }
+        older
+          ? { title: 'No older leads.', body: 'These are all of them.' }
+          : filtered
+            ? { title: 'No leads in this status.', body: 'Pick another status above.' }
+            : { title: 'No leads yet.', body: 'Import the form’s CSV above.' }
       }
     />
   );

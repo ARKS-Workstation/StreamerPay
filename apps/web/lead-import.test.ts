@@ -36,14 +36,19 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
   let buyerCookie = '';
   const NOW = new Date('2027-01-04T09:00:00Z');
   const asked: string[] = [];
-  const mail: MailCheck = Object.assign(
-    async (domain: string) => {
-      asked.push(domain);
-      if (domain === 'nomail.example') return 'no_mail' as const;
-      return domain === 'slowdns.example' ? ('unknown' as const) : ('ok' as const);
-    },
-    { dnsWorks: async () => true },
-  );
+  /** Checkers made: one per request, so no answer outlives it. */
+  let checkers = 0;
+  const mail = (): MailCheck => {
+    checkers += 1;
+    return Object.assign(
+      async (domain: string) => {
+        asked.push(domain);
+        if (domain === 'nomail.example') return 'no_mail' as const;
+        return domain === 'slowdns.example' ? ('unknown' as const) : ('ok' as const);
+      },
+      { dnsWorks: async () => true },
+    );
+  };
   const routes = () =>
     leadImportRoutes(() => ({
       sql: app,
@@ -138,6 +143,28 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
     // Nothing is written by a preview, and each domain's mail is checked once.
     expect(await db.sql`SELECT 1 FROM leads WHERE email <> 'oldlead@example.com'`).toHaveLength(0);
     expect(asked).toHaveLength(new Set(asked).size);
+    expect(preview.mail).toEqual({
+      'gmail.com': 'ok',
+      'example.com': 'ok',
+      'nomail.example': 'no_mail',
+      'slowdns.example': 'unknown',
+    });
+    expect(preview.digest).toMatch(/^[0-9a-f]{64}$/);
+
+    // A second preview with those answers looks nothing up again, with a checker of its own.
+    const before = { asked: asked.length, checkers };
+    const again = (await (
+      await routes().preview(
+        post('/console/api/leads/preview', {
+          text: FIXTURE,
+          file: 'leads.csv',
+          mail: preview.mail,
+        }),
+      )
+    ).json()) as PreviewAnswer;
+    expect(asked).toHaveLength(before.asked);
+    expect(checkers).toBe(before.checkers + 1);
+    expect(again.digest).toBe(preview.digest);
   });
 
   it('reads the columns the founder picks, and says where a file cannot be read', async () => {
@@ -161,10 +188,40 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
     expect(await broken.json()).toMatchObject({
       error: { code: 'unreadable_file', message: expect.stringMatching(/line 2/i) },
     });
+    // A column problem gives the header back, with the columns read so far, to choose again.
     const noEmail = await routes().preview(
-      post('/console/api/leads/preview', { text: 'Name,Phone\nBea,1', file: 'x.csv' }),
+      post('/console/api/leads/preview', {
+        text: 'Name,Contact email\nBea,b@x.example',
+        file: 'x.csv',
+      }),
     );
     expect(noEmail.status).toBe(422);
+    expect(await noEmail.json()).toMatchObject({
+      error: { code: 'columns', message: expect.not.stringContaining('--') },
+      header: ['Name', 'Contact email'],
+      columns: { name: 'Name' },
+    });
+    const chosen = await routes().preview(
+      post('/console/api/leads/preview', {
+        text: 'Name,Contact email\nBea,b@x.example',
+        file: 'x.csv',
+        columns: { email: 'Contact email' },
+      }),
+    );
+    expect(chosen.status).toBe(200);
+    expect(((await chosen.json()) as PreviewAnswer).newLeads).toBe(1);
+    const shared = await routes().preview(
+      post('/console/api/leads/preview', {
+        text: FIXTURE,
+        file: 'leads.csv',
+        columns: { notes: 'Channel' },
+      }),
+    );
+    expect(shared.status).toBe(422);
+    expect(await shared.json()).toMatchObject({
+      error: { code: 'columns' },
+      header: expect.arrayContaining(['Channel']),
+    });
     const missing = await routes().preview(
       post('/console/api/leads/preview', {
         text: FIXTURE,
@@ -173,40 +230,80 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
       }),
     );
     expect(missing.status).toBe(422);
+    const empty = await routes().preview(
+      post('/console/api/leads/preview', { text: '\n\n', file: 'empty.csv' }),
+    );
+    expect(await empty.json()).toMatchObject({ error: { code: 'unreadable_file' } });
     const malformed = await routes().preview(post('/console/api/leads/preview', { text: '' }));
     expect(malformed.status).toBe(400);
   });
 
-  it('imports the new leads, audited as the founder, and refuses when they changed', async () => {
+  it('imports exactly the leads previewed, audited as the founder, looking nothing up', async () => {
     const body = { text: FIXTURE, file: 'leads.csv' };
     const preview = (await (
       await routes().preview(post('/console/api/leads/preview', body))
     ).json()) as PreviewAnswer;
-    const stale = await routes().import(
-      post('/console/api/leads/import', { ...body, expectNew: preview.newLeads + 1 }),
-    );
-    expect(stale.status).toBe(409);
-    expect(await stale.json()).toMatchObject({ error: { code: 'changed' } });
-    expect(await db.sql`SELECT 1 FROM leads WHERE email <> 'oldlead@example.com'`).toHaveLength(0);
+    const others = () => db.sql`SELECT 1 FROM leads WHERE email <> 'oldlead@example.com'`;
 
+    // Another file, or another reading of this one, is not what the founder saw.
+    const otherFile = await routes().import(
+      post('/console/api/leads/import', {
+        text: FIXTURE.replace('lee@example.com', 'lea@example.com'),
+        file: 'leads.csv',
+        mail: preview.mail,
+        expectDigest: preview.digest,
+      }),
+    );
+    expect(otherFile.status).toBe(409);
+    expect(await otherFile.json()).toMatchObject({
+      error: { code: 'changed', message: expect.stringContaining('4 new leads') },
+    });
+    const otherDates = await routes().import(
+      post('/console/api/leads/import', {
+        ...body,
+        dateOrder: 'mdy',
+        mail: preview.mail,
+        expectDigest: preview.digest,
+      }),
+    );
+    expect(otherDates.status).toBe(409);
+    expect(await others()).toHaveLength(0);
+
+    // The commit uses the preview's mail answers: no lookups, so it decides as the preview did.
+    const looked = asked.length;
     const response = await routes().import(
-      post('/console/api/leads/import', { ...body, expectNew: preview.newLeads }),
+      post('/console/api/leads/import', {
+        ...body,
+        mail: preview.mail,
+        expectDigest: preview.digest,
+      }),
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ imported: preview.newLeads });
+    expect(asked).toHaveLength(looked);
     const [audit] = await db.sql<{ actor: string; action: string }[]>`
       SELECT actor, action FROM audit_log WHERE action = 'lead.import'
     `;
     expect(audit).toEqual({ actor: `founder:${founderId}`, action: 'lead.import' });
+    const kim = await db.sql<{ mx_ok: boolean }[]>`
+      SELECT mx_ok FROM leads WHERE email = 'kim@slowdns.example'
+    `;
+    expect(kim).toEqual([{ mx_ok: false }]);
 
-    // The same file again has nothing new: the count the founder saw no longer holds.
+    // The same file again has nothing new: what the founder saw no longer holds.
     const again = await routes().import(
-      post('/console/api/leads/import', { ...body, expectNew: preview.newLeads }),
+      post('/console/api/leads/import', {
+        ...body,
+        mail: preview.mail,
+        expectDigest: preview.digest,
+      }),
     );
     expect(again.status).toBe(409);
-    expect(await db.sql`SELECT 1 FROM leads WHERE email <> 'oldlead@example.com'`).toHaveLength(
-      preview.newLeads,
+    expect(await others()).toHaveLength(preview.newLeads);
+    const malformed = await routes().import(
+      post('/console/api/leads/import', { ...body, expectDigest: 'abc' }),
     );
+    expect(malformed.status).toBe(400);
   });
 
   it('refuses anyone who is not a founder', async () => {
@@ -215,7 +312,7 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
       const preview = await routes().preview(post('/console/api/leads/preview', body, cookie));
       expect([401, 403]).toContain(preview.status);
       const imported = await routes().import(
-        post('/console/api/leads/import', { ...body, expectNew: 4 }, cookie),
+        post('/console/api/leads/import', { ...body, expectDigest: '0'.repeat(64) }, cookie),
       );
       expect([401, 403]).toContain(imported.status);
     }
