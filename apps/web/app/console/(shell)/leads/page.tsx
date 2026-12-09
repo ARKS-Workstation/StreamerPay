@@ -1,6 +1,9 @@
 import { WAVE_AHEAD_DAYS, WAVE_EVERY_DAYS, WAVE_PAUSE_BPS, WAVE_SIZE } from '@sp/config';
 import {
+  LEAD_STATUSES,
+  leadStatusCounts,
   leadsWaitingForWave,
+  listLeads,
   listSwitches,
   listWaves,
   waveSizeRange,
@@ -11,6 +14,8 @@ import { Banner } from '@sp/ui/components';
 import type { Metadata } from 'next';
 
 import styles from '../../../../console-ui/console.module.css';
+import { LeadImport, LeadList, type LeadListRow } from '../../../../console-ui/lead-import';
+import imports from '../../../../console-ui/lead-import.module.css';
 import { ScheduleWave, WaveTable, type WaveRow } from '../../../../console-ui/waves';
 import waves from '../../../../console-ui/waves.module.css';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
@@ -23,21 +28,45 @@ export const metadata: Metadata = { title: 'Leads · Console · StreamerPay' };
 const share = (count: number, of: number) =>
   count === 0 || of === 0 ? String(count) : `${count} · ${((count / of) * 100).toFixed(1)}%`;
 
+type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+/** Each lead status as the console says it. */
+const STATUS: Record<LeadStatus, { label: string; tone: LeadListRow['statusTone'] }> = {
+  imported: { label: 'Imported', tone: 'info' },
+  in_sequence: { label: 'In sequence', tone: 'info' },
+  engaged: { label: 'Engaged', tone: 'success' },
+  signed_up: { label: 'Signed up', tone: 'success' },
+  unsubscribed: { label: 'Unsubscribed', tone: 'warning' },
+  bounced: { label: 'Bounced', tone: 'danger' },
+  complained: { label: 'Complained', tone: 'danger' },
+  not_a_streamer: { label: 'Not a streamer', tone: 'warning' },
+};
+
+const PAGE = 50;
+
 /**
- * Leads (plan 14.2): wave scheduling for now (plan 11.2, P21). Leads go out in weekly waves of 100
- * to 300; a wave pauses itself on a bounce or complaint spike, and a founder can pause or resume
- * one, or unschedule one that has not started. The CSV import and the lead list join this page
- * with M1a.20 and M1b.37.
+ * Leads (plan 11.1, 11.2, 14.2): the CSV import with its preview, the waves (weekly, 100 to 300,
+ * pausing themselves on a bounce or complaint spike), and the leads with their status. The
+ * auto-reply import and each lead's detail join this page with M1b.37.
  */
-export default async function LeadsPage() {
+export default async function LeadsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requireConsoleViewer();
   const sql = webSql();
-  const [list, waiting, switches, starts, dates] = await Promise.all([
+  const query = await searchParams;
+  const status = LEAD_STATUSES.find((s) => s === query.status);
+  const before = typeof query.before === 'string' ? query.before : undefined;
+  const [list, waiting, switches, starts, dates, leads, counts] = await Promise.all([
     listWaves(sql),
     leadsWaitingForWave(sql),
     listSwitches(sql),
     waveStarts(sql),
     readerDateContext(),
+    listLeads(sql, { ...(status ? { status } : {}), ...(before ? { before } : {}), limit: PAGE }),
+    leadStatusCounts(sql),
   ]);
   const now = new Date();
   const switchOn = switches.find((s) => s.name === 'lead_waves')?.isOn ?? false;
@@ -70,6 +99,26 @@ export default async function LeadsPage() {
             : null,
     };
   });
+  const day = new Intl.DateTimeFormat(dates.locale, { dateStyle: 'medium', timeZone: 'UTC' });
+  const leadRows: LeadListRow[] = leads.map((lead) => ({
+    id: lead.id,
+    email: lead.email,
+    name: lead.name ?? '',
+    formDate: lead.formDate ? day.format(new Date(`${lead.formDate}T00:00:00Z`)) : '',
+    status: lead.status,
+    statusLabel: STATUS[lead.status].label,
+    statusTone: STATUS[lead.status].tone,
+    wave: lead.waveStartsAt ? when.format(lead.waveStartsAt) : '—',
+    imported: when.format(lead.createdAt),
+  }));
+  const total = LEAD_STATUSES.reduce((sum, s) => sum + counts[s], 0);
+  const last = leads.at(-1);
+  const older =
+    leads.length === PAGE && last
+      ? `/console/leads?${new URLSearchParams({ ...(status ? { status } : {}), before: last.id }).toString()}#leads`
+      : null;
+  const filterLink = (s: LeadStatus | null) => `/console/leads${s ? `?status=${s}` : ''}#leads`;
+
   return (
     <div className={styles.page}>
       <h1 className="t-h2">Leads</h1>
@@ -104,6 +153,49 @@ export default async function LeadsPage() {
           {waiting === 1 ? '1 lead is' : `${waiting} leads are`} waiting for a wave.
         </p>
         <WaveTable rows={rows} switchOn={switchOn} />
+      </section>
+      <section className={styles.section} aria-labelledby="import">
+        <h2 className="t-h3" id="import">
+          Import leads
+        </h2>
+        <p className={`t-body-sm ${styles.muted}`}>
+          Each row is checked: its address, its domain&rsquo;s mail, and whether it is already a
+          lead, a creator or unsubscribed. Nothing is written until you import.
+        </p>
+        <LeadImport />
+      </section>
+      <section className={styles.section} aria-labelledby="leads">
+        <h2 className="t-h3" id="leads">
+          Leads
+        </h2>
+        <ul className={imports.filters} aria-label="Lead status">
+          <li>
+            <a
+              className={`t-body-sm ${imports.filter}`}
+              href={filterLink(null)}
+              aria-current={status ? undefined : 'true'}
+            >
+              All <span className="t-mono-sm">{total}</span>
+            </a>
+          </li>
+          {LEAD_STATUSES.filter((s) => counts[s] > 0 || s === status).map((s) => (
+            <li key={s}>
+              <a
+                className={`t-body-sm ${imports.filter}`}
+                href={filterLink(s)}
+                aria-current={status === s ? 'true' : undefined}
+              >
+                {STATUS[s].label} <span className="t-mono-sm">{counts[s]}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <LeadList rows={leadRows} filtered={Boolean(status)} />
+        {older ? (
+          <a className="t-body-sm" href={older}>
+            Older leads
+          </a>
+        ) : null}
       </section>
     </div>
   );

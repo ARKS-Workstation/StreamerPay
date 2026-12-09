@@ -1,13 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { importLeads, knownAddresses } from '@sp/db';
+import { importLeads, previewLeadImport } from '@sp/db';
 import {
-  countOutcomes,
-  decideLeads,
-  addressesToLookUp,
-  domainsToCheck,
   OUTCOME_TEXT,
-  readLeadFile,
   type DateOrder,
   type LeadColumn,
   type LeadDecision,
@@ -44,36 +39,19 @@ export interface LeadImportResult {
   report: string;
 }
 
-/** Runs one domain lookup at a time per slot, `limit` slots, so a big file stays polite. */
-async function mailOf(
-  domains: readonly string[],
-  check: (domain: string) => Promise<MailDomain>,
-  limit = 8,
-): Promise<Map<string, MailDomain>> {
-  const result = new Map<string, MailDomain>();
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, domains.length) }, async () => {
-      while (next < domains.length) {
-        const domain = domains[next] ?? '';
-        next += 1;
-        result.set(domain, await check(domain));
-      }
-    }),
-  );
-  return result;
-}
-
 export async function runLeadImport(options: LeadImportOptions): Promise<LeadImportResult> {
-  const order = options.dateOrder ?? 'iso';
-  const { rows } = readLeadFile(options.text, options.overrides ?? {});
-  // What the database knows first, so no mail is checked for an address that is not new.
-  const known = await knownAddresses(options.sql, addressesToLookUp(rows, order));
-  const domains = domainsToCheck(rows, known, order);
-  const mail = await mailOf(domains, options.checkDomain);
-  const dnsDown = domains.length > 0 && options.dnsWorks ? !(await options.dnsWorks()) : false;
-  const decisions = decideLeads(rows, known, mail, order);
-  const counts = countOutcomes(decisions);
+  const check = Object.assign((domain: string) => options.checkDomain(domain), {
+    ...(options.dnsWorks ? { dnsWorks: options.dnsWorks } : {}),
+  });
+  const { decisions, counts, dnsDown } = await previewLeadImport(
+    options.sql,
+    {
+      text: options.text,
+      ...(options.overrides ? { overrides: options.overrides } : {}),
+      ...(options.dateOrder ? { dateOrder: options.dateOrder } : {}),
+    },
+    check,
+  );
   let imported = 0;
   if (options.mode === 'commit') {
     imported = await importLeads(

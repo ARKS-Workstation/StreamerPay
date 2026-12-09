@@ -38,16 +38,18 @@ export type ColumnMapping = { email: number } & Partial<
 >;
 
 /**
- * Finds each field's column by its header, or by the header named in `overrides`. Throws when no
- * column holds the email, when an override names no header, or when two fields share a column.
+ * Finds each field's column by its header, or by the header named in `overrides` (null: the file
+ * does not hold that field). Throws when no column holds the email, when an override names no
+ * header, or when two fields share a column.
  */
 export function mapColumns(
   header: readonly string[],
-  overrides: Partial<Record<LeadColumn, string>> = {},
+  overrides: Partial<Record<LeadColumn, string | null>> = {},
 ): ColumnMapping {
   const found: Partial<Record<LeadColumn, number>> = {};
   for (const column of LEAD_COLUMNS) {
     const named = overrides[column];
+    if (named === null) continue;
     if (named !== undefined) {
       const at = header.findIndex((h) => h.trim() === named.trim());
       if (at === -1) throw new LeadImportError(`No column is headed "${named}".`);
@@ -85,8 +87,8 @@ export interface RawLead {
 /** Reads the file into raw rows: the header, then one row per record. */
 export function readLeadFile(
   text: string,
-  overrides: Partial<Record<LeadColumn, string>> = {},
-): { mapping: ColumnMapping; rows: RawLead[] } {
+  overrides: Partial<Record<LeadColumn, string | null>> = {},
+): { header: string[]; mapping: ColumnMapping; rows: RawLead[] } {
   const [header, ...records] = parseCsv(text);
   if (!header) throw new LeadImportError('The file is empty.');
   const mapping = mapColumns(header.fields, overrides);
@@ -95,6 +97,7 @@ export function readLeadFile(
     return at === undefined ? '' : (record.fields[at] ?? '').trim();
   };
   return {
+    header: header.fields.map((field) => field.trim()),
     mapping,
     rows: records.map((record) => ({
       line: record.line,

@@ -74,6 +74,8 @@ export default defineConfig({
       SEALING_KEYS: key(),
       COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
       COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
+      // The lead import's mail check answers as the fixture CSV expects, without DNS.
+      LEAD_MAIL_CHECK: 'fixture',
     },
   },
 });

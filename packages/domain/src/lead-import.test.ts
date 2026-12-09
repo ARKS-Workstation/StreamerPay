@@ -29,9 +29,14 @@ describe('CSV (plan 11.1)', () => {
     expect(parseCsv('a,,\n')).toEqual([{ line: 1, fields: ['a', '', ''] }]);
   });
 
-  it('names the line of a quote that never ends, or a stray quote', () => {
-    expect(() => parseCsv('a\n"b,c\n')).toThrow(new CsvError('a quoted field never ends', 2));
-    expect(() => parseCsv('a\nb"c\n')).toThrow(/Line 2: a quote inside an unquoted field/);
+  it('names the line and column of a quote that never ends, or a stray quote', () => {
+    expect(() => parseCsv('a\n"b,c\n')).toThrow(new CsvError('a quoted field never ends', 2, 1));
+    expect(() => parseCsv('a,b\nx,"b\nc,\n')).toThrow(
+      /^Line 2, column 2: a quoted field never ends$/,
+    );
+    expect(() => parseCsv('a,b,c\nx,y,b"c\n')).toThrow(
+      /^Line 2, column 3: a quote inside an unquoted field$/,
+    );
   });
 });
 

@@ -2,7 +2,7 @@
  * A CSV reader for imports (plan 11.1), to RFC 4180 as spreadsheets write it: commas, quoted
  * fields with commas, quotes ("") and line breaks inside, CRLF or LF, a byte-order mark, and a
  * last line with or without its line break. Each record keeps the line it starts on, so a
- * rejected row can be named.
+ * rejected row can be named; a file it cannot read names the line and the column (design 7.2).
  */
 
 export interface CsvRecord {
@@ -15,8 +15,10 @@ export class CsvError extends Error {
   constructor(
     message: string,
     readonly line: number,
+    /** The 1-based field of the record: 1 is the first column. */
+    readonly column: number,
   ) {
-    super(`Line ${line}: ${message}`);
+    super(`Line ${line}, column ${column}: ${message}`);
     this.name = 'CsvError';
   }
 }
@@ -30,6 +32,8 @@ export function parseCsv(text: string): CsvRecord[] {
   let fieldStarted = false;
   let line = 1;
   let recordLine = 1;
+  let quoteLine = 1;
+  let quoteColumn = 1;
 
   const endField = () => {
     fields.push(field);
@@ -62,8 +66,10 @@ export function parseCsv(text: string): CsvRecord[] {
     if (char === '"' && !fieldStarted && field === '') {
       quoted = true;
       fieldStarted = true;
+      quoteLine = line;
+      quoteColumn = fields.length + 1;
     } else if (char === '"') {
-      throw new CsvError('a quote inside an unquoted field', line);
+      throw new CsvError('a quote inside an unquoted field', line, fields.length + 1);
     } else if (char === ',') {
       endField();
     } else if (char === '\r' && source[i + 1] === '\n') {
@@ -77,7 +83,7 @@ export function parseCsv(text: string): CsvRecord[] {
       fieldStarted = true;
     }
   }
-  if (quoted) throw new CsvError('a quoted field never ends', recordLine);
+  if (quoted) throw new CsvError('a quoted field never ends', quoteLine, quoteColumn);
   if (field !== '' || fieldStarted || fields.length > 0) endRecord();
   return records;
 }

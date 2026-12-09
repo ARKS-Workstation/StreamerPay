@@ -1,7 +1,22 @@
-import type { CheckedLead, KnownAddresses } from '@sp/domain';
+import {
+  addressesToLookUp,
+  countOutcomes,
+  decideLeads,
+  domainsToCheck,
+  LEAD_COLUMNS,
+  readLeadFile,
+  type CheckedLead,
+  type DateOrder,
+  type KnownAddresses,
+  type LeadColumn,
+  type LeadDecision,
+  type LeadOutcome,
+  type MailDomain,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { writeAudit } from './audit';
+import { LEAD_STATUSES } from './schema/messages';
 
 /**
  * Leads from the CSV import (plan 11.1, T28): what the database already knows about a set of
@@ -94,4 +109,124 @@ export async function importLeads(
     );
     return inserted.length;
   });
+}
+
+/** What an import would do with a file, before anything is written (plan 11.1, design 7.2). */
+export interface LeadImportPreview {
+  /** The file's header, for choosing which column holds each field. */
+  header: string[];
+  /** The header each field was read from; a field the file does not hold is left out. */
+  mapping: Partial<Record<LeadColumn, string>>;
+  decisions: LeadDecision[];
+  counts: Record<LeadOutcome, number>;
+  /** The mail check could not run (DNS gave no answer): new leads are kept unchecked. */
+  dnsDown: boolean;
+}
+
+/** How a domain's mail is checked (`createMailDomainChecker` in @sp/integrations). */
+export interface MailCheck {
+  (domain: string): Promise<MailDomain>;
+  dnsWorks?: () => Promise<boolean>;
+}
+
+/** Runs `check` on each domain once, `limit` at a time, so a big file stays polite. */
+async function mailOf(
+  domains: readonly string[],
+  check: MailCheck,
+  limit = 8,
+): Promise<Map<string, MailDomain>> {
+  const result = new Map<string, MailDomain>();
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, domains.length) }, async () => {
+      while (next < domains.length) {
+        const domain = domains[next] ?? '';
+        next += 1;
+        result.set(domain, await check(domain));
+      }
+    }),
+  );
+  return result;
+}
+
+/**
+ * Reads a lead file and decides every row (plan 11.1): its columns (found by their usual headers,
+ * or as `overrides` name them), what the database already holds, then each new address's mail
+ * domain, checked once. Writes nothing: `importLeads` stores the new ones. Throws `CsvError`
+ * (naming the line) or `LeadImportError` (a column problem) for a file it cannot read.
+ */
+export async function previewLeadImport(
+  sql: postgres.Sql,
+  input: {
+    text: string;
+    overrides?: Partial<Record<LeadColumn, string | null>>;
+    dateOrder?: DateOrder;
+  },
+  check: MailCheck,
+): Promise<LeadImportPreview> {
+  const order = input.dateOrder ?? 'iso';
+  const { header, mapping, rows } = readLeadFile(input.text, input.overrides ?? {});
+  // What the database knows first, so no mail is checked for an address that is not new.
+  const known = await knownAddresses(sql, addressesToLookUp(rows, order));
+  const domains = domainsToCheck(rows, known, order);
+  const mail = await mailOf(domains, check);
+  const dnsDown = domains.length > 0 && check.dnsWorks ? !(await check.dnsWorks()) : false;
+  const decisions = decideLeads(rows, known, mail, order);
+  const named: Partial<Record<LeadColumn, string>> = {};
+  for (const column of LEAD_COLUMNS) {
+    const at = mapping[column];
+    if (at !== undefined) named[column] = header[at] ?? '';
+  }
+  return { header, mapping: named, decisions, counts: countOutcomes(decisions), dnsDown };
+}
+
+/** A lead as the console's list shows it (plan 14.2 Leads). */
+export interface LeadRow {
+  id: string;
+  email: string;
+  name: string | null;
+  formDate: string | null;
+  status: (typeof LEAD_STATUSES)[number];
+  /** The mail check could not run when it was imported. */
+  mxOk: boolean;
+  /** Its wave's start, or null while it waits for one (or its wave was unscheduled). */
+  waveStartsAt: Date | null;
+  createdAt: Date;
+}
+
+/**
+ * Leads, newest first, `limit` at a time: all of them or those in one status, older than the lead
+ * `before` (an ID from the previous page) when given.
+ */
+export async function listLeads(
+  sql: postgres.Sql,
+  options: { status?: (typeof LEAD_STATUSES)[number]; before?: string; limit: number },
+): Promise<LeadRow[]> {
+  const before = options.before && /^[0-9a-f-]{36}$/i.test(options.before) ? options.before : null;
+  return sql<LeadRow[]>`
+    SELECT l.id, l.email, l.name, l.form_date::text AS "formDate", l.status, l.mx_ok AS "mxOk",
+           CASE WHEN w.cancelled_at IS NULL THEN w.starts_at END AS "waveStartsAt",
+           l.created_at AS "createdAt"
+    FROM leads l LEFT JOIN lead_waves w ON w.id = l.wave_id
+    WHERE (${options.status ?? null}::text IS NULL OR l.status = ${options.status ?? null})
+      AND (${before}::uuid IS NULL
+           OR (l.created_at, l.id) < (SELECT created_at, id FROM leads WHERE id = ${before}::uuid))
+    ORDER BY l.created_at DESC, l.id DESC
+    LIMIT ${options.limit}
+  `;
+}
+
+/** How many leads are in each status. */
+export async function leadStatusCounts(
+  sql: postgres.Sql,
+): Promise<Record<(typeof LEAD_STATUSES)[number], number>> {
+  const rows = await sql<{ status: (typeof LEAD_STATUSES)[number]; count: number }[]>`
+    SELECT status, count(*)::int AS count FROM leads GROUP BY status
+  `;
+  const counts = Object.fromEntries(LEAD_STATUSES.map((status) => [status, 0])) as Record<
+    (typeof LEAD_STATUSES)[number],
+    number
+  >;
+  for (const row of rows) counts[row.status] = row.count;
+  return counts;
 }

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect } from '@playwright/test';
 import { setSwitch } from '@sp/db';
 
@@ -6,13 +8,17 @@ import { e2eState, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
 
 /**
- * Waves on the console's Leads page (plan 11.2, P21, 14.2): a founder schedules a wave of the
- * leads waiting, pauses it with a reason and resumes it; the page says when the kill switch holds
- * every wave. Each run takes the start the page offers, a week after the latest wave, so a server
- * kept between local runs changes nothing.
+ * The console's Leads page (plan 11.1, 11.2, P21, 14.2): a founder imports the form's CSV after
+ * checking its columns and outcomes; schedules a wave of the leads waiting, pauses it with a
+ * reason and resumes it; the page says when the kill switch holds every wave. Each run takes the
+ * start the page offers, a week after the latest wave, and tags the fixture's addresses, so a
+ * server kept between local runs changes nothing.
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
+
+// The import adds leads that the wave test counts as waiting: one at a time, in order.
+test.describe.configure({ mode: 'default' });
 
 async function addLeads(count: number): Promise<void> {
   const tag = `${process.pid}_${test.info().workerIndex}_${Date.now()}`;
@@ -26,6 +32,120 @@ async function addLeads(count: number): Promise<void> {
     }
   });
 }
+
+/**
+ * The lead import fixture (tools/leads-import/fixtures) with each address made this run's own:
+ * the tag goes before the "@" or the "+", so the two Gmail spellings of one person still match.
+ */
+function taggedFixture(tag: string): string {
+  const text = readFileSync(
+    new URL('../../../tools/leads-import/fixtures/leads.csv', import.meta.url),
+    'utf8',
+  );
+  return text.replace(/([A-Za-z0-9.]+)((?:\+[A-Za-z0-9]+)?@)/g, `$1${tag}$2`);
+}
+
+test('imports the form’s CSV: columns, outcomes with reasons, an audited import', async ({
+  page,
+}) => {
+  const tag = `x${process.pid}${test.info().workerIndex}${Date.now()}`;
+  // What the fixture expects already known: a creator, an unsubscribe and an earlier lead.
+  await withAdmin(async (sql) => {
+    const creator = `creatorstreams${tag}@example.com`;
+    const [user] = await sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${creator}, ${creator}) RETURNING id
+    `;
+    await sql`INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, ${`c_${tag.slice(-17)}`})`;
+    await sql`
+      INSERT INTO suppressions (email_normalized, reason, source)
+      VALUES (${`gone${tag}@example.com`}, 'complaint', 'e2e')
+    `;
+    const old = `oldlead${tag}@example.com`;
+    await sql`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+      VALUES (${old}, ${old}, '01900000-0000-7000-8000-0000000000e2', true)
+    `;
+  });
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/leads#import');
+  const section = page.getByRole('region', { name: 'Import leads' });
+  await section.getByLabel(/Drop the form’s CSV here/).setInputFiles({
+    name: 'leads.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(taggedFixture(tag)),
+  });
+
+  // The columns it found, and one tile per outcome.
+  await expect(section.getByLabel('Email', { exact: true })).toHaveValue('Email Address');
+  await expect(section.getByLabel('Name', { exact: true })).toHaveValue('Your name');
+  const tile = (key: string) => section.locator(`[data-tile="${key}"] .t-mono-lg`);
+  await expect(tile('new')).toHaveText('4');
+  await expect(tile('duplicate')).toHaveText('3');
+  await expect(tile('bad_domain')).toHaveText('1');
+  await expect(tile('suppressed')).toHaveText('1');
+  await expect(tile('no_address')).toHaveText('2');
+  // Each row not imported says why.
+  const rows = section.getByRole('table', { name: 'Rows not imported, or imported with a note' });
+  await expect(
+    rows.getByRole('row').filter({ hasText: `someone${tag}@nomail.example` }),
+  ).toContainText('The domain takes no mail');
+  await expect(rows.getByRole('row').filter({ hasText: `gone${tag}@example.com` })).toContainText(
+    'Unsubscribed, bounced or complained before',
+  );
+  await expectNoAxeViolations(page);
+
+  // A field the file does not hold: the preview reads it again, the counts stay.
+  await section.getByLabel('Name', { exact: true }).selectOption({ label: 'Not in the file' });
+  await expect(section.getByLabel('Name', { exact: true })).toHaveValue('');
+  await expect(tile('new')).toHaveText('4');
+  await section.getByLabel('Name', { exact: true }).selectOption('Your name');
+  await expect(section.getByLabel('Name', { exact: true })).toHaveValue('Your name');
+
+  // Nothing is written until the import.
+  const count = () =>
+    withAdmin(
+      (sql) => sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM leads WHERE email_normalized LIKE ${`%${tag}%`}
+      `,
+    ).then(([row]) => row?.n ?? 0);
+  expect(await count()).toBe(1);
+  await section.getByRole('button', { name: 'Import 4 leads' }).click();
+  await expect(section.getByRole('status')).toHaveText('Imported 4 leads from leads.csv.');
+  expect(await count()).toBe(5);
+  const [audit] = await withAdmin(
+    (sql) => sql<{ actor: string; file: string }[]>`
+      SELECT actor, after->>'file' AS file FROM audit_log
+      WHERE action = 'lead.import' ORDER BY at DESC, id DESC LIMIT 1
+    `,
+  );
+  expect(audit).toEqual({ actor: `founder:${e2eState().founderUserId}`, file: 'leads.csv' });
+
+  // A file it cannot read says where: the line and the column.
+  await section.getByLabel(/Drop the form’s CSV here/).setInputFiles({
+    name: 'broken.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Email,Your name\nbea@example.com,"Bea\n'),
+  });
+  await expect(section.getByRole('alert')).toHaveText(
+    'Line 2, column 2: a quoted field never ends',
+  );
+  await expect(section.getByRole('button', { name: /^Import/ })).toHaveCount(0);
+
+  // The list shows them, newest first, with their status; a status filters it.
+  const list = page.getByRole('table', { name: 'Leads', exact: true });
+  const maya = list.getByRole('row').filter({ hasText: `maya.plays${tag}@gmail.com` });
+  await expect(maya).toContainText('Maya');
+  await expect(maya).toContainText('Imported');
+  await page
+    .getByRole('list', { name: 'Lead status' })
+    .getByRole('link', { name: /^Imported/ })
+    .click();
+  await expect(page).toHaveURL(/status=imported/);
+  await expect(
+    page.getByRole('list', { name: 'Lead status' }).getByRole('link', { name: /^Imported/ }),
+  ).toHaveAttribute('aria-current', 'true');
+  await expectNoAxeViolations(page);
+});
 
 test('schedules a wave of the leads waiting, pauses, resumes and unschedules it', async ({
   page,

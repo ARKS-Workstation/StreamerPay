@@ -176,8 +176,10 @@ const storableCredential = (id: string, publicKey: Uint8Array): boolean =>
 export async function parse<T>(
   request: Request,
   schema: z.ZodType<T>,
+  /** Bytes the body may have; the default suits every form but a file upload. */
+  limit: number = BODY_LIMIT,
 ): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
-  const body = await readJsonBody(request, BODY_LIMIT);
+  const body = await readJsonBody(request, limit);
   if (!body.ok) return body;
   const parsed = schema.safeParse(body.value);
   if (!parsed.success) {

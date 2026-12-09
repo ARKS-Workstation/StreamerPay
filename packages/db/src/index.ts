@@ -132,7 +132,17 @@ export {
 } from './alerts';
 export { pgConnection, postgresSsl, type VerifiedTls } from './tls';
 export { WORKER_STALE_SECONDS, workerHeartbeatAge } from './heartbeat';
-export { importLeads, knownAddresses, type NewLead } from './leads';
+export {
+  importLeads,
+  knownAddresses,
+  leadStatusCounts,
+  listLeads,
+  previewLeadImport,
+  type LeadRow,
+  type LeadImportPreview,
+  type MailCheck,
+  type NewLead,
+} from './leads';
 export {
   cancelMessage,
   lockMessage,
@@ -150,7 +160,7 @@ export {
   type QueueMessageInput,
   type TransactionalQueue,
 } from './messages';
-export { MESSAGE_CANCEL_REASONS, type MessageCancelReason } from './schema/messages';
+export { LEAD_STATUSES, MESSAGE_CANCEL_REASONS, type MessageCancelReason } from './schema/messages';
 export {
   approveVariant,
   getVariant,

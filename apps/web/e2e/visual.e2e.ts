@@ -46,7 +46,7 @@ const PAGES: readonly {
     name: 'console-leads',
     path: '/console/leads',
     founder: true,
-    mask: '[data-when], [data-waiting], tbody',
+    mask: '[data-when], [data-waiting], tbody, [aria-label="Lead status"] span',
   },
   {
     name: 'console-variant',
