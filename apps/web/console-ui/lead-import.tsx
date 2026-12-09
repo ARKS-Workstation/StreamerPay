@@ -172,10 +172,19 @@ export function LeadImport() {
     text: string;
     kind: 'file' | 'columns' | 'recheck';
     retryable?: boolean;
+    /** Counts failed checks, so the same message failing again is announced again. */
+    attempt?: number;
   } | null>(null);
-  /** After Check again succeeds, focus goes to the outcome it brought (the button is gone). */
+  const failures = useRef(0);
   const outcome = useRef<HTMLUListElement>(null);
-  const focusOutcome = useRef(false);
+  const mapping = useRef<HTMLFieldSetElement>(null);
+  const recheckProblem = useRef<HTMLParagraphElement>(null);
+  /**
+   * Where focus goes once Check again's own answer is on the page, when that answer takes the
+   * button away: the outcome, the column to choose, the file input, or the message. Only that
+   * request sets it; any other check clears it.
+   */
+  const focusAfter = useRef<'outcome' | 'mapping' | 'file' | 'problem' | null>(null);
   /**
    * The columns as they were when a select took focus: arrowing through its options moves a
    * column to it only for as long as it is chosen, and the field that had it gets it back.
@@ -197,6 +206,7 @@ export function LeadImport() {
   ): Promise<boolean> => {
     const id = (latest.current += 1);
     setPending('preview');
+    focusAfter.current = null;
     if (mode !== 'retry') setProblem(null);
     setDone(false);
     setStatus(`Checking ${next.name}…`);
@@ -209,7 +219,9 @@ export function LeadImport() {
     });
     if (id !== latest.current) return false;
     setPending(null);
+    const retried = mode === 'retry';
     if (result.ok) {
+      if (retried) focusAfter.current = 'outcome';
       setProblem(null);
       setHeader(result.value.header);
       setColumns(allColumns(result.value.columns));
@@ -224,36 +236,45 @@ export function LeadImport() {
       // The file reads, but not with these columns: keep them on show to choose again.
       setHeader(result.header);
       setColumns(allColumns(result.columns ?? {}));
+      if (retried) focusAfter.current = 'mapping';
       setProblem({ text: result.message, kind: 'columns' });
       return false;
     }
     if (mode === 'first' || result.code === 'unreadable_file') {
+      if (retried) focusAfter.current = 'file';
       setHeader(null);
       setProblem({ text: result.message, kind: 'file' });
       return false;
     }
     // A new check of a file already read failed: its columns stay as chosen. Check again only
     // where trying again can help: no answer, the server's own trouble, or too many requests.
-    setProblem({
-      text: result.message,
-      kind: 'recheck',
-      retryable: result.status === 0 || result.status === 429 || result.status >= 500,
-    });
+    const retryable = result.status === 0 || result.status === 429 || result.status >= 500;
+    // Pressed again and still failing: the button stays (and keeps focus) only if retryable.
+    if (retried && !retryable) focusAfter.current = 'problem';
+    failures.current += 1;
+    setProblem({ text: result.message, kind: 'recheck', retryable, attempt: failures.current });
     return false;
   };
 
   useEffect(() => {
-    if (preview && focusOutcome.current) {
-      focusOutcome.current = false;
-      outcome.current?.focus();
+    const target = focusAfter.current;
+    if (!target) return;
+    focusAfter.current = null;
+    if (target === 'outcome') outcome.current?.focus();
+    else if (target === 'file') input.current?.focus();
+    else if (target === 'problem') recheckProblem.current?.focus();
+    else {
+      // The select to fix: the one marked invalid, else the first.
+      const select =
+        mapping.current?.querySelector<HTMLSelectElement>('select[aria-invalid="true"]') ??
+        mapping.current?.querySelector<HTMLSelectElement>('select');
+      select?.focus();
     }
-  }, [preview]);
+  }, [preview, problem, header]);
 
   const again = async () => {
     if (!file || pending) return;
-    // Set first: the outcome may be on the page before this call returns.
-    focusOutcome.current = true;
-    if (!(await read(file, { columns, dateOrder, mail }, 'retry'))) focusOutcome.current = false;
+    await read(file, { columns, dateOrder, mail }, 'retry');
   };
 
   const take = async (chosen: File | undefined) => {
@@ -415,6 +436,7 @@ export function LeadImport() {
 
       {file && header ? (
         <fieldset
+          ref={mapping}
           className={imports.mapping}
           // Only while importing: during a check the selects stay usable, and keep focus.
           disabled={importing}
@@ -460,7 +482,13 @@ export function LeadImport() {
       ) : null}
       {file && header && problem?.kind === 'recheck' ? (
         <div className={imports.retry}>
-          <p role="alert" className={`t-body-sm ${imports.problem}`}>
+          <p
+            key={problem.attempt}
+            ref={recheckProblem}
+            role="alert"
+            tabIndex={-1}
+            className={`t-body-sm ${imports.problem}`}
+          >
             {problem.text}
           </p>
           {problem.retryable ? (

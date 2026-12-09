@@ -133,15 +133,26 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   const retry = section.getByRole('alert').filter({ hasText: 'That didn’t work. Try again.' });
   await expect(retry).toBeVisible();
   await expect(section.getByLabel('Name', { exact: true })).toHaveValue('Your name');
-  await page.unroute('**/console/api/leads/preview');
   const checkAgain = section.getByRole('button', { name: 'Check again' });
+  // Failing again: the message is a new alert (announced again), and focus stays on the button.
+  const first = await retry.elementHandle();
   await checkAgain.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => first?.evaluate((node) => node.isConnected)).toBe(false);
+  await expect(retry).toBeVisible();
+  await expect(checkAgain).toBeFocused();
+  // Answered at last: the button goes with the problem, and focus is on the outcome it brought.
+  await page.unroute('**/console/api/leads/preview');
   await page.keyboard.press('Enter');
   await expect(tile('new')).toHaveText('4');
   await expect(retry).toHaveCount(0);
-  // The button went with the problem: focus is on the outcome it brought.
   await expect(section.getByRole('list', { name: 'Outcomes' })).toBeFocused();
-  // An answer that would come back the same is said without Check again.
+  // An answer that would come back the same is said without Check again; pressed Check again
+  // getting one, focus goes to that message.
+  await page.route('**/console/api/leads/preview', (route) => route.abort());
+  await section.getByLabel('Dates in the file').selectOption('dmy');
+  await expect(retry).toBeVisible();
+  await page.unroute('**/console/api/leads/preview');
   await page.route('**/console/api/leads/preview', (route) =>
     route.fulfill({
       status: 400,
@@ -151,8 +162,10 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
       }),
     }),
   );
-  await section.getByLabel('Dates in the file').selectOption('dmy');
-  await expect(section.getByRole('alert')).toHaveText('The request is malformed.');
+  await checkAgain.focus();
+  await page.keyboard.press('Enter');
+  const malformed = section.getByRole('alert').filter({ hasText: 'The request is malformed.' });
+  await expect(malformed).toBeFocused();
   await expect(section.getByRole('button', { name: 'Check again' })).toHaveCount(0);
   await page.unroute('**/console/api/leads/preview');
   await section.getByLabel('Dates in the file').selectOption('iso');
