@@ -243,7 +243,8 @@ export function LeadImport() {
     if (mode === 'first' || result.code === 'unreadable_file') {
       if (retried) focusAfter.current = 'file';
       setHeader(null);
-      setProblem({ text: result.message, kind: 'file' });
+      failures.current += 1;
+      setProblem({ text: result.message, kind: 'file', attempt: failures.current });
       return false;
     }
     // A new check of a file already read failed: its columns stay as chosen. Check again only
@@ -260,6 +261,9 @@ export function LeadImport() {
     const target = focusAfter.current;
     if (!target) return;
     focusAfter.current = null;
+    // Only focus that was lost with the button: if the founder moved on meanwhile, it stays.
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
     if (target === 'outcome') outcome.current?.focus();
     else if (target === 'file') input.current?.focus();
     else if (target === 'problem') recheckProblem.current?.focus();
@@ -287,14 +291,24 @@ export function LeadImport() {
       setHeader(null);
       setPreview(null);
       setStatus('');
-      setProblem({ text: 'That file is over 2 MB. Split it, and import each part.', kind: 'file' });
+      failures.current += 1;
+      setProblem({
+        text: 'That file is over 2 MB. Split it, and import each part.',
+        kind: 'file',
+        attempt: failures.current,
+      });
       return;
     }
     let text: string;
     try {
       text = await chosen.text();
     } catch {
-      setProblem({ text: 'That file could not be read. Choose it again.', kind: 'file' });
+      failures.current += 1;
+      setProblem({
+        text: 'That file could not be read. Choose it again.',
+        kind: 'file',
+        attempt: failures.current,
+      });
       return;
     }
     const next = { name: chosen.name, text };
@@ -429,7 +443,8 @@ export function LeadImport() {
         {status}
       </p>
       {problem?.kind === 'file' ? (
-        <p role="alert" className={`t-body-sm ${imports.problem}`}>
+        // Keyed by attempt: the same problem a second time is announced again.
+        <p key={problem.attempt} role="alert" className={`t-body-sm ${imports.problem}`}>
           {problem.text}
         </p>
       ) : null}
