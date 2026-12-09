@@ -96,7 +96,8 @@ export function webLeadImportDeps(): LeadImportDeps {
   };
 }
 
-const columnName = z.string().trim().min(1).max(200).nullable();
+/** A column's name: a header can be a whole form question, so it may be long. */
+const columnName = z.string().trim().min(1).max(2000).nullable();
 /** Mail answers from an earlier preview of the file: at most one a row. */
 const mailAnswers = z
   .record(z.string().min(1).max(253), z.enum(['ok', 'no_mail', 'unknown']))

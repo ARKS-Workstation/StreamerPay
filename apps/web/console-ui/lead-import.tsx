@@ -15,7 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 
 import styles from './console.module.css';
 import imports from './lead-import.module.css';
@@ -68,6 +68,8 @@ type Answer<T> =
   | { ok: true; value: T }
   | {
       ok: false;
+      /** The HTTP status, or 0 when no answer came (offline, a dropped connection). */
+      status: number;
       code: string;
       message: string;
       /** A column problem: the file's header and the columns read so far. */
@@ -95,6 +97,7 @@ async function post<T>(path: string, body: unknown): Promise<Answer<T>> {
     if (response.ok && json) return { ok: true, value: json };
     return {
       ok: false,
+      status: response.status,
       code: json?.error?.code ?? 'unknown',
       message: json?.error?.message ?? TRY_AGAIN,
       ...(json?.header ? { header: json.header } : {}),
@@ -102,7 +105,7 @@ async function post<T>(path: string, body: unknown): Promise<Answer<T>> {
     };
   } catch {
     // Offline, or the connection dropped.
-    return { ok: false, code: 'network', message: TRY_AGAIN };
+    return { ok: false, status: 0, code: 'network', message: TRY_AGAIN };
   }
 }
 
@@ -163,12 +166,16 @@ export function LeadImport() {
   const [mail, setMail] = useState<Record<string, string>>({});
   /**
    * What went wrong: with the file (said above), with its columns (said in the mapping), or with a
-   * new check of a file already shown (the columns stay, with Check again).
+   * new check of a file already shown (the columns stay; Check again when trying again can help).
    */
   const [problem, setProblem] = useState<{
     text: string;
-    kind: 'file' | 'columns' | 'retry';
+    kind: 'file' | 'columns' | 'recheck';
+    retryable?: boolean;
   } | null>(null);
+  /** After Check again succeeds, focus goes to the outcome it brought (the button is gone). */
+  const outcome = useRef<HTMLUListElement>(null);
+  const [focusOutcome, setFocusOutcome] = useState(false);
   /**
    * The columns as they were when a select took focus: arrowing through its options moves a
    * column to it only for as long as it is chosen, and the field that had it gets it back.
@@ -179,14 +186,18 @@ export function LeadImport() {
   const [pending, setPending] = useState<'preview' | 'import' | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  /**
+   * Checks the file as chosen; true when it answered. `first`: a newly chosen file. `retry`: from
+   * Check again, whose message and button stay until the answer, so focus stays on the button.
+   */
   const read = async (
     next: { name: string; text: string },
     choice: { columns: Columns; dateOrder: DateOrder; mail: Record<string, string> },
-    first = false,
-  ) => {
+    mode: 'first' | 'again' | 'retry' = 'again',
+  ): Promise<boolean> => {
     const id = (latest.current += 1);
     setPending('preview');
-    setProblem(null);
+    if (mode !== 'retry') setProblem(null);
     setDone(false);
     setStatus(`Checking ${next.name}…`);
     const result = await post<Preview>('/console/api/leads/preview', {
@@ -196,15 +207,16 @@ export function LeadImport() {
       dateOrder: choice.dateOrder,
       mail: choice.mail,
     });
-    if (id !== latest.current) return;
+    if (id !== latest.current) return false;
     setPending(null);
     if (result.ok) {
+      setProblem(null);
       setHeader(result.value.header);
       setColumns(allColumns(result.value.columns));
       setMail(result.value.mail);
       setPreview(result.value);
       setStatus(`${next.name}: ${summary(result.value)}.`);
-      return;
+      return true;
     }
     setPreview(null);
     setStatus('');
@@ -213,15 +225,33 @@ export function LeadImport() {
       setHeader(result.header);
       setColumns(allColumns(result.columns ?? {}));
       setProblem({ text: result.message, kind: 'columns' });
-      return;
+      return false;
     }
-    if (first || result.code === 'unreadable_file') {
+    if (mode === 'first' || result.code === 'unreadable_file') {
       setHeader(null);
       setProblem({ text: result.message, kind: 'file' });
-      return;
+      return false;
     }
-    // A new check of a file already read failed: its columns stay as chosen, to check again.
-    setProblem({ text: result.message, kind: 'retry' });
+    // A new check of a file already read failed: its columns stay as chosen. Check again only
+    // where trying again can help: no answer, the server's own trouble, or too many requests.
+    setProblem({
+      text: result.message,
+      kind: 'recheck',
+      retryable: result.status === 0 || result.status === 429 || result.status >= 500,
+    });
+    return false;
+  };
+
+  useEffect(() => {
+    if (focusOutcome && preview) {
+      outcome.current?.focus();
+      setFocusOutcome(false);
+    }
+  }, [focusOutcome, preview]);
+
+  const again = async () => {
+    if (!file || pending) return;
+    if (await read(file, { columns, dateOrder, mail }, 'retry')) setFocusOutcome(true);
   };
 
   const take = async (chosen: File | undefined) => {
@@ -251,7 +281,7 @@ export function LeadImport() {
     setColumns({});
     setDateOrder('iso');
     setMail({});
-    await read(next, { columns: {}, dateOrder: 'iso', mail: {} }, true);
+    await read(next, { columns: {}, dateOrder: 'iso', mail: {} }, 'first');
   };
 
   const choose = async (field: Field, chosen: string) => {
@@ -292,7 +322,7 @@ export function LeadImport() {
       // The file's outcome changed under us: show it as it is now, then say why (unless that new
       // check failed too: then it says so, with Check again).
       if (result.code === 'changed') await read(file, { columns, dateOrder, mail });
-      setProblem((now) => (now?.kind === 'retry' ? now : { text: result.message, kind: 'file' }));
+      setProblem((now) => (now?.kind === 'recheck' ? now : { text: result.message, kind: 'file' }));
       return;
     }
     setStatus(`Imported ${leadsCount(result.value.imported)} from ${file.name}.`);
@@ -426,20 +456,28 @@ export function LeadImport() {
           />
         </fieldset>
       ) : null}
-      {file && header && problem?.kind === 'retry' ? (
+      {file && header && problem?.kind === 'recheck' ? (
         <div className={imports.retry}>
           <p role="alert" className={`t-body-sm ${imports.problem}`}>
             {problem.text}
           </p>
-          <Button size="sm" onClick={() => void read(file, { columns, dateOrder, mail })}>
-            Check again
-          </Button>
+          {problem.retryable ? (
+            <Button size="sm" loading={pending === 'preview'} onClick={() => void again()}>
+              Check again
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
       {preview && file ? (
         <>
-          <ul className={imports.tiles} aria-label="Outcomes" data-stale={pending ? '' : undefined}>
+          <ul
+            ref={outcome}
+            tabIndex={-1}
+            className={imports.tiles}
+            aria-label="Outcomes"
+            data-stale={pending ? '' : undefined}
+          >
             {preview.tiles.map((tile) => (
               <li key={tile.key} className={imports.tile} data-tile={tile.key}>
                 <span className="t-label">{tile.label}</span>

@@ -89,12 +89,15 @@ try {
 } catch (error) {
   if (error instanceof LeadImportError) {
     // The console offers the columns to choose from; here they are named with a flag.
+    const columns = error.header.map((name) => `"${name}"`).join(', ');
     const hint =
       error.problem === 'no_email'
-        ? ` Pass its header with --email-column. The file's columns: ${error.header.join(', ')}.`
+        ? ` Pass its name with --email-column. The file's columns: ${columns}.`
         : error.problem === 'shared_column'
           ? ' Name the columns with the --…-column flags.'
-          : '';
+          : error.problem === 'unknown_header'
+            ? ` The file's columns: ${columns}.`
+            : '';
     console.error(`${error.message}${hint}`);
     process.exitCode = 1;
   } else if (error instanceof CsvError) {

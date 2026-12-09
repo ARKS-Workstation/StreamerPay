@@ -1,7 +1,6 @@
 import {
   addressesToLookUp,
   isUuid,
-  LeadImportError,
   countOutcomes,
   decideLeads,
   domainsToCheck,
@@ -211,14 +210,7 @@ export async function previewLeadImport(
   check: MailCheck,
 ): Promise<LeadImportPreview> {
   const order = input.dateOrder ?? 'iso';
-  const { header, mapping, rows } = readLeadFile(input.text, input.overrides ?? {});
-  if (input.maxRows !== undefined && rows.length > input.maxRows) {
-    throw new LeadImportError(
-      `The file has ${rows.length.toLocaleString('en-US')} rows: up to ${input.maxRows.toLocaleString('en-US')} go in at a time. Split it, and import each part.`,
-      'too_many_rows',
-      header,
-    );
-  }
+  const { header, mapping, rows } = readLeadFile(input.text, input.overrides ?? {}, input.maxRows);
   // What the database knows first, so no mail is checked for an address that is not new.
   const known = await knownAddresses(sql, addressesToLookUp(rows, order));
   const domains = domainsToCheck(rows, known, order);

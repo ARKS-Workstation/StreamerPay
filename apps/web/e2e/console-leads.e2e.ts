@@ -134,9 +134,27 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   await expect(retry).toBeVisible();
   await expect(section.getByLabel('Name', { exact: true })).toHaveValue('Your name');
   await page.unroute('**/console/api/leads/preview');
-  await section.getByRole('button', { name: 'Check again' }).click();
+  const checkAgain = section.getByRole('button', { name: 'Check again' });
+  await checkAgain.focus();
+  await page.keyboard.press('Enter');
   await expect(tile('new')).toHaveText('4');
   await expect(retry).toHaveCount(0);
+  // The button went with the problem: focus is on the outcome it brought.
+  await expect(section.getByRole('list', { name: 'Outcomes' })).toBeFocused();
+  // An answer that would come back the same is said without Check again.
+  await page.route('**/console/api/leads/preview', (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'invalid_request', message: 'The request is malformed.' },
+      }),
+    }),
+  );
+  await section.getByLabel('Dates in the file').selectOption('dmy');
+  await expect(section.getByRole('alert')).toHaveText('The request is malformed.');
+  await expect(section.getByRole('button', { name: 'Check again' })).toHaveCount(0);
+  await page.unroute('**/console/api/leads/preview');
   await section.getByLabel('Dates in the file').selectOption('iso');
   await expect(tile('new')).toHaveText('4');
 

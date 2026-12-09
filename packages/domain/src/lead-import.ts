@@ -109,16 +109,30 @@ export interface RawLead {
 }
 
 /**
- * Each column's name, as columns are chosen by: its header, trimmed; "Column 3" for one with no
- * header; "Notes (2)" for a header written a second time.
+ * Each column's name, as columns are chosen by: its header, trimmed, as written; "Column 3" for
+ * one with no header; "Notes (2)" for a header written a second time. Every name is the file's
+ * own unless that is taken, and no two columns share one, so each column can be chosen.
  */
 export function headerNames(fields: readonly string[]): string[] {
-  const seen = new Map<string, number>();
-  return fields.map((field, index) => {
-    const name = field.trim() === '' ? `Column ${index + 1}` : field.trim();
-    const times = (seen.get(name.toLowerCase()) ?? 0) + 1;
-    seen.set(name.toLowerCase(), times);
-    return times === 1 ? name : `${name} (${times})`;
+  const written = fields.map((field) => field.trim());
+  const taken = new Set<string>();
+  // A header as written keeps its name where it first appears; others go around it.
+  const firstAt = new Map<string, number>();
+  written.forEach((name, index) => {
+    if (name !== '' && !firstAt.has(name)) firstAt.set(name, index);
+  });
+  for (const name of firstAt.keys()) taken.add(name);
+  return written.map((name, index) => {
+    if (name !== '' && firstAt.get(name) === index) return name;
+    const stem = name === '' ? `Column ${index + 1}` : name;
+    if (name === '' && !taken.has(stem)) {
+      taken.add(stem);
+      return stem;
+    }
+    let n = 2;
+    while (taken.has(`${stem} (${n})`)) n += 1;
+    taken.add(`${stem} (${n})`);
+    return `${stem} (${n})`;
   });
 }
 
@@ -126,10 +140,19 @@ export function headerNames(fields: readonly string[]): string[] {
 export function readLeadFile(
   text: string,
   overrides: Partial<Record<LeadColumn, string | null>> = {},
+  /** The most rows the file may have, checked before its columns (the console's limit). */
+  maxRows?: number,
 ): { header: string[]; mapping: ColumnMapping; rows: RawLead[] } {
   const [first, ...records] = parseCsv(text);
   if (!first) throw new LeadImportError('The file is empty.', 'empty');
   const names = headerNames(first.fields);
+  if (maxRows !== undefined && records.length > maxRows) {
+    throw new LeadImportError(
+      `The file has ${records.length.toLocaleString('en-US')} rows: up to ${maxRows.toLocaleString('en-US')} go in at a time. Split it, and import each part.`,
+      'too_many_rows',
+      names,
+    );
+  }
   const mapping = mapColumns(names, overrides);
   const cell = (record: CsvRecord, column: LeadColumn) => {
     const at = mapping[column];

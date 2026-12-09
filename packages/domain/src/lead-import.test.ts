@@ -90,17 +90,49 @@ describe('lead columns (plan 11.1)', () => {
   });
 
   it('names a column with no header, or a header written twice, so it can be chosen', () => {
-    expect(headerNames([' ', 'Email', 'Notes', 'notes ', ''])).toEqual([
+    expect(headerNames([' ', 'Email', 'Notes', 'Notes ', ''])).toEqual([
       'Column 1',
       'Email',
       'Notes',
-      'notes (2)',
+      'Notes (2)',
       'Column 5',
     ]);
-    const file = readLeadFile(',Name\nann@example.com,Ann', { email: 'Column 1' });
-    expect(file.header).toEqual(['Column 1', 'Name']);
-    expect(file.rows[0]).toMatchObject({ email: 'ann@example.com', name: 'Ann' });
-    expect(readLeadFile('Email,Email\na@x.example,b@x.example').rows[0]?.email).toBe('a@x.example');
+    // Headers that differ only in case are different names: each is chosen as written.
+    expect(headerNames(['Email Address', 'Email address'])).toEqual([
+      'Email Address',
+      'Email address',
+    ]);
+    const typed = readLeadFile('Email Address,Email address\nform@x.example,typed@y.example', {
+      email: 'Email address',
+    });
+    expect(typed.rows[0]?.email).toBe('typed@y.example');
+    // A made-up name never takes one the file uses, or another made-up one.
+    for (const header of [
+      ['Email', 'Notes', 'Notes', 'Notes (2)'],
+      ['Email', 'Notes (2)', 'Notes', 'Notes'],
+      ['', 'Column 1 (2)', 'Column 1'],
+      ['Column 2', '', '', 'Column 2'],
+    ]) {
+      const names = headerNames(header);
+      expect(new Set(names).size).toBe(header.length);
+      header.forEach((h, i) => {
+        if (h.trim() !== '' && header.indexOf(h) === i) expect(names[i]).toBe(h.trim());
+      });
+    }
+    const file = readLeadFile('Email,Notes,Notes,Notes (2)\na@x.example,n1,n2,n3', {
+      notes: headerNames(['Email', 'Notes', 'Notes', 'Notes (2)'])[2] ?? '',
+    });
+    expect(file.rows[0]?.notes).toBe('n2');
+    const blank = readLeadFile(',Name\nann@example.com,Ann', { email: 'Column 1' });
+    expect(blank.header).toEqual(['Column 1', 'Name']);
+    expect(blank.rows[0]).toMatchObject({ email: 'ann@example.com', name: 'Ann' });
+  });
+
+  it('refuses a file over its row limit before asking for its columns', () => {
+    expect(() => readLeadFile('Contact\na\nb\nc', {}, 2)).toThrow(
+      'The file has 3 rows: up to 2 go in at a time. Split it, and import each part.',
+    );
+    expect(() => readLeadFile('Contact\na\nb', {}, 2)).toThrow(/No column holds the email/);
   });
 });
 

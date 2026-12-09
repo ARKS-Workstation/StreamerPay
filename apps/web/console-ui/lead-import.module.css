@@ -101,6 +101,11 @@
   list-style: none;
 }
 
+.tiles:focus-visible {
+  outline: 2px solid var(--sp-focus);
+  outline-offset: 4px;
+}
+
 .tiles[data-stale] {
   opacity: 0.6;
 }
