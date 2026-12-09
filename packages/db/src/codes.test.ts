@@ -201,7 +201,7 @@ describe('issuing creator codes', () => {
       ),
       { numRuns: 60, seed: 4242 },
     );
-    expect(names.some((name) => /[^\x00-\x7f]/.test(name))).toBe(true);
+    expect(names.some((name) => [...name].some((c) => (c.codePointAt(0) ?? 0) > 0x7f))).toBe(true);
     const issued: string[] = [];
     for (const name of names) {
       const { code } = await issue(await creator(), name, made % 2 ? 'twitch' : 'youtube');
