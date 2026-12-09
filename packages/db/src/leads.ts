@@ -1,6 +1,7 @@
 import {
   addressesToLookUp,
   isUuid,
+  LeadImportError,
   countOutcomes,
   decideLeads,
   domainsToCheck,
@@ -123,8 +124,9 @@ export interface LeadImportPreview {
   /** The mail check could not run (DNS gave no answer): new leads are kept unchecked. */
   dnsDown: boolean;
   /**
-   * Each domain's mail answer, given or looked up (not those skipped), so the import decides as
-   * the preview did.
+   * Each domain's settled mail answer (`ok` or `no_mail`), given or looked up, so the import
+   * decides as the preview did. A lookup that failed or was skipped is left out: the next preview
+   * asks again, and the commit, which looks nothing up, counts it unchecked just the same.
    */
   mail: Record<string, MailDomain>;
   /** Domains left unchecked because the check ran out of its budget: their leads are kept. */
@@ -157,8 +159,9 @@ async function mailOf(
   const given = options.given ?? {};
   const toCheck: string[] = [];
   for (const domain of domains) {
+    // Only a settled answer is taken: one that failed is asked again.
     const answer = Object.hasOwn(given, domain) ? given[domain] : undefined;
-    if (answer) mail.set(domain, answer);
+    if (answer === 'ok' || answer === 'no_mail') mail.set(domain, answer);
     else toCheck.push(domain);
   }
   const deadline = options.budget ? Date.now() + options.budget.ms : Infinity;
@@ -202,11 +205,20 @@ export async function previewLeadImport(
     dateOrder?: DateOrder;
     mail?: Readonly<Record<string, MailDomain>>;
     budget?: MailBudget;
+    /** The most rows a file may have (the console's limit); none for the script. */
+    maxRows?: number;
   },
   check: MailCheck,
 ): Promise<LeadImportPreview> {
   const order = input.dateOrder ?? 'iso';
   const { header, mapping, rows } = readLeadFile(input.text, input.overrides ?? {});
+  if (input.maxRows !== undefined && rows.length > input.maxRows) {
+    throw new LeadImportError(
+      `The file has ${rows.length.toLocaleString('en-US')} rows: up to ${input.maxRows.toLocaleString('en-US')} go in at a time. Split it, and import each part.`,
+      'too_many_rows',
+      header,
+    );
+  }
   // What the database knows first, so no mail is checked for an address that is not new.
   const known = await knownAddresses(sql, addressesToLookUp(rows, order));
   const domains = domainsToCheck(rows, known, order);
@@ -228,7 +240,7 @@ export async function previewLeadImport(
     decisions,
     counts: countOutcomes(decisions),
     dnsDown,
-    mail: Object.fromEntries([...mail].filter(([domain]) => !skipped.has(domain))),
+    mail: Object.fromEntries([...mail].filter(([, answer]) => answer !== 'unknown')),
     unchecked: skipped.size,
   };
 }

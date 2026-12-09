@@ -161,7 +161,19 @@ export function LeadImport() {
   const [preview, setPreview] = useState<Preview | null>(null);
   /** Mail answers so far for this file, so a new choice of column looks nothing up again. */
   const [mail, setMail] = useState<Record<string, string>>({});
-  const [problem, setProblem] = useState<{ text: string; columns: boolean } | null>(null);
+  /**
+   * What went wrong: with the file (said above), with its columns (said in the mapping), or with a
+   * new check of a file already shown (the columns stay, with Check again).
+   */
+  const [problem, setProblem] = useState<{
+    text: string;
+    kind: 'file' | 'columns' | 'retry';
+  } | null>(null);
+  /**
+   * The columns as they were when a select took focus: arrowing through its options moves a
+   * column to it only for as long as it is chosen, and the field that had it gets it back.
+   */
+  const base = useRef<{ field: Field; columns: Columns } | null>(null);
   const [status, setStatus] = useState('');
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState<'preview' | 'import' | null>(null);
@@ -170,6 +182,7 @@ export function LeadImport() {
   const read = async (
     next: { name: string; text: string },
     choice: { columns: Columns; dateOrder: DateOrder; mail: Record<string, string> },
+    first = false,
   ) => {
     const id = (latest.current += 1);
     setPending('preview');
@@ -199,11 +212,16 @@ export function LeadImport() {
       // The file reads, but not with these columns: keep them on show to choose again.
       setHeader(result.header);
       setColumns(allColumns(result.columns ?? {}));
-      setProblem({ text: result.message, columns: true });
+      setProblem({ text: result.message, kind: 'columns' });
       return;
     }
-    setHeader(null);
-    setProblem({ text: result.message, columns: false });
+    if (first || result.code === 'unreadable_file') {
+      setHeader(null);
+      setProblem({ text: result.message, kind: 'file' });
+      return;
+    }
+    // A new check of a file already read failed: its columns stay as chosen, to check again.
+    setProblem({ text: result.message, kind: 'retry' });
   };
 
   const take = async (chosen: File | undefined) => {
@@ -216,17 +234,14 @@ export function LeadImport() {
       setHeader(null);
       setPreview(null);
       setStatus('');
-      setProblem({
-        text: 'That file is over 2 MB. Split it, and import each part.',
-        columns: false,
-      });
+      setProblem({ text: 'That file is over 2 MB. Split it, and import each part.', kind: 'file' });
       return;
     }
     let text: string;
     try {
       text = await chosen.text();
     } catch {
-      setProblem({ text: 'That file could not be read. Choose it again.', columns: false });
+      setProblem({ text: 'That file could not be read. Choose it again.', kind: 'file' });
       return;
     }
     const next = { name: chosen.name, text };
@@ -236,12 +251,14 @@ export function LeadImport() {
     setColumns({});
     setDateOrder('iso');
     setMail({});
-    await read(next, { columns: {}, dateOrder: 'iso', mail: {} });
+    await read(next, { columns: {}, dateOrder: 'iso', mail: {} }, true);
   };
 
   const choose = async (field: Field, chosen: string) => {
     if (!file || pending === 'import') return;
-    const next: Columns = { ...columns, [field]: chosen === '' ? null : chosen };
+    // From the columns as they were when this select took focus (or as they are, if it never did).
+    const from = base.current?.field === field ? base.current.columns : columns;
+    const next: Columns = { ...from, [field]: chosen === '' ? null : chosen };
     // A column feeds one field: the field that had it gives it up.
     if (chosen !== '') {
       for (const f of FIELDS) if (f.key !== field && next[f.key] === chosen) next[f.key] = null;
@@ -272,9 +289,10 @@ export function LeadImport() {
     if (id !== latest.current) return;
     setPending(null);
     if (!result.ok) {
-      // The file's outcome changed under us: show it as it is now, then say why.
+      // The file's outcome changed under us: show it as it is now, then say why (unless that new
+      // check failed too: then it says so, with Check again).
       if (result.code === 'changed') await read(file, { columns, dateOrder, mail });
-      setProblem({ text: result.message, columns: false });
+      setProblem((now) => (now?.kind === 'retry' ? now : { text: result.message, kind: 'file' }));
       return;
     }
     setStatus(`Imported ${leadsCount(result.value.imported)} from ${file.name}.`);
@@ -295,7 +313,9 @@ export function LeadImport() {
   const importing = pending === 'import';
   /** The status line shows while the first check runs and once imported; else it only speaks. */
   const showStatus = done || (pending === 'preview' && !preview);
-  const emailProblem = problem?.columns && !columns.email ? problem.text : undefined;
+  const columnsProblem = problem?.kind === 'columns' ? problem.text : undefined;
+  /** A missing email column is said on the Email select itself (and still announced). */
+  const emailProblem = columnsProblem && !columns.email ? columnsProblem : undefined;
   const options = (field: Field) => [
     ...(field === 'email'
       ? columns.email
@@ -355,7 +375,7 @@ export function LeadImport() {
         {pending === 'preview' && !preview ? <Loader label="" /> : null}
         {status}
       </p>
-      {problem && !problem.columns ? (
+      {problem?.kind === 'file' ? (
         <p role="alert" className={`t-body-sm ${imports.problem}`}>
           {problem.text}
         </p>
@@ -366,16 +386,19 @@ export function LeadImport() {
           className={imports.mapping}
           // Only while importing: during a check the selects stay usable, and keep focus.
           disabled={importing}
-          aria-describedby={problem?.columns && !emailProblem ? mappingProblemId : undefined}
+          aria-describedby={columnsProblem && !emailProblem ? mappingProblemId : undefined}
         >
           <legend className="t-label">Which column holds each field</legend>
-          {problem?.columns && !emailProblem ? (
+          {columnsProblem ? (
+            // Always announced; shown here unless the Email select shows it as its error.
             <p
               id={mappingProblemId}
               role="alert"
-              className={`t-body-sm ${imports.problem} ${imports.wide}`}
+              className={
+                emailProblem ? 'sp-visually-hidden' : `t-body-sm ${imports.problem} ${imports.wide}`
+              }
             >
-              {problem.text}
+              {columnsProblem}
             </p>
           ) : null}
           {FIELDS.map((field) => (
@@ -385,6 +408,12 @@ export function LeadImport() {
               {...('help' in field ? { help: field.help } : {})}
               {...(field.key === 'email' && emailProblem ? { error: emailProblem } : {})}
               value={columns[field.key] ?? ''}
+              onFocus={() => {
+                base.current = { field: field.key, columns };
+              }}
+              onBlur={() => {
+                base.current = null;
+              }}
               onChange={(event) => void choose(field.key, event.target.value)}
               options={options(field.key)}
             />
@@ -396,6 +425,16 @@ export function LeadImport() {
             options={DATE_ORDERS}
           />
         </fieldset>
+      ) : null}
+      {file && header && problem?.kind === 'retry' ? (
+        <div className={imports.retry}>
+          <p role="alert" className={`t-body-sm ${imports.problem}`}>
+            {problem.text}
+          </p>
+          <Button size="sm" onClick={() => void read(file, { columns, dateOrder, mail })}>
+            Check again
+          </Button>
+        </div>
       ) : null}
 
       {preview && file ? (

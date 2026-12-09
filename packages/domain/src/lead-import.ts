@@ -26,7 +26,8 @@ const key = (header: string) =>
     .replace(/[\s_-]+/g, '');
 
 /** Why a file's columns cannot be read: none of them, or which field is wrong. */
-export type LeadImportProblem = 'empty' | 'no_email' | 'unknown_header' | 'shared_column';
+export type LeadImportProblem =
+  'empty' | 'too_many_rows' | 'no_email' | 'unknown_header' | 'shared_column';
 
 export class LeadImportError extends Error {
   constructor(
@@ -107,20 +108,35 @@ export interface RawLead {
   notes: string;
 }
 
+/**
+ * Each column's name, as columns are chosen by: its header, trimmed; "Column 3" for one with no
+ * header; "Notes (2)" for a header written a second time.
+ */
+export function headerNames(fields: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return fields.map((field, index) => {
+    const name = field.trim() === '' ? `Column ${index + 1}` : field.trim();
+    const times = (seen.get(name.toLowerCase()) ?? 0) + 1;
+    seen.set(name.toLowerCase(), times);
+    return times === 1 ? name : `${name} (${times})`;
+  });
+}
+
 /** Reads the file into raw rows: the header, then one row per record. */
 export function readLeadFile(
   text: string,
   overrides: Partial<Record<LeadColumn, string | null>> = {},
 ): { header: string[]; mapping: ColumnMapping; rows: RawLead[] } {
-  const [header, ...records] = parseCsv(text);
-  if (!header) throw new LeadImportError('The file is empty.', 'empty');
-  const mapping = mapColumns(header.fields, overrides);
+  const [first, ...records] = parseCsv(text);
+  if (!first) throw new LeadImportError('The file is empty.', 'empty');
+  const names = headerNames(first.fields);
+  const mapping = mapColumns(names, overrides);
   const cell = (record: CsvRecord, column: LeadColumn) => {
     const at = mapping[column];
     return at === undefined ? '' : (record.fields[at] ?? '').trim();
   };
   return {
-    header: header.fields.map((field) => field.trim()),
+    header: names,
     mapping,
     rows: records.map((record) => ({
       line: record.line,

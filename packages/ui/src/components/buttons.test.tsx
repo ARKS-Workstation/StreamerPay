@@ -101,6 +101,24 @@ describe('Button (design 7.1, 7.2)', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('keeps the same button, and its focus, when a reason to be disabled comes or goes', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Button variant="primary">Import 4 leads</Button>);
+    const button = screen.getByRole('button', { name: 'Import 4 leads' });
+    await user.tab();
+    expect(document.activeElement).toBe(button);
+    rerender(
+      <Button variant="primary" disabledReason="No new leads in this file.">
+        Import 4 leads
+      </Button>,
+    );
+    expect(screen.getByRole('button', { name: 'Import 4 leads' })).toBe(button);
+    expect(document.activeElement).toBe(button);
+    rerender(<Button variant="primary">Import 4 leads</Button>);
+    expect(screen.getByRole('button', { name: 'Import 4 leads' })).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
   it('places its icon before or after the label, decorative', () => {
     render(
       <>

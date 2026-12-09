@@ -118,13 +118,16 @@ export function Button({
       {loading ? <Loader className={styles.loader} /> : null}
     </button>
   );
-  if (!disabledReason) return button;
+  // Always the same root, so a reason that comes or goes keeps the button (and its focus): with
+  // no reason the wrapper makes no box of its own.
   return (
-    <span className={styles.withReason}>
+    <span className={disabledReason ? styles.withReason : 'sp-contents'}>
       {button}
-      <span id={reasonId} className={`t-body-sm ${styles.reason}`}>
-        {disabledReason}
-      </span>
+      {disabledReason ? (
+        <span id={reasonId} className={`t-body-sm ${styles.reason}`}>
+          {disabledReason}
+        </span>
+      ) : null}
     </span>
   );
 }

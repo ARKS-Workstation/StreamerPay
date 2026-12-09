@@ -12,7 +12,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { leadImportRoutes, type PreviewAnswer } from './lib/lead-import';
+import { LEAD_ROWS_LIMIT, leadImportRoutes, type PreviewAnswer } from './lib/lead-import';
 
 const ORIGIN = 'https://streamerpay.example';
 const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };
@@ -147,11 +147,11 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
       'gmail.com': 'ok',
       'example.com': 'ok',
       'nomail.example': 'no_mail',
-      'slowdns.example': 'unknown',
     });
     expect(preview.digest).toMatch(/^[0-9a-f]{64}$/);
 
-    // A second preview with those answers looks nothing up again, with a checker of its own.
+    // A second preview with those answers looks up only the domain whose check failed, with a
+    // checker of its own.
     const before = { asked: asked.length, checkers };
     const again = (await (
       await routes().preview(
@@ -162,7 +162,7 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
         }),
       )
     ).json()) as PreviewAnswer;
-    expect(asked).toHaveLength(before.asked);
+    expect(asked.slice(before.asked)).toEqual(['slowdns.example']);
     expect(checkers).toBe(before.checkers + 1);
     expect(again.digest).toBe(preview.digest);
   });
@@ -230,6 +230,32 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
       }),
     );
     expect(missing.status).toBe(422);
+    // A column with no header can be chosen by its name.
+    const blank = await routes().preview(
+      post('/console/api/leads/preview', {
+        text: ',Name\nann@example.com,Ann',
+        file: 'blank.csv',
+        columns: { email: 'Column 1' },
+      }),
+    );
+    expect(blank.status).toBe(200);
+    expect(((await blank.json()) as PreviewAnswer).header).toEqual(['Column 1', 'Name']);
+    // Over the row limit: split it, and nothing is looked up.
+    const looked = asked.length;
+    const tooMany = await routes().preview(
+      post('/console/api/leads/preview', {
+        text: [
+          'Email',
+          ...Array.from({ length: LEAD_ROWS_LIMIT + 1 }, (_, i) => `a${i}@d${i}.example`),
+        ].join('\n'),
+        file: 'big.csv',
+      }),
+    );
+    expect(tooMany.status).toBe(422);
+    expect(await tooMany.json()).toMatchObject({
+      error: { code: 'unreadable_file', message: expect.stringContaining('Split it') },
+    });
+    expect(asked).toHaveLength(looked);
     const empty = await routes().preview(
       post('/console/api/leads/preview', { text: '\n\n', file: 'empty.csv' }),
     );

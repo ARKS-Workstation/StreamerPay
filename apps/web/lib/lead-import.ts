@@ -50,10 +50,17 @@ export const OUTCOME_TILES = [
 ] as const satisfies readonly { key: string; label: string; outcomes: readonly LeadOutcome[] }[];
 
 /**
- * The mail checking one preview may do: some 2 000 domains, for 15 seconds; past that a domain is
- * left unchecked and its leads kept (plan 11.1: a failed check never drops a lead).
+ * The most rows one console import takes: a form export is some hundreds; a bigger file is split.
+ * It also bounds the mail answers a request carries, since a file has at most a domain a row.
  */
-export const MAIL_BUDGET: MailBudget = { domains: 2000, ms: 15_000 };
+export const LEAD_ROWS_LIMIT = 5000;
+
+/**
+ * The mail checking one preview may do: every domain of the file, but for 15 seconds at most;
+ * past that a domain is left unchecked and its leads kept (plan 11.1: a failed check never drops
+ * a lead), and the next preview checks it.
+ */
+export const MAIL_BUDGET: MailBudget = { domains: LEAD_ROWS_LIMIT, ms: 15_000 };
 
 export interface LeadImportDeps extends ConsoleDeps {
   /** A mail check for one request: answers are not kept from one request to the next. */
@@ -90,10 +97,10 @@ export function webLeadImportDeps(): LeadImportDeps {
 }
 
 const columnName = z.string().trim().min(1).max(200).nullable();
-/** Mail answers from an earlier preview of the file: at most the budget's domains. */
+/** Mail answers from an earlier preview of the file: at most one a row. */
 const mailAnswers = z
   .record(z.string().min(1).max(253), z.enum(['ok', 'no_mail', 'unknown']))
-  .refine((answers) => Object.keys(answers).length <= MAIL_BUDGET.domains)
+  .refine((answers) => Object.keys(answers).length <= LEAD_ROWS_LIMIT)
   .default({});
 const fileBody = z.object({
   text: z.string().min(1).max(LEAD_FILE_LIMIT),
@@ -218,12 +225,17 @@ export function leadImportRoutes(getDeps: () => LeadImportDeps = webLeadImportDe
           dateOrder: body.dateOrder,
           mail: body.mail,
           budget: commit ? { domains: 0, ms: 0 } : MAIL_BUDGET,
+          maxRows: LEAD_ROWS_LIMIT,
         },
         deps.mail(),
       );
       return { ok: true, preview };
     } catch (error) {
-      if (error instanceof LeadImportError && error.problem !== 'empty') {
+      if (
+        error instanceof LeadImportError &&
+        error.problem !== 'empty' &&
+        error.problem !== 'too_many_rows'
+      ) {
         const problem: ColumnsProblem = {
           error: {
             code: 'columns',

@@ -62,6 +62,14 @@
   color: var(--sp-danger);
 }
 
+/* A failed new check: what went wrong, and Check again beside it. */
+.retry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
 /* A problem with the columns spans the mapping's grid. */
 .wide {
   grid-column: 1 / -1;

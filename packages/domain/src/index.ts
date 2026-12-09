@@ -41,6 +41,7 @@ export {
   type LeadImportProblem,
   addressesToLookUp,
   domainsToCheck,
+  headerNames,
   mapColumns,
   OUTCOME_TEXT,
   parseFormDate,

@@ -115,6 +115,30 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   await section.getByLabel('Channel URL', { exact: true }).selectOption('Channel');
   await expect(notes).toHaveValue('Comments');
   await expect(section.getByLabel('Channel URL', { exact: true })).toHaveValue('Channel');
+  // Arrowing past a column another field holds borrows it only while it is chosen.
+  const name = section.getByLabel('Name', { exact: true });
+  await name.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(name).toHaveValue('Timestamp');
+  await expect(section.getByLabel('Form date', { exact: true })).toHaveValue('');
+  await page.keyboard.press('ArrowDown');
+  await expect(name).toHaveValue('Your name');
+  await expect(section.getByLabel('Form date', { exact: true })).toHaveValue('Timestamp');
+  await expect(tile('new')).toHaveText('4');
+  await name.blur();
+
+  // A new check that fails keeps the columns as chosen, with a way to check again.
+  await page.route('**/console/api/leads/preview', (route) => route.abort());
+  await section.getByLabel('Dates in the file').selectOption('mdy');
+  const retry = section.getByRole('alert').filter({ hasText: 'That didn’t work. Try again.' });
+  await expect(retry).toBeVisible();
+  await expect(section.getByLabel('Name', { exact: true })).toHaveValue('Your name');
+  await page.unroute('**/console/api/leads/preview');
+  await section.getByRole('button', { name: 'Check again' }).click();
+  await expect(tile('new')).toHaveText('4');
+  await expect(retry).toHaveCount(0);
+  await section.getByLabel('Dates in the file').selectOption('iso');
+  await expect(tile('new')).toHaveText('4');
 
   // Nothing is written until the import.
   const count = () =>
@@ -143,7 +167,11 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
   });
   const email = section.getByLabel('Email', { exact: true });
   await expect(email).toHaveAttribute('aria-invalid', 'true');
-  await expect(section.getByText('No column holds the email address')).toBeVisible();
+  // Said on the Email select, and announced.
+  await expect(email).toHaveAccessibleDescription(/No column holds the email address/);
+  await expect(section.getByRole('alert')).toHaveText(
+    'No column holds the email address: choose the one that does.',
+  );
   await expect(section.getByRole('button', { name: /^Import/ })).toHaveCount(0);
   await expectNoAxeViolations(page);
   await email.selectOption('Contact email');

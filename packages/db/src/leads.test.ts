@@ -237,6 +237,44 @@ describe('importing leads (plan 11.1, T28)', () => {
     });
   });
 
+  it('asks again for a domain whose lookup failed, and never hands such an answer on', async () => {
+    const text = ['Email', 'a@one.example', 'b@two.example'].join('\n');
+    let dnsUp = false;
+    const asked: string[] = [];
+    const check: MailCheck = Object.assign(
+      async (domain: string): Promise<MailDomain> => {
+        asked.push(domain);
+        return dnsUp ? 'ok' : 'unknown';
+      },
+      { dnsWorks: async () => dnsUp },
+    );
+    const down = await previewLeadImport(app, { text }, check);
+    expect(down.dnsDown).toBe(true);
+    expect(down.mail).toEqual({});
+    dnsUp = true;
+    // Even an "unknown" sent back is asked again.
+    const up = await previewLeadImport(app, { text, mail: { 'one.example': 'unknown' } }, check);
+    expect(asked).toEqual(['one.example', 'two.example', 'one.example', 'two.example']);
+    expect(up.dnsDown).toBe(false);
+    expect(up.decisions.map((d) => d.lead?.mxOk)).toEqual([true, true]);
+    expect(up.mail).toEqual({ 'one.example': 'ok', 'two.example': 'ok' });
+  });
+
+  it('refuses a file with more rows than allowed before looking anything up', async () => {
+    const text = ['Email', 'a@one.example', 'b@two.example', 'c@three.example'].join('\n');
+    let asked = 0;
+    const check: MailCheck = async () => {
+      asked += 1;
+      return 'ok';
+    };
+    await expect(previewLeadImport(app, { text, maxRows: 2 }, check)).rejects.toMatchObject({
+      problem: 'too_many_rows',
+      message: 'The file has 3 rows: up to 2 go in at a time. Split it, and import each part.',
+    });
+    expect(asked).toBe(0);
+    await expect(previewLeadImport(app, { text, maxRows: 3 }, check)).resolves.toBeTruthy();
+  });
+
   it('ignores a page cursor that is not a lead ID', async () => {
     for (const before of ['0'.repeat(36), '-'.repeat(36), 'not-an-id']) {
       await expect(listLeads(app, { before, limit: 1 })).resolves.toHaveLength(1);

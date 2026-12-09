@@ -11,6 +11,7 @@ import {
   LeadImportError,
   addressesToLookUp,
   domainsToCheck,
+  headerNames,
   mapColumns,
   parseFormDate,
   readLeadFile,
@@ -86,6 +87,20 @@ describe('lead columns (plan 11.1)', () => {
       problem: 'unknown_header',
     });
     expect(problem(() => readLeadFile(''))).toMatchObject({ problem: 'empty', header: [] });
+  });
+
+  it('names a column with no header, or a header written twice, so it can be chosen', () => {
+    expect(headerNames([' ', 'Email', 'Notes', 'notes ', ''])).toEqual([
+      'Column 1',
+      'Email',
+      'Notes',
+      'notes (2)',
+      'Column 5',
+    ]);
+    const file = readLeadFile(',Name\nann@example.com,Ann', { email: 'Column 1' });
+    expect(file.header).toEqual(['Column 1', 'Name']);
+    expect(file.rows[0]).toMatchObject({ email: 'ann@example.com', name: 'Ann' });
+    expect(readLeadFile('Email,Email\na@x.example,b@x.example').rows[0]?.email).toBe('a@x.example');
   });
 });
 
