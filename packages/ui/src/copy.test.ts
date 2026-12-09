@@ -101,6 +101,12 @@ describe('the copy guardrail (design 9.4, 12.7)', () => {
   it('finds no problem in any UI string, email or chat template in the repository', async () => {
     const strings = await collectCopy(root);
     expect(strings.length).toBeGreaterThan(100);
+    // Every folder of web UI is read: pages, the chrome, the console's and the store's parts.
+    const files = new Set(strings.map((s) => s.file));
+    for (const folder of ['app/', 'chrome/', 'console-ui/', 'storefront/', 'lib/']) {
+      expect([...files].some((file) => file.startsWith(`apps/web/${folder}`))).toBe(true);
+    }
+    expect([...files].some((file) => /\/(e2e|node_modules|\.next)\//.test(file))).toBe(false);
     const problems = strings.flatMap((s) =>
       copyProblems(s.text).map((problem) => `${s.file}:${s.line} ${problem}`),
     );

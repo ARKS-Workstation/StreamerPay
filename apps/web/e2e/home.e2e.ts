@@ -71,9 +71,27 @@ test('shows the line, the three games before launch, and the pitch with its one 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('[aria-roledescription="carousel"]')).toHaveCount(0);
 
-  // The header's Games link lands on the cards.
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).click();
+  // The chip is the system's size: 24px high, on the 4px grid.
+  const chip = cards(page).first().getByText('Coming soon', { exact: true });
+  expect((await chip.boundingBox())?.height).toBe(24);
+  // The band meets the footer on one 1px line.
+  expect(await band.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');
+});
+
+test('the header’s Games link takes the keyboard to the cards', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).focus();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#games$/);
+  // The next Tab goes to the first card, not back to the header.
+  await page.keyboard.press('Tab');
+  await expect(cards(page).first()).toBeFocused();
+  // From another page too.
+  await page.goto('/no-such-page');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).click();
+  await expect(page).toHaveURL(/\/#games$/);
+  await expect(page.locator('#games')).toBeInViewport();
 });
 
 test('a card is one link: the focus ring wraps it, and a pointer lifts it', async ({ page }) => {

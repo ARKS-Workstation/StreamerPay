@@ -31,7 +31,7 @@ export function GameCard({ slug, title, preLaunch, price, platforms }: GameCardP
         <h3 className={`t-h3 ${styles.name}`}>{title}</h3>
         {preLaunch ? (
           <p className={styles.line}>
-            <span className={`t-label ${styles.soon}`}>Coming soon</span>
+            <span className={`t-body-sm ${styles.soon}`}>Coming soon</span>
             <span className={`t-body-sm ${styles.notify}`}>Notify me</span>
           </p>
         ) : (

@@ -10,6 +10,12 @@ where raw colours are allowed (`stylelint.config.mjs`).
   could not be reached from the build environment.
 - **Colour.** The Glitch is drawn in white, as Twitch shows it on its purple `#9146FF`. The Google
   "G" keeps its four colours. The Windows and Apple marks are drawn in one colour (`currentColor`,
-  `--sp-text-2` on the cards), as both brands allow for a compatibility mark.
-- **Before launch** (M1a.43, live sign-in): compare both marks and the Google button's colours,
-  font and spacing with the current official kits, and replace anything that differs.
+  `--sp-text-2` on the cards), to sit quietly beside the price; whether the brands accept that is
+  checked before launch (below).
+- **Before launch** (M1a.43, live sign-in): compare the Twitch and Google marks and the Google
+  button's colours, font and spacing with the current official kits, and replace anything that
+  differs. Do the same for the Windows and Apple marks against Microsoft's and Apple's own
+  guidelines: design 5.5 asks for each company's official asset, unmodified, and Apple's
+  trademark guidelines may require written permission to show its logo. Until the owners settle
+  that (PROGRESS.md, deviations), the game cards show the Apple mark only for a game set to `mac`,
+  and none is yet; a text label ("macOS") is the fallback.

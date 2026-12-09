@@ -72,19 +72,31 @@ export function NavList({
     <ul className={`${styles.navList} ${styles[`nav-${variant}`]}`}>
       {items.map((item) => {
         const current = isCurrent(item.href, pathname, root);
+        const content = (
+          <>
+            {item.icon ? (
+              <Icon icon={ICONS[item.icon]} size={variant === 'tabs' ? 20 : 16} />
+            ) : null}
+            <span className={TEXT[variant]}>{item.label}</span>
+          </>
+        );
+        const props = {
+          href: item.href,
+          className: styles.navLink,
+          'aria-current': current ? ('page' as const) : undefined,
+          onClick: onNavigate,
+        };
         return (
           <li key={item.href}>
-            <Link
-              href={item.href}
-              className={styles.navLink}
-              aria-current={current ? 'page' : undefined}
-              onClick={onNavigate}
-            >
-              {item.icon ? (
-                <Icon icon={ICONS[item.icon]} size={variant === 'tabs' ? 20 : 16} />
-              ) : null}
-              <span className={TEXT[variant]}>{item.label}</span>
-            </Link>
+            {/*
+             * A link to a part of a page ("/#games") is a plain link, so the browser moves the
+             * keyboard's starting point there too (WCAG 2.4.3); the router would only scroll.
+             */}
+            {item.href.includes('#') ? (
+              <a {...props}>{content}</a>
+            ) : (
+              <Link {...props}>{content}</Link>
+            )}
           </li>
         );
       })}

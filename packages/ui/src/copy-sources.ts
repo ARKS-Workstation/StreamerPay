@@ -9,9 +9,8 @@ import ts from 'typescript';
  * out, since they hold the bad copy the checks must catch.
  */
 export const COPY_ROOTS = [
-  'apps/web/app',
-  'apps/web/lib',
-  'apps/web/components',
+  // The whole web app: pages, layouts, the console and storefront components, lib.
+  'apps/web',
   'apps/api/src',
   'apps/worker/src',
   'packages/emails/src',
@@ -23,7 +22,8 @@ export const COPY_ROOTS = [
 
 const SOURCE = /\.(ts|tsx)$/;
 const TEMPLATE = /\.(md|txt)$/;
-const LEFT_OUT = /(\.test\.tsx?|\.d\.ts)$|(^|\/)(test-fixtures|__fixtures__|node_modules)(\/|$)/;
+const LEFT_OUT =
+  /(\.test\.tsx?|\.d\.ts)$|(^|\/)(test-fixtures|__fixtures__|node_modules|\.next|e2e|scripts|test-results)(\/|$)|(^|\/)playwright\.config\.ts$/;
 /** The guardrail's own rules, which name the banned phrases. */
 const RULE_FILES = new Set(['packages/ui/src/copy.ts']);
 
@@ -84,13 +84,17 @@ export function stringsInSource(file: string, source: string): CopyString[] {
   return found;
 }
 
+/** Folders never read: dependencies, builds, browser tests and their output. */
+const SKIPPED_DIRS = new Set(['node_modules', '.next', 'e2e', 'test-results', 'scripts']);
+
 async function filesUnder(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   const files: string[] = [];
   for (const entry of entries) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await filesUnder(path)));
-    else files.push(path);
+    if (entry.isDirectory()) {
+      if (!SKIPPED_DIRS.has(entry.name)) files.push(...(await filesUnder(path)));
+    } else files.push(path);
   }
   return files;
 }

@@ -531,7 +531,7 @@
       "constraints": [
         "games_list_price_cents_check: CHECK ((list_price_cents > 0))",
         "games_pkey: PRIMARY KEY (id)",
-        "games_platforms_check: CHECK ((((cardinality(platforms) >= 1) AND (cardinality(platforms) <= 2)) AND (platforms <@ ARRAY['windows'::text, 'mac'::text]) AND (array_position(platforms, NULL::text) IS NULL) AND ((cardinality(platforms) = 1) OR (platforms[1] <> platforms[2]))))",
+        "games_platforms_check: CHECK ((((platforms = ARRAY['windows'::text]) OR (platforms = ARRAY['mac'::text])) OR (platforms = ARRAY['windows'::text, 'mac'::text])))",
         "games_publisher_id_fkey: FOREIGN KEY (publisher_id) REFERENCES publishers(id)",
         "games_refund_max_play_minutes_check: CHECK ((refund_max_play_minutes > 0))",
         "games_refund_window_days_check: CHECK ((refund_window_days > 0))",
