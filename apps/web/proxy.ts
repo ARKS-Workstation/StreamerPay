@@ -10,6 +10,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { webPublicOrigin } from './lib/env';
 import { contentSecurityPolicy, FRAMEABLE_PREFIX } from './lib/security-headers';
+import { SIGN_IN_FORM_PATH, SIGN_IN_ORIGINS } from './lib/sign-in';
 
 /**
  * Paths a POST may reach from anywhere. The one-click unsubscribe (RFC 8058) is posted by mail
@@ -26,7 +27,12 @@ const CSRF_EXEMPT_PATHS: ReadonlySet<string> = new Set([ONE_CLICK_PATH]);
 export function proxy(request: NextRequest): NextResponse {
   const requestId = acceptRequestId(request.headers.get(REQUEST_ID_HEADER));
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
-  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
+  // `/join`'s press is redirected on to the platform's sign-in: its form may go there too.
+  const csp = contentSecurityPolicy(
+    nonce,
+    process.env.NODE_ENV === 'development',
+    request.nextUrl.pathname === SIGN_IN_FORM_PATH ? Object.values(SIGN_IN_ORIGINS) : [],
+  );
 
   if (!SAFE_METHODS.has(request.method) && !CSRF_EXEMPT_PATHS.has(request.nextUrl.pathname)) {
     const verdict = checkCsrf(request.method, (name) => request.headers.get(name), [

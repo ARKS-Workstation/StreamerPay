@@ -19,7 +19,9 @@ export async function generateMetadata({
     title: 'For streamers · StreamerPay',
     description: moneyPitch(),
     alternates: { canonical: '/join' },
-    referrer: 'no-referrer',
+    // The token stays on our side: no referrer leaves for Twitch or Google, while our own form
+    // still sends its origin (with no-referrer it would send "null", and the CSRF check needs it).
+    referrer: 'same-origin',
     ...(personal ? { robots: { index: false, follow: false } } : {}),
   };
 }

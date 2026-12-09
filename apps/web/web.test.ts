@@ -45,6 +45,16 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
     expect(csp).not.toContain('unsafe-inline');
     expect(csp).not.toBe(b.headers.get('content-security-policy'));
     expect(contentSecurityPolicy('n', false)).not.toContain('unsafe-eval');
+    // Forms post only to us, but /join's press goes on to the platforms' sign-in (plan 9.1).
+    expect(csp).toContain("form-action 'self';");
+    const join = proxy(new NextRequest('https://streamerpay.example/join?t=x')).headers.get(
+      'content-security-policy',
+    );
+    expect(join).toContain("form-action 'self' https://id.twitch.tv https://accounts.google.com;");
+    const nested = proxy(new NextRequest('https://streamerpay.example/join/start')).headers.get(
+      'content-security-policy',
+    );
+    expect(nested).toContain("form-action 'self';");
     const names = STATIC_SECURITY_HEADERS.map((h) => h.key);
     expect(names).toEqual(
       expect.arrayContaining([

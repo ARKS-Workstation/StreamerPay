@@ -1,41 +1,76 @@
 import type postgres from 'postgres';
 
-/** What a press of a `/join` sign-in button did for its lead. */
-export type JoinClick = 'recorded' | 'already_engaged' | 'unknown_lead';
+/** What recording a lead's event did. */
+export type LeadEventOutcome = 'recorded' | 'already_recorded' | 'unknown_lead';
+
+/** Where an engagement came from (plan 11.7): a completed sign-in, or a person's reply. */
+export type EngagementSource = 'oauth_callback' | 'reply_classifier';
+
+interface LeadEvent {
+  leadId: string;
+  /** The email whose button or thread brought the lead: its variant is credited (T34). */
+  messageId?: string | null;
+  now: Date;
+}
 
 /**
- * A lead pressed a sign-in button on `/join` (plan 11.2): a person, since link scanners follow
- * links and never press buttons. The lead is engaged (`lead.engaged`, 11.7), credited to the
- * variant of the email whose button brought them (T34), once: a second press records nothing.
- * A lead still waiting or in its sequence becomes `engaged`, which stops the sequence (11.2);
- * one that has already stopped (unsubscribed, signed up) keeps its status.
+ * Records `event` for a lead once, credited to the variant of the email that brought them. The
+ * lead's row is locked first, so two at once record one; `engage` also moves a lead that is still
+ * waiting or in its sequence to `engaged`, which stops the sequence (11.2).
  */
-export async function recordJoinClick(
+async function recordOnce(
   sql: postgres.Sql,
-  click: { leadId: string; messageId: string; now: Date },
-): Promise<JoinClick> {
+  event: 'lead.engaged' | 'lead.join_clicked',
+  source: string,
+  input: LeadEvent,
+  engage: boolean,
+): Promise<LeadEventOutcome> {
   return sql.begin(async (tx) => {
-    // One press at a time per lead, so two at once record one event.
     const [lead] = await tx<{ id: string }[]>`
-      SELECT id FROM leads WHERE id = ${click.leadId} FOR UPDATE
+      SELECT id FROM leads WHERE id = ${input.leadId} FOR UPDATE
     `;
     if (!lead) return 'unknown_lead';
     const [seen] = await tx`
-      SELECT 1 FROM funnel_events WHERE subject_id = ${click.leadId} AND event = 'lead.engaged'
-      LIMIT 1
+      SELECT 1 FROM funnel_events WHERE subject_id = ${input.leadId} AND event = ${event} LIMIT 1
     `;
-    if (seen) return 'already_engaged';
+    if (seen) return 'already_recorded';
     await tx`
       INSERT INTO funnel_events (subject_id, event, occurred_at, source, variant_id)
       VALUES (
-        ${click.leadId}, 'lead.engaged', ${click.now}, 'join_click',
-        (SELECT variant_id FROM messages WHERE id = ${click.messageId} AND lead_id = ${click.leadId})
+        ${input.leadId}, ${event}, ${input.now}, ${source},
+        (SELECT variant_id FROM messages
+         WHERE id = ${input.messageId ?? null}::uuid AND lead_id = ${input.leadId})
       )
     `;
-    await tx`
-      UPDATE leads SET status = 'engaged'
-      WHERE id = ${click.leadId} AND status IN ('imported', 'in_sequence')
-    `;
+    if (engage) {
+      await tx`
+        UPDATE leads SET status = 'engaged'
+        WHERE id = ${input.leadId} AND status IN ('imported', 'in_sequence')
+      `;
+    }
     return 'recorded';
   });
+}
+
+/**
+ * A lead pressed a sign-in button on `/join` (plan 11.2): a person, since link scanners follow
+ * links and never press buttons. Recorded once as `lead.join_clicked`, with the email's variant.
+ * It is not yet engagement: that is a completed sign-in or a reply (11.7, T34), so a lead who
+ * turns back at the platform's consent screen stays in the sequence.
+ */
+export function recordJoinClick(sql: postgres.Sql, click: LeadEvent): Promise<LeadEventOutcome> {
+  return recordOnce(sql, 'lead.join_clicked', 'join_click', click, false);
+}
+
+/**
+ * A lead engaged (plan 11.7, S1): a completed sign-in (the OAuth callback, M1a.24 and M1a.25,
+ * with the lead token carried in its state) or a human reply (the reply classifier, M1b).
+ * Recorded once as `lead.engaged`, credited to the email's variant (T34's fast signal); the lead
+ * becomes `engaged` and its sequence stops (11.2).
+ */
+export function recordLeadEngaged(
+  sql: postgres.Sql,
+  engagement: LeadEvent & { source: EngagementSource },
+): Promise<LeadEventOutcome> {
+  return recordOnce(sql, 'lead.engaged', engagement.source, engagement, true);
 }

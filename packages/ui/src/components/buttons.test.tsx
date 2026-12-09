@@ -5,6 +5,7 @@ import { Copy, Download } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Button, ButtonLink, Icon, IconButton, SignInButton, TooltipProvider } from './index';
+import { SIGN_IN_BUSY_MS } from './sign-in-button';
 
 beforeEach(() => {
   // Radix measures with ResizeObserver, which jsdom lacks.
@@ -252,5 +253,29 @@ describe('SignInButton (design 7.2)', () => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
     expect(button.getAttribute('aria-busy')).toBeNull();
+  });
+
+  it('is ready again when a press never leaves the page, and stays busy while it leaves', () => {
+    vi.useFakeTimers();
+    try {
+      render(<SignInButton provider="twitch" submit={{ name: 'provider', value: 'twitch' }} />);
+      const button = screen.getByRole('button', { name: /Sign in with Twitch/ });
+      button.closest('form')?.addEventListener('submit', (e) => e.preventDefault());
+      fireEvent.click(button);
+      expect(button.getAttribute('aria-busy')).toBe('true');
+      act(() => {
+        vi.advanceTimersByTime(SIGN_IN_BUSY_MS);
+      });
+      expect(button.getAttribute('aria-busy')).toBeNull();
+      // Leaving for the provider: busy to the end.
+      fireEvent.click(button);
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+        vi.advanceTimersByTime(SIGN_IN_BUSY_MS * 2);
+      });
+      expect(button.getAttribute('aria-busy')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

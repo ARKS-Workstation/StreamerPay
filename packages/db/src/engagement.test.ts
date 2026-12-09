@@ -1,11 +1,11 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { recordJoinClick } from './engagement';
+import { recordJoinClick, recordLeadEngaged } from './engagement';
 import { useMigratedDatabase } from './test-helpers';
 
-/** A press of a `/join` sign-in button (plan 11.2, 11.7, T34), as the app role. */
-describe('join clicks', () => {
+/** A press of a `/join` sign-in button and a lead's engagement (plan 11.2, 11.7, T34), as the app role. */
+describe('join clicks and engagement', () => {
   const db = useMigratedDatabase();
   let app: postgres.Sql;
   const NOW = new Date('2027-01-10T12:00:00Z');
@@ -41,61 +41,76 @@ describe('join clicks', () => {
     return { leadId: lead?.id ?? '', messageId: message?.id ?? '', variantId: variant?.id ?? '' };
   }
 
-  const events = (leadId: string) =>
-    db.sql<{ event: string; source: string; variant_id: string | null; occurred_at: Date }[]>`
-      SELECT event, source, variant_id, occurred_at FROM funnel_events
-      WHERE subject_id = ${leadId} AND event = 'lead.engaged'
+  const events = (leadId: string, event: string) =>
+    db.sql<{ source: string; variant_id: string | null; occurred_at: Date }[]>`
+      SELECT source, variant_id, occurred_at FROM funnel_events
+      WHERE subject_id = ${leadId} AND event = ${event}
     `;
-
-  it('engages the lead once, credited to its email’s variant, and stops its sequence', async () => {
-    const { leadId, messageId, variantId } = await leadWithE1('click@example.com');
-    expect(await recordJoinClick(app, { leadId, messageId, now: NOW })).toBe('recorded');
-    expect(await events(leadId)).toEqual([
-      { event: 'lead.engaged', source: 'join_click', variant_id: variantId, occurred_at: NOW },
-    ]);
-    const [lead] = await db.sql<{ status: string; stop: string | null }[]>`
+  const lead = async (leadId: string) => {
+    const [row] = await db.sql<{ status: string; stop: string | null }[]>`
       SELECT status, lead_sequence_stop(id) AS stop FROM leads WHERE id = ${leadId}
     `;
-    expect(lead).toEqual({ status: 'engaged', stop: 'engaged' });
-    // A second press, or two at once, records nothing more.
+    return row;
+  };
+
+  it('records a press once, with its email’s variant, and leaves the sequence running', async () => {
+    const { leadId, messageId, variantId } = await leadWithE1('click@example.com');
+    expect(await recordJoinClick(app, { leadId, messageId, now: NOW })).toBe('recorded');
+    expect(await events(leadId, 'lead.join_clicked')).toEqual([
+      { source: 'join_click', variant_id: variantId, occurred_at: NOW },
+    ]);
+    // A press is not yet engagement: a lead who turns back at the consent screen gets E2.
+    expect(await events(leadId, 'lead.engaged')).toEqual([]);
+    expect(await lead(leadId)).toEqual({ status: 'in_sequence', stop: null });
     const again = await Promise.all([
       recordJoinClick(app, { leadId, messageId, now: NOW }),
       recordJoinClick(app, { leadId, messageId, now: NOW }),
     ]);
-    expect(again).toEqual(['already_engaged', 'already_engaged']);
-    expect(await events(leadId)).toHaveLength(1);
+    expect(again).toEqual(['already_recorded', 'already_recorded']);
+    expect(await events(leadId, 'lead.join_clicked')).toHaveLength(1);
   });
 
-  it('records two presses at once as one', async () => {
-    const { leadId, messageId } = await leadWithE1('race@example.com');
+  it('engages a lead once at a completed sign-in, credited and stopping its sequence', async () => {
+    const { leadId, messageId, variantId } = await leadWithE1('signed.in@example.com');
     const results = await Promise.all([
-      recordJoinClick(app, { leadId, messageId, now: NOW }),
-      recordJoinClick(app, { leadId, messageId, now: NOW }),
+      recordLeadEngaged(app, { leadId, messageId, source: 'oauth_callback', now: NOW }),
+      recordLeadEngaged(app, { leadId, messageId, source: 'oauth_callback', now: NOW }),
     ]);
-    expect(results.sort()).toEqual(['already_engaged', 'recorded']);
-    expect(await events(leadId)).toHaveLength(1);
+    expect(results.sort()).toEqual(['already_recorded', 'recorded']);
+    expect(await events(leadId, 'lead.engaged')).toEqual([
+      { source: 'oauth_callback', variant_id: variantId, occurred_at: NOW },
+    ]);
+    expect(await lead(leadId)).toEqual({ status: 'engaged', stop: 'engaged' });
+    // A later reply changes nothing more.
+    expect(await recordLeadEngaged(app, { leadId, source: 'reply_classifier', now: NOW })).toBe(
+      'already_recorded',
+    );
   });
 
-  it('keeps a stopped lead’s status, and ignores a message that is not the lead’s', async () => {
+  it('keeps a stopped lead’s status, and credits no variant for another lead’s email', async () => {
     const stopped = await leadWithE1('gone@example.com', 'unsubscribed');
     const other = await leadWithE1('other@example.com');
     expect(
-      await recordJoinClick(app, { leadId: stopped.leadId, messageId: other.messageId, now: NOW }),
+      await recordLeadEngaged(app, {
+        leadId: stopped.leadId,
+        messageId: other.messageId,
+        source: 'reply_classifier',
+        now: NOW,
+      }),
     ).toBe('recorded');
-    const [lead] = await db.sql<{ status: string }[]>`
-      SELECT status FROM leads WHERE id = ${stopped.leadId}
-    `;
-    expect(lead?.status).toBe('unsubscribed');
-    expect((await events(stopped.leadId))[0]?.variant_id).toBeNull();
+    expect((await lead(stopped.leadId))?.status).toBe('unsubscribed');
+    expect((await events(stopped.leadId, 'lead.engaged'))[0]?.variant_id).toBeNull();
   });
 
   it('says so for a lead that does not exist', async () => {
-    expect(
-      await recordJoinClick(app, {
-        leadId: '01900000-0000-7000-8000-000000000999',
-        messageId: '01900000-0000-7000-8000-000000000998',
-        now: NOW,
-      }),
-    ).toBe('unknown_lead');
+    const missing = {
+      leadId: '01900000-0000-7000-8000-000000000999',
+      messageId: '01900000-0000-7000-8000-000000000998',
+      now: NOW,
+    };
+    expect(await recordJoinClick(app, missing)).toBe('unknown_lead');
+    expect(await recordLeadEngaged(app, { ...missing, source: 'oauth_callback' })).toBe(
+      'unknown_lead',
+    );
   });
 });

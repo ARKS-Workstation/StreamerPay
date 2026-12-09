@@ -16,6 +16,9 @@ import { Loader } from './loader';
  */
 export type SignInProvider = 'twitch' | 'google';
 
+/** How long a pressed button stays busy if its page never leaves. */
+export const SIGN_IN_BUSY_MS = 10_000;
+
 const LABEL: Record<SignInProvider, string> = {
   twitch: 'Sign in with Twitch',
   google: 'Sign in with Google',
@@ -52,6 +55,23 @@ export function SignInButton({
     window.addEventListener('pageshow', onShow);
     return () => window.removeEventListener('pageshow', onShow);
   }, []);
+  // A press whose page never leaves (the person stopped it, or it was refused) is ready again
+  // after a while, rather than busy until a reload.
+  useEffect(() => {
+    if (!clicked) return undefined;
+    let leaving = false;
+    const onHide = () => {
+      leaving = true;
+    };
+    window.addEventListener('pagehide', onHide);
+    const timer = window.setTimeout(() => {
+      if (!leaving) setClicked(false);
+    }, SIGN_IN_BUSY_MS);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.clearTimeout(timer);
+    };
+  }, [clicked]);
   const onClick = (event: MouseEvent<HTMLElement>) => {
     // A second click while the provider loads would start a second sign-in.
     if (loading) event.preventDefault();

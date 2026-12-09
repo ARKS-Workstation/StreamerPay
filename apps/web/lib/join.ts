@@ -9,8 +9,10 @@ import { requestLogger } from './log';
 /**
  * `/join` (plan 11.2, T31, design 7.3): the page every lead email's button leads to, and the
  * header's "For streamers". Opening it records nothing, because link scanners open links; a
- * press of one of its sign-in buttons posts to `/join/start`, which records the lead's engagement
- * and goes on to that platform's sign-in, carrying the lead token and any referral code.
+ * press of one of its sign-in buttons posts to `/join/start`, which records the press
+ * (`lead.join_clicked`) and goes on to that platform's sign-in, carrying the lead token and any
+ * referral code. The lead is engaged when that sign-in completes (11.7: `recordLeadEngaged`, from
+ * the OAuth callback).
  */
 export const JOIN_START_PATH = `${JOIN_PATH}/start`;
 
@@ -72,9 +74,9 @@ export function joinRoutes(getDeps: () => JoinDeps = webJoinDeps) {
   return {
     /**
      * POST `provider`, and `t` and `ref` when the page had them: a person pressed a sign-in
-     * button. A lead token that reads engages its lead (once); one that does not is ignored, so a
-     * forwarded or mangled link still signs in. The proxy has already refused a post from another
-     * origin (CSRF). Answers a 303 to the platform's sign-in start.
+     * button. A lead token that reads records the lead's press (once); one that does not is
+     * ignored, so a forwarded or mangled link still signs in. The proxy has already refused a post
+     * from another origin (CSRF). Answers a 303 to the platform's sign-in start.
      */
     start: async (request: Request): Promise<Response> => {
       const form = await readFormBody(request, 2048);

@@ -12,8 +12,9 @@ const otherKeys = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALI
 
 /**
  * `/join/start` (plan 11.2, 11.7, T34, P26) on a real database as the app role: a press of a
- * sign-in button engages the lead its token names, once, and goes on to the platform's sign-in
- * with the token and the referral code; anything else is carried nowhere and recorded nowhere.
+ * sign-in button is recorded for the lead its token names, once, and goes on to the platform's
+ * sign-in with the token and the referral code; anything else is carried nowhere and recorded
+ * nowhere. Engagement itself waits for the completed sign-in.
  */
 describe('/join/start (plan 11.2)', () => {
   const db = useTestDatabase();
@@ -59,10 +60,12 @@ describe('/join/start (plan 11.2)', () => {
     await app.end({ timeout: 5 });
   });
 
+  const pressed = () =>
+    db.sql`SELECT 1 FROM funnel_events WHERE subject_id = ${leadId} AND event = 'lead.join_clicked'`;
   const engaged = () =>
     db.sql`SELECT 1 FROM funnel_events WHERE subject_id = ${leadId} AND event = 'lead.engaged'`;
 
-  it('engages the lead once and starts the platform’s sign-in with the token and code', async () => {
+  it('records the press once and starts the platform’s sign-in with the token and code', async () => {
     const token = leadToken(sealing, { leadId, messageId });
     const response = await press({ provider: 'twitch', t: token, ref: 'maya' });
     expect(response.status).toBe(303);
@@ -70,10 +73,12 @@ describe('/join/start (plan 11.2)', () => {
       `/auth/twitch?t=${encodeURIComponent(token)}&ref=MAYA`,
     );
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await engaged()).toHaveLength(1);
+    expect(await pressed()).toHaveLength(1);
+    // Not yet engaged: that is a completed sign-in (11.7).
+    expect(await engaged()).toHaveLength(0);
     const again = await press({ provider: 'google', t: token });
     expect(again.headers.get('location')).toBe(`/auth/google?t=${encodeURIComponent(token)}`);
-    expect(await engaged()).toHaveLength(1);
+    expect(await pressed()).toHaveLength(1);
   });
 
   it('signs in without a lead for a plain, forged or foreign token, recording nothing', async () => {

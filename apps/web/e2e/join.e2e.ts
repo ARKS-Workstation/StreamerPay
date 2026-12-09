@@ -7,22 +7,25 @@ import { e2eState, withAdmin } from './support/db';
 /**
  * `/join` (plan 11.2, T31, design 7.3) in a browser, on the real server and database: the pitch in
  * three short lines and the two platform buttons; a link scanner that opens the link, follows
- * every link on the page, or GETs the start URL records nothing; a person's press engages the
- * lead once and goes on to the platform's sign-in with the token and the referral code.
+ * every link on the page, or GETs the start URL records nothing; a person's press is recorded
+ * once and goes on, through the page's form policy, to the platform's sign-in host with the
+ * token and the referral code. Engagement itself waits for the completed sign-in (M1a.24).
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
 const PHONE = { width: 375, height: 812 };
 const link = (name: 'scanner' | 'clicker') => e2eState().joinLinks[name];
 
-/** The lead's `lead.engaged` events and status. */
+/** The lead's presses and engagement, and its status. */
 async function engagement(leadId: string) {
   return withAdmin(async (sql) => {
-    const events = await sql<{ source: string }[]>`
-      SELECT source FROM funnel_events WHERE subject_id = ${leadId} AND event = 'lead.engaged'
+    const events = await sql<{ event: string }[]>`
+      SELECT event FROM funnel_events
+      WHERE subject_id = ${leadId} AND event IN ('lead.join_clicked', 'lead.engaged')
+      ORDER BY occurred_at
     `;
     const [lead] = await sql<{ status: string }[]>`SELECT status FROM leads WHERE id = ${leadId}`;
-    return { events: events.map((e) => e.source), status: lead?.status };
+    return { events: events.map((e) => e.event), status: lead?.status };
   });
 }
 
@@ -69,18 +72,32 @@ test('a link scanner that opens the link and follows its links records nothing',
   // As a scanner that renders the page in a browser.
   await page.goto(url);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
-  await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+  await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'same-origin');
   await page.waitForTimeout(500);
   expect(await engagement(leadId)).toEqual({ events: [], status: 'in_sequence' });
 });
 
-test('a press engages the lead once and starts sign-in with its token and code', async ({
+test('a press is recorded once and goes on to the platform’s sign-in with its token and code', async ({
   page,
 }) => {
   const { leadId, token } = link('clicker');
-  // The sign-in itself comes with M1a.24: answer for it here.
-  await page.route('**/auth/twitch**', (route) =>
-    route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Twitch</title>' }),
+  // The press reaches the real /join/start, which records it and names the sign-in start. That
+  // start comes with M1a.24 and sends the browser on to Twitch; here the answer does it at once.
+  // A form may go there only because /join's policy names Twitch (form-action covers redirects).
+  const starts: string[] = [];
+  await page.route('**/join/start', async (route) => {
+    const response = await route.fetch({ maxRedirects: 0 });
+    // The press carries our own origin, so the CSRF check passes on it alone.
+    expect(route.request().headers()['origin']).toMatch(/^http:\/\/localhost:\d+$/);
+    expect(response.status()).toBe(303);
+    starts.push(response.headers()['location'] ?? '');
+    await route.fulfill({
+      status: 303,
+      headers: { location: 'https://id.twitch.tv/oauth2/authorize?client_id=e2e' },
+    });
+  });
+  const reachedTwitch = page.waitForRequest((request) =>
+    request.url().startsWith('https://id.twitch.tv/oauth2/authorize'),
   );
   await page.setViewportSize(DESKTOP);
   await page.goto(`/join?t=${encodeURIComponent(token)}&ref=maya`);
@@ -88,16 +105,22 @@ test('a press engages the lead once and starts sign-in with its token and code',
   await expect(form.locator('input[name="t"]')).toHaveValue(token);
   await expect(form.locator('input[name="ref"]')).toHaveValue('MAYA');
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  await page.waitForURL(/\/auth\/twitch\?/);
-  const started = new URL(page.url());
+  await reachedTwitch;
+  const started = new URL(starts[0] ?? '', 'http://localhost');
+  expect(started.pathname).toBe('/auth/twitch');
   expect(started.searchParams.get('t')).toBe(token);
   expect(started.searchParams.get('ref')).toBe('MAYA');
-  expect(await engagement(leadId)).toEqual({ events: ['join_click'], status: 'engaged' });
-  // Back, and pressed again: still one.
+  // The press, not yet engagement (a completed sign-in, 11.7): the sequence goes on.
+  expect(await engagement(leadId)).toEqual({
+    events: ['lead.join_clicked'],
+    status: 'in_sequence',
+  });
+  // Pressed again: still one.
+  const again = page.waitForRequest((request) => request.url().startsWith('https://id.twitch.tv/'));
   await page.goto(`/join?t=${encodeURIComponent(token)}`);
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  await page.waitForURL(/\/auth\/twitch\?/);
-  expect((await engagement(leadId)).events).toEqual(['join_click']);
+  await again;
+  expect((await engagement(leadId)).events).toEqual(['lead.join_clicked']);
 });
 
 test('refuses a press posted from another site', async ({ request }) => {
