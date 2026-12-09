@@ -175,7 +175,7 @@ export function LeadImport() {
   } | null>(null);
   /** After Check again succeeds, focus goes to the outcome it brought (the button is gone). */
   const outcome = useRef<HTMLUListElement>(null);
-  const [focusOutcome, setFocusOutcome] = useState(false);
+  const focusOutcome = useRef(false);
   /**
    * The columns as they were when a select took focus: arrowing through its options moves a
    * column to it only for as long as it is chosen, and the field that had it gets it back.
@@ -243,15 +243,17 @@ export function LeadImport() {
   };
 
   useEffect(() => {
-    if (focusOutcome && preview) {
+    if (preview && focusOutcome.current) {
+      focusOutcome.current = false;
       outcome.current?.focus();
-      setFocusOutcome(false);
     }
-  }, [focusOutcome, preview]);
+  }, [preview]);
 
   const again = async () => {
     if (!file || pending) return;
-    if (await read(file, { columns, dateOrder, mail }, 'retry')) setFocusOutcome(true);
+    // Set first: the outcome may be on the page before this call returns.
+    focusOutcome.current = true;
+    if (!(await read(file, { columns, dateOrder, mail }, 'retry'))) focusOutcome.current = false;
   };
 
   const take = async (chosen: File | undefined) => {
