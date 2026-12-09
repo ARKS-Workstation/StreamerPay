@@ -829,7 +829,7 @@
         "message_send_attempts_pkey: PRIMARY KEY (id)"
       ],
       "indexes": [
-        "CREATE INDEX message_send_attempts_message ON public.message_send_attempts USING btree (message_id, started_at) WHERE (NOT withdrawn)",
+        "CREATE INDEX message_send_attempts_message ON public.message_send_attempts USING btree (message_id, started_at)",
         "CREATE UNIQUE INDEX message_send_attempts_pkey ON public.message_send_attempts USING btree (id)"
       ],
       "triggers": []

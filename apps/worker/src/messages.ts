@@ -153,6 +153,7 @@ export async function sendQueuedMessage(
   // if the try asked Resend and got no definite answer: anything else withdraws it.
   const attemptId = await recordSendAttempt(deps.sql, messageId, now);
   let askedResend = false;
+  let mailerFailedEarly = false;
   let definiteNo = false;
   let outcome: SendOutcome;
   try {
@@ -285,16 +286,25 @@ export async function sendQueuedMessage(
         return await tx.savepoint(async (sp): Promise<SendOutcome> => {
           await markMessageSending(sp, message.id, now);
           askedResend = true;
-          const result = await deps.mailer.send({
-            kind: template.kind,
-            to: message.recipient,
-            subject: rendered.subject,
-            html: rendered.html,
-            text: rendered.text,
-            idempotencyKey: message.idempotencyKey,
-            ...(links ? { unsubscribeUrl: links.page, oneClickUrl: links.oneClick } : {}),
-            tags: { kind: template.kind },
-          });
+          let mailerAnswered = false;
+          let result: Awaited<ReturnType<Mailer['send']>>;
+          try {
+            result = await deps.mailer.send({
+              kind: template.kind,
+              to: message.recipient,
+              subject: rendered.subject,
+              html: rendered.html,
+              text: rendered.text,
+              idempotencyKey: message.idempotencyKey,
+              ...(links ? { unsubscribeUrl: links.page, oneClickUrl: links.oneClick } : {}),
+              tags: { kind: template.kind },
+            });
+            mailerAnswered = true;
+          } finally {
+            // Only the transport raises EmailTransportError: any other error from the mailer (its
+            // own database lookup, say) came before the request, so Resend was never asked.
+            if (!mailerAnswered) mailerFailedEarly = true;
+          }
           if (result.status === 'suppressed') throw new Suppressed(result.reason);
           await recordProviderId(sp, message.id, result.id);
           return { status: 'sent', providerId: result.id };
@@ -305,6 +315,7 @@ export async function sendQueuedMessage(
         if (
           error instanceof Suppressed ||
           error instanceof EmailRefusedError ||
+          (mailerFailedEarly && !(error instanceof EmailTransportError)) ||
           (error instanceof EmailTransportError &&
             (error.status === 429 || (!error.retryable && error.status !== 409)))
         ) {
@@ -405,8 +416,9 @@ async function clearFailures(deps: SendDeps, messageId: string): Promise<void> {
 /**
  * Gives a message up after its last try failed for a reason a retry could have fixed (Resend
  * unreachable or failing for the whole retry window): it is cancelled as `send_failed`, which a
- * sequence counts as possibly received since a try may have been accepted, and then the founders
- * are alerted once per template. It waits up to 30 seconds for a try still holding the message;
+ * sequence counts as possibly received since a try may have been accepted, or as `refused` when
+ * no try is left standing (Resend never took one), and then the founders are alerted once per
+ * template. It waits up to 30 seconds for a try still holding the message;
  * if that try does not finish, or the alert cannot be raised, it throws, so the job ends failed
  * and the watchdog reports it.
  */
@@ -443,13 +455,19 @@ export async function giveUpMessage(
         reason: owed ? row.cancelReason : null,
       };
     }
-    await cancelMessage(tx, messageId, 'send_failed', now);
-    return {
-      state: 'given_up' as const,
-      templateId: row.templateId,
-      reason: 'send_failed' as const,
-    };
+    // With no try left standing, Resend never took it (every try rate limited, refused, or
+    // stopped before the request): it is refused, so a sequence step is tried again. Otherwise a
+    // try may have reached Resend, and it counts as possibly received.
+    const [standing] = await tx<{ standing: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM message_send_attempts WHERE message_id = ${messageId} AND NOT withdrawn
+      ) AS standing
+    `;
+    const reason = standing?.standing ? ('send_failed' as const) : ('refused' as const);
+    await cancelMessage(tx, messageId, reason, now);
+    return { state: 'given_up' as const, templateId: row.templateId, reason };
   });
+  await clearSendAttempts(deps.sql, messageId).catch(() => undefined);
   if (result.templateId && result.reason && FAILURE_REASONS.has(result.reason)) {
     await raiseFailure(
       deps,

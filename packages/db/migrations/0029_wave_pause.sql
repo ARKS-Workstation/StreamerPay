@@ -46,8 +46,7 @@ CREATE TABLE message_send_attempts (
   withdrawn boolean NOT NULL DEFAULT false
 );
 --> statement-breakpoint
-CREATE INDEX message_send_attempts_message ON message_send_attempts (message_id, started_at)
-  WHERE NOT withdrawn;
+CREATE INDEX message_send_attempts_message ON message_send_attempts (message_id, started_at);
 --> statement-breakpoint
 -- A sequence email whose send found its wave paused, or the switch off, is held back rather than
 -- sent: 'paused'. Like a refusal on the first try it was never received, so it does not use up the

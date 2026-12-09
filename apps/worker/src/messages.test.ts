@@ -586,6 +586,10 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     });
     for (const outage of ['one', 'two']) {
       const { id } = await payout(`outage-${outage}`);
+      // A try Resend may have taken, then the give-up.
+      await expect(sendQueuedMessage(deps({ mailer: down, alerter: real }), id)).rejects.toThrow(
+        'Resend could not be reached',
+      );
       expect(
         await giveUpMessage(deps({ mailer: down, alerter: real }), id, new Error('down')),
       ).toBe('given_up');
@@ -600,6 +604,8 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
 
   it('on the last try, waits for an earlier try still holding the message, then finishes it', async () => {
     const { id } = await payout('held-on-last-try');
+    // The earlier try asked Resend: its record stands.
+    await db.sql`INSERT INTO message_send_attempts (message_id, started_at) VALUES (${id}, now())`;
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
     let locked!: () => void;
@@ -616,6 +622,44 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     await holder;
     expect(await givingUp).toBe('given_up');
     expect(await row(id)).toMatchObject({ cancel_reason: 'send_failed' });
+  });
+
+  it('gives up a message Resend never took as refused, not as possibly received', async () => {
+    const { id } = await payout('only-rate-limited');
+    const limited = mailerOver({
+      send: async () => {
+        throw new EmailTransportError('Resend rate limited it (429)', true, 429);
+      },
+    });
+    for (let tries = 0; tries <= MESSAGE_SEND_POLICY.retryLimit; tries += 1) {
+      await expect(sendQueuedMessage(deps({ mailer: limited }), id, tries)).rejects.toThrow('429');
+    }
+    expect(await giveUpMessage(deps(), id, new Error('429'))).toBe('given_up');
+    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'refused' });
+    expect(alerts.map((a) => a.key)).toEqual(['message_refused:test.payout']);
+    expect(await db.sql`SELECT 1 FROM message_send_attempts WHERE message_id = ${id}`).toHaveLength(
+      0,
+    );
+  });
+
+  it('withdraws a try the mailer failed before asking Resend (its own lookup failed)', async () => {
+    const { id } = await payout('lookup-failed');
+    const broken = createMailer({
+      transport,
+      senders,
+      company,
+      recipient: async () => {
+        throw new Error('Connection terminated unexpectedly');
+      },
+    });
+    await expect(sendQueuedMessage(deps({ mailer: broken }), id)).rejects.toThrow(
+      'Connection terminated',
+    );
+    expect(transport.sent).toHaveLength(0);
+    const standing = await db.sql`
+      SELECT 1 FROM message_send_attempts WHERE message_id = ${id} AND NOT withdrawn
+    `;
+    expect(standing).toHaveLength(0);
   });
 
   it('tells the founders of a refusal once, even when its retry comes after the template sent again', async () => {
