@@ -96,6 +96,8 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
       headers: { location: 'https://id.twitch.tv/oauth2/authorize?client_id=e2e' },
     });
   });
+  // The browser asking Twitch is the proof; that page never loads here (a redirect's target
+  // cannot be answered by the test), so the page is closed once it has asked.
   const reachedTwitch = page.waitForRequest((request) =>
     request.url().startsWith('https://id.twitch.tv/oauth2/authorize'),
   );
@@ -115,11 +117,21 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
     events: ['lead.join_clicked'],
     status: 'in_sequence',
   });
-  // Pressed again: still one.
-  const again = page.waitForRequest((request) => request.url().startsWith('https://id.twitch.tv/'));
-  await page.goto(`/join?t=${encodeURIComponent(token)}`);
-  await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
+  // Pressed again, on a new page: still one.
+  const context = page.context();
+  await page.close();
+  const second = await context.newPage();
+  await second.route('**/join/start', async (route) => {
+    await route.fetch({ maxRedirects: 0 });
+    await route.fulfill({ status: 303, headers: { location: 'https://id.twitch.tv/oauth2/x' } });
+  });
+  const again = second.waitForRequest((request) =>
+    request.url().startsWith('https://id.twitch.tv/'),
+  );
+  await second.goto(`/join?t=${encodeURIComponent(token)}`);
+  await second.getByRole('button', { name: 'Sign in with Twitch' }).click();
   await again;
+  await second.close();
   expect((await engagement(leadId)).events).toEqual(['lead.join_clicked']);
 });
 
