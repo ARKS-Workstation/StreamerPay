@@ -147,6 +147,8 @@ export const messages = pgTable('messages', {
   /** A queued message that did not go (0025): the streamer's action (T32) or the send pipeline. */
   cancelledAt: at('cancelled_at'),
   cancelReason: text('cancel_reason', { enum: MESSAGE_CANCEL_REASONS }),
+  /** 0029: a try failed in a way that leaves open whether Resend accepted it. */
+  maybeSentAt: at('maybe_sent_at'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 

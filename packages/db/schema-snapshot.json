@@ -870,7 +870,8 @@
         "provider_id text",
         "cancelled_at timestamptz",
         "created_at timestamptz not null default now()",
-        "cancel_reason text"
+        "cancel_reason text",
+        "maybe_sent_at timestamptz"
       ],
       "constraints": [
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",

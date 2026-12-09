@@ -111,7 +111,7 @@ describe('wave routes (plan 11.2, P21)', () => {
       error: {
         code: 'too_soon',
         message:
-          'Waves are a week apart: the wave of Jan 5, 09:00 UTC is less than a week from that start. The next free start is Jan 12, 09:00 UTC.',
+          'Waves are a week apart: the wave of Jan 5, 09:00 UTC is less than a week from that start. The nearest free start is Jan 12, 09:00 UTC.',
       },
     });
   });

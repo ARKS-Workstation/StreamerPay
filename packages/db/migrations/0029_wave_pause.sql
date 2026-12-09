@@ -33,10 +33,15 @@ REVOKE UPDATE ON lead_waves FROM sp_app;
 GRANT UPDATE (paused_at, pause_reason, paused_by, acknowledged_bounces, acknowledged_complaints,
               cancelled_at, cancel_reason, cancelled_by) ON lead_waves TO sp_app;
 --> statement-breakpoint
--- A sequence email whose first try found its wave paused, or the switch off, is held back rather
--- than sent: 'paused'. Like a refusal on the first try it was never received, so it does not use up
--- the lead's step, and the sequence job queues it again once the wave runs. (A later try may follow
--- one Resend accepted, so it is not cancelled: it is retried under its own key.)
+-- A try whose failure leaves open whether Resend accepted it (unreachable, a timeout, Resend's own
+-- error, an unreadable answer) marks its message: a later email for the same step could then be a
+-- second copy. Unsent messages only; the send job writes it after the try's transaction rolled back.
+ALTER TABLE messages ADD COLUMN maybe_sent_at timestamptz;
+--> statement-breakpoint
+-- A sequence email whose send found its wave paused, or the switch off, is held back rather than
+-- sent: 'paused'. Like a refusal on the first try it was never received, so it does not use up the
+-- lead's step, and the sequence job queues it again once the wave runs. (One that may have reached
+-- Resend is not cancelled: it waits under its own key until the hold lifts.)
 ALTER TABLE messages DROP CONSTRAINT messages_cancel_reason_check;
 --> statement-breakpoint
 ALTER TABLE messages ADD CONSTRAINT messages_cancel_reason_check CHECK (cancel_reason IN (

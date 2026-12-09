@@ -21,9 +21,9 @@ import postgres from 'postgres';
 
 import { weeklyDumpJob } from './backup';
 import { heartbeatJob } from './heartbeat';
-import { registerJobs, transactionalQueue } from './jobs';
+import { enqueue, registerJobs, transactionalQueue } from './jobs';
 import { providerEventPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
-import { messageSendJob } from './messages';
+import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
 import { resendEventJob } from './resend';
 import { sequenceTickJob } from './sequence';
@@ -91,6 +91,9 @@ const sendJob = messageSendJob({
   origin: publicOrigin(backupEnv),
   sealing: keyrings.sealing,
   alerter,
+  // A held message that may have reached Resend is checked again later by a new job.
+  defer: (messageId, requestId) =>
+    enqueue(boss, sendJob, { messageId }, requestId, { startAfterSeconds: HOLD_RECHECK_SECONDS }),
 });
 
 await boss.start();

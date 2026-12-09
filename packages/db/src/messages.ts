@@ -123,6 +123,8 @@ export interface QueuedMessage {
   sentAt: Date | null;
   cancelledAt: Date | null;
   cancelReason: MessageCancelReason | null;
+  /** A try failed in a way that leaves open whether Resend accepted it. */
+  maybeSentAt: Date | null;
   createdAt: Date;
 }
 
@@ -147,7 +149,7 @@ export async function lockMessage(
            sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
            idempotency_key AS "idempotencyKey", sent_at AS "sentAt",
            cancelled_at AS "cancelledAt", cancel_reason AS "cancelReason",
-           created_at AS "createdAt"
+           maybe_sent_at AS "maybeSentAt", created_at AS "createdAt"
     FROM messages WHERE id = ${id}
     FOR UPDATE SKIP LOCKED
   `;
@@ -176,6 +178,21 @@ export async function recordProviderId(
   providerId: string,
 ): Promise<void> {
   await tx`UPDATE messages SET provider_id = ${providerId} WHERE id = ${id}`;
+}
+
+/**
+ * Marks an unsent message as possibly received: a try failed in a way that leaves open whether
+ * Resend accepted it. Written after that try's transaction rolled back; the first mark stays.
+ */
+export async function markMaybeSent(
+  sql: postgres.Sql | postgres.TransactionSql,
+  id: string,
+  now: Date,
+): Promise<void> {
+  await sql`
+    UPDATE messages SET maybe_sent_at = ${now}
+    WHERE id = ${id} AND maybe_sent_at IS NULL AND sent_at IS NULL AND cancelled_at IS NULL
+  `;
 }
 
 /** Records that a queued message will not go, and why. */

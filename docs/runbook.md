@@ -27,8 +27,9 @@ checkout counts as paused.
 Weekly waves of 100 to 300 leads (console, Leads), a week apart, at most 8 weeks ahead. A wave
 pauses itself when bounces pass 3% or complaints 0.1% of the leads it emailed, and alerts. Check
 what bounced, then resume it there with a reason; only a new bounce or complaint pauses it again.
-Pause one by hand, or unschedule one not yet started (its leads wait again). Emails held by a
-paused wave or the switch go once it runs: nothing is lost.
+Pause one by hand, or unschedule one that has sent nothing (its leads wait again). Emails held by a
+paused wave or the switch go once it runs; one that may already have reached Resend waits at most
+23 hours, then counts as sent.
 
 ## Status banner
 

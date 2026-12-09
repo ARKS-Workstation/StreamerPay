@@ -39,6 +39,8 @@ export interface Wave {
   cancelReason: string | null;
   cancelledBy: string | null;
   cancelledByEmail: string | null;
+  /** Nothing of it has been queued or sent yet, so it can still be unscheduled. */
+  unschedulable: boolean;
 }
 
 export type WaveStatus = 'scheduled' | 'sending' | 'paused' | 'done' | 'unscheduled';
@@ -72,13 +74,15 @@ async function selectWaves(sql: Sql, ids: readonly string[] | null): Promise<Wav
              WHERE lead_sequence_stop(l.id) IS NULL AND NOT s.e2_had AND NOT s.e1_ended
                AND s.e1_refused < ${SEQUENCE_STEP_ATTEMPTS}
                AND s.e2_refused < ${SEQUENCE_STEP_ATTEMPTS}
-           )::int AS remaining
+           )::int AS remaining,
+           w.cancelled_at IS NULL AND NOT coalesce(bool_or(s.any_message), false) AS unschedulable
     FROM lead_waves w
     LEFT JOIN users pu ON pu.id = w.paused_by
     LEFT JOIN users cu ON cu.id = w.cancelled_by
     LEFT JOIN leads l ON l.wave_id = w.id
     LEFT JOIN LATERAL (
       SELECT
+        count(*) > 0 AS any_message,
         coalesce(bool_or(m.sequence_step = 1 AND m.sent_at IS NOT NULL), false) AS e1_sent,
         coalesce(bool_or(m.sequence_step = 2 AND m.sent_at IS NOT NULL), false) AS e2_sent,
         -- E2 is the lead's (sent, on its way, or ended), unless refused or held back.
@@ -175,6 +179,32 @@ export function nextFreeWaveStart(starts: readonly Date[], from: Date): Date {
   }
 }
 
+/**
+ * The free start nearest `at` within [`from`, `to`] (a week or more from every start in
+ * `starts`), searching both later and earlier; null when no week in that range is free.
+ */
+export function nearestFreeWaveStart(
+  starts: readonly Date[],
+  at: Date,
+  from: Date,
+  to: Date,
+): Date | null {
+  const week = WAVE_EVERY_DAYS * DAY_MS;
+  const free = (t: number) => starts.every((s) => Math.abs(s.getTime() - t) >= week);
+  const later = nextFreeWaveStart(starts, new Date(Math.max(at.getTime(), from.getTime())));
+  let earlier: number | null = Math.min(at.getTime(), to.getTime());
+  while (earlier !== null && !free(earlier)) {
+    const clash = starts.find((s) => Math.abs(s.getTime() - (earlier ?? 0)) < week);
+    earlier = clash ? clash.getTime() - week : null;
+    if (earlier !== null && earlier < from.getTime()) earlier = null;
+  }
+  const options = [
+    ...(later.getTime() <= to.getTime() ? [later.getTime()] : []),
+    ...(earlier !== null ? [earlier] : []),
+  ].sort((a, b) => Math.abs(a - at.getTime()) - Math.abs(b - at.getTime()));
+  return options[0] === undefined ? null : new Date(options[0]);
+}
+
 /** The starts of the waves that count for the weekly spacing: all but unscheduled ones. */
 export async function waveStarts(sql: Sql): Promise<Date[]> {
   const rows = await sql<{ startsAt: Date }[]>`
@@ -222,13 +252,19 @@ export async function scheduleWave(
       (s) => Math.abs(s.getTime() - input.startsAt.getTime()) < WAVE_EVERY_DAYS * DAY_MS,
     );
     if (clash) {
-      const next = nextFreeWaveStart(
+      const nearest = nearestFreeWaveStart(
         starts,
-        new Date(Math.max(input.startsAt.getTime(), now.getTime())),
+        input.startsAt,
+        now,
+        new Date(now.getTime() + WAVE_AHEAD_DAYS * DAY_MS),
       );
       throw new WaveError(
         'too_soon',
-        `Waves are a week apart: the wave of ${waveTime(clash, now)} is less than a week from that start. The next free start is ${waveTime(next, now)}.`,
+        `Waves are a week apart: the wave of ${waveTime(clash, now)} is less than a week from that start. ${
+          nearest
+            ? `The nearest free start is ${waveTime(nearest, now)}.`
+            : `No week is free in the next ${WAVE_AHEAD_DAYS / 7} weeks.`
+        }`,
       );
     }
     const [waiting] = await tx<{ count: number }[]>`SELECT count(*)::int AS count ${WAITING(tx)}`;
@@ -333,7 +369,7 @@ export async function setWavePaused(
 }
 
 /**
- * Unschedules a wave that has not started, as a founder, with a reason, audited: its leads go
+ * Unschedules a wave that has sent nothing yet, as a founder, with a reason, audited: its leads go
  * back to waiting, and it stays as a record that no longer counts for the weekly spacing.
  */
 export async function unscheduleWave(
@@ -343,14 +379,27 @@ export async function unscheduleWave(
 ): Promise<Wave> {
   const now = change.now ?? new Date();
   await sql.begin(async (tx) => {
-    const [row] = await tx<{ startsAt: Date; cancelledAt: Date | null }[]>`
-      SELECT starts_at AS "startsAt", cancelled_at AS "cancelledAt"
-      FROM lead_waves WHERE id = ${id} FOR UPDATE
+    const [row] = await tx<
+      { startsAt: Date; cancelledAt: Date | null; pausedAt: Date | null; queued: boolean }[]
+    >`
+      SELECT w.starts_at AS "startsAt", w.cancelled_at AS "cancelledAt", w.paused_at AS "pausedAt",
+             EXISTS (
+               SELECT 1 FROM messages m JOIN leads l ON l.id = m.lead_id
+               WHERE l.wave_id = w.id AND m.kind = 'sequence'
+             ) AS queued
+      FROM lead_waves w WHERE w.id = ${id} FOR UPDATE
     `;
     if (!row) throw new WaveError('not_found', 'There is no such wave.');
     if (row.cancelledAt) throw new WaveError('unscheduled', 'This wave was unscheduled.');
-    if (row.startsAt.getTime() <= now.getTime()) {
-      throw new WaveError('started', 'This wave has started: pause it instead.');
+    // Decided by what has gone out, not the clock: a wave paused before its start can still be
+    // unscheduled after it. (leads_wave_fixed refuses the release if an email slips in meanwhile.)
+    if (row.queued) {
+      throw new WaveError(
+        'started',
+        row.pausedAt
+          ? 'This wave has started sending. Resume it, or keep it paused.'
+          : 'This wave has started sending: pause it instead.',
+      );
     }
     // Nothing has been sent before a wave starts, so its leads may leave it (leads_wave_fixed).
     const released = await tx`UPDATE leads SET wave_id = NULL WHERE wave_id = ${id}`;

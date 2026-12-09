@@ -11,6 +11,7 @@ import {
   getWave,
   leadsWaitingForWave,
   listWaves,
+  nearestFreeWaveStart,
   scheduleWave,
   setWavePaused,
   unscheduleWave,
@@ -150,7 +151,7 @@ describe('lead waves (plan 11.2, P21)', () => {
     await expect(schedule(new Date('2027-02-16T09:00:00Z'), 50)).rejects.toMatchObject({
       code: 'too_soon',
       message:
-        'Waves are a week apart: the wave of Feb 10, 09:00 UTC is less than a week from that start. The next free start is Feb 17, 09:00 UTC.',
+        'Waves are a week apart: the wave of Feb 10, 09:00 UTC is less than a week from that start. The nearest free start is Feb 17, 09:00 UTC.',
     });
     // The last 50 leads may go as a smaller wave, but only all of them.
     await expect(schedule(new Date('2027-02-17T09:00:00Z'), 40)).rejects.toMatchObject({
@@ -174,7 +175,7 @@ describe('lead waves (plan 11.2, P21)', () => {
     await expect(schedule(new Date('2027-07-15T09:00:00Z'), 100)).rejects.toMatchObject({
       code: 'too_soon',
       message:
-        'Waves are a week apart: the wave of Jul 20, 09:00 UTC is less than a week from that start. The next free start is Jul 27, 09:00 UTC.',
+        'Waves are a week apart: the wave of Jul 20, 09:00 UTC is less than a week from that start. The nearest free start is Jul 13, 09:00 UTC.',
     });
     const earlier = await schedule(new Date('2027-07-13T09:00:00Z'), 100);
     expect(earlier.leads).toBe(100);
@@ -206,15 +207,47 @@ describe('lead waves (plan 11.2, P21)', () => {
       { action: 'lead_wave.schedule', actor: `founder:${f}`, reason: 'Spacing' },
       { action: 'lead_wave.unschedule', actor: `founder:${f}`, reason: 'Wrong week' },
     ]);
-    // A wave that has started cannot be unscheduled: it is paused instead.
+    // A wave that has sent is not unscheduled: it is paused instead.
     const { id: started } = await emailedWave(3, new Date('2027-06-20T09:00:00Z'));
     await expect(
       unscheduleWave(db.sql, started, { founderId: f, reason: 'Too late', now }),
-    ).rejects.toMatchObject({ code: 'started' });
+    ).rejects.toMatchObject({
+      code: 'started',
+      message: 'This wave has started sending: pause it instead.',
+    });
+    // One paused before its start that sent nothing can still be unscheduled after it.
+    const held = await schedule(new Date('2027-07-28T09:00:00Z'), 100);
+    await setWavePaused(db.sql, held.id, true, { founderId: f, reason: 'Fix E1 first', now });
+    const afterStart = new Date('2027-07-29T09:00:00Z');
+    expect((await getWave(db.sql, held.id))?.unschedulable).toBe(true);
+    expect(
+      await unscheduleWave(db.sql, held.id, {
+        founderId: f,
+        reason: 'Next month instead',
+        now: afterStart,
+      }),
+    ).toMatchObject({ leads: 0, pausedAt: null, cancelReason: 'Next month instead' });
     // The application cannot move a wave or rewrite who scheduled it.
     await expect(
       asApp(db.sql, (tx) => tx`UPDATE lead_waves SET starts_at = now() WHERE id = ${earlier.id}`),
     ).rejects.toThrow(/permission denied/);
+  });
+
+  it('finds the free start nearest the one asked for, within the limit, or none', () => {
+    const at = (day: number) => new Date(Date.UTC(2027, 6, day, 9));
+    const starts = [at(10), at(20)];
+    // Jul 15 clashes with both: Jul 3 and Jul 27 are each 12 days away; the later wins a tie.
+    expect(nearestFreeWaveStart(starts, at(15), at(1), at(31))?.toISOString()).toBe(
+      at(27).toISOString(),
+    );
+    expect(nearestFreeWaveStart(starts, at(18), at(1), at(31))?.toISOString()).toBe(
+      at(27).toISOString(),
+    );
+    expect(nearestFreeWaveStart(starts, at(12), at(1), at(31))?.toISOString()).toBe(
+      at(3).toISOString(),
+    );
+    // Never past the limit or before the start of the range.
+    expect(nearestFreeWaveStart(starts, at(18), at(5), at(26))).toBeNull();
   });
 
   it('lets a founder pause and resume a wave, with a reason, audited', async () => {

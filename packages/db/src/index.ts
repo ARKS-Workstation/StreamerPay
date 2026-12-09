@@ -136,6 +136,7 @@ export { importLeads, knownAddresses, type NewLead } from './leads';
 export {
   cancelMessage,
   lockMessage,
+  markMaybeSent,
   markMessageSending,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
@@ -188,6 +189,7 @@ export {
   getWave,
   leadsWaitingForWave,
   listWaves,
+  nearestFreeWaveStart,
   nextFreeWaveStart,
   scheduleWave,
   selfPausedWaves,

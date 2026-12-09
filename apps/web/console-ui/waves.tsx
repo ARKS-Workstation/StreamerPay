@@ -38,6 +38,8 @@ export interface WaveRow {
   starts: string;
   /** Its start has passed. */
   started: boolean;
+  /** Nothing of it has been queued or sent, so it can be unscheduled. */
+  unschedulable: boolean;
   leads: number;
   e1Sent: number;
   e2Sent: number;
@@ -64,15 +66,19 @@ const leadsCount = (n: number) => (n === 1 ? '1 lead' : `${n} leads`);
 /** What each action does, restated in its confirm (design 7.2). */
 function restatement(row: WaveRow, action: WaveAction, switchOn: boolean): string {
   if (action === 'pause') {
-    return `The wave of ${row.starts} sends nothing more until it is resumed. Emails already sent stay sent.`;
+    return row.started
+      ? `The wave of ${row.starts} sends nothing more until it is resumed. Emails already sent stay sent.`
+      : `The wave of ${row.starts} will not start until it is resumed.`;
   }
   if (action === 'unschedule') {
     return `The wave of ${row.starts} will not start. Its ${leadsCount(row.leads)} go back to waiting, and it stays here as unscheduled.`;
   }
-  const when = row.started
-    ? `The wave of ${row.starts} sends again from the next minute.`
-    : `The wave of ${row.starts} starts as planned.`;
-  const off = switchOn ? '' : ' Nothing goes out until the lead_waves switch is back on.';
+  const when = !row.started
+    ? `The wave of ${row.starts} starts as planned.`
+    : row.e1Sent === 0
+      ? `The wave of ${row.starts} starts from the next minute.`
+      : `The wave of ${row.starts} sends again from the next minute.`;
+  const off = switchOn ? '' : ' Nothing goes out until the Lead waves kill switch is back on.';
   return `${when} It pauses itself again only on a new bounce or complaint.${off}`;
 }
 
@@ -84,13 +90,14 @@ const ACTION_TEXT = {
 
 /** The actions a wave offers in its state. */
 function actionsFor(row: WaveRow): WaveAction[] {
+  const unschedule: WaveAction[] = row.unschedulable ? ['unschedule'] : [];
   switch (row.status) {
     case 'scheduled':
-      return ['pause', 'unschedule'];
+      return ['pause', ...unschedule];
     case 'sending':
       return ['pause'];
     case 'paused':
-      return row.started ? ['resume'] : ['resume', 'unschedule'];
+      return ['resume', ...unschedule];
     default:
       return [];
   }
@@ -234,9 +241,11 @@ export function ScheduleWave({
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
-  const [bounds, setBounds] = useState<{ now: number; earliest: number; latest: number } | null>(
-    null,
-  );
+  const [bounds, setBounds] = useState<{
+    now: number;
+    earliest: number | null;
+    latest: number;
+  } | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
 
@@ -254,16 +263,18 @@ export function ScheduleWave({
     // Worked out when the dialog opens, so a page left open never offers a start in the past.
     const now = Date.now();
     const soonest = Math.ceil((now + 5 * MINUTE_MS) / MINUTE_MS) * MINUTE_MS;
-    setBounds({
-      now,
-      earliest: nextFree(
-        starts.map((s) => Date.parse(s)),
-        soonest,
-        everyDays,
-      ),
-      latest: now + aheadDays * DAY_MS,
-    });
-    setErrors({});
+    const earliest = nextFree(
+      starts.map((s) => Date.parse(s)),
+      soonest,
+      everyDays,
+    );
+    const latest = now + aheadDays * DAY_MS;
+    setBounds({ now, earliest: earliest <= latest ? earliest : null, latest });
+    // Every week up to the limit is taken: say so on the field rather than offer a start the
+    // server refuses.
+    setErrors(
+      earliest <= latest ? {} : { startsAt: `No week is free in the next ${aheadDays / 7} weeks.` },
+    );
     setOpen(true);
   };
 
@@ -315,7 +326,7 @@ export function ScheduleWave({
       >
         {bounds ? (
           <form
-            key={bounds.earliest}
+            key={bounds.earliest ?? bounds.now}
             ref={form}
             className={waves.form}
             onSubmit={submit}
@@ -326,7 +337,7 @@ export function ScheduleWave({
               name="startsAt"
               type="datetime-local"
               help={`In your time zone. Waves are a week apart, at most ${aheadDays / 7} weeks ahead.`}
-              defaultValue={localInput(bounds.earliest)}
+              defaultValue={bounds.earliest === null ? '' : localInput(bounds.earliest)}
               min={localInput(bounds.now)}
               max={localInput(bounds.latest)}
               {...(errors.startsAt ? { error: errors.startsAt } : {})}

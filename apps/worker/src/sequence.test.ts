@@ -16,7 +16,13 @@ import {
   type Alerter,
   type TransactionalQueue,
 } from '@sp/db';
-import { generateKeyEntry, normalizeEmail, parseKeyring, readLeadToken } from '@sp/domain';
+import {
+  createLogger,
+  generateKeyEntry,
+  normalizeEmail,
+  parseKeyring,
+  readLeadToken,
+} from '@sp/domain';
 import { E1_DRAFT, E2_DRAFT } from '@sp/emails';
 import {
   createMailer,
@@ -28,7 +34,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { giveUpMessage, sendQueuedMessage, type SendDeps } from './messages';
+import { giveUpMessage, messageSendJob, sendQueuedMessage, type SendDeps } from './messages';
 import {
   runSequenceTick,
   SEQUENCE_PROBE_MINUTES,
@@ -65,6 +71,8 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   let refusing = false;
   /** While true, Resend cannot be reached: every send fails in a way a retry could fix. */
   let down = false;
+  /** What the fake Resend answered first for each idempotency key. */
+  const firstAnswers = new Map<string, { id: string }>();
   /** While true, Resend accepts an email but its answer is lost on the way back. */
   let losingAnswers = false;
   let alerts: Alert[];
@@ -98,11 +106,10 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
           }
           if (down) throw new EmailTransportError('Resend could not be reached', true);
           // Like Resend, one email per idempotency key: a repeat gets the first answer.
-          const earlier = transport.sent.findIndex(
-            (m) => m.idempotencyKey === message.idempotencyKey,
-          );
-          if (earlier >= 0) return { id: `mem_repeat_${earlier}` };
+          const earlier = firstAnswers.get(message.idempotencyKey);
+          if (earlier) return earlier;
           const result = await transport.send(message);
+          firstAnswers.set(message.idempotencyKey, result);
           if (losingAnswers) throw new EmailTransportError('Resend could not be reached', true);
           return result;
         },
@@ -129,11 +136,14 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   /** Send jobs that failed in a way a retry could fix, with their tries so far, to run again. */
   const retries: { id: string; tries: number }[] = [];
   /** Runs every queued send job at the clock; one that throws is kept for a retry. */
+  /** Held messages that were deferred to a new job, as the send job's `defer` does. */
+  const deferred: string[] = [];
   const drain = async () => {
     while (jobs.length > 0) {
       const id = jobs.shift() ?? '';
       try {
-        await sendQueuedMessage(sendDeps(), id);
+        const outcome = await sendQueuedMessage(sendDeps(), id);
+        if (outcome.status === 'held') deferred.push(id);
       } catch {
         retries.push({ id, tries: 1 });
       }
@@ -143,10 +153,18 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   const retry = async () => {
     for (const job of retries.splice(0)) {
       try {
-        await sendQueuedMessage(sendDeps(), job.id, job.tries);
+        const outcome = await sendQueuedMessage(sendDeps(), job.id, job.tries);
+        if (outcome.status === 'held') deferred.push(job.id);
       } catch {
         retries.push({ id: job.id, tries: job.tries + 1 });
       }
+    }
+  };
+  /** Runs the deferred jobs once each: new jobs, so they start with no earlier tries. */
+  const recheck = async () => {
+    for (const id of deferred.splice(0)) {
+      const outcome = await sendQueuedMessage(sendDeps(), id);
+      if (outcome.status === 'held') deferred.push(id);
     }
   };
   /** The sequence job, then the send jobs it queued: what a minute of the worker does. */
@@ -225,6 +243,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     down = false;
     losingAnswers = false;
     retries.length = 0;
+    deferred.length = 0;
     alerts = [];
     cleared = [];
     jobs.length = 0;
@@ -954,14 +973,22 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
           ? setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now })
           : setSwitch(db.sql, 'lead_waves', true, { founderId, reason: 'Go', now });
       await holdOn();
-      // The retry waits under its own key instead of being cancelled.
+      // The retry waits under its own key instead of being cancelled, and is checked again by new
+      // jobs that spend no retries: here for twenty hours, far past the send job's retry budget.
       await retry();
-      expect(retries).toHaveLength(1);
+      expect(retries).toHaveLength(0);
+      expect(deferred).toHaveLength(1);
+      for (let hour = 0; hour < 20; hour += 1) {
+        advance(60 * MINUTE);
+        await recheck();
+      }
+      expect(deferred).toHaveLength(1);
       expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual([null]);
-      // Once the hold lifts, the retry goes under the same key, which Resend answers with the
-      // first email: the lead has one E1, and no other try at it is ever queued.
+      // Once the hold lifts, it goes under the same key, which Resend answers with the first
+      // email: the lead has one E1, and no other try at it is ever queued.
       await holdOff();
-      await retry();
+      await recheck();
+      expect(deferred).toHaveLength(0);
       for (let day = 0; day < 3; day += 1) {
         advance(DAY);
         await tick();
@@ -970,6 +997,103 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       expect((await messagesOf(lead.id)).filter((m) => m.sequence_step === 1)).toHaveLength(1);
     });
   }
+
+  it('marks a message whose try may have reached Resend, but not one only rate limited', async () => {
+    const markOf = async (leadId: string) =>
+      (
+        await db.sql<{ maybe_sent_at: Date | null }[]>`
+          SELECT maybe_sent_at FROM messages WHERE lead_id = ${leadId}
+        `
+      )[0]?.maybe_sent_at ?? null;
+    // Resend cannot be reached: the email may have gone, so its message is marked.
+    const unreachable = await waveOf(1);
+    down = true;
+    advance(MINUTE);
+    await tick();
+    down = false;
+    expect(await markOf(unreachable.leads[0]?.id ?? '')).not.toBeNull();
+    await retry();
+    // A rate limit (429) means it was not accepted: no mark.
+    const limited = await waveOf(1);
+    advance(MINUTE);
+    await tickOnly();
+    const [row] = await messagesOf(limited.leads[0]?.id ?? '');
+    jobs.splice(jobs.indexOf(row?.id ?? ''), 1);
+    await drain();
+    const ratelimited = createMailer({
+      transport: {
+        send: async () => {
+          throw new EmailTransportError('Resend rate limited the message (429)', true, 429);
+        },
+      },
+      senders,
+      company,
+      recipient: (email) => recipientState(app, email),
+    });
+    await expect(
+      sendQueuedMessage({ ...sendDeps(), mailer: ratelimited }, row?.id ?? ''),
+    ).rejects.toThrow('429');
+    expect(await markOf(limited.leads[0]?.id ?? '')).toBeNull();
+    // Its retry goes once the rate limit passes.
+    await sendQueuedMessage(sendDeps(), row?.id ?? '', 1);
+    expect(sentTo(limited.leads[0]?.email ?? '')).toHaveLength(1);
+  });
+
+  it("gives a held email up past Resend's key window, counted as received and alerted", async () => {
+    const wave = await waveOf(1);
+    const lead = wave.leads[0] ?? { id: '', email: '' };
+    losingAnswers = true;
+    advance(MINUTE);
+    await tick();
+    losingAnswers = false;
+    await setWavePaused(db.sql, wave.id, true, { founderId, reason: 'Long hold', now });
+    await retry();
+    expect(deferred).toHaveLength(1);
+    advance(23 * 60 * MINUTE);
+    await recheck();
+    expect(deferred).toHaveLength(0);
+    expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['send_failed']);
+    expect(alerts.map((a) => a.key)).toContain('message_send_failed:lead.e1');
+    // The step counts as received: the resumed wave never sends this lead E1 again.
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now });
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(lead.email)).toHaveLength(1);
+    // That give-up held E1 back for a probe: the next lead opens it again.
+    const next = await waveOf(1);
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    await tick();
+    expect(sentTo(next.leads[0]?.email ?? '')).toHaveLength(1);
+  });
+
+  it('defers a held email to a new send job, which ends without spending a retry', async () => {
+    const wave = await waveOf(1);
+    losingAnswers = true;
+    advance(MINUTE);
+    await tick();
+    losingAnswers = false;
+    const [job] = retries.splice(0);
+    await setWavePaused(db.sql, wave.id, true, { founderId, reason: 'Hold', now });
+    const deferredJobs: { messageId: string; requestId: string }[] = [];
+    const sendJob = messageSendJob({
+      ...sendDeps(),
+      defer: async (messageId, requestId) => {
+        deferredJobs.push({ messageId, requestId });
+      },
+    });
+    await sendJob.handler(
+      { messageId: job?.id ?? '' },
+      {
+        requestId: 'req_test_defer',
+        jobId: 'job_1',
+        retryCount: 1,
+        log: createLogger({ level: 'silent' }),
+        signal: new AbortController().signal,
+      },
+    );
+    expect(deferredJobs).toEqual([{ messageId: job?.id ?? '', requestId: 'req_test_defer' }]);
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now });
+  });
 
   it('tells the founders of a wave that paused itself even when the first notification fails, and again on a new pause', async () => {
     let mailUp = false;

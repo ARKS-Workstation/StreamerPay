@@ -669,16 +669,16 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
         },
         realQueue,
       );
+      // Sent, and the job has logged it (the log line comes after the send's commit).
+      const logged = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      const done = () =>
+        logged().some((l) => l.msg === 'message send' && l.requestId === 'req_test_queue');
       const started = Date.now();
-      while (!(await row(id))?.provider_id) {
-        if (Date.now() - started > 15_000) throw new Error('not sent within 15 s');
+      while (!(await row(id))?.provider_id || !done()) {
+        if (Date.now() - started > 15_000) throw new Error('not sent and logged within 15 s');
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       expect(transport.sent.map((m) => m.idempotencyKey)).toEqual(['payout:end-to-end']);
-      const logged = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
-      expect(logged.some((l) => l.msg === 'message send' && l.requestId === 'req_test_queue')).toBe(
-        true,
-      );
       // The log names the message, never the address.
       expect(lines.join('')).not.toContain(CREATOR_EMAIL);
     } finally {
