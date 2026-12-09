@@ -103,6 +103,9 @@ describe('web start-up checks (instrumentation)', () => {
     SEALING_KEYS: generateKeyEntry(1),
     COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
     COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
+    // Creator sign-in (plan 9.1), required in production.
+    TWITCH_CLIENT_ID: 'abcdefghij1234567890',
+    TWITCH_CLIENT_SECRET: 'twitch-client-secret-0000',
   };
   const without = (name: keyof typeof complete) =>
     Object.fromEntries(Object.entries(complete).filter(([key]) => key !== name));
@@ -120,6 +123,7 @@ describe('web start-up checks (instrumentation)', () => {
     // The public footer carries them (design 7.3).
     ['COMPANY_LEGAL_NAME', /COMPANY_LEGAL_NAME/],
     ['COMPANY_POSTAL_ADDRESS', /COMPANY_POSTAL_ADDRESS/],
+    ['TWITCH_CLIENT_ID', /TWITCH_CLIENT_ID/],
   ] as const)('stops the server without %s', (name, message) => {
     expect(() => checkWebStartup(without(name))).toThrow(message);
   });

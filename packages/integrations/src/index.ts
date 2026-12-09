@@ -69,3 +69,14 @@ export {
   type StoredObject,
 } from './storage';
 export { createMailDomainChecker, type MailDomainChecker, type MailResolver } from './mx';
+export {
+  TWITCH_API_ORIGIN,
+  TWITCH_ID_ORIGIN,
+  TWITCH_SCOPES,
+  TwitchApiError,
+  twitchSignIn,
+  type TwitchGrant,
+  type TwitchSettings,
+  type TwitchSignIn,
+  type TwitchUser,
+} from './twitch';

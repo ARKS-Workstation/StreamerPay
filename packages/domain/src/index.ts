@@ -122,3 +122,16 @@ export {
   PLATFORM_LETTER,
   type CodePlatform,
 } from './codes';
+export {
+  clearSignInCookie,
+  newSignInNonce,
+  openSignInState,
+  readSignInCookie,
+  sameBrowser,
+  sealSignInState,
+  serializeSignInCookie,
+  SIGN_IN_COOKIE_NAME,
+  SIGN_IN_STATE_SECONDS,
+  type SignInProvider,
+  type SignInState,
+} from './sign-in-state';

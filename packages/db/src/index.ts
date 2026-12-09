@@ -230,3 +230,11 @@ export {
   type LeadEventOutcome,
 } from './engagement';
 export { issueCreatorCode, type IssuedCode } from './codes';
+export {
+  ChannelTakenError,
+  ClosedAccountError,
+  signInCreator,
+  type PlatformSignIn,
+  type ProvedChannel,
+  type SignedInCreator,
+} from './sign-in';

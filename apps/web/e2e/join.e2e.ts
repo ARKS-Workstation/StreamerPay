@@ -10,7 +10,7 @@ import { e2eState, withAdmin } from './support/db';
  * every link on the page, or GETs the start URL records nothing; a person's press is recorded
  * once and goes on, by way of our own `/join/go` page, to the platform's sign-in start with the
  * token and the referral code, from a direct visit or after the header's link alike. Engagement
- * itself waits for the completed sign-in (M1a.24).
+ * itself waits for the completed sign-in (`twitch-sign-in.e2e.ts`).
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -87,11 +87,12 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
   const form = page.locator('main form');
   await expect(form.locator('input[name="t"]')).toHaveValue(token);
   await expect(form.locator('input[name="ref"]')).toHaveValue('MAYA');
+  const start = page.waitForRequest(/\/auth\/twitch\?/);
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  // Through /join/go, whose refresh starts the sign-in (built in M1a.24): no form policy stands
-  // between it and the platform's own hosts.
-  await page.waitForURL(/\/auth\/twitch\?/);
-  const started = new URL(page.url());
+  // Through /join/go, whose refresh starts the sign-in, on to Twitch's consent page: no form
+  // policy stands between it and the platform's own hosts.
+  const started = new URL((await start).url());
+  await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`);
   expect(started.searchParams.get('t')).toBe(token);
   expect(started.searchParams.get('ref')).toBe('MAYA');
   // The press, not yet engagement (a completed sign-in, 11.7): the sequence goes on.
@@ -104,7 +105,7 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
   await expect(page).toHaveURL(/\/join\?t=/);
   // Pressed again: still one.
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  await page.waitForURL(/\/auth\/twitch\?/);
+  await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`);
   expect((await engagement(leadId)).events).toEqual(['lead.join_clicked']);
 });
 
@@ -121,7 +122,7 @@ test('on a slow connection the hand-over leaves at once, so Back still returns t
   });
   const pressed = Date.now();
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  await page.waitForURL(/\/auth\/twitch$/, { waitUntil: 'commit' });
+  await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`, { waitUntil: 'commit' });
   // Well before any script file could load: the inline script moved on, replacing /join/go.
   expect(Date.now() - pressed).toBeLessThan(4000);
   await page.unrouteAll({ behavior: 'ignoreErrors' });

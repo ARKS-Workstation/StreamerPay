@@ -1,0 +1,236 @@
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  ChannelTakenError,
+  ClosedAccountError,
+  signInCreator,
+  type PlatformSignIn,
+} from './sign-in';
+import { useMigratedDatabase } from './test-helpers';
+
+/** A creator's platform sign-in (plan 9.1, 10.6) on a real database, as the app role. */
+describe('signing a creator in from a platform', () => {
+  const db = useMigratedDatabase();
+  let app: postgres.Sql;
+  const NOW = new Date('2027-01-10T12:00:00Z');
+  let n = 0;
+
+  beforeAll(() => {
+    app = postgres(db.url, {
+      prepare: false,
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  });
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+
+  /** A Twitch sign-in no other test uses. */
+  function twitch(overrides: Partial<PlatformSignIn> = {}): PlatformSignIn {
+    n += 1;
+    const id = String(9000 + n);
+    return {
+      provider: 'twitch',
+      subject: id,
+      email: `Streamer${n}@Example.com`,
+      scopes: ['user:read:email'],
+      channel: {
+        platform: 'twitch',
+        platformChannelId: id,
+        displayName: `Streamer${n}`,
+        name: `streamer${n}`,
+      },
+      lead: null,
+      now: NOW,
+      ...overrides,
+    };
+  }
+
+  async function lead(email: string): Promise<{ leadId: string; messageId: string }> {
+    const [row] = await db.sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok, status)
+      VALUES (${email}, ${email}, gen_random_uuid(), true, 'in_sequence') RETURNING id
+    `;
+    const leadId = row?.id ?? '';
+    const [message] = await db.sql<{ id: string }[]>`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            sent_at)
+      VALUES (${email}, ${leadId}, 'sequence', 1, 'lead.e1', ${`sequence:${leadId}:1`}, now())
+      RETURNING id
+    `;
+    return { leadId, messageId: message?.id ?? '' };
+  }
+
+  it('makes the user, identity, creator, channel and code, and stores no token', async () => {
+    const input = twitch();
+    const signedIn = await signInCreator(app, input);
+    expect(signedIn).toMatchObject({ code: `STREAMER${n}`, newCreator: true });
+    const [row] = await db.sql`
+      SELECT u.email, u.email_normalized, i.scopes, c.handle, ch.platform, ch.platform_channel_id,
+             ch.display_name, ch.verified_via, ch.verified_at
+      FROM users u
+      JOIN oauth_identities i ON i.user_id = u.id
+      JOIN creators c ON c.user_id = u.id
+      JOIN channels ch ON ch.creator_id = c.id
+      WHERE u.id = ${signedIn.userId} AND c.id = ${signedIn.creatorId}
+    `;
+    expect(row).toEqual({
+      email: `streamer${n}@example.com`,
+      email_normalized: `streamer${n}@example.com`,
+      scopes: ['user:read:email'],
+      handle: `streamer${n}`,
+      platform: 'twitch',
+      platform_channel_id: input.subject,
+      display_name: `Streamer${n}`,
+      verified_via: 'oauth',
+      verified_at: NOW,
+    });
+    // Nowhere to keep a token: the identity holds who, never a credential (10.6).
+    const columns = await db.sql<{ column_name: string }[]>`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_name = 'oauth_identities' ORDER BY column_name
+    `;
+    expect(columns.map((c) => c.column_name)).toEqual([
+      'created_at',
+      'id',
+      'provider',
+      'provider_subject',
+      'scopes',
+      'updated_at',
+      'user_id',
+    ]);
+  });
+
+  it('finds the same account on the next sign-in, refreshing the channel name and scopes', async () => {
+    const input = twitch();
+    const first = await signInCreator(app, input);
+    const later = new Date(NOW.getTime() + 86_400_000);
+    const again = await signInCreator(app, {
+      ...input,
+      scopes: ['user:read:email', 'openid'],
+      channel: input.channel ? { ...input.channel, displayName: 'Renamed' } : null,
+      now: later,
+    });
+    expect(again).toEqual({ ...first, newCreator: false });
+    const [row] = await db.sql`
+      SELECT i.scopes, ch.display_name, ch.refreshed_at,
+             (SELECT count(*)::int FROM creator_codes WHERE creator_id = ${first.creatorId}) AS codes
+      FROM oauth_identities i JOIN channels ch ON ch.platform_channel_id = i.provider_subject
+      WHERE i.provider_subject = ${input.subject}
+    `;
+    expect(row).toEqual({
+      scopes: ['user:read:email', 'openid'],
+      display_name: 'Renamed',
+      refreshed_at: later,
+      codes: 1,
+    });
+  });
+
+  it('keeps one account per person: a buyer with the same address becomes the creator', async () => {
+    const input = twitch();
+    const [buyer] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized)
+      VALUES (${input.email.toLowerCase()}, ${input.email.toLowerCase()}) RETURNING id
+    `;
+    const signedIn = await signInCreator(app, input);
+    expect(signedIn.userId).toBe(buyer?.id);
+  });
+
+  it('moves the lead from E1’s button to signed up, engaged and credited to the email', async () => {
+    const input = twitch();
+    const fromButton = await lead(`button${n}@example.test`);
+    const signedIn = await signInCreator(app, { ...input, lead: fromButton });
+    const [row] = await db.sql`
+      SELECT status, creator_id FROM leads WHERE id = ${fromButton.leadId}
+    `;
+    expect(row).toEqual({ status: 'signed_up', creator_id: signedIn.creatorId });
+    const events = await db.sql`
+      SELECT event, source FROM funnel_events WHERE subject_id = ${fromButton.leadId}
+    `;
+    expect(events).toEqual([{ event: 'lead.engaged', source: 'oauth_callback' }]);
+  });
+
+  it('moves a lead with the same address to signed up without a token, unengaged', async () => {
+    const input = twitch();
+    const byEmail = await lead(input.email.toLowerCase());
+    const signedIn = await signInCreator(app, input);
+    const [row] = await db.sql`SELECT status, creator_id FROM leads WHERE id = ${byEmail.leadId}`;
+    expect(row).toEqual({ status: 'signed_up', creator_id: signedIn.creatorId });
+    const [events] = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM funnel_events WHERE subject_id = ${byEmail.leadId}
+    `;
+    expect(events?.n).toBe(0);
+  });
+
+  it('gives a taken handle the next variant, as codes do', async () => {
+    const first = twitch();
+    const second = twitch();
+    const name = `shared${n}`;
+    const a = await signInCreator(app, {
+      ...first,
+      channel: first.channel ? { ...first.channel, name } : null,
+    });
+    const b = await signInCreator(app, {
+      ...second,
+      channel: second.channel ? { ...second.channel, name } : null,
+    });
+    const handles = await db.sql<{ handle: string }[]>`
+      SELECT handle FROM creators WHERE id IN (${a.creatorId}, ${b.creatorId}) ORDER BY created_at
+    `;
+    expect(handles.map((h) => h.handle).sort()).toEqual([name, `${name}t`].sort());
+    expect([a.code, b.code].sort()).toEqual([name.toUpperCase(), `${name.toUpperCase()}T`].sort());
+  });
+
+  it('makes one account when the same sign-in arrives twice at once', async () => {
+    const input = twitch();
+    const results = await Promise.all([signInCreator(app, input), signInCreator(app, input)]);
+    expect(new Set(results.map((r) => r.creatorId)).size).toBe(1);
+    const [counts] = await db.sql<{ users: number; creators: number; channels: number }[]>`
+      SELECT (SELECT count(*)::int FROM users WHERE email_normalized = ${input.email.toLowerCase()}) AS users,
+             (SELECT count(*)::int FROM creators WHERE id = ${results[0]?.creatorId ?? ''}) AS creators,
+             (SELECT count(*)::int FROM channels WHERE platform_channel_id = ${input.subject}) AS channels
+    `;
+    expect(counts).toEqual({ users: 1, creators: 1, channels: 1 });
+  });
+
+  it('makes nothing when the channel is already another creator’s', async () => {
+    const owner = await signInCreator(app, twitch());
+    const [channel] = await db.sql<{ platform_channel_id: string }[]>`
+      SELECT platform_channel_id FROM channels WHERE creator_id = ${owner.creatorId}
+    `;
+    // Another Twitch identity that claims the same channel ID: refused, and rolled back whole.
+    const intruder = twitch();
+    await expect(
+      signInCreator(app, {
+        ...intruder,
+        channel: intruder.channel
+          ? { ...intruder.channel, platformChannelId: channel?.platform_channel_id ?? '' }
+          : null,
+      }),
+    ).rejects.toBeInstanceOf(ChannelTakenError);
+    const [made] = await db.sql`
+      SELECT count(*)::int AS n FROM users WHERE email_normalized = ${intruder.email.toLowerCase()}
+    `;
+    expect(made?.n).toBe(0);
+  });
+
+  it('refuses the identity of a closed account', async () => {
+    const input = twitch();
+    const signedIn = await signInCreator(app, input);
+    await db.sql`UPDATE users SET deleted_at = ${NOW} WHERE id = ${signedIn.userId}`;
+    await expect(signInCreator(app, input)).rejects.toBeInstanceOf(ClosedAccountError);
+  });
+
+  it('makes a creator with no code yet when the sign-in proves no channel (Google, M1a.26)', async () => {
+    const input = twitch({ provider: 'google', channel: null, scopes: ['openid', 'email'] });
+    const signedIn = await signInCreator(app, input);
+    expect(signedIn.code).toBeNull();
+    const [creator] = await db.sql<{ handle: string }[]>`
+      SELECT handle FROM creators WHERE id = ${signedIn.creatorId}
+    `;
+    expect(creator?.handle).toBe(`streamer${n}`);
+  });
+});

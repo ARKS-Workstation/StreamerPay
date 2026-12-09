@@ -247,3 +247,45 @@ export function loadEnvironment<S extends z.ZodType>(
   }
   return parsed.data;
 }
+
+/**
+ * Twitch sign-in for creators (plan 9.1): the developer application's client ID and secret, which
+ * the owners register (M1a.43), with `${PUBLIC_ORIGIN}/auth/twitch/callback` as its redirect URL.
+ * Required in production; elsewhere, unset turns the Twitch button into a "not available" message.
+ * The two origins point sign-in at a stand-in for Twitch (the UI checks); never in production.
+ */
+export const twitchEnvironmentSchema = z
+  .object({
+    APP_ENV: z.enum(['development', 'test', 'staging', 'production']),
+    TWITCH_CLIENT_ID: z
+      .string()
+      .regex(/^[A-Za-z0-9]{10,64}$/, 'a Twitch client ID')
+      .optional(),
+    TWITCH_CLIENT_SECRET: z.string().min(20).max(128).optional(),
+    TWITCH_ID_ORIGIN: z.url({ protocol: /^https?$/ }).optional(),
+    TWITCH_API_ORIGIN: z.url({ protocol: /^https?$/ }).optional(),
+  })
+  .superRefine((env, context) => {
+    if (Boolean(env.TWITCH_CLIENT_ID) !== Boolean(env.TWITCH_CLIENT_SECRET)) {
+      context.addIssue({
+        code: 'custom',
+        path: [env.TWITCH_CLIENT_ID ? 'TWITCH_CLIENT_SECRET' : 'TWITCH_CLIENT_ID'],
+        message: 'set with the other Twitch credential',
+      });
+    }
+    if (env.APP_ENV !== 'production') return;
+    if (!env.TWITCH_CLIENT_ID) {
+      context.addIssue({
+        code: 'custom',
+        path: ['TWITCH_CLIENT_ID'],
+        message: 'required in production',
+      });
+    }
+    for (const name of ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN'] as const) {
+      if (env[name]) {
+        context.addIssue({ code: 'custom', path: [name], message: 'not allowed in production' });
+      }
+    }
+  });
+
+export type TwitchEnvironment = z.infer<typeof twitchEnvironmentSchema>;

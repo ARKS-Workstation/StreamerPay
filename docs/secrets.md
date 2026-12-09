@@ -19,6 +19,7 @@ Keys live only in App Platform's encrypted environment variables (plan 3.6), nev
 
 Each is read only from the environment by the integration that needs it, and redacted from logs by name and by value.
 
+- `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`: creator sign-in with Twitch (`twitchSignIn` in `@sp/integrations`, plan 9.1), from the owners' Twitch developer application (M1a.43), whose OAuth redirect URL is `${PUBLIC_ORIGIN}/auth/twitch/callback`. Set together; required in production. Unset elsewhere, the Twitch button returns to `/join` saying sign-in is not available. `TWITCH_ID_ORIGIN` and `TWITCH_API_ORIGIN` point sign-in at a stand-in for Twitch (the UI checks' `e2e/support/mock-twitch.ts`) and are refused in production.
 - `TURNSTILE_SECRET_KEY`: the server-side Turnstile check (`verifyTurnstile` in `@sp/integrations`, plan 3.10). Missing, the check throws rather than passing. Cloudflare's published test secrets are in `TURNSTILE_TEST_SECRETS`; `TURNSTILE_LIVE_TEST=1 pnpm test` runs a test against them.
 
 - `RESEND_WEBHOOK_SECRET`: the Svix signing secret (`whsec_...`) of Resend's webhook, which `POST /webhooks/resend` checks (`verifySvix`). The api serves that route only when it is set, and staging and production refuse to start without it.

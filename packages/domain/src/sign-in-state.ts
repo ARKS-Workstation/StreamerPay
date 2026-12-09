@@ -1,0 +1,122 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+
+import { open, seal, type Keyring } from './keys';
+
+/**
+ * The OAuth `state` of a creator's platform sign-in (plan 9.1, P26). It carries what `/join` was
+ * given, the lead token (T31) and the referral code (T49), through the platform and back, with
+ * no cookie of their own: sealed with the sealing key, so it can be neither read nor made up. It
+ * also holds a random nonce that a short-lived cookie holds too; the callback accepts the state
+ * only from the browser that started the sign-in, so nobody can sign someone else into their
+ * own account by sending them a callback link (login CSRF). It expires after
+ * `SIGN_IN_STATE_SECONDS`.
+ */
+const CONTEXT = 'sign-in-state:v1';
+
+/** How long a sign-in may take at the platform before it must start again. */
+export const SIGN_IN_STATE_SECONDS = 600;
+
+/** The platforms a creator signs in with (plan 9.1): Twitch, or Google for YouTube creators. */
+export type SignInProvider = 'twitch' | 'google';
+
+export interface SignInState {
+  provider: SignInProvider;
+  /** Matches the sign-in cookie of the browser that started it. */
+  nonce: string;
+  /** The `/join?t=` lead token, passed on unread: the callback reads it. */
+  leadToken: string | null;
+  /** The `/join?ref=` referral code (M1b.12). */
+  ref: string | null;
+  expiresAt: Date;
+}
+
+/** A new nonce: 32 random bytes, base64url. */
+export function newSignInNonce(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+const isNonce = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
+
+/** The state for the platform's authorization URL: `<key version>.<base64url>`. */
+export function sealSignInState(keyring: Keyring, state: SignInState): string {
+  if (!isNonce(state.nonce)) throw new Error('a sign-in state needs a nonce from newSignInNonce');
+  const sealed = seal(
+    keyring,
+    JSON.stringify({
+      p: state.provider,
+      n: state.nonce,
+      t: state.leadToken,
+      r: state.ref,
+      x: state.expiresAt.getTime(),
+    }),
+    CONTEXT,
+  );
+  return `${sealed.keyVersion}.${sealed.ciphertext.toString('base64url')}`;
+}
+
+/** The state a callback was given, or null for anything not ours, for another platform, or expired. */
+export function openSignInState(
+  keyring: Keyring,
+  value: string | null | undefined,
+  expected: { provider: SignInProvider; now: Date },
+): SignInState | null {
+  const match = /^(\d{1,4})\.([A-Za-z0-9_-]{40,1200})$/.exec(value ?? '');
+  if (!match) return null;
+  try {
+    const plain = open(
+      keyring,
+      { keyVersion: Number(match[1]), ciphertext: Buffer.from(match[2] ?? '', 'base64url') },
+      CONTEXT,
+    );
+    const { p, n, t, r, x } = JSON.parse(plain.toString('utf8')) as Record<string, unknown>;
+    const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
+    if (p !== expected.provider || !isNonce(n) || typeof x !== 'number') return null;
+    if (x <= expected.now.getTime()) return null;
+    return {
+      provider: expected.provider,
+      nonce: n,
+      leadToken: text(t),
+      ref: text(r),
+      expiresAt: new Date(x),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The cookie that ties a sign-in to its browser. `__Host-` (Secure, Path=/, no Domain); Lax, so
+ * it comes back on the platform's top-level redirect to the callback; gone after the state
+ * expires.
+ */
+export const SIGN_IN_COOKIE_NAME = '__Host-sp_sign_in';
+
+export function serializeSignInCookie(nonce: string): string {
+  return `${SIGN_IN_COOKIE_NAME}=${nonce}; Path=/; Max-Age=${SIGN_IN_STATE_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/** Deletes the sign-in cookie once the callback has used it. */
+export function clearSignInCookie(): string {
+  return `${SIGN_IN_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/** The sign-in cookie's nonce from a Cookie header, or null. */
+export function readSignInCookie(cookieHeader: string | null | undefined): string | null {
+  for (const part of (cookieHeader ?? '').split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === SIGN_IN_COOKIE_NAME) {
+      const value = rest.join('=');
+      return isNonce(value) ? value : null;
+    }
+  }
+  return null;
+}
+
+/** Whether the cookie's nonce is the state's, compared in constant time. */
+export function sameBrowser(state: SignInState, cookieNonce: string | null): boolean {
+  if (!cookieNonce) return false;
+  const a = Buffer.from(state.nonce);
+  const b = Buffer.from(cookieNonce);
+  return a.length === b.length && timingSafeEqual(a, b);
+}

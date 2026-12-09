@@ -1,0 +1,223 @@
+import { codeCandidates, neutralDigits, normalizeEmail, canonicalEmail } from '@sp/domain';
+import type postgres from 'postgres';
+
+import { issueCreatorCode } from './codes';
+import { recordLeadEngaged } from './engagement';
+
+/** A platform channel proved by its OAuth sign-in (plan 9.1: Twitch's account is its channel). */
+export interface ProvedChannel {
+  platform: 'twitch' | 'youtube';
+  /** The platform's stable ID for the channel. */
+  platformChannelId: string;
+  displayName: string;
+  /** The channel's name as its URL writes it (a Twitch login): the code is made from it. */
+  name: string;
+}
+
+/** A person back from a platform's sign-in, with what the platform proved about them. */
+export interface PlatformSignIn {
+  provider: 'twitch' | 'google';
+  /** The platform's stable ID for the account. */
+  subject: string;
+  /** The account's verified address. */
+  email: string;
+  /** The scopes the platform granted (recorded; the token itself is never stored, 10.6). */
+  scopes: readonly string[];
+  /** The channel the sign-in proves, if it proves one (Twitch does; Google does not, M1a.26). */
+  channel: ProvedChannel | null;
+  /** The lead a `/join?t=` token named, carried through the sign-in's state (T31, T34). */
+  lead: { leadId: string; messageId: string } | null;
+  now: Date;
+}
+
+export interface SignedInCreator {
+  userId: string;
+  creatorId: string;
+  /** The creator's primary code; null until a channel is proved (a Google sign-up, M1a.26). */
+  code: string | null;
+  /** This sign-in made the creator. */
+  newCreator: boolean;
+}
+
+/** The account was closed: its platform identity cannot open a new one. */
+export class ClosedAccountError extends Error {
+  constructor() {
+    super('this platform account belongs to a closed StreamerPay account');
+    this.name = 'ClosedAccountError';
+  }
+}
+
+/** The channel is another creator's (one channel belongs to one creator, 4.1). */
+export class ChannelTakenError extends Error {
+  constructor() {
+    super('this channel belongs to another creator');
+    this.name = 'ChannelTakenError';
+  }
+}
+
+/**
+ * Signs a creator in from a platform's OAuth callback (plan 9.1), making whatever is missing:
+ * - the user, found by the platform identity, else by the verified address (a buyer or a creator
+ *   who signed up with the other platform keeps one account), else made;
+ * - the `oauth_identities` row with the granted scopes, and never a token (10.6);
+ * - the creator, with a `/c/<handle>` made from the channel name like its code (P13);
+ * - the channel, verified via OAuth, its display name refreshed on each sign-in;
+ * - the code (`issueCreatorCode`), once a channel is proved;
+ * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
+ *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence; a token's
+ *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34).
+ * The account is made in one transaction; the code and the lead's engagement follow in their
+ * own, and both are idempotent, so a sign-in that stops between them finishes at the next one.
+ */
+export async function signInCreator(
+  sql: postgres.Sql,
+  input: PlatformSignIn,
+): Promise<SignedInCreator> {
+  const email = canonicalEmail(input.email);
+  const emailNormalized = normalizeEmail(email);
+  const made = await sql.begin(async (tx) => {
+    const userId = await findOrMakeUser(tx, input, email, emailNormalized);
+    await tx`
+      UPDATE oauth_identities SET scopes = ${[...input.scopes]}, updated_at = ${input.now}
+      WHERE provider = ${input.provider} AND provider_subject = ${input.subject}
+    `;
+    const { creatorId, newCreator } = await findOrMakeCreator(tx, userId, input);
+    if (input.channel) await proveChannel(tx, creatorId, input.channel, input.now);
+    await linkLead(tx, creatorId, input.lead?.leadId ?? null, emailNormalized);
+    return { userId, creatorId, newCreator };
+  });
+  if (input.lead) {
+    await recordLeadEngaged(sql, {
+      leadId: input.lead.leadId,
+      messageId: input.lead.messageId,
+      now: input.now,
+      source: 'oauth_callback',
+    });
+  }
+  const code = input.channel
+    ? (
+        await issueCreatorCode(sql, {
+          creatorId: made.creatorId,
+          channelName: input.channel.name,
+          platform: input.channel.platform,
+          now: input.now,
+        })
+      ).code
+    : await primaryCode(sql, made.creatorId);
+  return { ...made, code };
+}
+
+async function primaryCode(sql: postgres.Sql, creatorId: string): Promise<string | null> {
+  const [primary] = await sql<{ code: string }[]>`
+    SELECT code FROM creator_codes WHERE creator_id = ${creatorId} AND is_primary
+  `;
+  return primary?.code ?? null;
+}
+
+async function findOrMakeUser(
+  tx: postgres.TransactionSql,
+  input: PlatformSignIn,
+  email: string,
+  emailNormalized: string,
+): Promise<string> {
+  const known = async () => {
+    const [row] = await tx<{ user_id: string; deleted_at: Date | null }[]>`
+      SELECT i.user_id, u.deleted_at
+      FROM oauth_identities i JOIN users u ON u.id = i.user_id
+      WHERE i.provider = ${input.provider} AND i.provider_subject = ${input.subject}
+      FOR UPDATE OF i
+    `;
+    if (row?.deleted_at) throw new ClosedAccountError();
+    return row?.user_id ?? null;
+  };
+  const existing = await known();
+  if (existing) return existing;
+  // The same address is the same person: their buyer account, or the other platform's sign-up.
+  await tx`
+    INSERT INTO users (email, email_normalized) VALUES (${email}, ${emailNormalized})
+    ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING
+  `;
+  const [user] = await tx<{ id: string }[]>`
+    SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
+    FOR UPDATE
+  `;
+  if (!user) throw new Error('the user could not be made');
+  await tx`
+    INSERT INTO oauth_identities (user_id, provider, provider_subject, scopes)
+    VALUES (${user.id}, ${input.provider}, ${input.subject}, ${[...input.scopes]})
+    ON CONFLICT (provider, provider_subject) DO NOTHING
+  `;
+  // Two sign-ins of one account at once: the first to commit made the identity.
+  return (await known()) ?? user.id;
+}
+
+async function findOrMakeCreator(
+  tx: postgres.TransactionSql,
+  userId: string,
+  input: PlatformSignIn,
+): Promise<{ creatorId: string; newCreator: boolean }> {
+  const find = async () => {
+    const [row] = await tx<{ id: string }[]>`
+      SELECT id FROM creators WHERE user_id = ${userId} FOR UPDATE
+    `;
+    return row?.id ?? null;
+  };
+  const existing = await find();
+  if (existing) return { creatorId: existing, newCreator: false };
+  // The handle as the code is made: the channel name, else the address's name, and a free variant.
+  const name = input.channel?.name ?? input.email.split('@')[0] ?? '';
+  const platform = input.channel?.platform ?? (input.provider === 'google' ? 'youtube' : 'twitch');
+  let tries = 0;
+  for (const candidate of codeCandidates(name, platform, neutralDigits())) {
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO creators (user_id, handle) VALUES (${userId}, ${candidate.toLowerCase()})
+      ON CONFLICT DO NOTHING
+      RETURNING id
+    `;
+    if (row) return { creatorId: row.id, newCreator: true };
+    const raced = await find();
+    if (raced) return { creatorId: raced, newCreator: false };
+    tries += 1;
+    if (tries > 2000) break;
+  }
+  throw new Error('no free handle');
+}
+
+async function proveChannel(
+  tx: postgres.TransactionSql,
+  creatorId: string,
+  channel: ProvedChannel,
+  now: Date,
+): Promise<void> {
+  const [row] = await tx<{ id: string }[]>`
+    INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via,
+                          verified_at)
+    VALUES (${creatorId}, ${channel.platform}, ${channel.platformChannelId},
+            ${channel.displayName}, 'oauth', ${now})
+    ON CONFLICT (platform, platform_channel_id) DO UPDATE
+      SET display_name = EXCLUDED.display_name, refreshed_at = ${now}
+      WHERE channels.creator_id = EXCLUDED.creator_id
+    RETURNING id
+  `;
+  if (!row) throw new ChannelTakenError();
+}
+
+async function linkLead(
+  tx: postgres.TransactionSql,
+  creatorId: string,
+  tokenLeadId: string | null,
+  emailNormalized: string,
+): Promise<void> {
+  const [linked] = await tx`SELECT 1 FROM leads WHERE creator_id = ${creatorId}`;
+  if (linked) return;
+  const [lead] = await tx<{ id: string }[]>`
+    SELECT id FROM leads
+    WHERE creator_id IS NULL
+      AND (id = ${tokenLeadId}::uuid OR email_normalized = ${emailNormalized})
+    ORDER BY (id = ${tokenLeadId}::uuid) DESC NULLS LAST
+    LIMIT 1
+    FOR UPDATE
+  `;
+  if (!lead) return;
+  await tx`UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${lead.id}`;
+}

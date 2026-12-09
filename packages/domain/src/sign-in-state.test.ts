@@ -1,0 +1,89 @@
+import { randomBytes } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { parseKeyring } from './keys';
+import {
+  clearSignInCookie,
+  newSignInNonce,
+  openSignInState,
+  readSignInCookie,
+  sameBrowser,
+  sealSignInState,
+  serializeSignInCookie,
+  SIGN_IN_COOKIE_NAME,
+  SIGN_IN_STATE_SECONDS,
+} from './sign-in-state';
+
+const keyring = (version = 1) =>
+  parseKeyring(`${version}:${randomBytes(32).toString('base64')}`, { min: 32, max: 32 }, 'TEST');
+
+const NOW = new Date('2027-01-10T12:00:00Z');
+const later = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+
+describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
+  const ring = keyring();
+  const nonce = newSignInNonce();
+  const state = {
+    provider: 'twitch' as const,
+    nonce,
+    leadToken: '1.abc',
+    ref: 'MAYA',
+    expiresAt: later(SIGN_IN_STATE_SECONDS),
+  };
+
+  it('carries the lead token and referral code through the platform, unreadable on the way', () => {
+    const sealed = sealSignInState(ring, state);
+    expect(sealed).toMatch(/^1\.[A-Za-z0-9_-]+$/);
+    expect(sealed).not.toContain('MAYA');
+    expect(openSignInState(ring, sealed, { provider: 'twitch', now: NOW })).toEqual(state);
+    // Without a token or code, both come back as null.
+    const bare = sealSignInState(ring, { ...state, leadToken: null, ref: null });
+    expect(openSignInState(ring, bare, { provider: 'twitch', now: NOW })).toMatchObject({
+      leadToken: null,
+      ref: null,
+    });
+  });
+
+  it('is refused once expired, for another platform, under another key, or changed', () => {
+    const sealed = sealSignInState(ring, state);
+    expect(
+      openSignInState(ring, sealed, { provider: 'twitch', now: later(SIGN_IN_STATE_SECONDS) }),
+    ).toBeNull();
+    expect(openSignInState(ring, sealed, { provider: 'google', now: NOW })).toBeNull();
+    expect(openSignInState(keyring(), sealed, { provider: 'twitch', now: NOW })).toBeNull();
+    const flipped = `${sealed.slice(0, -2)}${sealed.at(-2) === 'A' ? 'B' : 'A'}${sealed.slice(-1)}`;
+    expect(openSignInState(ring, flipped, { provider: 'twitch', now: NOW })).toBeNull();
+    for (const junk of [
+      null,
+      '',
+      'state',
+      '1.',
+      `1.${'a'.repeat(30)}`,
+      `99999.${'a'.repeat(60)}`,
+    ]) {
+      expect(openSignInState(ring, junk, { provider: 'twitch', now: NOW })).toBeNull();
+    }
+  });
+
+  it('needs a nonce made for it', () => {
+    expect(() => sealSignInState(ring, { ...state, nonce: 'short' })).toThrow(/nonce/);
+    expect(newSignInNonce()).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(newSignInNonce()).not.toBe(newSignInNonce());
+  });
+
+  it('is accepted only from the browser whose cookie holds its nonce', () => {
+    const cookie = serializeSignInCookie(nonce);
+    expect(cookie).toBe(
+      `${SIGN_IN_COOKIE_NAME}=${nonce}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`,
+    );
+    const header = `theme=dark; ${SIGN_IN_COOKIE_NAME}=${nonce}; other=1`;
+    expect(readSignInCookie(header)).toBe(nonce);
+    expect(sameBrowser(state, readSignInCookie(header))).toBe(true);
+    expect(sameBrowser(state, newSignInNonce())).toBe(false);
+    expect(sameBrowser(state, null)).toBe(false);
+    expect(readSignInCookie(`${SIGN_IN_COOKIE_NAME}=not-a-nonce`)).toBeNull();
+    expect(readSignInCookie(null)).toBeNull();
+    expect(clearSignInCookie()).toContain('Max-Age=0');
+  });
+});

@@ -5,6 +5,7 @@ import {
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
+  twitchEnvironmentSchema,
   type CompanyIdentity,
   type ServiceEnvironment,
 } from '@sp/config';
@@ -41,5 +42,6 @@ export function checkWebStartup(
 ): void {
   loadEnvironment(baseEnvironmentSchema, { ...env });
   loadEnvironment(companyEnvironmentSchema, { ...env });
+  loadEnvironment(twitchEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

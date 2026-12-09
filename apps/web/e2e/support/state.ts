@@ -13,6 +13,8 @@ export interface E2eState {
   unsubscribeTokens: Record<UnsubscribeAddress, string>;
   /** Each of `JOIN_LEADS` and the lead token its E1's button carries to `/join`. */
   joinLinks: Record<JoinLead, { leadId: string; token: string }>;
+  /** The stand-in for Twitch the dev server signs in with (`support/mock-twitch.ts`). */
+  twitchOrigin: string;
 }
 
 /**
@@ -22,6 +24,10 @@ export interface E2eState {
 export const JOIN_LEADS = {
   scanner: 'scanned.link@example.test',
   clicker: 'pressed.button@example.test',
+  /** Signs in with Twitch from E1's button (M1a.24). */
+  signer: 'signed.up@example.test',
+  /** Goes to Twitch from E1's button and cancels there. */
+  canceller: 'cancelled.at.twitch@example.test',
 } as const;
 
 export type JoinLead = keyof typeof JOIN_LEADS;

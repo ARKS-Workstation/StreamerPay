@@ -24,12 +24,14 @@ export {
   publicOrigin,
   loadEnvironment,
   serviceEnvironmentSchema,
+  twitchEnvironmentSchema,
   type BackupEnvironment,
   type BaseEnvironment,
   type CompanyEnvironment,
   type CompanyIdentity,
   type EmailEnvironment,
   type ServiceEnvironment,
+  type TwitchEnvironment,
 } from './environment';
 export { ROUTE_LIMITS, type Limit, type RateLimitedRoute, type RouteLimits } from './rate-limits';
 export {
