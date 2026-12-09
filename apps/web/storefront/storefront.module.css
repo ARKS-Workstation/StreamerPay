@@ -1,0 +1,156 @@
+/*
+ * The storefront (design 7.3 Storefront home, 7.2 Game card): tokens only (2.5). Breakpoints: md
+ * 768px, lg 1024px.
+ */
+
+.home {
+  display: grid;
+  gap: var(--sp-space-64);
+  padding-block: var(--sp-space-64) var(--sp-space-96);
+}
+
+@media (min-width: 768px) {
+  .home {
+    gap: var(--sp-space-96);
+    padding-block-start: var(--sp-space-96);
+  }
+}
+
+.intro {
+  display: grid;
+  gap: var(--sp-space-16);
+  max-width: 720px;
+}
+
+.intro h1,
+.intro p {
+  margin: 0;
+}
+
+/* No word left alone on the display line's last row. */
+.intro h1 {
+  text-wrap: balance;
+}
+
+.intro p {
+  text-wrap: pretty;
+}
+
+.sub {
+  color: var(--sp-text-2);
+}
+
+/* The three cards in a row, one column on a phone. */
+.games {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--sp-space-24);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .games {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* One link per card: the focus ring (global :focus-visible) follows its 12px corners. */
+.card {
+  display: grid;
+  overflow: hidden;
+  color: var(--sp-text);
+  text-decoration: none;
+  background-color: var(--sp-surface-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+}
+
+.capsule {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  aspect-ratio: 3 / 4;
+  padding: var(--sp-space-24);
+  background-color: var(--sp-surface-2);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+/* The placeholder's title sits on a 2px rule in the game's colour (design 3.3). */
+.capsuleTitle {
+  padding-bottom: var(--sp-space-8);
+  color: var(--sp-text);
+  border-bottom: 2px solid var(--sp-game);
+}
+
+.body {
+  display: grid;
+  gap: var(--sp-space-8);
+  padding: var(--sp-space-16);
+}
+
+.name,
+.line,
+.platforms {
+  margin: 0;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-12);
+  align-items: center;
+  min-height: var(--sp-control-sm);
+}
+
+/* "Coming soon": the game's colour as text (design 3.3), on the card's own surface. */
+.soon {
+  padding: var(--sp-space-4) var(--sp-space-8);
+  color: var(--sp-game);
+  border: 1px solid var(--sp-game);
+  border-radius: var(--sp-radius-pill);
+}
+
+.notify {
+  color: var(--sp-text-2);
+}
+
+.platforms {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+/* "For streamers": a short band across the page on surface-1. */
+.band {
+  background-color: var(--sp-surface-1);
+  border-block: 1px solid var(--sp-border);
+}
+
+.bandInner {
+  display: grid;
+  gap: var(--sp-space-16);
+  justify-items: start;
+  padding-block: var(--sp-space-48);
+}
+
+@media (min-width: 1024px) {
+  .bandInner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-space-16) var(--sp-space-48);
+    align-items: end;
+  }
+}
+
+.bandInner h2,
+.bandInner p {
+  margin: 0;
+}
+
+.pitch {
+  display: grid;
+  gap: var(--sp-space-8);
+  max-width: 640px;
+}

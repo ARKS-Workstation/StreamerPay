@@ -222,3 +222,4 @@ export {
   type WaveErrorCode,
   type WaveStatus,
 } from './waves';
+export { isPreLaunch, listStoreGames, type StoreGame } from './games';

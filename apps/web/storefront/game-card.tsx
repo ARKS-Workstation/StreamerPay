@@ -1,0 +1,50 @@
+import { PlatformMark, type GamePlatform } from '@sp/ui/components';
+import Link from 'next/link';
+
+import styles from './storefront.module.css';
+
+/** A game as a store card shows it. */
+export interface GameCardProps {
+  slug: string;
+  title: string;
+  /** Before launch: "Coming soon" and "Notify me" in place of the price. */
+  preLaunch: boolean;
+  /** The list price, formatted ("$29.99"). */
+  price: string;
+  platforms: readonly GamePlatform[];
+}
+
+/**
+ * The store's game card (design 7.2 Game card): a 3:4 capsule, the name in `h3`, the price in
+ * `mono` (or, before launch, a "Coming soon" chip in the game's colour and "Notify me"), and the
+ * platform marks at 16px. The whole card is one link to the game page, so the focus ring wraps it,
+ * and it lifts under a pointer. Until the key art arrives (M1a.40) the capsule is a quiet
+ * placeholder: the title over a 2px rule in the game's colour (design 3.3).
+ */
+export function GameCard({ slug, title, preLaunch, price, platforms }: GameCardProps) {
+  return (
+    <Link href={`/games/${slug}`} className={`${styles.card} sp-lift`} data-game={slug}>
+      <div className={styles.capsule} aria-hidden="true" data-placeholder="">
+        <span className={`t-h2 ${styles.capsuleTitle}`}>{title}</span>
+      </div>
+      <div className={styles.body}>
+        <h3 className={`t-h3 ${styles.name}`}>{title}</h3>
+        {preLaunch ? (
+          <p className={styles.line}>
+            <span className={`t-label ${styles.soon}`}>Coming soon</span>
+            <span className={`t-body-sm ${styles.notify}`}>Notify me</span>
+          </p>
+        ) : (
+          <p className={`t-mono ${styles.line}`} data-price="">
+            {price}
+          </p>
+        )}
+        <p className={styles.platforms}>
+          {platforms.map((platform) => (
+            <PlatformMark key={platform} platform={platform} />
+          ))}
+        </p>
+      </div>
+    </Link>
+  );
+}

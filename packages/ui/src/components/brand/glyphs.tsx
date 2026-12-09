@@ -1,6 +1,7 @@
 /**
- * The two platform marks the sign-in buttons show (design 5.5, 7.2): never redrawn, recoloured
- * only as each brand's rules allow. Source in README.md.
+ * The brand marks we show: the sign-in buttons' Twitch and Google marks (design 5.5, 7.2) and the
+ * Windows and Apple marks that say where a game runs (design 7.2 Game card). Never redrawn,
+ * recoloured only as each brand's rules allow. Source in README.md.
  */
 
 /** Twitch's Glitch, drawn in white (currentColor) as Twitch shows it on its purple. */
@@ -46,6 +47,43 @@ export function GoogleGlyph({ size = 20 }: { size?: number }) {
       <path
         fill="#EB4335"
         d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0C79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251"
+      />
+    </svg>
+  );
+}
+
+/** The platforms a game can run on, as `games.platforms` names them. */
+export type GamePlatform = 'windows' | 'mac';
+
+const PLATFORM_NAME: Record<GamePlatform, string> = { windows: 'Windows', mac: 'macOS' };
+
+/**
+ * A platform mark at 16px (design 7.2 Game card), in one colour (currentColor), as both brands
+ * allow, so it sits quietly in `--sp-text-2`. Named for screen readers: "Windows", "macOS".
+ */
+export function PlatformMark({ platform, size = 16 }: { platform: GamePlatform; size?: number }) {
+  const name = PLATFORM_NAME[platform];
+  if (platform === 'windows') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 256 256" role="img" aria-label={name}>
+        <path
+          fill="currentColor"
+          d="M0 0h121.329v121.329H0zm134.671 0H256v121.329H134.671zM0 134.671h121.329V256H0zm134.671 0H256V256H134.671z"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      width={(size * 256) / 315}
+      height={size}
+      viewBox="0 0 256 315"
+      role="img"
+      aria-label={name}
+    >
+      <path
+        fill="currentColor"
+        d="M213.803 167.03c.442 47.58 41.74 63.413 42.197 63.615c-.35 1.116-6.599 22.563-21.757 44.716c-13.104 19.153-26.705 38.235-48.13 38.63c-21.05.388-27.82-12.483-51.888-12.483c-24.061 0-31.582 12.088-51.51 12.871c-20.68.783-36.428-20.71-49.64-39.793c-27-39.033-47.633-110.3-19.928-158.406c13.763-23.89 38.36-39.017 65.056-39.405c20.307-.387 39.475 13.662 51.889 13.662c12.406 0 35.699-16.895 60.186-14.414c10.25.427 39.026 4.14 57.503 31.186c-1.49.923-34.335 20.044-33.978 59.822M174.24 50.199c10.98-13.29 18.369-31.79 16.353-50.199c-15.826.636-34.962 10.546-46.314 23.828c-10.173 11.763-19.082 30.589-16.678 48.633c17.64 1.365 35.66-8.964 46.64-22.262"
       />
     </svg>
   );

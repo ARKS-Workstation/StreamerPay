@@ -30,6 +30,7 @@ const PAGES: readonly {
   variantStep?: string;
 }[] = [
   { name: 'design', path: '/dev/design' },
+  { name: 'home', path: '/' },
   { name: 'public', path: '/dev/public' },
   { name: 'dashboard', path: '/dashboard/dev' },
   { name: 'console', path: '/console/dev', founder: true },

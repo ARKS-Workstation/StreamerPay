@@ -46,6 +46,11 @@ export const games = pgTable('games', {
   status: text('status', { enum: ['announced', 'playtest', 'on_sale', 'retired'] })
     .notNull()
     .default('announced'),
+  /** Where it runs (T6): `windows`, and `mac` for the Unity and Godot games. */
+  platforms: text('platforms', { enum: ['windows', 'mac'] })
+    .array()
+    .notNull()
+    .default(sql`ARRAY['windows']::text[]`),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 

@@ -3,6 +3,7 @@ export { Icon, type IconSize } from './icon';
 export { IconButton } from './icon-button';
 export { Loader } from './loader';
 export { SignInButton, type SignInProvider } from './sign-in-button';
+export { PlatformMark, type GamePlatform } from './brand/glyphs';
 export { Wordmark } from './brand/wordmark';
 export { Tooltip, TOOLTIP_DELAY_MS, TooltipProvider } from './tooltip';
 export { Checkbox, Radio, RadioGroup, Switch } from './choice';
