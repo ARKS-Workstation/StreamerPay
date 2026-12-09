@@ -75,7 +75,10 @@ describe('issuing creator codes', () => {
     expect((await issue(twitch, 'Ninja', 'twitch')).code).toBe('NINJA');
     expect((await issue(youtube, '@ninja', 'youtube')).code).toBe('NINJAY');
     expect((await issue(renamed, 'NINJA', 'twitch')).code).toBe('NINJAT');
-    expect((await issue(another, 'ninja', 'twitch')).code).toBe('NINJAT2');
+    expect((await issue(another, 'ninja', 'twitch')).code).toBe('NINJA2');
+    // A variant the lists refuse is skipped, never the end of the line: YOSHIT reads otherwise.
+    expect((await issue(await creator(), '@yoshi', 'youtube')).code).toBe('YOSHI');
+    expect((await issue(await creator(), 'yoshi', 'twitch')).code).toBe('YOSHI2');
   });
 
   it('gives two creators asking for one name at once that name and its next variant', async () => {
@@ -90,6 +93,46 @@ describe('issuing creator codes', () => {
   it('gives a neutral code for a profane or reserved name', async () => {
     expect((await issue(await creator(), 'fuck_this', 'twitch', '00042')).code).toBe('T00042');
     expect((await issue(await creator(), 'Support', 'youtube', '00043')).code).toBe('Y00043');
+  });
+
+  it('gives a creator one code: a kept one is made primary, not a new one issued', async () => {
+    const id = await creator();
+    await db.sql`
+      INSERT INTO creator_codes (code, creator_id, is_primary) VALUES ('KEPT_CODE', ${id}, false)
+    `;
+    expect(await issue(id, 'kept_name', 'twitch')).toEqual({ code: 'KEPT_CODE', issued: false });
+    const codes = await db.sql`SELECT code, is_primary FROM creator_codes WHERE creator_id = ${id}`;
+    expect(codes).toEqual([{ code: 'KEPT_CODE', is_primary: true }]);
+  });
+
+  it('after a founder takes a name back, gives a neutral code and counts no second sign-up', async () => {
+    const impostor = await creator();
+    const real = await creator();
+    const founderEmail = `founder${made}@example.com`;
+    const [founder] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${founderEmail}, ${founderEmail})
+      RETURNING id
+    `;
+    await db.sql`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
+    expect((await issue(impostor, '@famous', 'youtube')).code).toBe('FAMOUS');
+    expect((await issue(real, 'famous', 'twitch')).code).toBe('FAMOUST');
+    const [famous] = await db.sql<{ id: string }[]>`
+      SELECT id FROM creator_codes WHERE code = 'FAMOUS'
+    `;
+    await app.begin(
+      (tx) =>
+        tx`SELECT reassign_code(${famous?.id ?? ''}, ${real}, 'the real channel', ${founder?.id ?? ''})`,
+    );
+    // The impostor signs in again: not FAMOUSY, a neutral code; the sign-up was counted already.
+    expect(await issue(impostor, '@famous', 'youtube', '00051')).toEqual({
+      code: 'Y00051',
+      issued: true,
+    });
+    const [events] = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM funnel_events
+      WHERE subject_id = ${impostor} AND event = 'creator.code_issued'
+    `;
+    expect(events?.n).toBe(1);
   });
 
   it('issues a code the database accepts for any channel name', async () => {

@@ -9,11 +9,16 @@ export interface IssuedCode {
 
 /**
  * Gives a creator their code at sign-up (plan 9.1 P13, T8): their channel's name, or the first
- * free variant of it (`codeCandidates`), as their primary code. Once only: a creator who already
- * has a primary code gets it back, so a repeated sign-up callback issues nothing new. The creator
- * is locked while it runs; codes are unique however written (`lower(code)`), so two creators
- * asking for the same name at once get it and its next variant. Records `creator.code_issued`,
- * the funnel's sign-up (11.7, S2).
+ * free variant of it (`codeCandidates`), as their primary code, and records `creator.code_issued`,
+ * the funnel's sign-up (11.7, S2). One code per streamer, issued once:
+ * - a creator with a primary code gets it back, so a repeated sign-in issues nothing;
+ * - a creator whose primary was moved away but who still holds another code gets that one made
+ *   primary, not a new one;
+ * - a creator whose code a founder reassigned (P13: a well-known name taken by someone else) gets
+ *   a neutral code, never a new variant of the name, and the sign-up is not counted again.
+ * The creator is locked while it runs; codes are unique however written (`lower(code)`), so two
+ * creators asking for one name at once get it and its next variant. When every variant is taken,
+ * neutral codes are tried with new digits.
  */
 export async function issueCreatorCode(
   sql: postgres.Sql,
@@ -31,28 +36,49 @@ export async function issueCreatorCode(
       SELECT id FROM creators WHERE id = ${input.creatorId} FOR UPDATE
     `;
     if (!creator) throw new Error(`no creator ${input.creatorId}`);
-    const [primary] = await tx<{ code: string }[]>`
-      SELECT code FROM creator_codes WHERE creator_id = ${input.creatorId} AND is_primary
+    const held = await tx<{ id: string; code: string; is_primary: boolean }[]>`
+      SELECT id, code, is_primary FROM creator_codes
+      WHERE creator_id = ${input.creatorId}
+      ORDER BY is_primary DESC, created_at DESC, id DESC
     `;
+    const primary = held.find((c) => c.is_primary);
     if (primary) return { code: primary.code, issued: false };
-    for (const candidate of codeCandidates(
-      input.channelName,
-      input.platform,
-      input.neutral ?? neutralDigits(),
-    )) {
+    const kept = held[0];
+    if (kept) {
+      await tx`UPDATE creator_codes SET is_primary = true WHERE id = ${kept.id}`;
+      return { code: kept.code, issued: false };
+    }
+    const [before] = await tx`
+      SELECT 1 FROM funnel_events
+      WHERE subject_id = ${input.creatorId} AND event = 'creator.code_issued'
+      LIMIT 1
+    `;
+    const claim = async (code: string) => {
       const [row] = await tx<{ code: string }[]>`
         INSERT INTO creator_codes (code, creator_id, is_primary)
-        VALUES (${candidate}, ${input.creatorId}, true)
+        VALUES (${code}, ${input.creatorId}, true)
         ON CONFLICT ((lower(code))) DO NOTHING
         RETURNING code
       `;
-      if (!row) continue;
-      await tx`
-        INSERT INTO funnel_events (subject_id, event, occurred_at, source)
-        VALUES (${input.creatorId}, 'creator.code_issued', ${input.now}, 'sign_up')
-      `;
-      return { code: row.code, issued: true };
+      return row?.code ?? null;
+    };
+    // A creator whose code was taken back gets a neutral one: its name stays with the founder's
+    // choice.
+    const name = before ? '' : input.channelName;
+    for (let round = 0; round < 20; round += 1) {
+      const neutral = round === 0 && input.neutral ? input.neutral : neutralDigits();
+      for (const candidate of codeCandidates(name, input.platform, neutral)) {
+        const code = await claim(candidate);
+        if (!code) continue;
+        if (!before) {
+          await tx`
+            INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+            VALUES (${input.creatorId}, 'creator.code_issued', ${input.now}, 'sign_up')
+          `;
+        }
+        return { code, issued: true };
+      }
     }
-    throw new Error(`no free code for "${input.channelName}"`);
+    throw new Error('no free code: every candidate is taken');
   });
 }

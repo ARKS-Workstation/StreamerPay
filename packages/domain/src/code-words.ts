@@ -1,15 +1,18 @@
 /**
- * Words a creator code may not be or contain (plan 9.1 P13: "a profanity and reserved-name list
- * applies"). Kept here, in capitals, so the rule is one reviewed list. A code is checked after
- * look-alike digits are read as letters (`F4G` reads as `FAG`), so these are written plainly.
+ * Words a creator code may not be, contain or sound like (plan 9.1 P13: "a profanity and
+ * reserved-name list applies"), in capitals. `codeRefusal` (codes.ts) says how each list is
+ * matched; the lists are written plainly, and look-alike spellings are read for them.
  */
 
+/** Our own name, in its spoken forms: refused anywhere in a code, in any spelling. */
+export const OUR_NAME: readonly string[] = ['STREAMERPAY', 'STREAMERSPAY', 'STREAMPAY'];
+
 /**
- * Names that would pass for us or for the platforms (a code spoken on stream must never sound
- * official): refused when the code is the word, or begins with it and adds nothing but digits or
- * underscores.
+ * Words that would pass for us or the platforms when they are the code, or a whole part of it
+ * (between underscores): ADMIN, ADMIN_TEAM, THE_MOD, TWITCH. As part of a longer word they are a
+ * name like any other: ADMINPLAYS, HELPFUL, TWITCHY.
  */
-export const RESERVED_CODES: readonly string[] = [
+export const RESERVED_WORDS: readonly string[] = [
   'ADMIN',
   'ADMINISTRATOR',
   'BILLING',
@@ -23,6 +26,7 @@ export const RESERVED_CODES: readonly string[] = [
   'HELP',
   'MOD',
   'MODERATOR',
+  'MODS',
   'NULL',
   'OFFICIAL',
   'OWNER',
@@ -35,53 +39,88 @@ export const RESERVED_CODES: readonly string[] = [
   'STEAM',
   'SUPPORT',
   'SYSTEM',
+  'TEAM',
   'TEST',
   'TWITCH',
   'UNDEFINED',
   'YOUTUBE',
 ];
 
-/** Our own name: refused anywhere in a code, in any spelling of it. */
-export const RESERVED_ANYWHERE: readonly string[] = ['STREAMERPAY', 'STREAMER_PAY'];
+/**
+ * Words that make any code sound like staff when it begins or ends with them, joined or not:
+ * TWITCHSUPPORT, SUPPORTTEAM, YOUTUBEOFFICIAL, OFFICIALSTAFF.
+ */
+export const STAFF_WORDS: readonly string[] = [
+  'ADMIN',
+  'ADMINISTRATOR',
+  'MODERATOR',
+  'MODERATORS',
+  'OFFICIAL',
+  'STAFF',
+  'SUPPORT',
+];
 
 /**
- * Profanity and slurs that are refused anywhere in a code: long enough that they do not hide
- * inside ordinary words.
+ * Refused anywhere inside a part of a code: words that do not hide inside ordinary names, and
+ * whole phrases (also read across underscores: KILL_YOURSELF).
  */
 export const PROFANE_ANYWHERE: readonly string[] = [
+  'ANALSEX',
   'ASSHOLE',
+  'BEANER',
   'BITCH',
+  'BLOWJOB',
   'BOLLOCK',
   'BUKKAKE',
-  'CHINK',
+  'COCKSUCK',
+  'CUMSHOT',
   'CUNT',
+  'DICKHEAD',
   'DILDO',
+  'DUMBASS',
   'FAGGOT',
   'FUCK',
+  'FVCK',
+  'HEILHITLER',
   'HITLER',
   'JIZZ',
-  'KIKE',
+  'KILLYOURSELF',
   'MOTHERFUCK',
-  'NAZI',
   'NIGGA',
   'NIGGER',
-  'PEDO',
-  'PENIS',
+  'PHUCK',
   'PORN',
   'PUSSY',
   'RETARD',
-  'SHIT',
-  'SLUT',
+  'SIEGHEIL',
+  'SKANK',
   'TRANNY',
-  'TWAT',
   'VAGINA',
-  'WANK',
+  'WETBACK',
+  'WHITEPOWER',
   'WHORE',
 ];
 
 /**
- * Short words that are refused only as a whole part of a code (between underscores or digits,
- * or the whole code), because they hide inside ordinary words: CLASSIC, PEACOCK, GRAPE, ANALYST.
+ * Refused at the start or end of a part, where a word begins or ends, but not in its middle,
+ * where these spellings sit inside ordinary names: SHITGAMER and BULLSHIT, not YAMASHITA;
+ * TWATFACE, not NIGHTWATCH.
+ */
+export const PROFANE_EDGES: readonly string[] = [
+  'BIGCOCK',
+  'BIGDICK',
+  'PENIS',
+  'SHIT',
+  'SLUT',
+  'TWAT',
+];
+
+/** Refused at the start of a part only: TORPEDO and SWANK end with one. */
+export const PROFANE_START: readonly string[] = ['PEDO', 'WANK'];
+
+/**
+ * Refused only as a whole part of a code (with a plural S), because they hide inside ordinary
+ * words and names: CLASSIC, PEACOCK, GRAPE, ANALYST, SUSSEX, PAKISTAN, NAZIA, THERAPIST.
  */
 export const PROFANE_WORDS: readonly string[] = [
   'ANAL',
@@ -89,17 +128,35 @@ export const PROFANE_WORDS: readonly string[] = [
   'ARSE',
   'ASS',
   'BOOB',
-  'BOOBS',
+  'BOOBIE',
+  'CHINK',
   'COCK',
+  'COON',
   'CUM',
   'DICK',
+  'DYKE',
   'FAG',
+  'FAGOT',
+  'GOOK',
+  'KIKE',
+  'KKK',
   'KYS',
+  'MILF',
+  'NAZI',
+  'NIGA',
   'NUDE',
-  'NUDES',
+  'PAKI',
   'RAPE',
+  'RAPED',
+  'RAPIST',
   'SEX',
   'SPIC',
-  'TITS',
+  'THOT',
+  'TIT',
+  'TITTIE',
+  'TITTY',
   'XXX',
 ];
+
+/** Hate numbers: refused as the code or a whole part of it. */
+export const HATE_NUMBERS: readonly string[] = ['1488', '14_88', '88_14'];
