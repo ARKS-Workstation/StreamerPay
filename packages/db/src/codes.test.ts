@@ -1,0 +1,112 @@
+import { CODE_PATTERN, type CodePlatform } from '@sp/domain';
+import fc from 'fast-check';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { issueCreatorCode } from './codes';
+import { useMigratedDatabase } from './test-helpers';
+
+/** Issuing creator codes (plan 9.1 P13, T8) on a real database, as the app role. */
+describe('issuing creator codes', () => {
+  const db = useMigratedDatabase();
+  let app: postgres.Sql;
+  const NOW = new Date('2027-01-10T12:00:00Z');
+  let made = 0;
+
+  beforeAll(async () => {
+    app = postgres(db.url, {
+      prepare: false,
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  });
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+
+  async function creator(): Promise<string> {
+    made += 1;
+    const email = `creator${made}@example.com`;
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+    `;
+    const [row] = await db.sql<{ id: string }[]>`
+      INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, ${`creator_${made}`}) RETURNING id
+    `;
+    return row?.id ?? '';
+  }
+
+  const issue = (
+    creatorId: string,
+    channelName: string,
+    platform: CodePlatform,
+    neutral?: string,
+  ) =>
+    issueCreatorCode(app, {
+      creatorId,
+      channelName,
+      platform,
+      now: NOW,
+      ...(neutral ? { neutral } : {}),
+    });
+
+  it('gives the channel name, once, as the primary code, and records the sign-up', async () => {
+    const id = await creator();
+    expect(await issue(id, 'maya_plays', 'twitch')).toEqual({ code: 'MAYA_PLAYS', issued: true });
+    expect(await issue(id, 'something_else', 'youtube')).toEqual({
+      code: 'MAYA_PLAYS',
+      issued: false,
+    });
+    const codes = await db.sql`SELECT code, is_primary FROM creator_codes WHERE creator_id = ${id}`;
+    expect(codes).toEqual([{ code: 'MAYA_PLAYS', is_primary: true }]);
+    const events = await db.sql<{ source: string; occurred_at: Date }[]>`
+      SELECT source, occurred_at FROM funnel_events
+      WHERE subject_id = ${id} AND event = 'creator.code_issued'
+    `;
+    expect(events).toEqual([{ source: 'sign_up', occurred_at: NOW }]);
+  });
+
+  it('adds the platform letter, then a digit, when the name is taken, however written', async () => {
+    const twitch = await creator();
+    const youtube = await creator();
+    const renamed = await creator();
+    const another = await creator();
+    expect((await issue(twitch, 'Ninja', 'twitch')).code).toBe('NINJA');
+    expect((await issue(youtube, '@ninja', 'youtube')).code).toBe('NINJAY');
+    expect((await issue(renamed, 'NINJA', 'twitch')).code).toBe('NINJAT');
+    expect((await issue(another, 'ninja', 'twitch')).code).toBe('NINJAT2');
+  });
+
+  it('gives two creators asking for one name at once that name and its next variant', async () => {
+    const [a, b] = [await creator(), await creator()];
+    const results = await Promise.all([
+      issue(a, 'race_name', 'twitch'),
+      issue(b, 'race_name', 'twitch'),
+    ]);
+    expect(results.map((r) => r.code).sort()).toEqual(['RACE_NAME', 'RACE_NAMET']);
+  });
+
+  it('gives a neutral code for a profane or reserved name', async () => {
+    expect((await issue(await creator(), 'fuck_this', 'twitch', '00042')).code).toBe('T00042');
+    expect((await issue(await creator(), 'Support', 'youtube', '00043')).code).toBe('Y00043');
+  });
+
+  it('issues a code the database accepts for any channel name', async () => {
+    const names = fc.sample(
+      fc.oneof(
+        fc.stringMatching(/^[a-z0-9_]{4,25}$/),
+        fc.stringMatching(/^[A-Za-z0-9._-]{3,30}$/),
+        fc.string({ maxLength: 30 }),
+      ),
+      { numRuns: 60, seed: 4242 },
+    );
+    const issued: string[] = [];
+    for (const name of names) {
+      const { code } = await issue(await creator(), name, made % 2 ? 'twitch' : 'youtube');
+      expect(code).toMatch(CODE_PATTERN);
+      issued.push(code.toLowerCase());
+    }
+    expect(new Set(issued).size).toBe(issued.length);
+  });
+});

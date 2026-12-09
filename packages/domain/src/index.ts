@@ -111,3 +111,15 @@ export {
   sessionCookieAttributes,
   type SessionCookieAttributes,
 } from './sessions';
+export {
+  CODE_MAX,
+  CODE_MIN,
+  CODE_PATTERN,
+  codeBase,
+  codeCandidates,
+  codeFromName,
+  codeRefusal,
+  neutralDigits,
+  PLATFORM_LETTER,
+  type CodePlatform,
+} from './codes';

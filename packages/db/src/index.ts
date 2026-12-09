@@ -229,3 +229,4 @@ export {
   type EngagementSource,
   type LeadEventOutcome,
 } from './engagement';
+export { issueCreatorCode, type IssuedCode } from './codes';
