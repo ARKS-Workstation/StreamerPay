@@ -108,6 +108,27 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
   expect((await engagement(leadId)).events).toEqual(['lead.join_clicked']);
 });
 
+test('on a slow connection the hand-over leaves at once, so Back still returns to /join', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/join');
+  // Every script file now takes 5 seconds: the page's load (and so the meta refresh) waits for
+  // them. Stylesheets are already loaded from /join, as on a phone.
+  await page.route(/\/_next\/static\/.*\.js(\?|$)/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await route.continue();
+  });
+  const pressed = Date.now();
+  await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
+  await page.waitForURL(/\/auth\/twitch$/, { waitUntil: 'commit' });
+  // Well before any script file could load: the inline script moved on, replacing /join/go.
+  expect(Date.now() - pressed).toBeLessThan(4000);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/join$/);
+});
+
 test('reached through the header’s link, a press still starts the sign-in', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await page.goto('/');
@@ -124,8 +145,12 @@ test('the hand-over page names the platform, links on, and sends a bad one back'
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
-  // A refresh would leave at once: read the page as served.
-  const html = await (await page.request.get('/join/go?provider=twitch&ref=maya')).text();
+  // It would leave at once: read the page as served.
+  const served = await page.request.get('/join/go?provider=twitch&ref=maya');
+  const html = await served.text();
+  // The hand-over script carries this response's nonce, so the CSP lets it run.
+  const nonce = /'nonce-([^']+)'/.exec(served.headers()['content-security-policy'] ?? '')?.[1];
+  expect(html).toContain(`<script nonce="${nonce}">location.replace("/auth/twitch?ref=MAYA")`);
   expect(html).toContain('<meta http-equiv="refresh" content="0;url=/auth/twitch?ref=MAYA"');
   expect(html).toContain('Taking you to Twitch');
   expect(html).toContain('href="/auth/twitch?ref=MAYA"');
