@@ -36,23 +36,41 @@ export async function issueCreatorCode(
       SELECT id FROM creators WHERE id = ${input.creatorId} FOR UPDATE
     `;
     if (!creator) throw new Error(`no creator ${input.creatorId}`);
+    // Locked, so a founder's reassignment of one of them (`reassign_code`) finishes first and a
+    // code it moved away is no longer read as this creator's.
     const held = await tx<{ id: string; code: string; is_primary: boolean }[]>`
       SELECT id, code, is_primary FROM creator_codes
       WHERE creator_id = ${input.creatorId}
       ORDER BY is_primary DESC, created_at DESC, id DESC
+      FOR UPDATE
     `;
-    const primary = held.find((c) => c.is_primary);
-    if (primary) return { code: primary.code, issued: false };
-    const kept = held[0];
-    if (kept) {
-      await tx`UPDATE creator_codes SET is_primary = true WHERE id = ${kept.id}`;
-      return { code: kept.code, issued: false };
-    }
     const [before] = await tx`
       SELECT 1 FROM funnel_events
       WHERE subject_id = ${input.creatorId} AND event = 'creator.code_issued'
       LIMIT 1
     `;
+    // A creator whose first code came from a founder's reassignment signed up all the same.
+    const signedUp = async () => {
+      if (before) return;
+      await tx`
+        INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+        VALUES (${input.creatorId}, 'creator.code_issued', ${input.now}, 'sign_up')
+      `;
+    };
+    const primary = held.find((c) => c.is_primary);
+    if (primary) {
+      await signedUp();
+      return { code: primary.code, issued: false };
+    }
+    const kept = held[0];
+    if (kept) {
+      await tx`
+        UPDATE creator_codes SET is_primary = true
+        WHERE id = ${kept.id} AND creator_id = ${input.creatorId}
+      `;
+      await signedUp();
+      return { code: kept.code, issued: false };
+    }
     const claim = async (code: string) => {
       const [row] = await tx<{ code: string }[]>`
         INSERT INTO creator_codes (code, creator_id, is_primary)
@@ -70,12 +88,7 @@ export async function issueCreatorCode(
       for (const candidate of codeCandidates(name, input.platform, neutral)) {
         const code = await claim(candidate);
         if (!code) continue;
-        if (!before) {
-          await tx`
-            INSERT INTO funnel_events (subject_id, event, occurred_at, source)
-            VALUES (${input.creatorId}, 'creator.code_issued', ${input.now}, 'sign_up')
-          `;
-        }
+        await signedUp();
         return { code, issued: true };
       }
     }

@@ -49,23 +49,36 @@ const TRANSLITERATION: Record<string, string> = {
   Œ: 'OE',
   ß: 'ss',
   ı: 'i',
+  ŧ: 't',
+  Ŧ: 'T',
+  ƶ: 'z',
+  Ƶ: 'Z',
+  ƒ: 'f',
+  Ƒ: 'F',
+  ɨ: 'i',
+  Ɨ: 'I',
+  ĸ: 'k',
+  ȷ: 'j',
 };
+
+const SPELLED_OUT = new RegExp(`[${Object.keys(TRANSLITERATION).join('')}]`, 'g');
 
 /**
  * A channel name as a code: accents dropped (ø, æ, ł and the like spelled out), capitals,
  * anything but letters and digits made an underscore (a YouTube handle's dots and dashes),
- * underscores not doubled or at the ends, cut to 20. Empty when nothing of the name is left. Too short a name is kept as it is: `codeBase`
- * lengthens it.
+ * underscores not doubled or at the ends, cut to 20. Empty when nothing of the name is left. Too
+ * short a name is kept as it is: `codeBase` lengthens it. Decomposed first, so a letter with an
+ * accent on a spelled-out one (Ǿ, ǽ) and Catalan ŀ (l·) are read like the rest.
  */
 export function codeFromName(name: string): string {
   return (
     name
       .replace(/^@/, '')
+      .normalize('NFKD')
+      .replace(SPELLED_OUT, (letter) => TRANSLITERATION[letter] ?? letter)
       // Catalan l·l is one letter pair, not two words.
       .replace(/·/g, '')
-      .replace(/[əƏħĦŋŊɛƐɔƆẞøØæÆłŁđĐðÐþÞœŒßı]/g, (letter) => TRANSLITERATION[letter] ?? letter)
-      .normalize('NFKD')
-      .replace(/[̀-ͯ]/g, '')
+      .replace(/[\u0300-\u036f]/g, '')
       .toUpperCase()
       .replace(/[^A-Z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')

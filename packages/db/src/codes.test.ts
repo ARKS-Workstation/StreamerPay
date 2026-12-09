@@ -37,6 +37,16 @@ describe('issuing creator codes', () => {
     return row?.id ?? '';
   }
 
+  async function makeFounder(): Promise<string> {
+    made += 1;
+    const email = `founder${made}@example.com`;
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+    `;
+    await db.sql`INSERT INTO founders (user_id) VALUES (${user?.id ?? ''})`;
+    return user?.id ?? '';
+  }
+
   const issue = (
     creatorId: string,
     channelName: string,
@@ -83,11 +93,61 @@ describe('issuing creator codes', () => {
 
   it('gives two creators asking for one name at once that name and its next variant', async () => {
     const [a, b] = [await creator(), await creator()];
-    const results = await Promise.all([
-      issue(a, 'race_name', 'twitch'),
-      issue(b, 'race_name', 'twitch'),
+    // A's claim of RACE_NAME is held open, so B's runs into it and must wait for its outcome.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let claimed: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      claimed = resolve;
+    });
+    const first = app.begin(async (tx) => {
+      await tx`
+        INSERT INTO creator_codes (code, creator_id, is_primary) VALUES ('RACE_NAME', ${a}, true)
+      `;
+      claimed();
+      await held;
+    });
+    await ready;
+    const second = issue(b, 'race_name', 'twitch');
+    // B is waiting on A's row: it has not finished while A's transaction is open.
+    const early = await Promise.race([
+      second.then(() => 'finished'),
+      new Promise((resolve) => setTimeout(() => resolve('waiting'), 300)),
     ]);
-    expect(results.map((r) => r.code).sort()).toEqual(['RACE_NAME', 'RACE_NAMET']);
+    expect(early).toBe('waiting');
+    release();
+    await first;
+    expect((await second).code).toBe('RACE_NAMET');
+  });
+
+  it('records the sign-up for a creator whose first code a founder gave them', async () => {
+    const owner = await creator();
+    const given = await creator();
+    const founder = await makeFounder();
+    expect((await issue(owner, 'handed_on', 'twitch')).code).toBe('HANDED_ON');
+    const [code] = await db.sql<{ id: string }[]>`
+      SELECT id FROM creator_codes WHERE code = 'HANDED_ON'
+    `;
+    await app.begin(
+      (tx) => tx`SELECT reassign_code(${code?.id ?? ''}, ${given}, 'their channel', ${founder})`,
+    );
+    expect(await issue(given, 'handed_on', 'youtube')).toEqual({
+      code: 'HANDED_ON',
+      issued: false,
+    });
+    const events = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM funnel_events
+      WHERE subject_id = ${given} AND event = 'creator.code_issued'
+    `;
+    expect(events[0]?.n).toBe(1);
+    await issue(given, 'handed_on', 'youtube');
+    const again = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM funnel_events
+      WHERE subject_id = ${given} AND event = 'creator.code_issued'
+    `;
+    expect(again[0]?.n).toBe(1);
   });
 
   it('uses any name the platform accepted, and a neutral code only when none can be written', async () => {
@@ -109,12 +169,7 @@ describe('issuing creator codes', () => {
   it('after a founder takes a name back, gives a neutral code and counts no second sign-up', async () => {
     const impostor = await creator();
     const real = await creator();
-    const founderEmail = `founder${made}@example.com`;
-    const [founder] = await db.sql<{ id: string }[]>`
-      INSERT INTO users (email, email_normalized) VALUES (${founderEmail}, ${founderEmail})
-      RETURNING id
-    `;
-    await db.sql`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
+    const founder = await makeFounder();
     expect((await issue(impostor, '@famous', 'youtube')).code).toBe('FAMOUS');
     expect((await issue(real, 'famous', 'twitch')).code).toBe('FAMOUST');
     const [famous] = await db.sql<{ id: string }[]>`
@@ -122,7 +177,7 @@ describe('issuing creator codes', () => {
     `;
     await app.begin(
       (tx) =>
-        tx`SELECT reassign_code(${famous?.id ?? ''}, ${real}, 'the real channel', ${founder?.id ?? ''})`,
+        tx`SELECT reassign_code(${famous?.id ?? ''}, ${real}, 'the real channel', ${founder})`,
     );
     // The impostor signs in again: not FAMOUSY, a neutral code; the sign-up was counted already.
     expect(await issue(impostor, '@famous', 'youtube', '00051')).toEqual({
@@ -141,10 +196,12 @@ describe('issuing creator codes', () => {
       fc.oneof(
         fc.stringMatching(/^[a-z0-9_]{4,25}$/),
         fc.stringMatching(/^[A-Za-z0-9._-]{3,30}$/),
-        fc.string({ maxLength: 30 }),
+        // Any Unicode at all: other scripts, accents, emoji, controls.
+        fc.string({ unit: 'binary', maxLength: 30 }),
       ),
       { numRuns: 60, seed: 4242 },
     );
+    expect(names.some((name) => /[^\x00-\x7f]/.test(name))).toBe(true);
     const issued: string[] = [];
     for (const name of names) {
       const { code } = await issue(await creator(), name, made % 2 ? 'twitch' : 'youtube');

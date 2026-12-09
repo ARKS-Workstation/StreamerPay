@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CODE_MAX,
   CODE_PATTERN,
   codeBase,
   codeCandidates,
@@ -42,6 +43,13 @@ describe('creator codes (plan 9.1 P13, T8)', () => {
     expect(codeFromName('Æsir_Œuvre')).toBe('AESIR_OEUVRE');
     expect(codeFromName('Þór_ðoll')).toBe('THOR_DOLL');
     expect(codeFromName('Straße')).toBe('STRASSE');
+    // An accent on a spelled-out letter, and Catalan l·l written either way.
+    expect(codeFromName('Ǿrsted')).toBe('ORSTED');
+    expect(codeFromName('ǽther')).toBe('AETHER');
+    expect(codeFromName('bjǿrn')).toBe('BJORN');
+    expect(codeFromName('Paraŀlel')).toBe('PARALLEL');
+    expect(codeFromName('Paral·lel')).toBe('PARALLEL');
+    expect(codeFromName('ŧƶƒɨĸȷ')).toBe('TZFIKJ');
   });
 
   it('keeps to 3-20 characters: cut long names, lengthen short ones with the platform letter', () => {
@@ -114,13 +122,17 @@ describe('creator codes (plan 9.1 P13, T8)', () => {
           // Enough for any sign-up: the name's variants, then a neutral code's.
           expect(all.length).toBeGreaterThan(1000);
           expect(new Set(all).size).toBe(all.length);
-          for (const code of all.slice(0, 20)) {
-            expect(code).toMatch(CODE_PATTERN);
-            expect(code.length).toBeLessThanOrEqual(20);
-          }
+          for (const code of all) expect(code).toMatch(CODE_PATTERN);
           const base = codeBase(name, platform);
-          if (base) expect(all[0]).toBe(base);
-          else expect(all[0]).toBe(`${platform === 'twitch' ? 'T' : 'Y'}${neutral}`);
+          if (base) {
+            expect(all[0]).toBe(base);
+            // The name's own variants come first, a thousand of them, before any neutral code:
+            // each keeps the name's start (cut to leave room for a suffix of up to 3).
+            const start = base.slice(0, CODE_MAX - 3).replace(/_+$/, '');
+            for (const code of all.slice(0, 1000)) expect(code.startsWith(start)).toBe(true);
+          } else {
+            expect(all[0]).toBe(`${platform === 'twitch' ? 'T' : 'Y'}${neutral}`);
+          }
         },
       ),
       { numRuns: 200 },
