@@ -33,13 +33,10 @@ export const EMAIL_FONT_HEADERS: readonly { key: string; value: string }[] = [
 /**
  * A strict, nonce-based CSP: only our own scripts and styles, and inline ones carrying this
  * request's nonce. Development adds 'unsafe-eval', which React needs there and only there. Forms
- * post only to us, except to the `formTargets` a page names (`/join`'s sign-in hosts).
+ * post only to us, and every redirect of a form's submission stays with us too: `/join`'s press
+ * ends on our own `/join/go` page, which moves on to the platform's sign-in.
  */
-export function contentSecurityPolicy(
-  nonce: string,
-  development: boolean,
-  formTargets: readonly string[] = [],
-): string {
+export function contentSecurityPolicy(nonce: string, development: boolean): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
@@ -51,7 +48,7 @@ export function contentSecurityPolicy(
     "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
-    ["form-action 'self'", ...formTargets].join(' '),
+    "form-action 'self'",
     "frame-ancestors 'none'",
     'upgrade-insecure-requests',
   ].join('; ');

@@ -8,8 +8,9 @@ import { e2eState, withAdmin } from './support/db';
  * `/join` (plan 11.2, T31, design 7.3) in a browser, on the real server and database: the pitch in
  * three short lines and the two platform buttons; a link scanner that opens the link, follows
  * every link on the page, or GETs the start URL records nothing; a person's press is recorded
- * once and goes on, through the page's form policy, to the platform's sign-in host with the
- * token and the referral code. Engagement itself waits for the completed sign-in (M1a.24).
+ * once and goes on, by way of our own `/join/go` page, to the platform's sign-in start with the
+ * token and the referral code, from a direct visit or after the header's link alike. Engagement
+ * itself waits for the completed sign-in (M1a.24).
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -81,35 +82,16 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
   page,
 }) => {
   const { leadId, token } = link('clicker');
-  // The press reaches the real /join/start, which records it and names the sign-in start. That
-  // start comes with M1a.24 and sends the browser on to Twitch; here the answer does it at once.
-  // A form may go there only because /join's policy names Twitch (form-action covers redirects).
-  const starts: string[] = [];
-  await page.route('**/join/start', async (route) => {
-    const response = await route.fetch({ maxRedirects: 0 });
-    // The press carries our own origin, so the CSRF check passes on it alone.
-    expect(route.request().headers()['origin']).toMatch(/^http:\/\/localhost:\d+$/);
-    expect(response.status()).toBe(303);
-    starts.push(response.headers()['location'] ?? '');
-    await route.fulfill({
-      status: 303,
-      headers: { location: 'https://id.twitch.tv/oauth2/authorize?client_id=e2e' },
-    });
-  });
-  // The browser asking Twitch is the proof; that page never loads here (a redirect's target
-  // cannot be answered by the test), so the page is closed once it has asked.
-  const reachedTwitch = page.waitForRequest((request) =>
-    request.url().startsWith('https://id.twitch.tv/oauth2/authorize'),
-  );
   await page.setViewportSize(DESKTOP);
   await page.goto(`/join?t=${encodeURIComponent(token)}&ref=maya`);
   const form = page.locator('main form');
   await expect(form.locator('input[name="t"]')).toHaveValue(token);
   await expect(form.locator('input[name="ref"]')).toHaveValue('MAYA');
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  await reachedTwitch;
-  const started = new URL(starts[0] ?? '', 'http://localhost');
-  expect(started.pathname).toBe('/auth/twitch');
+  // Through /join/go, whose refresh starts the sign-in (built in M1a.24): no form policy stands
+  // between it and the platform's own hosts.
+  await page.waitForURL(/\/auth\/twitch\?/);
+  const started = new URL(page.url());
   expect(started.searchParams.get('t')).toBe(token);
   expect(started.searchParams.get('ref')).toBe('MAYA');
   // The press, not yet engagement (a completed sign-in, 11.7): the sequence goes on.
@@ -117,22 +99,39 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
     events: ['lead.join_clicked'],
     status: 'in_sequence',
   });
-  // Pressed again, on a new page: still one.
-  const context = page.context();
-  await page.close();
-  const second = await context.newPage();
-  await second.route('**/join/start', async (route) => {
-    await route.fetch({ maxRedirects: 0 });
-    await route.fulfill({ status: 303, headers: { location: 'https://id.twitch.tv/oauth2/x' } });
-  });
-  const again = second.waitForRequest((request) =>
-    request.url().startsWith('https://id.twitch.tv/'),
-  );
-  await second.goto(`/join?t=${encodeURIComponent(token)}`);
-  await second.getByRole('button', { name: 'Sign in with Twitch' }).click();
-  await again;
-  await second.close();
+  // Back returns to /join, not to the hand-over page (which would only send them on again).
+  await page.goBack();
+  await expect(page).toHaveURL(/\/join\?t=/);
+  // Pressed again: still one.
+  await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
+  await page.waitForURL(/\/auth\/twitch\?/);
   expect((await engagement(leadId)).events).toEqual(['lead.join_clicked']);
+});
+
+test('reached through the header’s link, a press still starts the sign-in', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/');
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'For streamers' })
+    .click();
+  await expect(page).toHaveURL(/\/join$/);
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await page.waitForURL(/\/auth\/google$/);
+});
+
+test('the hand-over page names the platform, links on, and sends a bad one back', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  // A refresh would leave at once: read the page as served.
+  const html = await (await page.request.get('/join/go?provider=twitch&ref=maya')).text();
+  expect(html).toContain('<meta http-equiv="refresh" content="0;url=/auth/twitch?ref=MAYA"');
+  expect(html).toContain('Taking you to Twitch');
+  expect(html).toContain('href="/auth/twitch?ref=MAYA"');
+  expect(html).toMatch(/<meta name="robots" content="noindex, nofollow"/);
+  await page.goto('/join/go?provider=myspace');
+  await expect(page).toHaveURL(/\/join$/);
 });
 
 test('refuses a press posted from another site', async ({ request }) => {

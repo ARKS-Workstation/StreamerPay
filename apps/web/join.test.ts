@@ -70,14 +70,16 @@ describe('/join/start (plan 11.2)', () => {
     const response = await press({ provider: 'twitch', t: token, ref: 'maya' });
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(
-      `/auth/twitch?t=${encodeURIComponent(token)}&ref=MAYA`,
+      `/join/go?provider=twitch&t=${encodeURIComponent(token)}&ref=MAYA`,
     );
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await pressed()).toHaveLength(1);
     // Not yet engaged: that is a completed sign-in (11.7).
     expect(await engaged()).toHaveLength(0);
     const again = await press({ provider: 'google', t: token });
-    expect(again.headers.get('location')).toBe(`/auth/google?t=${encodeURIComponent(token)}`);
+    expect(again.headers.get('location')).toBe(
+      `/join/go?provider=google&t=${encodeURIComponent(token)}`,
+    );
     expect(await pressed()).toHaveLength(1);
   });
 
@@ -91,7 +93,7 @@ describe('/join/start (plan 11.2)', () => {
     ]) {
       const response = await press({ provider: 'twitch', t, ref: 'not a code!' });
       expect(response.status).toBe(303);
-      expect(response.headers.get('location')).toBe('/auth/twitch');
+      expect(response.headers.get('location')).toBe('/join/go?provider=twitch');
     }
     const [after] = await db.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM funnel_events`;
     expect(after?.n).toBe(before?.n);
