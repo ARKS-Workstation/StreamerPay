@@ -123,8 +123,11 @@ export interface QueuedMessage {
   sentAt: Date | null;
   cancelledAt: Date | null;
   cancelReason: MessageCancelReason | null;
-  /** A try failed in a way that leaves open whether Resend accepted it. */
-  maybeSentAt: Date | null;
+  /**
+   * The start of its first try that may have reached Resend (one not withdrawn), or null: it may
+   * then have been received, so it is only ever sent again under its own key.
+   */
+  maybeSentSince: Date | null;
   createdAt: Date;
 }
 
@@ -143,13 +146,18 @@ export class MessageBusyError extends Error {
 export async function lockMessage(
   tx: postgres.TransactionSql,
   id: string,
+  /** The caller's own try, recorded just before (`recordSendAttempt`): not an earlier one. */
+  ownAttempt: string | null = null,
 ): Promise<QueuedMessage | null> {
   const [row] = await tx<QueuedMessage[]>`
     SELECT id, recipient, kind, creator_id AS "creatorId", lead_id AS "leadId",
            sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
            idempotency_key AS "idempotencyKey", sent_at AS "sentAt",
            cancelled_at AS "cancelledAt", cancel_reason AS "cancelReason",
-           maybe_sent_at AS "maybeSentAt", created_at AS "createdAt"
+           (SELECT min(a.started_at) FROM message_send_attempts a
+            WHERE a.message_id = messages.id AND NOT a.withdrawn
+              AND (${ownAttempt}::uuid IS NULL OR a.id <> ${ownAttempt}::uuid)) AS "maybeSentSince",
+           created_at AS "createdAt"
     FROM messages WHERE id = ${id}
     FOR UPDATE SKIP LOCKED
   `;
@@ -181,18 +189,31 @@ export async function recordProviderId(
 }
 
 /**
- * Marks an unsent message as possibly received: a try failed in a way that leaves open whether
- * Resend accepted it. Written after that try's transaction rolled back; the first mark stays.
+ * Records a try at sending a message, committed at once, before the send's transaction starts (so
+ * no lock is held while it waits for a connection): a try that dies with the worker still leaves
+ * it. The try withdraws it if it ends without asking Resend, or Resend certainly did not take it.
  */
-export async function markMaybeSent(
-  sql: postgres.Sql | postgres.TransactionSql,
-  id: string,
+export async function recordSendAttempt(
+  sql: postgres.Sql,
+  messageId: string,
   now: Date,
-): Promise<void> {
-  await sql`
-    UPDATE messages SET maybe_sent_at = ${now}
-    WHERE id = ${id} AND maybe_sent_at IS NULL AND sent_at IS NULL AND cancelled_at IS NULL
+): Promise<string> {
+  const [row] = await sql<{ id: string }[]>`
+    INSERT INTO message_send_attempts (message_id, started_at) VALUES (${messageId}, ${now})
+    RETURNING id
   `;
+  if (!row) throw new Error('the send attempt was not recorded');
+  return row.id;
+}
+
+/** Withdraws a try Resend certainly did not accept: rate limited, refused, or never sent. */
+export async function withdrawSendAttempt(sql: postgres.Sql, attemptId: string): Promise<void> {
+  await sql`UPDATE message_send_attempts SET withdrawn = true WHERE id = ${attemptId}`;
+}
+
+/** Forgets a message's tries once it is sent or cancelled: they matter only while it may go. */
+export async function clearSendAttempts(sql: postgres.Sql, messageId: string): Promise<void> {
+  await sql`DELETE FROM message_send_attempts WHERE message_id = ${messageId}`;
 }
 
 /** Records that a queued message will not go, and why. */

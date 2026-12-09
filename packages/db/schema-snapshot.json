@@ -818,6 +818,22 @@
       ],
       "triggers": []
     },
+    "message_send_attempts": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "message_id uuid not null",
+        "started_at timestamptz not null",
+        "withdrawn bool not null default false"
+      ],
+      "constraints": [
+        "message_send_attempts_pkey: PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX message_send_attempts_message ON public.message_send_attempts USING btree (message_id, started_at) WHERE (NOT withdrawn)",
+        "CREATE UNIQUE INDEX message_send_attempts_pkey ON public.message_send_attempts USING btree (id)"
+      ],
+      "triggers": []
+    },
     "message_variants": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -870,8 +886,7 @@
         "provider_id text",
         "cancelled_at timestamptz",
         "created_at timestamptz not null default now()",
-        "cancel_reason text",
-        "maybe_sent_at timestamptz"
+        "cancel_reason text"
       ],
       "constraints": [
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
@@ -1821,6 +1836,7 @@
     "sp_app DELETE devices",
     "sp_app DELETE leads",
     "sp_app DELETE live_status",
+    "sp_app DELETE message_send_attempts",
     "sp_app DELETE notify_signups",
     "sp_app DELETE oauth_identities",
     "sp_app DELETE overlay_tokens",
@@ -1861,6 +1877,7 @@
     "sp_app INSERT ledger_entry_groups",
     "sp_app INSERT licence_tokens",
     "sp_app INSERT live_status",
+    "sp_app INSERT message_send_attempts",
     "sp_app INSERT message_variants",
     "sp_app INSERT messages",
     "sp_app INSERT notify_signups",
@@ -1919,6 +1936,7 @@
     "sp_app SELECT ledger_entry_groups",
     "sp_app SELECT licence_tokens",
     "sp_app SELECT live_status",
+    "sp_app SELECT message_send_attempts",
     "sp_app SELECT message_variants",
     "sp_app SELECT messages",
     "sp_app SELECT notify_signups",
@@ -1997,6 +2015,7 @@
     "sp_app UPDATE leads(wave_id)",
     "sp_app UPDATE licence_tokens(revoked_at)",
     "sp_app UPDATE live_status",
+    "sp_app UPDATE message_send_attempts",
     "sp_app UPDATE message_variants",
     "sp_app UPDATE messages",
     "sp_app UPDATE notify_signups",

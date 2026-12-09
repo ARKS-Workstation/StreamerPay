@@ -136,7 +136,7 @@ export { importLeads, knownAddresses, type NewLead } from './leads';
 export {
   cancelMessage,
   lockMessage,
-  markMaybeSent,
+  clearSendAttempts,
   markMessageSending,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
@@ -144,6 +144,8 @@ export {
   MessageKeyConflictError,
   queueMessage,
   recordProviderId,
+  recordSendAttempt,
+  withdrawSendAttempt,
   type QueuedMessage,
   type QueueMessageInput,
   type TransactionalQueue,

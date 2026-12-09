@@ -33,10 +33,21 @@ REVOKE UPDATE ON lead_waves FROM sp_app;
 GRANT UPDATE (paused_at, pause_reason, paused_by, acknowledged_bounces, acknowledged_complaints,
               cancelled_at, cancel_reason, cancelled_by) ON lead_waves TO sp_app;
 --> statement-breakpoint
--- A try whose failure leaves open whether Resend accepted it (unreachable, a timeout, Resend's own
--- error, an unreadable answer) marks its message: a later email for the same step could then be a
--- second copy. Unsent messages only; the send job writes it after the try's transaction rolled back.
-ALTER TABLE messages ADD COLUMN maybe_sent_at timestamptz;
+-- Each try that is about to ask Resend to send a message, recorded and committed before the
+-- request, so a try that dies with the worker still leaves it. A try Resend certainly did not
+-- accept (a rate limit, a refusal, a send the mailer stopped) is withdrawn. A message with a try
+-- left may have been received: a later email for its step could be a second copy, so it is only
+-- ever sent under its own key, within Resend's 24-hour key window from its first try. No foreign
+-- key: the send's transaction holds the message's row lock while the try is recorded.
+CREATE TABLE message_send_attempts (
+  id uuid PRIMARY KEY DEFAULT uuidv7(),
+  message_id uuid NOT NULL,
+  started_at timestamptz NOT NULL,
+  withdrawn boolean NOT NULL DEFAULT false
+);
+--> statement-breakpoint
+CREATE INDEX message_send_attempts_message ON message_send_attempts (message_id, started_at)
+  WHERE NOT withdrawn;
 --> statement-breakpoint
 -- A sequence email whose send found its wave paused, or the switch off, is held back rather than
 -- sent: 'paused'. Like a refusal on the first try it was never received, so it does not use up the

@@ -163,8 +163,13 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
   /** Runs the deferred jobs once each: new jobs, so they start with no earlier tries. */
   const recheck = async () => {
     for (const id of deferred.splice(0)) {
-      const outcome = await sendQueuedMessage(sendDeps(), id);
-      if (outcome.status === 'held') deferred.push(id);
+      try {
+        const outcome = await sendQueuedMessage(sendDeps(), id);
+        if (outcome.status === 'held') deferred.push(id);
+      } catch {
+        // The deferred job's own retries take it from here.
+        retries.push({ id, tries: 1 });
+      }
     }
   };
   /** The sequence job, then the send jobs it queued: what a minute of the worker does. */
@@ -998,26 +1003,32 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     });
   }
 
-  it('marks a message whose try may have reached Resend, but not one only rate limited', async () => {
-    const markOf = async (leadId: string) =>
-      (
-        await db.sql<{ maybe_sent_at: Date | null }[]>`
-          SELECT maybe_sent_at FROM messages WHERE lead_id = ${leadId}
-        `
-      )[0]?.maybe_sent_at ?? null;
-    // Resend cannot be reached: the email may have gone, so its message is marked.
+  /** The tries of a lead's messages that may have reached Resend (not withdrawn). */
+  const openTries = async (leadId: string) =>
+    (
+      await db.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM message_send_attempts a
+        JOIN messages m ON m.id = a.message_id
+        WHERE m.lead_id = ${leadId} AND NOT a.withdrawn
+      `
+    )[0]?.n ?? 0;
+
+  it('counts a try that may have reached Resend, not one only rate limited, and cancels a held one never taken', async () => {
+    // Resend cannot be reached: the email may have gone, so its try stands.
     const unreachable = await waveOf(1);
     down = true;
     advance(MINUTE);
     await tick();
     down = false;
-    expect(await markOf(unreachable.leads[0]?.id ?? '')).not.toBeNull();
+    expect(await openTries(unreachable.leads[0]?.id ?? '')).toBe(1);
     await retry();
-    // A rate limit (429) means it was not accepted: no mark.
+    // A rate limit (429) means it was not taken: its try is withdrawn. The wave then pauses
+    // before the retry, which is cancelled as held back, not kept as possibly received.
     const limited = await waveOf(1);
+    const lead = limited.leads[0] ?? { id: '', email: '' };
     advance(MINUTE);
     await tickOnly();
-    const [row] = await messagesOf(limited.leads[0]?.id ?? '');
+    const [row] = await messagesOf(lead.id);
     jobs.splice(jobs.indexOf(row?.id ?? ''), 1);
     await drain();
     const ratelimited = createMailer({
@@ -1033,10 +1044,67 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     await expect(
       sendQueuedMessage({ ...sendDeps(), mailer: ratelimited }, row?.id ?? ''),
     ).rejects.toThrow('429');
-    expect(await markOf(limited.leads[0]?.id ?? '')).toBeNull();
-    // Its retry goes once the rate limit passes.
-    await sendQueuedMessage(sendDeps(), row?.id ?? '', 1);
-    expect(sentTo(limited.leads[0]?.email ?? '')).toHaveLength(1);
+    expect(await openTries(lead.id)).toBe(0);
+    await setWavePaused(db.sql, limited.id, true, { founderId, reason: 'Hold', now });
+    expect(await sendQueuedMessage(sendDeps(), row?.id ?? '', 1)).toEqual({
+      status: 'cancelled',
+      reason: 'paused',
+    });
+    // A long pause loses nothing: once resumed, the lead gets E1 once.
+    advance(2 * DAY);
+    await setWavePaused(db.sql, limited.id, false, { founderId, reason: 'Go', now });
+    advance(MINUTE);
+    await tick();
+    expect(sentTo(lead.email)).toHaveLength(1);
+  });
+
+  it('holds an email whose try died with the worker, since that try may have reached Resend', async () => {
+    const wave = await waveOf(1);
+    const lead = wave.leads[0] ?? { id: '', email: '' };
+    advance(MINUTE);
+    await tickOnly();
+    const [row] = await messagesOf(lead.id);
+    jobs.splice(jobs.indexOf(row?.id ?? ''), 1);
+    await drain();
+    // The worker died mid-try: its try was recorded, and nothing else.
+    await db.sql`
+      INSERT INTO message_send_attempts (message_id, started_at) VALUES (${row?.id ?? ''}, ${now})
+    `;
+    await setWavePaused(db.sql, wave.id, true, { founderId, reason: 'Hold', now });
+    expect(await sendQueuedMessage(sendDeps(), row?.id ?? '', 1)).toEqual({
+      status: 'held',
+      hold: 'wave',
+    });
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now });
+  });
+
+  it("never sends past Resend's key window after a hold lifts, even when Resend fails at the end", async () => {
+    const wave = await waveOf(1);
+    const lead = wave.leads[0] ?? { id: '', email: '' };
+    // Try 1 is accepted, its answer lost; the wave pauses for almost the whole window.
+    losingAnswers = true;
+    advance(MINUTE);
+    await tick();
+    losingAnswers = false;
+    await setWavePaused(db.sql, wave.id, true, { founderId, reason: 'Hold', now });
+    await retry();
+    expect(deferred).toHaveLength(1);
+    advance(22 * 60 * MINUTE + 50 * MINUTE);
+    await setWavePaused(db.sql, wave.id, false, { founderId, reason: 'Go', now });
+    // Resend fails from here until after the window: the send job's retries cannot send it then.
+    down = true;
+    await recheck();
+    expect(retries).toHaveLength(1);
+    advance(70 * MINUTE);
+    down = false;
+    await retry();
+    expect((await messagesOf(lead.id)).map((m) => m.cancel_reason)).toEqual(['send_failed']);
+    expect(sentTo(lead.email)).toHaveLength(1);
+    // That give-up held E1 back for a probe: the next lead opens it again.
+    const next = await waveOf(1);
+    advance(SEQUENCE_PROBE_MINUTES * MINUTE);
+    await tick();
+    expect(sentTo(next.leads[0]?.email ?? '')).toHaveLength(1);
   });
 
   it("gives a held email up past Resend's key window, counted as received and alerted", async () => {

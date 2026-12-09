@@ -2,15 +2,17 @@ import type { CompanyIdentity } from '@sp/config';
 import {
   cancelMessage,
   leadSequenceStop,
+  clearSendAttempts,
   lockMessage,
-  markMaybeSent,
   markMessageSending,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
   recipientState,
   recordProviderId,
+  recordSendAttempt,
   SEQUENCE_STOP_CANCEL_REASON,
   sequenceHold,
+  withdrawSendAttempt,
   type Alerter,
   type MessageCancelReason,
   type QueuedMessage,
@@ -100,8 +102,9 @@ export interface SendDeps {
 export const HOLD_RECHECK_SECONDS = 15 * 60;
 
 /**
- * How long such a message may wait: inside the 24 hours Resend keeps an idempotency key, so the
- * send after the hold is answered with the first one if it was accepted. Past it, it is given up.
+ * How long after its first try a message that may have reached Resend may still be sent: inside
+ * the 24 hours Resend keeps an idempotency key, so a repeat is answered with the first email.
+ * Past it, it is given up (`send_failed`).
  */
 export const HOLD_KEY_WINDOW_MS = 23 * 3_600_000;
 
@@ -146,17 +149,24 @@ export async function sendQueuedMessage(
   const now = (deps.clock ?? (() => new Date()))();
   // The alert a failed message raises, once its outcome has committed.
   let failure: { templateId: string; reason: MessageCancelReason; detail: string } | null = null;
+  // This try's record, committed before the transaction (see `recordSendAttempt`). It stands only
+  // if the try asked Resend and got no definite answer: anything else withdraws it.
+  const attemptId = await recordSendAttempt(deps.sql, messageId, now);
+  let askedResend = false;
+  let definiteNo = false;
   let outcome: SendOutcome;
   try {
     outcome = await sendInTransaction();
-  } catch (error) {
-    // A try that may have reached Resend marks the message, outside the rolled-back transaction.
-    if (error instanceof EmailTransportError && error.retryable && error.status !== 429) {
-      await markMaybeSent(deps.sql, messageId, now);
+  } finally {
+    if (!askedResend || definiteNo) {
+      await withdrawSendAttempt(deps.sql, attemptId).catch(() => undefined);
     }
-    throw error;
   }
 
+  // A sent or ended message's tries no longer matter.
+  if (outcome.status !== 'held' && outcome.status !== 'missing') {
+    await clearSendAttempts(deps.sql, messageId).catch(() => undefined);
+  }
   // The outcome is committed first, so it is recorded even when the founders cannot be told (the
   // alert email goes through the same Resend). If the alert cannot be raised, this throws and the
   // job is retried, and the retry raises it again: a failure is never silent.
@@ -167,7 +177,7 @@ export async function sendQueuedMessage(
 
   async function sendInTransaction(): Promise<SendOutcome> {
     return deps.sql.begin(async (tx): Promise<SendOutcome> => {
-      const message = await lockMessage(tx, messageId);
+      const message = await lockMessage(tx, messageId, attemptId);
       if (!message) return { status: 'missing' };
       if (message.sentAt || message.cancelledAt) {
         // A retry after an alert could not be raised raises it again, unless it was told already.
@@ -186,9 +196,9 @@ export async function sendQueuedMessage(
         return { status: 'already_done' };
       }
 
-      // Whether an earlier try may have reached Resend: one failed in a way that leaves it open (the
-      // row's mark), or any earlier try at all, since a try that died with the worker left no mark.
-      const maybeSent = message.maybeSentAt !== null || previousTries > 0;
+      // Whether an earlier try may have reached Resend: one was recorded and not withdrawn (a try
+      // that died with the worker, or failed without a definite answer).
+      const maybeSent = message.maybeSentSince !== null;
       // A refusal then may follow a try Resend accepted with its answer lost, so it is recorded as
       // possibly received: a sequence step is then never sent again (T31).
       const refuse = async (detail: string): Promise<SendOutcome> => {
@@ -214,27 +224,35 @@ export async function sendQueuedMessage(
           await cancelMessage(tx, message.id, reason, now);
           return { status: 'cancelled', reason };
         }
+      }
+
+      // A message that may have reached Resend is only sent again while Resend still knows its
+      // key, which answers a repeat with the first email; past that window a send could be a
+      // second copy, so it is given up, counted as possibly received, and the founders told.
+      if (
+        message.maybeSentSince &&
+        now.getTime() - message.maybeSentSince.getTime() >= HOLD_KEY_WINDOW_MS
+      ) {
+        await cancelMessage(tx, message.id, 'send_failed', now);
+        failure = {
+          templateId: message.templateId,
+          reason: 'send_failed',
+          detail:
+            "its first try may have reached Resend, and Resend's idempotency window has passed",
+        };
+        return { status: 'cancelled', reason: 'send_failed' };
+      }
+
+      if (message.kind === 'sequence' && message.leadId) {
         // Held back while the `lead_waves` switch is off or the lead's wave is paused. One that
         // never reached Resend is cancelled, and the sequence job queues the step again once the
         // hold lifts. One that may have reached it waits under its own key, re-checked every
-        // HOLD_RECHECK_SECONDS without spending a retry, so the send after the hold is answered
-        // with the first if it was accepted; past Resend's key window it is given up.
+        // HOLD_RECHECK_SECONDS without spending a retry, until the window above runs out.
         const hold = await sequenceHold(tx, message.leadId);
         if (hold) {
-          if (!maybeSent) {
-            await cancelMessage(tx, message.id, 'paused', now);
-            return { status: 'cancelled', reason: 'paused' };
-          }
-          const since = message.maybeSentAt ?? now;
-          if (!message.maybeSentAt) await markMaybeSent(tx, message.id, now);
-          if (now.getTime() - since.getTime() < HOLD_KEY_WINDOW_MS) return { status: 'held', hold };
-          await cancelMessage(tx, message.id, 'send_failed', now);
-          failure = {
-            templateId: message.templateId,
-            reason: 'send_failed',
-            detail: `held back past Resend's idempotency window (${hold === 'switch' ? 'the lead_waves switch is off' : "the lead's wave is paused"})`,
-          };
-          return { status: 'cancelled', reason: 'send_failed' };
+          if (maybeSent) return { status: 'held', hold };
+          await cancelMessage(tx, message.id, 'paused', now);
+          return { status: 'cancelled', reason: 'paused' };
         }
       }
 
@@ -266,6 +284,7 @@ export async function sendQueuedMessage(
       try {
         return await tx.savepoint(async (sp): Promise<SendOutcome> => {
           await markMessageSending(sp, message.id, now);
+          askedResend = true;
           const result = await deps.mailer.send({
             kind: template.kind,
             to: message.recipient,
@@ -281,6 +300,16 @@ export async function sendQueuedMessage(
           return { status: 'sent', providerId: result.id };
         });
       } catch (error) {
+        // Resend certainly did not take this try: the mailer stopped or refused it before any
+        // request, Resend refused it (a 4xx), or rate limited it. Its record is withdrawn.
+        if (
+          error instanceof Suppressed ||
+          error instanceof EmailRefusedError ||
+          (error instanceof EmailTransportError &&
+            (error.status === 429 || (!error.retryable && error.status !== 409)))
+        ) {
+          definiteNo = true;
+        }
         if (error instanceof Suppressed) {
           await cancelMessage(tx, message.id, error.reason, now);
           return { status: 'cancelled', reason: error.reason };

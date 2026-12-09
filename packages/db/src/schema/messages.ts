@@ -147,8 +147,6 @@ export const messages = pgTable('messages', {
   /** A queued message that did not go (0025): the streamer's action (T32) or the send pipeline. */
   cancelledAt: at('cancelled_at'),
   cancelReason: text('cancel_reason', { enum: MESSAGE_CANCEL_REASONS }),
-  /** 0029: a try failed in a way that leaves open whether Resend accepted it. */
-  maybeSentAt: at('maybe_sent_at'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
@@ -176,4 +174,12 @@ export const funnelEvents = pgTable('funnel_events', {
   source: text('source').notNull(),
   variantId: uuid('variant_id').references(() => messageVariants.id),
   createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** 0029: each try about to ask Resend to send a message; withdrawn when it certainly was not. */
+export const messageSendAttempts = pgTable('message_send_attempts', {
+  id: id(),
+  messageId: uuid('message_id').notNull(),
+  startedAt: at('started_at').notNull(),
+  withdrawn: boolean('withdrawn').notNull().default(false),
 });

@@ -463,17 +463,50 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await row(id)).toMatchObject({ cancel_reason: 'refused' });
   });
 
-  it('records a refusal on a later try as possibly received, since an earlier try may have gone', async () => {
-    const { id } = await payout('refused-later');
+  it('records a refusal as possibly received only after a try that may have reached Resend', async () => {
     const refusing = mailerOver({
       send: async () => {
         throw new EmailTransportError('Resend refused the message (401)', false, 401);
       },
     });
-    expect(await sendQueuedMessage(deps({ mailer: refusing }), id, 1)).toMatchObject({
+    const answer = (error: EmailTransportError) =>
+      mailerOver({
+        send: async () => {
+          throw error;
+        },
+      });
+    // An earlier try Resend may have taken (unreachable): the refusal may follow a received email.
+    const unreachable = await payout('refused-after-unreachable');
+    await expect(
+      sendQueuedMessage(
+        deps({ mailer: answer(new EmailTransportError('Resend could not be reached', true)) }),
+        unreachable.id,
+      ),
+    ).rejects.toBeInstanceOf(EmailTransportError);
+    expect(await sendQueuedMessage(deps({ mailer: refusing }), unreachable.id, 1)).toMatchObject({
       status: 'refused',
     });
-    expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'refused_maybe_sent' });
+    expect(await row(unreachable.id)).toMatchObject({ cancel_reason: 'refused_maybe_sent' });
+    // An earlier try only rate limited (429) was never taken: a plain refusal.
+    const limited = await payout('refused-after-429');
+    await expect(
+      sendQueuedMessage(
+        deps({
+          mailer: answer(new EmailTransportError('Resend rate limited it (429)', true, 429)),
+        }),
+        limited.id,
+      ),
+    ).rejects.toBeInstanceOf(EmailTransportError);
+    expect(await sendQueuedMessage(deps({ mailer: refusing }), limited.id, 1)).toMatchObject({
+      status: 'refused',
+    });
+    expect(await row(limited.id)).toMatchObject({ cancel_reason: 'refused' });
+    // A message's tries are forgotten once it has ended.
+    expect(
+      await db.sql`
+        SELECT 1 FROM message_send_attempts WHERE message_id IN (${unreachable.id}, ${limited.id})
+      `,
+    ).toHaveLength(0);
   });
 
   it('gives a message up on its last try, and alerts, rather than leave it unsent for good', async () => {
