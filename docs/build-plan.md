@@ -646,7 +646,7 @@ Native crash dumps are not collected in v1. Logs answer the refund question ("do
 Behind the scenes: a lead with the same email moves to "signed up"; a referral code carried through sign-in triggers the confirm-and-lock step (12.1); monitoring subscriptions are created (10.1, 10.2).
 
 **PROPOSED P13, code and link rules:**
-- The code is the channel name in capitals, letters, digits and underscore, 3-20 characters. If another platform's channel already holds it, a platform letter or digit is added. A profanity and reserved-name list applies.
+- The code is the channel name in capitals, letters, digits and underscore, 3-20 characters. If another platform's channel already holds it, a platform letter or digit is added. No word list applies: a name the platform accepted is used as written (owners' decision, 2026-12-09, replacing "a profanity and reserved-name list applies").
 - If a well-known channel's name was taken by someone else, an admin may reassign the code only before it has any credited sale, through the database function in 4.2.
 - Game slugs are neutral and permanent (`/games/horror`, `/games/cozy`, `/games/szr`). Display names can change with O1 without breaking any link in an old video.
 
@@ -952,7 +952,7 @@ General guidance, not legal advice; the lawyer's review decides (T52).
 | Licence sharing | Devices per entitlement | Device limit (P11); token bound to the install ID; revoke on abuse |
 | Payout account takeover | Bank-detail change | Re-authentication, email confirmation and a 7-day hold (P10); notice to the old email |
 | Leaked overlay URL | Streamer report | Read-only by design; one-click regenerate |
-| Impersonating a known channel's code | Verified channel ownership; reserved names | Admin reassignment before the code has any credited sale (P13) |
+| Impersonating a known channel's code | Verified channel ownership | Admin reassignment before the code has any credited sale (P13) |
 | Fake channels farming playtest builds | Channel age and activity | Limited-tier rules (P14); one payout identity across accounts |
 | Spoofed chat hits | Request headers | Only verified hits count as evidence (9.8) |
 | Insider error or misuse | Audit log; batch approval | Passkeys, append-only ledger, definer functions for referral and code changes, every console action logged |

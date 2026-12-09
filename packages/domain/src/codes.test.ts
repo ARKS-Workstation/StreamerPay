@@ -8,7 +8,6 @@ import {
   codeBase,
   codeCandidates,
   codeFromName,
-  codeRefusal,
   neutralDigits,
   type CodePlatform,
 } from './codes';
@@ -25,8 +24,6 @@ function take(name: string, platform: CodePlatform, neutral: string, count: numb
 
 const first = (name: string, platform: CodePlatform = 'twitch', neutral = '48213', count = 4) =>
   take(name, platform, neutral, count);
-
-const refusal = (name: string) => codeRefusal(codeFromName(name));
 
 describe('creator codes (plan 9.1 P13, T8)', () => {
   it('is the channel name in capitals: letters, digits and underscore', () => {
@@ -67,168 +64,25 @@ describe('creator codes (plan 9.1 P13, T8)', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
-  it('skips a variant the lists refuse, and never runs out', () => {
-    // YOSHIT, JOSH1T and TEST read otherwise: these names go straight to a digit.
-    expect(first('yoshi')).toEqual(['YOSHI', 'YOSHI2', 'YOSHI3', 'YOSHI4']);
-    expect(first('josh1')).toEqual(['JOSH1', 'JOSH12', 'JOSH13', 'JOSH14']);
-    expect(first('tes')).toEqual(['TES', 'TES2', 'TES3', 'TES4']);
-    for (const name of ['yoshi', 'sushi', 'satoshi', 'takeshi', 'kenshi', 'ash1', 'roo']) {
-      expect([...codeCandidates(name, 'twitch', '48213')].length).toBeGreaterThan(1000);
-    }
+  it('uses the name as the platform accepted it: no word is refused or changed', () => {
+    // Owners' decision (2026-12-09): if Twitch or YouTube accepted the name, so do we.
+    expect(first('yoshi')).toEqual(['YOSHI', 'YOSHIT', 'YOSHI2', 'YOSHI3']);
+    expect(first('fuck_this', 'youtube')).toEqual([
+      'FUCK_THIS',
+      'FUCK_THISY',
+      'FUCK_THIS2',
+      'FUCK_THIS3',
+    ]);
+    expect(first('admin')[0]).toBe('ADMIN');
+    expect(first('StreamerPay_Fan')[0]).toBe('STREAMERPAY_FAN');
+    expect(first('Twitch_Support')[0]).toBe('TWITCH_SUPPORT');
+    expect(first('scunthorpe_utd')[0]).toBe('SCUNTHORPE_UTD');
   });
 
-  it('refuses our name in any spelling, and codes that would pass for staff or a platform', () => {
-    for (const name of [
-      'StreamerPay_Fan',
-      'STR3AMERPAY',
-      '5treamerpay',
-      'streamer_p4y',
-      'streamers_pay',
-      'streampay',
-      'admin',
-      'Admin_2',
-      'SUPPORT247',
-      'official',
-      'twitch',
-      'YouTube',
-      'ADM1N',
-      'supp0rt',
-      '0fficial',
-      'tw1tch',
-      'y0utube',
-      'ad_min',
-      'admin_team',
-      'support_team',
-      'the_mod',
-      'Twitch_Support',
-      'TwitchSupport',
-      'YouTube_Official',
-      'Official_Staff',
-      'SteamSupport',
-      'TwitchStaff',
-      'ADMINPLAYS',
-      'MOD_SQUAD_FAN',
-    ]) {
-      expect({ name, refused: refusal(name) }).toEqual({ name, refused: 'reserved' });
-    }
-    expect(first('admin')[0]).toBe('T48213');
-    // A reserved word inside a longer word is a name like any other.
-    for (const name of ['tester', 'helpful_hannah', 'twitchy', 'steampunk', 'modern_gamer']) {
-      expect({ name, refused: refusal(name) }).toEqual({ name, refused: null });
-    }
-  });
-
-  it('refuses profanity, slurs and hate codes, in plurals, compounds and look-alike spellings', () => {
-    for (const name of [
-      'fuckthis',
-      'Sh1t_Happens',
-      'bullshit',
-      'shitgamer',
-      'dick_gamer',
-      'DICKS',
-      'f4g',
-      'xxx_pro',
-      'grammar_nazi',
-      'pedobear',
-      'wanker',
-      'twatface',
-      'KKK',
-      '1488',
-      '14_88',
-      'gamer1488',
-      'SIEGHEIL',
-      'WHITEPOWER',
-      'COON',
-      'GOOK',
-      'DYKE',
-      'PAKI',
-      'BEANER',
-      'WETBACK',
-      'NIGA',
-      'FAGS',
-      'FAGOT',
-      'KILLYOURSELF',
-      'KILL_YOURSELF',
-      'COCKSUCKER',
-      'BIGCOCK',
-      'BIGDICK',
-      'COCKS',
-      'DICKHEAD',
-      'BLOWJOB',
-      'CUMSHOT',
-      'ANALSEX',
-      'TITTIES',
-      'BOOBIES',
-      'MILF',
-      'THOT',
-      'SKANK',
-      'RAPED',
-      'RAPIST',
-      'DUMBASS',
-      'N166ER',
-      'N199A',
-      'F466OT',
-      'S1UT',
-      'FVCK',
-      'PHUCK',
-      'FUUCK',
-      'D_I_C_K',
-      // A long word is refused wherever it is: rare names that hold one get a neutral code.
-      'scunthorpe_utd',
-      'snigger',
-      'pedometer',
-    ]) {
-      expect({ name, refused: refusal(name) }).toEqual({ name, refused: 'profane' });
-    }
-    expect(first('fuckthis', 'youtube')[0]).toBe('Y48213');
-  });
-
-  it('lets ordinary names through that only hold such letters', () => {
-    for (const name of [
-      'yamashita',
-      'kinoshita',
-      'matsushita',
-      'yoshito',
-      'ishita_plays',
-      'nightwatch',
-      'smartwatch',
-      'saltwater',
-      'cat_watcher',
-      'torpedo_tv',
-      'escape_dog',
-      'swanky_gamer',
-      'swank_gaming',
-      'sushi_time',
-      'push_it_real',
-      'fish_it',
-      'kashi_tv',
-      'banana_zip',
-      'nazia_plays',
-      'who_reads',
-      'fire_tardis',
-      'therapist',
-      'josh17',
-      'dash17',
-      'ash17',
-      'naz123',
-      'naz_1',
-      'open15',
-      'classic_gamer',
-      'peacock',
-      'grapefruit',
-      'analytics',
-      'sussex',
-      'cocktail',
-      'pakistan_gamer',
-      'cunningham',
-      'maya_plays',
-    ]) {
-      expect({ name, refused: refusal(name) }).toEqual({ name, refused: null });
-    }
-  });
-
-  it('gives a neutral code when nothing of the name is left', () => {
+  it('gives a neutral code when nothing of the name can be written in a code', () => {
     expect(first('日本語', 'youtube', '00042', 2)).toEqual(['Y00042', 'Y00042Y']);
+    expect(first('---', 'twitch', '00007', 1)).toEqual(['T00007']);
+    expect(codeBase('日本語', 'twitch')).toBeNull();
     expect(neutralDigits(() => 0.48213)).toBe('48213');
     expect(neutralDigits(() => 0)).toBe('00000');
   });

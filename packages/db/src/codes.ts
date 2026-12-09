@@ -27,7 +27,7 @@ export async function issueCreatorCode(
     channelName: string;
     platform: CodePlatform;
     now: Date;
-    /** Digits for a neutral code (a profane or reserved name); random by default. */
+    /** Digits for a neutral code (a name with nothing to write in a code); random by default. */
     neutral?: string;
   },
 ): Promise<IssuedCode> {

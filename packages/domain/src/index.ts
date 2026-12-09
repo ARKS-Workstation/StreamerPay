@@ -118,7 +118,6 @@ export {
   codeBase,
   codeCandidates,
   codeFromName,
-  codeRefusal,
   neutralDigits,
   PLATFORM_LETTER,
   type CodePlatform,

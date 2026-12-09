@@ -76,9 +76,9 @@ describe('issuing creator codes', () => {
     expect((await issue(youtube, '@ninja', 'youtube')).code).toBe('NINJAY');
     expect((await issue(renamed, 'NINJA', 'twitch')).code).toBe('NINJAT');
     expect((await issue(another, 'ninja', 'twitch')).code).toBe('NINJA2');
-    // A variant the lists refuse is skipped, never the end of the line: YOSHIT reads otherwise.
+    // No word list: the name and its variants are used as they are written.
     expect((await issue(await creator(), '@yoshi', 'youtube')).code).toBe('YOSHI');
-    expect((await issue(await creator(), 'yoshi', 'twitch')).code).toBe('YOSHI2');
+    expect((await issue(await creator(), 'yoshi', 'twitch')).code).toBe('YOSHIT');
   });
 
   it('gives two creators asking for one name at once that name and its next variant', async () => {
@@ -90,9 +90,10 @@ describe('issuing creator codes', () => {
     expect(results.map((r) => r.code).sort()).toEqual(['RACE_NAME', 'RACE_NAMET']);
   });
 
-  it('gives a neutral code for a profane or reserved name', async () => {
-    expect((await issue(await creator(), 'fuck_this', 'twitch', '00042')).code).toBe('T00042');
-    expect((await issue(await creator(), 'Support', 'youtube', '00043')).code).toBe('Y00043');
+  it('uses any name the platform accepted, and a neutral code only when none can be written', async () => {
+    expect((await issue(await creator(), 'fuck_this', 'twitch', '00042')).code).toBe('FUCK_THIS');
+    expect((await issue(await creator(), 'Support', 'youtube', '00043')).code).toBe('SUPPORT');
+    expect((await issue(await creator(), '日本語', 'youtube', '00044')).code).toBe('Y00044');
   });
 
   it('gives a creator one code: a kept one is made primary, not a new one issued', async () => {
