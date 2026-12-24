@@ -11,13 +11,10 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
 import type { ShortcutLinks } from '../dashboard-ui/shortcuts';
-import { currentCreator, type CurrentCreator } from './creator';
+import { currentCreator, hasDashboard, type DashboardCreator } from './creator';
 import { webSql } from './db';
 import { webPublicOrigin } from './env';
 import { CHANNEL_CHECK_PATH, TERMS_PATH } from './join';
-
-/** A creator who has finished signing up: they have a code. */
-export type DashboardCreator = CurrentCreator & { code: string };
 
 /** The creator the request comes from, whatever step they are at; read once per request. */
 const requestCreator = cache(async () => currentCreator(await headers()));
@@ -31,9 +28,8 @@ const requestCreator = cache(async () => currentCreator(await headers()));
 export const dashboardCreator = cache(async (): Promise<DashboardCreator> => {
   const creator = await requestCreator();
   if (!creator) redirect(JOIN_PATH);
-  if (creator.code === null) redirect(CHANNEL_CHECK_PATH);
-  if (creator.agreedTerms.length === 0) redirect(TERMS_PATH);
-  return { ...creator, code: creator.code };
+  if (!hasDashboard(creator)) redirect(creator.code === null ? CHANNEL_CHECK_PATH : TERMS_PATH);
+  return creator;
 });
 
 /** What the frame around every dashboard page needs to know. */

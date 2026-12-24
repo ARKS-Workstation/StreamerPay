@@ -262,6 +262,7 @@ export {
   type ProvedChannel,
   type SignedInCreator,
 } from './sign-in';
+export { recordSighting, SIGHTINGS_PER_DAY, type Sighting } from './sightings';
 export { agreedVersions, agreeToTerms, lastAgreed, type AgreedDocument } from './terms';
 export {
   CHANNEL_CHECK_DAYS,

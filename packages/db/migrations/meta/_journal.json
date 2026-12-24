@@ -283,6 +283,13 @@
       "breakpoints": true
     },
     {
+      "idx": 43,
+      "version": "7",
+      "when": 1797605000000,
+      "tag": "0043_sightings_daily",
+      "breakpoints": true
+    },
+    {
       "idx": 50,
       "version": "7",
       "when": 1797610000000,

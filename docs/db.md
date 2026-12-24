@@ -140,7 +140,7 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 - **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
 - **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default (The founder queue, below).
 - **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when (and, for the status banner from `0018`, set its message, level and link); the console writes the audit log (M0.25).
-- **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
+- **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version. The web app's proxy writes them (`noteSighting`, `recordSighting`), only for a signed-in creator who has a dashboard: each browser and network once a day (UTC, `0043`), at most 50 new ones a day per person. `seen_at` is the first visit of that day, so a check counts whole days. The application cannot change or delete a row.
 
 ### Twitch subscriptions
 

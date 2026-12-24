@@ -15,6 +15,12 @@ export interface CurrentCreator {
   agreedTerms: string[];
 }
 
+/** A creator who has finished signing up, and so has a dashboard: with a code, and the terms. */
+export type DashboardCreator = CurrentCreator & { code: string };
+
+export const hasDashboard = (creator: CurrentCreator): creator is DashboardCreator =>
+  creator.code !== null && creator.agreedTerms.length > 0;
+
 /**
  * The creator a request is signed in as, or null for a visitor, a buyer or a closed account. A
  * database that cannot answer is an error here, unlike `currentViewer`: a page about the creator

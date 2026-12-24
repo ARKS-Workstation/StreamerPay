@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { DEVICE_COOKIE_NAME, deviceHash } from '@sp/domain';
 
 import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf, goLive, newCreator, type E2eCreator } from './support/creator';
@@ -75,6 +76,40 @@ test('a section with nothing in it yet says what will be there', async ({ browse
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
     await expectNoAxeViolations(page);
   }
+  await page.context().close();
+});
+
+test('the browser gets its device ID with the dashboard, and not before (plan 13)', async ({
+  browser,
+}) => {
+  const creator = await newCreator();
+  const page = await dashboardOf(browser, creator);
+  const device = async () =>
+    (await page.context().cookies()).find((cookie) => cookie.name === DEVICE_COOKIE_NAME);
+  const seen = () =>
+    withAdmin(
+      (sql) => sql<{ value_hash: string }[]>`
+      SELECT value_hash FROM account_sightings
+      WHERE user_id = ${creator.userId} AND kind = 'device'
+    `,
+    );
+
+  for (const path of ['/', '/games/horror', '/join']) await page.goto(path);
+  expect(await device()).toBeUndefined();
+  await page.goto('/dashboard');
+  const given = await device();
+  expect(given).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Lax' });
+  const days = ((given?.expires ?? 0) - Date.now() / 1000) / 86_400;
+  expect(Math.round(days)).toBe(90);
+
+  // It stays the same number, with the same end, and only its hash is with us.
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await page.goto('/dashboard/money');
+  expect(await device()).toEqual(given);
+  await expect
+    .poll(async () => (await seen()).map((row) => row.value_hash))
+    .toEqual([deviceHash(given?.value ?? '')]);
   await page.context().close();
 });
 

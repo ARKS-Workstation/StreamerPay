@@ -22,6 +22,7 @@ import {
   FRAMEABLE_PREFIX,
   type PolicyOpening,
 } from './lib/security-headers';
+import { noteSighting } from './lib/sightings';
 import { logVisit } from './lib/visits';
 
 /**
@@ -43,7 +44,8 @@ async function policyOpening(pathname: string): Promise<PolicyOpening> {
  * request that did not come from our own origin (CSRF, plan 3.4 Auth), Server Actions included.
  * A streamer's link applies its code here (plan 6.1 step 1), because a page cannot set a cookie
  * while it renders: the answer sets it, and the page reads it as if the browser had sent it. The
- * visit is logged beside the page (9.3), which never waits for it.
+ * visit is logged beside the page (9.3), which never waits for it. A creator's own dashboard is
+ * noted here too (13), for the same reason: it may give the browser its device ID.
  */
 export async function proxy(
   request: NextRequest,
@@ -88,7 +90,8 @@ export async function proxy(
   const csp = policy(opening);
   headers.set('Content-Security-Policy', csp);
   const visit = link && logVisit({ headers }, link);
-  if (visit) event?.waitUntil(visit.done);
+  const sighting = await noteSighting(request);
+  for (const noted of [visit, sighting]) if (noted) event?.waitUntil(noted.done);
   const applied = link?.applied;
   if (applied) headers.set('cookie', withCodeCookie(headers.get('cookie'), applied));
 
@@ -97,7 +100,9 @@ export async function proxy(
   if (applied) {
     response.headers.append('Set-Cookie', serializeCodeCookie(applied, CODE_COOKIE_SECONDS));
   }
-  if (visit?.setCookie) response.headers.append('Set-Cookie', visit.setCookie);
+  for (const noted of [visit, sighting]) {
+    if (noted?.setCookie) response.headers.append('Set-Cookie', noted.setCookie);
+  }
   // An email preview sets its own, stricter policy, which our console may frame (lib/variants.ts).
   if (!request.nextUrl.pathname.startsWith(FRAMEABLE_PREFIX)) {
     response.headers.set('Content-Security-Policy', csp);

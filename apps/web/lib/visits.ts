@@ -38,14 +38,13 @@ export interface VisitLogOptions {
 
 let ipHashKey: Keyring | undefined;
 
-const webDeps: VisitDeps = {
-  sql: webSql,
-  limiter: webRateLimiter,
-  ipHash: () => (ipHashKey ??= loadKeyrings().ipHash),
-};
+/** The IP-hash key, loaded once. */
+export const webIpHash = (): Keyring => (ipHashKey ??= loadKeyrings().ipHash);
+
+const webDeps: VisitDeps = { sql: webSql, limiter: webRateLimiter, ipHash: webIpHash };
 
 export interface LoggedVisit {
-  /** Gives the browser its device ID: when visits keep one and it has none yet. */
+  /** Gives a browser that has no device ID one, where the visit keeps it. */
   setCookie: string | null;
   /** Settles when the log is done with it, and never rejects. The page does not wait for it. */
   done: Promise<void>;

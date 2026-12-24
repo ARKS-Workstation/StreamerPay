@@ -18,6 +18,7 @@
         "account_sightings_value_hash_check: CHECK ((value_hash ~ '^[0-9a-f]{64}$'::text))"
       ],
       "indexes": [
+        "CREATE UNIQUE INDEX account_sightings_daily ON public.account_sightings USING btree (user_id, kind, value_hash, (((seen_at AT TIME ZONE 'UTC'::text))::date))",
         "CREATE UNIQUE INDEX account_sightings_pkey ON public.account_sightings USING btree (id)",
         "CREATE INDEX account_sightings_user ON public.account_sightings USING btree (user_id, seen_at)",
         "CREATE INDEX account_sightings_value ON public.account_sightings USING btree (kind, value_hash, seen_at)"
@@ -2125,7 +2126,6 @@
     "webauthn_challenges_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"
   ],
   "grants": [
-    "sp_app DELETE account_sightings",
     "sp_app DELETE api_idempotency",
     "sp_app DELETE channel_checks",
     "sp_app DELETE channels",
@@ -2300,7 +2300,6 @@
     "sp_app SELECT visits",
     "sp_app SELECT webauthn_challenges",
     "sp_app SELECT worker_heartbeats",
-    "sp_app UPDATE account_sightings",
     "sp_app UPDATE alert_incidents(cleared_at)",
     "sp_app UPDATE alert_incidents(detail)",
     "sp_app UPDATE alert_incidents(last_seen_at)",
