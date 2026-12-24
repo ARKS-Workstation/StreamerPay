@@ -44,6 +44,8 @@ const PAGES: readonly {
   only?: string;
   /** With items in the founder queue; `item` opens the refund review among them. */
   queue?: 'list' | 'item';
+  /** Shown by a script, from this width: there before the image is taken. */
+  ready?: { selector: string; from: number };
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -90,7 +92,13 @@ const PAGES: readonly {
   },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
-  { name: 'terms-creator', path: '/terms/creator', firstScreen: true },
+  {
+    name: 'terms-creator',
+    path: '/terms/creator',
+    firstScreen: true,
+    // The list of sections marks where the reader is once its script runs (from `xl`).
+    ready: { selector: 'nav [aria-current="location"]', from: 1280 },
+  },
   { name: 'about', path: '/about' },
   { name: 'contact', path: '/contact' },
   { name: 'public', path: '/dev/public' },
@@ -336,6 +344,8 @@ for (const theme of ['dark', 'light'] as const) {
             await expect(page.getByRole('dialog')).toBeVisible({ timeout: 500 });
           }).toPass();
         }
+        if (shot.ready && width >= shot.ready.from)
+          await expect(page.locator(shot.ready.selector)).toBeVisible();
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         const file = `${name}-${width}-${theme}.png`;
         const compared = {

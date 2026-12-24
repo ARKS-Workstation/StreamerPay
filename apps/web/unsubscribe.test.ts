@@ -195,6 +195,7 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
     expect(await recipientState(db.sql, address)).toEqual({
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: false },
+      paused: false,
     });
     const [row] = await db.sql<{ source: string }[]>`
       SELECT source FROM suppressions WHERE email_normalized = ${normalizeEmail(address)}
