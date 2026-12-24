@@ -4,6 +4,7 @@ import {
   loadEnvironment,
   publicOrigin,
   twitchWebhookEnvironmentSchema,
+  youTubeWebhookEnvironmentSchema,
 } from '@sp/config';
 import {
   createRateLimiter,
@@ -27,6 +28,7 @@ import { startJobQueue } from './queue';
 import { resendWebhook } from './resend-webhook';
 import { buildServer } from './server';
 import { twitchWebhook } from './twitch-webhook';
+import { youTubeWebhook } from './youtube-webhook';
 
 const env = loadEnvironment(
   baseEnvironmentSchema.extend({
@@ -47,8 +49,10 @@ if (!env.RESEND_WEBHOOK_SECRET && (env.APP_ENV === 'staging' || env.APP_ENV === 
 if (env.RESEND_WEBHOOK_SECRET && !isSvixSecret(env.RESEND_WEBHOOK_SECRET)) {
   throw new Error('RESEND_WEBHOOK_SECRET is malformed: a Svix signing secret of at least 16 bytes');
 }
-// Twitch's webhook, too, exists only with its secret (required in production, plan 10.1).
+// Twitch's webhook and YouTube's, too, exist only with their secret (required in production, plan
+// 10.1, 10.2).
 const { TWITCH_EVENTSUB_SECRET: twitchSecret } = loadEnvironment(twitchWebhookEnvironmentSchema);
+const { YOUTUBE_WEBSUB_SECRET: youTubeSecret } = loadEnvironment(youTubeWebhookEnvironmentSchema);
 
 const keyrings = loadKeyrings();
 const licenceKeys = loadLicenceKeys(loadEnvironment(licenceEnvironmentSchema));
@@ -93,6 +97,7 @@ const app = buildServer({
   webhooks: (scope) => {
     if (resendSecret) resendWebhook({ sql, queue, secret: resendSecret })(scope);
     if (twitchSecret) twitchWebhook({ sql, queue, secret: twitchSecret })(scope);
+    if (youTubeSecret) youTubeWebhook({ sql, secret: youTubeSecret })(scope);
   },
   publicOrigin: publicOrigin(env),
   ...(licenceKeys

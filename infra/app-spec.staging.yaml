@@ -209,6 +209,10 @@ services:
       - key: TWITCH_EVENTSUB_SECRET
         type: SECRET
         scope: RUN_TIME
+      # YouTube's hub signs its notices with it (plan 10.2); the worker has the same value.
+      - key: YOUTUBE_WEBSUB_SECRET
+        type: SECRET
+        scope: RUN_TIME
 workers:
   - name: worker
     github:
@@ -278,6 +282,14 @@ workers:
         type: SECRET
         scope: RUN_TIME
       - key: TWITCH_EVENTSUB_SECRET
+        type: SECRET
+        scope: RUN_TIME
+      # And their YouTube channels (plan 10.2): the key the web app checks channels with, and the
+      # secret YouTube's hub signs its notices to the api with.
+      - key: YOUTUBE_API_KEY
+        type: SECRET
+        scope: RUN_TIME
+      - key: YOUTUBE_WEBSUB_SECRET
         type: SECRET
         scope: RUN_TIME
       # A direct connection whose role reads every table, for pg_dump (plan 3.9).

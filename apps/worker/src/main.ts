@@ -10,6 +10,7 @@ import {
   serviceEnvironmentSchema,
   terms,
   twitchMonitoringEnvironmentSchema,
+  youTubeMonitoringEnvironmentSchema,
 } from '@sp/config';
 import { createAlerter, founderAlertRecipients, postgresSsl, recipientState } from '@sp/db';
 import { createLogger, loadKeyrings } from '@sp/domain';
@@ -48,6 +49,7 @@ import { sequenceTickJob } from './sequence';
 import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
 import { twitchJobs } from './twitch';
 import { watchdogJob } from './watchdog';
+import { youTubeJobs } from './youtube';
 
 /**
  * Worker entry point. DATABASE_URL is the direct connection, not the pool. Jobs are registered
@@ -58,6 +60,7 @@ const emailEnv = loadEnvironment(emailEnvironmentSchema);
 const claudeEnv = loadEnvironment(claudeEnvironmentSchema);
 const backupEnv = loadEnvironment(serviceEnvironmentSchema.extend(backupEnvironmentSchema.shape));
 const twitchEnv = loadEnvironment(twitchMonitoringEnvironmentSchema);
+const youTubeEnv = loadEnvironment(youTubeMonitoringEnvironmentSchema);
 // The weekly dump needs its own direct connection and the backups target; staging and production
 // must have both (plan 3.9).
 const backupTarget = backupStorage(backupEnv);
@@ -158,6 +161,7 @@ await registerJobs(
     // After the send job, whose queue its messages go to.
     sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
+    ...youTubeJobs({ env: youTubeEnv, origin, sql, alerter, log }),
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     queueRulesJob(sql),

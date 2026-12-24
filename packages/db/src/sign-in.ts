@@ -4,6 +4,7 @@ import type postgres from 'postgres';
 import { issueCreatorCode } from './codes';
 import { recordLeadEngaged } from './engagement';
 import { watchTwitchChannel } from './eventsub';
+import { watchYouTubeChannel } from './websub';
 
 /** A platform channel proved by its OAuth sign-in (plan 9.1: Twitch's account is its channel). */
 export interface ProvedChannel {
@@ -253,7 +254,8 @@ export async function nameFromChannel(
 
 /**
  * Records a channel as the creator's, however they proved it, or refreshes its public name and
- * picture. Throws `ChannelTakenError` when it is another creator's.
+ * picture. A YouTube channel also goes on the list of channels to watch (10.2), which the worker
+ * takes up with the hub. Throws `ChannelTakenError` when it is another creator's.
  */
 export async function proveChannel(
   tx: postgres.TransactionSql,
@@ -275,6 +277,9 @@ export async function proveChannel(
     RETURNING id
   `;
   if (!row) throw new ChannelTakenError();
+  if (channel.platform === 'youtube') {
+    await watchYouTubeChannel(tx, { creatorId, channelId: channel.platformChannelId, now });
+  }
 }
 
 async function linkLead(

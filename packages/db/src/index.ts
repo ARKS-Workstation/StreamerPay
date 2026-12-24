@@ -490,3 +490,17 @@ export {
   type BuildFailure,
   type FoundBuild,
 } from './release-checks';
+export {
+  confirmWebSub,
+  denyWebSub,
+  dropEndedWebSubs,
+  dueWebSubs,
+  endWebSub,
+  forgetYouTubeChannel,
+  recordWebSubAsked,
+  recordWebSubFailure,
+  watchYouTubeChannel,
+  webSubHealth,
+  type DueWebSub,
+  type WebSubHealth,
+} from './websub';

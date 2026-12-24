@@ -175,3 +175,21 @@ export {
   type LinkCheckSettings,
   type LinkRefusal,
 } from './link-check';
+export {
+  feedChannel,
+  readWebSubCheck,
+  verifyWebSub,
+  WEBSUB_HUB,
+  WEBSUB_LEASE_SECONDS,
+  webSubCallbacks,
+  webSubHub,
+  WebSubHubError,
+  webSubSettings,
+  webSubSignature,
+  youTubeFeed,
+  type WebSubCheck,
+  type WebSubHub,
+  type WebSubHubSettings,
+  type WebSubRequest,
+  type WebSubSignatureCheck,
+} from './youtube-websub';

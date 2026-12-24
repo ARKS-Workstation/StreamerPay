@@ -23,6 +23,7 @@ import {
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
+import { backoffMs, inLanes } from './lanes';
 import type { TwitchEventOutcome } from './twitch-events';
 
 /**
@@ -44,12 +45,8 @@ export const EVENTSUB_CONFIRM_MINUTES = 10;
 /** A wanted subscription that has not delivered for this long is an alert. */
 export const EVENTSUB_LATE_MINUTES = 60;
 
-/** Subscriptions looked at in one run, and calls made to Twitch at once. */
+/** Subscriptions looked at in one run. */
 const BATCH = 500;
-const LANES = 5;
-
-/** Failures in a row after which a run stops: whatever is wrong is not about one subscription. */
-const MAX_STREAK = 3;
 
 export interface EventSubDeps {
   sql: postgres.Sql;
@@ -70,9 +67,6 @@ export interface EventSubSync {
   removed: number;
   failed: number;
 }
-
-/** The wait after the nth failed try: a minute, doubling to an hour. */
-const backoff = (attempts: number): number => Math.min(2 ** Math.min(attempts, 10), 60) * MINUTE;
 
 /** What makes a subscription ours: its version, our callback and our secret. */
 const settingsOf = ({ secret, callback }: EventSubDeps, type: EventSubType): string =>
@@ -99,7 +93,6 @@ export async function syncEventSub(
   const { sql, helix } = deps;
   const clock = deps.clock ?? (() => new Date());
   const options = { signal };
-  const deadline = performance.now() + (deps.budgetMs ?? 40_000);
   const result: EventSubSync = { made: 0, removed: 0, failed: 0 };
 
   // Asked for at most once a run, and only when Twitch has something we do not know of.
@@ -138,7 +131,7 @@ export async function syncEventSub(
     }
     if (made.outcome === 'limit') throw new EventSubLimitError();
     if (made.outcome === 'exists') throw new Error('Twitch has this subscription already, still');
-    const wait = Math.max(EVENTSUB_CONFIRM_MINUTES * MINUTE, backoff(row.attempts));
+    const wait = Math.max(EVENTSUB_CONFIRM_MINUTES * MINUTE, backoffMs(row.attempts));
     const recorded = await recordEventSubMade(sql, {
       id: row.id,
       twitchId: made.subscription.id,
@@ -169,27 +162,20 @@ export async function syncEventSub(
     limit: BATCH,
   });
   let limited = false;
-  let streak = 0;
-  const lane = async (): Promise<void> => {
-    while (!limited && streak < MAX_STREAK && !signal?.aborted && performance.now() < deadline) {
-      const row = due.shift();
-      if (!row) return;
-      try {
-        await settle(row);
-        streak = 0;
-      } catch (error) {
-        if (error instanceof EventSubLimitError) limited = true;
-        else streak += 1;
-        result.failed += 1;
-        await recordEventSubFailure(sql, {
-          id: row.id,
-          error: error instanceof Error ? error.message : String(error),
-          nextAttemptAt: new Date(clock().getTime() + backoff(row.attempts)),
-        });
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: LANES }, lane));
+  await inLanes(due, {
+    work: settle,
+    ends: (error) => (limited ||= error instanceof EventSubLimitError),
+    failed: async (row, error) => {
+      result.failed += 1;
+      await recordEventSubFailure(sql, {
+        id: row.id,
+        error: error instanceof Error ? error.message : String(error),
+        nextAttemptAt: new Date(clock().getTime() + backoffMs(row.attempts)),
+      });
+    },
+    budgetMs: deps.budgetMs ?? 40_000,
+    signal,
+  });
   await reportHealth(deps, clock(), limited, result.made);
   return result;
 }

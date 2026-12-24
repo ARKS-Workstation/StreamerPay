@@ -62,6 +62,7 @@ const REQUIRED: Record<string, string[]> = {
     'SEALING_KEYS',
     'RESEND_WEBHOOK_SECRET',
     'TWITCH_EVENTSUB_SECRET',
+    'YOUTUBE_WEBSUB_SECRET',
   ],
   worker: [
     'APP_ENV',
@@ -79,6 +80,8 @@ const REQUIRED: Record<string, string[]> = {
     'TWITCH_CLIENT_ID',
     'TWITCH_CLIENT_SECRET',
     'TWITCH_EVENTSUB_SECRET',
+    'YOUTUBE_API_KEY',
+    'YOUTUBE_WEBSUB_SECRET',
     'BACKUP_DATABASE_URL',
     'SPACES_ENDPOINT',
     'BACKUPS_BUCKET',

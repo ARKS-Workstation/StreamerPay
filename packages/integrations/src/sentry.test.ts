@@ -62,5 +62,12 @@ describe('Sentry (plan 3.8)', () => {
     expect(redactTokenUrl(`https://streamerpay.example/notify/confirm?t=${'A'.repeat(43)}`)).toBe(
       'https://streamerpay.example/notify/confirm[redacted]',
     );
+    // Where the WebSub hub calls: whoever knew the address could end the subscription.
+    const callback = '/webhooks/youtube/3f0c7a52-6a0e-4d0c-9d1c-5b1f6a7e8c90';
+    expect(redactTokenUrl(callback)).toBe('/webhooks/youtube[redacted]');
+    expect(redactTokenUrl(`${callback}?hub.mode=subscribe&hub.challenge=1`)).toBe(
+      '/webhooks/youtube[redacted]',
+    );
+    expect(redactTokenUrl('/webhooks/twitch')).toBe('/webhooks/twitch');
   });
 });

@@ -508,42 +508,57 @@ export const assetsEnvironmentSchema = z
 export type AssetsEnvironment = z.infer<typeof assetsEnvironmentSchema>;
 
 /**
- * What Twitch signs its EventSub messages with (plan 10.1): made by the owners, given to Twitch
- * with every subscription, and checked by the api on every message. Twitch takes 10 to 100 ASCII
- * characters; fewer than 32 would be guessable.
+ * A secret that we choose and an outside service signs its messages to us with: made by the owners,
+ * and the same on the api, which checks the messages, and the worker, which hands it to the
+ * service. Twitch takes 10 to 100 ASCII characters and WebSub fewer than 200; fewer than 32 would
+ * be guessable.
  */
-const eventSubSecret = z
+const signingSecret = z
   .string()
   .regex(/^[\x21-\x7e]{32,100}$/, '32 to 100 ASCII characters without spaces')
   .optional();
 
-const eventSubSecretInProduction = (
-  env: { APP_ENV: string; TWITCH_EVENTSUB_SECRET?: string | undefined },
-  context: z.RefinementCtx,
-) => {
-  if (env.APP_ENV === 'production' && !env.TWITCH_EVENTSUB_SECRET) {
-    context.addIssue({
-      code: 'custom',
-      path: ['TWITCH_EVENTSUB_SECRET'],
-      message: 'required in production',
-    });
-  }
-};
+/** Refuses production without the named secret. */
+const neededInProduction =
+  <Name extends string>(name: Name) =>
+  (env: { APP_ENV: string } & Partial<Record<Name, string>>, context: z.RefinementCtx) => {
+    if (env.APP_ENV === 'production' && !env[name]) {
+      context.addIssue({ code: 'custom', path: [name], message: 'required in production' });
+    }
+  };
 
-/** The api's side of Twitch monitoring: `POST /webhooks/twitch` exists only with the secret. */
+/**
+ * The api's side of Twitch monitoring (plan 10.1): `POST /webhooks/twitch` exists only with the
+ * secret Twitch signs its EventSub messages with.
+ */
 export const twitchWebhookEnvironmentSchema = z
-  .object({ APP_ENV: appEnv, TWITCH_EVENTSUB_SECRET: eventSubSecret })
-  .superRefine(eventSubSecretInProduction);
+  .object({ APP_ENV: appEnv, TWITCH_EVENTSUB_SECRET: signingSecret })
+  .superRefine(neededInProduction('TWITCH_EVENTSUB_SECRET'));
 
 /**
  * The worker's side: the application the sign-in uses, whose token makes the subscriptions, and
  * the secret. Production needs all of it; elsewhere, monitoring is off without any part of it.
  */
 export const twitchMonitoringEnvironmentSchema = twitchEnvironmentSchema
-  .extend({ TWITCH_EVENTSUB_SECRET: eventSubSecret })
-  .superRefine(eventSubSecretInProduction);
+  .extend({ TWITCH_EVENTSUB_SECRET: signingSecret })
+  .superRefine(neededInProduction('TWITCH_EVENTSUB_SECRET'));
 
 export type TwitchMonitoringEnvironment = z.infer<typeof twitchMonitoringEnvironmentSchema>;
+/**
+ * The api's side of YouTube monitoring (plan 10.2): `/webhooks/youtube` exists only with the secret
+ * the WebSub hub signs its notices with.
+ */
+export const youTubeWebhookEnvironmentSchema = z
+  .object({ APP_ENV: appEnv, YOUTUBE_WEBSUB_SECRET: signingSecret })
+  .superRefine(neededInProduction('YOUTUBE_WEBSUB_SECRET'));
+
+/** The worker's side: the API key that looks videos up, and the secret. As with Twitch's. */
+export const youTubeMonitoringEnvironmentSchema = youTubeEnvironmentSchema
+  .extend({ YOUTUBE_WEBSUB_SECRET: signingSecret })
+  .superRefine(neededInProduction('YOUTUBE_WEBSUB_SECRET'));
+
+export type YouTubeMonitoringEnvironment = z.infer<typeof youTubeMonitoringEnvironmentSchema>;
+
 /** Where Cloudflare serves Turnstile's widget and checks its tokens. */
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 

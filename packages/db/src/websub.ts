@@ -1,0 +1,203 @@
+import type postgres from 'postgres';
+
+/**
+ * YouTube's WebSub (plan 10.2, migration 0054): our list of the channels whose uploads the hub tells
+ * us about. As with Twitch's EventSub, the list is changed first and the worker then asks the hub,
+ * so whatever is lost between the two is asked for again. The hub answers later, by calling our
+ * callback, which may come before the worker has heard that its request arrived.
+ */
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+/**
+ * Puts a streamer's YouTube channel on the list, in the transaction that proves it is theirs.
+ * Proving it again changes nothing, and after they had left (`forgetYouTubeChannel`) it starts
+ * again. An ID YouTube would not know is passed over, since nothing here may stop a sign-up.
+ */
+export async function watchYouTubeChannel(
+  tx: postgres.TransactionSql,
+  channel: { creatorId: string; channelId: string; now: Date },
+): Promise<void> {
+  await tx`
+    INSERT INTO websub_subscriptions AS s (creator_id, channel_id, waiting_since, next_attempt_at)
+    SELECT c.id, ${channel.channelId}, ${channel.now}, ${channel.now}
+    FROM creators c
+    WHERE c.id = ${channel.creatorId} AND c.status <> 'closed'
+      AND ${channel.channelId} ~ '^UC[A-Za-z0-9_-]{22}$'
+    ON CONFLICT (channel_id) DO UPDATE
+      SET creator_id = EXCLUDED.creator_id, wanted = true, attempts = 0,
+          waiting_since = EXCLUDED.waiting_since, next_attempt_at = EXCLUDED.next_attempt_at
+      WHERE NOT s.wanted OR s.creator_id <> EXCLUDED.creator_id
+  `;
+}
+
+/**
+ * Stops watching a YouTube channel and deletes what watching it had stored (plan 10.6): when its
+ * owner closes their account. False when the channel was not being watched.
+ */
+export async function forgetYouTubeChannel(
+  tx: postgres.TransactionSql,
+  { channelId, now }: { channelId: string; now: Date },
+): Promise<boolean> {
+  const [row] = await tx<{ creatorId: string }[]>`
+    UPDATE websub_subscriptions SET wanted = false, attempts = 0, next_attempt_at = ${now}
+    WHERE channel_id = ${channelId} AND wanted
+    RETURNING creator_id AS "creatorId"
+  `;
+  if (!row) return false;
+  await tx`DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'youtube'`;
+  return true;
+}
+
+/** A subscription there is something to ask the hub about. */
+export interface DueWebSub {
+  id: string;
+  channelId: string;
+  /** Where the hub is to call: the end of our callback's address. */
+  callbackId: string;
+  wanted: boolean;
+  /** Tries since the hub last confirmed it. */
+  attempts: number;
+}
+
+/**
+ * What is due now: subscriptions nobody wants any more, and wanted ones that the hub has not
+ * confirmed, whose lease is half over, or that were asked for with other settings than ours
+ * (`webSubSettings`). Those that have failed least come first, and new ones before those to end.
+ */
+export async function dueWebSubs(
+  sql: Sql,
+  { now, settings, limit }: { now: Date; settings: string; limit: number },
+): Promise<DueWebSub[]> {
+  return sql<DueWebSub[]>`
+    SELECT id, channel_id AS "channelId", callback_id AS "callbackId", wanted, attempts
+    FROM websub_subscriptions
+    WHERE next_attempt_at <= ${now}
+      OR (wanted AND attempts = 0 AND settings IS DISTINCT FROM ${settings})
+    ORDER BY attempts, wanted DESC, next_attempt_at, id
+    LIMIT ${limit}
+  `;
+}
+
+/**
+ * We are about to ask the hub for a subscription, or to end it. Written down first, because the
+ * hub may call our callback before its answer has reached us. Unless it does by `retryAt`, it is
+ * asked again.
+ */
+export async function recordWebSubAsked(
+  sql: Sql,
+  asked: { id: string; settings: string; now: Date; retryAt: Date },
+): Promise<void> {
+  await sql`
+    UPDATE websub_subscriptions
+    SET settings = ${asked.settings}, attempts = attempts + 1, last_error = NULL,
+        waiting_since = least(waiting_since, ${asked.now}), next_attempt_at = ${asked.retryAt}
+    WHERE id = ${asked.id}
+  `;
+}
+
+/** The hub did not take what was asked; the next try is due at `retryAt`. */
+export async function recordWebSubFailure(
+  sql: Sql,
+  failure: { id: string; error: string; retryAt: Date },
+): Promise<void> {
+  // Without a try to its name it has been confirmed meanwhile: the request did arrive.
+  await sql`
+    UPDATE websub_subscriptions
+    SET last_error = ${failure.error.slice(0, 300)}, next_attempt_at = ${failure.retryAt}
+    WHERE id = ${failure.id} AND attempts > 0
+  `;
+}
+
+/**
+ * The hub asks whether we want a subscription: it delivers from now on, for as long as the lease,
+ * and is due again when half of that is over. False when it is not on our list, or no longer
+ * wanted, and the hub should hear so.
+ */
+export async function confirmWebSub(
+  sql: Sql,
+  lease: { callbackId: string; channelId: string; seconds: number; now: Date },
+): Promise<boolean> {
+  const after = (seconds: number) => new Date(lease.now.getTime() + seconds * 1000);
+  const updated = await sql`
+    UPDATE websub_subscriptions s
+    SET confirmed_at = ${lease.now}, lease_until = ${after(lease.seconds)}, attempts = 0,
+        waiting_since = ${after(lease.seconds / 2)}, next_attempt_at = ${after(lease.seconds / 2)},
+        last_error = NULL
+    FROM creators c
+    WHERE c.id = s.creator_id AND c.status <> 'closed' AND s.wanted
+      AND s.callback_id = ${lease.callbackId} AND s.channel_id = ${lease.channelId}
+  `;
+  return updated.count === 1;
+}
+
+/**
+ * The hub says that it does not, or no longer, deliver a subscription. It is asked again when it
+ * was going to be, and one that had been confirmed at once.
+ */
+export async function denyWebSub(
+  sql: Sql,
+  denied: { callbackId: string; channelId: string; reason: string; now: Date },
+): Promise<boolean> {
+  const updated = await sql`
+    UPDATE websub_subscriptions
+    SET confirmed_at = NULL, lease_until = NULL, last_error = ${denied.reason.slice(0, 300)},
+        waiting_since = least(waiting_since, ${denied.now}),
+        next_attempt_at = CASE WHEN attempts > 0 THEN next_attempt_at ELSE ${denied.now} END
+    WHERE callback_id = ${denied.callbackId} AND channel_id = ${denied.channelId}
+  `;
+  return updated.count === 1;
+}
+
+/**
+ * The hub asks whether a subscription may end. It may unless we still want it, and then its row
+ * goes. One we know nothing of may end too: nothing here waits for what it brings.
+ */
+export async function endWebSub(
+  sql: Sql,
+  ended: { callbackId: string; channelId: string },
+): Promise<boolean> {
+  await sql`
+    DELETE FROM websub_subscriptions
+    WHERE callback_id = ${ended.callbackId} AND channel_id = ${ended.channelId} AND NOT wanted
+  `;
+  const [kept] = await sql`
+    SELECT 1 FROM websub_subscriptions WHERE callback_id = ${ended.callbackId}
+  `;
+  return kept === undefined;
+}
+
+/**
+ * Deletes what nobody wants and the hub no longer delivers: subscriptions whose lease is over, and
+ * those it never confirmed, which it will now be told we do not want.
+ */
+export async function dropEndedWebSubs(sql: Sql, now: Date): Promise<number> {
+  const deleted = await sql`
+    DELETE FROM websub_subscriptions
+    WHERE NOT wanted AND (lease_until IS NULL OR lease_until <= ${now})
+  `;
+  return deleted.count;
+}
+
+export interface WebSubHealth {
+  /** Wanted subscriptions the hub should have confirmed before the given time, and has not. */
+  late: number;
+  /** Since when the oldest of them has been due. */
+  lateSince: Date | null;
+  /** When the first of them stops delivering, or did; null when none was ever confirmed. */
+  leaseUntil: Date | null;
+  /** What the hub, or the network, said at the latest failed try of a late one. */
+  lastError: string | null;
+}
+
+export async function webSubHealth(sql: Sql, lateBefore: Date): Promise<WebSubHealth> {
+  const [row] = await sql<WebSubHealth[]>`
+    SELECT count(*)::int AS late, min(waiting_since) AS "lateSince",
+           min(lease_until) AS "leaseUntil",
+           (array_agg(last_error ORDER BY next_attempt_at DESC)
+             FILTER (WHERE last_error IS NOT NULL))[1] AS "lastError"
+    FROM websub_subscriptions
+    WHERE wanted AND waiting_since < ${lateBefore}
+  `;
+  return row ?? { late: 0, lateSince: null, leaseUntil: null, lastError: null };
+}

@@ -300,3 +300,22 @@ export const streamFollowups = pgTable(
   },
   (t) => [primaryKey({ columns: [t.streamId, t.kind] })],
 );
+
+/** What we ask YouTube's WebSub hub to tell us (0054). */
+export const websubSubscriptions = pgTable('websub_subscriptions', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  channelId: text('channel_id').notNull(),
+  callbackId: uuid('callback_id').notNull().defaultRandom(),
+  wanted: boolean('wanted').notNull().default(true),
+  confirmedAt: at('confirmed_at'),
+  leaseUntil: at('lease_until'),
+  settings: text('settings'),
+  waitingSince: at('waiting_since').notNull().defaultNow(),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: at('next_attempt_at').notNull().defaultNow(),
+  lastError: text('last_error'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});

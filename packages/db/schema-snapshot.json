@@ -2081,6 +2081,43 @@
         "CREATE TRIGGER webauthn_challenges_once BEFORE UPDATE ON public.webauthn_challenges FOR EACH ROW EXECUTE FUNCTION webauthn_challenges_once()"
       ]
     },
+    "websub_subscriptions": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "channel_id text not null",
+        "callback_id uuid not null default gen_random_uuid()",
+        "wanted bool not null default true",
+        "confirmed_at timestamptz",
+        "lease_until timestamptz",
+        "settings text",
+        "waiting_since timestamptz not null default now()",
+        "attempts int4 not null default 0",
+        "next_attempt_at timestamptz not null default now()",
+        "last_error text",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "websub_subscriptions_attempts_check: CHECK ((attempts >= 0))",
+        "websub_subscriptions_callback_id_key: UNIQUE (callback_id)",
+        "websub_subscriptions_channel_id_check: CHECK ((channel_id ~ '^UC[A-Za-z0-9_-]{22}$'::text))",
+        "websub_subscriptions_channel_id_key: UNIQUE (channel_id)",
+        "websub_subscriptions_check: CHECK (((confirmed_at IS NULL) = (lease_until IS NULL)))",
+        "websub_subscriptions_check1: CHECK ((lease_until > confirmed_at))",
+        "websub_subscriptions_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "websub_subscriptions_last_error_check: CHECK ((char_length(last_error) <= 300))",
+        "websub_subscriptions_pkey: PRIMARY KEY (id)",
+        "websub_subscriptions_settings_check: CHECK ((settings ~ '^[0-9a-f]{16}$'::text))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX websub_subscriptions_callback_id_key ON public.websub_subscriptions USING btree (callback_id)",
+        "CREATE UNIQUE INDEX websub_subscriptions_channel_id_key ON public.websub_subscriptions USING btree (channel_id)",
+        "CREATE INDEX websub_subscriptions_creator ON public.websub_subscriptions USING btree (creator_id)",
+        "CREATE INDEX websub_subscriptions_due ON public.websub_subscriptions USING btree (next_attempt_at)",
+        "CREATE UNIQUE INDEX websub_subscriptions_pkey ON public.websub_subscriptions USING btree (id)"
+      ],
+      "triggers": []
+    },
     "worker_heartbeats": {
       "columns": [
         "worker text not null",
@@ -2188,6 +2225,7 @@
     "sp_app DELETE videos",
     "sp_app DELETE visits",
     "sp_app DELETE webauthn_challenges",
+    "sp_app DELETE websub_subscriptions",
     "sp_app INSERT account_sightings",
     "sp_app INSERT alert_incidents",
     "sp_app INSERT api_idempotency",
@@ -2269,6 +2307,7 @@
     "sp_app INSERT videos",
     "sp_app INSERT visits",
     "sp_app INSERT webauthn_challenges",
+    "sp_app INSERT websub_subscriptions",
     "sp_app INSERT worker_heartbeats",
     "sp_app SELECT account_sightings",
     "sp_app SELECT alert_incidents",
@@ -2339,6 +2378,7 @@
     "sp_app SELECT videos",
     "sp_app SELECT visits",
     "sp_app SELECT webauthn_challenges",
+    "sp_app SELECT websub_subscriptions",
     "sp_app SELECT worker_heartbeats",
     "sp_app UPDATE alert_incidents(cleared_at)",
     "sp_app UPDATE alert_incidents(detail)",
@@ -2476,6 +2516,15 @@
     "sp_app UPDATE users",
     "sp_app UPDATE videos",
     "sp_app UPDATE webauthn_challenges(used_at)",
+    "sp_app UPDATE websub_subscriptions(attempts)",
+    "sp_app UPDATE websub_subscriptions(confirmed_at)",
+    "sp_app UPDATE websub_subscriptions(creator_id)",
+    "sp_app UPDATE websub_subscriptions(last_error)",
+    "sp_app UPDATE websub_subscriptions(lease_until)",
+    "sp_app UPDATE websub_subscriptions(next_attempt_at)",
+    "sp_app UPDATE websub_subscriptions(settings)",
+    "sp_app UPDATE websub_subscriptions(waiting_since)",
+    "sp_app UPDATE websub_subscriptions(wanted)",
     "sp_app UPDATE worker_heartbeats",
     "sp_definer INSERT audit_log",
     "sp_definer INSERT referral_voids",

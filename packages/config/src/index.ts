@@ -126,4 +126,7 @@ export {
   releaseToolEnvironmentSchema,
   type BuildsEnvironment,
   type ReleaseToolEnvironment,
+  youTubeMonitoringEnvironmentSchema,
+  youTubeWebhookEnvironmentSchema,
+  type YouTubeMonitoringEnvironment,
 } from './environment';

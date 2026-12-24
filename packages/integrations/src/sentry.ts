@@ -34,14 +34,15 @@ export function scrubEvent(event: SentryEvent): SentryEvent {
 }
 
 /**
- * `/o#<token>`, `/o/<token>`, `/join?ref=...` and the `?t=<token>` of the unsubscribe pages and
- * the notify-me confirmation keep their path but lose the token.
+ * `/o#<token>`, `/o/<token>`, `/join?ref=...`, the `?t=<token>` of the unsubscribe pages and the
+ * notify-me confirmation, and `/webhooks/youtube/<id>?hub...` keep their path but lose the token.
  */
 export function redactTokenUrl(url: string): string {
   return url
     .replace(/(\/o)([#/?][^\s]*)?$/, '$1[redacted]')
     .replace(/(\/join)(\?[^\s#]*)?/, '$1[redacted]')
-    .replace(/(\/unsubscribe(?:\/[a-z-]+)*|\/notify\/confirm)(\?[^\s#]*)?/, '$1[redacted]');
+    .replace(/(\/unsubscribe(?:\/[a-z-]+)*|\/notify\/confirm)(\?[^\s#]*)?/, '$1[redacted]')
+    .replace(/(\/webhooks\/youtube)([/?][^\s]*)?/, '$1[redacted]');
 }
 
 /** Starts Sentry when a DSN is set; returns whether it started. */
