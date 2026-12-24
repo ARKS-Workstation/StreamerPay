@@ -1,6 +1,9 @@
 import type postgres from 'postgres';
 
-/** What the replay tests share: an order that can be played again, and a search of everything kept. */
+/**
+ * What the replay tests share: an order that can be played again, a search of everything kept, and
+ * who became active.
+ */
 
 /** A seeded generator (mulberry32), so that an order that failed can be replayed. */
 export function seeded(seed: number): () => number {
@@ -50,4 +53,28 @@ export async function tablesHolding(
   words: readonly string[],
 ): Promise<string[]> {
   return [...new Set([...(await tablesByWord(sql, words)).values()].flat())];
+}
+
+/** Who has become active, by the row of their account and its one event, which agree. */
+export async function activations(
+  sql: postgres.Sql,
+): Promise<{ who: string; since: Date; source: string }[]> {
+  const rows = await sql<{ who: string; since: Date; source: string }[]>`
+    SELECT c.handle AS who, c.activated_at AS since, f.source
+    FROM creators c FULL JOIN funnel_events f
+      ON f.subject_id = c.id AND f.event = 'creator.activated' AND f.occurred_at = c.activated_at
+    WHERE c.activated_at IS NOT NULL OR f.id IS NOT NULL
+    ORDER BY c.handle
+  `;
+  return [...rows];
+}
+
+/** Nobody is active, for the next replay. */
+export async function forgetActivations(sql: postgres.Sql): Promise<void> {
+  await sql.begin(async (tx) => {
+    // Not even the owner of a table that is only added to can empty it otherwise.
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`DELETE FROM funnel_events`;
+    await tx`UPDATE creators SET activated_at = NULL`;
+  });
 }

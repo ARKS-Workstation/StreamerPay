@@ -700,6 +700,7 @@
       ],
       "indexes": [
         "CREATE INDEX funnel_events_event ON public.funnel_events USING btree (event, occurred_at)",
+        "CREATE UNIQUE INDEX funnel_events_once ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.link_live'::text, 'creator.activated'::text, 'referral.first_recruit_activated'::text]))",
         "CREATE UNIQUE INDEX funnel_events_pkey ON public.funnel_events USING btree (id)",
         "CREATE INDEX funnel_events_subject ON public.funnel_events USING btree (subject_id, occurred_at)"
       ],
@@ -2214,7 +2215,8 @@
         "ip_hmac text",
         "key_version int2",
         "device_hash text",
-        "browser_family text"
+        "browser_family text",
+        "from_viewer bool not null default false"
       ],
       "constraints": [
         "visits_browser_family_check: CHECK ((browser_family ~ '^[a-z_]{1,32}$'::text))",

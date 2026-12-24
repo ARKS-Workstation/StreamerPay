@@ -1,7 +1,8 @@
+import { LINK_EVIDENCE } from '@sp/config';
 import type { BrowserFamily, KeyedHash } from '@sp/domain';
 import type postgres from 'postgres';
 
-/** One opening of a streamer's link, and all that is kept of it (plan 9.3, 10.6). */
+/** One opening of a streamer's link: what is kept of it, with whether a viewer made it (9.3, 10.6). */
 export interface Visit {
   /** The code of the link, whichever code the buyer already carried. */
   codeId: string;
@@ -15,6 +16,14 @@ export interface Visit {
   /** `deviceHash` of the browser's ID; null while visits keep none. */
   deviceHash: string | null;
   browserFamily: BrowserFamily;
+}
+
+/** What tells a streamer opening their own link from a viewer (plan 10.3, P18). It is not kept. */
+export interface Visitor {
+  /** The streamer is signed in on this browser. */
+  isStreamer: boolean;
+  /** The hashes of the address under every key there is: their dashboard knows last month's too. */
+  ipHashes: readonly string[];
 }
 
 export interface VisitOptions {
@@ -32,6 +41,33 @@ export interface VisitOptions {
 /** The start of `at`'s minute: the log is as fine as the plan counts, and no finer. */
 const minuteOf = (at: Date): Date => new Date(Math.floor(at.getTime() / 60_000) * 60_000);
 
+const DAY = 86_400_000;
+
+/**
+ * SQL that is true when somebody else than the streamer made the visit: they are not signed in on
+ * that browser, and their dashboard was not opened from it, or from its address in the last 30
+ * days. Not true of a visit that nothing is known about. A sighting has the time of the first one
+ * on its day, so the day is what counts.
+ */
+function byViewer(
+  tx: postgres.TransactionSql,
+  { codeId, at, deviceHash }: Visit,
+  { isStreamer, ipHashes }: Visitor,
+) {
+  if (isStreamer || (deviceHash === null && ipHashes.length === 0)) return tx`false`;
+  const day = Math.floor(at.getTime() / DAY) - LINK_EVIDENCE.ownAddressDays;
+  return tx`NOT EXISTS (
+    SELECT 1 FROM account_sightings seen
+    JOIN creators c ON c.user_id = seen.user_id
+    JOIN creator_codes own ON own.creator_id = c.id
+    WHERE own.id = ${codeId} AND (
+      (seen.kind = 'device' AND seen.value_hash = ${deviceHash}::text)
+      OR (seen.kind = 'ip' AND seen.value_hash = ANY (${[...ipHashes]}::text[])
+        AND seen.seen_at >= ${new Date(day * DAY)})
+    )
+  )`;
+}
+
 /**
  * Logs a visit per code, tag, game and minute (plan 9.3), unless it is one that is logged already;
  * says whether it wrote. The same browser opening the same link again within the window makes no
@@ -40,6 +76,7 @@ const minuteOf = (at: Date): Date => new Date(Math.floor(at.getTime() / 60_000) 
 export async function recordVisit(
   sql: postgres.Sql,
   visit: Visit,
+  visitor: Visitor,
   { knownBy, reload, windowSeconds }: VisitOptions,
 ): Promise<boolean> {
   const { codeId, tag, gameSlug, ip, deviceHash, browserFamily } = visit;
@@ -59,9 +96,9 @@ export async function recordVisit(
     }
     const written = await tx`
       INSERT INTO visits (code_id, tracking_tag, game_id, occurred_at, ip_hmac, key_version,
-        device_hash, browser_family)
+        device_hash, browser_family, from_viewer)
       SELECT ${codeId}, ${tag}, link.game_id, ${minute}, ${ip?.hash ?? null},
-        ${ip?.keyVersion ?? null}, ${deviceHash}, ${browserFamily}
+        ${ip?.keyVersion ?? null}, ${deviceHash}, ${browserFamily}, ${byViewer(tx, visit, visitor)}
       FROM (SELECT (SELECT id FROM games WHERE slug = ${gameSlug}) AS game_id) link
       WHERE (${gameSlug}::text IS NULL OR link.game_id IS NOT NULL) AND NOT EXISTS (
         SELECT 1 FROM visits v

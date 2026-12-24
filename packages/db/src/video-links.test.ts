@@ -130,6 +130,42 @@ describe('the links under our videos', () => {
     });
   });
 
+  it('make their streamer active once one sells for them (10.3)', async () => {
+    const active = async () => {
+      const [creator] = await db.sql<{ since: Date | null }[]>`
+        SELECT activated_at AS since FROM creators WHERE id = ${creatorId}
+      `;
+      const events = await db.sql<{ event: string; at: Date; source: string }[]>`
+        SELECT event, occurred_at AS at, source FROM funnel_events WHERE subject_id = ${creatorId}
+      `;
+      return { since: creator?.since, events: [...events] };
+    };
+    const [one, two] = [video(), video()];
+    await recordVideo(sql, one, NOW);
+    await recordVideo(sql, two, NOW);
+    // A Short with their code in its words has no link anyone can press (10.5).
+    await look(two.id, 'short', NOW);
+    for (const [found, minute] of [
+      ['none', 0],
+      ['silence', 5],
+      ['nothing', 60],
+    ] as const) {
+      await look(one.id, found, minutes(minute));
+      expect(await active(), found).toEqual({ since: null, events: [] });
+    }
+    // Not while they are suspended: a later look finds it again.
+    await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${creatorId}`;
+    await look(one.id, 'link', minutes(DAY));
+    expect(await active()).toEqual({ since: null, events: [] });
+    await db.sql`UPDATE creators SET status = 'active' WHERE id = ${creatorId}`;
+    await look(one.id, 'link', minutes(30 * DAY));
+    const since = minutes(30 * DAY);
+    const events = [{ event: 'creator.activated', at: since, source: 'link_check' }];
+    expect(await active()).toEqual({ since, events });
+    await look(two.id, 'link', minutes(60 * DAY));
+    expect(await active()).toEqual({ since, events });
+  });
+
   it('are due at once after an edit, and the looks are counted anew', async () => {
     const one = video();
     await recordVideo(sql, one, NOW);

@@ -28,6 +28,7 @@ import {
 } from '@sp/integrations';
 import postgres from 'postgres';
 
+import { activationCheckJob } from './activation';
 import { weeklyDumpJob } from './backup';
 import { founderDigestJob, queueRulesJob, replyChecksJob, urgentQueueJob } from './founder-queue';
 import { freeCopiesJob } from './free-copies';
@@ -180,6 +181,7 @@ await registerJobs(
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
+    activationCheckJob(sql),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),

@@ -96,6 +96,8 @@ export const visits = pgTable('visits', {
   keyVersion: smallint('key_version'),
   deviceHash: text('device_hash'),
   browserFamily: text('browser_family'),
+  /** Somebody else than the streamer opened the link (0090). */
+  fromViewer: boolean('from_viewer').notNull().default(false),
 });
 
 /**

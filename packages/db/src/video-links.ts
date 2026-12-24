@@ -1,6 +1,8 @@
 import { afterLook, type LinkedStreamer, type LinkLook, type VideoLinks } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { recordActivation } from './creator-activation';
+
 /**
  * Whether the links under our videos sell for their streamers (plan 10.2, 10.4, 10.5, migration
  * 0058). `videos.link_status` has the answer: `ok` or `fixed` when one does, `missing` when none
@@ -42,21 +44,24 @@ export async function dueLinkChecks(
 
 /**
  * Puts down what a look at a video's description found, as YouTube gave it at `at`, and gives what
- * is known of its links now. Null, with nothing written, when a later edit made it due again, when
- * another look was quicker, or when the video is gone.
+ * is known of its links now. A video of ours with a link that sells for its streamer makes them
+ * active (10.3). Null, with nothing written, when a later edit made it due again, when another look
+ * was quicker, or when the video is gone.
  */
 export function recordLinkLook(
   sql: postgres.Sql,
   { videoId, look, at }: { videoId: string; look: LinkLook; at: Date },
 ): Promise<VideoLinks | null> {
   return sql.begin(async (tx) => {
-    const [before] = await tx<VideoLinks[]>`
-      SELECT is_short AS "isShort", link_status AS status, code_in_text AS "codeInText",
-             links_looks AS looks
-      FROM videos WHERE platform_video_id = ${videoId} AND links_due_at <= ${at}
-      FOR UPDATE
+    const [video] = await tx<(VideoLinks & { creatorId: string })[]>`
+      SELECT v.creator_id AS "creatorId", v.is_short AS "isShort", v.link_status AS status,
+             v.code_in_text AS "codeInText", v.links_looks AS looks
+      FROM videos v JOIN creators c ON c.id = v.creator_id
+      WHERE v.platform_video_id = ${videoId} AND v.links_due_at <= ${at}
+      FOR NO KEY UPDATE OF c FOR UPDATE OF v
     `;
-    if (!before) return null;
+    if (!video) return null;
+    const { creatorId, ...before } = video;
     const { dueAt, ...after } = afterLook(before, look, at);
     await tx`
       UPDATE videos
@@ -64,6 +69,7 @@ export function recordLinkLook(
           code_in_text = ${after.codeInText}, links_looks = ${after.looks}, links_due_at = ${dueAt}
       WHERE platform_video_id = ${videoId}
     `;
+    if (look.found === 'link') await recordActivation(tx, { creatorId, at, source: 'link_check' });
     return after;
   });
 }

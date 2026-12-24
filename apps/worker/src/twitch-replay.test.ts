@@ -5,11 +5,12 @@ import {
   createAlerter,
   migrate,
   pgBossPolicy,
+  recordVisit,
   TWITCH_EVENT_JOB,
   TWITCH_EVENT_POLICY,
   watchTwitchChannel,
 } from '@sp/db';
-import { createLogger } from '@sp/domain';
+import { createLogger, generateKeyEntry, hashIp, parseKeyring } from '@sp/domain';
 import { twitchHelix } from '@sp/integrations';
 import {
   EVENTSUB,
@@ -26,9 +27,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startJobQueue, type JobQueue } from '../../api/src/queue';
 import { buildServer, type ApiServer } from '../../api/src/server';
 import { twitchWebhook } from '../../api/src/twitch-webhook';
+import { activationCheckJob } from './activation';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
-import { seeded, tablesHolding } from './replay';
+import { activations, forgetActivations, seeded, tablesHolding } from './replay';
 import { streamPollJob } from './stream-poll';
 import { twitchEventHandlers } from './twitch';
 import { twitchEventJob } from './twitch-events';
@@ -36,9 +38,11 @@ import { twitchEventJob } from './twitch-events';
 /**
  * An evening on Twitch, replayed through what runs in production (M1b exit, AT-38): signed
  * EventSub messages go to the api's webhook, the jobs it queues to the worker's handler, and the
- * handler asks a Twitch whose list lags behind, as does the poll every ten minutes. Messages arrive
- * late, twice and out of order, and Twitch does not always answer. However it went, the same must
- * be on record at the end: who is live, the streams of our games, and not one word about any other.
+ * handler asks a Twitch whose list lags behind, as does the poll every ten minutes. Meanwhile people
+ * open the streamers' links, and the activation check runs. Messages arrive late, twice and out of
+ * order, and Twitch does not always answer. However it went, the same must be on record at the end:
+ * who is live, the streams of our games, who became active by them (10.3), and not one word about
+ * any other stream.
  */
 
 const EVENING = Date.parse('2026-12-24T18:00:00.000Z');
@@ -142,16 +146,27 @@ const CHANNELS: Channel[] = [
 ];
 
 /**
- * The streams that are ours, and when each ended. No ID here is a row of zeros: the log's response
- * times (4.445990000000165) would seem to name one.
+ * The streams that are ours, when each ended, and whether a viewer came through the link during it
+ * or up to two hours after. No ID here is a row of zeros: the log's response times
+ * (4.445990000000165) would seem to name one.
  */
 const OURS = [
-  { id: '9173518261', game: 'horror', ended: 120 },
-  { id: '9373518261', game: 'horror', ended: 60 },
-  { id: '9373518262', game: 'horror', ended: 125 },
-  { id: '9373518263', game: null, ended: 180 },
-  { id: '9473518261', game: 'horror', ended: 100 },
+  { id: '9173518261', game: 'horror', ended: 120, link: 'ok' },
+  { id: '9373518261', game: 'horror', ended: 60, link: 'ok' },
+  { id: '9373518262', game: 'horror', ended: 125, link: 'ok' },
+  { id: '9373518263', game: null, ended: 180, link: 'ok' },
+  { id: '9473518261', game: 'horror', ended: 100, link: 'unknown' },
 ];
+
+/** Who opens whose link, and when. */
+const VISITS = [
+  // Before our game is on, and never on a stream of ours.
+  { to: 'mossyrook', at: 20, from: 'a viewer' },
+  { to: 'creakydoor', at: 30, from: 'a viewer' },
+  { to: 'riverrat', at: 170, from: 'a viewer' },
+  // To see that it works.
+  { to: 'teapot', at: 50, from: 'the streamer' },
+] as const;
 
 /** Whatever would say what somebody streams that is not ours, or who the stranger is. */
 const OTHER_GAMES = [
@@ -179,6 +194,8 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
   let twitch: TwitchStandIn;
   let eventJob: JobDefinition<{ eventId: string }>;
   let pollJob: JobDefinition<Record<string, never>>;
+  let checkJob: JobDefinition<Record<string, never>>;
+  const addresses = parseKeyring(generateKeyEntry(1), { min: 32, max: 64 }, 'IP_HASH_KEYS');
   /** Minutes into the evening. */
   let minute = 0;
   const clock = () => new Date(EVENING + minute * MINUTE);
@@ -246,6 +263,7 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     twitch = new TwitchStandIn();
     const helix = twitchHelix(twitch.settings);
     pollJob = streamPollJob({ sql, helix, clock });
+    checkJob = activationCheckJob(sql, clock);
     const handlers = twitchEventHandlers({
       sql,
       helix,
@@ -285,6 +303,8 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     await db.sql`DELETE FROM provider_events`;
     await db.sql`DELETE FROM streams`;
     await db.sql`DELETE FROM live_status`;
+    await db.sql`DELETE FROM visits`;
+    await forgetActivations(db.sql);
 
     const runJobs = async () => {
       const jobs = await boss.fetch<JobEnvelope<{ eventId: string }>>(TWITCH_EVENT_JOB, {
@@ -316,6 +336,28 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
         log.error({ err: error }, 'job failed');
         if (again) actions.push({ at: minute + 1, run: () => runPoll(false) });
       }
+    };
+    const runCheck = () => checkJob.handler({}, { log } as unknown as JobContext);
+    const visit = async ({ to, at, from }: (typeof VISITS)[number]) => {
+      const [code] = await db.sql<{ id: string }[]>`
+        SELECT id FROM creator_codes WHERE code = ${to.toUpperCase()}
+      `;
+      const ip = hashIp(addresses, '203.0.113.80');
+      const written = await recordVisit(
+        sql,
+        {
+          codeId: code?.id ?? '',
+          tag: null,
+          gameSlug: 'horror',
+          at: new Date(EVENING + at * MINUTE),
+          ip,
+          deviceHash: null,
+          browserFamily: 'chrome',
+        },
+        { isStreamer: from === 'the streamer', ipHashes: [ip.hash] },
+        { knownBy: null, reload: false, windowSeconds: 1800 },
+      );
+      expect(written).toBe(true);
     };
     const send = (sent: number, body: object) => {
       if (random() < lost) return;
@@ -350,6 +392,9 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
       }
     }
     for (let at = 5; at < 250; at += 10) actions.push({ at, run: () => runPoll(true) });
+    for (const one of VISITS) actions.push({ at: one.at, run: () => visit(one) });
+    // Every minute in production.
+    for (let at = upTo(3); at < 340; at += 3) actions.push({ at, run: runCheck });
 
     const step = async (at: number, run: (() => Promise<unknown>)[]) => {
       minute = Math.max(minute, at);
@@ -379,7 +424,7 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     minute = 0;
     while (actions.length > 0 || waiting.length > 0) {
       const next = Math.min(...actions.map(({ at }) => at), ...waiting.map(({ at }) => at));
-      if (next > 300) throw new Error('the evening does not end');
+      if (next > 400) throw new Error('the evening does not end');
       // What falls within the same few seconds happens at once.
       const now = actions.filter(({ at }) => at <= next + 0.1);
       actions.splice(0, actions.length, ...actions.filter(({ at }) => at > next + 0.1));
@@ -394,8 +439,10 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
   }
 
   const outcome = async () => {
-    const streams = await db.sql<{ id: string; game: string | null; ended: Date | null }[]>`
-      SELECT s.platform_stream_id AS id, g.slug AS game, s.ended_at AS ended
+    const streams = await db.sql<
+      { id: string; game: string | null; ended: Date | null; link: string }[]
+    >`
+      SELECT s.platform_stream_id AS id, g.slug AS game, s.ended_at AS ended, s.link_status AS link
       FROM streams s LEFT JOIN games g ON g.id = s.game_id ORDER BY s.platform_stream_id
     `;
     const live = await db.sql<{ handle: string; is_live: boolean; since: Date }[]>`
@@ -404,21 +451,34 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     `;
     const minutes = (at: Date | null) => at && (at.getTime() - EVENING) / MINUTE;
     return {
-      streams: streams.map(({ id, game, ended }) => ({ id, game, ended: minutes(ended) })),
+      streams: streams.map((row) => ({ ...row, ended: minutes(row.ended) })),
+      active: (await activations(db.sql)).map((one) => ({ ...one, since: minutes(one.since) })),
       live: live.map((row) => ({ who: row.handle, live: row.is_live, since: minutes(row.since) })),
     };
   };
   /** Within the seconds Twitch takes to say so. */
   const about = (minutes: number) => expect.closeTo(minutes + 0.15, 0);
+  /**
+   * One since our game was on, which we hear of within minutes, and the other since the visit. Not
+   * the streamer whose link only they themself opened, nor the one who never streamed ours.
+   */
+  const expectActive = (active: Awaited<ReturnType<typeof outcome>>['active']) => {
+    expect(active).toEqual([
+      { who: 'mossyrook', since: expect.any(Number), source: 'activation_check' },
+      { who: 'riverrat', since: 170, source: 'activation_check' },
+    ]);
+    // What falls within the same few seconds is handled at once.
+    expect(active[0]?.since).toBeGreaterThanOrEqual(39.9);
+    expect(active[0]?.since).toBeLessThan(57);
+  };
 
   it.each(Array.from({ length: 16 }, (_, seed) => seed))(
     'is detected right in any order, late or twice, and AT-38 holds (order %i)',
     async (seed) => {
       await replay(seed);
-      const { streams, live } = await outcome();
-      expect(streams).toEqual(
-        OURS.map(({ id, game, ended }) => ({ id, game, ended: about(ended) })),
-      );
+      const { streams, live, active } = await outcome();
+      expect(streams).toEqual(OURS.map((ours) => ({ ...ours, ended: about(ours.ended) })));
+      expectActive(active);
       expect(live).toEqual([
         { who: 'blinker', live: false, since: about(33) },
         { who: 'creakydoor', live: false, since: about(150) },
@@ -428,8 +488,8 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
       ]);
       const [followups] = await db.sql<{ n: number }[]>`
         SELECT count(*)::int AS n FROM stream_followups f JOIN streams s ON s.id = f.stream_id
-        WHERE f.due_at = s.ended_at + CASE f.kind WHEN 'recap' THEN interval '1 hour'
-                                                 ELSE interval '0' END
+        WHERE (f.kind = 'recap' AND f.due_at = s.ended_at + interval '1 hour')
+          OR (f.kind = 'activation_check' AND f.done_at IS NOT NULL)
       `;
       expect(followups?.n).toBe(2 * OURS.length);
 
@@ -448,8 +508,9 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     'is put right by the poll when half the messages are lost (order %i)',
     async (seed) => {
       await replay(seed, { lost: 0.5 });
-      const { streams, live } = await outcome();
+      const { streams, live, active } = await outcome();
       expect(live.filter((one) => one.live)).toEqual([]);
+      expectActive(active);
       // Known by its category, a stream is found within ten minutes, and its end within twenty. Of
       // two channels, once both are off.
       for (const { id, game, ended } of OURS) {

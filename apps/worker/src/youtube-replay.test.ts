@@ -29,7 +29,7 @@ import { buildServer, type ApiServer } from '../../api/src/server';
 import { youTubeWebhook } from '../../api/src/youtube-webhook';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
-import { seeded, tablesByWord, tablesHolding } from './replay';
+import { activations, forgetActivations, seeded, tablesByWord, tablesHolding } from './replay';
 import { linkCheckJob } from './youtube-links';
 import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob } from './youtube-notices';
@@ -42,8 +42,8 @@ import { uploadPollJob } from './youtube-uploads';
  * the look at the uploads some time in between. All of them ask a YouTube that does not always
  * answer, and is a little late to know a new video. Notices come late, twice and out of order, or
  * not at all when a stream begins. However it went, the same must be on record at the end: our
- * videos as they are now and whether their links work, who is live, and not one word about any
- * other video.
+ * videos as they are now and whether their links work, who became active by that (10.3), who is
+ * live, and not one word about any other video.
  */
 
 const EVENING = Date.parse('2026-12-24T18:00:00.000Z');
@@ -422,6 +422,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     await db.sql`DELETE FROM websub_subscriptions`;
     await db.sql`DELETE FROM live_status`;
     await db.sql`DELETE FROM youtube_quota`;
+    await forgetActivations(db.sql);
     for (const { creator, id: channelId } of CHANNELS) {
       const watched = { creatorId: creators.get(creator) ?? '', channelId, now: at(0) };
       await sql.begin((tx) => watchYouTubeChannel(tx, watched));
@@ -576,6 +577,12 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
         FROM videos v LEFT JOIN games g ON g.id = v.game_id ORDER BY v.platform_video_id
       `;
       expect([...videos]).toEqual(OURS);
+      // Not who only has their code in the words, or a link that sells for somebody else.
+      expect(await activations(db.sql)).toEqual([
+        { who: 'mossyrook', since: expect.any(Date), source: 'link_check' },
+      ]);
+      const [first] = await activations(db.sql);
+      expect(first?.since.getTime()).toBeGreaterThanOrEqual(at(LINK_WORKS_FROM).getTime());
       const live = await db.sql<typeof LIVE>`
         SELECT c.handle AS creator, l.is_live AS live, l.since
         FROM live_status l JOIN creators c ON c.id = l.creator_id ORDER BY c.handle

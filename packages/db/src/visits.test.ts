@@ -3,7 +3,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { seedCreator, useMigratedDatabase } from './test-helpers';
-import { foldVisits, recordVisit, type Visit, type VisitOptions } from './visits';
+import { foldVisits, recordVisit, type Visit, type Visitor, type VisitOptions } from './visits';
 
 /** The visit log (plan 9.3, 10.6) on a real database, as the app role. */
 
@@ -38,7 +38,11 @@ describe('the visit log', () => {
   /** A visitor of their own; each `open` is one opening of a link by them. */
   const visitor = (ip = '203.0.113.7') => {
     const device = deviceHash(newDeviceId());
-    return (visit: Partial<Visit> = {}, options: Partial<VisitOptions> = {}) =>
+    return (
+      visit: Partial<Visit> = {},
+      options: Partial<VisitOptions> = {},
+      who: Partial<Visitor> = {},
+    ) =>
       recordVisit(
         app,
         {
@@ -51,6 +55,7 @@ describe('the visit log', () => {
           browserFamily: 'chrome',
           ...visit,
         },
+        { isStreamer: false, ipHashes: [hashIp(keyring, ip).hash], ...who },
         { knownBy: 'device', reload: false, windowSeconds: 1800, ...options },
       );
   };
@@ -76,6 +81,86 @@ describe('the visit log', () => {
       key_version: 3,
       device_hash: device,
       browser_family: 'chrome',
+      from_viewer: true,
+    });
+  });
+
+  describe('tells a viewer from the streamer themself (10.3, 12.2, P18)', () => {
+    const HOME = '198.51.100.61';
+    const OLD_KEY = parseKeyring(generateKeyEntry(2), { min: 32, max: 64 }, 'IP_HASH_KEYS');
+    const daysAgo = (n: number, hour = 12) => new Date(Date.UTC(2027, 2, 1 - n, hour));
+    /** The streamer's dashboard was opened from here. */
+    const sighted = async (what: { ip?: string; device?: string }, at: Date, of = 'maya') => {
+      const hash = what.device ?? hashIp(keyring, what.ip ?? HOME).hash;
+      await db.sql`
+        INSERT INTO account_sightings (user_id, kind, value_hash, key_version, seen_at)
+        SELECT user_id, ${what.device ? 'device' : 'ip'}, ${hash}, ${what.device ? null : 3}, ${at}
+        FROM creators WHERE handle = ${of}
+      `;
+    };
+    /** Whether the visit counts as a viewer's. */
+    const isViewer = async (
+      ip: string,
+      visit: Partial<Visit> = {},
+      who: Partial<Visitor> = {},
+    ): Promise<boolean> => {
+      const given = { deviceHash: null, ip: hashIp(keyring, ip), ...visit };
+      expect(await visitor(ip)(given, { knownBy: null }, who)).toBe(true);
+      const [row] = await db.sql<{ from_viewer: boolean }[]>`
+        SELECT from_viewer FROM visits ORDER BY id DESC LIMIT 1
+      `;
+      return row?.from_viewer ?? false;
+    };
+
+    beforeEach(async () => {
+      await db.sql`DELETE FROM account_sightings`;
+    });
+
+    it('by who is signed in on the browser', async () => {
+      expect(await isViewer(HOME)).toBe(true);
+      expect(await isViewer(HOME, {}, { isStreamer: true })).toBe(false);
+    });
+
+    it('by an address their dashboard was opened from in the last 30 days', async () => {
+      await sighted({ ip: HOME }, daysAgo(31, 23));
+      expect(await isViewer(HOME)).toBe(true);
+      // The first sighting of a day stands for all of it.
+      await sighted({ ip: HOME }, daysAgo(30, 0));
+      expect(await isViewer(HOME)).toBe(false);
+      // Whichever of their codes and links it is; and nobody else's.
+      expect(await isViewer(HOME, { gameSlug: null, tag: 'profile' })).toBe(false);
+      expect(await isViewer(HOME, { codeId: codes.ALEX })).toBe(true);
+      expect(await isViewer('198.51.100.62')).toBe(true);
+    });
+
+    it('also by the key of last month, with which their dashboard may have noted it', async () => {
+      const old = hashIp(OLD_KEY, HOME).hash;
+      const now = hashIp(keyring, HOME).hash;
+      await db.sql`
+        INSERT INTO account_sightings (user_id, kind, value_hash, key_version, seen_at)
+        SELECT user_id, 'ip', ${old}, 2, ${daysAgo(3)} FROM creators WHERE handle = 'maya'
+      `;
+      expect(await isViewer(HOME, {}, { ipHashes: [now] })).toBe(true);
+      expect(await isViewer(HOME, {}, { ipHashes: [now, old] })).toBe(false);
+    });
+
+    it('by their own devices, once visits have an ID', async () => {
+      const [own, other] = [deviceHash(newDeviceId()), deviceHash(newDeviceId())];
+      await sighted({ device: own }, daysAgo(80));
+      await sighted({ device: other }, daysAgo(1), 'alex');
+      const away = '192.0.2.200';
+      expect(await isViewer(away, { deviceHash: own })).toBe(false);
+      expect(await isViewer(away, { deviceHash: own, codeId: codes.ALEX })).toBe(true);
+      expect(await isViewer(away, { deviceHash: other })).toBe(true);
+      const noAddress = { ip: null };
+      expect(await isViewer(away, { ...noAddress, deviceHash: own }, { ipHashes: [] })).toBe(false);
+      expect(await isViewer(away, { ...noAddress, deviceHash: other }, { ipHashes: [] })).toBe(
+        true,
+      );
+    });
+
+    it('and says nothing of a visit it knows nothing about', async () => {
+      expect(await isViewer(HOME, { ip: null }, { ipHashes: [] })).toBe(false);
     });
   });
 

@@ -394,37 +394,72 @@ export function streamEnded(
   });
 }
 
+/**
+ * The hand-off to what follows a stream of ours: the activation check (plan 10.3, 10.4) and the
+ * recap (9.10, M4.6). The job that does one asks which streams are due, and takes each in a
+ * transaction of its own (`takeFollowup`), so that one that fails is still due and holds up no
+ * other.
+ */
 export type StreamFollowup = 'activation_check' | 'recap';
 
-export interface DueFollowup {
-  streamId: string;
+/**
+ * The streams that are due for `kind` by now, the longest due first. A stream that turned out to
+ * be live after all waits until it has really ended. One that is long past, from before the job
+ * existed for instance, is given as well: its end tells the job whether it is still worth doing.
+ */
+export async function dueFollowups(
+  sql: Sql,
+  { kind, now, limit }: { kind: StreamFollowup; now: Date; limit: number },
+): Promise<string[]> {
+  const due = await sql<{ streamId: string }[]>`
+    SELECT s.id AS "streamId"
+    FROM stream_followups f JOIN streams s ON s.id = f.stream_id
+    JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
+    WHERE f.kind = ${kind} AND f.done_at IS NULL AND f.due_at <= ${now} AND s.ended_at IS NOT NULL
+    ORDER BY f.due_at, f.stream_id
+    LIMIT ${limit}
+  `;
+  return due.map(({ streamId }) => streamId);
+}
+
+/** A stream of ours that has ended. */
+export interface EndedStream {
   creatorId: string;
+  startedAt: Date;
   endedAt: Date;
 }
 
 /**
- * The hand-off to what follows a stream of ours: the activation check (plan 10.3, M1b.29) and the
- * recap (9.10, M4.6). The job that does one takes up to `limit` that are due, the longest due
- * first, in its own transaction: they are done if it commits, and still due if it does not. A
- * stream that turned out to be live after all waits until it has really ended. One that is long
- * past, from before its job existed for instance, is given as well: its end tells the job whether
- * it is still worth doing.
+ * Takes one of them: it is done if the transaction commits, and still due if it does not. The
+ * stream and its streamer are held until then. Null when it is not due any more, and when somebody
+ * else has either of them just now: then nothing waits for it, and it is still due at the next run.
  */
-export async function takeStreamFollowups(
+export async function takeFollowup(
   tx: postgres.TransactionSql,
-  { kind, now, limit }: { kind: StreamFollowup; now: Date; limit: number },
-): Promise<DueFollowup[]> {
-  const due = await tx<DueFollowup[]>`
-    SELECT s.id AS "streamId", s.creator_id AS "creatorId", s.ended_at AS "endedAt"
+  { streamId, kind, now }: { streamId: string; kind: StreamFollowup; now: Date },
+): Promise<EndedStream | null> {
+  const [stream] = await tx<EndedStream[]>`
+    SELECT s.creator_id AS "creatorId", s.started_at AS "startedAt", s.ended_at AS "endedAt"
     FROM stream_followups f JOIN streams s ON s.id = f.stream_id
-    WHERE f.kind = ${kind} AND f.done_at IS NULL AND f.due_at <= ${now} AND s.ended_at IS NOT NULL
-    ORDER BY f.due_at, f.stream_id
-    LIMIT ${limit}
-    FOR UPDATE OF f SKIP LOCKED
+    JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
+    WHERE f.stream_id = ${streamId} AND f.kind = ${kind} AND f.done_at IS NULL
+      AND f.due_at <= ${now} AND s.ended_at IS NOT NULL
+    FOR NO KEY UPDATE OF c, s, f SKIP LOCKED
   `;
+  if (!stream) return null;
   await tx`
-    UPDATE stream_followups SET done_at = ${now}
-    WHERE kind = ${kind} AND stream_id = ANY (${due.map(({ streamId }) => streamId)}::uuid[])
+    UPDATE stream_followups SET done_at = ${now} WHERE stream_id = ${streamId} AND kind = ${kind}
   `;
-  return [...due];
+  return stream;
+}
+
+/** The one just taken is to be done again at `dueAt`. */
+export async function putOffFollowup(
+  tx: postgres.TransactionSql,
+  { streamId, kind, dueAt }: { streamId: string; kind: StreamFollowup; dueAt: Date },
+): Promise<void> {
+  await tx`
+    UPDATE stream_followups SET done_at = NULL, due_at = ${dueAt}
+    WHERE stream_id = ${streamId} AND kind = ${kind}
+  `;
 }

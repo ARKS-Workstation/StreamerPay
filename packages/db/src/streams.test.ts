@@ -1,16 +1,19 @@
 import type { StreamMatch, StreamSignal } from '@sp/domain';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { forgetTwitchChannel, watchTwitchChannel } from './eventsub';
 import {
+  dueFollowups,
+  putOffFollowup,
   streamEnded,
   streamFacts,
   streamListed,
   streamStarted,
-  takeStreamFollowups,
+  takeFollowup,
   twitchLiveStatus,
   type SeenStream,
+  type StreamFollowup,
 } from './streams';
 import { asApp, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
@@ -461,8 +464,10 @@ describe('streams on Twitch', () => {
   });
 
   describe('what follows a stream', () => {
-    const take = (kind: 'activation_check' | 'recap', minutes: number, limit = 10) =>
-      sql.begin((tx) => takeStreamFollowups(tx, { kind, now: at(minutes), limit }));
+    const due = (kind: StreamFollowup, minutes: number, limit = 10) =>
+      dueFollowups(sql, { kind, now: at(minutes), limit });
+    const take = (streamId: string, kind: StreamFollowup, minutes: number) =>
+      sql.begin((tx) => takeFollowup(tx, { streamId, kind, now: at(minutes) }));
     const night = seen(0, 'Night one', match('horror', 'category'));
     const over = async (id: string, minutes: number) => {
       const { creatorId, twitchUserId } = await streamer();
@@ -474,52 +479,80 @@ describe('streams on Twitch', () => {
       return { creatorId, twitchUserId, streamId: row?.id ?? '' };
     };
 
-    beforeAll(async () => {
+    beforeEach(async () => {
       await db.sql`DELETE FROM streams`;
     });
 
-    it('is taken once, when it is due, the longest due first', async () => {
-      const later = await over('f2', 95);
-      const first = await over('f1', 90);
-      const due = (one: typeof first, minutes: number) => ({
-        streamId: one.streamId,
-        creatorId: one.creatorId,
-        endedAt: at(minutes),
+    it('is due at its time, the longest due first, and is taken once', async () => {
+      const [later, first] = [await over('f2', 95), await over('f1', 90)];
+      expect(await due('activation_check', 89)).toEqual([]);
+      expect(await due('activation_check', 96)).toEqual([first.streamId, later.streamId]);
+      expect(await due('activation_check', 96, 1)).toEqual([first.streamId]);
+      expect(await take(first.streamId, 'activation_check', 89)).toBeNull();
+      expect(await take(first.streamId, 'activation_check', 96)).toEqual({
+        ...{ creatorId: first.creatorId, startedAt: at(0), endedAt: at(90) },
       });
-      expect(await take('activation_check', 89)).toEqual([]);
-      expect(await take('activation_check', 96, 1)).toEqual([due(first, 90)]);
-      expect(await take('activation_check', 96)).toEqual([due(later, 95)]);
-      expect(await take('activation_check', 96)).toEqual([]);
+      expect(await take(first.streamId, 'activation_check', 96)).toBeNull();
+      expect(await due('activation_check', 96)).toEqual([later.streamId]);
       // The recap has its own time.
-      expect(await take('recap', 149)).toEqual([]);
-      expect(await take('recap', 155)).toEqual([due(first, 90), due(later, 95)]);
+      expect(await due('recap', 149)).toEqual([]);
+      expect(await due('recap', 155)).toEqual([first.streamId, later.streamId]);
+      expect(await take(first.streamId, 'recap', 150)).toMatchObject({ endedAt: at(90) });
     });
 
     it('is still due when the job that took it failed, and never goes to two at once', async () => {
-      const { streamId } = await over('f3', 90);
+      const { streamId, creatorId } = await over('f3', 90);
       const failing = sql.begin(async (tx) => {
-        const mine = await takeStreamFollowups(tx, { kind: 'recap', now: at(200), limit: 10 });
-        expect(mine.map((one) => one.streamId)).toEqual([streamId]);
+        expect(await takeFollowup(tx, { streamId, kind: 'recap', now: at(200) })).not.toBeNull();
         // Another run meanwhile passes it over rather than waiting for it.
-        expect(await take('recap', 200)).toEqual([]);
+        expect(await take(streamId, 'recap', 200)).toBeNull();
         throw new Error('the job failed');
       });
       await expect(failing).rejects.toThrow('the job failed');
-      expect(await take('recap', 200)).toHaveLength(1);
+      expect(await due('recap', 200)).toEqual([streamId]);
+      // Nor does it wait for its streamer, who is signing in just now.
+      await sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM creators WHERE id = ${creatorId} FOR UPDATE`;
+        expect(await take(streamId, 'recap', 200)).toBeNull();
+      });
+      expect(await take(streamId, 'recap', 200)).not.toBeNull();
+    });
+
+    it('can be put off by who took it, without the others', async () => {
+      const { streamId, creatorId } = await over('f6', 90);
+      const other = await over('f7', 90);
+      await sql.begin(async (tx) => {
+        await takeFollowup(tx, { streamId, kind: 'activation_check', now: at(90) });
+        await putOffFollowup(tx, { streamId, kind: 'activation_check', dueAt: at(120) });
+      });
+      expect(await due('activation_check', 119)).toEqual([other.streamId]);
+      expect(await due('activation_check', 120)).toEqual([other.streamId, streamId]);
+      expect(await followupsOf(creatorId)).toEqual([
+        { kind: 'activation_check', due: at(120), done: null },
+        { kind: 'recap', due: at(150), done: null },
+      ]);
     });
 
     it('waits for the real end of a stream that turned out to be live', async () => {
-      const { twitchUserId, creatorId } = await over('f4', 90);
-      await take('activation_check', 91);
+      const { twitchUserId, creatorId, streamId } = await over('f4', 90);
+      await take(streamId, 'activation_check', 91);
       expect(await listed(twitchUserId, ['f4', 0], 100)).toBe('live');
       expect((await streamsOf(creatorId))[0]?.ended_at).toBeNull();
-      expect(await take('recap', 200)).toEqual([]);
+      expect(await due('recap', 200)).toEqual([]);
+      expect(await take(streamId, 'recap', 200)).toBeNull();
       await ended(twitchUserId, 180, 'f4');
       // The recap moves with the end. The check has been done, and one is enough.
       expect(await followupsOf(creatorId)).toEqual([
         { kind: 'activation_check', due: at(90), done: at(91) },
         { kind: 'recap', due: at(240), done: null },
       ]);
+    });
+
+    it('is nothing to do for a streamer who has closed their account', async () => {
+      const { creatorId, streamId } = await over('f8', 90);
+      await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${creatorId}`;
+      expect(await due('recap', 200)).toEqual([]);
+      expect(await take(streamId, 'recap', 200)).toBeNull();
     });
 
     it('goes with its stream, and the application cannot drop it', async () => {

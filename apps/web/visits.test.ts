@@ -8,7 +8,10 @@ import {
   hashIp,
   loadKeyrings,
   newDeviceId,
+  parseKeyring,
   readCodeCookie,
+  SESSION_COOKIE_NAME,
+  type Keyring,
 } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
@@ -17,7 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { seedStoreCreators } from './e2e/support/store-creators';
 import type { followCodeLink, FollowedLink } from './lib/creator-code';
-import type { webSql } from './lib/db';
+import type { webSessionStore, webSql } from './lib/db';
 import type { logVisit } from './lib/visits';
 import type { proxy } from './proxy';
 import { storePrice } from './storefront/price';
@@ -35,11 +38,14 @@ const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefo
 const PERSON = { 'user-agent': CHROME, 'sec-fetch-dest': 'document', accept: 'text/html' };
 const IP_HEADER = 'x-test-client-ip';
 const ADDRESS = '203.0.113.9';
+/** Addresses are hashed with another key every month, and the one before is kept (10.6). */
+const OLD_KEY = generateKeyEntry(3);
 
 /** Loaded once the settings below are in place. */
 interface Modules {
   proxy: typeof proxy;
   webSql: typeof webSql;
+  webSessionStore: typeof webSessionStore;
   followCodeLink: typeof followCodeLink;
   logVisit: typeof logVisit;
 }
@@ -54,7 +60,7 @@ describe('the visit log (plan 9.3, 10.6)', () => {
     vi.stubEnv('APP_ENV', 'test');
     vi.stubEnv('LOG_LEVEL', 'fatal');
     vi.stubEnv('TRUSTED_PROXY_HEADER', IP_HEADER);
-    vi.stubEnv('IP_HASH_KEYS', generateKeyEntry(4));
+    vi.stubEnv('IP_HASH_KEYS', `${generateKeyEntry(4)},${OLD_KEY}`);
     vi.stubEnv('ACCOUNT_HASH_KEYS', generateKeyEntry(1));
     vi.stubEnv('SEALING_KEYS', generateKeyEntry(1));
     const url = new URL(db.url);
@@ -181,6 +187,7 @@ describe('the visit log (plan 9.3, 10.6)', () => {
         'browser_family',
         'code_id',
         'device_hash',
+        'from_viewer',
         'game_id',
         'id',
         'ip_hmac',
@@ -262,6 +269,57 @@ describe('the visit log (plan 9.3, 10.6)', () => {
       await db.sql`TRUNCATE visits`;
       await go('/games/horror?code=ALEX&s=clip', first.held);
       expect((await visits()).map(({ code, tag }) => [code, tag])).toEqual([['ALEX', 'clip']]);
+    });
+  });
+
+  describe('whether a viewer opened a link, or its streamer (10.3, 12.2, P18)', () => {
+    /** The Cookie header of a browser on which this creator is signed in. */
+    const signedIn = async (handle: string) => {
+      const [creator] = await db.sql<{ userId: string }[]>`
+        SELECT user_id AS "userId" FROM creators WHERE handle = ${handle}
+      `;
+      const { token } = await web.webSessionStore().signIn({
+        ...{ userId: creator?.userId ?? '', method: 'twitch' },
+        presentedToken: null,
+      });
+      return { cookie: `${SESSION_COOKIE_NAME}=${token}` };
+    };
+    const byViewer = async () => {
+      const rows = await db.sql<{ viewer: boolean }[]>`
+        SELECT from_viewer AS viewer FROM visits ORDER BY id
+      `;
+      return rows.map(({ viewer }) => viewer);
+    };
+    /** Their dashboard was opened from `ip` yesterday, with the address hashed under `keys`. */
+    const dashboardFrom = async (ip: string, keys: Keyring) => {
+      const { hash, keyVersion } = hashIp(keys, ip);
+      await db.sql`
+        INSERT INTO account_sightings (user_id, kind, value_hash, key_version, seen_at)
+        SELECT user_id, 'ip', ${hash}, ${keyVersion}, now() - interval '1 day'
+        FROM creators WHERE handle = 'maya'
+      `;
+    };
+
+    it('is told by who is signed in', async () => {
+      await open('/games/horror?code=MAYA');
+      await open('/games/szr?code=MAYA', await signedIn('maya'));
+      await open('/c/maya', await signedIn('maya'));
+      // Another streamer is a viewer of hers, and so is somebody who is signed in no longer.
+      await open('/games/cozy?code=MAYA', await signedIn('alex'));
+      await open('/games/horror?code=MAYA_OLD', {
+        cookie: `${SESSION_COOKIE_NAME}=${'x'.repeat(43)}`,
+      });
+      expect(await byViewer()).toEqual([true, false, false, true, true]);
+    });
+
+    it('is told by where their dashboard was opened from, across a change of keys', async () => {
+      const lastMonth = parseKeyring(OLD_KEY, { min: 32, max: 64 }, 'IP_HASH_KEYS');
+      await dashboardFrom('198.51.100.40', loadKeyrings().ipHash);
+      await dashboardFrom('198.51.100.41', lastMonth);
+      for (const ip of ['198.51.100.40', '198.51.100.41', '198.51.100.42']) {
+        await open('/games/horror?code=MAYA', { [IP_HEADER]: ip });
+      }
+      expect(await byViewer()).toEqual([false, false, true]);
     });
   });
 
@@ -358,6 +416,7 @@ describe('the visit log (plan 9.3, 10.6)', () => {
             throw new Error('no database');
           },
           limiter: () => ({ check: async () => ({ allowed: true }) }),
+          sessions: web.webSessionStore,
           ipHash,
         },
       });
@@ -374,6 +433,7 @@ describe('the visit log (plan 9.3, 10.6)', () => {
         deps: {
           sql: () => db.sql,
           limiter: () => ({ check: () => new Promise(() => undefined) }),
+          sessions: web.webSessionStore,
           ipHash,
         },
       });

@@ -348,18 +348,20 @@ export {
   type ListedEventSub,
 } from './eventsub';
 export {
+  dueFollowups,
   isEarlierStream,
   listSettles,
   mayBeRestart,
+  putOffFollowup,
   RECAP_DELAY_MINUTES,
   streamEnded,
   streamFacts,
   streamListed,
   streamStarted,
-  takeStreamFollowups,
+  takeFollowup,
   twitchLiveStatus,
   watchedChannels,
-  type DueFollowup,
+  type EndedStream,
   type LiveStatus,
   type SeenStream,
   type StreamEnd,
@@ -376,7 +378,7 @@ export {
   type GameDetectionProblem,
   type GameDetectionSettings,
 } from './game-detection';
-export { foldVisits, recordVisit, type Visit, type VisitOptions } from './visits';
+export { foldVisits, recordVisit, type Visit, type Visitor, type VisitOptions } from './visits';
 export {
   applyQueueRules,
   decidedQueueItems,
@@ -627,3 +629,10 @@ export {
 } from './creator-tiers';
 export { importReplies, replyingLeads, type ReplyImport } from './reply-import';
 export { stopEmails, StopEmailsError, type StoppedEmails } from './stop-emails';
+export {
+  checkEndedStreams,
+  checkStreamLink,
+  recordActivation,
+  type StreamLook,
+  type StreamLooks,
+} from './creator-activation';
