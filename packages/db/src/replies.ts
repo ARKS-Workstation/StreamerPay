@@ -3,6 +3,7 @@ import {
   normalizeEmail,
   open,
   seal,
+  stopRequest,
   uuidv7,
   withoutLinkTokens,
   type AutomaticMail,
@@ -13,12 +14,14 @@ import type postgres from 'postgres';
 
 import { openQueueItem } from './founder-queue';
 import type { TransactionalQueue } from './messages';
+import { unsubscribeWithin } from './suppressions';
 
 /**
- * Replies to our emails (plan 4.1 `inbound_replies`, 11.3 step 1): each is stored once, matched to
- * the lead or creator it came from, with its words sealed, and a job classifies it. What someone
- * wrote is opened only to classify it or to show it to a founder: it never reaches a log, a job's
- * payload or a queue item.
+ * Replies to our emails (plan 4.1 `inbound_replies`, 11.3 steps 1 and 2): each is stored once,
+ * matched to the lead or creator it came from, with its words sealed, and a job classifies it.
+ * Whoever asks us to stop is unsubscribed as the reply is stored, by its words alone, so nothing
+ * that is slow or down later can come in between. What someone wrote is opened only to classify it
+ * or to show it to a founder: it never reaches a log, a job's payload or a queue item.
  */
 
 /** The job that classifies a stored reply; `{ replyId }` is its payload. */
@@ -63,6 +66,8 @@ export interface IncomingReply {
   words: ReplyWords;
   /** A program sent it, by its headers. */
   automatic: AutomaticMail | null;
+  /** Whom our emails quoted in it were sent to (`quotedRecipients`): they are asked for too. */
+  quotedFor?: readonly string[];
   receivedAt: Date;
 }
 
@@ -72,6 +77,8 @@ export type StoreReplyResult =
       status: 'stored';
       id: string;
       from: 'lead' | 'creator' | 'unknown';
+      /** They asked us to stop, so no more goes to them. */
+      stopped: boolean;
       /**
        * What happens to it: `classify` queued the job, `automatic` was sent by a program, so there
        * is nothing to classify and no one to answer, and `over_limit` is past what one address may
@@ -82,7 +89,7 @@ export type StoreReplyResult =
 
 /** Who an address belongs to: the account it signs in with, or the lead it was imported as. */
 async function senderOf(
-  tx: postgres.TransactionSql,
+  sql: postgres.Sql,
   sender: string,
 ): Promise<{ leadId: string | null; creatorId: string | null }> {
   let normalized: string;
@@ -93,7 +100,7 @@ async function senderOf(
   }
   // A lead who signed up with another address is the creator they became. A closed account is
   // nobody's: a reply from its address is a stranger's again, or its lead's.
-  const [creator] = await tx<{ id: string }[]>`
+  const [creator] = await sql<{ id: string }[]>`
     SELECT c.id FROM creators c JOIN users u ON u.id = c.user_id
     WHERE u.deleted_at IS NULL AND c.status <> 'closed'
       AND (u.email_normalized = ${normalized}
@@ -102,16 +109,79 @@ async function senderOf(
     LIMIT 1
   `;
   if (creator) return { leadId: null, creatorId: creator.id };
-  const [lead] = await tx<{ id: string }[]>`
+  const [lead] = await sql<{ id: string }[]>`
     SELECT id FROM leads WHERE email_normalized = ${normalized}
   `;
   return { leadId: lead?.id ?? null, creatorId: null };
 }
 
 /**
- * Stores a reply and queues the job that classifies it, in one transaction, so both happen or
- * neither does. The same message again changes nothing. A sender who is neither a lead nor a
- * creator is stored too, as nobody's.
+ * Unsubscribes whoever asks us to stop at every address we may have for them: the one they wrote
+ * from, the ones our emails in their reply went to, and with each the account and the lead it
+ * belongs to.
+ */
+async function stopWriting(
+  tx: postgres.TransactionSql,
+  addresses: readonly string[],
+  now: Date,
+): Promise<void> {
+  const known = new Set<string>();
+  for (const address of addresses) {
+    try {
+      known.add(normalizeEmail(address));
+    } catch {
+      // Not an address that we could ever write to.
+    }
+  }
+  const rows = await tx<{ email_normalized: string }[]>`
+    WITH theirs AS (
+      SELECT c.id FROM creators c JOIN users u ON u.id = c.user_id
+      WHERE u.deleted_at IS NULL AND u.email_normalized = ANY (${[...known]})
+      UNION
+      SELECT creator_id FROM leads
+      WHERE creator_id IS NOT NULL AND email_normalized = ANY (${[...known]})
+    )
+    SELECT unnest(${[...known]}::text[]) AS email_normalized
+    UNION
+    SELECT u.email_normalized FROM theirs JOIN creators c USING (id) JOIN users u ON u.id = c.user_id
+    WHERE u.deleted_at IS NULL
+    UNION
+    SELECT l.email_normalized FROM theirs JOIN leads l ON l.creator_id = theirs.id
+    ORDER BY email_normalized
+  `;
+  for (const row of rows) {
+    await unsubscribeWithin(tx, row.email_normalized, { source: 'reply_filter', now });
+  }
+}
+
+/** What the headers or the words of a reply said, as the classifier would have. */
+const readBy = (
+  model: 'headers' | 'keywords',
+  category: 'auto_reply' | 'unsubscribe',
+  summary: string,
+) => ({
+  model,
+  classification: {
+    category,
+    channel_urls: [],
+    question_topics: [],
+    needs_human: false,
+    confidence: 'high',
+    summary,
+  },
+});
+const BY_HEADERS = readBy('headers', 'auto_reply', 'Sent by a program, by its headers.');
+const BY_KEYWORDS = readBy('keywords', 'unsubscribe', 'They ask us to stop writing.');
+
+/**
+ * Unsubscribes the sender of a reply that asks for it; then stores the reply and queues the job
+ * that classifies it, in one transaction, so both happen or neither does. The request comes first
+ * and stands by itself: whatever fails after it, they are not emailed again. It counts whatever
+ * else is true of the reply: from a sender we cannot verify, from a program that speaks for an
+ * address, past the day's limit. A wrong one costs an email, a missed one a promise.
+ *
+ * The same message again changes nothing. A sender who is neither a lead nor a creator is stored
+ * too, as nobody's.
  */
 export async function storeReply(
   sql: postgres.Sql,
@@ -121,9 +191,25 @@ export async function storeReply(
 ): Promise<StoreReplyResult> {
   const id = uuidv7();
   const words = { ...reply.words, text: withoutLinkTokens(reply.words.text) };
+  const [seen] = await sql`
+    SELECT 1 FROM inbound_replies WHERE provider_message_id = ${reply.providerMessageId}
+  `;
+  if (seen) return { status: 'repeated' };
+  const { leadId, creatorId } = await senderOf(sql, reply.sender);
+  const from = creatorId ? 'creator' : leadId ? 'lead' : 'unknown';
+  // Some tools people write with add a mailing list's headers, so a lead or a creator is read.
+  const automatic = reply.automatic !== null && (reply.automatic !== 'list' || from === 'unknown');
+
+  const { subject, text, whole } = words;
+  const stop = stopRequest({ subject, text, whole, automatic });
+  if (stop) {
+    const addresses = [reply.sender, ...(reply.quotedFor ?? [])];
+    await sql.begin((tx) => stopWriting(tx, addresses, context.now));
+  }
+  const read = stop && (stop.only || automatic) ? BY_KEYWORDS : automatic ? BY_HEADERS : null;
+
   const sealed = seal(deps.sealing, JSON.stringify(words), sealContext(id));
   return sql.begin(async (tx) => {
-    const { leadId, creatorId } = await senderOf(tx, reply.sender);
     const stored = await tx`
       INSERT INTO inbound_replies (id, sender, sender_check, lead_id, creator_id,
                                    provider_message_id, body_encrypted, body_key_version,
@@ -134,24 +220,15 @@ export async function storeReply(
       ON CONFLICT (provider_message_id) DO NOTHING
     `;
     if (stored.count === 0) return { status: 'repeated' };
-    const from = creatorId ? 'creator' : leadId ? 'lead' : 'unknown';
-
-    // Some tools people write with add a mailing list's headers, so a lead or a creator is read.
-    if (reply.automatic && (reply.automatic !== 'list' || from === 'unknown')) {
+    if (read) {
       await tx`
         UPDATE inbound_replies
-        SET model = 'headers', classification = ${tx.json({
-          category: 'auto_reply',
-          channel_urls: [],
-          question_topics: [],
-          needs_human: false,
-          confidence: 'high',
-          summary: 'Sent by a program, by its headers.',
-        })}
+        SET model = ${read.model}, classification = ${tx.json(read.classification)}
         WHERE id = ${id}
       `;
-      return { status: 'stored', id, from, next: 'automatic' };
     }
+    const outcome = { status: 'stored', id, from, stopped: stop !== null } as const;
+    if (automatic) return { ...outcome, next: 'automatic' };
 
     const [day] = await tx<{ replies: number }[]>`
       SELECT count(*)::int AS replies FROM inbound_replies
@@ -174,13 +251,13 @@ export async function storeReply(
           now: context.now,
         });
       }
-      return { status: 'stored', id, from, next: 'over_limit' };
+      return { ...outcome, next: 'over_limit' };
     }
     await deps.queue.send(
       REPLY_CLASSIFY_JOB,
       { requestId: context.requestId, payload: { replyId: id } },
       tx,
     );
-    return { status: 'stored', id, from, next: 'classify' };
+    return { ...outcome, next: 'classify' };
   }) as Promise<StoreReplyResult>;
 }

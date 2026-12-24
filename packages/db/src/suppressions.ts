@@ -87,24 +87,31 @@ export async function unsubscribeAddress(
   email: string,
   input: { source: string; now: Date },
 ): Promise<void> {
+  await sql.begin((tx) => unsubscribeWithin(tx, email, input));
+}
+
+/** `unsubscribeAddress` as part of the caller's transaction. */
+export async function unsubscribeWithin(
+  tx: postgres.TransactionSql,
+  email: string,
+  input: { source: string; now: Date },
+): Promise<void> {
   const normalized = normalizeEmail(email);
-  await sql.begin(async (tx) => {
-    await tx`
-      INSERT INTO suppressions (email_normalized, reason, source, created_at)
-      VALUES (${normalized}, 'unsubscribe', ${input.source}, ${input.now})
-      ON CONFLICT (email_normalized) DO NOTHING
-    `;
-    await tx`
-      INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
-      VALUES (${normalized}, false, false, false, ${input.now})
-      ON CONFLICT (email_normalized) DO UPDATE
-      SET lead_mail = false, nudges = false, recaps = false, updated_at = excluded.updated_at
-    `;
-    await tx`
-      UPDATE leads SET status = 'unsubscribed'
-      WHERE email_normalized = ${normalized} AND status IN ('imported', 'in_sequence', 'engaged')
-    `;
-  });
+  await tx`
+    INSERT INTO suppressions (email_normalized, reason, source, created_at)
+    VALUES (${normalized}, 'unsubscribe', ${input.source}, ${input.now})
+    ON CONFLICT (email_normalized) DO NOTHING
+  `;
+  await tx`
+    INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
+    VALUES (${normalized}, false, false, false, ${input.now})
+    ON CONFLICT (email_normalized) DO UPDATE
+    SET lead_mail = false, nudges = false, recaps = false, updated_at = excluded.updated_at
+  `;
+  await tx`
+    UPDATE leads SET status = 'unsubscribed'
+    WHERE email_normalized = ${normalized} AND status IN ('imported', 'in_sequence', 'engaged')
+  `;
 }
 
 /** Saves an address's switches from the preferences page; true turns a kind back on. */

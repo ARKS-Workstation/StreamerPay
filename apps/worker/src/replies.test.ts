@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import {
   migrate,
   openReplyWords,
+  recipientState,
   REPLY_CLASSIFY_JOB,
   type ReplyWords,
   type TransactionalQueue,
 } from '@sp/db';
-import { createLogger, parseKeyring } from '@sp/domain';
+import { createLogger, parseKeyring, unsubscribeLinks, unsubscribeToken } from '@sp/domain';
 import { fixtureInbox, type InboundSource } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -175,6 +176,76 @@ describe('taking in replies (plan 11.3 step 1, 3.7)', () => {
     expect(lines.join('')).not.toMatch(/@|revenue|Sounds fun|samplays/);
   });
 
+  describe('someone who asks us to stop (plan 11.3 step 2, AT-43)', () => {
+    /** Why an address gets nothing more, by what stops a lead's sequence and what holds mail. */
+    const stopped = async (email: string) => {
+      const [row] = await db.sql<{ status: string; stop: string | null; source: string | null }[]>`
+        SELECT l.status, lead_sequence_stop(l.id) AS stop, s.source
+        FROM leads l LEFT JOIN suppressions s USING (email_normalized)
+        WHERE l.email_normalized = ${email}
+      `;
+      return row;
+    };
+    const forGood = { status: 'unsubscribed', stop: 'unsubscribed', source: 'reply_filter' };
+
+    it('AT-43 suppresses an "unsubscribe" reply even when the Claude API is unavailable', async () => {
+      await lead('maya43@streams.example');
+      const inbox = inboxOf({ at43: message('Maya <maya43@streams.example>', 'unsubscribe') });
+      expect(await takeReplies(deps(inbox), context)).toMatchObject({ stored: 1 });
+      // The classifier never runs: its job waits in the queue, and nothing else has touched it.
+      expect(jobs).toHaveLength(1);
+      expect(await stopped('maya43@streams.example')).toEqual(forGood);
+      const { suppression } = await recipientState(app, 'maya43@streams.example');
+      expect(suppression).toBe('unsubscribe');
+      expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([
+        { msg: 'reply stored', stopped: true, from: 'lead' },
+      ]);
+      expect(lines.join('')).not.toMatch(/@|unsubscribe/);
+    });
+
+    it('stops the address our email went to when they answer from another one', async () => {
+      await lead('main@streams.example');
+      const token = unsubscribeToken(sealing, 'main@streams.example');
+      const { page } = unsubscribeLinks('https://streamerpay.example', token);
+      const inbox = inboxOf({
+        other: message(
+          'manager@agency.example',
+          `Please stop emailing us.\r\n\r\nOn Tue, 3 Nov 2026 at 10:00, Alex <alex@news.streamerpay.example> wrote:\r\n> Hi Maya,\r\n> Unsubscribe <${page}> from these emails.`,
+        ),
+      });
+      await takeReplies(deps(inbox), context);
+      expect(await stopped('main@streams.example')).toEqual(forGood);
+      expect((await recipientState(app, 'manager@agency.example')).suppression).toBe('unsubscribe');
+      const [reply] = await stored(['other']);
+      expect(reply?.words.text).toBe('Please stop emailing us.');
+    });
+
+    it('takes no footer for a request: ours, quoted or not, or that of an automatic reply', async () => {
+      const ours = readFileSync(
+        new URL('../../../docs/emails/lead-e1.txt', import.meta.url),
+        'utf8',
+      );
+      const senders = ['keen@streams.example', 'under@streams.example', 'holiday@streams.example'];
+      for (const sender of senders) await lead(sender);
+      const inbox = inboxOf({
+        keen: message(
+          senders[0] ?? '',
+          `Count me in!\n\nOn Tue, Alex wrote:\n${ours.replace(/^/gm, '> ')}`,
+        ),
+        // A mail program that marks no quote: the whole message is read.
+        under: message(senders[1] ?? '', `Count me in!\n\n${ours}`),
+        holiday: {
+          raw: `From: ${senders[2] ?? ''}\r\nAuto-Submitted: auto-replied\r\nSubject: Away\r\n\r\nI am away. Unsubscribe from our newsletter here: https://news.example/u`,
+          receivedAt,
+        },
+      });
+      expect(await takeReplies(deps(inbox), context)).toMatchObject({ stored: 3 });
+      for (const sender of senders) {
+        expect(await stopped(sender)).toEqual({ status: 'in_sequence', stop: null, source: null });
+      }
+    });
+  });
+
   it('answers no program: bounces, out-of-office mail and our own mail come back', async () => {
     const inbox = inboxOf({
       bounce: fixture('bounce'),
@@ -185,6 +256,7 @@ describe('taking in replies (plan 11.3 step 1, 3.7)', () => {
     expect(await takeReplies(deps(inbox), context)).toMatchObject({ stored: 4 });
     const rows = await stored(['bounce', 'away', 'own', 'person']);
     expect(rows.map((row) => row.model)).toEqual(['headers', 'headers', 'headers', null]);
+    expect(lines.join('')).not.toContain('"stopped":true');
     expect(jobs).toEqual([{ name: REPLY_CLASSIFY_JOB, payload: { replyId: rows[3]?.id } }]);
   });
 

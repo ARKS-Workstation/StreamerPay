@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./game": "./src/game.ts",
-    "./links": "./src/links.ts"
+    "./links": "./src/links.ts",
+    "./fixtures/stop-requests": "./src/fixtures/stop-requests.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

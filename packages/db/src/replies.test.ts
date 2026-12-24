@@ -1,12 +1,26 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { REPLIES_READ_PER_SENDER } from '@sp/config';
-import { parseKeyring } from '@sp/domain';
+import {
+  isCommercial,
+  MESSAGE_KINDS,
+  parseKeyring,
+  sendPolicy,
+  type MessageKind,
+} from '@sp/domain';
+import {
+  NO_STOP,
+  STOP_AND_MORE,
+  STOP_ELSEWHERE_FIXTURES,
+  STOP_ONLY,
+  STOP_WORDY,
+} from '@sp/domain/fixtures/stop-requests';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { TransactionalQueue } from './messages';
 import { openReplyWords, REPLY_CLASSIFY_JOB, storeReply, type IncomingReply } from './replies';
+import { recipientState, saveEmailPreferences } from './suppressions';
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 
 const keyring = () =>
@@ -232,6 +246,218 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     );
   });
 
+  describe('the keyword pre-filter (plan 11.3 step 2, AT-43)', () => {
+    const wrote = (text: string, subject = 'Re: Hi') => ({
+      words: { subject, text, whole: false, attachments: 0 },
+    });
+    /** Why nothing commercial goes to an address, by what the database holds; null when it may. */
+    const held = async (address: string) => {
+      const [row] = await db.sql<{ reason: string; source: string }[]>`
+        SELECT reason, source FROM suppressions WHERE email_normalized = ${address}
+      `;
+      return row ?? null;
+    };
+    const statusOf = async (id: string) => {
+      const [row] = await db.sql<{ status: string }[]>`SELECT status FROM leads WHERE id = ${id}`;
+      return row?.status;
+    };
+
+    it('stops 100% of the unsubscribe set with no model at all, and nobody else', async () => {
+      const asks = [
+        ...STOP_ONLY,
+        ...STOP_AND_MORE,
+        ...STOP_WORDY,
+        ...Object.values(STOP_ELSEWHERE_FIXTURES).flat(),
+      ];
+      const send = async (texts: readonly string[], name: string) => {
+        const addresses = texts.map((_, i) => `${name}-${i}@set.example`);
+        await db.sql`
+          INSERT INTO leads ${db.sql(
+            addresses.map((address) => ({
+              email: address,
+              email_normalized: address,
+              import_batch_id: randomUUID(),
+              mx_ok: true,
+              status: 'in_sequence',
+            })),
+          )}
+        `;
+        const results = await Promise.all(
+          texts.map((text, i) => store(addresses[i] ?? '', wrote(text))),
+        );
+        const rows = await db.sql<{ email_normalized: string; stopped: boolean }[]>`
+          SELECT l.email_normalized, lead_sequence_stop(l.id) IS NOT NULL AS stopped
+          FROM leads l LEFT JOIN suppressions s USING (email_normalized)
+          WHERE l.email_normalized IN ${db.sql(addresses)}
+            AND (s.reason IS NOT DISTINCT FROM 'unsubscribe') = (l.status = 'unsubscribed')
+        `;
+        const stopped = new Map(rows.map((row) => [row.email_normalized, row.stopped]));
+        return texts.map((text, i) => {
+          const result = results[i];
+          return {
+            text,
+            stopped: stopped.get(addresses[i] ?? ''),
+            told: result?.status === 'stored' && result.stopped,
+          };
+        });
+      };
+      expect(asks.length).toBeGreaterThan(200);
+      for (const { text, stopped, told } of await send(asks, 'asks')) {
+        expect({ text, stopped, told }).toEqual({ text, stopped: true, told: true });
+      }
+      for (const { text, stopped, told } of await send(NO_STOP, 'stays')) {
+        expect({ text, stopped, told }).toEqual({ text, stopped: false, told: false });
+      }
+    });
+
+    it('files a bare request as read, and leaves the rest of a longer one to be read', async () => {
+      const leadId = await lead('bare@streams.example');
+      const bare = await stored(store('bare@streams.example', wrote('STOP')));
+      expect(bare).toMatchObject({ next: 'classify', stopped: true });
+      expect(bare.row).toMatchObject({
+        model: 'keywords',
+        classification: { category: 'unsubscribe', needs_human: false, confidence: 'high' },
+      });
+      expect(await held('bare@streams.example')).toEqual({
+        reason: 'unsubscribe',
+        source: 'reply_filter',
+      });
+      expect(await statusOf(leadId)).toBe('unsubscribed');
+
+      const longer = await stored(
+        store('longer@streams.example', wrote('Unsubscribe me. Where did you get my address?')),
+      );
+      expect(longer).toMatchObject({ next: 'classify', stopped: true });
+      expect(longer.row).toMatchObject({ model: null, classification: null });
+      expect(await held('longer@streams.example')).not.toBeNull();
+      // Both go on to the job: what it does with them is the classifier's part.
+      expect(jobs).toHaveLength(2);
+    });
+
+    it('lets nothing commercial go to them, and what an account needs still go', async () => {
+      const { creatorId } = await seedCreator(db.sql, 'reply_stops');
+      const sent = await store('reply_stops@example.com', wrote('please stop emailing me'));
+      expect(sent).toMatchObject({ from: 'creator', stopped: true });
+      const state = await recipientState(app, 'reply_stops@example.com');
+      const kinds = Object.keys(MESSAGE_KINDS) as MessageKind[];
+      expect(kinds.filter((kind) => sendPolicy(kind, state).send)).toEqual(
+        kinds.filter((kind) => !isCommercial(kind)),
+      );
+      const [row] = await db.sql`SELECT status FROM creators WHERE id = ${creatorId}`;
+      expect(row).toEqual({ status: 'active' });
+    });
+
+    it('stops every address we have for them, whichever they write from', async () => {
+      // A creator who was a lead with another address, writing from the account's.
+      const { creatorId } = await seedCreator(db.sql, 'reply_two');
+      const old = await lead('two-old@streams.example');
+      await db.sql`
+        UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${old}
+      `;
+      await store('reply_two@example.com', wrote('unsubscribe'));
+      expect(await held('reply_two@example.com')).not.toBeNull();
+      expect(await held('two-old@streams.example')).not.toBeNull();
+      // Their account and what they became stay as they are.
+      expect(await statusOf(old)).toBe('signed_up');
+
+      // A stranger's address, with our email to a lead quoted below.
+      const other = await lead('quoted@streams.example');
+      const sent = await store('manager@agency.example', {
+        ...wrote('Please take this address off your list'),
+        quotedFor: ['quoted@streams.example', 'not an address'],
+      });
+      expect(sent).toMatchObject({ from: 'unknown', stopped: true });
+      expect(await held('manager@agency.example')).not.toBeNull();
+      expect(await held('quoted@streams.example')).not.toBeNull();
+      expect(await statusOf(other)).toBe('unsubscribed');
+
+      // Without a request, the quoted address is only one we wrote to.
+      await lead('asked@streams.example');
+      await store('friend@agency.example', {
+        ...wrote('Is this real?'),
+        quotedFor: ['asked@streams.example'],
+      });
+      expect(await held('asked@streams.example')).toBeNull();
+    });
+
+    it('counts from a sender we cannot verify, from a program, and past the day’s limit', async () => {
+      const forged = await store('forged@streams.example', {
+        ...wrote('stop'),
+        senderCheck: 'fail',
+      });
+      expect(forged).toMatchObject({ stopped: true });
+      expect(await held('forged@streams.example')).not.toBeNull();
+
+      const left = await stored(
+        store('left@streams.example', {
+          ...wrote('Maya has left. Please remove this address from your mailing list.'),
+          automatic: 'auto_reply',
+        }),
+      );
+      expect(left).toMatchObject({ next: 'automatic', stopped: true });
+      expect(left.row).toMatchObject({
+        model: 'keywords',
+        classification: { category: 'unsubscribe' },
+      });
+      expect(await held('left@streams.example')).not.toBeNull();
+      // A program's mail with the word in its footer is only that.
+      const away = await store('away-too@streams.example', {
+        ...wrote('I am away until Monday.\n\nUnsubscribe | Preferences'),
+        automatic: 'auto_reply',
+      });
+      expect(away).toMatchObject({ next: 'automatic', stopped: false });
+
+      const sender = 'often@streams.example';
+      for (let i = 0; i < REPLIES_READ_PER_SENDER; i += 1) await store(sender);
+      expect(await held(sender)).toBeNull();
+      expect(await store(sender, wrote('Stop emailing me'))).toMatchObject({
+        next: 'over_limit',
+        stopped: true,
+      });
+      expect(await held(sender)).not.toBeNull();
+    });
+
+    it('stands even when the reply itself cannot be stored', async () => {
+      refuse = new Error('the queue is down');
+      const reply = { providerMessageId: 'test:stop-first', ...wrote('unsubscribe') };
+      await expect(store('first@streams.example', reply)).rejects.toThrow('the queue is down');
+      expect(await held('first@streams.example')).not.toBeNull();
+    });
+
+    it('keeps a complaint a complaint, and takes a message that comes again for one', async () => {
+      await db.sql`
+        INSERT INTO suppressions (email_normalized, reason, source)
+        VALUES ('angry@streams.example', 'complaint', 'resend:evt')
+      `;
+      await store('angry@streams.example', wrote('stop'));
+      expect(await held('angry@streams.example')).toMatchObject({ reason: 'complaint' });
+
+      // They wrote "stop", then turned recaps back on themselves; the same message says no more.
+      const reply = { providerMessageId: 'test:stop-again', ...wrote('stop') };
+      await store('back@streams.example', reply);
+      const switches = { lead_mail: false, nudges: false, recaps: true };
+      await saveEmailPreferences(app, 'back@streams.example', switches, NOW);
+      expect(await store('back@streams.example', reply)).toEqual({ status: 'repeated' });
+      const state = await recipientState(app, 'back@streams.example');
+      expect(sendPolicy('recap', state)).toMatchObject({ send: true });
+      expect(sendPolicy('nudge', state)).toMatchObject({ send: false });
+    });
+
+    it('takes the same request many times at once', async () => {
+      await lead('rush@streams.example');
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          store('rush@streams.example', {
+            ...wrote('STOP'),
+            quotedFor: ['rush@streams.example', 'rush-too@streams.example'],
+          }),
+        ),
+      );
+      expect(results.every((result) => result.status === 'stored' && result.stopped)).toBe(true);
+      expect(await held('rush-too@streams.example')).not.toBeNull();
+    });
+  });
+
   it('reads so many a day from one address, then says so once', async () => {
     const sender = 'loop@streams.example';
     // Automatic ones do not count towards it.
@@ -245,7 +471,9 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     expect(await store(sender, at(101))).toMatchObject({ next: 'over_limit' });
     expect(jobs).toHaveLength(REPLIES_READ_PER_SENDER);
     const items = await db.sql<{ subject: string; evidence: { why: string } }[]>`
-      SELECT subject, evidence FROM founder_queue_items WHERE kind = 'reply'
+      SELECT subject, evidence FROM founder_queue_items
+      WHERE kind = 'reply'
+        AND subject IN (SELECT 'inbound_reply:' || id FROM inbound_replies WHERE sender = ${sender})
     `;
     expect(items).toEqual([
       {

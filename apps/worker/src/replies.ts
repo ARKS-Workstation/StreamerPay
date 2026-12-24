@@ -1,5 +1,5 @@
 import { storeReply, type TransactionalQueue } from '@sp/db';
-import type { AutomaticMail, Keyring, Logger } from '@sp/domain';
+import { quotedRecipients, type AutomaticMail, type Keyring, type Logger } from '@sp/domain';
 import {
   automaticMail,
   UnreadableMailError,
@@ -12,9 +12,10 @@ import type postgres from 'postgres';
 import { defineJob } from './jobs';
 
 /**
- * What happens to the replies people send us (plan 11.3). Step 1, the intake: each message that
- * waits at the source is read once, matched to its lead or creator, freed of the history quoted
- * with it, stored with its words sealed and queued to be classified.
+ * What happens to the replies people send us (plan 11.3). Steps 1 and 2, the intake: each message
+ * that waits at the source is read once, matched to its lead or creator, freed of the history
+ * quoted with it, stored with its words sealed and queued to be classified. Whoever asks us to
+ * stop is unsubscribed before any of that is written (`storeReply`).
  */
 
 export const REPLY_INTAKE_JOB = 'reply-intake';
@@ -73,6 +74,7 @@ export async function takeReplies(
           senderCheck: mail.senderCheck,
           words: { subject: mail.subject, ...words, attachments: mail.attachments },
           automatic: sentByProgram(mail, deps.ownDomains),
+          quotedFor: quotedRecipients(deps.sealing, `${mail.text ?? ''}\n${mail.html ?? ''}`),
           receivedAt: mail.receivedAt,
         },
         { requestId: context.requestId, now: clock() },
@@ -80,7 +82,8 @@ export async function takeReplies(
       await deps.source.done(id);
       counts[reply.status] += 1;
       if (reply.status === 'stored') {
-        context.log.info({ replyId: reply.id, from: reply.from, next: reply.next }, 'reply stored');
+        const { id: replyId, from, stopped, next } = reply;
+        context.log.info({ replyId, from, stopped, next }, 'reply stored');
       }
     } catch (error) {
       if (!(error instanceof UnreadableMailError)) {

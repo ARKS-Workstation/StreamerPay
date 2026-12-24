@@ -228,4 +228,11 @@ export {
   REPLY_READ_LIMIT,
   type OwnWords,
 } from './reply-text';
-export { SENDER_CHECKS, withoutLinkTokens, type AutomaticMail, type SenderCheck } from './replies';
+export {
+  quotedRecipients,
+  SENDER_CHECKS,
+  withoutLinkTokens,
+  type AutomaticMail,
+  type SenderCheck,
+} from './replies';
+export { stopRequest, type StopReading, type StopRequest } from './stop-request';
