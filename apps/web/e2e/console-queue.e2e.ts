@@ -6,12 +6,15 @@ import { decideQueueItem, issueConsoleInvite, openQueueItem, type QueueEvidence 
 import { expectNoAxeViolations } from './support/axe';
 import { withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
+import { openReplyItem, storeLeadReply } from './support/replies';
+import { JOIN_LEADS } from './support/state';
 
 /**
  * The founder queue in the console (plan 14.2, P36; design 7.2 Queue split view): a founder reads
  * what waits beside the open item, decides it from the keyboard alone and finds it in the audit
- * log; what strangers wrote stays text at any length; a phone shows the list or the item; two
- * founders at once have one winner; and an empty queue says so. In one worker, in order: this file
+ * log; what strangers wrote stays text at any length; a phone shows the list or the item; a reply
+ * is read as it was written and filed under another category; two founders at once have one winner;
+ * and an empty queue says so. In one worker, in order: this file
  * alone opens items, so it knows what the queue holds.
  */
 test.describe.configure({ mode: 'serial' });
@@ -216,6 +219,67 @@ test('shows the list or the item on a phone, never both', async ({ page }) => {
   await page.getByRole('link', { name: 'All items' }).click();
   await expect(page).toHaveURL('/console/queue');
   await expect(row(page, 'Pocket Horror')).toBeVisible();
+});
+
+test('shows what a lead wrote, and files it under the category a founder picks', async ({
+  page,
+}) => {
+  const replyId = await storeLeadReply({
+    subject: 'Re: <i>Hi</i>',
+    text: '<b>Count me in</b>\n\nWhen do the games come out?',
+    classification: {
+      summary: 'Wants to join, or only asks about the games.',
+      channel_urls: [],
+      question_topics: ['games'],
+      category: 'interested',
+      confidence: 'low',
+      needs_human: false,
+    },
+  });
+  const why = 'Claude is not sure about it';
+  const id = await openReplyItem(
+    replyId,
+    { why, category: 'interested', topics: ['games'] },
+    new Date('2026-11-02T09:00:00Z'),
+  );
+  // Read as the item is opened: the list, and the queue's own copy, know nothing of it.
+  await page.setViewportSize(PHONE);
+  await page.goto('/console/queue');
+  await expect(row(page, why)).toBeVisible();
+  await row(page, why).click();
+  await expect(page).toHaveURL(`/console/queue/${id}`, OPENS);
+  await expect(page.getByRole('heading', { level: 2, name: why })).toBeFocused();
+  const sections = page.locator('main details');
+  await expect(sections.first()).toContainText('<b>Count me in</b>');
+  await expect(sections.nth(1)).toContainText(JOIN_LEADS.scanner);
+  await expect(sections.nth(1)).toContainText('Re: <i>Hi</i>');
+  await expect(sections.nth(2)).toContainText('Wants to join, or only asks about the games.');
+  await expect(page.locator('main').locator('b, i')).toHaveCount(0);
+  await expectNoAxeViolations(page);
+
+  // What Claude made of it is there to correct, and every category says what follows from it.
+  await page.getByRole('button', { name: 'Save category' }).click();
+  const dialog = page.getByRole('dialog', { name: `Save category: ${why}` });
+  const category = dialog.getByLabel('What they want');
+  await expect(category).toHaveValue('interested');
+  await expect(dialog).toContainText('A lead gets the email with the sign-in button');
+  await category.selectOption({ label: 'Question' });
+  await expect(dialog).toContainText('Nothing is sent: answer them from your own mailbox.');
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Save category' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Sorted.' })).toBeVisible();
+  const [stored] = await withAdmin(
+    (sql) => sql`
+      SELECT human_label, classification->>'category' AS category, settled_at
+      FROM inbound_replies WHERE id = ${replyId}
+    `,
+  );
+  // Kept beside what Claude said, and left for the worker to act on.
+  expect(stored).toEqual({ human_label: 'question', category: 'interested', settled_at: null });
+
+  await page.getByRole('link', { name: 'See that item' }).click();
+  await expect(page.getByText(/^Sorted: Question by owner@example\.test on /)).toBeVisible();
+  await expect(sections.first()).toContainText('<b>Count me in</b>');
 });
 
 test('two founders deciding at once: the second is told who was first', async ({ page }) => {

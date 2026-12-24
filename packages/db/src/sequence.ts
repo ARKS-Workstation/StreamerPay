@@ -114,8 +114,9 @@ export interface DueInput {
 /**
  * The leads a step is due for at `now`, as a FROM and WHERE: E1 once the lead's wave has started,
  * E2 once E1 was sent `e2AfterE1Days` ago; never a step the lead has had (a refused try does not
- * count) or has been refused `maxAttempts` times; never a lead whose sequence has stopped. E3 is
- * never due by date: it waits for a new-value moment (M3a.25).
+ * count) or has been refused `maxAttempts` times; never a lead whose sequence has stopped, or who
+ * wrote to us and still waits for what follows from it (11.3). E3 is never due by date: it waits
+ * for a new-value moment (M3a.25).
  */
 const dueLeads = (tx: postgres.TransactionSql, step: DatedStep, input: DueInput) => {
   // A refused try and a try held back by a pause were never received; only refusals count
@@ -131,6 +132,7 @@ const dueLeads = (tx: postgres.TransactionSql, step: DatedStep, input: DueInput)
       WHERE m.lead_id = l.id AND m.sequence_step = ${step} AND m.cancel_reason = 'refused'
     ) < ${input.maxAttempts}
     AND lead_sequence_stop(l.id) IS NULL
+    AND NOT EXISTS (SELECT 1 FROM inbound_replies r WHERE r.lead_id = l.id AND r.settled_at IS NULL)
   `;
   // A paused wave's leads wait until it resumes.
   return step === 1
@@ -247,21 +249,29 @@ export async function sequenceStepGate(
   return { state: 'probe', room: 1 };
 }
 
+export type SequenceHold = 'switch' | 'wave' | 'reply';
+
 /**
  * Why a lead's sequence emails are held back for now, or null: the `lead_waves` kill switch is
- * off, or the lead's wave is paused. Unlike a stop, a hold ends: the email goes once it lifts.
+ * off, the lead's wave is paused, or they wrote to us and it is not settled yet what follows from
+ * it (11.3). Unlike a stop, a hold ends: the email goes once it lifts.
  */
 export async function sequenceHold(
   tx: postgres.TransactionSql,
   leadId: string,
-): Promise<'switch' | 'wave' | null> {
-  const [row] = await tx<{ switchOn: boolean | null; wavePaused: boolean | null }[]>`
+): Promise<SequenceHold | null> {
+  const [row] = await tx<
+    { switchOn: boolean | null; wavePaused: boolean | null; replied: boolean }[]
+  >`
     SELECT (SELECT is_on FROM runtime_switches WHERE name = 'lead_waves') AS "switchOn",
            (SELECT w.paused_at IS NOT NULL FROM leads l JOIN lead_waves w ON w.id = l.wave_id
-            WHERE l.id = ${leadId}) AS "wavePaused"
+            WHERE l.id = ${leadId}) AS "wavePaused",
+           EXISTS (SELECT 1 FROM inbound_replies
+                   WHERE lead_id = ${leadId} AND settled_at IS NULL) AS replied
   `;
   if (!row?.switchOn) return 'switch';
-  return row.wavePaused ? 'wave' : null;
+  if (row.wavePaused) return 'wave';
+  return row.replied ? 'reply' : null;
 }
 
 /** A lead whose E1 is queued is in the sequence. */

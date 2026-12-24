@@ -19,37 +19,35 @@ interface LeadEvent {
  * waiting or in its sequence to `engaged`, which stops the sequence (11.2).
  */
 async function recordOnce(
-  sql: postgres.Sql,
+  tx: postgres.TransactionSql,
   event: 'lead.engaged' | 'lead.join_clicked',
   source: string,
   input: LeadEvent,
   engage: boolean,
 ): Promise<LeadEventOutcome> {
-  return sql.begin(async (tx) => {
-    const [lead] = await tx<{ id: string }[]>`
-      SELECT id FROM leads WHERE id = ${input.leadId} FOR UPDATE
-    `;
-    if (!lead) return 'unknown_lead';
-    const [seen] = await tx`
-      SELECT 1 FROM funnel_events WHERE subject_id = ${input.leadId} AND event = ${event} LIMIT 1
-    `;
-    if (seen) return 'already_recorded';
+  const [lead] = await tx<{ id: string }[]>`
+    SELECT id FROM leads WHERE id = ${input.leadId} FOR UPDATE
+  `;
+  if (!lead) return 'unknown_lead';
+  const [seen] = await tx`
+    SELECT 1 FROM funnel_events WHERE subject_id = ${input.leadId} AND event = ${event} LIMIT 1
+  `;
+  if (seen) return 'already_recorded';
+  await tx`
+    INSERT INTO funnel_events (subject_id, event, occurred_at, source, variant_id)
+    VALUES (
+      ${input.leadId}, ${event}, ${input.now}, ${source},
+      (SELECT variant_id FROM messages
+       WHERE id = ${input.messageId ?? null}::uuid AND lead_id = ${input.leadId})
+    )
+  `;
+  if (engage) {
     await tx`
-      INSERT INTO funnel_events (subject_id, event, occurred_at, source, variant_id)
-      VALUES (
-        ${input.leadId}, ${event}, ${input.now}, ${source},
-        (SELECT variant_id FROM messages
-         WHERE id = ${input.messageId ?? null}::uuid AND lead_id = ${input.leadId})
-      )
+      UPDATE leads SET status = 'engaged'
+      WHERE id = ${input.leadId} AND status IN ('imported', 'in_sequence')
     `;
-    if (engage) {
-      await tx`
-        UPDATE leads SET status = 'engaged'
-        WHERE id = ${input.leadId} AND status IN ('imported', 'in_sequence')
-      `;
-    }
-    return 'recorded';
-  });
+  }
+  return 'recorded';
 }
 
 /**
@@ -59,7 +57,7 @@ async function recordOnce(
  * turns back at the platform's consent screen stays in the sequence.
  */
 export function recordJoinClick(sql: postgres.Sql, click: LeadEvent): Promise<LeadEventOutcome> {
-  return recordOnce(sql, 'lead.join_clicked', 'join_click', click, false);
+  return sql.begin((tx) => recordOnce(tx, 'lead.join_clicked', 'join_click', click, false));
 }
 
 /**
@@ -72,5 +70,13 @@ export function recordLeadEngaged(
   sql: postgres.Sql,
   engagement: LeadEvent & { source: EngagementSource },
 ): Promise<LeadEventOutcome> {
-  return recordOnce(sql, 'lead.engaged', engagement.source, engagement, true);
+  return sql.begin((tx) => recordLeadEngagedWithin(tx, engagement));
+}
+
+/** `recordLeadEngaged` as part of the caller's transaction. */
+export function recordLeadEngagedWithin(
+  tx: postgres.TransactionSql,
+  engagement: LeadEvent & { source: EngagementSource },
+): Promise<LeadEventOutcome> {
+  return recordOnce(tx, 'lead.engaged', engagement.source, engagement, true);
 }

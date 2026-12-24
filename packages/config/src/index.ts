@@ -107,7 +107,7 @@ export {
   type TwitchMonitoringEnvironment,
 } from './environment';
 export { FOUNDER_DIGEST, REFUND_REVIEW_DAYS } from './founder-queue';
-export { REPLIES_READ_PER_SENDER } from './replies';
+export { REPLIES_READ_FROM_STRANGERS, REPLIES_READ_PER_SENDER } from './replies';
 export { claudeEnvironmentSchema, type ClaudeEnvironment } from './environment';
 export {
   isTurnstileTestKey,

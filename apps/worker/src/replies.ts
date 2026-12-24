@@ -42,7 +42,7 @@ function sentByProgram(mail: InboundMail, own: readonly string[]): AutomaticMail
 }
 
 /** PostgreSQL quotes the row it refused in an error's `detail`, and with it someone's address. */
-function withoutRow(error: unknown): unknown {
+export function withoutRow(error: unknown): unknown {
   if (error instanceof Error && 'detail' in error) error.detail = undefined;
   return error;
 }
@@ -72,9 +72,13 @@ export async function takeReplies(
           providerMessageId: `${deps.source.name}:${id}`,
           sender: mail.from,
           senderCheck: mail.senderCheck,
-          words: { subject: mail.subject, ...words, attachments: mail.attachments },
+          words: {
+            subject: mail.subject,
+            ...words,
+            attachments: mail.attachments,
+            quotedFor: quotedRecipients(deps.sealing, `${mail.text ?? ''}\n${mail.html ?? ''}`),
+          },
           automatic: sentByProgram(mail, deps.ownDomains),
-          quotedFor: quotedRecipients(deps.sealing, `${mail.text ?? ''}\n${mail.html ?? ''}`),
           receivedAt: mail.receivedAt,
         },
         { requestId: context.requestId, now: clock() },

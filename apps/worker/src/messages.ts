@@ -16,6 +16,7 @@ import {
   type Alerter,
   type MessageCancelReason,
   type QueuedMessage,
+  type SequenceHold,
 } from '@sp/db';
 import {
   isCommercial,
@@ -114,8 +115,8 @@ export type SendOutcome =
   | { status: 'missing' }
   | { status: 'cancelled'; reason: Exclude<MessageCancelReason, 'refused'> }
   | { status: 'refused'; templateId: string; detail: string }
-  /** Waiting under its own key for a paused wave or the switch (see HOLD_KEY_WINDOW_MS). */
-  | { status: 'held'; hold: 'switch' | 'wave' };
+  /** Waiting under its own key for what holds the sequence (see HOLD_KEY_WINDOW_MS). */
+  | { status: 'held'; hold: SequenceHold };
 
 /** Thrown inside the send's savepoint to undo the "sending" mark when the mailer suppresses. */
 class Suppressed extends Error {
@@ -245,10 +246,11 @@ export async function sendQueuedMessage(
       }
 
       if (message.kind === 'sequence' && message.leadId) {
-        // Held back while the `lead_waves` switch is off or the lead's wave is paused. One that
-        // never reached Resend is cancelled, and the sequence job queues the step again once the
-        // hold lifts. One that may have reached it waits under its own key, re-checked every
-        // HOLD_RECHECK_SECONDS without spending a retry, until the window above runs out.
+        // Held back while the `lead_waves` switch is off, the lead's wave is paused, or a reply of
+        // theirs still waits for what follows from it. One that never reached Resend is cancelled,
+        // and the sequence job queues the step again once the hold lifts. One that may have
+        // reached it waits under its own key, re-checked every HOLD_RECHECK_SECONDS without
+        // spending a retry, until the window above runs out.
         const hold = await sequenceHold(tx, message.leadId);
         if (hold) {
           if (maybeSent) return { status: 'held', hold };

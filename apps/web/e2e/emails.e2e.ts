@@ -13,6 +13,7 @@ import { expectNoAxeViolations } from './support/axe';
 const SAMPLES = [
   'lead-e1',
   'lead-e2',
+  'lead-reply',
   'note-lead',
   'note-link-fix',
   'code',
@@ -26,6 +27,7 @@ const SAMPLES = [
 const WITH_BUTTON = new Set([
   'lead-e1',
   'lead-e2',
+  'lead-reply',
   'note-lead',
   'note-link-fix',
   'confirm-opt-in',

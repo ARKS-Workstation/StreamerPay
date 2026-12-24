@@ -35,7 +35,15 @@ export const LEAD_STATUSES = [
   'not_a_streamer',
 ] as const;
 
-export const MESSAGE_KINDS = ['sequence', 'nudge', 'service', 'recap', 'launch'] as const;
+export const MESSAGE_KINDS = [
+  'sequence',
+  'nudge',
+  'service',
+  'recap',
+  'launch',
+  /** 0062: an answer to a lead or a creator who wrote to us. */
+  'reply',
+] as const;
 
 /** 0028: a lead is sent in a wave; E1 goes on its day 0 (plan 11.2, P21). */
 export const leadWaves = pgTable('lead_waves', {
@@ -161,6 +169,8 @@ export const inboundReplies = pgTable('inbound_replies', {
   receivedAt: at('received_at').notNull().defaultNow(),
   /** 0061: what the receiving server found about the From address. */
   senderCheck: text('sender_check', { enum: SENDER_CHECKS }).notNull().default('none'),
+  /** 0062: when nothing more was due on it; the lead's sequence waits until then. */
+  settledAt: at('settled_at'),
 });
 
 /** Append-only. */

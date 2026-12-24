@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   applyResendEvent,
   approveVariant,
@@ -7,10 +9,13 @@ import {
   migrate,
   queueMessage,
   recipientState,
+  recordLeadEngaged,
   saveVariantDraft,
   setSwitch,
+  settleReply,
   setWavePaused,
   storeProviderEvent,
+  storeReply,
   unsubscribeAddress,
   type Alert,
   type Alerter,
@@ -957,6 +962,56 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     advance(MINUTE);
     await tick();
     expect(sentTo(other.leads[0]?.email ?? '')).toHaveLength(1);
+  });
+
+  it('writes nothing more to a lead who wrote to us until it is settled what follows (11.3)', async () => {
+    const wave = await waveOf(2);
+    const [wrote, other] = wave.leads;
+    if (!wrote || !other) throw new Error('two leads');
+    const reply = async () => {
+      const words = { subject: '', text: 'Hm', whole: false, attachments: 0, quotedFor: [] };
+      const stored = await storeReply(
+        app,
+        { queue: { send: async () => 'job' }, sealing },
+        {
+          providerMessageId: `test:${randomUUID()}`,
+          sender: normalizeEmail(wrote.email),
+          senderCheck: 'pass',
+          words,
+          automatic: null,
+          receivedAt: now,
+        },
+        { requestId: 'req_test_reply', now },
+      );
+      if (stored.status !== 'stored') throw new Error(stored.status);
+      return stored.id;
+    };
+    // E1 is queued as their reply comes in: it is held back, and queued no more.
+    advance(MINUTE);
+    await tickOnly();
+    const first = await reply();
+    await drain();
+    expect(sentTo(other.email)).toHaveLength(1);
+    expect((await messagesOf(wrote.id)).map((m) => m.cancel_reason)).toEqual(['paused']);
+    advance(DAY);
+    await tick();
+    expect(await messagesOf(wrote.id)).toHaveLength(1);
+    // Nobody wrote it, as it turns out: the sequence goes on.
+    await settleReply(app, first, now);
+    await tick();
+    expect(sentTo(wrote.email)).toHaveLength(1);
+    // The next one is a person's: E2 waits, and then it never comes.
+    const second = await reply();
+    advance(4 * DAY);
+    await tick();
+    expect(sentTo(other.email)).toHaveLength(2);
+    expect(sentTo(wrote.email)).toHaveLength(1);
+    await recordLeadEngaged(app, { leadId: wrote.id, now, source: 'reply_classifier' });
+    await settleReply(app, second, now);
+    advance(DAY);
+    await tick();
+    expect(sentTo(wrote.email)).toHaveLength(1);
+    expect(await statusOf(wrote.id)).toBe('engaged');
   });
 
   for (const hold of ['wave', 'switch'] as const) {

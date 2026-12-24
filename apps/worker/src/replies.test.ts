@@ -1,22 +1,32 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+import { terms } from '@sp/config';
 import {
   migrate,
   openReplyWords,
   recipientState,
   REPLY_CLASSIFY_JOB,
+  REPLY_CLASSIFY_POLICY,
   type ReplyWords,
   type TransactionalQueue,
 } from '@sp/db';
-import { createLogger, parseKeyring, unsubscribeLinks, unsubscribeToken } from '@sp/domain';
-import { fixtureInbox, type InboundSource } from '@sp/integrations';
+import {
+  createLogger,
+  parseKeyring,
+  sendPolicy,
+  unsubscribeLinks,
+  unsubscribeToken,
+} from '@sp/domain';
+import { claudeClient, fixtureInbox, type InboundSource } from '@sp/integrations';
+import { claudeStub } from '@sp/integrations/fixtures/claude';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { JobContext } from './jobs';
 import { replyIntakeJob, takeReplies, type ReplyIntakeDeps } from './replies';
+import { replyClassifyJob } from './reply-classify';
 
 const NOW = new Date('2026-11-05T10:00:00Z');
 const SERVER = 'mx.streamerpay.example';
@@ -189,18 +199,77 @@ describe('taking in replies (plan 11.3 step 1, 3.7)', () => {
     const forGood = { status: 'unsubscribed', stop: 'unsubscribed', source: 'reply_filter' };
 
     it('AT-43 suppresses an "unsubscribe" reply even when the Claude API is unavailable', async () => {
-      await lead('maya43@streams.example');
-      const inbox = inboxOf({ at43: message('Maya <maya43@streams.example>', 'unsubscribe') });
-      expect(await takeReplies(deps(inbox), context)).toMatchObject({ stored: 1 });
-      // The classifier never runs: its job waits in the queue, and nothing else has touched it.
-      expect(jobs).toHaveLength(1);
-      expect(await stopped('maya43@streams.example')).toEqual(forGood);
-      const { suppression } = await recipientState(app, 'maya43@streams.example');
-      expect(suppression).toBe('unsubscribe');
-      expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([
-        { msg: 'reply stored', stopped: true, from: 'lead' },
-      ]);
-      expect(lines.join('')).not.toMatch(/@|unsubscribe/);
+      const said = {
+        bare: 'unsubscribe',
+        // More than the request is there to read, so Claude would be asked about it.
+        longer: 'Hi, please unsubscribe me from this. Who gave you my address, anyway?',
+      };
+      for (const [name, text] of Object.entries(said)) {
+        jobs = [];
+        lines.length = 0;
+        const email = `maya43.${name}@streams.example`;
+        await lead(email);
+        const inbox = inboxOf({ [`at43-${name}`]: message(`Maya <${email}>`, text) });
+        expect(await takeReplies(deps(inbox), context)).toMatchObject({ stored: 1 });
+        // It is done as the reply is stored: its job has yet to run, and nothing else touched it.
+        expect(jobs).toHaveLength(1);
+        expect(await stopped(email)).toEqual(forGood);
+        expect((await recipientState(app, email)).suppression).toBe('unsubscribe');
+        expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([
+          { msg: 'reply stored', stopped: true, from: 'lead' },
+        ]);
+        expect(lines.join('')).not.toMatch(/@|unsubscribe/);
+
+        // Then the job runs, on every try of it, without ever getting an answer.
+        const { fetch, requests } = claudeStub({ status: 503, type: 'api_error' });
+        const raised: string[] = [];
+        const classify = replyClassifyJob({
+          sql: app,
+          queue,
+          sealing,
+          alerter: {
+            raise: async ({ key }) => {
+              raised.push(key);
+              return { opened: true, notified: true } as never;
+            },
+            clear: async () => false,
+            open: async () => [],
+          },
+          clock: () => NOW,
+          claude: claudeClient({
+            apiKey: 'sk-ant-fixture-key',
+            model: terms.ai_model,
+            fetch,
+            log: () => undefined,
+          }),
+        });
+        const payload = jobs[0]?.payload as { replyId: string };
+        const run = (retryCount: number) =>
+          classify.handler(payload, {
+            ...context,
+            retryCount,
+            signal: AbortSignal.timeout(60_000),
+          });
+        if (name === 'bare') {
+          await run(0);
+          expect(requests).toEqual([]);
+        } else {
+          for (let i = 0; i < REPLY_CLASSIFY_POLICY.retryLimit; i += 1) {
+            await expect(run(i)).rejects.toThrow('The Claude API answered 503');
+          }
+          await run(REPLY_CLASSIFY_POLICY.retryLimit);
+          expect(requests.length).toBeGreaterThan(REPLY_CLASSIFY_POLICY.retryLimit);
+          expect(raised).toEqual(['claude_unavailable']);
+        }
+        expect(await stopped(email)).toEqual(forGood);
+        expect(sendPolicy('lead', await recipientState(app, email)).send).toBe(false);
+        // The rest of what they wrote is before a founder.
+        const items = await db.sql`
+          SELECT status FROM founder_queue_items
+          WHERE subject = ${`inbound_reply:${payload.replyId}`}
+        `;
+        expect(items).toEqual(name === 'bare' ? [] : [{ status: 'open' }]);
+      }
     });
 
     it('stops the address our email went to when they answer from another one', async () => {

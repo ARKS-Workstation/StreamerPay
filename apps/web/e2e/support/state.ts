@@ -13,6 +13,8 @@ export interface E2eState {
   unsubscribeTokens: Record<UnsubscribeAddress, string>;
   /** Each of `JOIN_LEADS` and the lead token its E1's button carries to `/join`. */
   joinLinks: Record<JoinLead, { leadId: string; token: string }>;
+  /** The server's throwaway sealing key, for checks that store what it has to open. */
+  sealingKeys: string;
   /** The stand-in for Twitch the dev server signs in with (`support/mock-twitch.ts`). */
   twitchOrigin: string;
   /** The stand-in for Google (`support/mock-google.ts`). */

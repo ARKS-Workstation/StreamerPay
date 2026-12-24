@@ -20,11 +20,12 @@ const company = {
 };
 
 /**
- * E1 and E2 as the database holds them (migration 0026, plan 11.2, P25): the drafts in
- * @sp/emails, in status draft, unsigned until a founder approves them; each passes the draft
- * validator and renders as a Note with exactly one sign-in button.
+ * E1, E2 and the answer to a lead who wants in, as the database holds them (migrations 0026 and
+ * 0062, plan 11.2, 11.3, P25): the drafts in @sp/emails, in status draft, unsigned until a founder
+ * approves them; each passes the draft validator and renders as a Note with exactly one sign-in
+ * button.
  */
-describe('the E1 and E2 drafts (M1a.15)', () => {
+describe('the lead drafts (M1a.15, M1b.6)', () => {
   const db = useTestDatabase();
   let rows: {
     step: string;
@@ -40,12 +41,12 @@ describe('the E1 and E2 drafts (M1a.15)', () => {
     await migrate(db.url);
     rows = await db.sql`
       SELECT step, slot, status, subject_template, preheader_template, body_template, signature
-      FROM message_variants WHERE step IN ('e1', 'e2') ORDER BY step
+      FROM message_variants WHERE step IN ('e1', 'e2', 'reply_sign_in') ORDER BY step
     `;
   }, DATABASE_HOOK_TIMEOUT_MS);
 
   it('are seeded as unsigned drafts, word for word as written in @sp/emails', () => {
-    expect(rows.map((row) => row.step)).toEqual(['e1', 'e2']);
+    expect(rows.map((row) => row.step)).toEqual(['e1', 'e2', 'reply_sign_in']);
     for (const [i, draft] of LEAD_DRAFTS.entries()) {
       expect(rows[i]).toEqual({
         step: draft.step,

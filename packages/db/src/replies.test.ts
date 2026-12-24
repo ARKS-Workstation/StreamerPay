@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import { REPLIES_READ_PER_SENDER } from '@sp/config';
+import { REPLIES_READ_FROM_STRANGERS, REPLIES_READ_PER_SENDER } from '@sp/config';
 import {
   isCommercial,
   MESSAGE_KINDS,
@@ -19,7 +19,8 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { TransactionalQueue } from './messages';
-import { openReplyWords, REPLY_CLASSIFY_JOB, storeReply, type IncomingReply } from './replies';
+import { REPLY_CLASSIFY_JOB, storeReply, type IncomingReply } from './replies';
+import { openReplyWords } from './reply-record';
 import { recipientState, saveEmailPreferences } from './suppressions';
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 
@@ -73,7 +74,13 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
         providerMessageId: `test:${randomUUID()}`,
         sender,
         senderCheck: 'pass',
-        words: { subject: 'Re: Hi', text: 'Count me in', whole: false, attachments: 0 },
+        words: {
+          subject: 'Re: Hi',
+          text: 'Count me in',
+          whole: false,
+          attachments: 0,
+          quotedFor: [],
+        },
         automatic: null,
         receivedAt: NOW,
         ...reply,
@@ -97,6 +104,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
         model: string | null;
         human_label: string | null;
         received_at: Date;
+        settled_at: Date | null;
       }[]
     >`SELECT * FROM inbound_replies WHERE id = ${result.id}`;
     if (!row) throw new Error('not stored');
@@ -110,6 +118,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       text: 'A private sentence 🎮',
       whole: false,
       attachments: 2,
+      quotedFor: ['maya@streams.example'],
     };
     const { id, from, next, row } = await stored(
       store('maya@streams.example', { words, senderCheck: 'none' }),
@@ -125,6 +134,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       human_label: null,
       received_at: NOW,
       body_key_version: 1,
+      settled_at: null,
     });
     expect(row.body_encrypted.includes('private')).toBe(false);
     expect(openReplyWords(sealing, row)).toEqual(words);
@@ -138,7 +148,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
   });
 
   it('stores an empty reply: a person who sent only a picture still wrote to us', async () => {
-    const words = { subject: '', text: '', whole: false, attachments: 1 };
+    const words = { subject: '', text: '', whole: false, attachments: 1, quotedFor: [] };
     const { row } = await stored(store('empty@streams.example', { words }));
     expect(openReplyWords(sealing, row)).toEqual(words);
   });
@@ -214,6 +224,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       lead_id: leadId,
       model: 'headers',
       classification: { category: 'auto_reply', needs_human: false, confidence: 'high' },
+      settled_at: NOW,
     });
     expect(jobs).toEqual([]);
     // It is no sign of interest: the lead stays where it was.
@@ -238,7 +249,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     const text =
       `https://streamerpay.example/join?t=${token} and https://eu.safelinks.example/?url=https%3A%2F%2Fstreamerpay.example%2Funsubscribe%3Ft%3D${token}&data=1 ` +
       'and https://youtu.be/dQw4w9WgXcQ?t=42';
-    const words = { subject: '', text, whole: true, attachments: 0 };
+    const words = { subject: '', text, whole: true, attachments: 0, quotedFor: [] };
     const { row } = await stored(store('quote@streams.example', { words }));
     expect(openReplyWords(sealing, row).text).toBe(
       'https://streamerpay.example/join?t=… and https://eu.safelinks.example/?url=https%3A%2F%2Fstreamerpay.example%2Funsubscribe%3Ft%3D…&data=1 ' +
@@ -247,8 +258,8 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
   });
 
   describe('the keyword pre-filter (plan 11.3 step 2, AT-43)', () => {
-    const wrote = (text: string, subject = 'Re: Hi') => ({
-      words: { subject, text, whole: false, attachments: 0 },
+    const wrote = (text: string, quotedFor: string[] = []) => ({
+      words: { subject: 'Re: Hi', text, whole: false, attachments: 0, quotedFor },
     });
     /** Why nothing commercial goes to an address, by what the database holds; null when it may. */
     const held = async (address: string) => {
@@ -317,6 +328,8 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       expect(bare.row).toMatchObject({
         model: 'keywords',
         classification: { category: 'unsubscribe', needs_human: false, confidence: 'high' },
+        // The job still has to record that a person wrote.
+        settled_at: null,
       });
       expect(await held('bare@streams.example')).toEqual({
         reason: 'unsubscribe',
@@ -362,10 +375,13 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
 
       // A stranger's address, with our email to a lead quoted below.
       const other = await lead('quoted@streams.example');
-      const sent = await store('manager@agency.example', {
-        ...wrote('Please take this address off your list'),
-        quotedFor: ['quoted@streams.example', 'not an address'],
-      });
+      const sent = await store(
+        'manager@agency.example',
+        wrote('Please take this address off your list', [
+          'quoted@streams.example',
+          'not an address',
+        ]),
+      );
       expect(sent).toMatchObject({ from: 'unknown', stopped: true });
       expect(await held('manager@agency.example')).not.toBeNull();
       expect(await held('quoted@streams.example')).not.toBeNull();
@@ -373,10 +389,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
 
       // Without a request, the quoted address is only one we wrote to.
       await lead('asked@streams.example');
-      await store('friend@agency.example', {
-        ...wrote('Is this real?'),
-        quotedFor: ['asked@streams.example'],
-      });
+      await store('friend@agency.example', wrote('Is this real?', ['asked@streams.example']));
       expect(await held('asked@streams.example')).toBeNull();
     });
 
@@ -398,6 +411,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       expect(left.row).toMatchObject({
         model: 'keywords',
         classification: { category: 'unsubscribe' },
+        settled_at: NOW,
       });
       expect(await held('left@streams.example')).not.toBeNull();
       // A program's mail with the word in its footer is only that.
@@ -408,13 +422,19 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       expect(away).toMatchObject({ next: 'automatic', stopped: false });
 
       const sender = 'often@streams.example';
+      await lead(sender);
       for (let i = 0; i < REPLIES_READ_PER_SENDER; i += 1) await store(sender);
       expect(await held(sender)).toBeNull();
-      expect(await store(sender, wrote('Stop emailing me'))).toMatchObject({
+      expect(await store(sender, wrote('Stop emailing me. Who gave you this?'))).toMatchObject({
         next: 'over_limit',
         stopped: true,
       });
       expect(await held(sender)).not.toBeNull();
+      // A bare one needs no reading, so it is no part of the limit.
+      expect(await store(sender, wrote('Stop emailing me'))).toMatchObject({
+        next: 'classify',
+        stopped: true,
+      });
     });
 
     it('stands even when the reply itself cannot be stored', async () => {
@@ -447,10 +467,10 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       await lead('rush@streams.example');
       const results = await Promise.all(
         Array.from({ length: 6 }, () =>
-          store('rush@streams.example', {
-            ...wrote('STOP'),
-            quotedFor: ['rush@streams.example', 'rush-too@streams.example'],
-          }),
+          store(
+            'rush@streams.example',
+            wrote('STOP', ['rush@streams.example', 'rush-too@streams.example']),
+          ),
         ),
       );
       expect(results.every((result) => result.status === 'stored' && result.stopped)).toBe(true);
@@ -460,16 +480,30 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
 
   it('reads so many a day from one address, then says so once', async () => {
     const sender = 'loop@streams.example';
+    await lead(sender);
     // Automatic ones do not count towards it.
     await store(sender, { automatic: 'bounce' });
     const at = (i: number) => ({ receivedAt: new Date(NOW.getTime() + i * 1000) });
     for (let i = 0; i < REPLIES_READ_PER_SENDER; i += 1) {
       expect(await store(sender, at(i))).toMatchObject({ next: 'classify' });
     }
-    const over = await store(sender, at(100));
-    expect(over).toMatchObject({ status: 'stored', next: 'over_limit' });
-    expect(await store(sender, at(101))).toMatchObject({ next: 'over_limit' });
+    // The first past it waits for a founder; the later ones for nobody.
+    const unread = { category: 'other', needs_human: true, confidence: 'low' };
+    const over = await stored(store(sender, at(100)));
+    expect(over).toMatchObject({
+      next: 'over_limit',
+      row: { model: 'sender_limit', classification: unread, settled_at: null },
+    });
+    expect(await stored(store(sender, at(101)))).toMatchObject({
+      next: 'over_limit',
+      row: { model: 'sender_limit', classification: unread, settled_at: NOW },
+    });
     expect(jobs).toHaveLength(REPLIES_READ_PER_SENDER);
+    // A machine that goes on writing stays unread, also past the first day.
+    for (let i = 0; i <= REPLIES_READ_PER_SENDER; i += 1) {
+      expect(await store(sender, at(20 * 3600 + i))).toMatchObject({ next: 'over_limit' });
+    }
+    expect(await store(sender, at(24 * 3600 + 200))).toMatchObject({ next: 'over_limit' });
     const items = await db.sql<{ subject: string; evidence: { why: string } }[]>`
       SELECT subject, evidence FROM founder_queue_items
       WHERE kind = 'reply'
@@ -477,7 +511,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     `;
     expect(items).toEqual([
       {
-        subject: `inbound_reply:${over.status === 'stored' ? over.id : ''}`,
+        subject: `inbound_reply:${over.id}`,
         evidence: {
           why: `This address wrote over ${REPLIES_READ_PER_SENDER} times in a day; later ones wait unread`,
           category: null,
@@ -485,9 +519,64 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
         },
       },
     ]);
-    // A day later it is read again, and another address was never held up.
-    expect(await store(sender, at(24 * 3600 + 200))).toMatchObject({ next: 'classify' });
+    // Once it has been quiet for a day it is read again, and another address was never held up.
+    expect(await store(sender, at(44 * 3600 + 300))).toMatchObject({ next: 'classify' });
     expect(await store('calm@streams.example')).toMatchObject({ next: 'classify' });
+  });
+
+  it('reads so many a day from people we do not know, all together, then says so once', async () => {
+    const day = Date.parse('2026-11-20T10:00:00Z');
+    const at = (i: number) => ({ receivedAt: new Date(day + i * 1000) });
+    // Programs do not count towards it.
+    await store('list@ads.example', { automatic: 'list', ...at(0) });
+    for (let i = 0; i < REPLIES_READ_FROM_STRANGERS; i += 1) {
+      expect(await store(`advertiser-${i}@ads.example`, at(i))).toMatchObject({ next: 'classify' });
+    }
+    const over = await stored(store('one-more@ads.example', at(100)));
+    expect(over).toMatchObject({
+      next: 'over_limit',
+      row: { model: 'strangers_limit', settled_at: null },
+    });
+    const stop = {
+      subject: 'Re: Hi',
+      text: 'Unsubscribe me, and tell me who sold you my address',
+      whole: false,
+      attachments: 0,
+      quotedFor: [],
+    };
+    expect(await stored(store('last@ads.example', { ...at(101), words: stop }))).toMatchObject({
+      next: 'over_limit',
+      stopped: true,
+      row: { model: 'strangers_limit', settled_at: NOW },
+    });
+    for (let i = 0; i <= REPLIES_READ_FROM_STRANGERS; i += 1) {
+      expect(await store(`flood-${i}@ads.example`, at(20 * 3600 + i))).toMatchObject({
+        next: 'over_limit',
+      });
+    }
+    const items = await db.sql<{ subject: string; evidence: { why: string } }[]>`
+      SELECT subject, evidence FROM founder_queue_items
+      WHERE kind = 'reply' AND subject IN (
+        SELECT 'inbound_reply:' || id FROM inbound_replies WHERE model = 'strangers_limit'
+      )
+    `;
+    expect(items).toEqual([
+      {
+        subject: `inbound_reply:${over.id}`,
+        evidence: {
+          why: `People we do not know wrote over ${REPLIES_READ_FROM_STRANGERS} times in a day; later ones wait unread`,
+          category: null,
+          topics: [],
+        },
+      },
+    ]);
+    // People we know are read all the same, and so are strangers a day after the ones that were
+    // read, however many have written since.
+    await lead('known@streams.example');
+    expect(await store('known@streams.example', at(102))).toMatchObject({ next: 'classify' });
+    expect(await store('one-more@ads.example', at(24 * 3600 + 200))).toMatchObject({
+      next: 'classify',
+    });
   });
 
   it('lets the application fill in what was found, and change nothing else', async () => {
@@ -495,7 +584,7 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     const answer = { category: 'other', needs_human: true, confidence: 'low', summary: 'Hm' };
     await app`
       UPDATE inbound_replies SET classification = ${app.json(answer)}, model = 'test',
-        human_label = 'question' WHERE id = ${id}
+        human_label = 'question', settled_at = now() WHERE id = ${id}
     `;
     for (const change of [
       app`UPDATE inbound_replies SET sender = 'x@y.example' WHERE id = ${id}`,

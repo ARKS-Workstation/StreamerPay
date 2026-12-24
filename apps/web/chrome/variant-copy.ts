@@ -1,11 +1,12 @@
 import type { VariantStatus } from '@sp/db';
 import type { VariantProblem } from '@sp/emails';
 
-/** What each step is, in the order the console lists them (plan 11.2, 11.4). */
+/** What each step is, in the order the console lists them (plan 11.2 to 11.4). */
 const STEP_NAMES: Readonly<Record<string, string>> = {
   e1: 'E1, day 0',
   e2: 'E2, day 4',
   e3: 'E3, the first playtest or the launch',
+  reply_sign_in: 'Sign-in reply, when they want in',
 };
 export const stepName = (step: string): string => STEP_NAMES[step] ?? step.replaceAll('_', ' ');
 export const stepOrder = (step: string): number => {

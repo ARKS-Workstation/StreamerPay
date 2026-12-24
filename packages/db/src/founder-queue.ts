@@ -6,6 +6,8 @@ import { withAudit } from './audit';
 import { jsonbSafe } from './provider-events';
 import {
   QUEUE_KINDS,
+  type DetailSources,
+  type EvidenceSection,
   type FounderQueueKind,
   type QueueDecision,
   type QueueEvidence,
@@ -107,6 +109,18 @@ const splitSubject = (subject: string): [string, string] => {
   const colon = subject.indexOf(':');
   return [subject.slice(0, colon), subject.slice(colon + 1)];
 };
+
+/**
+ * What an item's kind reads at this moment, as a founder opens it (`QueueKind.detail`): it goes
+ * before the evidence the item holds. Nothing for a kind that keeps all of it there.
+ */
+export async function liveEvidence(
+  sources: DetailSources,
+  item: Pick<QueueItem, 'kind' | 'subject'>,
+  kinds: QueueKinds = QUEUE_KINDS,
+): Promise<EvidenceSection[]> {
+  return (await kinds[item.kind].detail?.(sources, splitSubject(item.subject)[1])) ?? [];
+}
 
 export type QueueErrorCode =
   /** No item with this ID. */

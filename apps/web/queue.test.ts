@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   applyQueueRules,
   createSessionStore,
@@ -9,17 +11,26 @@ import {
   openQueueItems,
   QUEUE_KINDS,
   queueKind,
+  storeReply,
   type QueueEvidence,
   type QueueKinds,
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
+import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { nextInQueue, queueFormat, queueItemView, queueRoutes, queueRow } from './lib/queue';
+import {
+  nextInQueue,
+  openedItemView,
+  queueFormat,
+  queueItemView,
+  queueRoutes,
+  queueRow,
+} from './lib/queue';
 
 const ORIGIN = 'https://streamerpay.example';
 const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };
@@ -333,6 +344,73 @@ describe('the console’s queue (plan 14.2, P36)', () => {
       (await decide(id, { decision: 'sort', choice: 'right' }, ada.cookie, kinds)).status,
     ).toBe(200);
     expect(queueRow(await item(id), format, kinds).note).toBe('Sorted: Right by ada@example.test');
+  });
+
+  it('reads the words of a reply as it is opened, and takes a founder’s category for it (11.3)', async () => {
+    const keys = () => parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+    const sealing = keys();
+    const text = '<b>Count me in</b>, though a manager answers my mail.';
+    const reply = await storeReply(
+      app,
+      { queue: { send: async () => 'job' }, sealing },
+      {
+        providerMessageId: `test:${randomUUID()}`,
+        sender: 'manager@agency.example',
+        senderCheck: 'pass',
+        words: { subject: 'Re: Hi', text, whole: false, attachments: 0, quotedFor: [] },
+        automatic: null,
+        receivedAt: now(),
+      },
+      { requestId: 'req-1', now: now() },
+    );
+    if (reply.status !== 'stored') throw new Error(reply.status);
+    const { id } = await openQueueItem(app, {
+      kind: 'reply',
+      subject: `inbound_reply:${reply.id}`,
+      evidence: {
+        why: 'Claude declined to answer',
+        category: null,
+        topics: ['money_dispute', 'payouts'],
+      },
+      now: now(),
+    });
+    const view = await openedItemView(await item(id), format, { sql: app, sealing });
+    expect(view.sections.map((section) => section.heading)).toEqual([
+      'What they wrote',
+      'The email',
+      'Why it is here',
+    ]);
+    expect(view.sections[0]?.text).toBe(text);
+    expect(view.sections[2]?.rows).toEqual([
+      { label: 'Reason', value: { text: 'Claude declined to answer' } },
+      { label: 'Category', value: { text: 'Not sorted' } },
+      { label: 'About', value: { text: 'Money dispute, payouts' } },
+    ]);
+    // The queue's own copy says why it is there, and nothing of what was written, or by whom.
+    expect(JSON.stringify(queueItemView(await item(id), format))).not.toMatch(/agency|Count me/);
+    // With the keys gone it can still be decided.
+    const locked = await openedItemView(await item(id), format, { sql: app, sealing: keys() });
+    expect(locked.sections[0]?.text).toBe('It cannot be opened with the keys we have.');
+
+    expect(view.decisions[0]).toMatchObject({ name: 'sort', choice: { initial: null } });
+    expect(await answer(await decide(id, { decision: 'sort' }))).toMatchObject({
+      status: 422,
+      error: { code: 'choice_needed' },
+    });
+    expect((await decide(id, { decision: 'sort', choice: 'interested' })).status).toBe(200);
+    const [stored] = await db.sql`
+      SELECT human_label, settled_at FROM inbound_replies WHERE id = ${reply.id}
+    `;
+    expect(stored).toEqual({ human_label: 'interested', settled_at: null });
+    const decided = await openedItemView(await item(id), format, { sql: app, sealing });
+    expect(decided.outcome?.text).toMatch(/^Sorted: Interested by ada@example\.test on /);
+    expect(decided.sections[0]?.text).toBe(text);
+
+    // A kind that keeps all of its evidence reads nothing more.
+    const refund = await item((await openRefund()).id);
+    expect(await openedItemView(refund, format, { sql: app, sealing })).toEqual(
+      queueItemView(refund, format),
+    );
   });
 
   it('still shows an item whose evidence an earlier version stored', async () => {

@@ -8,6 +8,7 @@ import type { Sql } from 'postgres';
 import { creatorTermsVersion } from '../lib/creator-terms';
 import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
 import { signupLink } from './support/notify';
+import { openReplyItem, storeLeadReply } from './support/replies';
 import type { UnsubscribeAddress } from './support/state';
 
 /**
@@ -44,8 +45,8 @@ const PAGES: readonly {
   after?: string;
   /** Only this part of the page: one state of it, when the rest is in another image. */
   only?: string;
-  /** With items in the founder queue; `item` opens the refund review among them. */
-  queue?: 'list' | 'item';
+  /** With items in the founder queue; `item` opens the refund review among them, `reply` the reply. */
+  queue?: 'list' | 'item' | 'reply';
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -128,6 +129,7 @@ const PAGES: readonly {
   { name: 'console-queue', path: '/console/queue', founder: true },
   { name: 'console-queue-list', path: '/console/queue', founder: true, queue: 'list' },
   { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },
+  { name: 'console-queue-reply', path: '/console/queue/', founder: true, queue: 'reply' },
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
@@ -222,9 +224,15 @@ async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string>
   }
   return userId;
 }
-/** Puts three items in the founder queue, opened on a fixed day; returns the refund review's ID. */
-async function fillQueue(): Promise<string> {
+
+/** Puts three items in the founder queue, opened on a fixed day; returns the two that are opened. */
+async function fillQueue(replyId: string): Promise<Record<'item' | 'reply', string>> {
   const now = new Date('2026-11-02T09:00:00Z');
+  const reply = await openReplyItem(
+    replyId,
+    { why: 'It is about a legal matter', category: 'question', topics: ['legal', 'joining'] },
+    now,
+  );
   return withAdmin(async (sql) => {
     await openQueueItem(sql, {
       kind: 'fraud_flag',
@@ -233,12 +241,6 @@ async function fillQueue(): Promise<string> {
         summary: 'Eight sales in an hour through one code, from two cards',
         facts: [{ label: 'Code', value: { code: 'MAYA' } }],
       },
-      now,
-    });
-    await openQueueItem(sql, {
-      kind: 'reply',
-      subject: 'inbound_reply:visual',
-      evidence: { why: 'It mentions a lawyer', category: 'other', topics: ['legal'] },
       now,
     });
     const refund = await openQueueItem(sql, {
@@ -258,7 +260,7 @@ async function fillQueue(): Promise<string> {
       },
       now,
     });
-    return refund.id;
+    return { item: refund.id, reply };
   });
 }
 /** A server kept between local runs may hold items other checks left. */
@@ -269,12 +271,25 @@ const emptyQueue = () =>
 // so the account page) is the same on every run.
 test.describe.configure({ mode: 'serial' });
 let inviteToken = '';
+let replyId = '';
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const creators = new Map<Agreed, string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 test.beforeAll(async () => {
   await emptyQueue();
+  replyId = await storeLeadReply({
+    subject: 'Re: About the revenue from your streams',
+    text: 'Hi Alex,\n\nSounds good, but my lawyer wants to see a contract before I sell anything on stream. Can you send me one?\n\nMy channel is twitch.tv/maya_plays.\n\nMaya',
+    classification: {
+      summary: 'Wants to join, and asks for a contract that their lawyer can read first.',
+      channel_urls: ['https://twitch.tv/maya_plays'],
+      question_topics: ['legal', 'joining'],
+      category: 'question',
+      confidence: 'high',
+      needs_human: true,
+    },
+  });
   for (const { step, id } of await withAdmin(
     (sql) =>
       sql<{ step: string; id: string }[]>`
@@ -349,9 +364,11 @@ for (const theme of ['dark', 'light'] as const) {
           ? `?t=${e2eState().unsubscribeTokens[shot.unsubscribe]}`
           : '';
         const variant = shot.variantStep ? (variantIds.get(shot.variantStep) ?? '') : '';
-        const item = shot.queue ? await fillQueue() : '';
+        const items = shot.queue ? await fillQueue(replyId) : null;
+        const item =
+          items && shot.queue !== 'list' ? items[shot.queue === 'reply' ? 'reply' : 'item'] : '';
         if (shot.after) await page.goto(shot.after);
-        const address = `${path}${variant}${shot.queue === 'item' ? item : ''}`;
+        const address = `${path}${variant}${item}`;
         await page.goto(
           (shot.notifyLink && notifyLinks.get(shot.notifyLink)) ??
             (token ? `${path}#${token}` : `${address}${query}`),

@@ -1,4 +1,9 @@
-import { canonicalEmail, STORED_MESSAGE_KIND, type MessageKind } from '@sp/domain';
+import {
+  canonicalEmail,
+  STORED_MESSAGE_KIND,
+  type MessageKind,
+  type StoredMessageKind,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import type { MessageCancelReason } from './schema/messages';
@@ -119,7 +124,7 @@ export async function queueMessage(
 export interface QueuedMessage {
   id: string;
   recipient: string;
-  kind: 'sequence' | 'nudge' | 'service' | 'recap' | 'launch';
+  kind: StoredMessageKind;
   creatorId: string | null;
   leadId: string | null;
   notifySignupId: string | null;

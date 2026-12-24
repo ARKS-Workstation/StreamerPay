@@ -31,9 +31,10 @@ import { defineJob } from './jobs';
  * are due: E2 four days after a lead's E1 was sent, and E1 to each lead whose wave has started. It
  * never queues E3, which waits for the first playtest or the launch (M3a.25), and never queues
  * anything for a lead whose sequence has stopped (engagement, sign-up, unsubscribe, bounce,
- * complaint, "not a streamer"); the send job checks that again as it sends. The `lead_waves`
- * kill switch holds every step while it is off, and a wave whose bounces or complaints pass their
- * limit pauses itself and alerts the founders (P21), its leads held until a founder resumes it.
+ * complaint, "not a streamer"), or whose reply still waits for what follows from it (11.3); the
+ * send job checks that again as it sends. The `lead_waves` kill switch holds every step while it is
+ * off, and a wave whose bounces or complaints pass their limit pauses itself and alerts the
+ * founders (P21), its leads held until a founder resumes it.
  */
 
 export const SEQUENCE_TICK_JOB = 'sequence-tick';
@@ -77,27 +78,44 @@ const STEP_NAME = { 1: 'E1', 2: 'E2' } as const;
 /** The alert raised while leads wait for a variant of a step (plan 3.8). */
 export const waitingAlertKey = (step: DatedStep) => `sequence_waiting:e${step}`;
 
+/** An approved variant that a lead can be sent, and what it needs from them beyond the terms. */
+export interface UsableVariant {
+  variant: SequenceVariant;
+  needs: 'nothing' | 'form_date';
+}
+
+/** Leaves out a variant with a slot no lead has (a ledger slot), which is never sent. */
+export function usableVariants(variants: readonly SequenceVariant[]): UsableVariant[] {
+  const termKeys = new Set(Object.keys(termSlotValues()));
+  return variants.flatMap((variant): UsableVariant[] => {
+    const needs = new Set(
+      [variant.subject, variant.preheader, variant.body]
+        .flatMap((text) => slotsIn(text))
+        .filter((key) => !termKeys.has(key)),
+    );
+    if (needs.size === 0) return [{ variant, needs: 'nothing' }];
+    return needs.size === 1 && needs.has('form_date') ? [{ variant, needs: 'form_date' }] : [];
+  });
+}
+
 /**
- * What a variant needs from a lead beyond the terms: nothing, or the form date. Null for a
- * variant with a slot no lead has (a ledger slot), which the sequence never sends.
+ * Approved variants rotate equally (P25): of those that fit, the least used, then the lowest slot.
+ * A lead without a form date gets one that does not quote it, or none.
  */
-function leadNeeds(
-  variant: SequenceVariant,
-  termKeys: ReadonlySet<string>,
-): 'nothing' | 'form_date' | null {
-  const needs = new Set(
-    [variant.subject, variant.preheader, variant.body]
-      .flatMap((text) => slotsIn(text))
-      .filter((key) => !termKeys.has(key)),
-  );
-  if (needs.size === 0) return 'nothing';
-  return needs.size === 1 && needs.has('form_date') ? 'form_date' : null;
+export function pickVariant(
+  usable: readonly UsableVariant[],
+  lead: { formDate: string | null },
+): SequenceVariant | null {
+  const [pick] = usable
+    .filter((c) => c.needs === 'nothing' || lead.formDate !== null)
+    .map((c) => c.variant)
+    .sort((a, b) => a.uses - b.uses || a.slot - b.slot);
+  return pick ?? null;
 }
 
 /** Queues the sequence emails due at the job's clock; see the module comment. */
 export async function runSequenceTick(deps: SequenceDeps, requestId: string): Promise<TickResult> {
   const now = (deps.clock ?? (() => new Date()))();
-  const termKeys = new Set(Object.keys(termSlotValues()));
   const batch = deps.batch ?? SEQUENCE_BATCH;
   const due: DueInput = {
     now,
@@ -120,10 +138,7 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
     // E2 first: those leads are mid-sequence and their day is set. Each step has its own batch,
     // so neither can use up the other's.
     for (const step of [2, 1] as const) {
-      const usable = variants
-        .filter((v) => v.step === `e${step}`)
-        .map((variant) => ({ variant, needs: leadNeeds(variant, termKeys) }))
-        .filter((c) => c.needs !== null);
+      const usable = usableVariants(variants.filter((v) => v.step === `e${step}`));
       // Leads no variant fits are counted, not read: they never hold up the leads behind them.
       if (usable.length === 0) {
         waiting[step] = await waitingSequenceLeads(tx, step, { ...due, only: 'all' });
@@ -148,12 +163,7 @@ export async function runSequenceTick(deps: SequenceDeps, requestId: string): Pr
         withFormDate: !undated,
       });
       for (const lead of leads) {
-        // Approved variants rotate equally (P25): of those that fit, the least used, then the
-        // lowest slot. A lead without a form date gets one that does not quote it.
-        const [pick] = usable
-          .filter((c) => c.needs === 'nothing' || lead.formDate !== null)
-          .map((c) => c.variant)
-          .sort((a, b) => a.uses - b.uses || a.slot - b.slot);
+        const pick = pickVariant(usable, lead);
         if (!pick) continue;
         const message = await queueMessage(tx, deps.queue, {
           kind: 'lead',

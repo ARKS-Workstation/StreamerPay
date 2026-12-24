@@ -174,6 +174,7 @@ async function prepare(): Promise<string> {
       creatorUserId: userIds.get('maya') ?? '',
       unsubscribeTokens,
       joinLinks: joinLinks as E2eState['joinLinks'],
+      sealingKeys: process.env.SEALING_KEYS ?? '',
       twitchOrigin: twitch.origin,
       googleOrigin: google.origin,
       youtubeOrigin: youtube.origin,

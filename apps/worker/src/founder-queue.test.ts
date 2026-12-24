@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { REFUND_REVIEW_DAYS } from '@sp/config';
 import {
   createAlerter,
@@ -93,10 +95,10 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
     lines.length = 0;
   });
 
-  const openReply = (id: string, evidence: Partial<QueueEvidence['reply']> = {}) =>
+  const openReply = (evidence: Partial<QueueEvidence['reply']>) =>
     openQueueItem(app, {
       kind: 'reply',
-      subject: `inbound_reply:${id}`,
+      subject: `inbound_reply:${randomUUID()}`,
       evidence: { why: 'They mention a lawyer', category: 'other', topics: [], ...evidence },
       now,
     });
@@ -189,8 +191,8 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
     const deps = () => ({ sql: app, alerter: alerter(), origin: ORIGIN });
 
     it('reach every founder at once, with a link and nothing of what was written', async () => {
-      const { id } = await openReply('legal-1', { topics: ['legal'], why: 'Threatens to sue' });
-      await openReply('ordinary', { topics: ['tax'] });
+      const { id } = await openReply({ topics: ['legal'], why: 'Threatens to sue' });
+      await openReply({ topics: ['tax'] });
       const job = urgentQueueJob(deps());
       expect(job).toMatchObject({ cron: '* * * * *', retryLimit: 0 });
       await job.handler({} as never, context);
@@ -211,7 +213,7 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
       await decideQueueItem(app, id, { founderId: ada, decision: 'done', now });
       await job.handler({} as never, context);
       expect(await alerter().open(['queue_urgent:'])).toEqual([]);
-      await openReply('press-1', { topics: ['press'] });
+      await openReply({ topics: ['press'] });
       await job.handler({} as never, context);
       expect(sent()).toEqual([
         'ada@example.test: Alert: Reply from the press in the founder queue',
@@ -220,8 +222,8 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
     });
 
     it('are told again until the mail works, and one failure holds up no other', async () => {
-      const first = await openReply('legal-2', { topics: ['legal'] });
-      const second = await openReply('legal-3', { topics: ['legal'] });
+      const first = await openReply({ topics: ['legal'] });
+      const second = await openReply({ topics: ['legal'] });
       failFor = () => new EmailTransportError('Resend is down', true, 503);
       await expect(runUrgentQueue(deps())).rejects.toThrow(/could not be told/);
       expect(sent()).toEqual([]);

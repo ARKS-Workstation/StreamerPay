@@ -809,7 +809,8 @@
         "model text",
         "human_label text",
         "received_at timestamptz not null default now()",
-        "sender_check text not null default 'none'::text"
+        "sender_check text not null default 'none'::text",
+        "settled_at timestamptz"
       ],
       "constraints": [
         "inbound_replies_body_encrypted_check: CHECK ((octet_length(body_encrypted) >= 29))",
@@ -830,7 +831,9 @@
         "CREATE INDEX inbound_replies_lead ON public.inbound_replies USING btree (lead_id, received_at) WHERE (lead_id IS NOT NULL)",
         "CREATE UNIQUE INDEX inbound_replies_pkey ON public.inbound_replies USING btree (id)",
         "CREATE UNIQUE INDEX inbound_replies_provider_message_id_key ON public.inbound_replies USING btree (provider_message_id)",
-        "CREATE INDEX inbound_replies_sender ON public.inbound_replies USING btree (sender, received_at)"
+        "CREATE INDEX inbound_replies_sender ON public.inbound_replies USING btree (sender, received_at)",
+        "CREATE INDEX inbound_replies_strangers ON public.inbound_replies USING btree (received_at) WHERE ((lead_id IS NULL) AND (creator_id IS NULL))",
+        "CREATE INDEX inbound_replies_unsettled ON public.inbound_replies USING btree (lead_id) WHERE (settled_at IS NULL)"
       ],
       "triggers": []
     },
@@ -1117,7 +1120,7 @@
         "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
-        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND (notify_signup_id IS NOT NULL))))",
+        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND (notify_signup_id IS NOT NULL))))",
         "messages_check3: CHECK (((kind <> 'launch'::text) OR (creator_id IS NULL)))",
         "messages_check4: CHECK (((provider_id IS NULL) OR (sent_at IS NOT NULL)))",
         "messages_check5: CHECK (((cancelled_at IS NULL) OR (sent_at IS NULL)))",
@@ -1126,7 +1129,7 @@
         "messages_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "messages_idempotency_key_check: CHECK ((idempotency_key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text))",
         "messages_idempotency_key_key: UNIQUE (idempotency_key)",
-        "messages_kind_check: CHECK ((kind = ANY (ARRAY['sequence'::text, 'nudge'::text, 'service'::text, 'recap'::text, 'launch'::text])))",
+        "messages_kind_check: CHECK ((kind = ANY (ARRAY['sequence'::text, 'nudge'::text, 'service'::text, 'recap'::text, 'launch'::text, 'reply'::text])))",
         "messages_lead_id_fkey: FOREIGN KEY (lead_id) REFERENCES leads(id)",
         "messages_notify_recipient: FOREIGN KEY (notify_signup_id, recipient) REFERENCES notify_signups(id, email) ON DELETE CASCADE",
         "messages_notify_signup: CHECK (((notify_signup_id IS NULL) OR ((kind = ANY (ARRAY['service'::text, 'launch'::text])) AND (creator_id IS NULL) AND (lead_id IS NULL))))",
@@ -1134,6 +1137,7 @@
         "messages_pkey: PRIMARY KEY (id)",
         "messages_provider_id_key: UNIQUE (provider_id)",
         "messages_recipient_check: CHECK (((recipient = lower(recipient)) AND (recipient ~~ '%_@_%'::text)))",
+        "messages_reply_to: CHECK (((kind <> 'reply'::text) OR (num_nonnulls(lead_id, creator_id) = 1)))",
         "messages_sequence_recipient: FOREIGN KEY (lead_id, recipient) REFERENCES leads(id, email)",
         "messages_sequence_step_check: CHECK (((sequence_step >= 1) AND (sequence_step <= 3)))",
         "messages_template_id_check: CHECK ((template_id ~ '^[a-z0-9_.-]+$'::text))",
@@ -2346,6 +2350,7 @@
     "sp_app UPDATE inbound_replies(classification)",
     "sp_app UPDATE inbound_replies(human_label)",
     "sp_app UPDATE inbound_replies(model)",
+    "sp_app UPDATE inbound_replies(settled_at)",
     "sp_app UPDATE lead_waves(acknowledged_bounces)",
     "sp_app UPDATE lead_waves(acknowledged_complaints)",
     "sp_app UPDATE lead_waves(cancel_reason)",

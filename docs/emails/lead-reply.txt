@@ -1,0 +1,17 @@
+StreamerPay
+
+Hi,
+
+Thanks for writing back. Sign in with the Twitch or YouTube account you stream from, and your code and links are ready in about a minute.
+
+Play one of our games on stream with your code, and you get 30% of each sale after sales tax and card fees.
+
+Questions? Reply to this email.
+
+Sign in with Twitch or YouTube https://streamerpay.example/join?t=sample-lead-token
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

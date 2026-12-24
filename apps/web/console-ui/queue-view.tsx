@@ -13,8 +13,8 @@ import Link from 'next/link';
 import { webSql } from '../lib/db';
 import {
   nextInQueue,
+  openedItemView,
   queueFormat,
-  queueItemView,
   queueRow,
   type QueueItemView,
 } from '../lib/queue';
@@ -198,7 +198,7 @@ export async function QueueView({ item }: { item?: QueueItemDetail }) {
         )}
         {shown ? (
           <Detail
-            item={queueItemView(shown, format)}
+            item={await openedItemView(shown, format)}
             format={format}
             next={nextInQueue(items, shown.id)}
             picked={item !== undefined}

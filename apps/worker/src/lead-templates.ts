@@ -1,4 +1,4 @@
-import { leadFormDate, sequenceVariant } from '@sp/db';
+import { leadFormDate, REPLY_SIGN_IN_STEP, sequenceVariant } from '@sp/db';
 import { joinUrl, leadToken } from '@sp/domain';
 import { fillSlots, LeadNote, recipientSlotValues, renderEmail, termSlotValues } from '@sp/emails';
 import { createElement } from 'react';
@@ -6,20 +6,23 @@ import { createElement } from 'react';
 import { RenderRefused, type MessageTemplate } from './messages';
 
 /**
- * E1 and E2 (plan 11.2): the approved variant the sequence job chose, filled from config and the
- * lead's form date, laid out as a Note whose one button goes to `/join` with the signed lead token.
- * The variant and the date the slots are filled for come from the message row, so a retry says the
- * same; the sealed tokens in its links are fresh on each try, which the send job's handling of a
- * reused idempotency key covers. A variant retired after the message was queued is still the one
- * it sends (it was approved when chosen); only a variant that was never approved is refused.
+ * The emails to leads: an approved variant of a step, filled from config and the lead's form date,
+ * laid out as a Note whose one button goes to `/join` with the signed lead token. The variant and
+ * the date the slots are filled for come from the message row, so a retry says the same; the sealed
+ * tokens in its links are fresh on each try, which the send job's handling of a reused idempotency
+ * key covers. A variant retired after the message was queued is still the one it sends (it was
+ * approved when chosen); only a variant that was never approved is refused.
  */
-export function sequenceTemplate(step: 1 | 2): MessageTemplate {
-  const name = `e${step}`;
+function leadTemplate(
+  name: string,
+  kind: 'lead' | 'lead_reply',
+  sequenceStep: 1 | 2 | null,
+): MessageTemplate {
   return {
-    kind: 'lead',
+    kind,
     render: async (message, context) => {
       const { leadId, variantId } = message;
-      if (message.sequenceStep !== step || !leadId || !variantId) {
+      if (message.sequenceStep !== sequenceStep || !leadId || !variantId) {
         throw new RenderRefused(`not an ${name} email with a lead and a variant`);
       }
       if (!context.unsubscribeUrl)
@@ -63,3 +66,10 @@ export function sequenceTemplate(step: 1 | 2): MessageTemplate {
     },
   };
 }
+
+/** E1 and E2 (plan 11.2), with the variant the sequence job chose. */
+export const sequenceTemplate = (step: 1 | 2): MessageTemplate =>
+  leadTemplate(`e${step}`, 'lead', step);
+
+/** The answer to a lead who writes that they want in (plan 11.3 step 5). */
+export const signInReplyTemplate = leadTemplate(REPLY_SIGN_IN_STEP, 'lead_reply', null);

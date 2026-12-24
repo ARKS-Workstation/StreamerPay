@@ -1,7 +1,7 @@
 import type { CompanyIdentity } from '@sp/config';
 import type { ReactElement } from 'react';
 
-import { E1_DRAFT, E2_DRAFT, type VariantText } from './lead-drafts';
+import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lead-drafts';
 import { notifyConfirmation } from './notify';
 import { recipientSlotValues, termSlotValues } from './slots';
 import { CodeEmail } from './templates/code';
@@ -65,6 +65,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'lead-e2',
       description: 'E2, the second lead email (draft), as a Note.',
       element: leadSample(E2_DRAFT, origin),
+    },
+    {
+      name: 'lead-reply',
+      description: 'The answer to a lead who wants in (draft), as a Note.',
+      element: leadSample(REPLY_SIGN_IN_DRAFT, origin),
     },
     {
       name: 'note-lead',

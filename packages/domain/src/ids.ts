@@ -53,6 +53,12 @@ export function uuidv7Time(id: string): number {
   return parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
 }
 
+/** The lowest UUIDv7 of a moment (Unix milliseconds): every ID made before it sorts before it. */
+export function uuidv7Floor(millis: number): string {
+  const time = Math.max(0, Math.floor(millis)).toString(16).padStart(12, '0');
+  return `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-000000000000`;
+}
+
 const UUIDV7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export function isUuidv7(id: string): boolean {

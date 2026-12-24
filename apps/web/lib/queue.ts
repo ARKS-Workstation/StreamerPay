@@ -1,8 +1,10 @@
 import {
   decideQueueItem,
+  liveEvidence,
   QUEUE_KINDS,
   QueueError,
   queueItemTitle,
+  type DetailSources,
   type EvidenceFormat,
   type EvidenceSection,
   type QueueItem,
@@ -10,10 +12,12 @@ import {
   type QueueKinds,
   type QueueOutcome,
 } from '@sp/db';
+import { loadKeyrings, type Keyring } from '@sp/domain';
 import { formatMoney, type DateContext } from '@sp/ui/format';
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
+import { webSql } from './db';
 import { errorResponse } from './http';
 
 /**
@@ -179,6 +183,28 @@ export function queueItemView(
               : null,
           })),
   };
+}
+
+let sealing: Keyring | undefined;
+
+const webSources = (): DetailSources => {
+  sealing ??= loadKeyrings().sealing;
+  return { sql: webSql(), sealing };
+};
+
+/**
+ * `queueItemView`, after what the item's kind reads as a founder opens it: the words of a reply,
+ * say, which the queue itself never holds.
+ */
+export async function openedItemView(
+  item: QueueItemDetail,
+  format: EvidenceFormat,
+  sources: DetailSources = webSources(),
+  kinds: QueueKinds = QUEUE_KINDS,
+): Promise<QueueItemView> {
+  const live = await liveEvidence(sources, item, kinds);
+  const view = queueItemView(item, format, kinds);
+  return { ...view, sections: [...live, ...view.sections] };
 }
 
 /** The item to open after this one: the next in the list, or the one before the last. */

@@ -60,7 +60,7 @@ export {
   type MailDomain,
   type RawLead,
 } from './lead-import';
-export { isUuid, isUuidv7, uuidv7, uuidv7Time } from './ids';
+export { isUuid, isUuidv7, uuidv7, uuidv7Floor, uuidv7Time } from './ids';
 export {
   accountHashCandidates,
   accountMatches,
@@ -238,14 +238,18 @@ export {
   REPLY_CATEGORIES,
   REPLY_STAGES,
   REPLY_TOPICS,
+  replyActions,
   SENDER_CHECKS,
   withoutLinkTokens,
   type AutomaticMail,
+  type ReplyActions,
   type ReplyCategory,
   type ReplyClassification,
+  type ReplySender,
   type ReplyStage,
   type ReplyTopic,
   type SenderCheck,
+  type SortedReply,
 } from './replies';
 export { stopRequest, type StopReading, type StopRequest } from './stop-request';
 export {

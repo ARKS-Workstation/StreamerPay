@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
 import { generateKeyEntry, parseKeyring } from './keys';
+import { FOUNDER_REASONS } from './model-answers';
 import {
   keptClassification,
   quotedRecipients,
+  REPLY_CATEGORIES,
+  REPLY_TOPICS,
+  replyActions,
+  SENDER_CHECKS,
   withoutLinkTokens,
+  type ReplyActions,
+  type ReplyCategory,
   type ReplyClassification,
+  type SortedReply,
 } from './replies';
 import { unsubscribeLinks, unsubscribeToken } from './unsubscribe';
 
@@ -128,5 +136,167 @@ describe('what is kept of what the model said about a reply (plan 11.3)', () => 
       keptClassification(said({ question_topics: ['payouts', 'legal', 'payouts'] }), '')
         .question_topics,
     ).toEqual(['payouts', 'legal']);
+  });
+});
+
+describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
+  const NOTHING: ReplyActions = {
+    stop: false,
+    engaged: false,
+    channel: false,
+    invite: false,
+    close: false,
+    founder: null,
+  };
+  const after = (category: ReplyCategory, more: Partial<SortedReply> = {}): ReplyActions =>
+    replyActions({
+      category,
+      topics: [],
+      doubt: null,
+      from: 'lead',
+      senderCheck: 'pass',
+      quotesUs: true,
+      ...more,
+    });
+
+  it('is the row of the table for each category, when a lead wrote and Claude is sure', () => {
+    const rows: Record<ReplyCategory, ReplyActions> = {
+      unsubscribe: { ...NOTHING, stop: true, engaged: true },
+      auto_reply: NOTHING,
+      interested: { ...NOTHING, engaged: true, channel: true, invite: true },
+      sent_channel_link: { ...NOTHING, engaged: true, channel: true, invite: true },
+      question: { ...NOTHING, engaged: true, channel: true, founder: 'They ask a question' },
+      not_a_streamer: { ...NOTHING, engaged: true, close: true },
+      hostile: { ...NOTHING, engaged: true, founder: 'They are angry with us' },
+      other: { ...NOTHING, engaged: true, founder: 'It fits no category' },
+    };
+    for (const category of REPLY_CATEGORIES) {
+      expect({ category, ...after(category) }).toEqual({ category, ...rows[category] });
+      // Most small domains say nothing about their mail: that is no reason to doubt it.
+      expect(after(category, { senderCheck: 'none' })).toEqual(rows[category]);
+    }
+  });
+
+  it('is a founder’s for a money dispute, a legal matter, the press or personal data', () => {
+    const founders = { legal: 0, press: 1, privacy: 2, money_dispute: 3 };
+    const why = [
+      'It is about a legal matter',
+      'It is from the press',
+      'They ask about their personal data',
+      'They dispute what we paid or charged them',
+    ];
+    for (const category of REPLY_CATEGORIES) {
+      for (const topic of REPLY_TOPICS) {
+        const actions = after(category, { topics: ['earnings', topic] });
+        if (topic in founders) {
+          expect({ category, topic, ...actions }).toMatchObject({
+            founder: why[founders[topic as keyof typeof founders]],
+            invite: false,
+            close: false,
+            // Someone who also wants no more mail gets none meanwhile.
+            stop: category === 'unsubscribe',
+          });
+        } else {
+          expect({ category, topic, ...actions }).toEqual({ category, topic, ...after(category) });
+        }
+      }
+    }
+    // The most pressing one is what the queue says, and a founder's matter comes before a doubt.
+    expect(after('hostile', { topics: ['money_dispute', 'legal'] }).founder).toBe(why[0]);
+    expect(after('other', { topics: ['press'], doubt: 'low_confidence' }).founder).toBe(why[1]);
+  });
+
+  it('waits for a founder when the answer is in doubt, except that a stop is always followed', () => {
+    for (const category of REPLY_CATEGORIES) {
+      for (const from of ['lead', 'creator', 'unknown'] as const) {
+        for (const doubt of ['low_confidence', 'needs_human'] as const) {
+          expect({ category, from, doubt, ...after(category, { from, doubt }) }).toMatchObject({
+            founder: FOUNDER_REASONS[doubt],
+            invite: false,
+            close: false,
+            stop: category === 'unsubscribe',
+            // A guess may be an automatic reply after all; a person who needs a person is one.
+            engaged: from === 'lead' && doubt === 'needs_human' && category !== 'auto_reply',
+          });
+        }
+      }
+    }
+  });
+
+  it('changes nothing for a lead on the word of a forged sender, except that a stop counts', () => {
+    const unverified = 'Their address could not be verified';
+    const rows: Record<ReplyCategory, ReplyActions> = {
+      unsubscribe: { ...NOTHING, stop: true },
+      auto_reply: NOTHING,
+      interested: { ...NOTHING, founder: unverified },
+      sent_channel_link: { ...NOTHING, founder: unverified },
+      question: { ...NOTHING, founder: 'They ask a question' },
+      not_a_streamer: { ...NOTHING, founder: unverified },
+      hostile: { ...NOTHING, founder: 'They are angry with us' },
+      other: { ...NOTHING, founder: 'It fits no category' },
+    };
+    for (const category of REPLY_CATEGORIES) {
+      expect({ category, ...after(category, { senderCheck: 'fail' }) }).toEqual({
+        category,
+        ...rows[category],
+      });
+    }
+  });
+
+  it('is a founder’s for whatever a streamer who signed up writes, except a stop', () => {
+    for (const category of REPLY_CATEGORIES) {
+      const { founder, ...actions } = after(category, { from: 'creator' });
+      expect({ category, ...actions }).toEqual({
+        category,
+        ...NOTHING,
+        stop: category === 'unsubscribe',
+        founder: undefined,
+      });
+      expect(founder === null).toBe(category === 'unsubscribe' || category === 'auto_reply');
+    }
+  });
+
+  it('never answers someone we do not know (T29), and shows a founder what may matter', () => {
+    for (const quotesUs of [true, false]) {
+      for (const category of REPLY_CATEGORIES) {
+        const actions = after(category, { from: 'unknown', quotesUs });
+        expect({ category, ...actions }).toMatchObject({
+          stop: category === 'unsubscribe',
+          engaged: false,
+          channel: false,
+          invite: false,
+          close: false,
+        });
+        // An answer to our email is always about us. Other mail is advertising when nothing else
+        // fits it, and a request to stop then says nothing of the address our emails go to.
+        const settled = quotesUs ? ['auto_reply', 'unsubscribe'] : ['auto_reply', 'other'];
+        expect({ category, quotesUs, settled: actions.founder === null }).toEqual({
+          category,
+          quotesUs,
+          settled: settled.includes(category),
+        });
+      }
+    }
+  });
+
+  it('leaves no reply of a person without something done for them or a founder who reads it', () => {
+    for (const category of REPLY_CATEGORIES) {
+      for (const from of ['lead', 'creator', 'unknown'] as const) {
+        for (const senderCheck of SENDER_CHECKS) {
+          for (const quotesUs of [true, false]) {
+            for (const doubt of [null, 'low_confidence', 'needs_human'] as const) {
+              const reply = { category, from, senderCheck, quotesUs, doubt };
+              const actions = after(category, reply);
+              const handled = actions.founder ?? (actions.stop || actions.invite || actions.close);
+              const advertising = category === 'other' && from === 'unknown' && !quotesUs;
+              expect({ ...reply, handled: Boolean(handled) }).toEqual({
+                ...reply,
+                handled: doubt !== null || (category !== 'auto_reply' && !advertising),
+              });
+            }
+          }
+        }
+      }
+    }
   });
 });

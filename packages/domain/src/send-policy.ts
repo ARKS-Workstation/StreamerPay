@@ -26,6 +26,8 @@ interface KindRule {
 export const MESSAGE_KINDS = {
   /** E1-E3 (plan 11.2). */
   lead: { category: 'lead_mail', stream: 'lead', pausable: false },
+  /** The answer to a lead who wrote that they want in (plan 11.3). */
+  lead_reply: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** The notify-me launch email (plan 9.5). */
   launch: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** Playtest builds for eligible creators (T36). */
@@ -53,15 +55,17 @@ export const MESSAGE_KINDS = {
 export type MessageKind = keyof typeof MESSAGE_KINDS;
 
 /** The kinds a `messages` row records (plan 4.1). */
-export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'launch';
+export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'launch' | 'reply';
 
 /**
- * How a kind of mail is recorded in `messages` (plan 4.1, 11.4): E1-E3 are the sequence, any other
- * message the agent starts to a creator is a nudge, and the rest are service messages. Founder
- * alerts go to the founders, not to a lead or creator, and are never queued as messages.
+ * How a kind of mail is recorded in `messages` (plan 4.1, 11.4): E1-E3 are the sequence, an answer
+ * to someone who wrote to us is a reply, any other message the agent starts to a creator is a
+ * nudge, and the rest are service messages. Founder alerts go to the founders, not to a lead or
+ * creator, and are never queued as messages.
  */
 export const STORED_MESSAGE_KIND: Readonly<Record<MessageKind, StoredMessageKind | null>> = {
   lead: 'sequence',
+  lead_reply: 'reply',
   launch: 'launch',
   playtest_invite: 'service',
   nudge: 'nudge',

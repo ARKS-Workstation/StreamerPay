@@ -14,8 +14,8 @@ import { stopRequest, type StopReading } from './stop-request';
 const read = (text: string, reading: Partial<StopReading> = {}) =>
   stopRequest({ subject: '', text, whole: false, automatic: false, ...reading });
 
-/** Our own first emails as their text parts, which come back in quotes. */
-const OURS = ['lead-e1', 'lead-e2'].map((name) =>
+/** Our own emails to leads as their text parts, which come back in quotes. */
+const OURS = ['lead-e1', 'lead-e2', 'lead-reply'].map((name) =>
   readFileSync(new URL(`../../../docs/emails/${name}.txt`, import.meta.url), 'utf8'),
 );
 

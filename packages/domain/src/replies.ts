@@ -1,6 +1,6 @@
 import type { Keyring } from './keys';
 import { channelUrlHint, channelUrlsInText } from './lead-import';
-import type { Confidence } from './model-answers';
+import { FOUNDER_REASONS, type Confidence, type FounderReason } from './model-answers';
 import { readUnsubscribeToken } from './unsubscribe';
 
 /**
@@ -136,5 +136,105 @@ export function keptClassification(said: ReplyClassification, text: string): Rep
     needs_human: said.needs_human,
     confidence: said.confidence,
     summary: summaryLine(said.summary),
+  };
+}
+
+/** Who wrote a reply, as far as we know: a lead, a streamer who signed up, or nobody we know. */
+export type ReplySender = 'lead' | 'creator' | 'unknown';
+
+/** A reply that was sorted, as far as it decides what happens next. */
+export interface SortedReply {
+  category: ReplyCategory;
+  topics: readonly ReplyTopic[];
+  /** Why the answer alone settles nothing (P23), or null when code may act on it. */
+  doubt: FounderReason | null;
+  from: ReplySender;
+  senderCheck: SenderCheck;
+  /** It quotes an email of ours, which says whom we wrote to. */
+  quotesUs: boolean;
+}
+
+/** What code does about a reply. */
+export interface ReplyActions {
+  /** Stop writing to them. */
+  stop: boolean;
+  /** A person who is a lead wrote to us: `lead.engaged` (11.7), which ends their sequence. */
+  engaged: boolean;
+  /** Keep the channel they sent with the lead. */
+  channel: boolean;
+  /** Answer with the sign-in button. */
+  invite: boolean;
+  /** Close the lead: they do not stream. */
+  close: boolean;
+  /** Why a founder must see it, in the words the queue shows; null when nothing is left to do. */
+  founder: string | null;
+}
+
+/** What only a founder deals with, whatever else the reply says; the most pressing first. */
+const FOUNDER_TOPICS = [
+  ['legal', 'It is about a legal matter'],
+  ['press', 'It is from the press'],
+  ['privacy', 'They ask about their personal data'],
+  ['money_dispute', 'They dispute what we paid or charged them'],
+] as const satisfies readonly (readonly [ReplyTopic, string])[];
+
+/** Why the category itself leaves a reply to a founder; null where code does all there is to do. */
+function leftToFounder(reply: SortedReply): string | null {
+  const { category, from, senderCheck, quotesUs } = reply;
+  // Nobody we know, in no answer to us.
+  const stranger = from === 'unknown' && !quotesUs;
+  switch (category) {
+    case 'auto_reply':
+      return null;
+    case 'unsubscribe':
+      // The address they wrote from is stopped, and it is not the one that gets our emails.
+      return stranger
+        ? 'They want no more mail, and we do not know which address we write to'
+        : null;
+    case 'question':
+      return 'They ask a question';
+    case 'hostile':
+      return 'They are angry with us';
+    case 'other':
+      // What is left of a stranger's mail once every other category is taken out is advertising.
+      return stranger ? null : 'It fits no category';
+    case 'interested':
+    case 'sent_channel_link':
+    case 'not_a_streamer':
+      if (from === 'creator') return 'A streamer who has signed up wrote back';
+      if (from === 'unknown') return 'Someone we do not know wrote to us';
+      return senderCheck === 'fail' ? 'Their address could not be verified' : null;
+  }
+}
+
+/**
+ * What a sorted reply leads to (plan 11.3 step 5): the table there, applied by code. The model
+ * only sorts, so nothing it writes can ask for more than this. Every reply a person wrote ends in
+ * something done for them here, or before a founder.
+ *
+ * A request to stop is followed whatever the doubt: a wrong stop costs an email, a missed one a
+ * promise. Everything else waits for a founder when the answer is in doubt (P23), and nothing is
+ * changed for a lead on the word of a sender whose address fails its check, since anyone can write
+ * any address there. We only email people who signed up or left us their address (T29), so a
+ * stranger is never answered from here.
+ */
+export function replyActions(reply: SortedReply): ReplyActions {
+  const { category, doubt, from, senderCheck, topics } = reply;
+  const topic = FOUNDER_TOPICS.find(([name]) => topics.includes(name));
+  const founder = topic?.[1] ?? (doubt ? FOUNDER_REASONS[doubt] : leftToFounder(reply));
+  // A guess at the category is also a guess at whether a person wrote it.
+  const engaged =
+    from === 'lead' &&
+    category !== 'auto_reply' &&
+    doubt !== 'low_confidence' &&
+    senderCheck !== 'fail';
+  const wantsIn = category === 'interested' || category === 'sent_channel_link';
+  return {
+    stop: category === 'unsubscribe',
+    engaged,
+    channel: engaged && (wantsIn || category === 'question'),
+    invite: engaged && wantsIn && founder === null,
+    close: engaged && category === 'not_a_streamer' && founder === null,
+    founder,
   };
 }

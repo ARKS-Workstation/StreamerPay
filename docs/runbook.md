@@ -89,7 +89,8 @@ delete or re-sign an old manifest.
 Founders get one email per incident, and a Sentry alert (phone push) once Sentry is live (M0.36).
 `job_failed:<queue>`, `queue_stalled:<queue>`, `events_unprocessed:<source>` and `db_connections`
 clear themselves when the condition is gone; a new occurrence alerts again. `queue_urgent:<item>`
-clears once a founder decides the item (Console, Queue).
+clears once a founder decides the item (Console, Queue). `claude_unavailable` and `reply_waiting`
+name their own fix.
 
 ## Backups
 

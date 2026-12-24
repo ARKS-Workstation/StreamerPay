@@ -1,8 +1,9 @@
 import { REFUND_REVIEW_DAYS } from '@sp/config';
-import { REPLY_CATEGORIES } from '@sp/domain';
+import { REPLY_CATEGORIES, type Keyring, type ReplyCategory } from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
+import { closeReply, labelReply, REPLY_CATEGORY_NAMES, replyEvidence } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
 
 /**
@@ -39,6 +40,13 @@ export interface EvidenceSection {
   heading: string;
   rows?: readonly EvidenceRow[];
   text?: string;
+}
+
+/** What a kind reads its `detail` with. */
+export interface DetailSources {
+  sql: postgres.Sql;
+  /** Opens what is sealed, such as the words of a reply. */
+  sealing: Keyring;
 }
 
 /** How the reader writes money and dates; the console passes its own. */
@@ -119,6 +127,12 @@ interface KindDefinition<E extends object> {
   /** One line for the list. */
   title: (evidence: E) => string;
   show: (evidence: E) => EvidenceSection[];
+  /**
+   * What is too private to copy into the queue, or may have changed since: read as a founder opens
+   * the item, and shown before what `show` makes of the evidence. A subject that is gone, or that
+   * cannot be opened, is said in words.
+   */
+  detail?: (sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>;
   /** Founders are told at once, not at the weekly review. */
   urgent?: (evidence: E) => boolean;
   rule?: QueueRule<E>;
@@ -142,6 +156,8 @@ export interface QueueKind<E = unknown> {
   readonly evidence: z.ZodType<E>;
   readonly title: (evidence: unknown) => string;
   readonly show: (evidence: unknown) => EvidenceSection[];
+  readonly detail:
+    ((sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>) | null;
   readonly urgent: (evidence: unknown) => boolean;
   readonly rule: {
     decision: string;
@@ -182,6 +198,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
     evidence: definition.evidence,
     title: (evidence) => definition.title(read(evidence)),
     show: (evidence) => definition.show(read(evidence)),
+    detail: definition.detail ?? null,
     urgent: (evidence) => definition.urgent?.(read(evidence)) ?? false,
     rule: rule
       ? {
@@ -271,6 +288,27 @@ const IDENTITY_MATCH = {
   device: 'Same device',
   ip: 'Same IP address within 30 days',
 } as const;
+
+/** Names from code as a line to read: `money_dispute` and `payouts` are 'Money dispute, payouts'. */
+function namesLine(names: readonly string[]): string {
+  const line = names.join(', ').replaceAll('_', ' ');
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
+}
+
+/** What goes with each category that a founder files a reply under (plan 11.3 step 5). */
+const SORTED_AS: Readonly<Record<ReplyCategory, string>> = {
+  interested:
+    'A lead gets the email with the sign-in button, unless they had it before or our emails to them have stopped.',
+  question: "Nothing is sent: answer them from your own mailbox. A lead's sequence ends.",
+  sent_channel_link:
+    'We keep the channel, and a lead gets the email with the sign-in button, unless they had it before or our emails to them have stopped.',
+  not_a_streamer: 'A lead is closed and gets nothing more. Nothing is sent.',
+  unsubscribe:
+    'We stop writing to them, at every address we have for them. Only they can turn it back on.',
+  hostile: "Nothing is sent. A lead's sequence ends.",
+  auto_reply: "Nobody wrote this: nothing is sent, and a lead's sequence goes on.",
+  other: "Nothing is sent. A lead's sequence ends.",
+};
 
 /** Every kind of item, by the names `founder_queue_items.kind` accepts. */
 export const QUEUE_KINDS = {
@@ -400,7 +438,9 @@ export const QUEUE_KINDS = {
 
   /**
    * A reply a founder must read (11.3). Its text is sealed in `inbound_replies` and never copied
-   * here. Legal and press replies cannot wait for the weekly review (P36 part 3).
+   * here: `detail` opens it. Legal and press replies cannot wait for the weekly review (P36 part
+   * 3). A decision only writes down what the founder says; the worker's `reply-actions` job then
+   * does what goes with it, within a minute.
    */
   reply: queueKind({
     label: 'Reply',
@@ -421,25 +461,52 @@ export const QUEUE_KINDS = {
         : topics.includes('press')
           ? 'Reply from the press'
           : why,
+    detail: ({ sql, sealing }, replyId) => replyEvidence(sql, sealing, replyId),
     show: ({ why, category, topics }) => [
       {
         heading: 'Why it is here',
         rows: [
           { label: 'Reason', value: { text: why } },
-          { label: 'Category', value: { text: category?.replaceAll('_', ' ') ?? 'Not sorted' } },
-          ...(topics.length > 0
-            ? [{ label: 'About', value: { text: topics.join(', ').replaceAll('_', ' ') } }]
-            : []),
+          {
+            label: 'Category',
+            value: { text: category ? REPLY_CATEGORY_NAMES[category] : 'Not sorted' },
+          },
+          ...(topics.length > 0 ? [{ label: 'About', value: { text: namesLine(topics) } }] : []),
         ],
       },
     ],
     urgent: ({ topics }) => topics.includes('legal') || topics.includes('press'),
     decisions: {
+      sort: {
+        label: 'Save category',
+        done: 'Sorted',
+        says: () =>
+          'The reply is filed under the category you pick, and we act on it within a minute.',
+        reason: 'optional',
+        choice: {
+          label: 'What they want',
+          options: REPLY_CATEGORIES.map((category) => ({
+            value: category,
+            label: REPLY_CATEGORY_NAMES[category],
+            says: SORTED_AS[category],
+          })),
+          initial: ({ category }) => category,
+        },
+        apply: async ({ tx, subjectId, choice }) => {
+          if (choice) await labelReply(tx, subjectId, choice);
+          return undefined;
+        },
+      },
       done: {
         label: 'Mark as handled',
         done: 'Handled',
-        says: () => 'This closes the item. Nothing is sent to the person who wrote.',
+        says: () =>
+          "You have dealt with it yourself. We send them nothing, and a lead's sequence ends.",
         reason: 'optional',
+        apply: async ({ tx, subjectId, now }) => {
+          await closeReply(tx, subjectId, now);
+          return undefined;
+        },
       },
     },
   }),

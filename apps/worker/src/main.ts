@@ -1,11 +1,13 @@
 import {
   backupEnvironmentSchema,
   baseEnvironmentSchema,
+  claudeEnvironmentSchema,
   companyIdentity,
   emailEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
+  terms,
   twitchMonitoringEnvironmentSchema,
 } from '@sp/config';
 import { createAlerter, founderAlertRecipients, postgresSsl, recipientState } from '@sp/db';
@@ -13,6 +15,7 @@ import { createLogger, loadKeyrings } from '@sp/domain';
 import {
   alertEmailNotifier,
   backupStorage,
+  claudeClient,
   createMailer,
   emailTransportFor,
   founderDigestSender,
@@ -36,6 +39,7 @@ import {
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
+import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { resendEventJob } from './resend';
 import { sequenceTickJob } from './sequence';
 import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
@@ -48,6 +52,7 @@ import { watchdogJob } from './watchdog';
  */
 const env = loadEnvironment(baseEnvironmentSchema);
 const emailEnv = loadEnvironment(emailEnvironmentSchema);
+const claudeEnv = loadEnvironment(claudeEnvironmentSchema);
 const backupEnv = loadEnvironment(serviceEnvironmentSchema.extend(backupEnvironmentSchema.shape));
 const twitchEnv = loadEnvironment(twitchMonitoringEnvironmentSchema);
 // The weekly dump needs its own direct connection and the backups target; staging and production
@@ -111,6 +116,23 @@ const sendJob = messageSendJob({
     enqueue(boss, sendJob, { messageId }, requestId, { startAfterSeconds: HOLD_RECHECK_SECONDS }),
 });
 
+// Claude sorts the replies people send us (plan 11.3). The worker runs without a key too: every
+// reply then goes to the founders as it is.
+const claude = claudeEnv.ANTHROPIC_API_KEY
+  ? claudeClient({
+      apiKey: claudeEnv.ANTHROPIC_API_KEY,
+      model: terms.ai_model,
+      log: (usage) => log.info(usage, 'claude answered'),
+    })
+  : null;
+if (!claude) log.warn('ANTHROPIC_API_KEY is not set: the founders sort every reply');
+const replyDeps = {
+  sql,
+  queue: transactionalQueue(boss, [sendJob]),
+  sealing: keyrings.sealing,
+  alerter,
+};
+
 await boss.start();
 await registerJobs(
   boss,
@@ -129,6 +151,8 @@ await registerJobs(
     // After the send job, whose queue its messages go to.
     sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
+    replyClassifyJob({ ...replyDeps, claude }),
+    replyActionsJob(replyDeps),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
