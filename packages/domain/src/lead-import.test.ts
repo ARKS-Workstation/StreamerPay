@@ -4,6 +4,7 @@ import { CsvError, parseCsv } from './csv';
 import {
   channelUrlHint,
   channelUrlInText,
+  channelUrlsInText,
   checkLeadRow,
   countOutcomes,
   decideLeads,
@@ -211,6 +212,7 @@ describe('lead rows (plan 11.1)', () => {
     expect(channelUrlInText('I stream at twitch.tv/maya_plays most nights')).toBe(
       'https://twitch.tv/maya_plays',
     );
+    expect(channelUrlInText('nothing here')).toBeNull();
     const fromNotes = checkLeadRow(
       raw({ email: 'a@x.com', channelUrl: 'my site', notes: 'see youtube.com/@MayaPlays' }),
     );
@@ -221,6 +223,43 @@ describe('lead rows (plan 11.1)', () => {
     expect(fromNotes.ok && fromNotes.lead.warnings).toEqual([
       '"my site" is not a Twitch or YouTube channel',
     ]);
+  });
+});
+
+describe('the channel links in a text (plan 11.1, 11.3)', () => {
+  it('are all found, each once, without what surrounds them', () => {
+    expect(
+      channelUrlsInText(
+        'Twitch: twitch.tv/maya_plays, YouTube (https://www.youtube.com/@MayaPlays). ' +
+          'Again: http://twitch.tv/maya_plays! Old one: youtube.com/c/MayaOld?',
+      ),
+    ).toEqual([
+      'https://twitch.tv/maya_plays',
+      'https://www.youtube.com/@MayaPlays',
+      'https://youtube.com/c/MayaOld',
+    ]);
+  });
+
+  it('are only channels at Twitch and YouTube themselves', () => {
+    for (const text of [
+      '',
+      'my-twitch.tv/maya_plays',
+      'https://twitch.tv.example/maya_plays',
+      'https://eviltwitch.tv/maya_plays',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'twitch.tv',
+      'maya at twitch',
+    ]) {
+      expect(channelUrlsInText(text), text).toEqual([]);
+    }
+  });
+
+  it('are found in good time in a text made to be slow', () => {
+    const started = performance.now();
+    for (const unit of [')', 'youtube.com/c/', 'twitch.tv/', 'www.', '@', 'youtube.com/c/)']) {
+      channelUrlsInText(`youtube.com/c/${unit.repeat(20_000 / unit.length)}a`);
+    }
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 

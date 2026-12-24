@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { generateKeyEntry, parseKeyring } from './keys';
-import { quotedRecipients, withoutLinkTokens } from './replies';
+import {
+  keptClassification,
+  quotedRecipients,
+  withoutLinkTokens,
+  type ReplyClassification,
+} from './replies';
 import { unsubscribeLinks, unsubscribeToken } from './unsubscribe';
 
 describe('the links of ours in a reply (plan 11.3, 3.7)', () => {
@@ -45,5 +50,83 @@ describe('the links of ours in a reply (plan 11.3, 3.7)', () => {
     expect(quotedRecipients(keyring, `${forged.slice(90)}${link('late@x.example')}`)).toEqual([
       'late@x.example',
     ]);
+  });
+});
+
+describe('what is kept of what the model said about a reply (plan 11.3)', () => {
+  const said = (changes: Partial<ReplyClassification>): ReplyClassification => ({
+    category: 'sent_channel_link',
+    channel_urls: [],
+    question_topics: [],
+    needs_human: false,
+    confidence: 'high',
+    summary: 'Sent a channel.',
+    ...changes,
+  });
+
+  it('is only the channel links that the person wrote, as they wrote them, each once', () => {
+    const text = 'Mine: http://Twitch.tv/Maya_Plays and www.youtube.com/@MayaPlays. A friend: abc';
+    const kept = (urls: string[]) =>
+      keptClassification(said({ channel_urls: urls }), text).channel_urls;
+    expect(
+      kept([
+        'https://www.twitch.tv/maya_plays',
+        'twitch.tv/maya_plays',
+        'https://www.youtube.com/@MayaPlays',
+      ]),
+    ).toEqual(['https://twitch.tv/Maya_Plays', 'https://www.youtube.com/@MayaPlays']);
+    for (const never of [
+      'https://twitch.tv/someone_else',
+      'https://twitch.tv.evil.example/maya_plays',
+      'https://evil.example/?u=twitch.tv/maya_plays',
+      'javascript:alert(1)//twitch.tv/maya_plays',
+      'https://twitch.tv/maya',
+      'abc',
+      '',
+    ]) {
+      expect(kept([never]), never).toEqual([]);
+    }
+  });
+
+  it('is five links at most, however many were written', () => {
+    const urls = Array.from({ length: 30 }, (_, i) => `https://twitch.tv/channel_${i}`);
+    const kept = keptClassification(said({ channel_urls: urls }), urls.join(' '));
+    expect(kept.channel_urls).toEqual(urls.slice(0, 5));
+  });
+
+  it('is a summary of one short line, without an address, a link or hidden characters', () => {
+    const line = (summary: string) => keptClassification(said({ summary }), '').summary;
+    expect(line('  Wants to join.\n\nAsks\tfor the link.  ')).toBe(
+      'Wants to join. Asks for the link.',
+    );
+    expect(line('Maya <maya@streams.example> says see https://evil.example/x?y=1 or')).toBe(
+      'Maya <…> says see … or',
+    );
+    expect(line('Log in at evil.example/login, or www.evil.example')).toBe('Log in at … or …');
+    expect(line('Asks for 30% of 19.99, e.g. for launch.')).toBe(
+      'Asks for 30% of 19.99, e.g. for launch.',
+    );
+    expect(line('a\u202Eb\u200Bc\u0000d\uD83D')).toBe('abc d');
+    const long = line('🎮'.repeat(300));
+    expect(long.length).toBeLessThanOrEqual(200);
+    expect(long).toMatch(/^(?:🎮)+…$/u);
+  });
+
+  it('is found in good time in a text made to be slow', () => {
+    const started = performance.now();
+    for (const unit of ['a.', 'a@', '<', '-', 'www.', 'a']) {
+      keptClassification(
+        said({ summary: unit.repeat(50_000), channel_urls: Array(500).fill('twitch.tv/abc') }),
+        unit.repeat(10_000),
+      );
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('names each topic once', () => {
+    expect(
+      keptClassification(said({ question_topics: ['payouts', 'legal', 'payouts'] }), '')
+        .question_topics,
+    ).toEqual(['payouts', 'legal']);
   });
 });

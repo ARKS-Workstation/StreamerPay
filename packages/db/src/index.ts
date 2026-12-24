@@ -408,6 +408,7 @@ export {
 } from './queue-kinds';
 export {
   openReplyWords,
+  recordClassification,
   REPLY_CLASSIFY_JOB,
   REPLY_CLASSIFY_POLICY,
   storeReply,

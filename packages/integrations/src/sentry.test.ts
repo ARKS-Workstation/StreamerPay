@@ -18,7 +18,11 @@ describe('Sentry (plan 3.8)', () => {
       expect.objectContaining({
         environment: 'staging',
         serverName: 'api',
-        dataCollection: expect.objectContaining({ userInfo: false, cookies: false }),
+        dataCollection: expect.objectContaining({
+          userInfo: false,
+          cookies: false,
+          genAI: { inputs: false, outputs: false },
+        }),
       }),
     );
   });

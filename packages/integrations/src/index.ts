@@ -151,3 +151,17 @@ export {
   type InboundMail,
   type InboundSource,
 } from './inbound';
+export {
+  choice,
+  CLAUDE_API_ORIGIN,
+  CLAUDE_EFFORT,
+  ClaudeApiError,
+  claudeClient,
+  SELF_CHECK,
+  type Claude,
+  type ClaudeCall,
+  type ClaudeSettings,
+  type ClaudeTask,
+  type ClaudeUsage,
+} from './claude';
+export { classifyReply, REPLY_TASK, type ReplyToSort } from './reply-classifier';

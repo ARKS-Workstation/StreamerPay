@@ -1,5 +1,6 @@
 import { REPLIES_READ_PER_SENDER } from '@sp/config';
 import {
+  FOUNDER_REASONS,
   normalizeEmail,
   open,
   seal,
@@ -8,6 +9,8 @@ import {
   withoutLinkTokens,
   type AutomaticMail,
   type Keyring,
+  type ModelAnswer,
+  type ReplyClassification,
   type SenderCheck,
 } from '@sp/domain';
 import type postgres from 'postgres';
@@ -260,4 +263,45 @@ export async function storeReply(
     );
     return { ...outcome, next: 'classify' };
   }) as Promise<StoreReplyResult>;
+}
+
+/**
+ * Keeps what the classifier made of a reply, and puts the reply before the founders when code may
+ * not act on the answer (P23): a refusal, an answer that was cut off or does not fit the form, one
+ * that asks for a person, one that is not sure. A reply is sorted once: an answer that comes after
+ * another one, or after a founder's, changes nothing.
+ */
+export async function recordClassification(
+  sql: postgres.Sql,
+  input: { replyId: string; answer: ModelAnswer<ReplyClassification>; now: Date },
+): Promise<'recorded' | 'already_sorted'> {
+  const { replyId, answer, now } = input;
+  return sql.begin(async (tx) => {
+    const [unsorted] = await tx`
+      SELECT 1 FROM inbound_replies
+      WHERE id = ${replyId} AND classification IS NULL AND human_label IS NULL
+      FOR UPDATE
+    `;
+    if (!unsorted) return 'already_sorted';
+    const said = answer.status === 'answered' ? answer.output : null;
+    if (said) {
+      await tx`
+        UPDATE inbound_replies SET model = ${answer.model}, classification = ${tx.json({ ...said })}
+        WHERE id = ${replyId}
+      `;
+    }
+    if (answer.founder) {
+      await openQueueItem(tx, {
+        kind: 'reply',
+        subject: `inbound_reply:${replyId}`,
+        evidence: {
+          why: FOUNDER_REASONS[answer.founder],
+          category: said?.category ?? null,
+          topics: said?.question_topics ?? [],
+        },
+        now,
+      });
+    }
+    return 'recorded';
+  });
 }

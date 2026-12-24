@@ -61,6 +61,8 @@ export function startSentry(
       httpHeaders: false,
       httpBodies: [],
       urlQueryParams: false,
+      // Sentry watches the Claude SDK by itself: what we ask it holds people's replies.
+      genAI: { inputs: false, outputs: false },
     },
     tracesSampleRate: 0,
     beforeSend: scrubEvent,

@@ -249,6 +249,10 @@ workers:
       - key: RESEND_API_KEY
         type: SECRET
         scope: RUN_TIME
+      # Sorting replies (plan 11.3). Empty: every reply waits for a founder.
+      - key: ANTHROPIC_API_KEY
+        type: SECRET
+        scope: RUN_TIME
       - key: COMPANY_LEGAL_NAME
         type: SECRET
         scope: RUN_TIME

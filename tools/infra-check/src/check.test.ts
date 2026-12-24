@@ -104,6 +104,18 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     expect(checkSpec(unknown, 'staging')).toEqual(
       expect.arrayContaining(['web: STRIPE_SIGNING_THING holds a credential inline']),
     );
+    expect(checkSpec(unknown.replace('whsec_abc', 'sk-ant-api03-abc'), 'staging')).toEqual(
+      expect.arrayContaining(['web: STRIPE_SIGNING_THING holds a credential inline']),
+    );
+  });
+
+  it('declare the optional Claude key for the worker alone, to be filled in as a secret', () => {
+    const declared = '      - key: ANTHROPIC_API_KEY\n        type: SECRET\n';
+    for (const spec of [staging, production]) {
+      expect(spec.split(declared)).toHaveLength(2);
+      expect(spec.indexOf(declared)).toBeGreaterThan(spec.indexOf('\nworkers:'));
+      expect(spec.indexOf(declared)).toBeLessThan(spec.indexOf('\njobs:'));
+    }
   });
 
   it('keep web and api on the pool and the worker on a direct connection', () => {

@@ -252,14 +252,22 @@ export function channelUrlHint(value: string): string | null {
   return `https://${host}${path}`;
 }
 
-const LINK_IN_TEXT =
-  /(?:https?:\/\/)?(?:www\.|m\.)?(?:twitch\.tv\/[A-Za-z0-9_]{3,25}|youtube\.com\/(?:@[A-Za-z0-9._-]{3,30}|channel\/UC[A-Za-z0-9_-]{22}|c\/[^\s/,;]+|user\/[^\s/,;]+))/i;
+const LINKS_IN_TEXT =
+  /(?<![\w.-])(?:https?:\/\/)?(?:www\.|m\.)?(?:twitch\.tv\/[A-Za-z0-9_]{3,25}|youtube\.com\/(?:@[A-Za-z0-9._-]{3,30}|channel\/UC[A-Za-z0-9_-]{22}|c\/[^\s/,;]{1,300}|user\/[^\s/,;]{1,300}))/gi;
+
+/** Every channel link written in free text, each once, in the order written. */
+export function channelUrlsInText(text: string): string[] {
+  const urls = new Set<string>();
+  for (const [link] of text.matchAll(LINKS_IN_TEXT)) {
+    // What ends the sentence is not part of the name.
+    const url = channelUrlHint(link.replace(/[.,:;!?)\]}>"'’”*]+$/, ''));
+    if (url) urls.add(url);
+  }
+  return [...urls];
+}
 
 /** The first channel link written in free text (the notes), by pattern (plan 11.1). */
-export function channelUrlInText(text: string): string | null {
-  const match = LINK_IN_TEXT.exec(text);
-  return match ? channelUrlHint(match[0]) : null;
-}
+export const channelUrlInText = (text: string): string | null => channelUrlsInText(text)[0] ?? null;
 
 /** A row that passed its own checks, ready to compare with the database. */
 export interface CheckedLead {

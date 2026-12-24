@@ -28,6 +28,7 @@ Each is read only from the environment by the integration that needs it, and red
 
 - `RESEND_WEBHOOK_SECRET`: the Svix signing secret (`whsec_...`) of Resend's webhook, which `POST /webhooks/resend` checks (`verifySvix`). The api serves that route only when it is set, and staging and production refuse to start without it.
 - `RESEND_API_KEY`: sending email through Resend (`resendTransport`). Without it, development and tests use the in-memory transport, and staging and production refuse to start (`emailTransportFor`).
+- `ANTHROPIC_API_KEY`: sorting replies with the Claude API (`claudeClient` in `@sp/integrations`, plan 11.3), from the owners' Claude Console organization (`claudeEnvironmentSchema`). Only the worker reads it. It is optional everywhere: without it, every reply that a person wrote waits for a founder, and requests to stop are still followed. The client fixes the API's address and its own log level, so no other variable can send replies to another server or print them.
 
 ## Licence signing key
 

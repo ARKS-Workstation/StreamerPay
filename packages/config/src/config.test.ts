@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   E2_AFTER_E1_DAYS,
   SEQUENCE_STEPS,
+  claudeEnvironmentSchema,
   companyIdentity,
   DEV_PUBLIC_ORIGIN,
   emailEnvironmentSchema,
@@ -264,6 +265,22 @@ describe('session limits (plan 3.4 Auth)', () => {
     const longest = Math.max(...Object.values(SESSION_POLICIES).map((p) => p.absoluteSeconds));
     expect(SESSION_POLICIES.passkey.absoluteSeconds).toBeLessThan(longest);
     expect(SESSION_POLICIES.passkey.idleSeconds).toBeLessThanOrEqual(3600);
+  });
+});
+
+describe('the Claude API key (plan 11.3, T30)', () => {
+  it('is optional, and nothing else passes for one', () => {
+    const key = `sk-ant-api03-${'x'.repeat(40)}`;
+    expect(loadEnvironment(claudeEnvironmentSchema, { ANTHROPIC_API_KEY: key })).toEqual({
+      ANTHROPIC_API_KEY: key,
+    });
+    expect(loadEnvironment(claudeEnvironmentSchema, {})).toEqual({});
+    expect(loadEnvironment(claudeEnvironmentSchema, { ANTHROPIC_API_KEY: '' })).toEqual({});
+    for (const other of ['sk-proj-123456789012345678901234', 'sk-ant-short', `${key}\n`]) {
+      expect(() => loadEnvironment(claudeEnvironmentSchema, { ANTHROPIC_API_KEY: other })).toThrow(
+        /ANTHROPIC_API_KEY is malformed: a Claude API key$/,
+      );
+    }
   });
 });
 

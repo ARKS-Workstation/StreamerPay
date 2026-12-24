@@ -1,8 +1,8 @@
 import { REFUND_REVIEW_DAYS } from '@sp/config';
+import { REPLY_CATEGORIES } from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
-import { REPLY_CATEGORIES } from './schema/messages';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
 
 /**
@@ -412,7 +412,7 @@ export const QUEUE_KINDS = {
       category: z.enum(REPLY_CATEGORIES).nullable(),
       topics: z
         .array(z.string().regex(/^[a-z][a-z_]{0,39}$/))
-        .max(8)
+        .max(20)
         .readonly(),
     }),
     title: ({ topics, why }) =>

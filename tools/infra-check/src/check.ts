@@ -92,7 +92,7 @@ const looksSecret = (key: string) =>
 
 /** Values that are credentials whatever the variable is called. */
 const CREDENTIAL_VALUE =
-  /(postgres(ql)?:\/\/[^:/\s]+:[^@\s]+@)|(^|[^A-Za-z])(re_[A-Za-z0-9_]{8,}|whsec_|sk_(live|test)_|rk_(live|test)_|-----BEGIN)/;
+  /(postgres(ql)?:\/\/[^:/\s]+:[^@\s]+@)|(^|[^A-Za-z])(re_[A-Za-z0-9_]{8,}|whsec_|sk-ant-|sk_(live|test)_|rk_(live|test)_|-----BEGIN)/;
 
 interface Env {
   key?: unknown;

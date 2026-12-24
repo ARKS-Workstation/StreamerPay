@@ -180,6 +180,19 @@ export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
 
 export type EmailEnvironment = z.infer<typeof emailEnvironmentSchema>;
 
+/**
+ * The Claude API (plan 11.3, T30). Not required anywhere: without the key nothing is sorted by
+ * itself, and every reply that a person wrote waits for a founder.
+ */
+export const claudeEnvironmentSchema = z.object({
+  ANTHROPIC_API_KEY: z
+    .string()
+    .regex(/^sk-ant-[A-Za-z0-9_-]{20,}$/, 'a Claude API key')
+    .optional(),
+});
+
+export type ClaudeEnvironment = z.infer<typeof claudeEnvironmentSchema>;
+
 /** The company identity every commercial email carries (plan 3.7). */
 export interface CompanyIdentity {
   legalName: string;

@@ -1,4 +1,4 @@
-import { SENDER_CHECKS } from '@sp/domain';
+import { REPLY_CATEGORIES, SENDER_CHECKS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -35,17 +35,6 @@ export const LEAD_STATUSES = [
 ] as const;
 
 export const MESSAGE_KINDS = ['sequence', 'nudge', 'service', 'recap', 'launch'] as const;
-
-export const REPLY_CATEGORIES = [
-  'interested',
-  'question',
-  'sent_channel_link',
-  'not_a_streamer',
-  'unsubscribe',
-  'hostile',
-  'auto_reply',
-  'other',
-] as const;
 
 /** 0028: a lead is sent in a wave; E1 goes on its day 0 (plan 11.2, P21). */
 export const leadWaves = pgTable('lead_waves', {

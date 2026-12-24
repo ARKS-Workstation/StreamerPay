@@ -32,6 +32,7 @@ export { JOIN_PATH, joinUrl, leadToken, readLeadToken, type LeadTokenClaims } fr
 export {
   channelUrlHint,
   channelUrlInText,
+  channelUrlsInText,
   checkLeadRow,
   countOutcomes,
   decideLeads,
@@ -229,10 +230,26 @@ export {
   type OwnWords,
 } from './reply-text';
 export {
+  keptClassification,
   quotedRecipients,
+  REPLY_CATEGORIES,
+  REPLY_STAGES,
+  REPLY_TOPICS,
   SENDER_CHECKS,
   withoutLinkTokens,
   type AutomaticMail,
+  type ReplyCategory,
+  type ReplyClassification,
+  type ReplyStage,
+  type ReplyTopic,
   type SenderCheck,
 } from './replies';
 export { stopRequest, type StopReading, type StopRequest } from './stop-request';
+export {
+  CONFIDENCE,
+  FOUNDER_REASONS,
+  founderReason,
+  type Confidence,
+  type FounderReason,
+  type ModelAnswer,
+} from './model-answers';
