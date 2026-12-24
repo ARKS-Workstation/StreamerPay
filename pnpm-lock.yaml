@@ -267,9 +267,15 @@ importers:
 
   packages/domain:
     dependencies:
+      '@sp/api-contract':
+        specifier: workspace:*
+        version: link:../api-contract
       pino:
         specifier: 10.4.0
         version: 10.4.0
+      typebox:
+        specifier: 1.4.8
+        version: 1.4.8
 
   packages/emails:
     dependencies:

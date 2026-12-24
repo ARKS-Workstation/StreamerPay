@@ -175,3 +175,15 @@ export {
   type PublicSigningKeys,
   type SigningPurpose,
 } from './signing-keys';
+export {
+  acceptManifest,
+  buildManifest,
+  compareVersions,
+  ManifestError,
+  signManifest,
+  verifyManifest,
+  type ManifestRefusal,
+  type ManifestVerdict,
+  type NewManifest,
+  type ReleaseTarget,
+} from './manifests';
