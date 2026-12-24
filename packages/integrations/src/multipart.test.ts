@@ -22,7 +22,8 @@ const TARGET = { Bucket: 'sp-builds', Key: 'builds/horror/windows/game.zip' };
 const UPLOAD = { ...TARGET, UploadId: 'upload-1' };
 const later = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe('uploading a build in parts (plan 8.4)', () => {
+// Every upload hashes 40 MiB or more, which takes a busy machine seconds.
+describe('uploading a build in parts (plan 8.4)', { timeout: 60_000 }, () => {
   const s3 = mockClient(S3Client);
   const client = new S3Client({ region: 'us-east-1' });
   let dir: string;
@@ -108,10 +109,14 @@ describe('uploading a build in parts (plan 8.4)', () => {
     await writeFile(large, content);
     let now = 0;
     let most = 0;
+    let gather = () => {};
+    const four = new Promise<void>((resolve) => (gather = resolve));
     s3.on(UploadPartCommand).callsFake(async (input: UploadPartCommandInput) => {
       now += 1;
       most = Math.max(most, now);
-      // Longer than it takes to read and hash the next parts.
+      if (now === 4) gather();
+      // However long four of them take to be read; and then as long as a fifth would take.
+      await four;
       await later(250);
       now -= 1;
       return etag(input);
@@ -121,7 +126,7 @@ describe('uploading a build in parts (plan 8.4)', () => {
     });
     expect(sent()).toHaveLength(9);
     expect(most).toBe(4);
-  }, 30_000);
+  });
 
   it('makes the parts larger for a file that would need more than 10,000 of them', () => {
     expect(partBytesFor(1)).toBe(16 * MIB);
