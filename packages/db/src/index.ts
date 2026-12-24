@@ -10,6 +10,13 @@ export {
   type Migration,
 } from './migrate';
 export {
+  DASHBOARD_DEFAULTS,
+  dashboardSettings,
+  isCreatorLive,
+  saveDashboardSetting,
+  type DashboardSettings,
+} from './dashboard-settings';
+export {
   creatorLedgerFigures,
   IdempotencyConflictError,
   insertEntryGroup,

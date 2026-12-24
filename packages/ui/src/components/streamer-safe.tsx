@@ -22,11 +22,17 @@ export function StreamerSafeProvider({
   initial = false,
   children,
 }: {
-  /** On at first render (from the server: on while live, plan 10.1). */
+  /** What the server says: on at first render, and turned on later when it says so (plan 10.1). */
   initial?: boolean;
   children: ReactNode;
 }) {
   const [on, setOn] = useState(initial);
+  // The server can turn it on in an open page, never off: that is the streamer's to do.
+  const [said, setSaid] = useState(initial);
+  if (said !== initial) {
+    setSaid(initial);
+    if (initial) setOn(true);
+  }
   return (
     <StreamerSafeContext value={useMemo(() => ({ on, setOn }), [on])}>
       {children}
@@ -36,3 +42,6 @@ export function StreamerSafeProvider({
 
 /** What a masked amount shows, whatever the value: always the same width (8.1). */
 export const MONEY_MASK = '$ ••••';
+
+/** What any other masked detail shows, whatever it is (8.1). */
+export const PRIVATE_MASK = '••••';

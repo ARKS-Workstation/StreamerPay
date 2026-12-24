@@ -6,9 +6,27 @@
 /** `games.slug`, as the database checks it: permanent, whatever the game's display name becomes. */
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 
-/** A game's page. */
-export function gamePath(slug: string): string {
-  return `/games/${slug}`;
+/** What a streamer's link carries: their code, and the tag of the video or place it stands in. */
+export interface CodeLink {
+  code: string;
+  tag?: string | null;
+}
+
+/** The parameters of a streamer's link (T10): `?code=MAYA&s=video-12`. */
+export const CODE_PARAM = 'code';
+export const TAG_PARAM = 's';
+
+/** A game's page; with a streamer's code, the link that applies it (T10). */
+export function gamePath(slug: string, link?: CodeLink): string {
+  const path = `/games/${slug}`;
+  if (!link) return path;
+  const tag = link.tag ? `&${TAG_PARAM}=${encodeURIComponent(link.tag)}` : '';
+  return `${path}?${CODE_PARAM}=${encodeURIComponent(link.code)}${tag}`;
+}
+
+/** A streamer's own page: every game with their code applied (plan 9.9, T41). */
+export function creatorPagePath(handle: string): string {
+  return `/c/${handle}`;
 }
 
 /** The picture a link to a game's page previews with. */

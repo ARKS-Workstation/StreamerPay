@@ -145,10 +145,14 @@ export {
 } from './youtube-channel';
 export { channelAvatarUrl } from './avatars';
 export {
+  CODE_PARAM,
+  creatorPagePath,
   gamePath,
   gamePreviewPath,
   gameSlugOf,
   readGameSlug,
   storeLinks,
+  TAG_PARAM,
+  type CodeLink,
   type StoreLinks,
 } from './game-links';

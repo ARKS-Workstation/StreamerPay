@@ -15,8 +15,7 @@ const HOME = '/dashboard';
  * The creator dashboard layout (design 5.2, 7.3): a 240px sidebar with Home, Money, Content,
  * Tools, Invite and Settings from `lg` up, the page on the grid beside it. Below `lg`, a top bar
  * (the wordmark and a menu holding Invite and Settings) and a bottom tab bar with the other four.
- * `actions` go to the right of the top bar at every size (the streamer-safe toggle, M1a.35); with
- * none, the top bar is left out from `lg` up, where the sidebar holds everything. The status
+ * `actions` (the streamer-safe toggle) go to the right of the top bar at every size. The status
  * banner sits under the top bar.
  */
 export function DashboardChrome({
@@ -24,7 +23,7 @@ export function DashboardChrome({
   actions,
 }: {
   children: ReactNode;
-  actions?: ReactNode;
+  actions: ReactNode;
 }) {
   return (
     <div className={styles.withSidebar} data-layout="dashboard">
@@ -38,7 +37,7 @@ export function DashboardChrome({
         </nav>
       </aside>
       <div className={styles.column}>
-        <header className={styles.topBar} data-collapse-at-lg={actions ? undefined : ''}>
+        <header className={styles.topBar}>
           <Link
             href={HOME}
             className={`${styles.brand} ${styles.topBarBrand}`}

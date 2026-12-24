@@ -11,6 +11,8 @@ import {
   Money,
   MONEY_MASK,
   MoneyStateChip,
+  PRIVATE_MASK,
+  PrivateText,
   splitForTruncation,
   StreamerSafeProvider,
   useStreamerSafe,
@@ -63,6 +65,30 @@ describe('Money (design 4.3, 7.2, 8.1)', () => {
     expect(screen.getAllByText(MONEY_MASK)).toHaveLength(2);
     // Masked, a figure does not count up and does not record what it showed.
     expect(window.localStorage.getItem('earned:maya:cleared')).toBeNull();
+  });
+
+  it('shows the mask for an amount the server kept back, whatever the mode here', () => {
+    render(<Money cents={null} countUp="earned:maya:cleared" />);
+    expect(screen.getByRole('img', { name: 'Amount hidden' }).textContent).toBe(MONEY_MASK);
+    expect(window.localStorage.getItem('earned:maya:cleared')).toBeNull();
+  });
+
+  it('masks any other private detail the same way, and says what is hidden', () => {
+    const email = <PrivateText label="Account email" value="maya@example.test" />;
+    const { container, rerender } = render(<StreamerSafeProvider>{email}</StreamerSafeProvider>);
+    expect(container.textContent).toBe('maya@example.test');
+    // The server turns the mode on in an open page: they went live.
+    rerender(<StreamerSafeProvider initial>{email}</StreamerSafeProvider>);
+    expect(container.innerHTML).not.toContain('maya@');
+    expect(screen.getByRole('img', { name: 'Account email hidden' }).textContent).toBe(
+      PRIVATE_MASK,
+    );
+    // It never turns it off for them.
+    rerender(<StreamerSafeProvider>{email}</StreamerSafeProvider>);
+    expect(container.innerHTML).not.toContain('maya@');
+    cleanup();
+    render(<PrivateText label="Account email" value={null} />);
+    expect(screen.getByRole('img', { name: 'Account email hidden' })).toBeTruthy();
   });
 
   it('masks and unmasks when the mode changes', async () => {

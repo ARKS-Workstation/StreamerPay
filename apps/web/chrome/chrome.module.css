@@ -369,7 +369,6 @@
     background-color: var(--sp-bg);
   }
 
-  .topBar[data-collapse-at-lg],
   .topBarMenu,
   .topBarBrand {
     display: none;

@@ -32,5 +32,6 @@ export {
   type MoneySize,
   type MoneyState,
 } from './money';
-export { MONEY_MASK, StreamerSafeProvider, useStreamerSafe } from './streamer-safe';
+export { PrivateText } from './private-text';
+export { MONEY_MASK, PRIVATE_MASK, StreamerSafeProvider, useStreamerSafe } from './streamer-safe';
 export { StatusChip, type StatusTone } from './status-chip';

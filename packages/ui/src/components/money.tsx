@@ -22,14 +22,15 @@ import { Tooltip } from './tooltip';
 /**
  * A money figure (design 4.3, 7.2, 8.1): always `$` and two decimals from integer cents, in one of
  * four mono sizes. In streamer-safe mode it is masked before render: the mask is the same width
- * whatever the value, and the amount is in neither the markup nor the accessible name. Zero shows
+ * whatever the value, and the amount is in neither the markup nor the accessible name. `null` is
+ * an amount the server kept back because the mode is on: it shows as the same mask. Zero shows
  * in text-3; a negative amount in danger with an icon and the sentence that explains it; a figure
  * with a `countUp` key counts up to a value that rose (6.2), never while masked.
  */
 export type MoneySize = 'mono' | 'mono-lg' | 'mono-xl' | 'mono-display';
 
 export interface MoneyProps {
-  cents: bigint;
+  cents: bigint | null;
   size?: MoneySize;
   /** localStorage key for the last-seen value, to count up (6.2). */
   countUp?: string;
@@ -51,7 +52,7 @@ export function Money({
   const safe = useStreamerSafe();
   const classes = (...extra: (string | undefined)[]) =>
     [`t-${size}`, styles.money, ...extra, className ?? ''].filter(Boolean).join(' ');
-  if (masked ?? safe.on) {
+  if (cents === null || (masked ?? safe.on)) {
     return (
       <span
         className={classes(styles.masked)}

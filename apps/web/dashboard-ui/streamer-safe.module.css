@@ -1,0 +1,53 @@
+/* Streamer-safe mode (design 8.1): the line across the top, the toggle and its hold bar. */
+
+/* Over everything, so a glance at any part of the dashboard says the window is safe to share. */
+.line {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: var(--sp-z-dialog);
+  height: 2px;
+  background-color: var(--sp-accent-edge);
+  pointer-events: none;
+}
+
+.toggle {
+  position: relative;
+  display: inline-flex;
+}
+
+/* It is held with a finger while live: no text selection, no callout. */
+.button {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* On the narrowest phones the icon stands alone; its name stays for assistive tech. */
+@media (max-width: 359px) {
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.track {
+  position: absolute;
+  right: 0;
+  bottom: calc(-1 * var(--sp-space-4));
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: var(--sp-radius-pill);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background-color: var(--sp-accent-edge);
+}

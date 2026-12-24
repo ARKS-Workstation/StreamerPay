@@ -1,8 +1,20 @@
 import type { ReactNode } from 'react';
 
 import { DashboardChrome } from '../../chrome/dashboard-chrome';
+import { DashboardFrame } from '../../dashboard-ui/dashboard-frame';
+import { StreamerSafeToggle } from '../../dashboard-ui/streamer-safe';
+import { dashboardFrame } from '../../lib/dashboard-viewer';
 
-/** The creator dashboard's layout (design 5.2, 7.3). */
-export default function DashboardLayout({ children }: { children: ReactNode }) {
-  return <DashboardChrome>{children}</DashboardChrome>;
+/**
+ * The creator dashboard's layout (design 5.2, 7.3, 8.1): the sections, and the streamer-safe
+ * toggle in the top bar. It sends nobody away: each page asks for its creator itself, because
+ * Next.js does not run a layout again on every visit to a page inside it.
+ */
+export default async function DashboardLayout({ children }: { children: ReactNode }) {
+  const { settings, live } = await dashboardFrame();
+  return (
+    <DashboardFrame settings={settings} live={live}>
+      <DashboardChrome actions={<StreamerSafeToggle />}>{children}</DashboardChrome>
+    </DashboardFrame>
+  );
 }

@@ -234,6 +234,13 @@
       "breakpoints": true
     },
     {
+      "idx": 33,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0033_dashboard_settings",
+      "breakpoints": true
+    },
+    {
       "idx": 35,
       "version": "7",
       "when": 1797350000000,

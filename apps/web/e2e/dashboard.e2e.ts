@@ -1,0 +1,244 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+import { expectNoAxeViolations } from './support/axe';
+import { dashboardOf, goLive, newCreator, type E2eCreator } from './support/creator';
+import { E2E_PORT, withAdmin } from './support/db';
+
+/** The creator's dashboard (plan 9.3, 9.4, design 7.2, 7.3). */
+
+const PHONE = { width: 375, height: 812 };
+const DESKTOP = { width: 1440, height: 1000 };
+const ORIGIN = `http://localhost:${E2E_PORT}`;
+
+const open = async (
+  browser: Browser,
+  path = '/dashboard',
+): Promise<{ page: Page; code: string }> => {
+  const creator = await newCreator();
+  const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+  await page.goto(path);
+  return { page, code: creator.code };
+};
+
+const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+test('a tagged link carries the game, the code and the tag', async ({ browser }) => {
+  const { page, code } = await open(browser);
+  const maker = page.locator('[data-tagged-link-maker]');
+  const tag = maker.getByRole('textbox', { name: 'Tag', exact: true });
+  await expect(maker.getByRole('button', { name: /^Copy/ })).toHaveCount(0);
+
+  // Capitals turn small as they are typed.
+  await tag.pressSequentially('Ep-12');
+  await expect(tag).toHaveValue('ep-12');
+  await maker.getByRole('button', { name: 'Copy Link for Horror game, tagged ep-12' }).click();
+  expect(await copied(page)).toBe(`${ORIGIN}/games/horror?code=${code}&s=ep-12`);
+
+  await maker.getByLabel('Game', { exact: true }).selectOption({ label: 'SZR racing' });
+  await maker.getByRole('button', { name: /^Copy Link for SZR/ }).click();
+  expect(await copied(page)).toBe(`${ORIGIN}/games/szr?code=${code}&s=ep-12`);
+
+  // A tag we could not read back makes no link, and says why.
+  await tag.fill('my video');
+  await expect(maker.getByText('Letters, numbers, - and _ only.')).toBeVisible();
+  await expect(tag).toHaveAttribute('aria-invalid', 'true');
+  await expect(maker.getByRole('button', { name: /^Cop/ })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+
+  // No longer than 32 characters.
+  await tag.fill('');
+  await tag.pressSequentially('x'.repeat(40));
+  await expect(tag).toHaveValue('x'.repeat(32));
+  await page.context().close();
+});
+
+test('the page link leads to the creator’s own page', async ({ browser }) => {
+  const { page, code } = await open(browser);
+  await page.getByRole('button', { name: 'Copy Link to your page' }).click();
+  expect(await copied(page)).toBe(`${ORIGIN}/c/${code.toLowerCase()}`);
+  await page.context().close();
+});
+
+test('fits a phone, with nothing to scroll sideways', async ({ browser }) => {
+  const { page } = await open(browser);
+  for (const width of [PHONE.width, 320]) {
+    await page.setViewportSize({ ...PHONE, width });
+    const [content, window] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      innerWidth,
+    ]);
+    expect(content, `${width}px`).toBeLessThanOrEqual(window ?? 0);
+  }
+  await expectNoAxeViolations(page);
+  await page.context().close();
+});
+
+test.describe('streamer-safe mode (design 8.1)', () => {
+  /** What `/dashboard/dev/private` shows, as a person and as the page's source have it. */
+  const PRIVATE = ['9,876.54', '987654', '43.21', '4321', 'maya.account', '4821'];
+  const leaks = (html: string) => PRIVATE.filter((value) => html.includes(value));
+  const toggle = (page: Page) => page.locator('[data-streamer-safe-toggle]');
+  const line = (page: Page) => page.locator('[data-streamer-safe-line]');
+  const held = (page: Page) => page.locator('[data-holding]');
+  /** The pending amount: the cleared one counts up, and so holds its value twice. */
+  const pending = (page: Page) => page.locator('[data-money]').nth(1);
+  const isSaved = (creator: E2eCreator) =>
+    withAdmin(async (sql) => {
+      const [row] = await sql<{ on: boolean }[]>`
+        SELECT streamer_safe AS on FROM dashboard_settings WHERE creator_id = ${creator.creatorId}
+      `;
+      return row?.on ?? false;
+    });
+
+  const openPrivate = async (browser: Browser, live = false) => {
+    const creator = await newCreator();
+    if (live) await goLive(creator);
+    const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+    await page.goto('/dashboard/dev/private');
+    await expect(pending(page)).toHaveText('$43.21');
+    return { page, creator };
+  };
+
+  test('hides every private value at once, and leaves none in the page or its source', async ({
+    browser,
+  }) => {
+    const { page, creator } = await openPrivate(browser);
+    expect(leaks(await page.content())).toEqual(PRIVATE);
+    await expect(toggle(page)).toHaveAccessibleName('Streamer-safe');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect(line(page)).toHaveCount(0);
+
+    // At once: nothing of them is left in the page before the server has even answered.
+    await page.route('**/dashboard/settings/save', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAccessibleName('Streamer-safe on');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(await isSaved(creator)).toBe(false);
+    expect(leaks(await page.content())).toEqual([]);
+    await expect(page.getByRole('img', { name: 'Amount hidden' })).toHaveCount(2);
+    await expect(page.getByRole('img', { name: 'Account email hidden' })).toHaveText('••••');
+    await expect(page.locator('[data-count]')).toHaveText('17');
+    const drawn = await line(page).boundingBox();
+    expect(drawn).toEqual({ x: 0, y: 0, width: DESKTOP.width, height: 2 });
+    await expectNoAxeViolations(page);
+
+    // From then on the server keeps them back: they are not in what it sends.
+    await expect.poll(() => isSaved(creator)).toBe(true);
+    const sent = await page.reload();
+    expect(leaks((await sent?.text()) ?? 'nothing')).toEqual([]);
+    await expect(toggle(page)).toHaveAccessibleName('Streamer-safe on');
+    await expect(page.getByRole('img', { name: 'Amount hidden' })).toHaveCount(2);
+
+    // Not live: a press turns it off, and the values come back.
+    await toggle(page).click();
+    await expect(pending(page)).toHaveText('$43.21');
+    await expect(line(page)).toHaveCount(0);
+    expect(await isSaved(creator)).toBe(false);
+    await page.context().close();
+  });
+
+  test('goes on and off with s, but not while typing', async ({ browser }) => {
+    const { page, creator } = await openPrivate(browser);
+    await page.keyboard.press('s');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(leaks(await page.content())).toEqual([]);
+    await expect.poll(() => isSaved(creator)).toBe(true);
+    await page.keyboard.press('s');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+
+    await page.keyboard.press('Control+s');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.goto('/dashboard');
+    const tag = page.getByRole('textbox', { name: 'Tag', exact: true });
+    await tag.pressSequentially('shorts');
+    await expect(tag).toHaveValue('shorts');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.context().close();
+  });
+
+  test('while live it goes off only when held for a second', async ({ browser }) => {
+    const { page, creator } = await openPrivate(browser, true);
+    await page.keyboard.press('s');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => isSaved(creator)).toBe(true);
+
+    // A press, of the key or the button, only says how.
+    const how = page.getByText('You’re live. Hold for 1 second to turn it off.');
+    await page.keyboard.press('s');
+    await expect(how.first()).toBeVisible();
+    await toggle(page).click();
+    await expect(held(page)).toHaveAttribute('data-holding', 'false');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+
+    // Held and let go early: the bar fills and drains.
+    await page.keyboard.down('s');
+    await expect(held(page)).toHaveAttribute('data-holding', 'true');
+    await page.keyboard.up('s');
+    await expect(held(page)).toHaveAttribute('data-holding', 'false');
+    expect(leaks(await page.content())).toEqual([]);
+
+    // Held for a second, by key, then by button; letting go turns nothing on again.
+    await page.keyboard.down('s');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.up('s');
+    await expect(pending(page)).toHaveText('$43.21');
+
+    await toggle(page).click();
+    await expect.poll(() => isSaved(creator)).toBe(true);
+    await toggle(page).hover();
+    await page.mouse.down();
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.mouse.up();
+    await expect(pending(page)).toHaveText('$43.21');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    expect(await isSaved(creator)).toBe(false);
+    await page.context().close();
+  });
+
+  test('a page opened before the stream learns that they are live', async ({ browser }) => {
+    const { page, creator } = await openPrivate(browser);
+    await toggle(page).click();
+    await expect.poll(() => isSaved(creator)).toBe(true);
+    await goLive(creator);
+    await toggle(page).click();
+    await expect(
+      page.getByText('You’re live. Hold for 1 second to turn it off.').first(),
+    ).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(leaks(await page.content())).toEqual([]);
+    await toggle(page).focus();
+    await page.keyboard.down('Enter');
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.up('Enter');
+    await page.context().close();
+  });
+
+  test('turning it on hides the values in the other tabs too', async ({ browser }) => {
+    const { page } = await openPrivate(browser);
+    const other = await page.context().newPage();
+    await other.goto('/dashboard/dev/private', { waitUntil: 'networkidle' });
+    await expect(pending(other)).toHaveText('$43.21');
+    await toggle(page).click();
+    await expect(toggle(other)).toHaveAttribute('aria-pressed', 'true');
+    expect(leaks(await other.content())).toEqual([]);
+    await page.context().close();
+  });
+
+  test('says so when it could not be saved, and stays on here', async ({ browser }) => {
+    const { page } = await openPrivate(browser);
+    await page.route('**/dashboard/settings/save', (route) => route.abort());
+    await toggle(page).click();
+    await expect(
+      page.getByText('Streamer-safe is on until you leave this page.').first(),
+    ).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    expect(leaks(await page.content())).toEqual([]);
+    await toggle(page).click();
+    await expect(page.getByText('Streamer-safe is still on.').first()).toBeVisible();
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await page.context().close();
+  });
+});

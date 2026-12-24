@@ -1,0 +1,62 @@
+import type postgres from 'postgres';
+
+/** What a creator set about their own dashboard (0033; design 7.3, 8.1, 8.2). */
+export interface DashboardSettings {
+  /** Single-key shortcuts (8.2). */
+  shortcuts: boolean;
+  /** Streamer-safe mode is on: amounts and private details are masked (8.1). */
+  streamerSafe: boolean;
+  /** It turns itself on when we see them go live (plan 10.1). */
+  streamerSafeAuto: boolean;
+}
+
+/** The settings of a creator who has changed none. */
+export const DASHBOARD_DEFAULTS: Readonly<DashboardSettings> = {
+  shortcuts: true,
+  streamerSafe: false,
+  streamerSafeAuto: true,
+};
+
+const COLUMN = {
+  shortcuts: 'shortcuts',
+  streamerSafe: 'streamer_safe',
+  streamerSafeAuto: 'streamer_safe_auto',
+} as const satisfies Record<keyof DashboardSettings, string>;
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+export async function dashboardSettings(sql: Sql, creatorId: string): Promise<DashboardSettings> {
+  const [row] = await sql<DashboardSettings[]>`
+    SELECT shortcuts, streamer_safe AS "streamerSafe", streamer_safe_auto AS "streamerSafeAuto"
+    FROM dashboard_settings WHERE creator_id = ${creatorId}
+  `;
+  return row ? { ...row } : { ...DASHBOARD_DEFAULTS };
+}
+
+/** Turns one setting on or off; the others stay as they are. */
+export async function saveDashboardSetting(
+  sql: Sql,
+  creatorId: string,
+  setting: keyof DashboardSettings,
+  on: boolean,
+  now: Date,
+): Promise<void> {
+  const column = sql(COLUMN[setting]);
+  await sql`
+    INSERT INTO dashboard_settings (creator_id, ${column}, updated_at)
+    VALUES (${creatorId}, ${on}, ${now})
+    ON CONFLICT (creator_id) DO UPDATE
+    SET ${column} = excluded.${column}, updated_at = excluded.updated_at
+  `;
+}
+
+/** Whether we see the creator live now, or maybe live on YouTube (plan 10.1, 10.2). */
+export async function isCreatorLive(sql: Sql, creatorId: string, now: Date): Promise<boolean> {
+  const [row] = await sql<{ live: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM live_status
+      WHERE creator_id = ${creatorId} AND (is_live OR maybe_live_until > ${now})
+    ) AS live
+  `;
+  return row?.live ?? false;
+}

@@ -197,7 +197,7 @@ test.describe('dashboard layout', () => {
     await expectSkipLink(page);
 
     await page.goto('/dashboard/dev');
-    expect(await tabThrough(page, 9)).toEqual([
+    expect(await tabThrough(page, 10)).toEqual([
       'a:Skip to content',
       'a:StreamerPay dashboard',
       'a:Home',
@@ -206,11 +206,11 @@ test.describe('dashboard layout', () => {
       'a:Tools',
       'a:Invite',
       'a:Settings',
+      'button:Streamer-safe',
       'a:A link in the page',
     ]);
     const sidebar = page.locator('[data-layout="dashboard"] aside');
     expect((await sidebar.boundingBox())?.width).toBe(240);
-    await expect(page.locator('[data-layout="dashboard"] header')).toBeHidden();
   });
 
   test('has a top bar with Invite and Settings in its menu and a bottom tab bar below lg', async ({
@@ -219,9 +219,10 @@ test.describe('dashboard layout', () => {
     await page.setViewportSize(PHONE);
     await page.goto('/dashboard/dev');
     await expect(page.locator('[data-layout="dashboard"] aside')).toBeHidden();
-    expect(await tabThrough(page, 8)).toEqual([
+    expect(await tabThrough(page, 9)).toEqual([
       'a:Skip to content',
       'a:StreamerPay dashboard',
+      'button:Streamer-safe',
       'button:Menu',
       'a:A link in the page',
       'a:Home',

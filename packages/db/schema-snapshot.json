@@ -311,6 +311,23 @@
         "CREATE TRIGGER creators_signed_up_now BEFORE INSERT ON public.creators FOR EACH ROW EXECUTE FUNCTION creators_signed_up_now()"
       ]
     },
+    "dashboard_settings": {
+      "columns": [
+        "creator_id uuid not null",
+        "shortcuts bool not null default true",
+        "streamer_safe bool not null default false",
+        "streamer_safe_auto bool not null default true",
+        "updated_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "dashboard_settings_pkey: PRIMARY KEY (creator_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX dashboard_settings_pkey ON public.dashboard_settings USING btree (creator_id)"
+      ],
+      "triggers": []
+    },
     "device_codes": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1938,6 +1955,7 @@
     "sp_app DELETE channels",
     "sp_app DELETE command_hits",
     "sp_app DELETE creators",
+    "sp_app DELETE dashboard_settings",
     "sp_app DELETE device_codes",
     "sp_app DELETE devices",
     "sp_app DELETE leads",
@@ -1967,6 +1985,7 @@
     "sp_app INSERT creator_boosts",
     "sp_app INSERT creator_codes",
     "sp_app INSERT creators",
+    "sp_app INSERT dashboard_settings",
     "sp_app INSERT device_codes",
     "sp_app INSERT devices",
     "sp_app INSERT disputes",
@@ -2026,6 +2045,7 @@
     "sp_app SELECT creator_boosts",
     "sp_app SELECT creator_codes",
     "sp_app SELECT creators",
+    "sp_app SELECT dashboard_settings",
     "sp_app SELECT device_codes",
     "sp_app SELECT devices",
     "sp_app SELECT disputes",
@@ -2097,6 +2117,7 @@
     "sp_app UPDATE creators(paused_until)",
     "sp_app UPDATE creators(status)",
     "sp_app UPDATE creators(tier)",
+    "sp_app UPDATE dashboard_settings",
     "sp_app UPDATE device_codes",
     "sp_app UPDATE devices",
     "sp_app UPDATE disputes",

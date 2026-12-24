@@ -26,6 +26,11 @@
   gap: var(--sp-space-16);
 }
 
+.heading {
+  display: grid;
+  gap: var(--sp-space-4);
+}
+
 .quiet {
   color: var(--sp-text-2);
 }
@@ -63,4 +68,29 @@
     column-gap: var(--sp-space-24);
     align-items: center;
   }
+}
+
+/* The tagged-link maker: game and tag side by side from md up, and the link under them. */
+.maker {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+@media (min-width: 768px) {
+  .maker {
+    grid-template-columns: 240px minmax(0, 1fr);
+    column-gap: var(--sp-space-24);
+    align-items: start;
+  }
+
+  .made {
+    grid-column: 1 / -1;
+  }
+}
+
+/* As tall as the link that takes its place, so nothing moves when it does. */
+.made {
+  display: grid;
+  align-items: center;
+  min-height: var(--sp-control-md);
 }

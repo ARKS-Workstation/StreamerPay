@@ -75,6 +75,17 @@ export const creators = pgTable('creators', {
   createdAt: createdAt(),
 });
 
+/** What a creator set about their own dashboard (0033); no row means the defaults. */
+export const dashboardSettings = pgTable('dashboard_settings', {
+  creatorId: uuid('creator_id')
+    .primaryKey()
+    .references(() => creators.id),
+  shortcuts: boolean('shortcuts').notNull().default(true),
+  streamerSafe: boolean('streamer_safe').notNull().default(false),
+  streamerSafeAuto: boolean('streamer_safe_auto').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const channels = pgTable('channels', {
   id: id(),
   creatorId: uuid('creator_id')
