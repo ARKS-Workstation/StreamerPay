@@ -63,6 +63,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
+      # The committed OpenAPI file is what the TypeBox schemas of the game API generate (plan 8.1).
+      - run: pnpm api:contract:check
       - run: pnpm test
       - run: pnpm build
       # The worker's bundle must render email (founder alerts, receipts) as deployed.

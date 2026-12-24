@@ -5,10 +5,15 @@
   "type": "module",
   "description": "OpenAPI v1 contract for the game-facing API (plan 8).",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./openapi.v1.json": "./openapi.v1.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
+  },
+  "dependencies": {
+    "@sp/config": "workspace:*",
+    "typebox": "1.4.8"
   }
 }

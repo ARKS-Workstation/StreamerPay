@@ -1,0 +1,2957 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "StreamerPay game API",
+    "version": "1.0.0",
+    "description": "The API the games use to activate, update, count playtime, report crashes and show the badge.\n\n**The first rule: never stop a player because this API is down.** After activation, everything here runs in the background. A game with a valid licence token plays offline, whatever this API answers or fails to answer.\n\n### Requests and answers\n- HTTPS and JSON. Send `Content-Type: application/json` with every body.\n- Times are UTC, as in `2027-03-01T18:30:00Z`. Sizes are in bytes.\n- New fields may be added to any answer. Ignore the ones you do not know.\n- Every answer has an `X-Request-Id` header. Log it.\n\n### Errors\n- Every error has the same body (`ErrorResponse`). Decide by `code`. Treat a code you do not know by its HTTP status.\n- The polling codes are those of RFC 8628, in this same body.\n\n### Repeating a request\n- Repeat after a network failure, `409 idempotency_in_progress`, `429` and `5xx`. Wait 2 seconds, then twice as long each time, up to 5 minutes, with some randomness. When there is a `Retry-After` header, wait at least that long.\n- After any other error, repeat only if its code says so.\n- Every POST accepts an `Idempotency-Key`. With it, a repeat after a lost answer never does anything twice.\n- What cannot be sent waits on the device for up to 30 days.\n"
+  },
+  "servers": [
+    {
+      "url": "https://{host}",
+      "description": "The live service. The SDK settings name the host.",
+      "variables": {
+        "host": {
+          "default": "streamerpay.example"
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Activation",
+      "description": "Turning an install into a licensed one, and keeping its licence token fresh."
+    },
+    {
+      "name": "Updates",
+      "description": "Signed releases and their downloads."
+    },
+    {
+      "name": "Playtime",
+      "description": "Sessions, heartbeats, offline play and chapters."
+    },
+    {
+      "name": "Crashes",
+      "description": "Crash reports and their logs."
+    },
+    {
+      "name": "Badge",
+      "description": "The in-game badge of a creator licence."
+    }
+  ],
+  "paths": {
+    "/v1/game/device-codes": {
+      "post": {
+        "operationId": "createDeviceCode",
+        "tags": [
+          "Activation"
+        ],
+        "summary": "Start an activation",
+        "description": "Starts the device flow of RFC 8628. Show the player the user code and the address, then poll `POST /v1/game/token` with the device code.\n\nBoth codes work for 15 minutes. The player signs in on the activation page, types the user code, sees the game, platform and device name, and approves or turns down the request.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCodeRequest"
+              },
+              "example": {
+                "game": "horror",
+                "install_id": "7f9c24e8-3b1a-4c7d-9e52-0a6b8c4d1f30",
+                "platform": "windows",
+                "device_name": "Living room PC"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCodeResponse"
+                },
+                "example": {
+                  "device_code": "example.device.code",
+                  "user_code": "WDJBMJHT",
+                  "verification_uri": "https://streamerpay.example/activate",
+                  "expires_in": 900,
+                  "interval": 5
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "404": {
+            "$ref": "#/components/responses/game_not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/token": {
+      "post": {
+        "operationId": "exchangeDeviceCode",
+        "tags": [
+          "Activation"
+        ],
+        "summary": "Poll for the approval",
+        "description": "Answers `authorization_pending` until a person decides, then gives the first licence token and refresh token, once.\n\n- Wait `interval` seconds between two polls. On `slow_down`, add 5 seconds to the interval and keep the longer one.\n- Send the same `Idempotency-Key` with every poll of one device code. If the answer with the tokens is lost on the way, the next poll gets it again.\n- `eula_version` is the version of the EULA the player accepted in the game. Without it, the answer is `eula_required`.\n- A licence covers at most 3 devices at a time. The activation page handles that: the player removes a device there, and the poll goes on.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRequest"
+              },
+              "example": {
+                "device_code": "example.device.code",
+                "install_id": "7f9c24e8-3b1a-4c7d-9e52-0a6b8c4d1f30",
+                "eula_version": "2027-01-15"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                },
+                "example": {
+                  "token_type": "Bearer",
+                  "licence_token": "header.payload.signature",
+                  "expires_in": 2592000,
+                  "refresh_token": "example.refresh.refresh"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.\n- `authorization_pending`: RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds.\n- `slow_down`: RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now.\n- `expired_token`: RFC 8628. The code has expired. Start a new activation.\n- `access_denied`: RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again.\n- `invalid_grant`: RFC 6749. The device code or refresh token is unknown, already used, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "invalid_request",
+              "authorization_pending",
+              "slow_down",
+              "expired_token",
+              "access_denied",
+              "invalid_grant"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `eula_required`: The request names no accepted EULA. Show the EULA, and send the version the player accepted as `eula_version`.\n- `eula_outdated`: The player accepted an older EULA. Show the current one, and send its version.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended",
+              "eula_required",
+              "eula_outdated"
+            ]
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/token/refresh": {
+      "post": {
+        "operationId": "refreshLicence",
+        "tags": [
+          "Activation"
+        ],
+        "summary": "Get the next licence token",
+        "description": "Do this in the background whenever the game is online and its licence token is more than 24 hours old. Never make the player wait for it.\n\n- Each refresh gives a new refresh token. Store it, then forget the old one. The old one still works until the new one is used, so a lost answer costs nothing.\n- An old refresh token used after that means someone has a copy. The server then ends every token of this device, and the game has to be activated again.\n- Any failure leaves the licence token the game already holds as it is: the player can play until it expires.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenRefreshRequest"
+              },
+              "example": {
+                "refresh_token": "example.refresh.refresh",
+                "install_id": "7f9c24e8-3b1a-4c7d-9e52-0a6b8c4d1f30"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                },
+                "example": {
+                  "token_type": "Bearer",
+                  "licence_token": "header.payload.signature",
+                  "expires_in": 2592000,
+                  "refresh_token": "example.refresh.refresh"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.\n- `invalid_grant`: RFC 6749. The device code or refresh token is unknown, already used, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "invalid_request",
+              "invalid_grant"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `eula_required`: The request names no accepted EULA. Show the EULA, and send the version the player accepted as `eula_version`.\n- `eula_outdated`: The player accepted an older EULA. Show the current one, and send its version.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended",
+              "eula_required",
+              "eula_outdated"
+            ]
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/{game}/manifest": {
+      "get": {
+        "operationId": "getManifest",
+        "tags": [
+          "Updates"
+        ],
+        "summary": "Read the latest release",
+        "description": "The signed manifest of the latest release for a platform and channel. Check it as `SignedManifest` says, then compare its `version` with the one that is running. Whatever goes wrong, keep the version that is running.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "game",
+            "in": "path",
+            "required": true,
+            "description": "The game's permanent ID, the same as in its page address, such as `horror`.",
+            "schema": {
+              "$ref": "#/components/schemas/GameId"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": true,
+            "description": "The operating system the game runs on.",
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": true,
+            "description": "Which releases a build follows: `stable` for everyone with a licence, `playtest` for playtest licences, `early` for proven sellers who asked for early builds.",
+            "schema": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "description": "The version that is running.",
+            "schema": {
+              "$ref": "#/components/schemas/Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedManifest"
+                },
+                "example": {
+                  "payload_b64": "eyJ9",
+                  "sig_b64": "AAAA",
+                  "key_id": "release-example"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "wrong_game",
+              "wrong_licence_kind",
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "404": {
+            "$ref": "#/components/responses/release_not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/{game}/downloads": {
+      "post": {
+        "operationId": "createDownload",
+        "tags": [
+          "Updates"
+        ],
+        "summary": "Get a download URL",
+        "description": "Checks the licence, then gives a short-lived address for one build. Open it in the player's browser. If it has expired, ask again or open the library page. The website gives a signed-in buyer the same file from their library.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "game",
+            "in": "path",
+            "required": true,
+            "description": "The game's permanent ID, the same as in its page address, such as `horror`.",
+            "schema": {
+              "$ref": "#/components/schemas/GameId"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              },
+              "example": {
+                "platform": "windows",
+                "channel": "stable",
+                "version": "1.3.0"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadResponse"
+                },
+                "example": {
+                  "url": "https://downloads.streamerpay.example/horror/windows/1.3.0/setup.exe",
+                  "expires_at": "2027-03-01T18:45:00Z",
+                  "file_name": "setup.exe",
+                  "size": 5368709120,
+                  "sha256": "abababababababababababababababababababababababababababababababab"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "wrong_game",
+              "wrong_licence_kind",
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "404": {
+            "$ref": "#/components/responses/release_not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/sessions": {
+      "post": {
+        "operationId": "startSession",
+        "tags": [
+          "Playtime"
+        ],
+        "summary": "Start a play session",
+        "description": "Call it when play starts. If it fails, let the player play: record the session on the device, and send it later to `POST /v1/game/sessions/batch`.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionStartRequest"
+              },
+              "example": {
+                "session_id": "2c5ea4c0-4067-4a1b-8f3e-5d9b7a6c1e42",
+                "version": "1.3.0",
+                "platform": "windows",
+                "started_at": "2027-03-01T18:30:00Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaySession"
+                },
+                "example": {
+                  "session_id": "2c5ea4c0-4067-4a1b-8f3e-5d9b7a6c1e42",
+                  "started_at": "2027-03-01T18:30:00Z",
+                  "last_seq": 0,
+                  "ended_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "409": {
+            "description": "It clashes with something else.\n\n- `session_conflict`: The session ID belongs to another session, or the session has already ended. Start a new session with a new ID.\n- `idempotency_in_progress`: The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "session_conflict",
+              "idempotency_in_progress"
+            ]
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/sessions/{id}/heartbeat": {
+      "post": {
+        "operationId": "sendHeartbeat",
+        "tags": [
+          "Playtime"
+        ],
+        "summary": "Count a minute of play",
+        "description": "Send one every 60 seconds while the game runs. The minute counted is the one in which the server receives it. A heartbeat that could not be sent is not repeated: add its minute to an offline session. No `Idempotency-Key` is needed here, because `seq` already makes a repeat harmless.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session ID.",
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatRequest"
+              },
+              "example": {
+                "seq": 12,
+                "client_time": "2027-03-01T18:42:00Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaySession"
+                },
+                "example": {
+                  "session_id": "2c5ea4c0-4067-4a1b-8f3e-5d9b7a6c1e42",
+                  "started_at": "2027-03-01T18:30:00Z",
+                  "last_seq": 12,
+                  "ended_at": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "404": {
+            "$ref": "#/components/responses/session_not_found"
+          },
+          "409": {
+            "description": "It clashes with something else.\n\n- `session_conflict`: The session ID belongs to another session, or the session has already ended. Start a new session with a new ID.\n- `idempotency_in_progress`: The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "session_conflict",
+              "idempotency_in_progress"
+            ]
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/sessions/{id}/end": {
+      "post": {
+        "operationId": "endSession",
+        "tags": [
+          "Playtime"
+        ],
+        "summary": "End a play session",
+        "description": "Call it when the player quits. Ending a session that has already ended changes nothing and answers the same. A session with no end is how the next launch knows that the game crashed.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session ID.",
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionEndRequest"
+              },
+              "example": {
+                "client_time": "2027-03-01T19:12:20Z"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaySession"
+                },
+                "example": {
+                  "session_id": "2c5ea4c0-4067-4a1b-8f3e-5d9b7a6c1e42",
+                  "started_at": "2027-03-01T18:30:00Z",
+                  "last_seq": 42,
+                  "ended_at": "2027-03-01T19:12:20Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "404": {
+            "$ref": "#/components/responses/session_not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/sessions/batch": {
+      "post": {
+        "operationId": "uploadOfflineSessions",
+        "tags": [
+          "Playtime"
+        ],
+        "summary": "Send play recorded offline",
+        "description": "Keep offline play for up to 30 days, and send it once the game is online. Time counts only while a licence token of this install was valid, never more than really passed, and each minute once for a licence, whatever is sent again.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionBatchRequest"
+              },
+              "example": {
+                "sessions": [
+                  {
+                    "session_id": "2c5ea4c0-4067-4a1b-8f3e-5d9b7a6c1e42",
+                    "version": "1.3.0",
+                    "platform": "windows",
+                    "started_at": "2027-03-01T18:30:00Z",
+                    "ended_at": "2027-03-01T19:12:20Z",
+                    "played": [
+                      {
+                        "from": "2027-03-01T18:30:00Z",
+                        "to": "2027-03-01T19:12:20Z"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionBatchResponse"
+                },
+                "example": {
+                  "results": [
+                    {
+                      "session_id": "2c5ea4c0-4067-4a1b-8f3e-5d9b7a6c1e42",
+                      "status": "accepted",
+                      "minutes_added": 43
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/events": {
+      "post": {
+        "operationId": "sendEvents",
+        "tags": [
+          "Playtime"
+        ],
+        "summary": "Record chapters and checkpoints",
+        "description": "Queue events on the device, for up to 30 days, and send them together. Each event counts once, by its `event_id`.",
+        "security": [
+          {
+            "licenceToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventBatchRequest"
+              },
+              "example": {
+                "events": [
+                  {
+                    "event_id": "b3f1c9d2-58a7-4e06-9c14-7d2a0f6b8e53",
+                    "type": "chapter",
+                    "chapter_id": "ch3",
+                    "occurred_at": "2027-03-01T18:51:07Z"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventBatchResponse"
+                },
+                "example": {
+                  "results": [
+                    {
+                      "event_id": "b3f1c9d2-58a7-4e06-9c14-7d2a0f6b8e53",
+                      "status": "accepted"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/crashes": {
+      "post": {
+        "operationId": "reportCrash",
+        "tags": [
+          "Crashes"
+        ],
+        "summary": "Report a crash",
+        "description": "Call it at the first launch after a crash. If the answer has an `upload`, send the log there with `PUT`. Before the game is activated, leave out the licence token: the install ID is enough, and a stricter limit applies.",
+        "security": [
+          {
+            "licenceToken": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrashReportRequest"
+              },
+              "example": {
+                "crash_id": "e8d4a1f6-9b27-4c35-8a60-1f7c3e5d9b24",
+                "game": "horror",
+                "install_id": "7f9c24e8-3b1a-4c7d-9e52-0a6b8c4d1f30",
+                "version": "1.3.0",
+                "platform": "windows",
+                "occurred_at": "2027-03-01T19:12:20Z",
+                "signature_hash": "abababababababababababababababababababababababababababababababab",
+                "log": {
+                  "content_length": 48213,
+                  "content_type": "text/plain"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrashReportResponse"
+                },
+                "example": {
+                  "crash_id": "e8d4a1f6-9b27-4c35-8a60-1f7c3e5d9b24",
+                  "upload": {
+                    "method": "PUT",
+                    "url": "https://crash-logs.streamerpay.example/horror/crash.log",
+                    "headers": {
+                      "Content-Length": "48213",
+                      "Content-Type": "text/plain"
+                    },
+                    "expires_at": "2027-03-01T19:27:20Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "wrong_game",
+              "licence_suspended",
+              "licence_ended"
+            ]
+          },
+          "404": {
+            "$ref": "#/components/responses/game_not_found"
+          },
+          "409": {
+            "$ref": "#/components/responses/idempotency_in_progress"
+          },
+          "413": {
+            "$ref": "#/components/responses/payload_too_large"
+          },
+          "415": {
+            "$ref": "#/components/responses/unsupported_media_type"
+          },
+          "422": {
+            "$ref": "#/components/responses/idempotency_key_reused"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/creator-badge": {
+      "get": {
+        "operationId": "getCreatorBadge",
+        "tags": [
+          "Badge"
+        ],
+        "summary": "Read the badge settings",
+        "description": "How to show the badge under a creator licence. Read it at launch, and again whenever the licence token is refreshed. Offline, use the last answer.",
+        "security": [
+          {
+            "licenceToken": [
+              "creator"
+            ]
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeSettings"
+                },
+                "example": {
+                  "enabled": true,
+                  "text": "Code MAYA - streamerpay.example",
+                  "label": "Code",
+                  "code": "MAYA",
+                  "site": "streamerpay.example",
+                  "tag": "AFFILIATE",
+                  "position": null,
+                  "size": "M",
+                  "opacity": 90,
+                  "sale_flash": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended",
+              "wrong_licence_kind"
+            ]
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    },
+    "/v1/game/creator-badge/events": {
+      "get": {
+        "operationId": "getCreatorBadgeEvents",
+        "tags": [
+          "Badge"
+        ],
+        "summary": "Ask for new sales to flash",
+        "description": "Ask every `interval` seconds (now 30) while the badge is on screen and `sale_flash` is on. Leave out `since` the first time: the answer has no events, only the cursor to start from, so a restart never flashes old sales.",
+        "security": [
+          {
+            "licenceToken": [
+              "creator"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Marks how far the badge has read. Opaque: send it back unchanged.",
+            "schema": {
+              "$ref": "#/components/schemas/BadgeCursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeEventsResponse"
+                },
+                "example": {
+                  "cursor": "c1042",
+                  "interval": 30,
+                  "events": [
+                    {
+                      "id": "c1042",
+                      "game": "cozy",
+                      "occurred_at": "2027-03-01T18:55:31Z",
+                      "test": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/invalid_request"
+          },
+          "401": {
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_invalid",
+              "licence_expired",
+              "licence_revoked",
+              "licence_required"
+            ]
+          },
+          "403": {
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "licence_suspended",
+              "licence_ended",
+              "wrong_licence_kind"
+            ]
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/internal_error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "licenceToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "The licence token of `POST /v1/game/token`, as `Authorization: Bearer <token>`. `creator` marks what needs a licence of kind `creator`."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Names this request, so that repeating it is safe. Use a new random UUID for each new request, and the same one when you repeat a request whose answer was lost.\n\n- A repeat with the same key and the same body, byte for byte, gets the first answer again. Nothing is created or counted twice.\n- The same key with another body gets `422 idempotency_key_reused`.\n- Successful answers are kept for 24 hours. Errors are not kept, so a request that failed can be repeated with the same key.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[\\x21-\\x7e]{1,255}$"
+        }
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "Names this request in the server’s logs.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RetryAfter": {
+        "description": "Seconds to wait before the next try.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "responses": {
+      "invalid_request": {
+        "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "invalid_request"
+        ]
+      },
+      "game_not_found": {
+        "description": "There is no such thing.\n\n- `game_not_found`: No game has this ID.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "game_not_found"
+        ]
+      },
+      "idempotency_in_progress": {
+        "description": "It clashes with something else.\n\n- `idempotency_in_progress`: The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "idempotency_in_progress"
+        ]
+      },
+      "payload_too_large": {
+        "description": "The body is too large.\n\n- `payload_too_large`: The body is too large. Send fewer items at a time.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "payload_too_large"
+        ]
+      },
+      "unsupported_media_type": {
+        "description": "The body is not JSON.\n\n- `unsupported_media_type`: Send the body as `application/json`.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "unsupported_media_type"
+        ]
+      },
+      "idempotency_key_reused": {
+        "description": "The key was used for another request.\n\n- `idempotency_key_reused`: The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "idempotency_key_reused"
+        ]
+      },
+      "rate_limited": {
+        "description": "Too many requests.\n\n- `rate_limited`: Too many requests. Wait `Retry-After` seconds, then repeat the request.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "rate_limited"
+        ]
+      },
+      "internal_error": {
+        "description": "Something failed on our side.\n\n- `internal_error`: Something failed on our side. Repeat the request later, waiting longer each time.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "internal_error"
+        ]
+      },
+      "release_not_found": {
+        "description": "There is no such thing.\n\n- `release_not_found`: Nothing is published for this platform and channel, or the version was withdrawn. Keep the current version, and ask for the manifest again later.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "release_not_found"
+        ]
+      },
+      "session_not_found": {
+        "description": "There is no such thing.\n\n- `session_not_found`: This licence has no session with this ID. Keep its minutes, and send them as an offline session.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        },
+        "x-error-codes": [
+          "session_not_found"
+        ]
+      }
+    },
+    "schemas": {
+      "BadgeCorner": {
+        "enum": [
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right"
+        ],
+        "type": "string",
+        "description": "A corner of the screen."
+      },
+      "BadgeCursor": {
+        "type": "string",
+        "description": "Marks how far the badge has read. Opaque: send it back unchanged.",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "BadgeEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "game",
+          "occurred_at",
+          "test"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "description": "Names the event. It says nothing about the order or the buyer."
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameId"
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "test": {
+            "type": "boolean",
+            "description": "True when the streamer sent it from the dashboard to try the badge."
+          }
+        },
+        "description": "An anonymous sale with the streamer’s code. It holds no money figure and no buyer."
+      },
+      "BadgeEventsResponse": {
+        "type": "object",
+        "required": [
+          "cursor",
+          "interval",
+          "events"
+        ],
+        "properties": {
+          "cursor": {
+            "$ref": "#/components/schemas/BadgeCursor"
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Seconds to wait before asking again (now 30)."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeEvent"
+            },
+            "maxItems": 50,
+            "description": "Oldest first."
+          }
+        }
+      },
+      "BadgeSettings": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "text",
+          "label",
+          "code",
+          "site",
+          "tag",
+          "position",
+          "size",
+          "opacity",
+          "sale_flash"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "False: do not show the badge."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The whole line, such as `Code MAYA - streamerpay.example`, for a badge that shows one piece of text. Never build it in the game: it may change."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The word before the code."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]{3,20}$",
+            "description": "The streamer's code."
+          },
+          "site": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The site where the code works."
+          },
+          "tag": {
+            "type": "string",
+            "const": "AFFILIATE",
+            "description": "Shown whenever the badge is: it tells viewers that the streamer earns from it."
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BadgeCorner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ],
+            "type": "string",
+            "description": "S, M or L: 32, 40 or 52 pixels high at 1080p."
+          },
+          "opacity": {
+            "type": "integer",
+            "minimum": 80,
+            "maximum": 100,
+            "description": "The opacity of the panel in percent. The text is always fully opaque."
+          },
+          "sale_flash": {
+            "type": "boolean",
+            "description": "Whether to flash the border once for each sale event. If false, do not ask for events. The game's own reduce-motion and reduce-flashing settings win."
+          }
+        },
+        "description": "`position` is null until the streamer picks a corner: use the game's own default corner."
+      },
+      "Channel": {
+        "enum": [
+          "stable",
+          "playtest",
+          "early"
+        ],
+        "type": "string",
+        "description": "Which releases a build follows: `stable` for everyone with a licence, `playtest` for playtest licences, `early` for proven sellers who asked for early builds."
+      },
+      "CrashReportRequest": {
+        "type": "object",
+        "required": [
+          "crash_id",
+          "game",
+          "install_id",
+          "version",
+          "platform",
+          "occurred_at",
+          "signature_hash"
+        ],
+        "properties": {
+          "crash_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "A random UUID the game makes for this crash. A crash reported twice counts once."
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameId",
+            "description": "The game that crashed. With a licence token, the same game as its."
+          },
+          "install_id": {
+            "$ref": "#/components/schemas/InstallId"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "The version that crashed."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "signature_hash": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "Groups the same crash across players: the SHA-256 of the error line, or of the top of the stack, with numbers, addresses and file paths taken out first."
+          },
+          "log": {
+            "type": "object",
+            "required": [
+              "content_length",
+              "content_type"
+            ],
+            "properties": {
+              "content_length": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5242880,
+                "description": "The exact size of the upload in bytes, at most 5242880. For a longer log, send its end."
+              },
+              "content_type": {
+                "enum": [
+                  "text/plain",
+                  "application/gzip"
+                ],
+                "type": "string",
+                "description": "Sent again, unchanged, with the upload."
+              }
+            },
+            "description": "Leave it out when there is no log to upload."
+          }
+        }
+      },
+      "CrashReportResponse": {
+        "type": "object",
+        "required": [
+          "crash_id",
+          "upload"
+        ],
+        "properties": {
+          "crash_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrashUpload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "`upload` is null when the report has no log, or its log was already received."
+      },
+      "CrashUpload": {
+        "type": "object",
+        "required": [
+          "method",
+          "url",
+          "headers",
+          "expires_at"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "PUT"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where to send the log. It works once."
+          },
+          "headers": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Send exactly these headers: the URL is signed for them."
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "DeviceCode": {
+        "type": "string",
+        "description": "The secret this game polls with. Never show it: the player types the user code. Opaque: store it and send it back unchanged.",
+        "pattern": "^[A-Za-z0-9._~-]+$",
+        "minLength": 16,
+        "maxLength": 512
+      },
+      "DeviceCodeRequest": {
+        "type": "object",
+        "required": [
+          "game",
+          "install_id",
+          "platform",
+          "device_name"
+        ],
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/GameId"
+          },
+          "install_id": {
+            "$ref": "#/components/schemas/InstallId"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "device_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The name the operating system gives this device, cut to 100 characters. The person approving sees it, so they can tell their own request from a stranger’s."
+          }
+        }
+      },
+      "DeviceCodeResponse": {
+        "type": "object",
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
+        ],
+        "properties": {
+          "device_code": {
+            "$ref": "#/components/schemas/DeviceCode"
+          },
+          "user_code": {
+            "$ref": "#/components/schemas/UserCode"
+          },
+          "verification_uri": {
+            "type": "string",
+            "format": "uri",
+            "description": "The page to open on a phone or computer. A QR code may hold this address, never the user code: the player always types it."
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Seconds until both codes expire."
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Seconds to wait between two polls (now 5)."
+          }
+        },
+        "description": "The device authorization response of RFC 8628."
+      },
+      "DownloadRequest": {
+        "type": "object",
+        "required": [
+          "platform",
+          "channel",
+          "version"
+        ],
+        "properties": {
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "The version to download, from the manifest's `version`."
+          }
+        }
+      },
+      "DownloadResponse": {
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at",
+          "file_name",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Open it in the player's browser. It works for 15 minutes. A download that has started keeps going after that, but resuming it needs a new URL."
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "file_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "format": "int64",
+            "description": "Bytes. Use a 64-bit integer: builds are larger than 2 GB."
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256"
+          }
+        }
+      },
+      "ErrorCode": {
+        "enum": [
+          "invalid_request",
+          "authorization_pending",
+          "slow_down",
+          "expired_token",
+          "access_denied",
+          "invalid_grant",
+          "licence_required",
+          "licence_invalid",
+          "licence_expired",
+          "licence_revoked",
+          "licence_suspended",
+          "licence_ended",
+          "wrong_game",
+          "wrong_licence_kind",
+          "eula_required",
+          "eula_outdated",
+          "game_not_found",
+          "release_not_found",
+          "session_not_found",
+          "session_conflict",
+          "idempotency_in_progress",
+          "payload_too_large",
+          "unsupported_media_type",
+          "idempotency_key_reused",
+          "rate_limited",
+          "internal_error"
+        ],
+        "type": "string",
+        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. There are no new tokens for it. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the EULA, and send the version the player accepted as `eula_version`. |\n| `eula_outdated` | 403 | The player accepted an older EULA. Show the current one, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or the version was withdrawn. Keep the current version, and ask for the manifest again later. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "requestId"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "message": {
+                "type": "string",
+                "description": "For a developer or a log, in English. Never show it to a player."
+              },
+              "requestId": {
+                "type": "string",
+                "description": "The same as the `X-Request-Id` header. Quote it when reporting a problem."
+              }
+            }
+          }
+        }
+      },
+      "EulaVersion": {
+        "type": "string",
+        "description": "The version of the licence agreement (EULA) the player accepted in the game.",
+        "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+      },
+      "EventBatchRequest": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameEvent"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        }
+      },
+      "EventBatchResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventResult"
+            },
+            "description": "One result for each event, in the order sent."
+          }
+        }
+      },
+      "EventResult": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "status"
+        ],
+        "properties": {
+          "event_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "duplicate",
+              "rejected"
+            ],
+            "type": "string",
+            "description": "Whatever the status, forget the event: it needs no second try."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RejectReason"
+          }
+        }
+      },
+      "GameEvent": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "type",
+          "chapter_id",
+          "occurred_at"
+        ],
+        "properties": {
+          "event_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "A random UUID the game makes for this event. An event sent twice counts once."
+          },
+          "type": {
+            "enum": [
+              "chapter",
+              "checkpoint"
+            ],
+            "type": "string",
+            "description": "`chapter` when a chapter is reached; `checkpoint` for a point within one."
+          },
+          "chapter_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "description": "The game's own name for the chapter or checkpoint, such as `ch3`."
+          },
+          "occurred_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "GameId": {
+        "type": "string",
+        "description": "The game's permanent ID, the same as in its page address, such as `horror`.",
+        "pattern": "^[a-z][a-z0-9-]{1,39}$"
+      },
+      "HeartbeatRequest": {
+        "type": "object",
+        "required": [
+          "seq",
+          "client_time"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "1 for the first heartbeat, 60 seconds after the start, and one more each time. A number the server has already seen adds nothing."
+          },
+          "client_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "The device's clock when it was sent."
+          }
+        }
+      },
+      "InstallId": {
+        "type": "string",
+        "description": "A random UUID (version 4) the game makes once for each install and keeps. It is never made from a hardware serial or anything else about the device.",
+        "format": "uuid",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "KeyId": {
+        "type": "string",
+        "description": "Names the key that made a signature. The SDK ships with the current and the next public key of each kind, and refuses a signature by any other.",
+        "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+      },
+      "LicenceClaims": {
+        "type": "object",
+        "required": [
+          "iss",
+          "aud",
+          "jti",
+          "iat",
+          "exp",
+          "entitlement_id",
+          "game",
+          "kind",
+          "install_id"
+        ],
+        "properties": {
+          "iss": {
+            "type": "string",
+            "description": "Who issued the token: `streamerpay` for the live service, `streamerpay-staging` and the like for the others. A build accepts only the one it was made for.",
+            "pattern": "^streamerpay(-[a-z]+)?$"
+          },
+          "aud": {
+            "type": "string",
+            "const": "streamerpay-game",
+            "description": "Always `streamerpay-game`."
+          },
+          "jti": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "The token's own ID, by which it can be revoked."
+          },
+          "iat": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When it was issued, in Unix seconds."
+          },
+          "exp": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When it stops working, in Unix seconds: 30 days after `iat`."
+          },
+          "entitlement_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "The licence: one copy of one game on one account."
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LicenceKind"
+          },
+          "install_id": {
+            "$ref": "#/components/schemas/InstallId",
+            "description": "The install the token is for. It works on no other."
+          }
+        },
+        "description": "The claims of a licence token's JWT. New claims may be added; ignore those you do not know. It holds nothing that names the player."
+      },
+      "LicenceHeader": {
+        "type": "object",
+        "required": [
+          "alg",
+          "typ",
+          "kid"
+        ],
+        "properties": {
+          "alg": {
+            "type": "string",
+            "const": "RS256",
+            "description": "Always `RS256`. Refuse anything else."
+          },
+          "typ": {
+            "type": "string",
+            "const": "licence+jwt",
+            "description": "Marks a licence token."
+          },
+          "kid": {
+            "$ref": "#/components/schemas/KeyId",
+            "description": "The licence public key that checks the signature."
+          }
+        },
+        "description": "The header of a licence token's JWT."
+      },
+      "LicenceKind": {
+        "enum": [
+          "purchase",
+          "creator",
+          "playtest",
+          "review"
+        ],
+        "type": "string",
+        "description": "How the player got the game. The badge exists only under a `creator` licence."
+      },
+      "LicenceToken": {
+        "type": "string",
+        "description": "A signed JWT. The game checks it itself, so it needs no connection to play:\n\n1. Read the header. `alg` must be `RS256`: refuse `none`, `HS256` and anything else. `kid` must name a licence public key the SDK ships with.\n2. Check the signature (RSASSA-PKCS1-v1_5 with SHA-256) over the first two parts exactly as received, joined by the dot. Never decode and re-encode them first.\n3. Only then read the claims (`LicenceClaims`). `iss`, `aud`, `game` and `install_id` must be the ones this build expects, and `exp` must be in the future.",
+        "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
+        "maxLength": 4096
+      },
+      "OfflineSession": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "version",
+          "platform",
+          "started_at",
+          "ended_at",
+          "played"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "The session's own ID. It may be a session that started online and then lost its connection."
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "The version of the game that was played."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "Null while the session is still running, or if it never ended cleanly."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "played": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlayedInterval"
+            },
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "The time played offline. Leave out time the device slept, and join intervals that touch."
+          }
+        }
+      },
+      "Platform": {
+        "enum": [
+          "windows",
+          "macos"
+        ],
+        "type": "string",
+        "description": "The operating system the game runs on."
+      },
+      "PlaySession": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "started_at",
+          "last_seq",
+          "ended_at"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "last_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The highest heartbeat sequence number received; 0 before the first."
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When it ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "A session as the server has it."
+      },
+      "PlayedInterval": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "description": "Time the game was running without a break, by the device's clock."
+      },
+      "RefreshToken": {
+        "type": "string",
+        "description": "Exchanged for the next licence token, once. Keep it in protected storage. Opaque: store it and send it back unchanged.",
+        "pattern": "^[A-Za-z0-9._~-]+$",
+        "minLength": 16,
+        "maxLength": 512
+      },
+      "RejectReason": {
+        "enum": [
+          "outside_licence",
+          "in_future",
+          "too_long",
+          "id_conflict",
+          "invalid"
+        ],
+        "type": "string",
+        "description": "`outside_licence`: before or after the time a licence token of this install covered. `in_future`: later than the server’s clock. `too_long`: longer than the time that really passed. `id_conflict`: the ID already belongs to something else. `invalid`: the times contradict each other. New reasons may be added."
+      },
+      "ReleaseManifest": {
+        "type": "object",
+        "required": [
+          "game",
+          "platform",
+          "channel",
+          "version",
+          "required",
+          "min_supported",
+          "size",
+          "notes",
+          "sha256",
+          "issued_at",
+          "expires_at",
+          "manifest_seq"
+        ],
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/GameId"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "The version this release installs."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether every player should update now, rather than when they like."
+          },
+          "min_supported": {
+            "$ref": "#/components/schemas/Version",
+            "description": "The oldest version still supported. An older one asks the player to download this release to keep playing."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "format": "int64",
+            "description": "Bytes. Use a 64-bit integer: builds are larger than 2 GB."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "What is new, as plain text for the player. Line breaks are '\\n'."
+          },
+          "sha256": {
+            "$ref": "#/components/schemas/Sha256",
+            "description": "The hash of the downloaded file."
+          },
+          "issued_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "After this moment the manifest is refused, so an old one cannot be replayed for ever."
+          },
+          "manifest_seq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "format": "int64",
+            "description": "Only goes up, for each game, platform and channel. Keep the highest one accepted, and refuse a manifest with a lower one. A rollback is a new manifest with a higher sequence that points at the older build."
+          }
+        },
+        "description": "What a signed manifest's payload holds, once decoded. New fields may be added; ignore those you do not know."
+      },
+      "SessionBatchRequest": {
+        "type": "object",
+        "required": [
+          "sessions"
+        ],
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineSession"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        }
+      },
+      "SessionBatchResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionResult"
+            },
+            "description": "One result for each session, in the order sent."
+          }
+        }
+      },
+      "SessionEndRequest": {
+        "type": "object",
+        "required": [
+          "client_time"
+        ],
+        "properties": {
+          "client_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "The device's clock when the player stopped."
+          }
+        }
+      },
+      "SessionResult": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "status",
+          "minutes_added"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "partial",
+              "rejected"
+            ],
+            "type": "string",
+            "description": "`partial`: some of the time was not counted. Whatever the status, forget the session: sending it again changes nothing."
+          },
+          "minutes_added": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Minutes this licence gained. 0 for a session sent before."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RejectReason"
+          }
+        }
+      },
+      "SessionStartRequest": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "version",
+          "platform",
+          "started_at"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "A random UUID the game makes when the session starts. Sending the same session again adds nothing."
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "The version of the game being played."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "Sha256": {
+        "type": "string",
+        "description": "A SHA-256 hash as 64 lowercase hex characters.",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "SignedManifest": {
+        "type": "object",
+        "required": [
+          "payload_b64",
+          "sig_b64",
+          "key_id"
+        ],
+        "properties": {
+          "payload_b64": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+            "minLength": 4,
+            "description": "The manifest: UTF-8 JSON (`ReleaseManifest`) in standard base64. Decode it once and check the signature over exactly those bytes, before reading them as JSON.",
+            "contentEncoding": "base64",
+            "maxLength": 65536,
+            "contentMediaType": "application/json"
+          },
+          "sig_b64": {
+            "type": "string",
+            "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+            "minLength": 4,
+            "description": "The signature over the decoded payload: RSASSA-PKCS1-v1_5 with SHA-256, in standard base64.",
+            "contentEncoding": "base64",
+            "maxLength": 2048
+          },
+          "key_id": {
+            "$ref": "#/components/schemas/KeyId",
+            "description": "The release public key that checks the signature."
+          }
+        },
+        "description": "A release manifest and its signature. The game accepts it only if all of this holds, and otherwise keeps the version it runs:\n\n1. `key_id` names a release public key the SDK ships with.\n2. The signature is right for the exact bytes of the payload.\n3. `game`, `platform` and `channel` are the ones it asked for.\n4. `expires_at` is in the future.\n5. `manifest_seq` is not below the last one it accepted."
+      },
+      "Timestamp": {
+        "type": "string",
+        "description": "A moment in UTC, as RFC 3339 writes it, ending in `Z`: `2027-03-01T18:30:00Z`.",
+        "format": "date-time",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+      },
+      "TokenRefreshRequest": {
+        "type": "object",
+        "required": [
+          "refresh_token",
+          "install_id"
+        ],
+        "properties": {
+          "refresh_token": {
+            "$ref": "#/components/schemas/RefreshToken"
+          },
+          "install_id": {
+            "$ref": "#/components/schemas/InstallId",
+            "description": "The install the refresh token was given to."
+          },
+          "eula_version": {
+            "$ref": "#/components/schemas/EulaVersion",
+            "description": "Sent when the player has accepted a newer EULA since the last token."
+          }
+        }
+      },
+      "TokenRequest": {
+        "type": "object",
+        "required": [
+          "device_code",
+          "install_id"
+        ],
+        "properties": {
+          "device_code": {
+            "$ref": "#/components/schemas/DeviceCode"
+          },
+          "install_id": {
+            "$ref": "#/components/schemas/InstallId",
+            "description": "The install that asked for the device code."
+          },
+          "eula_version": {
+            "$ref": "#/components/schemas/EulaVersion"
+          }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "required": [
+          "token_type",
+          "licence_token",
+          "expires_in",
+          "refresh_token"
+        ],
+        "properties": {
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "licence_token": {
+            "$ref": "#/components/schemas/LicenceToken"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Seconds until the licence token expires (now 30 days). While online, refresh it once it is more than 24 hours old."
+          },
+          "refresh_token": {
+            "$ref": "#/components/schemas/RefreshToken",
+            "description": "The refresh token to use next time. Store it before using the licence token, and forget the one before it."
+          }
+        }
+      },
+      "UserCode": {
+        "type": "string",
+        "description": "The 8 letters the player types on the activation page: consonants only, so no letter looks like a digit and no code spells a word. Show them in two groups of four, `WDJB-MJHT`. The page ignores the hyphen and accepts small letters.",
+        "pattern": "^[BCDFGHJKLMNPQRSTVWXZ]{8}$"
+      },
+      "Uuid": {
+        "type": "string",
+        "description": "A UUID in its usual 36-character form.",
+        "format": "uuid",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "Version": {
+        "type": "string",
+        "description": "A version of the game, `major.minor.patch` with an optional suffix: `1.3.0`.",
+        "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$",
+        "maxLength": 64
+      }
+    }
+  }
+}

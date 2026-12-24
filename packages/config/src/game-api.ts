@@ -1,0 +1,51 @@
+/**
+ * The game API's lifetimes and limits (plan 8). The contract (`@sp/api-contract`), the api and the
+ * database checks all read these, so what the game is told and what the server does cannot drift
+ * apart. A number the plan proposes names its proposal; the others are proposed defaults, recorded
+ * in docs/PROGRESS.md for owner sign-off.
+ */
+
+/**
+ * The letters of an activation's user code (design Appendix B 6, RFC 8628 6.1): 20 consonants, so
+ * no letter is mistaken for a digit and no code spells a word.
+ */
+export const USER_CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
+
+/** Letters in a user code (plan 8.2: "8-character user code"). */
+export const USER_CODE_LENGTH = 8;
+
+/** How long an activation waits for a person to approve it. */
+export const DEVICE_CODE_SECONDS = 15 * 60;
+
+/** How long a game waits between two polls (RFC 8628 3.2: 5 seconds when nothing else is said). */
+export const DEVICE_CODE_POLL_SECONDS = 5;
+
+/** How long a licence token lets a game play offline (PROPOSED P11: 30 days). */
+export const LICENCE_TOKEN_DAYS = 30;
+
+/** A game that is online refreshes its licence token once it is older than this (P11: a day). */
+export const LICENCE_REFRESH_AFTER_HOURS = 24;
+
+/** Active devices per entitlement (PROPOSED P11). The database enforces it too. */
+export const MAX_ACTIVE_DEVICES = 3;
+
+/** How long sessions, events and crash logs may wait on a device for a connection (plan 8.3). */
+export const OFFLINE_QUEUE_DAYS = 30;
+
+/** A running session sends a heartbeat this often (plan 8.2: "every minute"). */
+export const HEARTBEAT_SECONDS = 60;
+
+/** How long a download's presigned URL works (PROPOSED P7). */
+export const DOWNLOAD_URL_MINUTES = 15;
+
+/** The largest crash log the server takes; the plan asks for a cap and names no size (8.2). */
+export const CRASH_LOG_MAX_BYTES = 5 * 1024 * 1024;
+
+/** How often a badge asks for new sale events (plan 8.2: "every 30 seconds (default)"). */
+export const BADGE_POLL_SECONDS = 30;
+
+/** The badge panel's opacity in percent (design 8.4, Appendix B 2: below 80% its text fails). */
+export const BADGE_OPACITY = { min: 80, default: 90, max: 100 } as const;
+
+/** How long an answer is kept for a request repeated with the same `Idempotency-Key` (plan 8.1). */
+export const IDEMPOTENCY_HOURS = 24;
