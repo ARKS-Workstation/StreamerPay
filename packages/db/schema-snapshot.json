@@ -1742,7 +1742,10 @@
         "signature bytea not null",
         "key_id text not null",
         "published_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "hash_checking_at timestamptz",
+        "hash_failure text",
+        "hash_failed_at timestamptz"
       ],
       "constraints": [
         "releases_channel_check: CHECK ((channel = ANY (ARRAY['stable'::text, 'playtest'::text, 'early'::text])))",
@@ -1750,6 +1753,9 @@
         "releases_check1: CHECK (((published_at IS NULL) OR (published_at >= hash_verified_at)))",
         "releases_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "releases_game_id_platform_channel_manifest_seq_key: UNIQUE (game_id, platform, channel, manifest_seq)",
+        "releases_hash_failure: CHECK (((hash_failure IS NULL) = (hash_failed_at IS NULL)))",
+        "releases_hash_failure_check: CHECK ((hash_failure = ANY (ARRAY['missing'::text, 'different'::text])))",
+        "releases_hash_verdict: CHECK (((hash_failure IS NULL) OR (hash_verified_at IS NULL)))",
         "releases_key_id_check: CHECK ((key_id ~ '^[A-Za-z0-9_.-]{1,64}$'::text))",
         "releases_manifest_seq_check: CHECK ((manifest_seq >= 1))",
         "releases_min_supported_check: CHECK ((min_supported ~ '^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$'::text))",
@@ -1762,7 +1768,8 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX releases_game_id_platform_channel_manifest_seq_key ON public.releases USING btree (game_id, platform, channel, manifest_seq)",
-        "CREATE UNIQUE INDEX releases_pkey ON public.releases USING btree (id)"
+        "CREATE UNIQUE INDEX releases_pkey ON public.releases USING btree (id)",
+        "CREATE INDEX releases_unverified ON public.releases USING btree (created_at) WHERE (hash_verified_at IS NULL)"
       ],
       "triggers": [
         "CREATE TRIGGER releases_forward BEFORE INSERT OR UPDATE ON public.releases FOR EACH ROW EXECUTE FUNCTION releases_forward()"

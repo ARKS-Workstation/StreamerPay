@@ -278,12 +278,14 @@ Migration `0020_alert_incidents` (plan 3.8). Every alert goes through one notifi
 
 The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns these incidents, raising each while it holds and clearing it once it is gone:
 
-| Key                           | Condition (defaults)                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------- |
-| `job_failed:<queue>`          | A job of that queue failed in the last 15 minutes                                     |
-| `queue_stalled:<queue>`       | A job due over 15 minutes ago has not started                                         |
-| `events_unprocessed:<source>` | A Stripe event, or a Resend, Twitch or YouTube event, unprocessed for over 15 minutes |
-| `db_connections`              | Connections in use (`pg_stat_database`) above 80% of what ordinary roles may open     |
+| Key                           | Condition (defaults)                                                                                                 |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `job_failed:<queue>`          | A job of that queue failed in the last 15 minutes                                                                    |
+| `queue_stalled:<queue>`       | A job due over 15 minutes ago has not started                                                                        |
+| `events_unprocessed:<source>` | A Stripe event, or a Resend, Twitch or YouTube event, unprocessed for over 15 minutes                                |
+| `db_connections`              | Connections in use (`pg_stat_database`) above 80% of what ordinary roles may open                                    |
+| `release_mismatch:<id>`       | The newest release of a channel, and the stored file is missing or is another one than its manifest names (plan 8.4) |
+| `release_unchecked:<id>`      | The newest release of a channel, registered over 30 minutes ago, and nobody has read its file yet                    |
 
 Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `eventsub-sync` unless noted:
 
@@ -335,6 +337,13 @@ Migration `0070_release_tokens` (plan 8.4, 14.2). `release-cli` runs on a founde
 - **What is stored.** The row's ID and a SHA-256, as for device codes. `sp_app` can add a row, and later only say when it was last used and that it ended, which is final.
 - **Always audited.** A deferred trigger refuses a token without its `release_token.make` entry, by the same founder and with a reason, in the same transaction. Registering a release writes `release.register`, which names the token.
 - **Registering.** `registerRelease` takes the lock of the `releases_forward` trigger first, so two at once get an answer each: `registered` and `sequence_taken`. The same manifest again is the same release. A version that players have already belongs to one build for good.
+
+Migration `0071_release_checks` (plan 8.4, AT-34). The worker's `release-check` job reads each build that a new release names, once and as a stream, and compares its SHA-256 with the manifest (`apps/worker/src/release-check.ts`, `packages/db/src/release-checks.ts`). `hash_verified_at` is set only on a match, and a CHECK refuses to publish without it.
+
+- **One reader.** `claimBuildCheck` gives a build to one worker, which says every 30 seconds that it is still reading (`hash_checking_at`). After 5 silent minutes another worker may take the build, and then only its word counts.
+- **One file, many releases.** A build is stored under its own hash, so releases that name the same file are settled together. That is how uploading a wrong file again repairs the release that failed.
+- **What was wrong.** `hash_failure` is `missing` or `different`. A missing file is looked for again every 10 minutes while its release is the newest of its channel. A different one waits for a new upload, and `release-cli publish` sends that by itself. A connection that breaks is neither: the next run reads the file again.
+- **Publishing.** `publishRelease` lets one of two builds have a version, and never puts out a release behind one that players have. It writes `release.publish` in the audit log.
 
 ## The founder queue
 

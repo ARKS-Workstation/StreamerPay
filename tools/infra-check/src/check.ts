@@ -34,6 +34,7 @@ const PLAIN_SETTINGS = new Set([
   'SPACES_ENDPOINT',
   'SPACES_REGION',
   'BACKUPS_BUCKET',
+  'BUILDS_BUCKET',
   'PG_BIN_DIR',
 ]);
 

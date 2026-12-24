@@ -1,6 +1,7 @@
 import type postgres from 'postgres';
 
-import { writeAudit } from './audit';
+import { withAudit, writeAudit } from './audit';
+import type { BuildFailure } from './release-checks';
 
 /**
  * Releases (plan 8.4): builds that `release-cli` uploaded, each with the manifest the company's
@@ -133,6 +134,8 @@ export interface StoredRelease {
   signature: Buffer;
   keyId: string;
   verifiedAt: Date | null;
+  /** Why the stored file is not the one the manifest names, if that is what the check found. */
+  failure: BuildFailure | null;
   publishedAt: Date | null;
 }
 
@@ -149,7 +152,8 @@ export async function listReleases(
   const rows = await sql<(Omit<StoredRelease, 'manifestSeq'> & { manifestSeq: string })[]>`
     SELECT r.id, channel, version, manifest_seq::text AS "manifestSeq", sha256,
            object_key AS "objectKey", manifest, signature, key_id AS "keyId",
-           hash_verified_at AS "verifiedAt", published_at AS "publishedAt"
+           hash_verified_at AS "verifiedAt", hash_failure AS failure,
+           published_at AS "publishedAt"
     FROM unnest(ARRAY['stable', 'playtest', 'early']) AS c (name)
     CROSS JOIN LATERAL (
       SELECT * FROM releases
@@ -160,4 +164,105 @@ export async function listReleases(
     ORDER BY r.manifest_seq DESC, channel
   `;
   return rows.map((row) => ({ ...row, manifestSeq: Number(row.manifestSeq) }));
+}
+
+export type PublishResult =
+  | { status: 'published'; at: Date; repeated: boolean }
+  | { status: 'not_found' }
+  /** Nobody has seen yet that the stored file is the one the manifest names, or it is not. */
+  | { status: 'not_verified'; failure: BuildFailure | null }
+  /** Players already have a release with a higher sequence, and a game never goes back by itself. */
+  | { status: 'superseded'; latestSeq: number }
+  /** Players already have another build under this version. */
+  | { status: 'version_taken' };
+
+/**
+ * Publishes a release: from now on it is what players of its channel get. Only after its stored file
+ * was found to be the one its manifest names (plan 8.4, AT-34), which the table itself also insists
+ * on. Whoever calls this has checked that the manifest is still good. Publishing it again changes
+ * nothing.
+ */
+export async function publishRelease(
+  sql: postgres.Sql,
+  input: { releaseId: string; founderId: string; reason: string; now: Date },
+): Promise<PublishResult> {
+  return withAudit<PublishResult>(
+    sql,
+    {
+      actor: `founder:${input.founderId}`,
+      action: 'release.publish',
+      entity: `release:${input.releaseId}`,
+      reason: input.reason,
+      now: input.now,
+    },
+    async (tx) => {
+      const refuse = (result: PublishResult) => ({
+        before: null,
+        after: null,
+        result,
+        unchanged: true,
+      });
+      const [target] = await tx<{ gameId: string; platform: string }[]>`
+        SELECT game_id AS "gameId", platform FROM releases WHERE id = ${input.releaseId}
+      `;
+      if (!target) return refuse({ status: 'not_found' });
+      // One at a time for a game and platform: a version means one build on every channel.
+      await tx`
+        SELECT pg_advisory_xact_lock(hashtextextended(
+          ${`release_publish:${target.gameId}:${target.platform}`}, 0))
+      `;
+      const [release] = await tx<
+        {
+          channel: ReleaseChannel;
+          version: string;
+          manifestSeq: string;
+          sha256: string;
+          verifiedAt: Date | null;
+          failure: BuildFailure | null;
+          publishedAt: Date | null;
+          latestSeq: string | null;
+          versionTaken: boolean;
+        }[]
+      >`
+        SELECT channel, version, manifest_seq::text AS "manifestSeq", sha256,
+               hash_verified_at AS "verifiedAt", hash_failure AS failure,
+               published_at AS "publishedAt",
+               (SELECT max(manifest_seq)::text FROM releases later
+                WHERE later.game_id = r.game_id AND later.platform = r.platform
+                  AND later.channel = r.channel AND later.manifest_seq > r.manifest_seq
+                  AND later.published_at IS NOT NULL) AS "latestSeq",
+               EXISTS (SELECT FROM releases other
+                       WHERE other.game_id = r.game_id AND other.platform = r.platform
+                         AND split_part(other.version, '+', 1) = split_part(r.version, '+', 1)
+                         AND other.sha256 <> r.sha256
+                         AND other.published_at IS NOT NULL) AS "versionTaken"
+        FROM releases r WHERE id = ${input.releaseId}
+      `;
+      if (!release) return refuse({ status: 'not_found' });
+      if (release.publishedAt) {
+        return refuse({ status: 'published', at: release.publishedAt, repeated: true });
+      }
+      if (!release.verifiedAt) {
+        return refuse({ status: 'not_verified', failure: release.failure });
+      }
+      if (release.latestSeq) {
+        return refuse({ status: 'superseded', latestSeq: Number(release.latestSeq) });
+      }
+      if (release.versionTaken) return refuse({ status: 'version_taken' });
+      // The worker's clock may be ahead of this one, and nothing is published before it is verified.
+      const at = new Date(Math.max(input.now.getTime(), release.verifiedAt.getTime()));
+      await tx`UPDATE releases SET published_at = ${at} WHERE id = ${input.releaseId}`;
+      return {
+        before: { publishedAt: null },
+        after: {
+          publishedAt: at.toISOString(),
+          channel: release.channel,
+          version: release.version,
+          manifestSeq: Number(release.manifestSeq),
+          sha256: release.sha256,
+        },
+        result: { status: 'published', at, repeated: false },
+      };
+    },
+  );
 }

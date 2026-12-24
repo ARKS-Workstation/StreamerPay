@@ -225,9 +225,15 @@ describe('object storage (plan 3.1, 3.9)', () => {
     expect(buildsStorage({ APP_ENV: 'development', LOCAL_STORAGE_DIR: '/tmp/x' })?.bucket).toBe(
       '/tmp/x/builds',
     );
-    expect(() => buildsStorage({ APP_ENV: 'staging', BUILDS_BUCKET: 'sp-builds' })).toThrow(
-      /needs SPACES_ENDPOINT/,
-    );
+    // The bucket's name alone, before anyone has made a key for it.
+    expect(buildsStorage({ APP_ENV: 'staging', BUILDS_BUCKET: 'sp-builds' })).toBeNull();
+    expect(() =>
+      buildsStorage({
+        APP_ENV: 'staging',
+        BUILDS_BUCKET: 'sp-builds',
+        BUILDS_ACCESS_KEY_ID: FAKE_KEY_ID,
+      }),
+    ).toThrow(/needs SPACES_ENDPOINT/);
     expect(
       buildsStorage({
         APP_ENV: 'staging',

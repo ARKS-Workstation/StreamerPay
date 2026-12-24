@@ -1,6 +1,7 @@
 import {
   backupEnvironmentSchema,
   baseEnvironmentSchema,
+  buildsEnvironmentSchema,
   claudeEnvironmentSchema,
   companyIdentity,
   emailEnvironmentSchema,
@@ -15,6 +16,7 @@ import { createLogger, loadKeyrings } from '@sp/domain';
 import {
   alertEmailNotifier,
   backupStorage,
+  buildsStorage,
   claudeClient,
   createMailer,
   emailTransportFor,
@@ -39,6 +41,7 @@ import {
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
+import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { resendEventJob } from './resend';
 import { sequenceTickJob } from './sequence';
@@ -65,6 +68,10 @@ if (
   throw new Error('BACKUP_DATABASE_URL and BACKUPS_BUCKET are required');
 }
 const log = createLogger({ level: env.LOG_LEVEL, base: { service: 'worker' } });
+const builds = buildsStorage(loadEnvironment(buildsEnvironmentSchema));
+if (!builds) {
+  log.warn('BUILDS_ACCESS_KEY_ID is not set: no release can be checked, so none can be published');
+}
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'worker' });
 // TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
 const sql = postgres(env.DATABASE_URL, {
@@ -156,6 +163,7 @@ await registerJobs(
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
+    ...(builds ? [releaseCheckJob(sql, builds)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

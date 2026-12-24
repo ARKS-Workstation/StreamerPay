@@ -6,12 +6,16 @@ import { defineJob } from './jobs';
 /**
  * The founder alerts watchdog (plan 3.8, defaults): every minute it looks for a job that failed in
  * the last 15 minutes, a queue whose oldest due job has waited over 15 minutes, a Stripe or
- * provider webhook event unprocessed for over 15 minutes, and database connections above 80% of
- * the limit. Each condition is one incident: raised while it holds, cleared once it is gone.
+ * provider webhook event unprocessed for over 15 minutes, database connections above 80% of the
+ * limit, and a newest release whose stored file is not the one its manifest names, or has not been
+ * checked for half an hour (8.4). Each condition is one incident: raised while it holds, cleared
+ * once it is gone.
  */
 
 export const WATCHDOG_WINDOW_MINUTES = 15;
 export const CONNECTION_ALERT_RATIO = 0.8;
+/** Longer than it takes to read the largest build. */
+export const RELEASE_CHECK_MINUTES = 30;
 
 /** The incident keys the watchdog owns, and so clears. */
 export const WATCHDOG_PREFIXES = [
@@ -19,6 +23,8 @@ export const WATCHDOG_PREFIXES = [
   'queue_stalled:',
   'events_unprocessed:',
   'db_connections',
+  'release_mismatch:',
+  'release_unchecked:',
 ] as const;
 
 export interface WatchdogOptions {
@@ -83,6 +89,43 @@ export async function watchdogAlerts(
       key: `events_unprocessed:${row.source}`,
       title: `${row.source} events unprocessed for over ${WATCHDOG_WINDOW_MINUTES} minutes`,
       detail: { waiting: row.waiting, oldestAt: row.oldest_at.toISOString() },
+    });
+  }
+
+  // Only the newest release of a channel: whatever came before it is of no more use to anyone. A
+  // check that never gets an answer shows here too, because the runs after it find nothing to do.
+  const releases = await sql<
+    {
+      id: string;
+      name: string;
+      failure: 'missing' | 'different' | null;
+      manifestSeq: string;
+      registeredAt: Date;
+    }[]
+  >`
+    SELECT r.id, format('%s %s (%s, %s)', g.slug, r.version, r.platform, r.channel) AS name,
+           r.hash_failure AS failure, r.manifest_seq::text AS "manifestSeq",
+           r.created_at AS "registeredAt"
+    FROM releases r
+    JOIN games g ON g.id = r.game_id
+    WHERE r.hash_verified_at IS NULL
+      AND (r.hash_failure IS NOT NULL
+           OR r.created_at < now() - ${`${RELEASE_CHECK_MINUTES} minutes`}::interval)
+      AND NOT EXISTS (
+        SELECT FROM releases newer
+        WHERE newer.game_id = r.game_id AND newer.platform = r.platform
+          AND newer.channel = r.channel AND newer.manifest_seq > r.manifest_seq)
+    ORDER BY r.id
+  `;
+  for (const row of releases) {
+    const wrong =
+      row.failure === 'missing' ? 'has no file' : 'has another file than its manifest names';
+    alerts.push({
+      key: `${row.failure ? 'release_mismatch' : 'release_unchecked'}:${row.id}`,
+      title: row.failure
+        ? `Release ${row.name} ${wrong}`
+        : `Release ${row.name} has not been checked for over ${RELEASE_CHECK_MINUTES} minutes`,
+      detail: { number: row.manifestSeq, registeredAt: row.registeredAt.toISOString() },
     });
   }
 

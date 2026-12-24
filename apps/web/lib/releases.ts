@@ -172,6 +172,7 @@ export function releaseRoutes(getDeps: () => ReleaseDeps = webReleaseDeps) {
           sha256: release.sha256,
           objectKey: release.objectKey,
           verifiedAt: release.verifiedAt?.toISOString() ?? null,
+          failure: release.failure,
           publishedAt: release.publishedAt?.toISOString() ?? null,
           signed: {
             payload_b64: release.manifest.toString('base64'),

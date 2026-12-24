@@ -5,7 +5,7 @@ import { bytea, int4multirange } from './columns';
 import { entitlements, games } from './commerce';
 import { users } from './people';
 
-/** Typed views of the game tables created by migrations/0011_payouts_game.sql, 0041 and 0042. */
+/** Typed views of the game tables created by migrations/0011_payouts_game.sql, 0041, 0042 and 0071. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const id = () =>
@@ -15,6 +15,8 @@ const id = () =>
 
 export const GAME_PLATFORMS = ['windows', 'macos'] as const;
 export const RELEASE_CHANNELS = ['stable', 'playtest', 'early'] as const;
+/** What a check of a stored build can find wrong: no file at all, or another one (plan 8.4). */
+export const BUILD_FAILURES = ['missing', 'different'] as const;
 
 export const deviceCodes = pgTable('device_codes', {
   id: id(),
@@ -105,6 +107,9 @@ export const releases = pgTable('releases', {
   keyId: text('key_id').notNull(),
   publishedAt: at('published_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+  hashCheckingAt: at('hash_checking_at'),
+  hashFailure: text('hash_failure', { enum: BUILD_FAILURES }),
+  hashFailedAt: at('hash_failed_at'),
 });
 
 export const playSessions = pgTable('play_sessions', {

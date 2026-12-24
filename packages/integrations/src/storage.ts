@@ -365,8 +365,8 @@ export function localDirectoryStorage(
 
 /**
  * The `builds` bucket for this environment (plan 3.1, 8.4), or, in development and tests only,
- * LOCAL_STORAGE_DIR/builds. Null when neither is configured. The credentials decide what a caller
- * may do: the services' can only read, and only the release tool's can write.
+ * LOCAL_STORAGE_DIR/builds. Null when there is no key for the one and no directory. The credentials
+ * decide what a caller may do: the services' can only read, and only the release tool's can write.
  */
 export function buildsStorage(env: {
   APP_ENV: 'development' | 'test' | 'staging' | 'production';
@@ -377,10 +377,15 @@ export function buildsStorage(env: {
   BUILDS_SECRET_KEY?: string | undefined;
   LOCAL_STORAGE_DIR?: string | undefined;
 }): ObjectStorage | null {
-  if (env.BUILDS_BUCKET) {
-    if (!env.SPACES_ENDPOINT || !env.BUILDS_ACCESS_KEY_ID || !env.BUILDS_SECRET_KEY) {
+  if (env.BUILDS_ACCESS_KEY_ID || env.BUILDS_SECRET_KEY) {
+    if (
+      !env.SPACES_ENDPOINT ||
+      !env.BUILDS_BUCKET ||
+      !env.BUILDS_ACCESS_KEY_ID ||
+      !env.BUILDS_SECRET_KEY
+    ) {
       throw new Error(
-        'BUILDS_BUCKET needs SPACES_ENDPOINT, BUILDS_ACCESS_KEY_ID and BUILDS_SECRET_KEY',
+        'the builds bucket needs SPACES_ENDPOINT, BUILDS_BUCKET, BUILDS_ACCESS_KEY_ID and BUILDS_SECRET_KEY',
       );
     }
     return spacesStorage({

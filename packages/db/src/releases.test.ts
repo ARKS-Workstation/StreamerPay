@@ -13,8 +13,8 @@ import {
   liveReleaseToken,
   readReleaseToken,
 } from './release-tokens';
-import { listReleases, registerRelease, type NewRelease } from './releases';
-import { asApp, useMigratedDatabase } from './test-helpers';
+import { listReleases, registerRelease } from './releases';
+import { asApp, unsignedRelease as release, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-05-03T09:00:00Z');
 const minutes = (count: number, from = NOW) => new Date(from.getTime() + count * 60_000);
@@ -186,27 +186,6 @@ describe('releases and who registers them (plan 8.4)', () => {
 
   describe('registering', () => {
     const by = () => ({ founderId: ada, releaseTokenId: randomUUID(), now: NOW });
-    const release = (change: Partial<NewRelease> = {}): NewRelease => {
-      const sequence = change.manifestSeq ?? 1;
-      const version = change.version ?? '1.0.0';
-      const sha256 = change.sha256 ?? 'ab'.repeat(32);
-      return {
-        game: 'horror',
-        platform: 'windows',
-        channel: 'stable',
-        version,
-        manifestSeq: sequence,
-        required: false,
-        minSupported: '1.0.0',
-        sizeBytes: 5_368_709_120,
-        sha256,
-        objectKey: `builds/horror/windows/${sha256}/horror-${version}-windows.zip`,
-        manifest: Buffer.from(JSON.stringify({ sequence, version, sha256 })),
-        signature: Buffer.from('signature'),
-        keyId: 'release-1',
-        ...change,
-      };
-    };
     const publish = (id: string) =>
       db.sql`
       WITH checked AS (UPDATE releases SET hash_verified_at = ${NOW} WHERE id = ${id} RETURNING id)
@@ -235,6 +214,7 @@ describe('releases and who registers them (plan 8.4)', () => {
           signature: new_.signature,
           keyId: new_.keyId,
           verifiedAt: null,
+          failure: null,
           publishedAt: null,
         },
       ]);

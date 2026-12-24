@@ -607,6 +607,27 @@ const BUILDS_BUCKET_NAMES = [
   'BUILDS_SECRET_KEY',
 ] as const;
 
+/**
+ * The `builds` bucket as a service reads it (plan 6.5, 8.4): with a key that can only read. Without
+ * a key it is off, and no release can be checked, published or downloaded; the bucket's name and
+ * address are no secrets, so they may already be set.
+ */
+export const buildsEnvironmentSchema = z
+  .object({ APP_ENV: appEnv, ...buildsBucket })
+  .superRefine((env, context) => {
+    if (!env.BUILDS_ACCESS_KEY_ID && !env.BUILDS_SECRET_KEY) return;
+    for (const name of BUILDS_BUCKET_NAMES) {
+      if (env[name]) continue;
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: 'required with a key for the builds bucket',
+      });
+    }
+  });
+
+export type BuildsEnvironment = z.infer<typeof buildsEnvironmentSchema>;
+
 const isThisComputer = (origin: string): boolean =>
   URL.canParse(origin) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
 

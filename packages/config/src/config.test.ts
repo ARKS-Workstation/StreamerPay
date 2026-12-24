@@ -12,6 +12,7 @@ import {
   SESSION_POLICIES,
   TERMS_VERSION,
   baseEnvironmentSchema,
+  buildsEnvironmentSchema,
   gameTerms,
   licenceEnvironmentSchema,
   loadEnvironment,
@@ -506,5 +507,36 @@ describe('the settings of release-cli (plan 8.4)', () => {
     expect(problems({ PUBLIC_ORIGIN: local, LOCAL_STORAGE_DIR, ...bucket })).toEqual([
       'BUILDS_BUCKET',
     ]);
+  });
+});
+
+describe('the builds bucket of a service (plan 6.5, 8.4)', () => {
+  const env = {
+    APP_ENV: 'production',
+    SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+    BUILDS_BUCKET: 'sp-builds',
+    BUILDS_ACCESS_KEY_ID: 'A'.repeat(20),
+    BUILDS_SECRET_KEY: 's'.repeat(43),
+  };
+  const load = (change: Record<string, string>) =>
+    loadEnvironment(buildsEnvironmentSchema, { ...env, ...change });
+
+  it('is off until it has a key, and then whole', () => {
+    expect(load({})).toMatchObject({ ...env, SPACES_REGION: 'us-east-1' });
+    expect(load({ BUILDS_ACCESS_KEY_ID: '', BUILDS_SECRET_KEY: '' })).toMatchObject({
+      BUILDS_BUCKET: 'sp-builds',
+    });
+    expect(loadEnvironment(buildsEnvironmentSchema, { APP_ENV: 'production' })).toEqual({
+      APP_ENV: 'production',
+      SPACES_REGION: 'us-east-1',
+    });
+    for (const name of [
+      'SPACES_ENDPOINT',
+      'BUILDS_BUCKET',
+      'BUILDS_ACCESS_KEY_ID',
+      'BUILDS_SECRET_KEY',
+    ]) {
+      expect(() => load({ [name]: '' })).toThrow(new RegExp(`:\n- ${name} is missing$`));
+    }
   });
 });

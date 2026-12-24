@@ -73,6 +73,7 @@ One founder does this on a computer that may open the release key (plan 8.4). Th
 
 - With `--required`, a game asks its player to update now. `--min-supported 1.0.2` names the oldest version that may go on playing; without it, that stays what it was.
 - If the connection is lost, run the same command again. A build that arrived is not sent twice.
+- If an alert says that a release has no file, or another one than its manifest names, run the same command again. It uploads the build again. If there was another file, someone else may have the key that writes to the bucket, so replace that key too.
 - A version belongs to one build for good. A build that changed gets a new version.
 - A manifest is good for a year. To give it another, publish the same build with the same version again.
 

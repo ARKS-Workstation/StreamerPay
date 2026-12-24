@@ -95,6 +95,8 @@ const ListedRelease = Type.Object({
   objectKey: ObjectKey,
   /** When the stored file was found to be the one the manifest names. */
   verifiedAt: nullable(Timestamp),
+  /** What the last check found instead: no file, or another one. */
+  failure: nullable(Type.Union([Type.Literal('missing'), Type.Literal('different')])),
   publishedAt: nullable(Timestamp),
   signed: SignedManifest,
 });

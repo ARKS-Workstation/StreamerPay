@@ -76,12 +76,12 @@ anything, so such a deploy fails without a half-applied migration.
 
 Private Spaces, each with access keys of its own, so that a key opens one bucket only.
 
-| Bucket  | Holds                                                    | Written by                                                       |
-| ------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| backups | The weekly dumps                                         | the worker (`BACKUPS_*`)                                         |
-| builds  | Game builds and their signed manifests, under their hash | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else |
+| Bucket  | Holds                                                    | Written by                                                       | Read by                                                |
+| ------- | -------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------ |
+| backups | The weekly dumps                                         | the worker (`BACKUPS_*`)                                         | the worker                                             |
+| builds  | Game builds and their signed manifests, under their hash | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, with a key that can only read (`BUILDS_*`) |
 
-- No service ever gets a key that may write to the builds bucket (docs/secrets.md, "Game builds").
+- The builds bucket has two keys. No service ever gets the one that may write (docs/secrets.md, "Game builds").
 - Give the builds bucket a lifecycle rule that aborts multipart uploads left unfinished for 7 days. `release-cli` clears away an upload that fails or is stopped, but not one whose computer lost power, and its parts cost money until they go.
 
 ## Uptime checks (M0.36)

@@ -638,8 +638,17 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Docs:** "Publishing a build" in `docs/key-ceremony.md` (a test runs every command of that page), "Game builds" in `docs/secrets.md`, "Buckets" in `docs/infra.md`, release tokens in `docs/db.md`, the runbook's rollback part.
     - `@sp/ui`: `formatTime`, and a masked `CopyField` now hides the whole of a secret that is not a link. Before, it hid only the last 8 characters; nothing used it that way yet.
     - No bucket was called. That Spaces takes these uploads as they are has to be seen on staging (below).
-- [ ] **M3a.7** Release hash verification (§8.4, AT-34)
+- [x] **M3a.7** Release hash verification (§8.4, AT-34)
   - Done when: a worker job reads the stored object once and compares its SHA-256 with the manifest, setting `hash_verified_at` only on a match; publishing is refused before that; AT-34 passes.
+  - Verified:
+    - **The worker's `release-check` job** (`apps/worker/src/release-check.ts`, every minute) reads each build that a new release names, once and as a stream, and compares its SHA-256 and size with the signed manifest. Only a match sets `hash_verified_at`.
+      - Releases that name the same file are settled by one reading (`packages/db/src/release-checks.ts`, migration `0071_release_checks`).
+      - A build goes to one worker at a time. It says every 30 seconds that it is still reading; after 5 silent minutes another worker may take the build, and then only the second one's word counts.
+      - A wrong size or hash is recorded as `different`, no file as `missing`. A connection that breaks is neither: the build is given back and read again. A worker that stops gives its build back at once.
+    - **Publishing.** `publishRelease` (`packages/db/src/releases.ts`) refuses a release whose file was not verified (AT-34), one behind a release that players already have, and a second build under a version they have. It is audited as `release.publish`, and asking twice publishes once. A CHECK on the table refuses an unverified release too, whoever asks. The console's button is M3a.15; its route must also check that the manifest has not expired and that its key still signs.
+    - **When a file is wrong,** founders get an alert for the newest release of a channel: `release_mismatch:<id>`, or `release_unchecked:<id>` when nobody has read the file for 30 minutes (`apps/worker/src/watchdog.ts`). Running `release-cli publish` again then replaces the file by itself.
+    - **Tests:** `packages/db/src/release-checks.test.ts` (11, two pools as `sp_app`, with workers and founders at once; AT-34), `apps/worker/src/release-check.test.ts` (9, real files; AT-34), one more each in `watchdog.test.ts` and `apps/web/releases.test.ts`, and the settings in `config.test.ts` and `storage.test.ts`. I broke 40 lines one at a time. Three went unnoticed at first: two tests are sharper now and catch theirs, and the third was a condition that did nothing, which is gone.
+    - **Docs:** `docs/db.md` (migration 0071 and the two alerts), `docs/secrets.md`, `docs/infra.md`, and what to do about the alert in `docs/key-ceremony.md`.
 - [x] **M3a.8** Device-code activation API (§8.2, T58, §3.10, design Appendix B 6)
   - Done when: `POST /v1/game/device-codes` returns an 8-character user code from the consonant-only alphabet of design Appendix B, a device code (stored hashed), the verification URL, poll interval and expiry; `POST /v1/game/token` answers `authorization_pending`, `slow_down`, `expired_token` and `access_denied` per RFC 8628, and polling faster than the interval gets `slow_down`; both are rate-limited; tests.
   - Verified:
@@ -1338,3 +1347,9 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **A version belongs to one build for good** once players have it, on every channel. A game tells builds apart by their version, so two with the same one would never update.
   - **The shared Spaces client changed, so backups use it too.** It now adds checksums only where S3 requires them (the SDK's default since 2025 is not taken by every S3-compatible service), and gives up on a connection that says nothing for 2 minutes.
   - **`revokeUserSessions` also ends a release token**, for everything that calls it.
+- Release hash verification (M3a.7):
+  - **Two alerts and three columns** (`hash_checking_at`, `hash_failure`, `hash_failed_at`) that the plan does not name: without them a build that fails its check would only sit there unpublished.
+  - **A missing file is looked for again every 10 minutes,** while its release is the newest of its channel. A different file is not read again, since it only changes with another upload.
+  - **`publishRelease` refuses two things more than §8.4 asks:** going back behind what players have, and a second build under a version they have.
+  - **The worker starts without a key for the builds bucket,** with a warning in its log, because no environment has the bucket yet. Then nothing can be verified or published.
+  - The runbook's list of alert keys now only points to `docs/db.md`, which explains each of them, so that the runbook stays within its page.

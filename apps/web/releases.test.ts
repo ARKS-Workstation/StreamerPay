@@ -250,7 +250,7 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
     WHERE g.slug = ${game} AND platform = ${platform} AND channel = ${channel}
     ORDER BY manifest_seq
   `;
-  /** What M3a.7 and a founder do next. */
+  /** What the check of the stored file and a founder do next. */
   const goLive = async (id: string) => {
     await db.sql`UPDATE releases SET hash_verified_at = now() WHERE id = ${id}`;
     await db.sql`UPDATE releases SET published_at = now() WHERE id = ${id}`;
@@ -390,6 +390,17 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
     writeFileSync(inBucket(key), Buffer.alloc(whole.length));
     const forced = await publish('1.2.0', 'horror-120.exe', { more: ['--upload-again'] });
     expect(forced.code, forced.said).toBe(0);
+    expect(readFileSync(inBucket(key))).toEqual(whole);
+
+    // Once the check of the stored file has found another one there, nobody has to tell it.
+    writeFileSync(inBucket(key), Buffer.alloc(whole.length));
+    await db.sql`
+      UPDATE releases SET hash_failure = 'different', hash_failed_at = now()
+      WHERE id = ${(await releases()).at(-1)?.id ?? ''}
+    `;
+    const repaired = await publish('1.2.0', 'horror-120.exe');
+    expect(repaired.code, repaired.said).toBe(0);
+    expect(repaired.said).toMatch(/a wrong file for this build, so it is replaced/);
     expect(readFileSync(inBucket(key))).toEqual(whole);
   });
 

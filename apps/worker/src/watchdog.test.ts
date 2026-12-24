@@ -140,5 +140,51 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
     expect(transport.sent.filter((m) => m.subject === 'Alert: Job wd-failing failed')).toHaveLength(
       4,
     );
+    await db.sql`DELETE FROM pgboss.job WHERE id = ${again}`;
+  });
+
+  it('alerts for a newest release whose file is wrong, or that nobody checks (plan 8.4)', async () => {
+    const run = () => runWatchdog(app, alerter, { maxConnections: 1000 });
+    await run();
+    let number = 0;
+    const add = async (channel: string, minutesAgo: number, failure: string | null = null) => {
+      number += 1;
+      const [release] = await db.sql<{ id: string }[]>`
+        INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                              min_supported, size_bytes, sha256, object_key, manifest, signature,
+                              key_id, created_at, hash_failure, hash_failed_at)
+        SELECT id, 'windows', ${channel}, ${`1.${number}.0`}, ${number}, false, '1.0.0', 1,
+               ${'ab'.repeat(32)}, 'builds/a.zip', '{}', 's', 'release-1',
+               now() - ${`${minutesAgo} minutes`}::interval, ${failure}::text,
+               CASE WHEN ${failure}::text IS NOT NULL THEN now() END
+        FROM games WHERE slug = 'horror'
+        RETURNING id
+      `;
+      return release?.id ?? '';
+    };
+    const subjects = () =>
+      transport.sent.slice(sent).flatMap((m) => (m.to === 'ada@example.test' ? [m.subject] : []));
+    const sent = transport.sent.length;
+
+    const wrong = await add('stable', 1, 'different');
+    const waiting = await add('playtest', 31);
+    await add('early', 29);
+    const { raised } = await run();
+    expect(raised.sort()).toEqual([`release_mismatch:${wrong}`, `release_unchecked:${waiting}`]);
+    expect(subjects().sort()).toEqual([
+      'Alert: Release horror 1.1.0 (windows, stable) has another file than its manifest names',
+      'Alert: Release horror 1.2.0 (windows, playtest) has not been checked for over 30 minutes',
+    ]);
+
+    // A check that ends well clears one, and a newer release the other, whatever its own file is.
+    await db.sql`UPDATE releases SET hash_verified_at = now() WHERE id = ${waiting}`;
+    const missing = await add('stable', 0, 'missing');
+    const later = await run();
+    expect(later.raised).toEqual([`release_mismatch:${missing}`]);
+    expect(later.cleared.sort()).toEqual([
+      `release_mismatch:${wrong}`,
+      `release_unchecked:${waiting}`,
+    ]);
+    expect(subjects()).toContain('Alert: Release horror 1.4.0 (windows, stable) has no file');
   });
 });

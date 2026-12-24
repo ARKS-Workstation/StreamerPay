@@ -470,10 +470,23 @@ export {
 } from './release-tokens';
 export {
   listReleases,
+  publishRelease,
   registerRelease,
   type NewRelease,
+  type PublishResult,
   type RegisterResult,
   type ReleaseChannel,
   type ReleasePlatform,
   type StoredRelease,
 } from './releases';
+export {
+  CHECK_CLAIM_MINUTES,
+  claimBuildCheck,
+  dropBuildCheck,
+  keepBuildCheck,
+  MISSING_AGAIN_MINUTES,
+  recordBuildCheck,
+  type BuildCheck,
+  type BuildFailure,
+  type FoundBuild,
+} from './release-checks';

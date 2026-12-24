@@ -121,4 +121,9 @@ export {
   turnstileEnvironmentSchema,
   type TurnstileEnvironment,
 } from './environment';
-export { releaseToolEnvironmentSchema, type ReleaseToolEnvironment } from './environment';
+export {
+  buildsEnvironmentSchema,
+  releaseToolEnvironmentSchema,
+  type BuildsEnvironment,
+  type ReleaseToolEnvironment,
+} from './environment';

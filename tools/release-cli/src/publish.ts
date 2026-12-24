@@ -131,8 +131,13 @@ export async function publish(
   }
 
   const objectKey = buildObjectKey(draft, type);
+  // What is in the bucket under this name has been read, and is another file.
+  const spoilt = desk.releases.some(
+    (release) => release.objectKey === objectKey && release.failure === 'different',
+  );
   await desk.release(draft, objectKey, async () => {
-    if (!input.uploadAgain && (await inBucket(desk.storage.sizeOf(objectKey))) === size) {
+    if (spoilt) terminal.say('The bucket has a wrong file for this build, so it is replaced.\n');
+    else if (!input.uploadAgain && (await inBucket(desk.storage.sizeOf(objectKey))) === size) {
       terminal.say('The bucket has this build already. --upload-again sends it once more.\n');
       return;
     }
@@ -192,10 +197,8 @@ export async function rollback(
 }
 
 /** A release that one of our own keys signed. */
-interface OurRelease {
+interface OurRelease extends Pick<ListedRelease, 'objectKey' | 'failure' | 'publishedAt'> {
   manifest: ReleaseManifest;
-  objectKey: string;
-  publishedAt: string | null;
 }
 
 /** All it takes to release something: the key, the bucket and the console. */
@@ -345,8 +348,8 @@ function ours(release: ListedRelease, target: ReleaseTarget, keys: ReleaseKeys):
         'repository. If it says so again, stop here and look at the audit log.',
     );
   }
-  const { objectKey, publishedAt } = release;
-  return { manifest: verdict.manifest, objectKey, publishedAt };
+  const { objectKey, failure, publishedAt } = release;
+  return { manifest: verdict.manifest, objectKey, failure, publishedAt };
 }
 
 function targetOf({ game, platform, channel }: ReleaseTarget): ReleaseTarget {

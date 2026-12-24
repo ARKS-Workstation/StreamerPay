@@ -5,6 +5,7 @@ import type postgres from 'postgres';
 import { beforeAll } from 'vitest';
 
 import { migrate } from './migrate';
+import type { NewRelease } from './releases';
 
 /** The calling test file's own database, with every migration applied before its tests. */
 export function useMigratedDatabase(): TestDatabase {
@@ -32,6 +33,34 @@ export async function asApp<T>(
     if (error !== rollback) throw error;
   }
   return result as T;
+}
+
+/**
+ * Starts `actions` at the same moment, whatever the machine is doing: `hold` takes a lock that each
+ * of them needs, and lets go once they all wait for one. Gives the result of each, in order.
+ */
+export async function atOnce<T>(
+  sql: postgres.Sql,
+  hold: (tx: postgres.TransactionSql) => Promise<unknown>,
+  actions: readonly (() => Promise<T>)[],
+): Promise<T[]> {
+  let settled = 0;
+  let results: Promise<T>[] = [];
+  await sql.begin(async (tx) => {
+    await hold(tx);
+    results = actions.map((act) => act());
+    const count = () => (settled += 1);
+    for (const result of results) result.then(count, count);
+    for (;;) {
+      const [found] = await sql<{ waiting: number }[]>`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+      `;
+      if ((found?.waiting ?? 0) + settled >= actions.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  });
+  return Promise.all(results);
 }
 
 /** Inserts a user and a creator who has agreed to the terms, returning their IDs. */
@@ -214,4 +243,27 @@ export async function recordReferralVoid(
     await tx`SET LOCAL ROLE sp_app`;
     await tx`SELECT record_referral_void(${recruitId}, ${reason}, ${founder?.id ?? ''})`;
   });
+}
+
+/** A release as `release-cli` registers one, except that nobody signed its manifest. */
+export function unsignedRelease(change: Partial<NewRelease> = {}): NewRelease {
+  const manifestSeq = change.manifestSeq ?? 1;
+  const version = change.version ?? '1.0.0';
+  const sha256 = change.sha256 ?? 'ab'.repeat(32);
+  return {
+    game: 'horror',
+    platform: 'windows',
+    channel: 'stable',
+    version,
+    manifestSeq,
+    required: false,
+    minSupported: '1.0.0',
+    sizeBytes: 5_368_709_120,
+    sha256,
+    objectKey: `builds/horror/windows/${sha256}/horror-${version}-windows.zip`,
+    manifest: Buffer.from(JSON.stringify({ sequence: manifestSeq, version, sha256 })),
+    signature: Buffer.from('signature'),
+    keyId: 'release-1',
+    ...change,
+  };
 }

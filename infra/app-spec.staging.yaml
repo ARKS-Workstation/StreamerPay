@@ -296,6 +296,16 @@ workers:
       - key: BACKUPS_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
+      # Checks each stored build against its signed manifest (plan 8.4). The key can only read.
+      - key: BUILDS_BUCKET
+        value: streamerpay-staging-builds
+        scope: RUN_TIME
+      - key: BUILDS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: BUILDS_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
       - key: PG_BIN_DIR
         value: /usr/lib/postgresql/16/bin
         scope: RUN_TIME

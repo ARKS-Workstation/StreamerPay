@@ -123,11 +123,17 @@ describe('release keys and messages (plan 8.4, P12)', { timeout: 60_000 }, () =>
       sha256: SHA256,
       objectKey: 'builds/x.zip',
       verifiedAt: null,
+      failure: 'missing',
       publishedAt: '2027-05-01T00:00:00.000Z',
       signed,
     };
     expect(readReleaseListing({ keyIds: [], releases: [release] })).not.toBeNull();
-    for (const change of [{ manifestSeq: 0 }, { manifestSeq: 1.5 }, { channel: 'beta' }]) {
+    for (const change of [
+      { manifestSeq: 0 },
+      { manifestSeq: 1.5 },
+      { channel: 'beta' },
+      { failure: 'other' },
+    ]) {
       expect(readReleaseListing({ keyIds: [], releases: [{ ...release, ...change }] })).toBeNull();
     }
   });

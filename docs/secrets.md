@@ -105,6 +105,8 @@ The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp
 | `BUILDS_ACCESS_KEY_ID`, `BUILDS_SECRET_KEY` | A key that may write to that bucket. It is on this computer only, so nobody who gets into a server can replace a build. The secret is redacted from logs. |
 | `LOCAL_STORAGE_DIR`                         | Development and tests only, with a site on this computer: a directory standing in for the bucket.                                                         |
 
+The worker reads the same bucket to check each stored build (`buildsEnvironmentSchema`, plan 8.4), with `SPACES_ENDPOINT`, `BUILDS_BUCKET` and a key of its own **that can only read**. Until that key is set it starts with a warning, and no release can be published. Never give a server the key above.
+
 The command signs in to the console with a release token, which is not a setting: a founder makes one under Account after signing in with a passkey, and types it when asked. It works for 8 hours (`RELEASE_TOKEN_HOURS`), can list and register releases and nothing else, and is stored as a hash. Making another, signing out everywhere or revoking a passkey ends it.
 
 ## Keyed hashes and sealing
