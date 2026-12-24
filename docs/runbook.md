@@ -35,13 +35,13 @@ paused wave or the switch go once it runs; one that may already have reached Res
 
 ## Status banner
 
-The one sentence under the header on every page, for an incident or maintenance. Show it from
-the console (Kill switches, Status banner), or with
-`POST /console/api/status-banner` and `{"banner": {"message": "...", "level": "info" | "warning" |
-"danger", "link": "/status"}, "reason": "..."}`; hide it with `{"banner": null, "reason": "..."}`.
-The row is `status_banner` in `runtime_switches`. Keep the message to one plain sentence; the link
-is a path on the site or an https URL, shown as "Details". Every layout shows it within 10
-seconds; info and warning can be dismissed, danger cannot. Say whether money moved, as errors do ("Payouts are running late today. Nothing is lost.").
+One plain sentence under the header of every page, for an incident or maintenance (the
+`status_banner` row in `runtime_switches`). Show it from the console (Kill switches, Status banner),
+or with `POST /console/api/status-banner` and `{"banner": {"message": "...", "level": "info" |
+"warning" | "danger", "link": "/status"}, "reason": "..."}`; hide it with
+`{"banner": null, "reason": "..."}`. It shows within 10 seconds. The link is a path on the site or an
+https URL, shown as "Details". Info and warning can be dismissed, danger cannot. Say whether money
+moved ("Payouts are running late today. Nothing is lost.").
 
 ## Roll back a deploy
 
@@ -80,11 +80,9 @@ delete or re-sign an old manifest.
   - sign a founder out everywhere (`POST /console/api/founders/<id>/sign-out-everywhere` with a
     reason), yourself included.
 
-  Then another owner issues a recovery link: Account (`/console/account`), Owners, "Recovery
-  link" on their row, with a reason (or `POST /console/api/founders/<id>/recovery-link`). The link
-  is shown once; send it yourself, over a channel you trust. Registering a passkey through it ends
-  any session the founder still had. Every step is in the
-  audit log with its reason. A leaked buyer or streamer session has no console action yet; end it
+  Then another owner issues a recovery link, with a reason: Account (`/console/account`), Owners,
+  "Recovery link" on their row. It is shown once; send it over a channel you trust. Registering a
+  passkey through it ends the founder's other sessions. The audit log has every step. A leaked buyer or streamer session has no console action yet; end it
   as the migrate login with
   `UPDATE sessions SET revoked_at = now() WHERE user_id = '<id>' AND revoked_at IS NULL;`.
 
