@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { gamesNamed, matchStream, type StreamGame } from './stream-match';
+import { gamesNamed, isStreamName, matchStream, type StreamGame } from './stream-match';
 
 const GAMES: StreamGame[] = [
   { slug: 'horror', twitchCategoryId: '900001', streamNames: ['Night Shift: Dubai', 'NightShift'] },
@@ -115,6 +115,15 @@ describe('whether a stream is about one of our games (plan 10.1, 10.6)', () => {
     expect(gamesNamed('Neither of them', GAMES)).toEqual([]);
     // A name with nothing to look for finds nothing, rather than everything.
     expect(gamesNamed('anything', [{ slug: 'x', streamNames: ['!!!', ''] }])).toEqual([]);
+  });
+
+  it('takes a name to look for only with two letters or digits in it', () => {
+    for (const name of ['SZR', 'x2', 'シェイクザイード', '夜 班', 'É-1']) {
+      expect(isStreamName(name)).toBe(true);
+    }
+    for (const name of ['', ' ', 'x', '7!', '!!!', '🌙🌙', '- _ -']) {
+      expect(isStreamName(name)).toBe(false);
+    }
   });
 
   it('answers at once on hostile text', () => {

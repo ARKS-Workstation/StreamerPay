@@ -43,6 +43,7 @@ describe('switching Twitch monitoring on (plan 10.1)', () => {
     expect(names).toEqual([
       'eventsub-reconcile',
       'eventsub-sync',
+      'twitch-category-poll',
       'twitch-event',
       'twitch-event-prune',
     ]);

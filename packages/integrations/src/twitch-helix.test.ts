@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { IGDB } from './fixtures/igdb';
 import { HELIX, recorded, type RecordedAnswer } from './fixtures/twitch-helix';
 import { TwitchApiError } from './twitch';
 import { TwitchRateLimitedError } from './twitch-app';
@@ -358,6 +359,38 @@ describe('Get Streams (T43)', () => {
     );
     expect((await endless.client.streamsByGame(['900001'])).complete).toBe(false);
     expect(endless.calls()).toHaveLength(50);
+  });
+});
+
+describe('Get Games (plan 10.1)', () => {
+  it('finds categories by ID, by exact name and by IGDB ID, and those without one', async () => {
+    const t = twitch([IGDB.categories]);
+    const which = { ids: ['509900'], names: ['Night Shift', 'Night Shift'], igdbIds: [301_204] };
+    expect(await t.client.games(which)).toEqual([
+      { id: '1690801234', name: 'Night Shift: Dubai', igdbId: 301_204 },
+      { id: '509900', name: 'night shift', igdbId: null },
+      { id: '509901', name: 'Odd one', igdbId: null },
+    ]);
+    expect(t.calls().map((call) => call.url.pathname + call.url.search)).toEqual([
+      '/helix/games?id=509900&name=Night+Shift&igdb_id=301204',
+    ]);
+  });
+
+  it('asks for a hundred at a time, and for nothing when nothing is asked', async () => {
+    const t = twitch([IGDB.categories, IGDB.categories]);
+    const igdbIds = Array.from({ length: 101 }, (_, i) => i + 1);
+    // The same category in two answers is one category.
+    expect(await t.client.games({ igdbIds })).toHaveLength(3);
+    expect(t.calls().map((call) => call.url.searchParams.size)).toEqual([100, 1]);
+    expect(await twitch([]).client.games({})).toEqual([]);
+    for (const wrong of [{ ids: ['horror'] }, { igdbIds: [1.5] }, { igdbIds: [-1] }]) {
+      await expect(t.client.games(wrong)).rejects.toBeInstanceOf(TypeError);
+    }
+    expect(t.calls()).toHaveLength(2);
+  });
+
+  it('gives none for an ID that Twitch does not have', async () => {
+    expect(await twitch([IGDB.noCategories]).client.games({ ids: ['999999999'] })).toEqual([]);
   });
 });
 

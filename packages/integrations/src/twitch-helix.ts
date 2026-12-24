@@ -12,8 +12,8 @@ import {
 } from './twitch-app';
 
 /**
- * Twitch's Helix API for stream monitoring (plan 10.1, T43): Get Users, Get Streams and EventSub
- * subscriptions, called with the app access token (`twitch-app.ts`).
+ * Twitch's Helix API for stream monitoring (plan 10.1, T43): Get Users, Get Streams, Get Games and
+ * EventSub subscriptions, called with the app access token (`twitch-app.ts`).
  *
  * - A 401 replaces the token once and tries again; a second 401 is an error.
  * - Twitch counts requests in one bucket per application, full again within a minute. The answer
@@ -47,6 +47,15 @@ export interface HelixStream {
   gameId: string | null;
   title: string;
   startedAt: Date;
+}
+
+/** A category on Twitch, which for a game comes from its entry on IGDB. */
+export interface HelixGame {
+  /** What a stream's `gameId` says. */
+  id: string;
+  name: string;
+  /** Null when Twitch names none, as for "Just Chatting". */
+  igdbId: number | null;
 }
 
 /** An EventSub subscription as Twitch keeps it. */
@@ -101,6 +110,11 @@ export interface TwitchHelix {
     gameIds: readonly string[],
     options?: CallOptions,
   ): Promise<{ streams: HelixStream[]; complete: boolean }>;
+  /** The categories with these IDs, exact names or IGDB IDs; one Twitch does not have is left out. */
+  games(
+    which: { ids?: readonly string[]; names?: readonly string[]; igdbIds?: readonly number[] },
+    options?: CallOptions,
+  ): Promise<HelixGame[]>;
   createSubscription(
     subscription: NewSubscription,
     options?: CallOptions,
@@ -194,6 +208,15 @@ function readStream(entry: unknown): HelixStream | null {
     title: typeof stream.title === 'string' ? stream.title : '',
     startedAt,
   };
+}
+
+function readGame(entry: unknown): HelixGame | null {
+  const game = fields(entry);
+  const id = text(game.id);
+  const name = text(game.name);
+  if (!id || !ID.test(id) || !name) return null;
+  const igdbId = Number(text(game.igdb_id) ?? Number.NaN);
+  return { id, name, igdbId: Number.isSafeInteger(igdbId) && igdbId > 0 ? igdbId : null };
 }
 
 /** A subscription as the API lists it, and as EventSub's own messages carry it. */
@@ -380,6 +403,22 @@ export function twitchHelix(
         complete &&= all;
       }
       return { streams: [...found.values()], complete };
+    },
+
+    async games(which, options = {}) {
+      const asked = [
+        ...list('id', ids(which.ids ?? [])),
+        ...list('name', [...new Set(which.names ?? [])]),
+        ...list('igdb_id', ids((which.igdbIds ?? []).map(String))),
+      ];
+      const found = new Map<string, HelixGame>();
+      for (const some of chunks(asked)) {
+        const what = 'Twitch did not give the categories';
+        const answer = await get(what, 'games', new URLSearchParams(some), options);
+        // One category can answer to its name and to its IGDB ID.
+        for (const game of entries(what, answer, readGame)) found.set(game.id, game);
+      }
+      return [...found.values()];
     },
 
     async createSubscription(subscription, options = {}) {

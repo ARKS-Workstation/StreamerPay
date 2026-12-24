@@ -410,7 +410,7 @@ describe.each([
     schema: twitchEnvironmentSchema,
     id: ['TWITCH_CLIENT_ID', 'abcdefghij1234'],
     secret: 'TWITCH_CLIENT_SECRET',
-    origins: ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN'],
+    origins: ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN', 'IGDB_API_ORIGIN'],
   },
   {
     name: 'Google',

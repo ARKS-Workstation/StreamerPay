@@ -412,7 +412,7 @@ describe('streams on Twitch', () => {
       ]);
     });
 
-    it('leaves the streams of the streamer’s other channel alone', async () => {
+    it('leaves the streams of the streamer’s other channel alone while that one is on', async () => {
       const { creatorId, twitchUserId } = await streamer();
       const second = await channelOf(creatorId);
       const night = seen(0, 'Night one', match('horror', 'category'));
@@ -421,6 +421,11 @@ describe('streams on Twitch', () => {
       const first = { userId: twitchUserId, startedAt: at(0) };
       expect(await ended(second, 60, 'b1', [first])).toEqual({ live: true, ended: 1 });
       expect((await streamsOf(creatorId)).map((row) => row.ended_at)).toEqual([null, at(60)]);
+      // Neither is on any more, and nobody had told us of the first one's end.
+      await listed(second, ['b2', 70], 71, night);
+      expect(await ended(second, 90, 'b2')).toEqual({ live: false, ended: 2 });
+      const ends = (await streamsOf(creatorId)).map((row) => row.ended_at);
+      expect(ends).toEqual([at(90), at(60), at(90)]);
       // Leaving with one channel takes that one's streams, and keeps the other's.
       await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId: second, now: at(61) }));
       const left = await streamsOf(creatorId);

@@ -28,15 +28,16 @@ import { buildServer, type ApiServer } from '../../api/src/server';
 import { twitchWebhook } from '../../api/src/twitch-webhook';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
+import { streamPollJob } from './stream-poll';
 import { twitchEventHandlers } from './twitch';
 import { twitchEventJob } from './twitch-events';
 
 /**
  * An evening on Twitch, replayed through what runs in production (M1b exit, AT-38): signed
  * EventSub messages go to the api's webhook, the jobs it queues to the worker's handler, and the
- * handler asks a Twitch whose list lags behind. Messages arrive late, twice and out of order, and
- * Twitch does not always answer. However it went, the same must be on record at the end: who is
- * live, the streams of our games, and not one word about any other.
+ * handler asks a Twitch whose list lags behind, as does the poll every ten minutes. Messages arrive
+ * late, twice and out of order, and Twitch does not always answer. However it went, the same must
+ * be on record at the end: who is live, the streams of our games, and not one word about any other.
  */
 
 const EVENING = Date.parse('2026-12-24T18:00:00.000Z');
@@ -75,8 +76,8 @@ const CHANNELS: Channel[] = [
       { from: 70, title: 'MossyRook is back with Malenia', category: 'elden' },
     ],
     streams: [
-      { id: '9100000001', from: 0, to: 120 },
-      { id: '9100000002', from: 123, to: 200 },
+      { id: '9173518261', from: 0, to: 120 },
+      { id: '9173518262', from: 123, to: 200 },
     ],
   },
   {
@@ -89,8 +90,8 @@ const CHANNELS: Channel[] = [
       { from: 62, title: 'No, doors after all', category: 'chatting' },
     ],
     streams: [
-      { id: '9200000001', from: 0, to: 60 },
-      { id: '9200000002', from: 62.5, to: 150 },
+      { id: '9273518261', from: 0, to: 60 },
+      { id: '9273518262', from: 62.5, to: 150 },
     ],
   },
   {
@@ -102,9 +103,9 @@ const CHANNELS: Channel[] = [
       { from: 130, title: 'Later today: code RIVERRAT', category: 'elden' },
     ],
     streams: [
-      { id: '9300000001', from: 0, to: 60 },
-      { id: '9300000002', from: 60.2, to: 125 },
-      { id: '9300000003', from: 140, to: 180 },
+      { id: '9373518261', from: 0, to: 60 },
+      { id: '9373518262', from: 60.2, to: 125 },
+      { id: '9373518263', from: 140, to: 180 },
     ],
   },
   {
@@ -112,37 +113,40 @@ const CHANNELS: Channel[] = [
     creator: 'teapot',
     userId: '141980704',
     settings: [{ from: BEFORE, title: 'Tea and terror', category: 'horror' }],
-    streams: [{ id: '9400000001', from: 0, to: 100 }],
+    streams: [{ id: '9473518261', from: 0, to: 100 }],
   },
   {
     creator: 'teapot',
     userId: '141980705',
     settings: [{ from: BEFORE, title: 'Kettle cam', category: 'chatting' }],
-    streams: [{ id: '9500000001', from: 50, to: 150 }],
+    streams: [{ id: '9573518261', from: 50, to: 150 }],
   },
   {
     // A stream so short that word of its end may well be handled first.
     creator: 'blinker',
     userId: '141980706',
     settings: [{ from: BEFORE, title: 'Mic check', category: 'chatting' }],
-    streams: [{ id: '9600000001', from: 30, to: 33 }],
+    streams: [{ id: '9673518261', from: 30, to: 33 }],
   },
   {
     // Somebody who never signed up, on our game.
     creator: '',
     userId: '555000111',
     settings: [{ from: BEFORE, title: 'A stranger on your game', category: 'horror' }],
-    streams: [{ id: '9900000001', from: 10, to: 90 }],
+    streams: [{ id: '9973518261', from: 10, to: 90 }],
   },
 ];
 
-/** The streams that are ours, and when each ended. */
+/**
+ * The streams that are ours, and when each ended. No ID here is a row of zeros: the log's response
+ * times (4.445990000000165) would seem to name one.
+ */
 const OURS = [
-  { id: '9100000001', game: 'horror', ended: 120 },
-  { id: '9300000001', game: 'horror', ended: 60 },
-  { id: '9300000002', game: 'horror', ended: 125 },
-  { id: '9300000003', game: null, ended: 180 },
-  { id: '9400000001', game: 'horror', ended: 100 },
+  { id: '9173518261', game: 'horror', ended: 120 },
+  { id: '9373518261', game: 'horror', ended: 60 },
+  { id: '9373518262', game: 'horror', ended: 125 },
+  { id: '9373518263', game: null, ended: 180 },
+  { id: '9473518261', game: 'horror', ended: 100 },
 ];
 
 /** Whatever would say what somebody streams that is not ours, or who the stranger is. */
@@ -172,7 +176,8 @@ const settingAt = ({ settings }: Channel, minute: number): Setting => {
   return setting;
 };
 
-describe('an evening of EventSub messages', () => {
+// A whole evening, over and over: seconds each, and more on a busy machine.
+describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
   const db = useTestDatabase();
   let sql: postgres.Sql;
   let queue: JobQueue;
@@ -180,6 +185,7 @@ describe('an evening of EventSub messages', () => {
   let app: ApiServer;
   let twitch: TwitchStandIn;
   let eventJob: JobDefinition<{ eventId: string }>;
+  let pollJob: JobDefinition<Record<string, never>>;
   /** Minutes into the evening. */
   let minute = 0;
   const clock = () => new Date(EVENING + minute * MINUTE);
@@ -245,9 +251,11 @@ describe('an evening of EventSub messages', () => {
 
   beforeEach(() => {
     twitch = new TwitchStandIn();
+    const helix = twitchHelix(twitch.settings);
+    pollJob = streamPollJob({ sql, helix, clock });
     const handlers = twitchEventHandlers({
       sql,
-      helix: twitchHelix(twitch.settings),
+      helix,
       alerter: createAlerter(sql, async () => undefined, { clock }),
       clientId: 'clientid123456',
       callback: EVENTSUB_CALLBACK,
@@ -286,8 +294,11 @@ describe('an evening of EventSub messages', () => {
     return found.map(({ name }) => name);
   };
 
-  /** Plays the evening in an order that the seed decides. */
-  async function replay(seed: number, afterEach: () => Promise<void> = async () => undefined) {
+  /** Plays the evening in an order that the seed decides; `lost` of its messages never arrive. */
+  async function replay(
+    seed: number,
+    { lost = 0, afterEach }: { lost?: number; afterEach?: () => Promise<void> } = {},
+  ) {
     const random = seeded(seed);
     const upTo = (minutes: number) => random() * minutes;
     const actions: { at: number; run: () => Promise<unknown> }[] = [];
@@ -316,8 +327,21 @@ describe('an evening of EventSub messages', () => {
           }
         }),
       );
+      return jobs.length;
+    };
+    const runPoll = async (again: boolean): Promise<void> => {
+      const context = { log, signal: new AbortController().signal } as unknown as JobContext;
+      // The queue is looked at every two seconds, so nothing in it is minutes old by now.
+      while ((await runJobs()) > 0);
+      try {
+        await pollJob.handler({}, context);
+      } catch (error) {
+        log.error({ err: error }, 'job failed');
+        if (again) actions.push({ at: minute + 1, run: () => runPoll(false) });
+      }
     };
     const send = (sent: number, body: object) => {
+      if (random() < lost) return;
       const message = signedEventSub(body, new Date(EVENING + sent * MINUTE), { id: randomUUID() });
       const deliver = async () => {
         const { statusCode } = await app.inject({
@@ -348,6 +372,7 @@ describe('an evening of EventSub messages', () => {
         send(from, EVENTSUB.channelUpdate({ userId, title, categoryId, categoryName }));
       }
     }
+    for (let at = 5; at < 250; at += 10) actions.push({ at, run: () => runPoll(true) });
 
     const step = async (at: number, run: (() => Promise<unknown>)[]) => {
       minute = Math.max(minute, at);
@@ -362,16 +387,18 @@ describe('an evening of EventSub messages', () => {
         const startedAt = new Date(EVENING + on.from * MINUTE);
         twitch.live.set(channel.userId, { id: on.id, gameId, gameName, title, startedAt });
       }
-      // An outage of a few calls now and then. Ten tries in a row do not fail.
-      if (minute > failsAgain && random() < 0.1) {
+      // An outage of a few calls now and then, within two minutes: ten tries in a row do not fail,
+      // nor do two polls.
+      if (minute > outage + 2) twitch.recover();
+      if (minute > outage + 12 && random() < 0.2) {
         twitch.fail(random() < 0.5 ? 503 : 429, /^GET streams/, 3);
-        failsAgain = minute + 5;
+        outage = minute;
       }
       await Promise.all(run.map((one) => one()));
-      await afterEach();
+      await afterEach?.();
     };
 
-    let failsAgain = 0;
+    let outage = 0;
     minute = 0;
     while (actions.length > 0 || waiting.length > 0) {
       const next = Math.min(...actions.map(({ at }) => at), ...waiting.map(({ at }) => at));
@@ -440,14 +467,34 @@ describe('an evening of EventSub messages', () => {
     },
   );
 
+  it.each(Array.from({ length: 8 }, (_, seed) => 100 + seed))(
+    'is put right by the poll when half the messages are lost (order %i)',
+    async (seed) => {
+      await replay(seed, { lost: 0.5 });
+      const { streams, live } = await outcome();
+      expect(live.filter((one) => one.live)).toEqual([]);
+      // Known by its category, a stream is found within ten minutes, and its end within twenty. Of
+      // two channels, once both are off.
+      for (const { id, game, ended } of OURS) {
+        if (game === null) continue;
+        const found = streams.find((one) => one.id === id);
+        expect(found).toMatchObject({ id, game });
+        expect(found?.ended).toBeGreaterThanOrEqual(ended);
+        expect(found?.ended).toBeLessThanOrEqual((id === '9473518261' ? 150 : ended) + 25);
+      }
+      expect(await holding(OTHER_GAMES)).toEqual([]);
+    },
+  );
+
   it('AT-38: events for streams of other games are not stored, at any moment, nor logged', async () => {
     let steps = 0;
     const seen = new Set<string>();
-    await replay(1_000, async () => {
+    const afterEach = async () => {
       steps += 1;
       expect(await holding(OTHER_GAMES)).toEqual([]);
       for (const name of await holding(['Night one, lights off'])) seen.add(name);
-    });
+    };
+    await replay(1_000, { afterEach });
     expect(steps).toBeGreaterThan(30);
     // The same search does find what is ours: on its way, and on record.
     expect([...seen].sort()).toEqual(['public.provider_events', 'public.streams']);
@@ -456,6 +503,8 @@ describe('an evening of EventSub messages', () => {
     const logged = lines.join('');
     expect(logged).toContain('handled a Twitch event');
     expect(logged).toContain('live with one of our games');
+    // Of the stranger on our game, that there is one.
+    expect(logged).toContain('"others":1');
     const titles = CHANNELS.flatMap(({ settings }) => settings.map(({ title }) => title));
     const channels = CHANNELS.map(({ userId }) => userId);
     const ours = [CATEGORIES.horror.id, CATEGORIES.horror.name, ...OURS.map(({ id }) => id)];

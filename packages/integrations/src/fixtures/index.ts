@@ -10,4 +10,9 @@ export {
   signedEventSub,
   type SignedMessage,
 } from './twitch-eventsub';
-export { TwitchStandIn, type KeptSubscription, type ListedStream } from './twitch-stand-in';
+export {
+  TwitchStandIn,
+  type KeptSubscription,
+  type ListedGame,
+  type ListedStream,
+} from './twitch-stand-in';

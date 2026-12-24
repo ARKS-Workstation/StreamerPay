@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { text } from 'node:stream/consumers';
+
+import { TwitchStandIn } from '@sp/integrations/fixtures';
 
 import {
   escapeHtml,
@@ -19,12 +22,24 @@ import {
  *
  * `/oauth2/authorize` shows a consent page whose form takes the account to sign in as: an ID,
  * login, display name and email (empty for an account without one), with Authorize and Cancel.
+ *
+ * It also gives our application its own token, and with it the games that Twitch and IGDB list
+ * (M1b.17), which are made up.
  */
 
 export const MOCK_TWITCH_CLIENT = {
   id: 'e2emocktwitchclient000000000000',
   secret: 'e2e-mock-twitch-secret-0000000000',
 } as const;
+
+/** The one game that IGDB and Twitch both have here; IGDB alone has a "Night Shift" too. */
+export const MOCK_GAME = {
+  name: 'Night Shift: Dubai',
+  igdbId: 301_204,
+  categoryId: '1264310518',
+} as const;
+
+const APP_TOKEN = 'e2e-mock-app-token';
 
 export interface MockAccount {
   id: string;
@@ -50,6 +65,12 @@ export function startMockTwitch(port: number): Promise<MockServer> {
   const codes = new Map<string, PendingCode>();
   const record: MockTwitchRecord = { scopes: [], tokens: [] };
   const accounts = new Map<string, MockAccount>();
+  const lists = new TwitchStandIn();
+  lists.games.push(
+    { ...MOCK_GAME, released: new Date('2027-02-01T00:00:00Z'), developer: 'Sample Studio' },
+    { name: 'Night Shift', igdbId: 88_120, categoryId: null },
+    { name: 'Just Chatting', igdbId: null, categoryId: '509658' },
+  );
 
   return serve(port, async (request, response, url) => {
     if (request.method === 'GET' && url.pathname === '/oauth2/authorize') {
@@ -112,6 +133,14 @@ export function startMockTwitch(port: number): Promise<MockServer> {
         json(response, 403, { status: 403, message: 'invalid client secret' });
         return;
       }
+      if (form.get('grant_type') === 'client_credentials') {
+        json(response, 200, {
+          access_token: APP_TOKEN,
+          expires_in: 5_000_000,
+          token_type: 'bearer',
+        });
+        return;
+      }
       if (
         form.get('grant_type') !== 'authorization_code' ||
         !pending ||
@@ -138,6 +167,20 @@ export function startMockTwitch(port: number): Promise<MockServer> {
         scope: ['user:read:email'],
         token_type: 'bearer',
       });
+      return;
+    }
+    if (url.pathname === '/helix/games' || url.pathname === '/v4/games') {
+      if (
+        request.headers.authorization !== `Bearer ${APP_TOKEN}` ||
+        request.headers['client-id'] !== MOCK_TWITCH_CLIENT.id
+      ) {
+        json(response, 401, { status: 401, message: 'Invalid OAuth token' });
+        return;
+      }
+      const { method = 'GET' } = request;
+      const body = method === 'GET' ? null : await text(request);
+      const answer = await lists.settings.fetch?.(url.toString(), { method, body });
+      json(response, answer?.status ?? 500, await answer?.json());
       return;
     }
     if (request.method === 'GET' && url.pathname === '/helix/users') {

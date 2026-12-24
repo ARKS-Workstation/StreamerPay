@@ -45,7 +45,7 @@ export class TwitchRateLimitedError extends TwitchApiError {
 const SECOND_TRY_AFTER_MS = 1000;
 
 /** The defaults filled in, shared by the token and every client that uses it. */
-export function appRequests(settings: TwitchAppSettings) {
+export function appRequests(settings: TwitchAppSettings, service = 'Twitch') {
   const fetcher = settings.fetch ?? globalThis.fetch;
   const timeoutMs = settings.timeoutMs ?? 10_000;
   const clock = settings.clock ?? Date.now;
@@ -66,7 +66,7 @@ export function appRequests(settings: TwitchAppSettings) {
       return { status: response.status, headers: response.headers, body: parsed(text) };
     } catch (error) {
       signal?.throwIfAborted();
-      throw new TwitchApiError(`Twitch could not be reached: ${reason(error)}`);
+      throw new TwitchApiError(`${service} could not be reached: ${reason(error)}`);
     }
   };
 

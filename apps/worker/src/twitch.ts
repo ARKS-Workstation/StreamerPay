@@ -13,6 +13,7 @@ import {
   type EventSubDeps,
 } from './eventsub';
 import { enqueue, type JobDefinition } from './jobs';
+import { streamPollJob } from './stream-poll';
 import { handleOffline, handleOnline, handleUpdate } from './streams';
 import { twitchEventJob, twitchEventPruneJob, type TwitchEventHandlers } from './twitch-events';
 
@@ -86,6 +87,7 @@ export function twitchJobs({
     eventJob,
     eventSubSyncJob(eventSub),
     eventSubReconcileJob(eventSub),
+    streamPollJob({ sql, helix }),
     twitchEventPruneJob(sql),
   ];
 }

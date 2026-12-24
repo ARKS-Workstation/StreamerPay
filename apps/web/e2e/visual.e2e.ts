@@ -81,6 +81,7 @@ const PAGES: readonly {
   { name: 'console-section', path: '/console/queue', founder: true },
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
+  { name: 'console-games', path: '/console/games', founder: true },
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
@@ -190,6 +191,16 @@ test.beforeAll(async () => {
   for (const agreed of ['new', 'agreed before', 'agreed'] as const) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
+  // One game of each kind: found by its category, by its title, and not at all.
+  await withAdmin(
+    (sql) => sql`
+      UPDATE games SET
+        igdb_id = CASE slug WHEN 'horror' THEN 301204 END,
+        twitch_category_id = CASE slug WHEN 'horror' THEN '1264310518' END,
+        stream_names = CASE slug WHEN 'horror' THEN ARRAY['Night Shift Dubai', 'NSD']
+                                 WHEN 'cozy' THEN ARRAY['Tiny Lanterns'] ELSE '{}' END
+    `,
+  );
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),

@@ -288,6 +288,13 @@
       "when": 1797630000000,
       "tag": "0052_stream_detection",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797640000000,
+      "tag": "0053_game_detection_ids",
+      "breakpoints": true
     }
   ]
 }

@@ -80,6 +80,26 @@ export interface TwitchLiveStatus extends LiveStatus {
   twitchUserIds: string[];
 }
 
+export interface WatchedChannel {
+  twitchUserId: string;
+  creatorId: string;
+  /** While its streamer counts as live: when that was true, by Twitch's clock. */
+  liveAsOf: Date | null;
+}
+
+/** Every channel we watch. */
+export async function watchedChannels(sql: Sql): Promise<WatchedChannel[]> {
+  const rows = await sql<WatchedChannel[]>`
+    SELECT s.twitch_user_id AS "twitchUserId", s.creator_id AS "creatorId",
+           CASE WHEN l.is_live THEN l.updated_at END AS "liveAsOf"
+    FROM eventsub_subscriptions s
+    JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
+    LEFT JOIN live_status l ON l.creator_id = s.creator_id AND l.platform = 'twitch'
+    WHERE s.type = 'stream.online' AND s.wanted
+  `;
+  return [...rows];
+}
+
 /** Nothing heard yet: not live, as of the beginning of time. */
 const UNHEARD: LiveStatus = { isLive: false, since: new Date(0), asOf: new Date(0) };
 
@@ -269,25 +289,28 @@ async function recordStream(
 }
 
 /**
- * Ends the channel's open streams that began before `before`, and the one with this ID whenever
- * it began, and schedules what follows each. What told us of the end first may have put it too
- * late, so an earlier end stands. Answers how many had been open.
+ * Ends the open streams that began before `before` on this channel, or on every channel of the
+ * streamer `creatorId`, and the one with this ID whenever it began, and schedules what follows
+ * each. What told us of the end first may have put it too late, so an earlier end stands. Answers
+ * how many had been open.
  */
 async function endStreams(
   tx: postgres.TransactionSql,
   which: {
     twitchUserId: string;
+    creatorId?: string | null;
     at: Date;
     before: Date | null;
     streamId?: string | null;
     except?: string;
   },
 ): Promise<number> {
-  const { twitchUserId, at, before, streamId = null, except = null } = which;
+  const { twitchUserId, creatorId = null, at, before, streamId = null, except = null } = which;
   const ended = await tx<{ id: string; wasOpen: boolean }[]>`
     WITH ending AS (
       SELECT id, ended_at IS NULL AS was_open FROM streams
-      WHERE platform = 'twitch' AND platform_channel_id = ${twitchUserId}
+      WHERE platform = 'twitch'
+        AND (platform_channel_id = ${twitchUserId} OR creator_id = ${creatorId})
         AND (ended_at IS NULL OR (platform_stream_id = ${streamId} AND ended_at > ${at}))
         AND (platform_stream_id = ${streamId} OR started_at < ${before})
         AND platform_stream_id IS DISTINCT FROM ${except}
@@ -339,9 +362,10 @@ const same = (a: LiveStatus, b: LiveStatus): boolean =>
 
 /**
  * The channel's stream has ended. Its row gets its end and its follow-ups, and the streamer is no
- * longer live, unless another stream of theirs is. Null when we do not watch the channel.
- * `changed`, and nothing is written, when the status is not the known one any more: a start was
- * handled meanwhile, and the end may have to be looked at another way.
+ * longer live, unless another stream of theirs is. If none is, any other stream of theirs that is
+ * still open ended without our hearing of it, and ends here too. Null when we do not watch the
+ * channel. `changed`, and nothing is written, when the status is not the known one any more: a
+ * start was handled meanwhile, and the end may have to be looked at another way.
  */
 export function streamEnded(
   sql: postgres.Sql,
@@ -350,20 +374,21 @@ export function streamEnded(
   return holding(sql, twitchUserId, async (tx, creatorId) => {
     const status = await readStatus(tx, creatorId);
     if (!same(status, known)) return 'changed';
-    let live: boolean;
+    const late = at <= status.asOf;
+    const live = late ? status.isLive : others.length > 0;
     let before: Date | null;
-    if (at <= status.asOf) {
-      // Late: they have gone live since, or their end is known. Without an ID, it was one that
-      // began before the stream that is live now.
-      live = status.isLive;
+    if (late) {
+      // They have gone live since, or their end is known. Without an ID, it was a stream that
+      // began before the one that is live now.
       before = !live ? at : streamId ? null : new Date(Math.min(+at, +status.since));
     } else {
-      live = others.length > 0;
       const since = live ? latest(...others.map(({ startedAt }) => startedAt)) : at;
       await writeStatus(tx, creatorId, { isLive: live, since, asOf: at });
       before = others.find(({ userId }) => userId === twitchUserId)?.startedAt ?? at;
     }
-    return { live, ended: await endStreams(tx, { twitchUserId, streamId, at, before }) };
+    const all = late || live ? null : creatorId;
+    const which = { twitchUserId, creatorId: all, streamId, at, before };
+    return { live, ended: await endStreams(tx, which) };
   });
 }
 

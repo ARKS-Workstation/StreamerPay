@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import type { IgdbSettings } from '../igdb';
 import type { TwitchHelixSettings } from '../twitch-helix';
 
 /**
  * Twitch's API as a small world in memory, for tests only: it keeps the subscriptions it is asked
  * to make, lists the streams the test puts on, and answers as Helix documents, so a test drives
- * the real client (`twitchHelix`) against it and looks at what Twitch would now hold. No real
- * account is in it.
+ * the real client (`twitchHelix`) against it and looks at what Twitch would now hold. IGDB is in
+ * it too, for the games the test puts there. No real account or game is in it.
  */
 
 export interface KeptSubscription {
@@ -30,6 +31,17 @@ export interface ListedStream {
   startedAt: Date;
 }
 
+/** A game as Twitch and IGDB have it. */
+export interface ListedGame {
+  name: string;
+  /** Its category on Twitch; null while there is none. */
+  categoryId: string | null;
+  /** Its entry on IGDB; null when it has none. */
+  igdbId: number | null;
+  released?: Date;
+  developer?: string;
+}
+
 const answer = (status: number, body: unknown): Response =>
   new Response(body === null ? null : JSON.stringify(body), {
     status,
@@ -48,7 +60,8 @@ export class TwitchStandIn {
   readonly subscriptions = new Map<string, KeptSubscription>();
   /** The streams Get Streams lists now, by the ID of the channel. */
   readonly live = new Map<string, ListedStream>();
-  /** Every Helix call in order, such as `POST eventsub/subscriptions`. */
+  readonly games: ListedGame[] = [];
+  /** Every call in order, such as `POST eventsub/subscriptions`, or `POST /v4/games` to IGDB. */
   readonly calls: string[] = [];
   /** How many subscriptions it takes before it says the limit is reached. */
   maxTotal = Number.POSITIVE_INFINITY;
@@ -56,8 +69,8 @@ export class TwitchStandIn {
   namesExisting = true;
   private readonly failures: { status: number; matches: RegExp }[] = [];
 
-  /** Settings for `twitchHelix` that reach this stand-in, and never wait. */
-  readonly settings: TwitchHelixSettings = {
+  /** Settings for `twitchHelix` and `igdb` that reach this stand-in, and never wait. */
+  readonly settings: TwitchHelixSettings & IgdbSettings = {
     clientId: 'clientid123456',
     clientSecret: 'fixture-client-secret-value',
     sleep: () => Promise.resolve(),
@@ -68,6 +81,11 @@ export class TwitchStandIn {
   /** Answers the next `times` calls that match with this status instead. */
   fail(status: number, matches: RegExp = /./, times = 1): void {
     for (let i = 0; i < times; i += 1) this.failures.push({ status, matches });
+  }
+
+  /** Answers again, however many failures were still to come. */
+  recover(): void {
+    this.failures.length = 0;
   }
 
   /** What Twitch keeps, as a subscription somebody made before. */
@@ -125,6 +143,28 @@ export class TwitchStandIn {
             (games.length === 0 || games.includes(stream.gameId)),
         );
         return this.page(url, all.map(listedStream));
+      }
+      case 'GET games': {
+        const [ids, names, igdbIds] = ['id', 'name', 'igdb_id'].map((name) =>
+          url.searchParams.getAll(name),
+        );
+        const all = this.games.filter(
+          ({ categoryId, name, igdbId }) =>
+            categoryId !== null &&
+            (ids?.includes(categoryId) || names?.includes(name) || igdbIds?.includes(`${igdbId}`)),
+        );
+        return answer(200, { data: all.map(listedCategory) });
+      }
+      case 'POST /v4/games': {
+        const query = String(init.body);
+        const id = /\bwhere id = (\d+);/.exec(query)?.[1];
+        const sought = /\bsearch "([^"]*)";/.exec(query)?.[1]?.toLowerCase();
+        const all = this.games.filter(
+          ({ igdbId, name }) =>
+            igdbId !== null &&
+            (id ? igdbId === Number(id) : name.toLowerCase().includes(sought ?? '?')),
+        );
+        return answer(200, all.map(igdbGame));
       }
       case 'DELETE eventsub/subscriptions':
         return this.subscriptions.delete(url.searchParams.get('id') ?? '')
@@ -191,6 +231,24 @@ const listedStream = ([userId, stream]: [string, ListedStream]) => ({
   tag_ids: [],
   tags: [],
   is_mature: false,
+});
+
+/** A game's category as Get Games gives it. */
+const listedCategory = ({ categoryId, name, igdbId }: ListedGame) => ({
+  id: categoryId,
+  name,
+  box_art_url: `https://static-cdn.jtvnw.net/ttv-boxart/${categoryId}-{width}x{height}.jpg`,
+  igdb_id: igdbId === null ? '' : String(igdbId),
+});
+
+/** A game's entry as IGDB gives it, for the fields we ask for. */
+const igdbGame = ({ igdbId, name, released, developer }: ListedGame) => ({
+  id: igdbId,
+  name,
+  ...(released ? { first_release_date: released.getTime() / 1000 } : {}),
+  ...(developer
+    ? { involved_companies: [{ id: 1, company: { id: 2, name: developer }, developer: true }] }
+    : {}),
 });
 
 /** A subscription as the API shows it: never its secret. */

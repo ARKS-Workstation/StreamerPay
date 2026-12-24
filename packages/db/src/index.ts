@@ -343,10 +343,21 @@ export {
   streamStarted,
   takeStreamFollowups,
   twitchLiveStatus,
+  watchedChannels,
   type DueFollowup,
   type LiveStatus,
   type SeenStream,
   type StreamEnd,
   type StreamFollowup,
   type TwitchLiveStatus,
+  type WatchedChannel,
 } from './streams';
+export {
+  checkGameDetection,
+  GameDetectionError,
+  listGameDetection,
+  setGameDetection,
+  type GameDetection,
+  type GameDetectionProblem,
+  type GameDetectionSettings,
+} from './game-detection';

@@ -68,6 +68,10 @@ const words = (text: string): string =>
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
     .trim();
 
+/** Whether a name has anything to look for in a title: two letters or digits, at the least. */
+export const isStreamName = (name: string): boolean =>
+  /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(words(name));
+
 /** Where a text names something; -1 when it does not. Both as `words` gives them. */
 function indexOfName(text: string, name: string): number {
   if (name === '') return -1;

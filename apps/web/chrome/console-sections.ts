@@ -29,11 +29,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     arrives: 'M3a.15',
     what: 'Builds uploaded by the release tool: publish to stable, playtest or early, mark required, roll back.',
   },
-  games: {
-    label: 'Games',
-    arrives: 'M1b.17',
-    what: 'Each game’s IGDB entry and Twitch category IDs.',
-  },
   disputes: {
     label: 'Disputes',
     arrives: 'M2.15',

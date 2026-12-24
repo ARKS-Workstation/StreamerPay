@@ -110,6 +110,7 @@ export {
   type CreatedSubscription,
   type EventSubCost,
   type EventSubSubscription,
+  type HelixGame,
   type HelixStream,
   type HelixUser,
   type NewSubscription,
@@ -134,3 +135,5 @@ export {
   type EventSubMessage,
   type TwitchEvent,
 } from './twitch-eventsub';
+export { igdb, IGDB_API_ORIGIN, type Igdb, type IgdbGame, type IgdbSettings } from './igdb';
+export { gameLookup, type GameEntry, type GameLookup } from './game-lookup';

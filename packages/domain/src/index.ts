@@ -185,6 +185,7 @@ export {
 export { cleanDeviceName, newUserCode, readUserCode } from './activation';
 export {
   gamesNamed,
+  isStreamName,
   matchStream,
   type StreamGame,
   type StreamMatch,
