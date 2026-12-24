@@ -16,6 +16,7 @@ import {
   licenceEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
+  releaseToolEnvironmentSchema,
   serviceEnvironmentSchema,
   snapshot,
   terms,
@@ -445,5 +446,65 @@ describe('Twitch monitoring settings (plan 10.1)', () => {
       expect(problem).toMatch(/^TWITCH_EVENTSUB_SECRET is malformed: 32 to 100 ASCII/);
       expect(problem).not.toContain(value);
     }
+  });
+});
+
+describe('the settings of release-cli (plan 8.4)', () => {
+  const bucket = {
+    SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+    BUILDS_BUCKET: 'sp-builds',
+    BUILDS_ACCESS_KEY_ID: 'A'.repeat(20),
+    BUILDS_SECRET_KEY: 's'.repeat(43),
+  };
+  const load = (env: Record<string, string>) => loadEnvironment(releaseToolEnvironmentSchema, env);
+  const problems = (env: Record<string, string>): string[] => {
+    try {
+      load(env);
+      return [];
+    } catch (error) {
+      expect(String(error)).not.toContain(bucket.BUILDS_SECRET_KEY);
+      return (error as EnvironmentError).problems.map((line) => line.split(' ')[0] ?? '');
+    }
+  };
+
+  it('need the site, and the whole bucket with a key that writes to it', () => {
+    const PUBLIC_ORIGIN = 'https://streamerpay.example';
+    expect(load({ PUBLIC_ORIGIN, ...bucket })).toMatchObject({
+      ...bucket,
+      SPACES_REGION: 'us-east-1',
+    });
+    expect(problems({})).toEqual(['PUBLIC_ORIGIN']);
+    expect(problems({ PUBLIC_ORIGIN })).toEqual(Object.keys(bucket));
+    for (const name of Object.keys(bucket)) {
+      expect(problems({ PUBLIC_ORIGIN, ...bucket, [name]: '' })).toEqual([name]);
+    }
+  });
+
+  it('send a release token only over https, or to this computer', () => {
+    for (const origin of ['http://streamerpay.example', 'http://localhost.evil.example']) {
+      expect(problems({ PUBLIC_ORIGIN: origin, ...bucket })).toEqual(['PUBLIC_ORIGIN']);
+    }
+    for (const origin of [
+      'nonsense',
+      'https://streamerpay.example/',
+      'ftp://streamerpay.example',
+    ]) {
+      expect(problems({ PUBLIC_ORIGIN: origin, ...bucket })).toContain('PUBLIC_ORIGIN');
+    }
+    for (const origin of ['http://localhost:3000', 'http://127.0.0.1:3400', 'http://[::1]:3000']) {
+      expect(problems({ PUBLIC_ORIGIN: origin, ...bucket })).toEqual([]);
+    }
+  });
+
+  it('take a folder for a bucket only with a site on this computer, and never both', () => {
+    const LOCAL_STORAGE_DIR = '/tmp/storage';
+    const local = 'http://localhost:3000';
+    expect(problems({ PUBLIC_ORIGIN: local, LOCAL_STORAGE_DIR })).toEqual([]);
+    expect(problems({ PUBLIC_ORIGIN: 'https://streamerpay.example', LOCAL_STORAGE_DIR })).toEqual([
+      'LOCAL_STORAGE_DIR',
+    ]);
+    expect(problems({ PUBLIC_ORIGIN: local, LOCAL_STORAGE_DIR, ...bucket })).toEqual([
+      'BUILDS_BUCKET',
+    ]);
   });
 });

@@ -93,6 +93,20 @@ The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp
 | `PG_BIN_DIR`                                                    | Where `pg_dump` and `pg_restore` 16 are, if not on `PATH`.                                                                            |
 | `DATABASE_CA_CERT`                                              | Read by the dump and the drill too, which verify the server with `sslmode=verify-full`.                                               |
 
+## Game builds
+
+`release-cli publish` and `rollback` read these on the computer that uploads a build (`releaseToolEnvironmentSchema` in `@sp/config`, plan 8.4; docs/key-ceremony.md, "Publishing a build"). Keep them in a password manager and set them only for the command.
+
+| Variable                                    | Meaning                                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_ORIGIN`                             | The site whose console registers the release. https, unless it runs on this computer.                                                                     |
+| `SPACES_ENDPOINT`, `SPACES_REGION`          | As for backups. Uploads go straight to Spaces, never through its CDN.                                                                                     |
+| `BUILDS_BUCKET`                             | The private bucket with the builds and their signed manifests (3.1).                                                                                      |
+| `BUILDS_ACCESS_KEY_ID`, `BUILDS_SECRET_KEY` | A key that may write to that bucket. It is on this computer only, so nobody who gets into a server can replace a build. The secret is redacted from logs. |
+| `LOCAL_STORAGE_DIR`                         | Development and tests only, with a site on this computer: a directory standing in for the bucket.                                                         |
+
+The command signs in to the console with a release token, which is not a setting: a founder makes one under Account after signing in with a passkey, and types it when asked. It works for 8 hours (`RELEASE_TOKEN_HOURS`), can list and register releases and nothing else, and is stored as a hash. Making another, signing out everywhere or revoking a passkey ends it.
+
 ## Keyed hashes and sealing
 
 | Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                                                                                                                                                                                                                     |

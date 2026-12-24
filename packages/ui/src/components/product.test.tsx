@@ -254,6 +254,9 @@ describe('CopyField (design 7.2, 8.1)', () => {
     expect(maskSecret('streamerpay.example/o#k3y5ecr3tt0k3n')).toBe(
       'streamerpay.example/o#••••••••',
     );
+    // A secret that is no link shows nothing but its kind.
+    expect(maskSecret(`sprt_${'aB3_'.repeat(16)}`)).toBe('sprt_••••••••');
+    expect(maskSecret('aB3dE5gH7jK9mN1p')).toBe('••••••••');
   });
 
   it('copies the whole value, and shows it without its scheme', async () => {

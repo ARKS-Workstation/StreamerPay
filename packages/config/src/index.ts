@@ -50,7 +50,12 @@ export {
   type SessionMethod,
   type SessionPolicy,
 } from './sessions';
-export { CONSOLE_LINK_SECONDS, MIN_FOUNDER_PASSKEYS, WEBAUTHN_CHALLENGE_SECONDS } from './console';
+export {
+  CONSOLE_LINK_SECONDS,
+  MIN_FOUNDER_PASSKEYS,
+  RELEASE_TOKEN_HOURS,
+  WEBAUTHN_CHALLENGE_SECONDS,
+} from './console';
 export { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from './email';
 export { termSettings, type SettingKind, type TermSetting } from './term-settings';
 export {
@@ -92,6 +97,7 @@ export {
   IDEMPOTENCY_HOURS,
   LICENCE_REFRESH_AFTER_HOURS,
   LICENCE_TOKEN_DAYS,
+  MANIFEST_VALID_DAYS,
   MAX_ACTIVE_DEVICES,
   OFFLINE_QUEUE_DAYS,
   REFRESH_TOKEN_DAYS,
@@ -115,3 +121,4 @@ export {
   turnstileEnvironmentSchema,
   type TurnstileEnvironment,
 } from './environment';
+export { releaseToolEnvironmentSchema, type ReleaseToolEnvironment } from './environment';

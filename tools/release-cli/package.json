@@ -12,7 +12,13 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@sp/api-contract": "workspace:*",
     "@sp/config": "workspace:*",
-    "@sp/domain": "workspace:*"
+    "@sp/domain": "workspace:*",
+    "@sp/integrations": "workspace:*"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "3.1186.0",
+    "aws-sdk-client-mock": "4.1.0"
   }
 }

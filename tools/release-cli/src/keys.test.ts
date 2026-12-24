@@ -246,14 +246,16 @@ describe('release-cli', () => {
 
   it('understands every command that docs/key-ceremony.md gives', async () => {
     const guide = readFileSync(join(REPOSITORY, 'docs', 'key-ceremony.md'), 'utf8');
-    const commands = [...guide.matchAll(/^ +pnpm (?:--silent )?release-cli ([^|\n]+)/gm)].map(
+    const commands = [...guide.matchAll(/^ *pnpm (?:--silent )?release-cli ([^|\n]+)/gm)].map(
       ([, args = '']) => args.trim().split(' '),
     );
-    expect(commands.map((args) => args[1])).toEqual([
+    expect(commands.map(([group, verb]) => (group === 'keys' ? verb : group))).toEqual([
       'generate',
       'check',
       'generate',
       'licence-secret',
+      'publish',
+      'rollback',
     ]);
     // No sticks here, so none can be carried out; 2 would mean that the command was not understood.
     for (const args of commands) {

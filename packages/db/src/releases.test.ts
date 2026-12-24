@@ -1,0 +1,345 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import { RELEASE_TOKEN_HOURS } from '@sp/config';
+import { newOpaqueToken } from '@sp/domain';
+import { DATABASE_HOOK_TIMEOUT_MS } from '@sp/testing';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { issueConsoleInvite, revokePasskey, signOutFounderEverywhere } from './console';
+import {
+  endOwnReleaseToken,
+  issueReleaseToken,
+  liveReleaseToken,
+  readReleaseToken,
+} from './release-tokens';
+import { listReleases, registerRelease, type NewRelease } from './releases';
+import { asApp, useMigratedDatabase } from './test-helpers';
+
+const NOW = new Date('2027-05-03T09:00:00Z');
+const minutes = (count: number, from = NOW) => new Date(from.getTime() + count * 60_000);
+
+describe('releases and who registers them (plan 8.4)', () => {
+  const db = useMigratedDatabase();
+  let sql: postgres.Sql;
+  /** Two founders. */
+  let ada = '';
+  let grace = '';
+  beforeAll(async () => {
+    sql = postgres(db.url, {
+      prepare: false,
+      max: 6,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    ada = (await issueConsoleInvite(db.sql, { email: 'ada@owner.test', now: NOW })).userId;
+    grace = (await issueConsoleInvite(db.sql, { email: 'grace@owner.test', now: NOW })).userId;
+  }, DATABASE_HOOK_TIMEOUT_MS);
+  afterAll(() => sql.end());
+
+  const make = (founderId = ada, now = NOW) =>
+    issueReleaseToken(sql, { founderId, reason: 'Horror 1.0.3', now });
+
+  describe('release tokens', () => {
+    it('stand for the founder who made one, for a few hours, and are kept only as a hash', async () => {
+      const { token, expiresAt } = await make();
+      expect(token).toMatch(/^sprt_[A-Za-z0-9_-]{64}$/);
+      expect(expiresAt).toEqual(minutes(RELEASE_TOKEN_HOURS * 60));
+      const read = await readReleaseToken(sql, token, minutes(5));
+      expect(read).toEqual({ id: expect.any(String) as string, founderId: ada });
+      expect(await liveReleaseToken(sql, ada, minutes(6))).toEqual({
+        createdAt: NOW,
+        expiresAt,
+        lastUsedAt: minutes(5),
+      });
+      expect(await readReleaseToken(sql, token, expiresAt)).toBeNull();
+      expect(await liveReleaseToken(sql, ada, expiresAt)).toBeNull();
+
+      const [row] = await db.sql<{ all: string }[]>`
+        SELECT row_to_json(t)::text AS all FROM release_tokens t WHERE id = ${read?.id ?? ''}
+      `;
+      expect(row?.all).not.toContain(token.slice(26));
+      const [audit] = await db.sql`
+        SELECT actor, action, reason, after FROM audit_log
+        WHERE entity = ${`release_token:${read?.id}`}
+      `;
+      expect(audit).toEqual({
+        actor: `founder:${ada}`,
+        action: 'release_token.make',
+        reason: 'Horror 1.0.3',
+        after: { expiresAt: expiresAt.toISOString() },
+      });
+    });
+
+    it('are refused when they are not whole, not ours or of another kind', async () => {
+      const { token } = await make();
+      const forged = token.replace(/.{8}$/, 'AAAAAAAA');
+      for (const other of [
+        null,
+        '',
+        token.slice(0, -1),
+        forged,
+        newOpaqueToken('release_token').token,
+        newOpaqueToken('refresh_token').token,
+      ]) {
+        expect(await readReleaseToken(sql, other, minutes(1))).toBeNull();
+      }
+      expect(await readReleaseToken(sql, token, minutes(1))).not.toBeNull();
+    });
+
+    it('are one for each founder: another one ends the one before', async () => {
+      const first = await make();
+      const other = await make(grace);
+      const second = await make();
+      expect(await readReleaseToken(sql, first.token, minutes(1))).toBeNull();
+      expect(await readReleaseToken(sql, second.token, minutes(1))).not.toBeNull();
+      expect(await readReleaseToken(sql, other.token, minutes(1))).not.toBeNull();
+    });
+
+    it('two made at once leave one that works', async () => {
+      const made = await Promise.all([make(), make(), make()]);
+      const read = await Promise.all(
+        made.map(({ token }) => readReleaseToken(sql, token, minutes(1))),
+      );
+      expect(read.filter((one) => one !== null)).toHaveLength(1);
+    });
+
+    it('end when their founder ends them, once', async () => {
+      const { token } = await make();
+      expect(await endOwnReleaseToken(sql, { founderId: ada, now: minutes(2) })).toBe(true);
+      expect(await readReleaseToken(sql, token, minutes(3))).toBeNull();
+      expect(await endOwnReleaseToken(sql, { founderId: ada, now: minutes(4) })).toBe(false);
+      const [audit] = await db.sql`
+        SELECT actor, at FROM audit_log WHERE action = 'release_token.end'
+      `;
+      expect(audit).toEqual({ actor: `founder:${ada}`, at: minutes(2) });
+    });
+
+    it('end with everything else when a founder is signed out everywhere or loses a passkey', async () => {
+      const { token } = await make();
+      await signOutFounderEverywhere(sql, {
+        actorId: grace,
+        userId: ada,
+        reason: 'Laptop stolen',
+        now: minutes(1),
+      });
+      expect(await readReleaseToken(sql, token, minutes(2))).toBeNull();
+
+      const again = await make(ada, minutes(3));
+      const passkeyId = 'P'.repeat(43);
+      await db.sql`
+        INSERT INTO passkey_credentials (id, user_id, public_key, sign_count, transports,
+                                         device_type, backed_up, name, created_at)
+        VALUES (${passkeyId}, ${ada}, ${randomBytes(77)}, 0, '{internal}', 'multiDevice', true,
+                'Phone', ${NOW})
+      `;
+      await revokePasskey(sql, {
+        actorId: grace,
+        userId: ada,
+        passkeyId,
+        reason: 'Phone lost',
+        now: minutes(4),
+      });
+      expect(await readReleaseToken(sql, again.token, minutes(5))).toBeNull();
+    });
+
+    it('stop working when their founder’s account is deleted', async () => {
+      const { userId } = await issueConsoleInvite(db.sql, { email: 'gone@owner.test', now: NOW });
+      const { token } = await make(userId);
+      await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${userId}`;
+      expect(await readReleaseToken(sql, token, minutes(1))).toBeNull();
+      await expect(make(userId)).rejects.toThrow(/only an owner has a release token/);
+    });
+
+    it('cannot be made for anyone else, made without an audit row, revived or extended', async () => {
+      const row = (userId: string) => (tx: postgres.TransactionSql) => tx`
+        INSERT INTO release_tokens (id, user_id, token_hash, created_at, expires_at)
+        VALUES (${randomUUID()}, ${userId}, ${'c'.repeat(64)}, ${NOW}, ${minutes(60)})
+      `;
+      const [stranger] = await db.sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized) VALUES ('s@player.test', 's@player.test')
+        RETURNING id
+      `;
+      await expect(sql.begin(row(stranger?.id ?? ''))).rejects.toThrow(
+        /only an owner has a release token/,
+      );
+      const { userId } = await issueConsoleInvite(db.sql, { email: 'third@owner.test', now: NOW });
+      await expect(sql.begin(row(userId))).rejects.toThrow(/made without an audit row/);
+
+      const { token } = await make();
+      const id = (await readReleaseToken(sql, token, minutes(1)))?.id ?? '';
+      await endOwnReleaseToken(sql, { founderId: ada, now: minutes(2) });
+      await expect(sql`UPDATE release_tokens SET ended_at = NULL WHERE id = ${id}`).rejects.toThrow(
+        /a release token only ends, once/,
+      );
+      await expect(
+        asApp(
+          db.sql,
+          (tx) => tx`UPDATE release_tokens SET expires_at = ${minutes(600)} WHERE id = ${id}`,
+        ),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        asApp(db.sql, (tx) => tx`DELETE FROM release_tokens WHERE id = ${id}`),
+      ).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  describe('registering', () => {
+    const by = () => ({ founderId: ada, releaseTokenId: randomUUID(), now: NOW });
+    const release = (change: Partial<NewRelease> = {}): NewRelease => {
+      const sequence = change.manifestSeq ?? 1;
+      const version = change.version ?? '1.0.0';
+      const sha256 = change.sha256 ?? 'ab'.repeat(32);
+      return {
+        game: 'horror',
+        platform: 'windows',
+        channel: 'stable',
+        version,
+        manifestSeq: sequence,
+        required: false,
+        minSupported: '1.0.0',
+        sizeBytes: 5_368_709_120,
+        sha256,
+        objectKey: `builds/horror/windows/${sha256}/horror-${version}-windows.zip`,
+        manifest: Buffer.from(JSON.stringify({ sequence, version, sha256 })),
+        signature: Buffer.from('signature'),
+        keyId: 'release-1',
+        ...change,
+      };
+    };
+    const publish = (id: string) =>
+      db.sql`
+      WITH checked AS (UPDATE releases SET hash_verified_at = ${NOW} WHERE id = ${id} RETURNING id)
+      SELECT id FROM checked
+    `.then(() => db.sql`UPDATE releases SET published_at = ${NOW} WHERE id = ${id}`);
+
+    it('keeps the signed bytes as they came, unverified and unpublished, and audits it', async () => {
+      const new_ = release({ manifest: Buffer.from('{ "spaces" : "kept" }\n') });
+      const who = by();
+      const result = await registerRelease(sql, new_, who);
+      expect(result).toEqual({
+        status: 'registered',
+        id: expect.any(String) as string,
+        repeated: false,
+      });
+      const listed = await listReleases(sql, { game: 'horror', platform: 'windows' });
+      expect(listed).toEqual([
+        {
+          id: result.status === 'registered' ? result.id : '',
+          channel: 'stable',
+          version: '1.0.0',
+          manifestSeq: 1,
+          sha256: new_.sha256,
+          objectKey: new_.objectKey,
+          manifest: new_.manifest,
+          signature: new_.signature,
+          keyId: new_.keyId,
+          verifiedAt: null,
+          publishedAt: null,
+        },
+      ]);
+      const [audit] = await db.sql`
+        SELECT actor, entity, after FROM audit_log WHERE action = 'release.register'
+      `;
+      expect(audit).toEqual({
+        actor: `founder:${ada}`,
+        entity: `release:${result.status === 'registered' ? result.id : ''}`,
+        after: {
+          game: 'horror',
+          platform: 'windows',
+          channel: 'stable',
+          version: '1.0.0',
+          manifestSeq: 1,
+          required: false,
+          sha256: new_.sha256,
+          keyId: new_.keyId,
+          releaseToken: who.releaseTokenId,
+        },
+      });
+    });
+
+    it('gives the same manifest the same answer again, at once or later', async () => {
+      const same = release({ channel: 'playtest', manifestSeq: 4 });
+      const answers = await Promise.all(
+        [by(), by(), by()].map((who) => registerRelease(sql, same, who)),
+      );
+      const ids = new Set(answers.map((one) => (one.status === 'registered' ? one.id : one)));
+      expect(ids.size).toBe(1);
+      expect(answers.filter((one) => one.status === 'registered' && !one.repeated)).toHaveLength(1);
+      expect(await registerRelease(sql, same, by())).toMatchObject({ repeated: true });
+      const [rows] = await db.sql<{ audits: string }[]>`
+        SELECT count(*)::text AS audits FROM audit_log
+        WHERE action = 'release.register' AND after ->> 'channel' = 'playtest'
+      `;
+      expect(rows?.audits).toBe('1');
+    });
+
+    it('takes one of two releases that were signed with the same sequence', async () => {
+      const [one, two] = await Promise.all([
+        registerRelease(sql, release({ channel: 'early', version: '2.0.0' }), by()),
+        registerRelease(sql, release({ channel: 'early', version: '2.0.1' }), by()),
+      ]);
+      const refused = [one, two].filter((result) => result.status !== 'registered');
+      expect(refused).toEqual([{ status: 'sequence_taken', latestSeq: 1 }]);
+      // A lower one is no better, and a gap is fine.
+      const early = (manifestSeq: number) =>
+        registerRelease(sql, release({ channel: 'early', version: '2.0.2', manifestSeq }), by());
+      expect(await early(9)).toMatchObject({ status: 'registered' });
+      expect(await early(5)).toEqual({ status: 'sequence_taken', latestSeq: 9 });
+    });
+
+    it('never lets two builds carry a version that players already have', async () => {
+      const first = await registerRelease(
+        sql,
+        release({ game: 'cozy', version: '1.4.0+7', manifestSeq: 1 }),
+        by(),
+      );
+      const changed = release({
+        game: 'cozy',
+        channel: 'playtest',
+        version: '1.4.0+8',
+        sha256: 'cd'.repeat(32),
+      });
+      // Not published yet: a mistake can still be put right under the same version.
+      expect(await registerRelease(sql, changed, by())).toMatchObject({ status: 'registered' });
+      await publish(first.status === 'registered' ? first.id : '');
+      expect(await registerRelease(sql, { ...changed, manifestSeq: 2 }, by())).toEqual({
+        status: 'version_taken',
+      });
+      // The same build on another channel, and a new version, are fine. So is the other platform.
+      for (const fine of [
+        release({ game: 'cozy', channel: 'early', version: '1.4.0+7' }),
+        { ...changed, version: '1.4.1', manifestSeq: 3 },
+        release({ ...changed, platform: 'macos', manifestSeq: 1 }),
+      ]) {
+        expect(await registerRelease(sql, fine, by())).toMatchObject({ status: 'registered' });
+      }
+    });
+
+    it('knows only the games there are', async () => {
+      expect(await registerRelease(sql, release({ game: 'solitaire' }), by())).toEqual({
+        status: 'unknown_game',
+      });
+      expect(await listReleases(sql, { game: 'solitaire', platform: 'windows' })).toBeNull();
+      expect(await listReleases(sql, { game: 'szr', platform: 'macos' })).toEqual([]);
+    });
+
+    it('lists the newest of every channel, however many there are of another', async () => {
+      await db.sql`
+        INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                              min_supported, size_bytes, sha256, object_key, manifest, signature,
+                              key_id)
+        SELECT g.id, 'macos', CASE WHEN n = 1 THEN 'early' ELSE 'stable' END, '1.0.' || n, n,
+               false, '1.0.0', 1, ${'ab'.repeat(32)}, 'builds/' || n || '.zip', '{}', 's', 'release-1'
+        FROM games g, generate_series(1, 130) AS n
+        WHERE g.slug = 'szr'
+        ORDER BY n
+      `;
+      const listed = (await listReleases(sql, { game: 'szr', platform: 'macos' })) ?? [];
+      const of = (channel: string) =>
+        listed.filter((one) => one.channel === channel).map((one) => one.manifestSeq);
+      expect(of('stable')).toEqual(Array.from({ length: 100 }, (_, i) => 130 - i));
+      expect(of('early')).toEqual([1]);
+    });
+  });
+});

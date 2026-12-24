@@ -53,6 +53,15 @@ export function formatDate(date: Date, context: DateContext): string {
   }).format(date);
 }
 
+/** The time of day in the reader's zone: `17:05` (en-GB) or `5:05 PM` (en-US). */
+export function formatTime(date: Date, context: DateContext): string {
+  return new Intl.DateTimeFormat(context.locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: context.timeZone,
+  }).format(date);
+}
+
 /** An activation user code in two groups of four: `WDJB-MJHT` (design 4.3, plan 8.2). */
 export function formatUserCode(code: string): string {
   const compact = code.replace(/[^A-Za-z]/g, '').toUpperCase();

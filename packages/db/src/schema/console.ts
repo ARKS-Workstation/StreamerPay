@@ -2,7 +2,7 @@ import { bigint, boolean, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-
 
 import { bytea } from './columns';
 
-/** Typed views of the tables created by migrations/0017_console_passkeys.sql. */
+/** Typed views of the tables created by migrations/0017_console_passkeys.sql and 0070. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -38,4 +38,15 @@ export const webauthnChallenges = pgTable('webauthn_challenges', {
   createdAt: at('created_at').notNull().defaultNow(),
   expiresAt: at('expires_at').notNull(),
   usedAt: at('used_at'),
+});
+
+/** What `release-cli` signs in with (plan 8.4). */
+export const releaseTokens = pgTable('release_tokens', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  createdAt: at('created_at').notNull(),
+  expiresAt: at('expires_at').notNull(),
+  lastUsedAt: at('last_used_at'),
+  endedAt: at('ended_at'),
 });

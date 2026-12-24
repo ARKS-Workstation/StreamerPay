@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
+
+import type { Channel, Platform } from '@sp/api-contract';
 
 import {
   checkKeyFolder,
@@ -10,6 +12,7 @@ import {
   passphraseProblem,
   type NewKeySlot,
 } from './keys';
+import { publish, releaseTools, rollback, type ReleaseTools } from './publish';
 import type { Terminal } from './terminal';
 
 const USAGE = `Usage: pnpm release-cli <command>
@@ -21,17 +24,43 @@ const USAGE = `Usage: pnpm release-cli <command>
   keys licence-secret --key <file>
       Prints the licence key as the LICENCE_SIGNING_KEY setting. Send it to the clipboard.
 
+  publish --game <game> --platform windows|macos --channel stable|playtest|early
+      --version <x.y.z> --build <file> --notes <text file> --key <release key file>
+      [--min-supported <x.y.z>] [--required] [--upload-again]
+      Uploads a build, signs its manifest here, and registers the release in the console.
+      Without --min-supported, the oldest version that still plays stays what it was.
+  rollback --game <game> --platform windows|macos --channel stable|playtest|early
+      --to <x.y.z> --key <release key file> [--notes <text file>] [--required]
+      Signs a new manifest that gives players an older build again.
+      With --required, a game asks its player to change now.
+
 docs/key-ceremony.md says when and how to use them.`;
 
 /** Runs one command and returns the exit code: 0 done, 1 could not, 2 not understood. */
-export async function run(argv: readonly string[], terminal: Terminal): Promise<number> {
+export async function run(
+  argv: readonly string[],
+  terminal: Terminal,
+  tools: () => ReleaseTools = releaseTools,
+): Promise<number> {
   const [group, verb, ...rest] = argv;
+  let stop: AbortSignal | undefined;
+  const opened = () => {
+    const ready = tools();
+    stop = ready.stop;
+    return ready;
+  };
   try {
     if (group === 'keys' && verb === 'generate') return await keysGenerate(rest, terminal);
     if (group === 'keys' && verb === 'check') return await keysCheck(rest, terminal);
     if (group === 'keys' && verb === 'licence-secret') return await keysSecret(rest, terminal);
+    if (group === 'publish') return await publishBuild(argv.slice(1), terminal, opened);
+    if (group === 'rollback') return await rollBack(argv.slice(1), terminal, opened);
     throw new UsageError();
   } catch (error) {
+    if (stop?.aborted) {
+      terminal.say('\nStopped. Run the same command again to go on.\n');
+      return 1;
+    }
     if (error instanceof UsageError) {
       terminal.say(`${error.message ? `${error.message}\n\n` : ''}${USAGE}\n`);
       return 2;
@@ -46,27 +75,25 @@ export async function run(argv: readonly string[], terminal: Terminal): Promise<
 
 class UsageError extends Error {}
 
-/** Reads the options of a command; each of them is needed, once. */
-function options<Name extends string>(
+/** Reads the options of a command: those it needs, those it can do without, and its switches. */
+function options<Name extends string, Extra extends string = never, Flag extends string = never>(
   args: readonly string[],
   names: readonly Name[],
-): Record<Name, string> {
+  more: { extra?: readonly Extra[]; flags?: readonly Flag[] } = {},
+): Record<Name, string> & Partial<Record<Extra, string>> & Record<Flag, boolean> {
+  const { extra = [], flags = [] } = more;
+  const config: ParseArgsOptionsConfig = {};
+  for (const name of [...names, ...extra]) config[name] = { type: 'string' };
+  for (const name of flags) config[name] = { type: 'boolean', default: false };
   let values: Record<string, unknown>;
   try {
-    ({ values } = parseArgs({
-      args: [...args],
-      options: Object.fromEntries(names.map((name) => [name, { type: 'string' as const }])),
-    }));
+    ({ values } = parseArgs({ args: [...args], options: config }));
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : undefined);
   }
-  return Object.fromEntries(
-    names.map((name) => {
-      const value = values[name];
-      if (typeof value !== 'string' || value === '') throw new UsageError(`--${name} is missing.`);
-      return [name, value];
-    }),
-  ) as Record<Name, string>;
+  for (const name of names) if (!values[name]) throw new UsageError(`--${name} is missing.`);
+  for (const name of extra) if (values[name] === '') throw new UsageError(`--${name} is empty.`);
+  return values as ReturnType<typeof options<Name, Extra, Flag>>;
 }
 
 const isSlot = (value: string): value is NewKeySlot => value === 'current' || value === 'next';
@@ -119,6 +146,73 @@ async function keysSecret(args: readonly string[], terminal: Terminal): Promise<
   // Only the value, with no line end, so that a pipe to the clipboard holds exactly the setting.
   terminal.out(licenceSecret(opened));
   terminal.say(`\nThis is the LICENCE_SIGNING_KEY setting of ${opened.kid}.\n`);
+  return 0;
+}
+
+/** Which releases a command is about. */
+const TARGET = ['game', 'platform', 'channel'] as const;
+
+function targetOf(given: Record<(typeof TARGET)[number], string>): {
+  game: string;
+  platform: Platform;
+  channel: Channel;
+} {
+  const { game, platform, channel } = given;
+  if (platform !== 'windows' && platform !== 'macos') {
+    throw new UsageError('--platform is windows or macos.');
+  }
+  if (channel !== 'stable' && channel !== 'playtest' && channel !== 'early') {
+    throw new UsageError('--channel is stable, playtest or early.');
+  }
+  return { game, platform, channel };
+}
+
+async function publishBuild(
+  args: readonly string[],
+  terminal: Terminal,
+  tools: () => ReleaseTools,
+): Promise<number> {
+  const given = options(args, [...TARGET, 'version', 'build', 'notes', 'key'], {
+    extra: ['min-supported'],
+    flags: ['required', 'upload-again'],
+  });
+  await publish(
+    {
+      ...targetOf(given),
+      version: given.version,
+      build: given.build,
+      notes: given.notes,
+      key: given.key,
+      minSupported: given['min-supported'],
+      required: given.required,
+      uploadAgain: given['upload-again'],
+    },
+    terminal,
+    tools(),
+  );
+  return 0;
+}
+
+async function rollBack(
+  args: readonly string[],
+  terminal: Terminal,
+  tools: () => ReleaseTools,
+): Promise<number> {
+  const given = options(args, [...TARGET, 'to', 'key'], {
+    extra: ['notes'],
+    flags: ['required'],
+  });
+  await rollback(
+    {
+      ...targetOf(given),
+      to: given.to,
+      key: given.key,
+      notes: given.notes,
+      required: given.required,
+    },
+    terminal,
+    tools(),
+  );
   return 0;
 }
 

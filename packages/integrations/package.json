@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixtures": "./src/fixtures/index.ts",
-    "./fixtures/claude": "./src/fixtures/claude.ts"
+    "./fixtures/claude": "./src/fixtures/claude.ts",
+    "./storage": "./src/storage.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -30,6 +31,7 @@
   "devDependencies": {
     "@smithy/protocol-http": "5.6.2",
     "@types/html-to-text": "9.0.4",
-    "@types/react": "^19.2.0"
+    "@types/react": "^19.2.0",
+    "aws-sdk-client-mock": "4.1.0"
   }
 }

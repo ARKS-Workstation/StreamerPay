@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatDate,
   formatMoney,
+  formatTime,
   formatUserCode,
   localeFromAcceptLanguage,
   timeZoneFromCookie,
@@ -69,6 +70,14 @@ describe('dates in the reader’s locale and time zone (design 4.3)', () => {
       now: new Date('2027-12-31T20:00:00Z'),
     };
     expect(formatDate(newYear, inLa)).toBe('Dec 31');
+  });
+
+  it('shows the time of day the way the reader reads it, where the reader is', () => {
+    const at = new Date('2027-01-12T15:05:00Z');
+    // A narrow space may stand before PM.
+    expect(formatTime(at, { locale: 'en-US', timeZone: 'UTC' })).toMatch(/^3:05\sPM$/);
+    expect(formatTime(at, { locale: 'en-GB', timeZone: 'UTC' })).toBe('15:05');
+    expect(formatTime(at, { locale: 'en-GB', timeZone: 'Asia/Dubai' })).toBe('19:05');
   });
 
   it('reads the locale from the first Accept-Language entry, else en-US', () => {

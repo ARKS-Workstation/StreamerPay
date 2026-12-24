@@ -59,9 +59,12 @@ export { alertEmailNotifier, type AlertEmailOptions, type AlertIncident } from '
 export {
   assertKey,
   backupStorage,
+  buildsStorage,
+  FileChangedError,
   localDirectoryStorage,
   spacesStorage,
   StorageKeyError,
+  type LargeFileOptions,
   type LocalStorageOptions,
   type ObjectStorage,
   type PresignOptions,

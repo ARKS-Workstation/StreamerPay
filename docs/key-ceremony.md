@@ -1,6 +1,6 @@
 # Key ceremony
 
-Two founders make the company's signing keys together, once before the first game is released (plan 8.4, P12). After that, only a rotation makes new ones. Set aside an hour.
+Two founders make the company's signing keys together, once before the first game is released (plan 8.4, P12). After that, only a rotation makes new ones. Set aside an hour. What the release key is then used for is under "Publishing a build".
 
 ## The keys
 
@@ -55,6 +55,32 @@ Two founders make the company's signing keys together, once before the first gam
    Paste it into `LICENCE_SIGNING_KEY` in App Platform, marked as encrypted. Then copy something else, so it does not stay on the clipboard. The `api` refuses to start with a key that is not in the list of step 7, so deploy that commit first. Its log then says `serving the game API` and names the key's ID.
 
 9. Each founder takes their two sticks to a different building, and keeps the current and the next one apart. Note the date, who was there, the four key IDs and where each stick is, in the company's records.
+
+## Publishing a build
+
+One founder does this on a computer that may open the release key (plan 8.4). The build goes into the private bucket, its manifest is signed on that computer, and the release then waits in the console. Players see nothing until a founder publishes it there. The settings it needs are in docs/secrets.md, "Game builds".
+
+1. Write what is new in a text file, in plain words. Players read it before they update.
+2. In the console, under Account, make a release token. It works for 8 hours, and only for this.
+3. Plug in the stick with the current release key, and publish. It asks for the passphrase and then for the token:
+
+   ```bash
+   pnpm release-cli publish --game horror --platform windows --channel stable --version 1.0.3 --build /builds/horror-1.0.3.zip --notes /builds/horror-1.0.3.txt --key /media/a-current/keys/release-1a2b3c4d5e6f.private.pem
+   ```
+
+4. Take the stick out once the upload starts. The manifest is signed by then.
+5. The stored file is compared with the manifest next, which takes a few minutes. Then publish the release in the console.
+
+- With `--required`, a game asks its player to update now. `--min-supported 1.0.2` names the oldest version that may go on playing; without it, that stays what it was.
+- If the connection is lost, run the same command again. A build that arrived is not sent twice.
+- A version belongs to one build for good. A build that changed gets a new version.
+- A manifest is good for a year. To give it another, publish the same build with the same version again.
+
+**Going back.** This gives players of a channel a build they had before. It is a new release with a higher number, since a game refuses a lower one. So nothing is ever deleted, and it is published in the console like any other:
+
+```bash
+pnpm release-cli rollback --game horror --platform windows --channel stable --to 1.0.2 --key /media/a-current/keys/release-1a2b3c4d5e6f.private.pem
+```
 
 ## Rotation
 

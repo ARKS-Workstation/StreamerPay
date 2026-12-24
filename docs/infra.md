@@ -72,6 +72,18 @@ applied the same way before its deploy (docs/db.md, "A new database, and later r
 The `migrate` job refuses a pending role migration with a message naming it, before changing
 anything, so such a deploy fails without a half-applied migration.
 
+## Buckets (plan 3.1)
+
+Private Spaces, each with access keys of its own, so that a key opens one bucket only.
+
+| Bucket  | Holds                                                    | Written by                                                       |
+| ------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
+| backups | The weekly dumps                                         | the worker (`BACKUPS_*`)                                         |
+| builds  | Game builds and their signed manifests, under their hash | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else |
+
+- No service ever gets a key that may write to the builds bucket (docs/secrets.md, "Game builds").
+- Give the builds bucket a lifecycle rule that aborts multipart uploads left unfinished for 7 days. `release-cli` clears away an upload that fails or is stopped, but not one whose computer lost power, and its parts cost money until they go.
+
 ## Uptime checks (M0.36)
 
 The uptime checks come through the public origin, so they use paths the ingress routes:

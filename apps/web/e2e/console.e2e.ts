@@ -244,6 +244,74 @@ test('gives another owner a recovery link that registers their new passkey', asy
   expect(issued).toEqual([expect.objectContaining({ reason: 'Lost their laptop on the train' })]);
 });
 
+test('makes a release token for release-cli, shows it once, and ends it', async ({ browser }) => {
+  const { userId } = await invite();
+  for (const viewport of [DESKTOP, { width: 375, height: 812 }]) {
+    const context = await signedIn(browser, userId, 'passkey', {
+      viewport,
+      permissions: ['clipboard-read', 'clipboard-write'],
+    });
+    const page = await context.newPage();
+    await page.goto('/console/account');
+    const section = page.getByRole('region', { name: 'Release token' });
+    await expect(section).toContainText('You have none right now.');
+    const make = section.getByRole('button', { name: 'Make a release token' });
+    const dialog = page.getByRole('dialog', { name: 'Release token' });
+    // With the keyboard alone, from the button and back to it.
+    await expect(async () => {
+      await make.focus();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await expect(dialog.getByLabel('Reason')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Make the token' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+    await dialog.getByLabel('Reason').fill('Horror 1.0.3 for Windows');
+    await dialog.getByRole('button', { name: 'Make the token' }).click();
+
+    // Masked, and not in the page at all until it is revealed; Copy gives the whole of it.
+    await expect(dialog.getByRole('group', { name: 'Release token' })).toContainText('sprt_••••');
+    await dialog.getByRole('button', { name: 'Copy Release token' }).click();
+    const token = await page.evaluate(() => navigator.clipboard.readText());
+    expect(token).toMatch(/^sprt_[A-Za-z0-9_-]{64}$/);
+    expect(await page.content()).not.toContain(token.slice(5));
+    await expectNoAxeViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(section).toContainText(/Yours works until \d.*Not used yet\./);
+    await expect(section.getByRole('button', { name: 'Make a new one' })).toBeFocused();
+
+    const ask = () =>
+      fetch(`http://localhost:${E2E_PORT}/console/api/releases?game=horror&platform=windows`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+    const listing = await ask();
+    expect(listing.status).toBe(200);
+    expect(await listing.json()).toMatchObject({ releases: [] });
+    await page.reload();
+    await expect(section).toContainText(/Last used at \d/);
+    await expectNoAxeViolations(page);
+    expect(await page.content()).not.toContain('sprt_');
+
+    await section.getByRole('button', { name: 'End it now' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(section).toContainText('You have none right now.');
+    // The button that was pressed is gone, so the keyboard is on the one that stays.
+    await expect(make).toBeFocused();
+    expect((await ask()).status).toBe(401);
+    await context.close();
+  }
+  expect(await auditActions(userId)).toEqual([
+    'release_token.make',
+    'release_token.end',
+    'release_token.make',
+    'release_token.end',
+  ]);
+});
+
 test('has no accessibility violations on sign-in, registration, account and a section (axe)', async ({
   browser,
 }) => {

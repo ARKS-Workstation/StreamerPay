@@ -59,6 +59,12 @@ export const HEARTBEAT_SECONDS = 60;
 /** How long a download's presigned URL works (PROPOSED P7). */
 export const DOWNLOAD_URL_MINUTES = 15;
 
+/**
+ * How long a signed manifest is good for (plan 8.4 asks for an end and names none). A game refuses
+ * it afterwards, so a release that is still the newest after this long is signed again.
+ */
+export const MANIFEST_VALID_DAYS = 365;
+
 /** The largest crash log the server takes; the plan asks for a cap and names no size (8.2). */
 export const CRASH_LOG_MAX_BYTES = 5 * 1024 * 1024;
 

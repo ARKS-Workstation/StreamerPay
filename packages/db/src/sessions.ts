@@ -8,6 +8,8 @@ import {
 import { hashSessionToken, isSessionToken, newSessionToken } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { endReleaseTokens } from './release-tokens';
+
 /** A live session, as a request sees it. The token itself is only ever in the cookie. */
 export interface Session {
   /** The SHA-256 of the token: names this session in audit rows and sign-out lists. */
@@ -193,7 +195,8 @@ export function createSessionStore(
 
 /**
  * Ends every session of an account ("sign out everywhere"), in the caller's transaction if it is
- * one. Returns how many were live.
+ * one, and a founder's release token with them: it was made from one of those sessions. Returns how
+ * many sessions were live.
  */
 export async function revokeUserSessions(
   sql: postgres.Sql | postgres.TransactionSql,
@@ -207,6 +210,7 @@ export async function revokeUserSessions(
     RETURNING (s.idle_expires_at > ${now} AND s.absolute_expires_at > ${now}
                AND u.deleted_at IS NULL) AS live
   `;
+  await endReleaseTokens(sql, userId, now);
   return revoked.filter((row) => row.live).length;
 }
 

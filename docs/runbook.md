@@ -50,9 +50,9 @@ Staging deploys every push to `main`; production deploys only by hand (docs/infr
 
 ## Roll back a game release
 
-A rollback is a new release whose manifest has a higher sequence and points at the older build
-(plan 8.4): publish it with `release-cli` (built in M3a). Games refuse lower sequences, so never
-delete or re-sign an old manifest.
+Run `pnpm release-cli rollback`, then publish the new release in the console
+(docs/key-ceremony.md, "Publishing a build"). It signs the older build again with a higher
+sequence, since games refuse a lower one: never delete or re-sign an old manifest.
 
 ## Rotate a secret
 

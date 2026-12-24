@@ -615,8 +615,29 @@ The server side, the conformance suite and a TypeScript reference client need no
       - `compareVersions` orders versions as SemVer does (for `min_supported`; M3a.13 can use it).
     - **Tests:** `packages/domain/src/manifests.test.ts` (11) with keys made on the spot: AT-32 flips one bit in every byte of the payload and of the signature, cuts each short and adds a byte, and tries every other text a forgiving decoder would read as the same bytes. AT-33 covers replay, the same manifest again, a rollback with a higher sequence, and any order of arrival (property test). `sdks/conformance/src/manifests.test.ts` (33) runs the library against all 27 manifest vectors (AT-32) and all 6 sequence scenarios (AT-33). Whole typecheck, lint and format: clean.
     - `@sp/domain` now depends on `@sp/api-contract` and `typebox`. They are 690 more modules, and the web app loads `@sp/domain` on every page, so a later commit moved this library and the licence tokens to `@sp/domain/game`. A test keeps them out of `@sp/domain`. I built all three apps from a snapshot of this commit: web, api and worker build, the worker bundle renders email, and `check:routes` passes. The web app needed no change.
-- [ ] **M3a.6** release-cli: build, sign, upload (§8.4, T63)
+- [x] **M3a.6** release-cli: build, sign, upload (§8.4, T63)
   - Done when: `release-cli publish` computes the SHA-256, uploads the build by multipart upload (S3 API; `aws-sdk-client-mock` in tests), writes and signs the manifest offline, uploads it and registers the release through an authenticated console API; `release-cli rollback` signs a higher-sequence manifest that points at an older build; tests.
+  - Verified:
+    - **`pnpm release-cli publish`** (`tools/release-cli/src/publish.ts`) takes a build from a founder's computer to the console:
+      - It checks the words, the file, the settings and the notes before it asks for the passphrase. It hashes the build, signs the manifest with the offline release key, drops the key, and only then uploads.
+      - The upload is S3 multipart (`packages/integrations/src/multipart.ts`): parts of 16 MiB, 4 at a time, each with its MD5, sent again after a lost connection. The file is hashed a second time while it is sent, so a file that changes is never stored. A stopped or failed upload clears its parts away.
+      - A build is stored under its own hash, so nothing is ever overwritten, and running the command again sends only what is missing.
+      - It registers the release through the console, and says to publish it there. Players see nothing before that.
+    - **`pnpm release-cli rollback`** signs a new manifest with a higher sequence that points at a build which the channel's players had before, and which is still in the bucket.
+    - **How the command signs in.** A founder's session needs a passkey, which a terminal has not. So a founder makes a **release token** under Account, behind their passkey and with a reason (`packages/db/src/release-tokens.ts`, migration `0070_release_tokens`).
+      - It works for 8 hours, one per founder. The database keeps a SHA-256 and refuses a token without its audit entry in the same transaction.
+      - It can list and register releases, nothing else. Those two routes take only the token, never the session cookie, and no other route takes the token.
+      - A stolen token alone does nothing: a registration needs the signature of the offline key, and publishing needs the console.
+      - Making another, "End it now", signing out everywhere, a revoked passkey and a recovery registration all end it.
+    - **A server that someone has taken over gets nothing signed.** The next sequence, and the hash a rollback points at, come only from manifests that our own keys signed. Anything else in the console's answer stops the command.
+    - **Tests.**
+      - `apps/web/releases.test.ts` (19): the real command over HTTP, through the site's proxy, to the real routes and database, with a folder as the bucket. Lost answers, a token that ends half way, two founders at once, a former key, wrong targets, a tampered listing.
+      - `tools/release-cli/src/publish.test.ts` (8, `aws-sdk-client-mock`), `packages/integrations/src/multipart.test.ts` (18, same) and `storage.test.ts` (9), `packages/db/src/releases.test.ts` (14, as `sp_app`), `packages/domain/src/releases.test.ts` (6), 3 more in `config.test.ts`.
+      - I broke 28 lines one at a time (locks, comparisons, limits, checks). One went unnoticed, a manifest signed with a former key; I added the case, and all 28 are caught now.
+    - **UI checks** for the new section on the Account page: `e2e/console.e2e.ts` makes a token with the keyboard alone at 1440 and 375 px, checks that it is masked and not in the page, copies it, uses it, ends it, and runs axe with the dialog open (9 of 9 tests in the file pass). The four `console-account` baselines are new, and I looked at each.
+    - **Docs:** "Publishing a build" in `docs/key-ceremony.md` (a test runs every command of that page), "Game builds" in `docs/secrets.md`, "Buckets" in `docs/infra.md`, release tokens in `docs/db.md`, the runbook's rollback part.
+    - `@sp/ui`: `formatTime`, and a masked `CopyField` now hides the whole of a secret that is not a link. Before, it hid only the last 8 characters; nothing used it that way yet.
+    - No bucket was called. That Spaces takes these uploads as they are has to be seen on staging (below).
 - [ ] **M3a.7** Release hash verification (§8.4, AT-34)
   - Done when: a worker job reads the stored object once and compares its SHA-256 with the manifest, setting `hash_verified_at` only on a match; publishing is refused before that; AT-34 passes.
 - [x] **M3a.8** Device-code activation API (§8.2, T58, §3.10, design Appendix B 6)
@@ -1311,3 +1332,9 @@ Implementation choices this tracker makes that the plan does not spell out. None
 - Streamer-safe mode follows live status (design 8.1) (M1b.22):
   - An open page hears of it within a minute (it asks again each minute), not at once.
   - "Maybe live" is our wording for YouTube, where a notice of a new video does not say whether it is a stream.
+- release-cli: build, sign, upload (M3a.6):
+  - **The release token, its 8 hours and its limits** are mine: the plan asks for "an authenticated console API" and does not say how a terminal signs in.
+  - **A manifest is good for 365 days** (`MANIFEST_VALID_DAYS`). §8.4 asks for an end and names none. Publishing the same build with the same version again gives a new year.
+  - **A version belongs to one build for good** once players have it, on every channel. A game tells builds apart by their version, so two with the same one would never update.
+  - **The shared Spaces client changed, so backups use it too.** It now adds checksums only where S3 requires them (the SDK's default since 2025 is not taken by every S3-compatible service), and gives up on a connection that says nothing for 2 minutes.
+  - **`revokeUserSessions` also ends a release token**, for everything that calls it.

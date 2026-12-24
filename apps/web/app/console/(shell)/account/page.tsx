@@ -1,11 +1,12 @@
-import { MIN_FOUNDER_PASSKEYS } from '@sp/config';
-import { listFounderPasskeys, listFounders } from '@sp/db';
-import { formatDate } from '@sp/ui/format';
+import { MIN_FOUNDER_PASSKEYS, RELEASE_TOKEN_HOURS } from '@sp/config';
+import { listFounderPasskeys, listFounders, liveReleaseToken } from '@sp/db';
+import { formatDate, formatTime } from '@sp/ui/format';
 import type { Metadata } from 'next';
 
 import styles from '../../../../console-ui/console.module.css';
 import { AddPasskey } from '../../../../console-ui/add-passkey';
 import { OwnerTable, PasskeyTable } from '../../../../console-ui/account-tables';
+import { ReleaseToken } from '../../../../console-ui/release-token';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
 import { readerDateContext } from '../../../../lib/reader';
@@ -13,9 +14,10 @@ import { readerDateContext } from '../../../../lib/reader';
 export const metadata: Metadata = { title: 'Account · Console · StreamerPay' };
 
 /**
- * The signed-in founder's passkeys, with Add (plan 3.9 asks for two each), and the owners, with
- * a recovery link for any other owner who lost theirs (M0.24b). `?add` arrives from sign-in or
- * registration while a second passkey is missing, and puts the cursor in the form.
+ * The signed-in founder's passkeys, with Add (plan 3.9 asks for two each), their release token for
+ * `release-cli` (8.4), and the owners, with a recovery link for any other owner who lost theirs
+ * (M0.24b). `?add` arrives from sign-in or registration while a second passkey is missing, and puts
+ * the cursor in the form.
  */
 export default async function AccountPage({
   searchParams,
@@ -24,13 +26,15 @@ export default async function AccountPage({
 }) {
   const viewer = await requireConsoleViewer();
   const sql = webSql();
-  const [passkeys, founders, dates, query] = await Promise.all([
+  const [passkeys, token, founders, dates, query] = await Promise.all([
     listFounderPasskeys(sql, viewer.founder.userId),
+    liveReleaseToken(sql, viewer.founder.userId, new Date()),
     listFounders(sql),
     readerDateContext(),
     searchParams,
   ]);
   const date = (at: Date | null) => (at ? formatDate(at, dates) : 'Never');
+  const time = (at: Date) => formatTime(at, dates);
   const count = passkeys?.length ?? 0;
   const needsMore = count < MIN_FOUNDER_PASSKEYS;
   return (
@@ -54,6 +58,23 @@ export default async function AccountPage({
           }))}
         />
         <AddPasskey autoFocus={needsMore && query.add !== undefined} />
+      </section>
+      <section className={styles.section} aria-labelledby="release-token">
+        <h2 className="t-h3" id="release-token">
+          Release token
+        </h2>
+        <p className={`t-body ${styles.muted}`}>
+          For release-cli, which uploads a build and registers it here. A token works for{' '}
+          {RELEASE_TOKEN_HOURS} hours and can’t publish anything.
+        </p>
+        <ReleaseToken
+          dates={dates}
+          live={
+            token
+              ? `Yours works until ${time(token.expiresAt)}. ${token.lastUsedAt ? `Last used at ${time(token.lastUsedAt)}.` : 'Not used yet.'}`
+              : null
+          }
+        />
       </section>
       <section className={styles.section} aria-labelledby="owners">
         <h2 className="t-h3" id="owners">

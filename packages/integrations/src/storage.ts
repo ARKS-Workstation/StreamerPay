@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -14,6 +14,8 @@ import {
   type S3ClientConfig,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+
+import { FileChangedError, objectSize, uploadInParts, type LargeFileOptions } from './multipart';
 
 /**
  * Object storage (plan 3.1 buckets): DigitalOcean Spaces through its S3 API, and a local
@@ -38,9 +40,18 @@ export interface ObjectStorage {
   put(key: string, body: Buffer, options?: { contentType?: string }): Promise<void>;
   /** Uploads a file from disk without reading it into memory. */
   putFile(key: string, path: string, options?: { contentType?: string }): Promise<void>;
+  /**
+   * Uploads a file of any size, such as a build. It is stored whole or not at all, and only if what
+   * was read hashes to `sha256`.
+   */
+  putLargeFile(key: string, path: string, options: LargeFileOptions): Promise<void>;
   get(key: string): Promise<Buffer>;
   /** Downloads to a file on disk without holding it in memory. */
   getToFile(key: string, path: string): Promise<void>;
+  /** The object as a stream, to be read once. Rejects if there is none. */
+  read(key: string, options?: { signal?: AbortSignal }): Promise<Readable>;
+  /** Bytes, or null if there is no such object. */
+  sizeOf(key: string): Promise<number | null>;
   /** Every object whose key starts with `prefix`, in key order. */
   list(prefix: string): Promise<StoredObject[]>;
   delete(key: string): Promise<void>;
@@ -81,6 +92,9 @@ function assertExpiry(seconds: number): void {
 const attachment = (name: string): string =>
   `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
+export type { LargeFileOptions } from './multipart';
+export { FileChangedError } from './multipart';
+
 export interface SpacesConfig {
   /** For example https://ams3.digitaloceanspaces.com. */
   endpoint: string;
@@ -100,7 +114,14 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
     region: config.region,
     forcePathStyle: false,
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
-    ...(config.requestHandler ? { requestHandler: config.requestHandler } : {}),
+    // By default the SDK now adds CRC32 checksums, which not every S3-compatible service takes.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+    // A connection that says nothing for this long is dead: fail, and let the caller try again.
+    requestHandler: config.requestHandler ?? {
+      connectionTimeout: 10_000,
+      socketTimeout: 120_000,
+    },
   });
   const Bucket = config.bucket;
   return {
@@ -130,11 +151,28 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
         }),
       );
     },
+    async putLargeFile(key, path, options) {
+      assertKey(key);
+      await uploadInParts(client, { Bucket, Key: key }, path, options);
+    },
     async get(key) {
       assertKey(key);
       const response = await client.send(new GetObjectCommand({ Bucket, Key: key }));
       if (!response.Body) throw new Error(`no body for ${key}`);
       return Buffer.from(await response.Body.transformToByteArray());
+    },
+    async read(key, options = {}) {
+      assertKey(key);
+      const response = await client.send(
+        new GetObjectCommand({ Bucket, Key: key }),
+        options.signal ? { abortSignal: options.signal } : {},
+      );
+      if (!(response.Body instanceof Readable)) throw new Error(`no body for ${key}`);
+      return response.Body;
+    },
+    async sizeOf(key) {
+      assertKey(key);
+      return objectSize(client, { Bucket, Key: key });
     },
     async getToFile(key, path) {
       assertKey(key);
@@ -223,8 +261,47 @@ export function localDirectoryStorage(
       await mkdir(dirname(path), { recursive: true });
       await pipeline(createReadStream(source), createWriteStream(path));
     },
+    async putLargeFile(key, source, options) {
+      const path = pathOf(key);
+      await mkdir(dirname(path), { recursive: true });
+      const arriving = `${path}.${randomUUID()}.part`;
+      const hash = createHash('sha256');
+      let arrived = 0;
+      try {
+        await pipeline(
+          createReadStream(source),
+          async function* (chunks: AsyncIterable<Buffer>) {
+            for await (const chunk of chunks) {
+              hash.update(chunk);
+              yield chunk;
+              arrived += chunk.length;
+              options.onProgress?.(arrived);
+            }
+          },
+          createWriteStream(arriving),
+          options.signal ? { signal: options.signal } : {},
+        );
+        if (hash.digest('hex') !== options.sha256) throw new FileChangedError(source);
+        await rename(arriving, path);
+      } finally {
+        await rm(arriving, { force: true });
+      }
+    },
     async get(key) {
       return readFile(pathOf(key));
+    },
+    async read(key) {
+      // Opened before it is handed over, so a missing file rejects here as a missing object does.
+      const file = await open(pathOf(key));
+      return file.createReadStream();
+    },
+    async sizeOf(key) {
+      try {
+        return (await stat(pathOf(key))).size;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
     },
     async getToFile(key, destination) {
       await mkdir(dirname(destination), { recursive: true });
@@ -284,6 +361,40 @@ export function localDirectoryStorage(
       );
     },
   };
+}
+
+/**
+ * The `builds` bucket for this environment (plan 3.1, 8.4), or, in development and tests only,
+ * LOCAL_STORAGE_DIR/builds. Null when neither is configured. The credentials decide what a caller
+ * may do: the services' can only read, and only the release tool's can write.
+ */
+export function buildsStorage(env: {
+  APP_ENV: 'development' | 'test' | 'staging' | 'production';
+  SPACES_ENDPOINT?: string | undefined;
+  SPACES_REGION?: string | undefined;
+  BUILDS_BUCKET?: string | undefined;
+  BUILDS_ACCESS_KEY_ID?: string | undefined;
+  BUILDS_SECRET_KEY?: string | undefined;
+  LOCAL_STORAGE_DIR?: string | undefined;
+}): ObjectStorage | null {
+  if (env.BUILDS_BUCKET) {
+    if (!env.SPACES_ENDPOINT || !env.BUILDS_ACCESS_KEY_ID || !env.BUILDS_SECRET_KEY) {
+      throw new Error(
+        'BUILDS_BUCKET needs SPACES_ENDPOINT, BUILDS_ACCESS_KEY_ID and BUILDS_SECRET_KEY',
+      );
+    }
+    return spacesStorage({
+      endpoint: env.SPACES_ENDPOINT,
+      region: env.SPACES_REGION ?? 'us-east-1',
+      bucket: env.BUILDS_BUCKET,
+      accessKeyId: env.BUILDS_ACCESS_KEY_ID,
+      secretAccessKey: env.BUILDS_SECRET_KEY,
+    });
+  }
+  if (env.LOCAL_STORAGE_DIR && (env.APP_ENV === 'development' || env.APP_ENV === 'test')) {
+    return localDirectoryStorage(join(env.LOCAL_STORAGE_DIR, 'builds'));
+  }
+  return null;
 }
 
 /**

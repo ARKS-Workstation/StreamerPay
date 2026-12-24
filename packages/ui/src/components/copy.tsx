@@ -263,9 +263,12 @@ export function CopyField({
   );
 }
 
-/** The value with everything after its `#` (or its last 8 characters) replaced by dots. */
+/**
+ * The value with everything after its `#` replaced by dots. A value without one is a secret as a
+ * whole, and keeps only the prefix that says what it is, such as the `sprt_` of a release token.
+ */
 export function maskSecret(value: string): string {
   const hash = value.indexOf('#');
-  const keep = hash >= 0 ? hash + 1 : Math.max(0, value.length - 8);
+  const keep = hash >= 0 ? hash + 1 : (/^[a-z]{2,8}_/.exec(value)?.[0].length ?? 0);
   return `${value.slice(0, keep)}••••••••`;
 }

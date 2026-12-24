@@ -590,3 +590,55 @@ export const turnstileEnvironmentSchema = z
   });
 
 export type TurnstileEnvironment = z.infer<typeof turnstileEnvironmentSchema>;
+
+/** The private `builds` bucket (plan 3.1, 8.4): game builds and their signed manifests. */
+const buildsBucket = {
+  SPACES_ENDPOINT: backupEnvironmentSchema.shape.SPACES_ENDPOINT,
+  SPACES_REGION: backupEnvironmentSchema.shape.SPACES_REGION,
+  BUILDS_BUCKET: backupEnvironmentSchema.shape.BACKUPS_BUCKET,
+  BUILDS_ACCESS_KEY_ID: backupEnvironmentSchema.shape.BACKUPS_ACCESS_KEY_ID,
+  BUILDS_SECRET_KEY: backupEnvironmentSchema.shape.BACKUPS_SECRET_KEY,
+  LOCAL_STORAGE_DIR: backupEnvironmentSchema.shape.LOCAL_STORAGE_DIR,
+};
+const BUILDS_BUCKET_NAMES = [
+  'SPACES_ENDPOINT',
+  'BUILDS_BUCKET',
+  'BUILDS_ACCESS_KEY_ID',
+  'BUILDS_SECRET_KEY',
+] as const;
+
+const isThisComputer = (origin: string): boolean =>
+  URL.canParse(origin) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+
+/**
+ * What `release-cli publish` and `rollback` read on the machine that uploads a build (plan 8.4): the
+ * site whose console registers the release, and the `builds` bucket with a key that may write to
+ * it. That key is on this machine only. The services have one that can read and nothing more, so
+ * nobody who gets into a server can replace a build.
+ */
+export const releaseToolEnvironmentSchema = z
+  .object({
+    PUBLIC_ORIGIN: z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => URL.canParse(value) && new URL(value).origin === value, {
+        message: 'an origin, with no path or trailing slash',
+        when: (payload) => payload.issues.length === 0,
+      }),
+    ...buildsBucket,
+  })
+  .superRefine((env, context) => {
+    const refuse = (name: string, message: string) =>
+      context.addIssue({ code: 'custom', path: [name], message });
+    const local = isThisComputer(env.PUBLIC_ORIGIN);
+    if (!local && !env.PUBLIC_ORIGIN.startsWith('https://')) {
+      refuse('PUBLIC_ORIGIN', 'must be https, or the release token could be read on the way');
+    }
+    if (env.LOCAL_STORAGE_DIR) {
+      if (!local) refuse('LOCAL_STORAGE_DIR', 'only for a site that runs on this computer');
+      if (env.BUILDS_BUCKET) refuse('BUILDS_BUCKET', 'not together with LOCAL_STORAGE_DIR');
+      return;
+    }
+    for (const name of BUILDS_BUCKET_NAMES) if (!env[name]) refuse(name, 'required');
+  });
+
+export type ReleaseToolEnvironment = z.infer<typeof releaseToolEnvironmentSchema>;

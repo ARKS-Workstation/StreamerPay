@@ -1698,6 +1698,32 @@
       ],
       "triggers": []
     },
+    "release_tokens": {
+      "columns": [
+        "id uuid not null",
+        "user_id uuid not null",
+        "token_hash text not null",
+        "created_at timestamptz not null",
+        "expires_at timestamptz not null",
+        "last_used_at timestamptz",
+        "ended_at timestamptz"
+      ],
+      "constraints": [
+        "release_tokens_audited: TRIGGER DEFERRABLE INITIALLY DEFERRED",
+        "release_tokens_check: CHECK (((expires_at > created_at) AND (expires_at <= (created_at + '1 day'::interval))))",
+        "release_tokens_pkey: PRIMARY KEY (id)",
+        "release_tokens_token_hash_check: CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))",
+        "release_tokens_user_id_fkey: FOREIGN KEY (user_id) REFERENCES founders(user_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX release_tokens_one_each ON public.release_tokens USING btree (user_id) WHERE (ended_at IS NULL)",
+        "CREATE UNIQUE INDEX release_tokens_pkey ON public.release_tokens USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE CONSTRAINT TRIGGER release_tokens_audited AFTER INSERT ON public.release_tokens DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION release_tokens_audited()",
+        "CREATE TRIGGER release_tokens_check BEFORE INSERT OR UPDATE ON public.release_tokens FOR EACH ROW EXECUTE FUNCTION release_tokens_check()"
+      ]
+    },
     "releases": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -2119,6 +2145,8 @@
     "referral_correction_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=594448e8f3246a188d86298da8860b75",
     "referrals_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bcf05018cd6ebe592b24f5e13972c82c",
     "refresh_tokens_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=4f1b393d5bbb9304cf979fd0a83868d3",
+    "release_tokens_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3724602fcdb82a69b6dcac59650cdb38",
+    "release_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=57eedc750f6c67ad72698f07942aeee3",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
@@ -2221,6 +2249,7 @@
     "sp_app INSERT referrals",
     "sp_app INSERT refresh_tokens",
     "sp_app INSERT refunds",
+    "sp_app INSERT release_tokens",
     "sp_app INSERT releases",
     "sp_app INSERT sessions",
     "sp_app INSERT stream_followups",
@@ -2289,6 +2318,7 @@
     "sp_app SELECT referrals",
     "sp_app SELECT refresh_tokens",
     "sp_app SELECT refunds",
+    "sp_app SELECT release_tokens",
     "sp_app SELECT releases",
     "sp_app SELECT runtime_switches",
     "sp_app SELECT sessions",
@@ -2417,6 +2447,8 @@
     "sp_app UPDATE refresh_tokens(superseded_at)",
     "sp_app UPDATE refresh_tokens(used_at)",
     "sp_app UPDATE refunds",
+    "sp_app UPDATE release_tokens(ended_at)",
+    "sp_app UPDATE release_tokens(last_used_at)",
     "sp_app UPDATE releases",
     "sp_app UPDATE runtime_switches(changed_at)",
     "sp_app UPDATE runtime_switches(changed_by)",

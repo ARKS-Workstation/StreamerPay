@@ -3,18 +3,23 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { uuidv7 } from './ids';
 
 /**
- * The secrets a game holds and sends back as they are (plan 8.2, 8.3): its device code and its
- * refresh token. Each is the ID of its row and 32 random bytes. The row is found by the ID and
- * keeps only a SHA-256 of the whole text, compared in constant time, so neither a copy of the
- * database nor the time an answer takes gives a token away. With that much randomness a plain hash
- * is enough. The prefix tells a person, a log scrubber or a secret scanner what it is.
+ * Secrets that someone holds and sends back as they are: a game its device code and its refresh
+ * token (plan 8.2, 8.3), and a founder the release token for `release-cli` (8.4). Each is the ID of
+ * its row and 32 random bytes. The row is found by the ID and keeps only a SHA-256 of the whole
+ * text, compared in constant time, so neither a copy of the database nor the time an answer takes
+ * gives a token away. With that much randomness a plain hash is enough. The prefix tells a person, a
+ * log scrubber or a secret scanner what it is.
  */
-export type OpaqueTokenKind = 'device_code' | 'refresh_token';
+export type OpaqueTokenKind = 'device_code' | 'refresh_token' | 'release_token';
 
-const PREFIX: Record<OpaqueTokenKind, string> = { device_code: 'spd_', refresh_token: 'spr_' };
+const PREFIX: Record<OpaqueTokenKind, string> = {
+  device_code: 'spd_',
+  refresh_token: 'spr_',
+  release_token: 'sprt_',
+};
 
 /** Any of these tokens, wherever it stands in a text. */
-export const OPAQUE_TOKEN_PATTERN = /\bsp[dr]_[A-Za-z0-9_-]{64}/g;
+export const OPAQUE_TOKEN_PATTERN = /\bsp(?:d|r|rt)_[A-Za-z0-9_-]{64}/g;
 
 const ID_BYTES = 16;
 const SECRET_BYTES = 32;
@@ -26,7 +31,7 @@ export interface OpaqueToken {
   hash: string;
 }
 
-/** A new token. `token` goes to the game and nowhere else. */
+/** A new token. `token` goes to whoever asked for it and nowhere else. */
 export function newOpaqueToken(kind: OpaqueTokenKind): OpaqueToken & { token: string } {
   const id = uuidv7();
   const bytes = Buffer.concat([
@@ -37,7 +42,7 @@ export function newOpaqueToken(kind: OpaqueTokenKind): OpaqueToken & { token: st
   return { id, token, hash: hashOf(token) };
 }
 
-/** The ID and hash of a token as a game sent it, or null for anything not of this kind. */
+/** The ID and hash of a token as it was sent, or null for anything not of this kind. */
 export function readOpaqueToken(kind: OpaqueTokenKind, token: string): OpaqueToken | null {
   const prefix = PREFIX[kind];
   if (!token.startsWith(prefix)) return null;

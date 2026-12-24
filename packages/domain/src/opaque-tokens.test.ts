@@ -8,9 +8,9 @@ import { isUuidv7 } from './ids';
 import { createLogger, secretScrubber } from './logging';
 import { newOpaqueToken, readOpaqueToken, sameHash } from './opaque-tokens';
 
-describe('device codes and refresh tokens (plan 8.2, 8.3)', () => {
+describe('device codes, refresh tokens and release tokens (plan 8.2 to 8.4)', () => {
   it('name their row and keep only a hash of themselves', () => {
-    for (const kind of ['device_code', 'refresh_token'] as const) {
+    for (const kind of ['device_code', 'refresh_token', 'release_token'] as const) {
       const { id, token, hash } = newOpaqueToken(kind);
       expect(isUuidv7(id)).toBe(true);
       expect(Value.Check(RefreshToken, token)).toBe(true);
@@ -26,6 +26,11 @@ describe('device codes and refresh tokens (plan 8.2, 8.3)', () => {
   it('are read only as the kind they are, whole', () => {
     const { token } = newOpaqueToken('device_code');
     expect(readOpaqueToken('refresh_token', token)).toBeNull();
+    const release = newOpaqueToken('release_token').token;
+    expect(readOpaqueToken('refresh_token', release)).toBeNull();
+    expect(readOpaqueToken('refresh_token', release.replace('sprt_', 'spr_'))?.hash).not.toBe(
+      readOpaqueToken('release_token', release)?.hash,
+    );
     for (const other of [
       '',
       'spd_',

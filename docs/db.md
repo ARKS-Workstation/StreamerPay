@@ -328,6 +328,14 @@ Migration `0042_refresh_tokens` (plan 8.3, P11). An approved device gets a licen
 - **Last seen.** Every request with a good licence token moves `devices.last_seen` on, at most once a minute.
 - The worker's `refresh-token-prune` job deletes refresh tokens once they have expired, a year after they were given, daily. Rows of `licence_tokens` stay: offline play and refunds are checked against them.
 
+Migration `0070_release_tokens` (plan 8.4, 14.2). `release-cli` runs on a founder's computer, uploads a build and registers it. It has no passkey, so a founder makes it a token in the console.
+
+- **Little power.** A release token lists and registers releases (`packages/db/src/release-tokens.ts`, `releases.ts`). It publishes nothing, and what it registers must carry the signature of the offline release key. The console answers those two requests to a token only, never to a session cookie.
+- **Short life.** 8 hours, checked at every request, and one live token for each founder: a new one ends the one before it. Whatever ends all sessions of a founder ends it too (`revokeUserSessions`).
+- **What is stored.** The row's ID and a SHA-256, as for device codes. `sp_app` can add a row, and later only say when it was last used and that it ended, which is final.
+- **Always audited.** A deferred trigger refuses a token without its `release_token.make` entry, by the same founder and with a reason, in the same transaction. Registering a release writes `release.register`, which names the token.
+- **Registering.** `registerRelease` takes the lock of the `releases_forward` trigger first, so two at once get an answer each: `registered` and `sequence_taken`. The same manifest again is the same release. A version that players have already belongs to one build for good.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

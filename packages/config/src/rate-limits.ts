@@ -70,6 +70,8 @@ export const ROUTE_LIMITS = {
   'code.apply': { ip: { limit: 120, windowSeconds: 60 } },
   // Console passkey ceremonies (options and verification, sign-in and registration).
   'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
+  // What `release-cli` asks the console: a few requests for each build.
+  'console.releases': { ip: { limit: 60, windowSeconds: 900 } },
 } as const satisfies Record<string, RouteLimits>;
 
 export type RateLimitedRoute = keyof typeof ROUTE_LIMITS;

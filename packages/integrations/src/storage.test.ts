@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -6,7 +7,14 @@ import { Readable } from 'node:stream';
 import { HttpResponse, type HttpRequest } from '@smithy/protocol-http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { assertKey, backupStorage, localDirectoryStorage, spacesStorage } from './storage';
+import {
+  assertKey,
+  backupStorage,
+  buildsStorage,
+  FileChangedError,
+  localDirectoryStorage,
+  spacesStorage,
+} from './storage';
 
 // Made-up credentials, assembled at run time so secret scanners do not take them for real ones.
 const FAKE_KEY_ID = ['DO00', 'EXAMPLE', 'KEY000000'].join('');
@@ -63,6 +71,33 @@ describe('object storage (plan 3.1, 3.9)', () => {
     expect((await storage.list('dumps/b')).length).toBe(0);
     expect(await storage.list('missing/')).toEqual([]);
     await expect(storage.get('../outside')).rejects.toThrow(/not a valid object key/);
+  });
+
+  it('keeps a large file in a local directory whole or not at all, and reads it as a stream', async () => {
+    const dir = join(root, 'large');
+    const storage = localDirectoryStorage(dir);
+    const source = join(root, 'large.bin');
+    const bytes = Buffer.alloc(300_000, 5);
+    await writeFile(source, bytes);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const progress: number[] = [];
+    await storage.putLargeFile('builds/a/game.zip', source, {
+      sha256,
+      onProgress: (arrived) => progress.push(arrived),
+    });
+    expect(progress.at(-1)).toBe(bytes.length);
+    expect(await storage.sizeOf('builds/a/game.zip')).toBe(bytes.length);
+    expect(Buffer.concat(await (await storage.read('builds/a/game.zip')).toArray())).toEqual(bytes);
+
+    await expect(
+      storage.putLargeFile('builds/b/game.zip', source, { sha256: 'f'.repeat(64) }),
+    ).rejects.toThrow(FileChangedError);
+    await expect(
+      storage.putLargeFile('builds/b/game.zip', source, { sha256, signal: AbortSignal.abort() }),
+    ).rejects.toThrow();
+    expect(await storage.sizeOf('builds/b/game.zip')).toBeNull();
+    expect(await readdir(join(dir, 'builds', 'b'))).toEqual([]);
+    await expect(storage.read('builds/b/game.zip')).rejects.toThrow(/ENOENT/);
   });
 
   it('signs local URLs that expire', async () => {
@@ -156,6 +191,15 @@ describe('object storage (plan 3.1, 3.9)', () => {
       expect(requests.at(-1)?.method).toBe('DELETE');
     });
 
+    it('reads an object as a stream, and adds no checksum header the service may not know', async () => {
+      const storage = spaces();
+      const body = await storage.read('builds/horror/game.zip');
+      expect(Buffer.concat(await body.toArray()).toString()).toBe('hello');
+      await storage.put('builds/a.json', Buffer.from('{}'));
+      const headers = requests.slice(-2).flatMap((request) => Object.keys(request.headers));
+      expect(headers.filter((name) => name.includes('checksum'))).toEqual([]);
+    });
+
     it('presigns a GET that expires, without a network call', async () => {
       const before = requests.length;
       const url = new URL(
@@ -173,6 +217,26 @@ describe('object storage (plan 3.1, 3.9)', () => {
         `attachment; filename="Horror _Deluxe_.zip"; filename*=UTF-8''Horror%20%22Deluxe%22.zip`,
       );
     });
+  });
+
+  it('picks the builds bucket by environment', () => {
+    expect(buildsStorage({ APP_ENV: 'production' })).toBeNull();
+    expect(buildsStorage({ APP_ENV: 'staging', LOCAL_STORAGE_DIR: '/tmp/x' })).toBeNull();
+    expect(buildsStorage({ APP_ENV: 'development', LOCAL_STORAGE_DIR: '/tmp/x' })?.bucket).toBe(
+      '/tmp/x/builds',
+    );
+    expect(() => buildsStorage({ APP_ENV: 'staging', BUILDS_BUCKET: 'sp-builds' })).toThrow(
+      /needs SPACES_ENDPOINT/,
+    );
+    expect(
+      buildsStorage({
+        APP_ENV: 'staging',
+        BUILDS_BUCKET: 'sp-builds',
+        SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+        BUILDS_ACCESS_KEY_ID: FAKE_KEY_ID,
+        BUILDS_SECRET_KEY: FAKE_SECRET,
+      })?.bucket,
+    ).toBe('sp-builds');
   });
 
   it('picks the backups target by environment', () => {

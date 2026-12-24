@@ -12,5 +12,6 @@ export {
   type NewKeySlot,
   type OpenedKey,
 } from './keys';
+export { type ReleaseTools } from './publish';
 export { run } from './run';
 export { type Terminal } from './terminal';
