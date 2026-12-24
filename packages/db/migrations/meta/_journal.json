@@ -274,6 +274,13 @@
       "when": 1797610000000,
       "tag": "0050_eventsub_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797620000000,
+      "tag": "0051_twitch_channels_watched",
+      "breakpoints": true
     }
   ]
 }

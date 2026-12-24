@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { confirmEventSub, createAlerter, migrate, type Alerter, type Incident } from '@sp/db';
+import {
+  confirmEventSub,
+  createAlerter,
+  migrate,
+  signInCreator,
+  type Alerter,
+  type Incident,
+} from '@sp/db';
 import { eventSubSettings, twitchHelix } from '@sp/integrations';
 import {
   EVENTSUB_CALLBACK,
@@ -11,7 +18,13 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { handleRevocation, syncEventSub, type EventSubDeps } from './eventsub';
+import {
+  handleAuthorizationRevoke,
+  handleRevocation,
+  reconcileEventSub,
+  syncEventSub,
+  type EventSubDeps,
+} from './eventsub';
 
 const START = new Date('2026-12-24T18:00:00Z');
 const CLIENT_ID = 'clientid123456';
@@ -330,8 +343,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       const id = await want(type, type === 'user.authorization.revoke' ? null : '141981764');
       await syncEventSub(deps);
       await confirmAll();
-      const [row] = await rows();
-      const twitchId = row?.twitch_id ?? '';
+      const twitchId = (await rows()).find((row) => row.id === id)?.twitch_id ?? '';
       twitch.subscriptions.delete(twitchId);
       const event = { type: 'revocation' as const, subscriptionId: twitchId, reason, at: now };
       return { id, twitchId, event, outcome: await handleRevocation(deps, event, now) };
@@ -364,12 +376,20 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
     });
 
     it.each(['user_removed', 'authorization_revoked'])(
-      'does not make it again after %s: that is for the streamer to give back',
+      'stops watching the channel after %s: that is for the streamer to give back',
       async (reason) => {
+        await want('stream.offline');
+        await sql`
+          INSERT INTO live_status (creator_id, platform, is_live, since)
+          VALUES (${creatorId}, 'twitch', true, ${now})
+        `;
         await revoke('stream.online', reason);
         expect(told.map((incident) => incident.key)).toEqual([`eventsub_revoked:${reason}`]);
+        expect(await sql`SELECT 1 FROM live_status`).toHaveLength(0);
+        // The other one goes at Twitch too, and neither comes back.
+        expect(await syncEventSub(deps)).toEqual({ made: 0, removed: 1, failed: 0 });
         expect(await rows()).toEqual([]);
-        expect(await syncEventSub(deps)).toMatchObject({ made: 0 });
+        expect(twitch.subscriptions.size).toBe(0);
       },
     );
 
@@ -404,6 +424,231 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       // A subscription Twitch names that we never had changes nothing.
       const unknown = { ...event, subscriptionId: randomUUID() };
       expect(await handleRevocation(deps, unknown, now)).toBe('no longer ours');
+    });
+  });
+
+  describe('when a streamer signs up, and when they leave', () => {
+    let n = 0;
+    let streamer: { userId: string; creatorId: string };
+
+    const signIn = async (at: Date) => {
+      const { creatorId: id } = await signInCreator(sql, {
+        provider: 'twitch',
+        subject: streamer.userId,
+        email: `streamer${n}@example.test`,
+        scopes: ['user:read:email'],
+        channel: {
+          platform: 'twitch',
+          platformChannelId: streamer.userId,
+          displayName: `Streamer${n}`,
+          name: `streamer${n}`,
+        },
+        lead: null,
+        signupsOpen: true,
+        now: at,
+      });
+      streamer.creatorId = id;
+    };
+    const revoked = (at: Date) =>
+      handleAuthorizationRevoke(
+        deps,
+        { type: 'user.authorization.revoke', userId: streamer.userId, at },
+        now,
+      );
+    const kept = async () => {
+      const [row] = await sql`
+        SELECT (SELECT count(*)::int FROM live_status WHERE creator_id = c.id) AS live,
+               (SELECT count(*)::int FROM streams WHERE creator_id = c.id) AS streams,
+               (SELECT count(*)::int FROM eventsub_subscriptions
+                WHERE creator_id = c.id AND wanted) AS wanted
+        FROM creators c WHERE c.id = ${streamer.creatorId}
+      `;
+      return row;
+    };
+    const ALL = { live: 1, streams: 1, wanted: 3 };
+    const NOTHING = { live: 0, streams: 0, wanted: 0 };
+
+    beforeEach(async () => {
+      n += 1;
+      streamer = { userId: String(700_000 + n), creatorId: '' };
+      await signIn(START);
+      await sql`
+        INSERT INTO live_status (creator_id, platform, is_live, since)
+        VALUES (${streamer.creatorId}, 'twitch', true, ${START})
+      `;
+      await sql`
+        INSERT INTO streams (creator_id, platform, platform_stream_id, started_at, evidence)
+        VALUES (${streamer.creatorId}, 'twitch', ${`stream-${n}`}, ${START}, '{}')
+      `;
+    });
+
+    it('subscribes to the three events of a new streamer’s channel within a minute', async () => {
+      // The next run of the job finds what the sign-up put on the list.
+      pass(1);
+      expect(await syncEventSub(deps)).toEqual({ made: 3, removed: 0, failed: 0 });
+      const condition = { broadcaster_user_id: streamer.userId };
+      expect([...twitch.subscriptions.values()].map((one) => [one.type, one.condition])).toEqual(
+        expect.arrayContaining([
+          ['stream.online', condition],
+          ['stream.offline', condition],
+          ['channel.update', condition],
+        ]),
+      );
+    });
+
+    it('deletes a leaving streamer’s subscriptions and monitoring data', async () => {
+      await want('user.authorization.revoke', null);
+      await syncEventSub(deps);
+      await confirmAll();
+      pass(3 * 24 * 60);
+      expect(await kept()).toEqual(ALL);
+      expect(await revoked(now)).toBe('no longer watched');
+      expect(await kept()).toEqual(NOTHING);
+      expect(await syncEventSub(deps)).toEqual({ made: 0, removed: 3, failed: 0 });
+      expect([...twitch.subscriptions.values()].map((one) => one.type)).toEqual([
+        'user.authorization.revoke',
+      ]);
+      // The same event again, or one about somebody who was never ours.
+      expect(await revoked(now)).toBe('was not watched');
+      // They come back with their next sign-in, though the old event is delivered once more.
+      const left = now;
+      pass(60);
+      await signIn(now);
+      expect(await revoked(left)).toBe('signed in again since');
+      expect(await syncEventSub(deps)).toMatchObject({ made: 3 });
+    });
+
+    it('does not take the end of our own sign-in token for a streamer leaving', async () => {
+      // We revoke the token seconds after every sign-in; Twitch may tell us so.
+      now = new Date(START.getTime() + 4_000);
+      const echo = new Date(START.getTime() + 2_000);
+      expect(await revoked(echo)).toEqual({ again: 596, why: 'sent just after a sign-in' });
+      await syncEventSub(deps);
+      await confirmAll();
+      pass(10);
+      // They still authorize us, so their subscriptions cost nothing.
+      expect(await revoked(echo)).toBe('still authorized');
+      expect(await kept()).toEqual(ALL);
+      // With no subscription made yet there is nothing to tell by, and nothing is deleted.
+      twitch.subscriptions.clear();
+      expect(await revoked(echo)).toBe('still authorized');
+      // Twitch counts them once their owner no longer authorizes us: they left within minutes.
+      twitch.keep({
+        type: 'stream.online',
+        condition: { broadcaster_user_id: streamer.userId },
+        cost: 1,
+      });
+      expect(await revoked(echo)).toBe('no longer watched');
+      expect(await kept()).toEqual(NOTHING);
+    });
+
+    it('decides nothing while Twitch does not answer', async () => {
+      pass(11);
+      twitch.fail(503, /^GET/, 2);
+      await expect(revoked(new Date(START.getTime() + 2_000))).rejects.toThrow('HTTP 503');
+      expect(await kept()).toEqual(ALL);
+    });
+  });
+
+  describe('comparing the list with Twitch’s, daily', () => {
+    beforeEach(async () => {
+      await want('stream.online');
+      await want('stream.offline');
+      await want('channel.update');
+      await want('user.authorization.revoke', null);
+      await syncEventSub(deps);
+      await confirmAll();
+      pass(24 * 60);
+    });
+    const at = (type: string) => {
+      const [one] = twitch.ofType(type);
+      if (!one) throw new Error(`Twitch has no ${type}`);
+      return one;
+    };
+
+    it('changes nothing while both agree', async () => {
+      const before = await rows();
+      twitch.calls.length = 0;
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0 });
+      expect(twitch.calls).toEqual(['GET eventsub/subscriptions']);
+      expect(await rows()).toEqual(before);
+    });
+
+    it('makes again what Twitch lost, no longer delivers, or has in another version', async () => {
+      twitch.subscriptions.delete(at('stream.online').id);
+      twitch.subscriptions.delete(at('user.authorization.revoke').id);
+      at('stream.offline').status = 'webhook_callback_verification_failed';
+      at('channel.update').version = '1';
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 4, strays: 0 });
+      expect((await rows()).map((row) => row.last_error)).toEqual([
+        'Twitch had it, but not working: made with other settings',
+        'Twitch had it, but not working: webhook_callback_verification_failed',
+        'Twitch no longer had it',
+        'Twitch no longer had it',
+      ]);
+      expect(await syncEventSub(deps)).toEqual({ made: 4, removed: 0, failed: 0 });
+      await confirmAll();
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0 });
+      expect([...twitch.subscriptions.values()].map((one) => one.status)).toEqual(
+        Array(4).fill('enabled'),
+      );
+      expect(at('channel.update').version).toBe('2');
+      expect(told).toEqual([]);
+    });
+
+    it('deletes what is not on the list, and leaves another deployment’s alone', async () => {
+      const condition = { broadcaster_user_id: '555000111' };
+      const stray = twitch.keep({ type: 'stream.online', condition });
+      const theirs = twitch.keep({
+        type: 'stream.offline',
+        condition,
+        callback: 'https://staging.example/webhooks/twitch',
+      });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 1 });
+      expect(twitch.subscriptions.has(stray)).toBe(false);
+      expect(twitch.subscriptions.has(theirs)).toBe(true);
+    });
+
+    it('leaves alone what is only just being made', async () => {
+      // Made at Twitch, its ID not on our list yet.
+      await want('stream.online', '142');
+      const made = twitch.keep({
+        type: 'stream.online',
+        condition: { broadcaster_user_id: '142' },
+        status: 'webhook_callback_verification_pending',
+      });
+      // Confirmed after Twitch gave its list.
+      await want('stream.offline', '142');
+      await confirmEventSub(sql, {
+        type: 'stream.offline',
+        twitchUserId: '142',
+        twitchId: 'sub-new',
+        settings: 'a'.repeat(16),
+        now,
+      });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0 });
+      expect(twitch.subscriptions.has(made)).toBe(true);
+    });
+
+    it('takes no list for an answer when Twitch gives none', async () => {
+      const before = await rows();
+      twitch.fail(503, /^GET/, 2);
+      await expect(reconcileEventSub(deps)).rejects.toThrow('HTTP 503');
+      expect(await rows()).toEqual(before);
+    });
+
+    it('tells the founders when the subscriptions near Twitch’s limit', async () => {
+      at('stream.online').cost = 8_000;
+      await reconcileEventSub(deps);
+      expect(told.map(({ key, detail }) => [key, detail.cost])).toEqual([
+        ['eventsub_cost', '8000 of 10000'],
+      ]);
+      // The minute's job leaves it to the daily one.
+      await syncEventSub(deps);
+      expect(await openAlerts()).toEqual(['eventsub_cost']);
+      at('stream.online').cost = 0;
+      await reconcileEventSub(deps);
+      expect(await openAlerts()).toEqual([]);
     });
   });
 });

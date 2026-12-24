@@ -105,9 +105,12 @@ export interface TwitchHelix {
     subscription: NewSubscription,
     options?: CallOptions,
   ): Promise<CreatedSubscription>;
-  /** Every subscription of our application, of any status and for any callback. */
+  /**
+   * Every subscription of our application, of any status and for any callback, or only those about
+   * one user.
+   */
   subscriptions(
-    options?: CallOptions,
+    options?: CallOptions & { userId?: string },
   ): Promise<{ subscriptions: EventSubSubscription[]; cost: EventSubCost }>;
   /** True when Twitch deleted it, false when it was gone already. */
   deleteSubscription(id: string, options?: CallOptions): Promise<boolean>;
@@ -410,7 +413,7 @@ export function twitchHelix(
       const complete = await pages(
         what,
         'eventsub/subscriptions',
-        new URLSearchParams(),
+        new URLSearchParams(list('user_id', ids(options.userId ? [options.userId] : []))),
         options,
         MAX_SUBSCRIPTION_PAGES,
         (answer) => {

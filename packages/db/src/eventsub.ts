@@ -46,6 +46,62 @@ export async function expectsTwitchEvent(
   return row !== undefined;
 }
 
+/** What a streamer's channel is watched with. */
+const CHANNEL_TYPES: EventSubType[] = ['stream.online', 'stream.offline', 'channel.update'];
+
+/**
+ * Puts a streamer's Twitch channel on the list, in the transaction that proves it is theirs: the
+ * worker then finds it, whatever becomes of the sign-in. Signing in again changes nothing, and
+ * after they had left (`forgetTwitchChannel`) it starts again. An ID Twitch would not know is
+ * passed over, since nothing here may stop a sign-in.
+ */
+export async function watchTwitchChannel(
+  tx: postgres.TransactionSql,
+  channel: { creatorId: string; twitchUserId: string; now: Date },
+): Promise<void> {
+  await tx`
+    INSERT INTO eventsub_subscriptions AS s
+      (type, creator_id, twitch_user_id, waiting_since, next_attempt_at)
+    SELECT type, c.id, ${channel.twitchUserId}, ${channel.now}, ${channel.now}
+    FROM creators c, unnest(${CHANNEL_TYPES}::text[]) AS t (type)
+    WHERE c.id = ${channel.creatorId} AND c.status <> 'closed'
+      AND ${channel.twitchUserId} ~ '^[0-9]{1,20}$'
+    ON CONFLICT (type, twitch_user_id) DO UPDATE
+      SET wanted = true, attempts = 0, waiting_since = EXCLUDED.waiting_since,
+          next_attempt_at = EXCLUDED.next_attempt_at
+      WHERE NOT s.wanted
+  `;
+}
+
+/**
+ * Stops watching a Twitch channel and deletes what watching it had stored (plan 10.1, 10.6): when
+ * its owner revokes our application, or closes their account. Their account with us, the channel
+ * they proved and their code stay. False when the channel was not being watched.
+ */
+export async function forgetTwitchChannel(
+  tx: postgres.TransactionSql,
+  { twitchUserId, now }: { twitchUserId: string; now: Date },
+): Promise<boolean> {
+  const [row] = await tx<{ creatorId: string }[]>`
+    UPDATE eventsub_subscriptions SET wanted = false, attempts = 0, next_attempt_at = ${now}
+    WHERE twitch_user_id = ${twitchUserId} AND wanted
+    RETURNING creator_id AS "creatorId"
+  `;
+  if (!row) return false;
+  await tx`DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'twitch'`;
+  await tx`DELETE FROM streams WHERE creator_id = ${row.creatorId}`;
+  return true;
+}
+
+/** When the owner of this Twitch account last signed in to us with it. */
+export async function lastTwitchSignIn(sql: Sql, twitchUserId: string): Promise<Date | null> {
+  const [row] = await sql<{ at: Date }[]>`
+    SELECT updated_at AS at FROM oauth_identities
+    WHERE provider = 'twitch' AND provider_subject = ${twitchUserId}
+  `;
+  return row?.at ?? null;
+}
+
 /** A stored event nobody has handled yet; null when it has been, or is not there. */
 export async function pendingTwitchEvent(
   sql: Sql,
@@ -214,9 +270,22 @@ export async function eventSubByTwitchId(
   return row ?? null;
 }
 
-/** Takes a subscription off the list, whatever Twitch still has of it. */
-export async function deleteEventSub(sql: Sql, id: string): Promise<void> {
-  await sql`DELETE FROM eventsub_subscriptions WHERE id = ${id}`;
+/** A subscription on our list, as the daily comparison with Twitch's reads it. */
+export interface ListedEventSub {
+  id: string;
+  type: EventSubType;
+  twitchUserId: string | null;
+  twitchId: string | null;
+  confirmedAt: Date | null;
+}
+
+/** The whole list, whatever the state of each. */
+export async function listEventSubs(sql: Sql): Promise<ListedEventSub[]> {
+  return sql<ListedEventSub[]>`
+    SELECT id, type, twitch_user_id AS "twitchUserId", twitch_id AS "twitchId",
+           confirmed_at AS "confirmedAt"
+    FROM eventsub_subscriptions ORDER BY id
+  `;
 }
 
 export interface EventSubHealth {

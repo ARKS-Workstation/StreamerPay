@@ -3,6 +3,7 @@ import type postgres from 'postgres';
 
 import { issueCreatorCode } from './codes';
 import { recordLeadEngaged } from './engagement';
+import { watchTwitchChannel } from './eventsub';
 
 /** A platform channel proved by its OAuth sign-in (plan 9.1: Twitch's account is its channel). */
 export interface ProvedChannel {
@@ -77,6 +78,8 @@ export class ChannelTakenError extends Error {
  *   address or the account's own name;
  * - the channel, verified via OAuth, its display name refreshed on each sign-in;
  * - the code (`issueCreatorCode`), once a channel is proved;
+ * - for a Twitch channel, its place on the list of channels to watch (10.1), which the worker
+ *   takes up with Twitch: a sign-in never waits for that;
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
  *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence; a token's
  *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34).
@@ -102,6 +105,10 @@ export async function signInCreator(
       await proveChannel(tx, creatorId, input.channel, 'oauth', input.now);
     }
     await linkLead(tx, creatorId, input.lead?.leadId ?? null, emailNormalized);
+    if (input.channel?.platform === 'twitch') {
+      const twitchUserId = input.channel.platformChannelId;
+      await watchTwitchChannel(tx, { creatorId, twitchUserId, now: input.now });
+    }
     return { userId, creatorId, newCreator };
   });
   if (input.lead) {

@@ -1,9 +1,11 @@
 import {
-  deleteEventSub,
   dueEventSubs,
   eventSubByTwitchId,
   eventSubGone,
   eventSubHealth,
+  forgetTwitchChannel,
+  lastTwitchSignIn,
+  listEventSubs,
   recordEventSubFailure,
   recordEventSubMade,
   type Alerter,
@@ -21,15 +23,18 @@ import {
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
+import type { TwitchEventOutcome } from './twitch-events';
 
 /**
  * Keeps our EventSub subscriptions at Twitch as our list has them (plan 10.1). Every minute the
  * `eventsub-sync` job makes the ones that are missing and deletes the ones nobody wants any more.
  * No transaction is held while Twitch is asked, so every step can stop halfway and be found again
- * at the next run: a subscription that was made but never recorded comes back as "exists".
+ * at the next run: a subscription that was made but never recorded comes back as "exists". Once a
+ * day `eventsub-reconcile` compares the list with what Twitch really has.
  */
 
 export const EVENTSUB_SYNC_JOB = 'eventsub-sync';
+export const EVENTSUB_RECONCILE_JOB = 'eventsub-reconcile';
 
 const MINUTE = 60_000;
 
@@ -230,7 +235,8 @@ async function reportHealth(
 
 /**
  * Twitch ended one of our subscriptions (plan 3.8, 10.1): the founders are told, once per reason
- * while it lasts, and it is made again where that is allowed. Our application's own subscription
+ * while it lasts, and it is made again where that is allowed. Where it is not, the account or its
+ * permission is gone, and with it what watching it had stored. Our application's own subscription
  * depends on no account, so it always comes back.
  */
 export async function handleRevocation(
@@ -240,7 +246,8 @@ export async function handleRevocation(
 ): Promise<string> {
   const row = await eventSubByTwitchId(sql, subscriptionId);
   if (!row) return 'no longer ours';
-  const final = row.twitchUserId !== null && isFinalRevocation(reason);
+  const { twitchUserId } = row;
+  const leaving = twitchUserId !== null && isFinalRevocation(reason);
   // Told first: once the row has changed, a second try would find nothing to tell.
   if (row.wanted) {
     await alerter.raise({
@@ -249,21 +256,116 @@ export async function handleRevocation(
       detail: {
         subscription: row.type,
         reason,
-        next: final
-          ? 'It is not made again: the account, or its permission, is gone.'
+        next: leaving
+          ? 'We stop watching the channel: the account, or its permission, is gone.'
           : reason === 'version_removed'
             ? 'It is made again once EVENTSUB_VERSIONS names a version Twitch still has.'
             : 'It is being made again.',
       },
     });
   }
-  if (final) {
-    await deleteEventSub(sql, row.id);
-    return 'not made again';
-  }
+  if (leaving) await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId, now }));
   const error = `Twitch revoked it: ${reason}`;
   await eventSubGone(sql, { id: row.id, twitchId: subscriptionId, now, error });
-  return 'to be made again';
+  return leaving ? 'no longer watched' : 'to be made again';
+}
+
+/** How long after a sign-in word of a revocation may be about the token we ended ourselves. */
+export const SIGN_IN_ECHO_MINUTES = 10;
+
+/**
+ * Somebody revoked our application (plan 10.1, "leaving users"): their subscriptions and what
+ * watching them had stored are deleted. A later sign-in has already undone it.
+ *
+ * Every sign-in ends with us revoking its token (10.6), and Twitch does not say whether that sends
+ * this event too. So one sent just after a sign-in is looked at again once the subscriptions are
+ * surely made: they cost nothing for as long as their owner authorizes us.
+ */
+export async function handleAuthorizationRevoke(
+  { sql, helix }: Pick<EventSubDeps, 'sql' | 'helix'>,
+  { userId, at }: Extract<TwitchEvent, { type: 'user.authorization.revoke' }>,
+  now: Date,
+): Promise<TwitchEventOutcome> {
+  const signedInAt = await lastTwitchSignIn(sql, userId);
+  if (signedInAt && at <= signedInAt) return 'signed in again since';
+  const settled = (signedInAt?.getTime() ?? 0) + SIGN_IN_ECHO_MINUTES * MINUTE;
+  if (at.getTime() < settled) {
+    const wait = Math.ceil((settled - now.getTime()) / 1000);
+    if (wait > 0) return { again: wait, why: 'sent just after a sign-in' };
+    const { subscriptions } = await helix.subscriptions({ userId });
+    if (!subscriptions.some(({ cost }) => cost > 0)) return 'still authorized';
+  }
+  const watched = await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId: userId, now }));
+  return watched ? 'no longer watched' : 'was not watched';
+}
+
+/** Above this share of what Twitch allows our application, the founders are told. */
+const COST_ALERT_SHARE = 0.8;
+
+export interface EventSubReconcile {
+  /** On our list and working as far as we knew, but not at Twitch: to be made again. */
+  missing: number;
+  /** At Twitch for our callback, but not on our list: deleted. */
+  strays: number;
+}
+
+/**
+ * Compares our list with Get EventSub Subscriptions (plan 10.1, daily). What Twitch no longer has,
+ * or has but does not deliver, is due again at once and made by the next `eventsub-sync`.
+ */
+export async function reconcileEventSub(
+  deps: EventSubDeps,
+  signal?: AbortSignal,
+): Promise<EventSubReconcile> {
+  const { sql, helix, alerter } = deps;
+  const clock = deps.clock ?? (() => new Date());
+  const options = { signal };
+  // One that is younger than this may still be on its way between Twitch, our api and the list.
+  const young = new Date(clock().getTime() - EVENTSUB_CONFIRM_MINUTES * MINUTE);
+  const { subscriptions, cost } = await helix.subscriptions(options);
+  const rows = await listEventSubs(sql);
+  const result: EventSubReconcile = { missing: 0, strays: 0 };
+
+  const atTwitch = new Map(subscriptions.map((one) => [one.id, one]));
+  for (const { id, type, twitchId, confirmedAt } of rows) {
+    if (!twitchId || !confirmedAt || confirmedAt > young) continue;
+    const one = atTwitch.get(twitchId);
+    if (
+      one?.status === 'enabled' &&
+      one.callback === deps.callback &&
+      one.version === EVENTSUB_VERSIONS[type]
+    ) {
+      continue;
+    }
+    if (one) await helix.deleteSubscription(twitchId, options);
+    const wrong = one?.status === 'enabled' ? 'made with other settings' : one?.status;
+    const error = wrong ? `Twitch had it, but not working: ${wrong}` : 'Twitch no longer had it';
+    await eventSubGone(sql, { id, twitchId, now: clock(), error });
+    result.missing += 1;
+  }
+
+  // By what they watch, not by ID: one the sync has just made is on the list, its ID not yet.
+  const watched = new Set(rows.map((row) => `${row.type} ${row.twitchUserId ?? ''}`));
+  for (const { id, type, condition, callback } of subscriptions) {
+    if (callback !== deps.callback) continue;
+    if (watched.has(`${type} ${condition.broadcaster_user_id ?? ''}`)) continue;
+    await helix.deleteSubscription(id, options);
+    result.strays += 1;
+  }
+
+  if (cost.maxTotalCost > 0 && cost.totalCost >= cost.maxTotalCost * COST_ALERT_SHARE) {
+    await alerter.raise({
+      key: 'eventsub_cost',
+      title: 'Our EventSub subscriptions are close to Twitch’s limit',
+      detail: {
+        cost: `${cost.totalCost} of ${cost.maxTotalCost}`,
+        fix: 'Ask Twitch for a higher limit: at the limit even free subscriptions fail.',
+      },
+    });
+  } else {
+    await alerter.clear('eventsub_cost');
+  }
+  return result;
 }
 
 export const eventSubSyncJob = (deps: EventSubDeps) =>
@@ -279,5 +381,17 @@ export const eventSubSyncJob = (deps: EventSubDeps) =>
       if (result.made > 0 || result.removed > 0 || result.failed > 0) {
         context.log.info(result, 'EventSub subscriptions');
       }
+    },
+  });
+
+export const eventSubReconcileJob = (deps: EventSubDeps) =>
+  defineJob<Record<string, never>>({
+    name: EVENTSUB_RECONCILE_JOB,
+    cron: '13 4 * * *',
+    retryLimit: 3,
+    retryDelaySeconds: 300,
+    handler: async (_payload, context) => {
+      const result = await reconcileEventSub(deps, context.signal);
+      context.log.info(result, 'compared our EventSub subscriptions with Twitch’s');
     },
   });

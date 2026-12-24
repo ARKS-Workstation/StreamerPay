@@ -148,6 +148,9 @@ Migration `0050_eventsub_subscriptions` (plan 10.1). `eventsub_subscriptions` is
 
 - **A row** says whether we want the subscription, Twitch's ID for it, when Twitch checked our callback (`confirmed_at`: it delivers from then on), a fingerprint of the version, callback and secret it was made with, and, while it does not deliver, since when, how many tries, when the next is due and what went wrong. Which channel a row is for never changes: `sp_app` has no UPDATE on those columns.
 - **`eventsub-sync`** (worker, every minute, up to 40 seconds) makes what is missing, makes again what Twitch has not confirmed within 10 minutes or what was made with other settings (so a new secret or address repairs itself), and deletes what nobody wants, at Twitch first and then here. A failed try waits one minute, doubling to an hour; three failures in a row end the run. No transaction is open while Twitch is asked, so a run may stop anywhere: a subscription that was made and never recorded comes back as "exists", and is replaced.
+- **Who is on it.** A Twitch sign-in puts its channel on the list in the transaction that proves the channel (`watchTwitchChannel`), so nothing is lost if the web app stops there, and a sign-in never waits for Twitch. Migration `0051_twitch_channels_watched` added the application's own row and the channels proved before.
+- **Leaving.** On `user.authorization.revoke`, or when Twitch ends a subscription because the account or its permission is gone, `forgetTwitchChannel` marks the channel's rows unwanted and deletes the creator's Twitch `live_status` and `streams` in one transaction. The account, the proved channel and the code stay, and a later sign-in starts the watching again. An event sent within ten minutes of a sign-in may be about the token we revoke ourselves, so it waits until then and asks Twitch what the subscriptions cost: nothing, for as long as their owner authorizes us.
+- **`eventsub-reconcile`** (worker, daily at 04:13 UTC) compares the list with Get EventSub Subscriptions. What Twitch lost, does not deliver or has with other settings is made again by the next `eventsub-sync`; what Twitch has for our callback and the list does not know is deleted. Anything younger than ten minutes is left alone.
 - **One Twitch application per deployment.** Twitch keeps one subscription per type and channel for an application, whatever its callback. When staging and production share an application, each finds the other's in the way, and the row says so in `last_error`.
 
 ## The store
@@ -250,13 +253,14 @@ The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns th
 | `events_unprocessed:<source>` | A Stripe event, or a Resend, Twitch or YouTube event, unprocessed for over 15 minutes |
 | `db_connections`              | Connections in use (`pg_stat_database`) above 80% of what ordinary roles may open     |
 
-Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `eventsub-sync`:
+Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `eventsub-sync` unless noted:
 
 | Key                         | Condition                                                                                                                                                                                            |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `eventsub_revoked:<reason>` | Twitch ended one of our subscriptions. It is made again, except after `user_removed` or `authorization_revoked`. Over once every subscription delivers again and an hour has passed without another. |
 | `eventsub_missing`          | A subscription we want has not delivered for over an hour                                                                                                                                            |
 | `eventsub_limit`            | Twitch refuses more subscriptions: the application is at its limit                                                                                                                                   |
+| `eventsub_cost`             | Our subscriptions cost 80% of what Twitch allows the application (raised and cleared by `eventsub-reconcile`)                                                                                        |
 
 Later tasks raise their own keys through the same alerter: WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
 

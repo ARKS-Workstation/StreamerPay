@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 
 import type { Alerter } from '@sp/db';
 import { createLogger } from '@sp/domain';
+import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
@@ -19,8 +20,9 @@ const jobsWith = (env: Parameters<typeof twitchJobs>[0]['env'], origin: string) 
   const jobs = twitchJobs({
     env,
     origin,
-    // Neither is used until a job runs.
+    // None is used until a job runs.
     sql: undefined as unknown as postgres.Sql,
+    boss: undefined as unknown as PgBoss,
     alerter: undefined as unknown as Alerter,
     log: createLogger(
       { level: 'warn' },
@@ -38,7 +40,12 @@ const jobsWith = (env: Parameters<typeof twitchJobs>[0]['env'], origin: string) 
 describe('switching Twitch monitoring on (plan 10.1)', () => {
   it('runs with the application, the EventSub secret and an address Twitch can reach', () => {
     const { names, lines } = jobsWith(FULL, 'https://staging.example');
-    expect(names).toEqual(['eventsub-sync', 'twitch-event', 'twitch-event-prune']);
+    expect(names).toEqual([
+      'eventsub-reconcile',
+      'eventsub-sync',
+      'twitch-event',
+      'twitch-event-prune',
+    ]);
     expect(lines).toBe('');
   });
 

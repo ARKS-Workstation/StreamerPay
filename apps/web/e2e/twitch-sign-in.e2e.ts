@@ -60,12 +60,15 @@ async function madeFor(twitchId: string) {
         code: string;
         sessions: number;
         creators: number;
+        watched: number;
       }[]
     >`
       SELECT u.id AS user_id, u.email, i.scopes, c.id AS creator_id, c.handle,
              ch.verified_via, ch.display_name, cc.code,
              (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id) AS sessions,
-             (SELECT count(*)::int FROM creators x WHERE x.user_id = u.id) AS creators
+             (SELECT count(*)::int FROM creators x WHERE x.user_id = u.id) AS creators,
+             (SELECT count(*)::int FROM eventsub_subscriptions e
+              WHERE e.creator_id = c.id AND e.twitch_user_id = i.provider_subject) AS watched
       FROM oauth_identities i
       JOIN users u ON u.id = i.user_id
       JOIN creators c ON c.user_id = u.id
@@ -108,6 +111,8 @@ test('signs a new streamer in: account, channel and code made, token revoked and
     code: who.login.toUpperCase().slice(0, 20),
     sessions: 1,
     creators: 1,
+    // The three events of the channel, for the worker to subscribe to (10.1).
+    watched: 3,
   });
 
   // The token Twitch issued was revoked, and neither it nor the refresh token is anywhere in the

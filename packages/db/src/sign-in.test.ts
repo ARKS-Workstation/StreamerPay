@@ -134,6 +134,35 @@ describe('signing a creator in from a platform', () => {
     expect(left).toEqual({ users: 0, identities: 0, creators: 0, lead: 'in_sequence', events: 0 });
   });
 
+  it('puts a Twitch channel on the list to watch, in the same transaction (10.1)', async () => {
+    const watched = async (creatorId: string) => {
+      const rows = await db.sql<{ type: string; twitch_user_id: string; wanted: boolean }[]>`
+        SELECT type, twitch_user_id, wanted FROM eventsub_subscriptions
+        WHERE creator_id = ${creatorId} ORDER BY type
+      `;
+      return [...rows];
+    };
+    const input = twitch();
+    const signedIn = await signInCreator(app, input);
+    const three = ['channel.update', 'stream.offline', 'stream.online'].map((type) => ({
+      type,
+      twitch_user_id: input.subject,
+      wanted: true,
+    }));
+    expect(await watched(signedIn.creatorId)).toEqual(three);
+    await signInCreator(app, input);
+    expect(await watched(signedIn.creatorId)).toEqual(three);
+
+    const google = await signInCreator(app, twitch({ provider: 'google', channel: null }));
+    expect(await watched(google.creatorId)).toEqual([]);
+    // An ID that cannot be a Twitch one costs the watching, never the sign-up.
+    const odd = twitch();
+    const channel = odd.channel ? { ...odd.channel, platformChannelId: 'not-a-twitch-id' } : null;
+    const signedUp = await signInCreator(app, { ...odd, channel });
+    expect(signedUp.newCreator).toBe(true);
+    expect(await watched(signedUp.creatorId)).toEqual([]);
+  });
+
   it('finds the same account on the next sign-in, refreshing the channel name and scopes', async () => {
     const input = twitch();
     const first = await signInCreator(app, input);

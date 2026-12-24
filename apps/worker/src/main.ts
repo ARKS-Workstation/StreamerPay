@@ -124,7 +124,7 @@ await registerJobs(
     sendJob,
     // After the send job, whose queue its messages go to.
     sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
-    ...twitchJobs({ env: twitchEnv, origin: publicOrigin(backupEnv), sql, alerter, log }),
+    ...twitchJobs({ env: twitchEnv, origin: publicOrigin(backupEnv), sql, boss, alerter, log }),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

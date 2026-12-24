@@ -96,8 +96,13 @@ export class TwitchStandIn {
     switch (call) {
       case 'POST eventsub/subscriptions':
         return this.create(JSON.parse(String(init.body)) as Record<string, unknown>);
-      case 'GET eventsub/subscriptions':
-        return this.page(url, [...this.subscriptions.values()].map(listed));
+      case 'GET eventsub/subscriptions': {
+        const user = url.searchParams.get('user_id');
+        const all = [...this.subscriptions.values()].filter(
+          (one) => user === null || Object.values(one.condition).includes(user),
+        );
+        return this.page(url, all.map(listed));
+      }
       case 'DELETE eventsub/subscriptions':
         return this.subscriptions.delete(url.searchParams.get('id') ?? '')
           ? answer(204, null)

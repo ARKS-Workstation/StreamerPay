@@ -2,10 +2,17 @@ import type { TwitchMonitoringEnvironment } from '@sp/config';
 import type { Alerter } from '@sp/db';
 import type { Logger } from '@sp/domain';
 import { eventSubCallback, twitchHelix } from '@sp/integrations';
+import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 
-import { eventSubSyncJob, handleRevocation, type EventSubDeps } from './eventsub';
-import type { JobDefinition } from './jobs';
+import {
+  eventSubReconcileJob,
+  eventSubSyncJob,
+  handleAuthorizationRevoke,
+  handleRevocation,
+  type EventSubDeps,
+} from './eventsub';
+import { enqueue, type JobDefinition } from './jobs';
 import { twitchEventJob, twitchEventPruneJob } from './twitch-events';
 
 export interface TwitchMonitoringDeps {
@@ -13,6 +20,7 @@ export interface TwitchMonitoringDeps {
   /** PUBLIC_ORIGIN, whose `/webhooks/twitch` Twitch delivers to. */
   origin: string;
   sql: postgres.Sql;
+  boss: PgBoss;
   alerter: Alerter;
   log: Logger;
 }
@@ -26,6 +34,7 @@ export function twitchJobs({
   env,
   origin,
   sql,
+  boss,
   alerter,
   log,
 }: TwitchMonitoringDeps): JobDefinition<never>[] {
@@ -54,12 +63,20 @@ export function twitchJobs({
     ...(env.TWITCH_API_ORIGIN ? { apiOrigin: env.TWITCH_API_ORIGIN } : {}),
   });
   const eventSub: EventSubDeps = { sql, helix, alerter, clientId, callback, secret };
+  const eventJob = twitchEventJob({
+    sql,
+    handlers: {
+      'user.authorization.revoke': (event) =>
+        handleAuthorizationRevoke(eventSub, event, new Date()),
+      revocation: (event) => handleRevocation(eventSub, event, new Date()),
+    },
+    again: (payload, requestId, startAfterSeconds) =>
+      enqueue(boss, eventJob, payload, requestId, { startAfterSeconds }),
+  });
   return [
-    twitchEventJob({
-      sql,
-      handlers: { revocation: (event) => handleRevocation(eventSub, event, new Date()) },
-    }),
+    eventJob,
     eventSubSyncJob(eventSub),
+    eventSubReconcileJob(eventSub),
     twitchEventPruneJob(sql),
   ];
 }

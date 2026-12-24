@@ -442,6 +442,15 @@ describe('EventSub subscriptions (plan 10.1)', () => {
     );
   });
 
+  it('lists one user’s when asked for them', async () => {
+    const t = twitch([HELIX.subscriptionsPage2]);
+    await t.client.subscriptions({ userId: '141981764' });
+    expect(t.calls()[0]?.url.searchParams.get('user_id')).toBe('141981764');
+    await expect(t.client.subscriptions({ userId: 'mossyrook' })).rejects.toThrow(
+      'not a Twitch ID',
+    );
+  });
+
   it('fails rather than giving part of a list', async () => {
     const t = twitch([HELIX.subscriptionsPage1, HELIX.unavailable, HELIX.unavailable]);
     await expect(t.client.subscriptions()).rejects.toThrow(/did not list/);

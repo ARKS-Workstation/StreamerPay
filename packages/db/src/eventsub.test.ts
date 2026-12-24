@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -5,10 +8,13 @@ import {
   dueEventSubs,
   eventSubGone,
   finishTwitchEvent,
+  forgetTwitchChannel,
   pendingTwitchEvent,
   pruneTwitchEvents,
   recordEventSubMade,
+  watchTwitchChannel,
 } from './eventsub';
+import { MIGRATIONS_DIR } from './migrate';
 import { storeProviderEvent } from './provider-events';
 import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 
@@ -44,7 +50,11 @@ describe('the list of EventSub subscriptions (plan 10.1, migration 0050)', () =>
       INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
       VALUES ('stream.online', ${creatorId}, '100')
     `;
-    await db.sql`INSERT INTO eventsub_subscriptions (type) VALUES ('user.authorization.revoke')`;
+    // The application's own comes with the migration (0051).
+    const own = await db.sql`
+      SELECT wanted, twitch_id FROM eventsub_subscriptions WHERE type = 'user.authorization.revoke'
+    `;
+    expect([...own]).toEqual([{ wanted: true, twitch_id: null }]);
     for (const refused of [
       db.sql`INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
              VALUES ('stream.online', ${creatorId}, '100')`,
@@ -142,6 +152,134 @@ describe('the list of EventSub subscriptions (plan 10.1, migration 0050)', () =>
     await db.sql`UPDATE eventsub_subscriptions SET wanted = false WHERE id = ${id}`;
     await eventSubGone(db.sql, { id, twitchId: null, now: NOW });
     expect(await read(id)).toBeUndefined();
+  });
+});
+
+describe('watching and forgetting a channel (plan 10.1, 10.6)', () => {
+  const db = useMigratedDatabase();
+  const TYPES = ['channel.update', 'stream.offline', 'stream.online'];
+
+  const seedChannel = async (handle: string, twitchUserId: string) => {
+    const { creatorId } = await seedCreator(db.sql, handle);
+    await db.sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via,
+                            verified_at)
+      VALUES (${creatorId}, 'twitch', ${twitchUserId}, ${handle}, 'oauth', now())
+    `;
+    return creatorId;
+  };
+  const watched = async (twitchUserId: string) => {
+    const rows = await db.sql<{ type: string }[]>`
+      SELECT type FROM eventsub_subscriptions WHERE twitch_user_id = ${twitchUserId} AND wanted
+      ORDER BY type
+    `;
+    return rows.map((row) => row.type);
+  };
+  const asTheApp = <T>(body: (tx: Parameters<typeof watchTwitchChannel>[0]) => Promise<T>) =>
+    db.sql.begin(async (tx) => {
+      await tx`SET LOCAL ROLE sp_app`;
+      return body(tx);
+    });
+  const watch = (creatorId: string, twitchUserId: string, now = NOW) =>
+    asTheApp((tx) => watchTwitchChannel(tx, { creatorId, twitchUserId, now }));
+  const forget = (twitchUserId: string, now = NOW) =>
+    asTheApp((tx) => forgetTwitchChannel(tx, { twitchUserId, now }));
+
+  it('puts the three types on the list once, and never a closed account’s', async () => {
+    const creatorId = await seedChannel('watch_once', '201');
+    await watch(creatorId, '201');
+    const settings = 'a'.repeat(16);
+    const confirmed = { type: 'stream.online', twitchUserId: '201', twitchId: 'sub-201', settings };
+    await confirmEventSub(db.sql, { ...confirmed, now: NOW });
+    // Another sign-in leaves a working subscription as it is.
+    await watch(creatorId, '201', minutes(60));
+    expect(await watched('201')).toEqual(TYPES);
+    const [kept] = await db.sql`
+      SELECT twitch_id, confirmed_at, waiting_since FROM eventsub_subscriptions
+      WHERE twitch_user_id = '201' AND type = 'stream.online'
+    `;
+    expect(kept).toEqual({ twitch_id: 'sub-201', confirmed_at: NOW, waiting_since: NOW });
+
+    const closed = await seedChannel('watch_closed', '202');
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${closed}`;
+    await watch(closed, '202');
+    expect(await watched('202')).toEqual([]);
+  });
+
+  it('deletes what watching it stored, and nothing else', async () => {
+    const leaving = await seedChannel('leaving', '210');
+    const staying = await seedChannel('staying', '211');
+    for (const [creatorId, id] of [
+      [leaving, '210'],
+      [staying, '211'],
+    ] as const) {
+      await watch(creatorId, id);
+      await db.sql`
+        INSERT INTO live_status (creator_id, platform, is_live, since)
+        VALUES (${creatorId}, 'twitch', true, ${NOW}), (${creatorId}, 'youtube', false, ${NOW})
+      `;
+      await db.sql`
+        INSERT INTO streams (creator_id, platform, platform_stream_id, started_at, evidence)
+        VALUES (${creatorId}, 'twitch', ${`stream-${id}`}, ${NOW}, '{}')
+      `;
+    }
+    expect(await forget('210', minutes(1))).toBe(true);
+    expect(await watched('210')).toEqual([]);
+    const left = async (creatorId: string) => {
+      const [row] = await db.sql`
+        SELECT (SELECT array_agg(platform ORDER BY platform) FROM live_status
+                WHERE creator_id = c.id) AS live,
+               (SELECT count(*)::int FROM streams WHERE creator_id = c.id) AS streams,
+               (SELECT count(*)::int FROM channels WHERE creator_id = c.id) AS channels
+        FROM creators c WHERE c.id = ${creatorId}
+      `;
+      return row;
+    };
+    expect(await left(leaving)).toEqual({ live: ['youtube'], streams: 0, channels: 1 });
+    expect(await left(staying)).toEqual({ live: ['twitch', 'youtube'], streams: 1, channels: 1 });
+    expect(await watched('211')).toEqual(TYPES);
+    // The worker finds the three to delete at Twitch; word of it a second time changes nothing.
+    const due = await dueEventSubs(db.sql, { now: minutes(1), settings: [], limit: 100 });
+    expect(due.filter((row) => row.twitchUserId === '210' && !row.wanted)).toHaveLength(3);
+    expect(await forget('210')).toBe(false);
+
+    // A later sign-in starts again, with the time it waits counted from then.
+    await watch(leaving, '210', minutes(90));
+    expect(await watched('210')).toEqual(TYPES);
+    const [again] = await db.sql`
+      SELECT DISTINCT waiting_since, next_attempt_at, attempts FROM eventsub_subscriptions
+      WHERE twitch_user_id = '210'
+    `;
+    expect(again).toEqual({
+      waiting_since: minutes(90),
+      next_attempt_at: minutes(90),
+      attempts: 0,
+    });
+  });
+
+  it('takes in the channels proved before there was a list (0051)', async () => {
+    const before = await seedChannel('proved_before', '220');
+    const closed = await seedChannel('closed_before', '221');
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${closed}`;
+    await db.sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via,
+                            verified_at)
+      VALUES (${before}, 'youtube', 'UC0123456789abcdefghijkl', 'x', 'description_code', now())
+    `;
+    const migration = readFileSync(
+      join(MIGRATIONS_DIR, '0051_twitch_channels_watched.sql'),
+      'utf8',
+    );
+    await db.sql`DELETE FROM eventsub_subscriptions`;
+    await db.sql.unsafe(migration);
+    expect(await watched('220')).toEqual(TYPES);
+    expect(await watched('221')).toEqual([]);
+    const [row] = await db.sql`
+      SELECT count(*) FILTER (WHERE twitch_user_id = '220' AND creator_id = ${before})::int AS mine,
+             count(*) FILTER (WHERE creator_id IS NULL)::int AS own
+      FROM eventsub_subscriptions
+    `;
+    expect(row).toEqual({ mine: 3, own: 1 });
   });
 });
 

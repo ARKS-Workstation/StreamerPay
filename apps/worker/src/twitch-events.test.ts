@@ -28,7 +28,8 @@ describe('handling stored Twitch events (plan 3.3, 10.6)', () => {
       },
     }),
   );
-  const context = { log } as unknown as JobContext;
+  const context = { log, requestId: 'req_from_twitch' } as unknown as JobContext;
+  const requeued: unknown[][] = [];
 
   beforeAll(async () => {
     await migrate(db.url);
@@ -45,6 +46,7 @@ describe('handling stored Twitch events (plan 3.3, 10.6)', () => {
 
   beforeEach(async () => {
     lines.length = 0;
+    requeued.length = 0;
     await db.sql`DELETE FROM provider_events`;
   });
 
@@ -57,8 +59,11 @@ describe('handling stored Twitch events (plan 3.3, 10.6)', () => {
       now,
     });
   const online: TwitchEvent = { type: 'stream.online', userId: USER, startedAt: NOW, at: NOW };
+  const again: Parameters<typeof twitchEventJob>[0]['again'] = async (...queued) => {
+    requeued.push(queued);
+  };
   const run = (eventId: string, handlers: TwitchEventHandlers) =>
-    twitchEventJob({ sql, handlers, clock: () => NOW }).handler({ eventId }, context);
+    twitchEventJob({ sql, handlers, again, clock: () => NOW }).handler({ eventId }, context);
   const read = async (eventId: string) => {
     const [row] = await db.sql<{ payload: object; processed_at: Date | null }[]>`
       SELECT payload, processed_at FROM provider_events WHERE event_id = ${eventId}
@@ -99,6 +104,14 @@ describe('handling stored Twitch events (plan 3.3, 10.6)', () => {
     expect(await read('msg-2')).toEqual({ payload: storedTwitchEvent(online), processed_at: null });
     await run('msg-2', { 'stream.online': async () => 'live' });
     expect((await read('msg-2'))?.processed_at).toEqual(NOW);
+  });
+
+  it('looks again later when a handler asks for it, and keeps the event until then', async () => {
+    await store('msg-7', online);
+    await run('msg-7', { 'stream.online': async () => ({ again: 45, why: 'not listed yet' }) });
+    expect(requeued).toEqual([[{ eventId: 'msg-7' }, 'req_from_twitch', 45]]);
+    expect(await read('msg-7')).toEqual({ payload: storedTwitchEvent(online), processed_at: null });
+    expect(lines.join('')).toContain('not listed yet');
   });
 
   it('is done with an event nobody handles, or that cannot be read', async () => {
@@ -146,6 +159,7 @@ describe('handling stored Twitch events (plan 3.3, 10.6)', () => {
       let done = 0;
       const job = twitchEventJob({
         sql,
+        again,
         handlers: {
           'stream.online': async () => {
             running += 1;

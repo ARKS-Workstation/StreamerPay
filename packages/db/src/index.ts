@@ -310,13 +310,15 @@ export {
 } from './licences';
 export {
   confirmEventSub,
-  deleteEventSub,
   dueEventSubs,
   eventSubByTwitchId,
   eventSubGone,
   eventSubHealth,
   expectsTwitchEvent,
   finishTwitchEvent,
+  forgetTwitchChannel,
+  lastTwitchSignIn,
+  listEventSubs,
   pendingTwitchEvent,
   pruneTwitchEvents,
   recordEventSubFailure,
@@ -327,4 +329,5 @@ export {
   type DueEventSub,
   type EventSubHealth,
   type EventSubType,
+  type ListedEventSub,
 } from './eventsub';
