@@ -66,7 +66,7 @@ export interface ChannelCheckDeps {
   sessions: SessionStore;
   limiter: RateLimiter;
   /** Null when no API key is set (development without the owners' project). */
-  youtube: YouTubeApi | null;
+  youtube: Pick<YouTubeApi, 'channel'> | null;
   /** Origins of the checks' stand-ins, whose pictures are taken too; never in production. */
   standIns: readonly string[];
   clientIp: (request: Request) => string | null;

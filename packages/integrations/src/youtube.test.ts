@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { YouTubeStandIn } from './fixtures/youtube-stand-in';
 import { YouTubeApiError, youTubeApi } from './youtube';
 
 const ID = 'UC_x5XG1OV2P6uZZ5FSM9Ttw';
@@ -92,5 +93,143 @@ describe('YouTube channel lookup (plan 9.1, 10.2)', () => {
       fetch: (() => Promise.reject(new Error('ECONNRESET'))) as typeof globalThis.fetch,
     });
     await expect(down.channel({ by: 'id', id: ID })).rejects.toBeInstanceOf(YouTubeApiError);
+  });
+});
+
+describe('YouTube video lookup (plan 10.2)', () => {
+  const VIDEO = 'k3Vq9ZtLw2M';
+  const world = () => {
+    const youTube = new YouTubeStandIn();
+    return { youTube, api: youTubeApi(youTube.settings) };
+  };
+
+  it('reads what a video says, how long it is and whether anyone can find it, in one call', async () => {
+    const { youTube, api } = world();
+    youTube.videos.set(VIDEO, {
+      channelId: ID,
+      title: 'Night Shift: Dubai | all endings',
+      description: 'Line one\nLine two',
+      tags: ['horror', 'night shift dubai'],
+      publishedAt: new Date('2026-12-24T18:00:11Z'),
+      duration: 'PT1H2M3S',
+    });
+    expect(await api.videos([VIDEO, 'g0neG0neG0n', VIDEO])).toEqual([
+      {
+        id: VIDEO,
+        channelId: ID,
+        title: 'Night Shift: Dubai | all endings',
+        description: 'Line one\nLine two',
+        tags: ['horror', 'night shift dubai'],
+        publishedAt: new Date('2026-12-24T18:00:11Z'),
+        durationSeconds: 3723,
+        isPublic: true,
+        broadcast: 'none',
+        scheduledStartAt: null,
+        startedAt: null,
+        endedAt: null,
+      },
+    ]);
+    expect(youTube.calls).toEqual([`videos.list ${VIDEO},g0neG0neG0n`]);
+    expect(await api.videos([])).toEqual([]);
+    expect(youTube.calls).toHaveLength(1);
+  });
+
+  it('knows a stream before, while and after it is on', async () => {
+    const { youTube, api } = world();
+    const [soon, start, end] = ['18:00', '18:04', '20:31'].map(
+      (at) => new Date(`2026-12-24T${at}:00Z`),
+    ) as [Date, Date, Date];
+    const seen = async (video: object) => {
+      youTube.videos.set(VIDEO, { channelId: ID, ...video });
+      const [found] = await api.videos([VIDEO]);
+      return found;
+    };
+    expect(
+      await seen({ broadcast: 'upcoming', scheduledStartAt: soon, duration: 'P0D' }),
+    ).toMatchObject({
+      broadcast: 'upcoming',
+      ...{ scheduledStartAt: soon, startedAt: null, endedAt: null, durationSeconds: null },
+    });
+    expect(
+      await seen({ broadcast: 'live', scheduledStartAt: soon, startedAt: start, duration: 'P0D' }),
+    ).toMatchObject({ broadcast: 'live', startedAt: start, endedAt: null, durationSeconds: null });
+    expect(await seen({ startedAt: start, endedAt: end, duration: 'PT2H27M' })).toMatchObject({
+      broadcast: 'none',
+      ...{ startedAt: start, endedAt: end, durationSeconds: 8820 },
+    });
+  });
+
+  it.each([
+    ['PT45S', 45],
+    ['PT3M', 180],
+    ['PT11H54M59S', 42_899],
+    ['P1DT2H', 93_600],
+    ['P2W', 1_209_600],
+    ['P0D', null],
+    ['PT0S', null],
+    ['12:04', null],
+    ['', null],
+  ])('reads the duration %s', async (duration, expected) => {
+    const { youTube, api } = world();
+    youTube.videos.set(VIDEO, { channelId: ID, duration });
+    expect((await api.videos([VIDEO]))[0]?.durationSeconds).toBe(expected);
+  });
+
+  it('gives an unlisted video as one that is not public, and a private one not at all', async () => {
+    const { youTube, api } = world();
+    youTube.videos.set(VIDEO, { channelId: ID, privacy: 'unlisted' });
+    youTube.videos.set('pr1vatePr1v', { channelId: ID, privacy: 'private' });
+    expect(await api.videos([VIDEO, 'pr1vatePr1v'])).toMatchObject([
+      { id: VIDEO, isPublic: false },
+    ]);
+  });
+
+  it('asks for fifty at a time', async () => {
+    const { youTube, api } = world();
+    const ids = Array.from({ length: 120 }, (_, i) => `v${String(i).padStart(10, 'x')}`);
+    for (const id of ids) youTube.videos.set(id, { channelId: ID });
+    expect((await api.videos(ids)).map(({ id }) => id)).toEqual(ids);
+    expect(youTube.calls).toHaveLength(3);
+  });
+
+  it('passes over an answer that is no video, or not one that was asked for', async () => {
+    const items = [
+      null,
+      { id: VIDEO },
+      { id: 'an0therV1de', snippet: { channelId: ID, title: 'Not asked for' } },
+      { id: 'b0rkedB0rke', snippet: { channelId: ID, tags: 'horror', publishedAt: 'soon' } },
+    ];
+    const api = youTubeApi({
+      apiKey: 'key-key-key-key-key-key',
+      fetch: (() => Promise.resolve(Response.json({ items }))) as typeof globalThis.fetch,
+    });
+    expect(await api.videos([VIDEO, 'b0rkedB0rke'])).toEqual([
+      {
+        ...{ id: 'b0rkedB0rke', channelId: ID, title: '', description: '', tags: [] },
+        ...{ publishedAt: null, durationSeconds: null, isPublic: false, broadcast: 'none' },
+        ...{ scheduledStartAt: null, startedAt: null, endedAt: null },
+      },
+    ]);
+  });
+
+  it('says when the day’s quota is used up, and never an ID in an error', async () => {
+    const { youTube, api } = world();
+    const failure = async (how: string | number | Error) => {
+      youTube.fail(how);
+      const error = await api.videos([VIDEO]).catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(YouTubeApiError);
+      expect(JSON.stringify([String(error), error])).not.toContain(VIDEO);
+      return error as YouTubeApiError;
+    };
+    expect(await failure('quotaExceeded')).toMatchObject({ status: 403, quotaUsedUp: true });
+    expect(await failure('rateLimitExceeded')).toMatchObject({ status: 403, quotaUsedUp: false });
+    expect(await failure(503)).toMatchObject({ status: 503, reason: null, quotaUsedUp: false });
+    expect(await failure(new TypeError('fetch failed'))).toMatchObject({ status: null });
+  });
+
+  it('stops when its caller does', async () => {
+    const { api } = world();
+    const reason = new Error('the job ran out of time');
+    await expect(api.videos([VIDEO], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
   });
 });

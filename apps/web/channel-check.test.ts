@@ -49,7 +49,7 @@ describe('the channel check’s routes', () => {
     youtube.asked = [];
     youtube.down = false;
   });
-  const api: YouTubeApi = {
+  const api: Pick<YouTubeApi, 'channel'> = {
     channel: (ref) => {
       youtube.asked.push(ref);
       if (youtube.down) return Promise.reject(new YouTubeApiError('down', 503));
@@ -64,7 +64,7 @@ describe('the channel check’s routes', () => {
     check: () => Promise.resolve({ allowed: true, retryAfterSeconds: 0 }),
   } as unknown as RateLimiter;
 
-  const routes = (over: { youtube?: YouTubeApi | null; limiter?: RateLimiter } = {}) =>
+  const routes = (over: { youtube?: typeof api | null; limiter?: RateLimiter } = {}) =>
     channelCheckRoutes('/next', () => ({
       sql: app,
       sessions,

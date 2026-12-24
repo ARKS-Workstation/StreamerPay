@@ -28,6 +28,7 @@ import { buildServer, type ApiServer } from '../../api/src/server';
 import { twitchWebhook } from '../../api/src/twitch-webhook';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
+import { seeded, tablesHolding } from './replay';
 import { streamPollJob } from './stream-poll';
 import { twitchEventHandlers } from './twitch';
 import { twitchEventJob } from './twitch-events';
@@ -162,17 +163,6 @@ const OTHER_STREAMS = CHANNELS.flatMap((channel) => channel.streams.map(({ id })
   (id) => !OURS.some((ours) => ours.id === id),
 );
 
-/** A seeded generator (mulberry32), so that an order that failed can be replayed. */
-function seeded(seed: number): () => number {
-  let state = seed * 0x9e3779b1;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
 const settingAt = ({ settings }: Channel, minute: number): Setting => {
   const setting = settings.findLast(({ from }) => from <= minute);
   if (!setting) throw new Error('a channel is always set to something');
@@ -279,23 +269,7 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
   /** Jobs put off, and the minute they are due. */
   let waiting: { id: string; at: number }[] = [];
 
-  const tables = async () => {
-    const found = await db.sql<{ name: string }[]>`
-      SELECT quote_ident(table_schema) || '.' || quote_ident(table_name) AS name
-      FROM information_schema.tables
-      WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')
-    `;
-    return found.map(({ name }) => name);
-  };
-  /** Where any of these words is, in every table of every schema, the job queue's included. */
-  const holding = async (words: readonly string[]): Promise<string[]> => {
-    const each = (await tables()).map(
-      (name) => `SELECT '${name}' AS name WHERE EXISTS (
-        SELECT 1 FROM ${name} t, unnest($1::text[]) w WHERE position(w IN t::text) > 0)`,
-    );
-    const found = await db.sql.unsafe<{ name: string }[]>(each.join(' UNION ALL '), [[...words]]);
-    return found.map(({ name }) => name);
-  };
+  const holding = (words: readonly string[]) => tablesHolding(db.sql, words);
 
   /** Plays the evening in an order that the seed decides; `lost` of its messages never arrive. */
   async function replay(

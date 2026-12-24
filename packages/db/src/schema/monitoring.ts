@@ -66,6 +66,8 @@ export const videos = pgTable('videos', {
     .notNull()
     .references(() => creators.id),
   platform: text('platform', { enum: ['youtube'] }).notNull(),
+  /** The channel it is on (0055). */
+  platformChannelId: text('platform_channel_id').notNull(),
   platformVideoId: text('platform_video_id').notNull(),
   gameId: uuid('game_id').references(() => games.id),
   title: text('title'),

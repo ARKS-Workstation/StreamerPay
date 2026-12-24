@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 
 import type { Alerter } from '@sp/db';
 import { createLogger } from '@sp/domain';
+import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
@@ -20,6 +21,7 @@ const jobsWith = (env: Parameters<typeof youTubeJobs>[0]['env'], origin: string)
     origin,
     // None is used until a job runs.
     sql: undefined as unknown as postgres.Sql,
+    boss: undefined as unknown as PgBoss,
     alerter: undefined as unknown as Alerter,
     log: createLogger(
       { level: 'warn' },
@@ -35,14 +37,15 @@ const jobsWith = (env: Parameters<typeof youTubeJobs>[0]['env'], origin: string)
 };
 
 describe('switching YouTube monitoring on (plan 10.2)', () => {
-  it('runs with the hub’s secret and an address it can reach', () => {
+  it('runs with the API key, the hub’s secret and an address it can reach', () => {
     const { names, lines } = jobsWith(FULL, 'https://staging.example');
-    expect(names).toEqual(['websub-sync']);
+    expect(names).toEqual(['websub-sync', 'youtube-notice', 'youtube-notice-prune']);
     expect(lines).toBe('');
   });
 
   it('is off without one of them, and says which', () => {
     const cases: [Parameters<typeof jobsWith>[0], string, string][] = [
+      [{ ...FULL, YOUTUBE_API_KEY: undefined }, 'https://staging.example', 'YOUTUBE_API_KEY'],
       [{ ...FULL, YOUTUBE_WEBSUB_SECRET: undefined }, 'https://staging.example', 'WEBSUB_SECRET'],
       [FULL, 'http://localhost:3000', 'PUBLIC_ORIGIN'],
     ];
@@ -51,6 +54,7 @@ describe('switching YouTube monitoring on (plan 10.2)', () => {
       expect(names).toEqual([]);
       expect(lines).toContain(missing);
       expect(lines).not.toContain(FULL.YOUTUBE_WEBSUB_SECRET);
+      expect(lines).not.toContain(FULL.YOUTUBE_API_KEY);
     }
   });
 });

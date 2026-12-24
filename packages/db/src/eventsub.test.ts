@@ -7,15 +7,12 @@ import {
   confirmEventSub,
   dueEventSubs,
   eventSubGone,
-  finishTwitchEvent,
   forgetTwitchChannel,
-  pendingTwitchEvent,
-  pruneTwitchEvents,
   recordEventSubMade,
   watchTwitchChannel,
 } from './eventsub';
 import { MIGRATIONS_DIR } from './migrate';
-import { storeProviderEvent } from './provider-events';
+import { finishEvent, pendingEvent, pruneEvents, storeProviderEvent } from './provider-events';
 import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2026-12-24T18:00:00Z');
@@ -297,23 +294,27 @@ describe('stored Twitch events (plan 3.3, 10.6)', () => {
 
   it('forgets what an event said once it is handled, and still knows the message', async () => {
     await store('msg-1');
-    expect(await pendingTwitchEvent(db.sql, 'msg-1')).toEqual({
+    expect(await pendingEvent(db.sql, 'twitch', 'msg-1')).toEqual({
       type: 'stream.online',
       payload: { broadcaster_user_id: '141981764' },
+      receivedAt: NOW,
     });
+    expect(await pendingEvent(db.sql, 'youtube', 'msg-1')).toBeNull();
     await db.sql.begin(async (tx) => {
       await tx`SET LOCAL ROLE sp_app`;
-      await finishTwitchEvent(tx, 'msg-1', minutes(1));
+      await finishEvent(tx, 'youtube', 'msg-1', minutes(1));
+      expect(await pendingEvent(tx, 'twitch', 'msg-1')).not.toBeNull();
+      await finishEvent(tx, 'twitch', 'msg-1', minutes(1));
     });
-    expect(await pendingTwitchEvent(db.sql, 'msg-1')).toBeNull();
+    expect(await pendingEvent(db.sql, 'twitch', 'msg-1')).toBeNull();
     // Handled a second time, it stays as it was.
-    await finishTwitchEvent(db.sql, 'msg-1', minutes(2));
+    await finishEvent(db.sql, 'twitch', 'msg-1', minutes(2));
     const [row] = await db.sql`
       SELECT payload, processed_at FROM provider_events WHERE event_id = 'msg-1'
     `;
     expect(row).toEqual({ payload: {}, processed_at: minutes(1) });
     expect(await store('msg-1')).toBe(false);
-    expect(await pendingTwitchEvent(db.sql, 'msg-none')).toBeNull();
+    expect(await pendingEvent(db.sql, 'twitch', 'msg-none')).toBeNull();
   });
 
   it('is only ever emptied, never rewritten, and never before it is handled', async () => {
@@ -331,27 +332,31 @@ describe('stored Twitch events (plan 3.3, 10.6)', () => {
     ).rejects.toThrow(/permission denied/);
   });
 
-  it('keeps Twitch events for a day, handled or not, and no other provider’s', async () => {
+  it('keeps Twitch’s for a day, YouTube’s for three, handled or not, and others for longer', async () => {
     await store('msg-old', minutes(-25 * 60));
-    await finishTwitchEvent(db.sql, 'msg-old', minutes(-25 * 60));
+    await finishEvent(db.sql, 'twitch', 'msg-old', minutes(-25 * 60));
     await store('msg-stuck', minutes(-25 * 60));
     await store('msg-new', minutes(-23 * 60));
-    await storeProviderEvent(db.sql, {
-      provider: 'resend',
-      eventId: 'msg-mail',
-      type: 'email.bounced',
-      payload: {},
-      now: minutes(-25 * 60),
-    });
-    const pruned = await db.sql.begin(async (tx) => {
-      await tx`SET LOCAL ROLE sp_app`;
-      return pruneTwitchEvents(tx, NOW);
-    });
-    expect(pruned).toEqual({ deleted: 2, unhandled: 1 });
+    const other = (provider: 'resend' | 'youtube', eventId: string, hours: number) =>
+      storeProviderEvent(db.sql, {
+        ...{ provider, eventId, type: 'another', payload: {} },
+        now: minutes(-hours * 60),
+      });
+    await other('resend', 'msg-mail', 73);
+    await other('youtube', 'msg-notice', 71);
+    await other('youtube', 'msg-notice-old', 73);
+    const prune = (provider: 'twitch' | 'youtube') =>
+      db.sql.begin(async (tx) => {
+        await tx`SET LOCAL ROLE sp_app`;
+        return pruneEvents(tx, provider, NOW);
+      });
+    expect(await prune('twitch')).toEqual({ deleted: 2, unhandled: 1 });
+    expect(await prune('youtube')).toEqual({ deleted: 1, unhandled: 1 });
     const left = await db.sql<{ event_id: string }[]>`
-      SELECT event_id FROM provider_events WHERE event_id IN ('msg-old', 'msg-stuck', 'msg-new', 'msg-mail')
+      SELECT event_id FROM provider_events
+      WHERE event_id IN ('msg-old', 'msg-stuck', 'msg-new') OR provider <> 'twitch'
       ORDER BY event_id
     `;
-    expect(left.map((row) => row.event_id)).toEqual(['msg-mail', 'msg-new']);
+    expect(left.map((row) => row.event_id)).toEqual(['msg-mail', 'msg-new', 'msg-notice']);
   });
 });

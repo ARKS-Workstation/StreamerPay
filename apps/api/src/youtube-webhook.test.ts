@@ -1,6 +1,13 @@
 import { Writable } from 'node:stream';
 
-import { forgetYouTubeChannel, migrate, watchYouTubeChannel } from '@sp/db';
+import {
+  forgetYouTubeChannel,
+  migrate,
+  pgBossPolicy,
+  watchYouTubeChannel,
+  YOUTUBE_NOTICE_JOB,
+  YOUTUBE_NOTICE_POLICY,
+} from '@sp/db';
 import {
   FIXTURE_YOUTUBE_CHANNEL as CHANNEL,
   signedNotice,
@@ -13,6 +20,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { startJobQueue, type JobQueue } from './queue';
 import { buildServer, type ApiServer } from './server';
 import { youTubeWebhook } from './youtube-webhook';
 
@@ -22,6 +30,7 @@ const days = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
 describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
   const db = useTestDatabase();
   let sql: postgres.Sql;
+  let queue: JobQueue;
   let app: ApiServer;
   let creatorId: string;
   let callbackId: string;
@@ -35,6 +44,11 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
       connection: { options: '-c role=sp_app' },
       onnotice: () => undefined,
     });
+    queue = await startJobQueue(
+      db.url,
+      [{ name: YOUTUBE_NOTICE_JOB, policy: pgBossPolicy(YOUTUBE_NOTICE_POLICY) }],
+      { onError: () => undefined, pgOptions: '-c role=sp_app' },
+    );
     app = buildServer({
       logStream: new Writable({
         write(chunk: Buffer, _encoding, done) {
@@ -42,7 +56,7 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
           done();
         },
       }),
-      webhooks: youTubeWebhook({ sql, secret: SECRET, clock: () => NOW }),
+      webhooks: youTubeWebhook({ sql, queue, secret: SECRET, clock: () => NOW }),
     });
     const [creator] = await db.sql<{ id: string }[]>`
       WITH u AS (
@@ -57,6 +71,8 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
   beforeEach(async () => {
     lines.length = 0;
     await db.sql`DELETE FROM websub_subscriptions`;
+    await db.sql`DELETE FROM provider_events`;
+    await db.sql`DELETE FROM pgboss.job`;
     await sql.begin((tx) =>
       watchYouTubeChannel(tx, { creatorId, channelId: CHANNEL.id, now: NOW }),
     );
@@ -65,6 +81,7 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
 
   afterAll(async () => {
     await app?.close();
+    await queue?.stop();
     await sql?.end({ timeout: 5 });
   });
 
@@ -154,13 +171,105 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
     expect((await call(webSubCall('denied'), none)).statusCode).toBe(200);
   });
 
-  it('takes a notice signed with our secret, checked on the bytes as they came', async () => {
+  const events = () => db.sql<{ event_id: string; type: string; payload: object }[]>`
+    SELECT event_id, type, payload FROM provider_events WHERE provider = 'youtube'
+    ORDER BY received_at, event_id
+  `;
+  const jobs = () => db.sql<{ data: { requestId: string; payload: object } }[]>`
+    SELECT data FROM pgboss.job WHERE name = ${YOUTUBE_NOTICE_JOB}
+  `;
+
+  it('stores which videos a notice names, and nothing it says of them, and queues its job', async () => {
     const video = { id: 'k3Vq9ZtLw2M', title: 'Ünderground — “night” & <day>' };
-    for (const body of [YOUTUBE_NOTICE.changed(video), YOUTUBE_NOTICE.deleted(video)]) {
-      const response = await post(signedNotice(body));
+    const response = await post(signedNotice(YOUTUBE_NOTICE.changed(video, { id: 'an0therV1de' })));
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ received: true, stored: true });
+    const [event, ...more] = await events();
+    expect(more).toEqual([]);
+    expect(event).toEqual({
+      event_id: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
+      type: 'notice',
+      payload: {
+        channelId: CHANNEL.id,
+        videos: [
+          { videoId: 'k3Vq9ZtLw2M', gone: false },
+          { videoId: 'an0therV1de', gone: false },
+        ],
+      },
+    });
+    const queued = await jobs();
+    expect(queued.map(({ data }) => data)).toEqual([
+      { requestId: response.headers['x-request-id'], payload: { eventId: event?.event_id } },
+    ]);
+
+    await post(signedNotice(YOUTUBE_NOTICE.deleted(video)));
+    expect((await events()).map(({ payload }) => payload)).toContainEqual({
+      channelId: CHANNEL.id,
+      videos: [{ videoId: 'k3Vq9ZtLw2M', gone: true }],
+    });
+  });
+
+  it('stores and queues a notice once, however often and however close together it comes', async () => {
+    const notice = signedNotice(YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M' }));
+    const answers = await Promise.all(Array.from({ length: 6 }, () => post(notice)));
+    answers.push(await post(notice));
+    expect(answers.map((answer) => answer.statusCode)).toEqual(Array(7).fill(200));
+    expect(answers.filter((answer) => answer.json().stored)).toHaveLength(1);
+    expect(await events()).toHaveLength(1);
+    expect(await jobs()).toHaveLength(1);
+    // An edit a minute later is another notice.
+    const later = { id: 'k3Vq9ZtLw2M', updated: '2026-12-24T18:06:00+00:00' };
+    expect((await post(signedNotice(YOUTUBE_NOTICE.changed(later)))).json().stored).toBe(true);
+  });
+
+  it('stores nothing when the job cannot be queued, so that the hub sends it again', async () => {
+    const down = buildServer({
+      logLevel: 'silent',
+      webhooks: youTubeWebhook({
+        sql,
+        queue: { ...queue, send: () => Promise.reject(new Error('no queue')) },
+        secret: SECRET,
+        clock: () => NOW,
+      }),
+    });
+    const { headers, body } = signedNotice(YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M' }));
+    const url = `/webhooks/youtube/${callbackId}`;
+    const refused = await down.inject({ method: 'POST', url, headers, payload: body });
+    expect(refused.statusCode).toBe(500);
+    await down.close();
+    expect(await events()).toEqual([]);
+    expect((await post({ headers, body })).json().stored).toBe(true);
+  });
+
+  it('acknowledges and drops what is of no use to us', async () => {
+    const changed = YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M' });
+    const other = 'UCs0me0nesE1sesChanne1_b';
+    const dropped = async (body: string, id = callbackId) => {
+      const response = await post(signedNotice(body), id);
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toMatchObject({ received: true });
-    }
+      expect(response.json()).toMatchObject({ received: true, stored: false });
+    };
+    // An address that is not one of ours, or never was one.
+    await dropped(changed, '3f0c7a52-6a0e-4d0c-9d1c-5b1f6a7e8c90');
+    await dropped(changed, 'not-an-id');
+    // A video of another channel, and what is no notice at all.
+    await dropped(YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M', channelId: other }));
+    await dropped('<feed xmlns="http://www.w3.org/2005/Atom"/>');
+    await dropped('not xml');
+    await dropped('');
+    // A channel we have stopped watching, while the hub still delivers.
+    await forget();
+    await dropped(changed);
+    expect(await events()).toEqual([]);
+    expect(await jobs()).toEqual([]);
+  });
+
+  it('stores nothing once the account is closed', async () => {
+    await db.sql`UPDATE creators SET status = 'closed'`;
+    const response = await post(signedNotice(YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M' })));
+    await db.sql`UPDATE creators SET status = 'active'`;
+    expect(response.json()).toMatchObject({ received: true, stored: false });
+    expect(await events()).toEqual([]);
   });
 
   it('refuses a notice that is not signed, or not with our secret', async () => {
@@ -177,13 +286,16 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
       expect(response.statusCode).toBe(400);
       expect(response.json().error.code).toBe('invalid_signature');
     }
+    expect(await events()).toEqual([]);
   });
 
-  it('logs neither its address, the channel nor the secret', async () => {
+  it('logs neither its address, the channel, the video nor the secret', async () => {
     await call(webSubCall('subscribe'));
     await call(webSubCall('denied'));
     await call(webSubCall('subscribe'), 'not-an-id');
     await post(signedNotice(YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M' })));
+    await post(signedNotice(YOUTUBE_NOTICE.deleted({ id: 'k3Vq9ZtLw2M' })));
+    await post(signedNotice('<feed>k3Vq9ZtLw2M'));
     await post(signedNotice('<feed/>', { signature: 'sha1=00' }));
     const log = lines.join('');
     expect(log).toContain('/webhooks/youtube[redacted]');

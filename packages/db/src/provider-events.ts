@@ -152,3 +152,62 @@ export async function pruneProviderEvents(
   `;
   return deleted.count;
 }
+
+/** Those who tell us what our streamers' channels do. Theirs are the events of `/webhooks`. */
+export type ChannelProvider = 'twitch' | 'youtube';
+
+export interface PendingEvent {
+  type: string;
+  payload: unknown;
+  receivedAt: Date;
+}
+
+/** A stored event nobody has handled yet; null when it has been, or is not there. */
+export async function pendingEvent(
+  sql: postgres.Sql | postgres.TransactionSql,
+  provider: ChannelProvider,
+  eventId: string,
+): Promise<PendingEvent | null> {
+  const [event] = await sql<PendingEvent[]>`
+    SELECT type, payload, received_at AS "receivedAt" FROM provider_events
+    WHERE provider = ${provider} AND event_id = ${eventId} AND processed_at IS NULL
+  `;
+  return event ?? null;
+}
+
+/**
+ * Marks an event handled and forgets what it said (10.6). The row stays for its message ID alone,
+ * so a repeat is still known for one.
+ */
+export async function finishEvent(
+  sql: postgres.Sql | postgres.TransactionSql,
+  provider: ChannelProvider,
+  eventId: string,
+  now: Date,
+): Promise<void> {
+  await sql`
+    UPDATE provider_events SET processed_at = ${now}, payload = '{}'
+    WHERE provider = ${provider} AND event_id = ${eventId} AND processed_at IS NULL
+  `;
+}
+
+/**
+ * For how many hours they are kept, handled or not. Twitch's: a repeat is refused by its time after
+ * ten minutes, and what a channel did yesterday is of no use to anyone. YouTube's may have to wait
+ * for the next day's quota.
+ */
+export const EVENT_RETENTION_HOURS: Record<ChannelProvider, number> = { twitch: 24, youtube: 72 };
+
+/** Deletes the events that are older than that. */
+export async function pruneEvents(
+  sql: postgres.Sql | postgres.TransactionSql,
+  provider: ChannelProvider,
+  now: Date,
+): Promise<{ deleted: number; unhandled: number }> {
+  const cutoff = new Date(now.getTime() - EVENT_RETENTION_HOURS[provider] * 3_600_000);
+  const rows = await sql<{ unhandled: boolean }[]>`
+    DELETE FROM provider_events WHERE provider = ${provider} AND received_at < ${cutoff}
+    RETURNING processed_at IS NULL AS unhandled
+  `;
+  return { deleted: rows.length, unhandled: rows.filter((row) => row.unhandled).length };
+}

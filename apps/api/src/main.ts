@@ -16,6 +16,8 @@ import {
   RESEND_EVENT_POLICY,
   TWITCH_EVENT_JOB,
   TWITCH_EVENT_POLICY,
+  YOUTUBE_NOTICE_JOB,
+  YOUTUBE_NOTICE_POLICY,
 } from '@sp/db';
 import { createLogger, loadKeyrings, rateLimitHash } from '@sp/domain';
 import { loadLicenceKeys } from '@sp/domain/game';
@@ -75,6 +77,7 @@ const queue = await startJobQueue(
   [
     { name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) },
     { name: TWITCH_EVENT_JOB, policy: pgBossPolicy(TWITCH_EVENT_POLICY) },
+    { name: YOUTUBE_NOTICE_JOB, policy: pgBossPolicy(YOUTUBE_NOTICE_POLICY) },
   ],
   {
     ...(env.DATABASE_CA_CERT ? { ca: env.DATABASE_CA_CERT } : {}),
@@ -97,7 +100,7 @@ const app = buildServer({
   webhooks: (scope) => {
     if (resendSecret) resendWebhook({ sql, queue, secret: resendSecret })(scope);
     if (twitchSecret) twitchWebhook({ sql, queue, secret: twitchSecret })(scope);
-    if (youTubeSecret) youTubeWebhook({ sql, secret: youTubeSecret })(scope);
+    if (youTubeSecret) youTubeWebhook({ sql, queue, secret: youTubeSecret })(scope);
   },
   publicOrigin: publicOrigin(env),
   ...(licenceKeys

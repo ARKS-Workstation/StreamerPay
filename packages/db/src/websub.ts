@@ -46,7 +46,18 @@ export async function forgetYouTubeChannel(
   `;
   if (!row) return false;
   await tx`DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'youtube'`;
+  await tx`DELETE FROM videos WHERE platform_channel_id = ${channelId}`;
   return true;
+}
+
+/** Whose uploads the notices to this address are about; null when we do not watch them any more. */
+export async function noticedChannel(sql: Sql, callbackId: string): Promise<string | null> {
+  const [row] = await sql<{ channelId: string }[]>`
+    SELECT s.channel_id AS "channelId"
+    FROM websub_subscriptions s JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
+    WHERE s.callback_id = ${callbackId} AND s.wanted
+  `;
+  return row?.channelId ?? null;
 }
 
 /** A subscription there is something to ask the hub about. */

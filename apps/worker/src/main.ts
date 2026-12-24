@@ -161,7 +161,7 @@ await registerJobs(
     // After the send job, whose queue its messages go to.
     sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
-    ...youTubeJobs({ env: youTubeEnv, origin, sql, alerter, log }),
+    ...youTubeJobs({ env: youTubeEnv, origin, sql, boss, alerter, log }),
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     queueRulesJob(sql),

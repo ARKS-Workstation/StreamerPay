@@ -17,6 +17,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import type { JobQueue } from '../../api/src/queue';
 import { buildServer, type ApiServer } from '../../api/src/server';
 import { youTubeWebhook } from '../../api/src/youtube-webhook';
 import { syncWebSub, type WebSubDeps } from './websub';
@@ -51,7 +52,8 @@ describe('keeping our WebSub subscriptions at the hub (plan 10.2, 3.8)', () => {
     // The real callback: what the hub hears is what our api answers.
     api = buildServer({
       logLevel: 'silent',
-      webhooks: youTubeWebhook({ sql, secret: SECRET, clock }),
+      // No notice comes here, so nothing is queued.
+      webhooks: youTubeWebhook({ sql, queue: {} as JobQueue, secret: SECRET, clock }),
     });
   }, DATABASE_HOOK_TIMEOUT_MS);
 

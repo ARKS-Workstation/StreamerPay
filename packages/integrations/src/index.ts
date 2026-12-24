@@ -100,6 +100,7 @@ export {
   type YouTubeApi,
   type YouTubeChannel,
   type YouTubeSettings,
+  type YouTubeVideo,
 } from './youtube';
 export {
   twitchAppToken,
@@ -193,3 +194,10 @@ export {
   type WebSubRequest,
   type WebSubSignatureCheck,
 } from './youtube-websub';
+export {
+  readStoredNotice,
+  readYouTubeNotice,
+  youTubeNoticeKey,
+  type NoticedVideo,
+  type YouTubeNotice,
+} from './youtube-notice';

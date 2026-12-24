@@ -22,7 +22,7 @@ const escaped = (text: string): string =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 /** A video in a notice, as its feed has it. */
-export interface NoticedVideo {
+export interface FeedVideo {
   id: string;
   title?: string;
   channelId?: string;
@@ -30,7 +30,7 @@ export interface NoticedVideo {
   updated?: string;
 }
 
-const entry = (video: NoticedVideo) => {
+const entry = (video: FeedVideo) => {
   const channelId = video.channelId ?? FIXTURE_YOUTUBE_CHANNEL.id;
   return `
  <entry>
@@ -51,12 +51,12 @@ const entry = (video: NoticedVideo) => {
 /** The bodies the hub posts. */
 export const YOUTUBE_NOTICE = {
   /** A video was published, or its title or description was changed: nothing says which. */
-  changed: (...videos: NoticedVideo[]): string =>
+  changed: (...videos: FeedVideo[]): string =>
     `<?xml version='1.0' encoding='UTF-8'?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom"><link rel="hub" href="https://pubsubhubbub.appspot.com"/><link rel="self" href="${youTubeFeed(videos[0]?.channelId ?? FIXTURE_YOUTUBE_CHANNEL.id)}"/><title>YouTube video feed</title><updated>${videos[0]?.updated ?? '2026-12-24T18:04:03.121530812+00:00'}</updated>${videos.map(entry).join('')}</feed>
 `,
   /** A video was deleted, or made private. */
-  deleted: ({ id, channelId = FIXTURE_YOUTUBE_CHANNEL.id, updated }: NoticedVideo): string =>
+  deleted: ({ id, channelId = FIXTURE_YOUTUBE_CHANNEL.id, updated }: FeedVideo): string =>
     `<?xml version='1.0' encoding='UTF-8'?>
 <feed xmlns:at="http://purl.org/atompub/tombstones/1.0" xmlns="http://www.w3.org/2005/Atom"><at:deleted-entry ref="yt:video:${id}" when="${updated ?? '2026-12-24T18:30:00.000000+00:00'}">
   <link href="https://www.youtube.com/watch?v=${id}"/>

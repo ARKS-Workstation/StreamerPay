@@ -102,47 +102,6 @@ export async function lastTwitchSignIn(sql: Sql, twitchUserId: string): Promise<
   return row?.at ?? null;
 }
 
-/** A stored event nobody has handled yet; null when it has been, or is not there. */
-export async function pendingTwitchEvent(
-  sql: Sql,
-  eventId: string,
-): Promise<{ type: string; payload: unknown } | null> {
-  const [event] = await sql<{ type: string; payload: unknown }[]>`
-    SELECT type, payload FROM provider_events
-    WHERE provider = 'twitch' AND event_id = ${eventId} AND processed_at IS NULL
-  `;
-  return event ?? null;
-}
-
-/**
- * Marks an event handled and forgets what it said (10.6). The row stays for its message ID alone,
- * so a repeat is still known for one.
- */
-export async function finishTwitchEvent(sql: Sql, eventId: string, now: Date): Promise<void> {
-  await sql`
-    UPDATE provider_events SET processed_at = ${now}, payload = '{}'
-    WHERE provider = 'twitch' AND event_id = ${eventId} AND processed_at IS NULL
-  `;
-}
-
-/**
- * Events are kept for a day, handled or not: a repeat is refused by its time after ten minutes,
- * and what a channel did yesterday is of no use to anyone.
- */
-export const TWITCH_EVENT_RETENTION_HOURS = 24;
-
-export async function pruneTwitchEvents(
-  sql: Sql,
-  now: Date,
-): Promise<{ deleted: number; unhandled: number }> {
-  const cutoff = new Date(now.getTime() - TWITCH_EVENT_RETENTION_HOURS * 3_600_000);
-  const rows = await sql<{ unhandled: boolean }[]>`
-    DELETE FROM provider_events WHERE provider = 'twitch' AND received_at < ${cutoff}
-    RETURNING processed_at IS NULL AS unhandled
-  `;
-  return { deleted: rows.length, unhandled: rows.filter((row) => row.unhandled).length };
-}
-
 /** A subscription there is something to do about at Twitch. */
 export interface DueEventSub {
   id: string;

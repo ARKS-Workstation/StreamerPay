@@ -24,7 +24,8 @@ export {
   WEBSUB_FIXTURE_SECRET,
   webSubCall,
   YOUTUBE_NOTICE,
+  type FeedVideo,
   type HubRequest,
-  type NoticedVideo,
   type SignedNotice,
 } from './youtube-websub';
+export { YouTubeStandIn, type HostedVideo } from './youtube-stand-in';

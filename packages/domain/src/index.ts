@@ -268,3 +268,11 @@ export {
   notifyToken,
   notifyTokenHash,
 } from './notify';
+export {
+  matchVideo,
+  type VideoMatch,
+  type VideoReason,
+  type VideoSignal,
+  type VideoWords,
+} from './video-match';
+export { nextQuotaDay, quotaDay } from './youtube-quota';

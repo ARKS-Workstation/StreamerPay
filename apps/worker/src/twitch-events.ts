@@ -1,7 +1,7 @@
 import {
-  finishTwitchEvent,
-  pendingTwitchEvent,
-  pruneTwitchEvents,
+  finishEvent,
+  pendingEvent,
+  pruneEvents,
   TWITCH_EVENT_JOB,
   TWITCH_EVENT_POLICY,
 } from '@sp/db';
@@ -50,7 +50,7 @@ export const twitchEventJob = ({
     // Streams start on the hour: a queue that takes one event every two seconds would fall behind.
     concurrency: 4,
     handler: async ({ eventId }, context) => {
-      const stored = await pendingTwitchEvent(sql, eventId);
+      const stored = await pendingEvent(sql, 'twitch', eventId);
       if (!stored) {
         context.log.info({ eventId }, 'no Twitch event to handle');
         return;
@@ -65,7 +65,7 @@ export const twitchEventJob = ({
         context.log.info({ eventId, type, outcome: outcome.why }, 'a Twitch event waits');
         return;
       }
-      await finishTwitchEvent(sql, eventId, clock());
+      await finishEvent(sql, 'twitch', eventId, clock());
       context.log.info({ eventId, type, outcome }, 'handled a Twitch event');
     },
   });
@@ -78,7 +78,7 @@ export const twitchEventPruneJob = (sql: postgres.Sql, clock: () => Date = () =>
     retryLimit: 2,
     retryDelaySeconds: 60,
     handler: async (_payload, context) => {
-      const pruned = await pruneTwitchEvents(sql, clock());
+      const pruned = await pruneEvents(sql, 'twitch', clock());
       context.log.info(pruned, 'pruned day-old Twitch events');
     },
   });

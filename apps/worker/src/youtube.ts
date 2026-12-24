@@ -1,42 +1,61 @@
 import type { YouTubeMonitoringEnvironment } from '@sp/config';
 import type { Alerter } from '@sp/db';
 import type { Logger } from '@sp/domain';
-import { webSubCallbacks, webSubHub } from '@sp/integrations';
+import { webSubCallbacks, webSubHub, youTubeApi } from '@sp/integrations';
+import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 
-import type { JobDefinition } from './jobs';
+import { enqueue, type JobDefinition } from './jobs';
 import { webSubSyncJob } from './websub';
+import { youTubeNoticeJob, youTubeNoticePruneJob } from './youtube-notices';
 
 export interface YouTubeMonitoringDeps {
   env: YouTubeMonitoringEnvironment;
   /** PUBLIC_ORIGIN, whose `/webhooks/youtube` the hub delivers to. */
   origin: string;
   sql: postgres.Sql;
+  boss: PgBoss;
   alerter: Alerter;
   log: Logger;
 }
 
 /**
- * The jobs that watch our streamers' YouTube channels (plan 10.2). They need the secret the hub
- * signs with and an address it can reach; without either (production refuses to start then)
- * monitoring is off, and the log says what is missing.
+ * The jobs that watch our streamers' YouTube channels (plan 10.2). They need the API key that looks
+ * videos up, the secret the hub signs with and an address it can reach; without any of these (which
+ * production refuses to start with) monitoring is off, and the log says what is missing.
  */
 export function youTubeJobs({
   env,
   origin,
   sql,
+  boss,
   alerter,
   log,
 }: YouTubeMonitoringDeps): JobDefinition<never>[] {
-  const { YOUTUBE_WEBSUB_SECRET: secret } = env;
+  const { YOUTUBE_API_KEY: apiKey, YOUTUBE_WEBSUB_SECRET: secret } = env;
   const callbacks = webSubCallbacks(origin);
-  if (!secret || !callbacks) {
+  if (!apiKey || !secret || !callbacks) {
     const missing = [
+      ...(apiKey ? [] : ['YOUTUBE_API_KEY']),
       ...(secret ? [] : ['YOUTUBE_WEBSUB_SECRET']),
       ...(callbacks ? [] : ['a PUBLIC_ORIGIN on https']),
     ];
     log.warn({ missing }, 'YouTube monitoring is off');
     return [];
   }
-  return [webSubSyncJob({ sql, hub: webSubHub(), alerter, callbacks, secret })];
+  const youTube = youTubeApi({
+    apiKey,
+    ...(env.YOUTUBE_API_ORIGIN ? { apiOrigin: env.YOUTUBE_API_ORIGIN } : {}),
+  });
+  const noticeJob = youTubeNoticeJob({
+    sql,
+    youTube,
+    again: (payload, requestId, startAfterSeconds) =>
+      enqueue(boss, noticeJob, payload, requestId, { startAfterSeconds }),
+  });
+  return [
+    noticeJob,
+    webSubSyncJob({ sql, hub: webSubHub(), alerter, callbacks, secret }),
+    youTubeNoticePruneJob(sql),
+  ];
 }
