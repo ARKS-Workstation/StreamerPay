@@ -98,3 +98,21 @@ export {
   type YouTubeChannel,
   type YouTubeSettings,
 } from './youtube';
+export {
+  twitchAppToken,
+  TwitchRateLimitedError,
+  type CallOptions,
+  type TwitchAppSettings,
+  type TwitchAppToken,
+} from './twitch-app';
+export {
+  twitchHelix,
+  type CreatedSubscription,
+  type EventSubCost,
+  type EventSubSubscription,
+  type HelixStream,
+  type HelixUser,
+  type NewSubscription,
+  type TwitchHelix,
+  type TwitchHelixSettings,
+} from './twitch-helix';
