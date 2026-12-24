@@ -1,0 +1,277 @@
+/*
+ * The founder queue (design 7.2 Queue split view): the list (400px) beside the open item, whose
+ * decisions stay in a fixed footer. Below lg one of the two shows at a time. What an item holds is
+ * written by strangers: every block here wraps anywhere, and long text scrolls inside its own box.
+ */
+
+/* What was just decided; empty, it takes no room. */
+.status p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+  align-items: center;
+  margin-block: 0 var(--sp-space-24);
+}
+
+.status svg {
+  flex: none;
+  color: var(--sp-success);
+}
+
+.page {
+  gap: var(--sp-space-24);
+  max-width: none;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-24);
+  align-items: baseline;
+}
+
+.top > :last-child {
+  margin-inline-start: auto;
+}
+
+.split {
+  display: grid;
+  gap: var(--sp-space-24);
+  min-width: 0;
+}
+
+.list ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list {
+  min-width: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+.list li + li {
+  border-top: 1px solid var(--sp-border);
+}
+
+.row {
+  display: grid;
+  gap: var(--sp-space-4);
+  padding: var(--sp-space-12) var(--sp-space-16);
+  color: var(--sp-text);
+  text-decoration: none;
+}
+
+/* The list may scroll, which would cut off a ring drawn outside the row. */
+.row:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--sp-focus);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background-color: var(--sp-surface-2);
+  }
+
+  .row:hover .rowTitle {
+    text-decoration: underline;
+  }
+}
+
+.rowKind,
+.rowNote {
+  color: var(--sp-text-2);
+}
+
+.rowKind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.rowTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  display: grid;
+  gap: var(--sp-space-24);
+  align-content: start;
+  min-width: 0;
+  max-width: 800px;
+}
+
+.header {
+  display: grid;
+  gap: var(--sp-space-12);
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-12);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+.title {
+  overflow-wrap: anywhere;
+}
+
+/* Focused from code when an item opens: not controls, so no ring (base.css). */
+.title:focus,
+.empty:focus {
+  outline: none;
+}
+
+.rule {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.rule svg {
+  flex: none;
+  margin-top: var(--sp-space-4);
+  color: var(--sp-text-2);
+}
+
+.outcome {
+  display: grid;
+  gap: var(--sp-space-8);
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+  overflow-wrap: anywhere;
+}
+
+.evidence {
+  display: grid;
+  gap: var(--sp-space-12);
+  min-width: 0;
+}
+
+.section {
+  min-width: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+/* The footer floats over the end of the page: what the keyboard reaches stays above it. */
+.section summary,
+.text {
+  scroll-margin-block-end: var(--sp-space-96);
+}
+
+.section summary {
+  padding: var(--sp-space-12) var(--sp-space-16);
+  border-radius: var(--sp-radius-lg);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.section summary h3 {
+  display: inline;
+}
+
+.text {
+  max-height: 360px;
+  margin: 0;
+  padding: 0 var(--sp-space-16) var(--sp-space-16);
+  overflow: hidden auto;
+  border-radius: var(--sp-radius-lg);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.rows {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin: 0;
+  padding: 0 var(--sp-space-16) var(--sp-space-16);
+}
+
+.rows > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--sp-space-16);
+}
+
+.rows dt {
+  color: var(--sp-text-2);
+  overflow-wrap: anywhere;
+}
+
+.rows dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+  padding: var(--sp-space-12) 0;
+  border-top: 1px solid var(--sp-border);
+  background-color: var(--sp-bg);
+}
+
+.pager {
+  display: flex;
+  gap: var(--sp-space-16);
+}
+
+/* Below lg: the list, or the item a founder picked. */
+@media (max-width: 1023.98px) {
+  .split[data-picked='true'] .list,
+  .split[data-picked='true'] .empty,
+  .detail[data-picked='false'] {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .split {
+    grid-template-columns: min(400px, 40%) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .split .list {
+    position: sticky;
+    top: var(--sp-space-16);
+    max-height: calc(100dvh - var(--sp-space-32));
+    overflow-y: auto;
+  }
+
+  /* The item beside the list: a 2px accent bar on its left (7.1). */
+  .row[data-shown] {
+    background-color: var(--sp-surface-2);
+  }
+
+  .row[data-shown]:not(:focus-visible) {
+    box-shadow: inset 2px 0 0 var(--sp-accent-edge);
+  }
+
+  .back {
+    display: none;
+  }
+}

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { expect, test, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { issueConsoleInvite } from '@sp/db';
 
@@ -266,11 +268,25 @@ test('has no accessibility violations on sign-in, registration, account and a se
 });
 
 test('no console page is wider than a phone', async ({ browser }) => {
+  // Decided already, so it never waits in the queue that `console-queue.e2e.ts` counts.
+  const item = await withAdmin(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO founder_queue_items (kind, subject, evidence, status, resolution, resolved_by,
+                                       resolved_at)
+      VALUES ('support', ${`support_thread:${randomUUID()}`},
+              ${sql.json({ summary: 'W'.repeat(200) })}, 'resolved', 'close',
+              ${e2eState().founderUserId}, now())
+      RETURNING id
+    `;
+    return row?.id ?? '';
+  });
   const context = await asFounder(browser, { viewport: { width: 375, height: 812 } });
   const page = await context.newPage();
   const wide: Record<string, number> = {};
   for (const path of [
     '/console/queue',
+    `/console/queue/${item}`,
+    '/console/queue/decided',
     '/console/leads',
     '/console/messages',
     '/console/switches',

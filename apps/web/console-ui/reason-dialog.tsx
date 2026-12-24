@@ -6,7 +6,8 @@ import { useState, type ReactNode } from 'react';
 /**
  * A console change that needs a reason (plan 3.8, design 7.2): the dialog restates exactly what
  * happens, asks why (it goes in the audit log), and the confirm button repeats the verb. Focus
- * starts in the reason; Esc or Cancel changes nothing.
+ * starts in the reason; Esc or Cancel changes nothing. `children` go above the reason: a question
+ * the change needs answered.
  */
 export function ReasonDialog({
   open,
@@ -15,6 +16,8 @@ export function ReasonDialog({
   restatement,
   confirmLabel,
   destructive = false,
+  reasonOptional = false,
+  children,
   onConfirm,
 }: {
   open: boolean;
@@ -23,8 +26,14 @@ export function ReasonDialog({
   restatement: ReactNode;
   confirmLabel: string;
   destructive?: boolean;
-  /** Returns an error to show, or nothing when the change is made. */
-  onConfirm: (reason: string) => Promise<string | undefined>;
+  /** The change can go ahead without one; `onConfirm` then gets an empty string. */
+  reasonOptional?: boolean;
+  children?: ReactNode;
+  /**
+   * Returns an error to show, `false` when `children` show what is missing, or nothing when the
+   * change is made.
+   */
+  onConfirm: (reason: string) => Promise<string | false | undefined>;
 }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -38,14 +47,17 @@ export function ReasonDialog({
     }
   };
   const confirm = async () => {
-    if (!reason.trim()) {
+    // One line: the audit log takes no line breaks.
+    const why = reason.trim().replace(/\s+/g, ' ');
+    if (!why && !reasonOptional) {
       setError('Say why, for the audit log.');
       return;
     }
     setBusy(true);
     setError(null);
-    const problem = await onConfirm(reason.trim());
+    const problem = await onConfirm(why);
     setBusy(false);
+    if (problem === false) return;
     if (problem) {
       setError(problem);
       return;
@@ -74,8 +86,9 @@ export function ReasonDialog({
         </>
       }
     >
+      {children}
       <TextArea
-        label="Reason"
+        label={reasonOptional ? 'Reason (optional)' : 'Reason'}
         help="Goes in the audit log, with your name."
         value={reason}
         maxLength={500}

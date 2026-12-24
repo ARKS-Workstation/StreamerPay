@@ -14,11 +14,6 @@ export interface PlannedSection {
  * when its page lands: its own route then takes the path, ahead of `[section]`.
  */
 export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
-  queue: {
-    label: 'Queue',
-    arrives: 'M1b.1b',
-    what: 'The weekly digest of everything that needs a person, with the evidence: release, confirm, approve or reply.',
-  },
   creators: {
     label: 'Creators',
     arrives: 'M1b.38a',

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-import { agreeToTerms, issueConsoleInvite, issueCreatorCode } from '@sp/db';
+import { agreeToTerms, issueConsoleInvite, issueCreatorCode, openQueueItem } from '@sp/db';
 import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../lib/creator-terms';
@@ -42,6 +42,8 @@ const PAGES: readonly {
   after?: string;
   /** Only this part of the page: one state of it, when the rest is in another image. */
   only?: string;
+  /** With items in the founder queue; `item` opens the refund review among them. */
+  queue?: 'list' | 'item';
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -91,7 +93,11 @@ const PAGES: readonly {
   { name: 'console', path: '/console/dev', founder: true },
   { name: 'console-sign-in', path: '/console/sign-in' },
   { name: 'console-register', path: '/console/register', invite: true },
-  { name: 'console-section', path: '/console/queue', founder: true },
+  // The section that arrives last, so this one stays as it is longest.
+  { name: 'console-section', path: '/console/payouts', founder: true },
+  { name: 'console-queue', path: '/console/queue', founder: true },
+  { name: 'console-queue-list', path: '/console/queue', founder: true, queue: 'list' },
+  { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
@@ -181,6 +187,48 @@ async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string>
   }
   return userId;
 }
+/** Puts three items in the founder queue, opened on a fixed day; returns the refund review's ID. */
+async function fillQueue(): Promise<string> {
+  const now = new Date('2026-11-02T09:00:00Z');
+  return withAdmin(async (sql) => {
+    await openQueueItem(sql, {
+      kind: 'fraud_flag',
+      subject: 'code:visual',
+      evidence: {
+        summary: 'Eight sales in an hour through one code, from two cards',
+        facts: [{ label: 'Code', value: { code: 'MAYA' } }],
+      },
+      now,
+    });
+    await openQueueItem(sql, {
+      kind: 'reply',
+      subject: 'inbound_reply:visual',
+      evidence: { why: 'It mentions a lawyer', category: 'other', topics: ['legal'] },
+      now,
+    });
+    const refund = await openQueueItem(sql, {
+      kind: 'review_refund',
+      subject: 'refund:visual',
+      evidence: {
+        order_id: '01890a5d-ac96-774b-bcce-b302099a8057',
+        game: 'The horror game',
+        amount_cents: 2699,
+        paid_at: '2026-10-30T20:15:00Z',
+        path: 'not_working',
+        minutes_played: 12,
+        earlier_refunds: 0,
+        flagged: false,
+        message: 'It crashes on the loading screen every time.\nI tried two computers.',
+        attached: [{ heading: 'System', text: 'Windows 11, 16 GB, driver 572.16' }],
+      },
+      now,
+    });
+    return refund.id;
+  });
+}
+/** A server kept between local runs may hold items other checks left. */
+const emptyQueue = () =>
+  withAdmin((sql) => sql`DELETE FROM founder_queue_items WHERE status = 'open'`);
 
 // In this order, in one worker, after one invite made up front: the console's owners list (and
 // so the account page) is the same on every run.
@@ -190,6 +238,7 @@ const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const creators = new Map<Agreed, string>();
 test.beforeAll(async () => {
+  await emptyQueue();
   for (const { step, id } of await withAdmin(
     (sql) =>
       sql<{ step: string; id: string }[]>`
@@ -223,21 +272,9 @@ test.beforeAll(async () => {
 
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [375, 1440] as const) {
-    for (const {
-      name,
-      path,
-      founder,
-      channelCheck,
-      creator,
-      invite,
-      mask,
-      unsubscribe,
-      variantStep,
-      firstScreen,
-      press,
-      after,
-      only,
-    } of PAGES) {
+    // Each option is read where it is used, not listed here, so that two changes that add one each
+    // do not meet on this line.
+    for (const { name, path, ...shot } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
           viewport: { width, height: 900 },
@@ -247,15 +284,15 @@ for (const theme of ['dark', 'light'] as const) {
         };
         const cookies = { sp_theme: theme, tz: 'UTC' };
         // The console is for a signed-in founder (the seeded one, who has no passkey yet).
-        const person = channelCheck
-          ? { userId: checkers.get(channelCheck), method: 'google' as const }
-          : { userId: creator && creators.get(creator), method: 'twitch' as const };
-        const context = founder
+        const person = shot.channelCheck
+          ? { userId: checkers.get(shot.channelCheck), method: 'google' as const }
+          : { userId: shot.creator && creators.get(shot.creator), method: 'twitch' as const };
+        const context = shot.founder
           ? await asFounder(browser, { ...options, cookies })
           : person.userId
             ? await signedIn(browser, person.userId, person.method, { ...options, cookies })
             : await browser.newContext(options);
-        if (!founder && !person.userId) {
+        if (!shot.founder && !person.userId) {
           await context.addCookies(
             Object.entries(cookies).map(([name, value]) => ({
               name,
@@ -266,21 +303,26 @@ for (const theme of ['dark', 'light'] as const) {
           );
         }
         const page = await context.newPage();
-        const token = invite ? inviteToken : null;
-        const query = unsubscribe ? `?t=${e2eState().unsubscribeTokens[unsubscribe]}` : '';
-        const variant = variantStep ? (variantIds.get(variantStep) ?? '') : '';
-        if (after) await page.goto(after);
-        await page.goto(token ? `${path}#${token}` : `${path}${variant}${query}`);
+        const token = shot.invite ? inviteToken : null;
+        const query = shot.unsubscribe
+          ? `?t=${e2eState().unsubscribeTokens[shot.unsubscribe]}`
+          : '';
+        const variant = shot.variantStep ? (variantIds.get(shot.variantStep) ?? '') : '';
+        const item = shot.queue ? await fillQueue() : '';
+        if (shot.after) await page.goto(shot.after);
+        const address = `${path}${variant}${shot.queue === 'item' ? item : ''}`;
+        await page.goto(token ? `${path}#${token}` : `${address}${query}`);
         // The review page's email frames have rendered.
-        for (const frame of variantStep ? [600, 375] : []) {
+        for (const frame of shot.variantStep ? [600, 375] : []) {
           await expect(
             page
               .frameLocator(`iframe[title="The email at ${frame}px, light"]`)
               .getByRole('link', { name: 'Sign in with Twitch or YouTube' }),
           ).toBeVisible();
         }
-        if (invite)
+        if (shot.invite)
           await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
+        const { press } = shot;
         if (press) {
           await expect(async () => {
             await page.keyboard.press(press);
@@ -293,11 +335,13 @@ for (const theme of ['dark', 'light'] as const) {
           animations: 'disabled',
           caret: 'hide',
           stylePath: join(import.meta.dirname, 'support', 'screenshot.css'),
-          ...(mask ? { mask: [page.locator(mask)] } : {}),
+          ...(shot.mask ? { mask: [page.locator(shot.mask)] } : {}),
           maxDiffPixelRatio: 0.002,
         } as const;
-        if (only) await expect(page.locator(only)).toHaveScreenshot(file, compared);
-        else await expect(page).toHaveScreenshot(file, { ...compared, fullPage: !firstScreen });
+        if (shot.only) await expect(page.locator(shot.only)).toHaveScreenshot(file, compared);
+        else
+          await expect(page).toHaveScreenshot(file, { ...compared, fullPage: !shot.firstScreen });
+        if (shot.queue) await emptyQueue();
         await context.close();
       });
     }
