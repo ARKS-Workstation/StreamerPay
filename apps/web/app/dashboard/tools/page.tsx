@@ -2,12 +2,14 @@ import { terms } from '@sp/config';
 import { freeCopies, isPreLaunch } from '@sp/db';
 import { textKit } from '@sp/domain';
 import { Tabs } from '@sp/ui/components';
+import Link from 'next/link';
 
 import styles from '../../../dashboard-ui/dashboard.module.css';
 import { TextKitParts } from '../../../dashboard-ui/text-kit';
 import { dashboardCreator, dashboardGames } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
 import { webPublicOrigin } from '../../../lib/env';
+import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
 
 export const metadata = privatePageMetadata('Tools');
@@ -27,7 +29,9 @@ export default async function ToolsPage() {
           </h2>
           <p className={`t-body ${styles.quiet}`}>
             Your code and links are already in it. Make it sound like you, and keep the line about
-            your commission.
+            your commission. The{' '}
+            <Link href={LEGAL_PLACES.disclosure.path}>disclosure guidelines</Link> say where it
+            goes.
           </p>
         </div>
         <Tabs

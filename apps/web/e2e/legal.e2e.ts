@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { LEGAL_NAMES, LEGAL_PLACES } from '../lib/legal';
 import { parseLegalDocument } from '../lib/legal-document';
 import { expectNoAxeViolations } from './support/axe';
+import { dashboardOf, newCreator } from './support/creator';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -116,4 +117,61 @@ test('a phone folds the sections above the text, and a reference leads to its cl
   const target = (await reference.getAttribute('href')) ?? '';
   await reference.click();
   await expect(page.locator(target)).toBeInViewport();
+});
+
+test('the disclosure guidelines have lines to paste, which hold the code of the creator who reads them', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    permissions: ['clipboard-read', 'clipboard-write'],
+    viewport: DESKTOP,
+  });
+  const visitor = await context.newPage();
+  const lines = (page: Page) => page.locator('[data-copy-block]');
+  const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+  await visitor.goto('/');
+  await visitor
+    .getByRole('navigation', { name: 'Footer' })
+    .getByRole('link', { name: 'Disclosure guidelines' })
+    .click();
+  await visitor.waitForURL((url) => url.pathname === '/disclosure');
+  await expect(lines(visitor)).toHaveCount(7);
+  await expect(
+    visitor.getByText('Put your own code where these lines say YOUR-CODE.'),
+  ).toBeVisible();
+  await visitor.getByRole('button', { name: 'Copy the end of a title' }).click();
+  expect(await copied(visitor)).toBe('code YOUR-CODE (I earn a commission)');
+  await context.close();
+
+  // From the kit and from the terms, a creator gets here too, and has nothing left to fill in.
+  const creator = await newCreator();
+  const { code, handle } = creator;
+  const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+  await page.goto('/terms/creator');
+  await page
+    .locator('main article')
+    .getByRole('link', { name: 'disclosure guidelines page' })
+    .click();
+  await page.waitForURL((url) => url.pathname === '/disclosure');
+  await page.goto('/dashboard/tools');
+  await page.getByRole('link', { name: 'disclosure guidelines' }).click();
+  await page.waitForURL((url) => url.pathname === '/disclosure');
+  await expect(page.getByText('Your code and the link to your page are already in')).toBeVisible();
+  await expect(lines(page)).toHaveCount(7);
+  expect((await lines(page).allInnerTexts()).join('\n')).not.toMatch(/YOUR-CODE/i);
+  await page.getByRole('button', { name: 'Copy the chat message' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Copied the chat message' })).toBeVisible();
+  const site = new URL(page.url());
+  expect(await copied(page)).toBe(
+    `Use code ${code} for these games: ${site.host}/c/${handle} (I earn a commission)`,
+  );
+  await page.getByRole('button', { name: 'Copy the text for a panel' }).click();
+  expect(await copied(page)).toBe(
+    `Use code ${code} for these games. I earn a commission when you buy with my code.\n` +
+      `${site.origin}/c/${handle}`,
+  );
+  // The page the line leads to is there, with that code.
+  expect((await page.request.get(`/c/${handle}`)).status()).toBe(200);
+  await page.context().close();
 });

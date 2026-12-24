@@ -17,7 +17,7 @@ const maya = {
 describe('the text kit (plan 9.9, Creator Terms 19)', () => {
   it('writes each text for a game on sale', () => {
     expect(textKit(maya)).toEqual({
-      title: 'Horror game ep. 1 | code MAYA',
+      title: 'Horror game ep. 1 | code MAYA (I earn a commission)',
       description:
         'Get Horror game for less with code MAYA. I earn a commission when you buy with my code.\n' +
         'https://streamerpay.example/games/horror?code=MAYA&s=youtube',

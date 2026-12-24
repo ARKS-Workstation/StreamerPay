@@ -132,7 +132,9 @@ test('the text kit is ready to paste, with the code, the link and the commission
     await page.getByRole('button', { name: `Copy ${name}`, exact: true }).click();
     return copied(page);
   };
-  expect(await copy('Title for Horror game')).toBe(`Horror game ep. 1 | code ${code}`);
+  expect(await copy('Title for Horror game')).toBe(
+    `Horror game ep. 1 | code ${code} (I earn a commission)`,
+  );
   expect(await copy('YouTube description for Horror game')).toBe(
     `Get an email when Horror game is out, and use code ${code}. I earn a commission when you buy with my code.\n` +
       `${ORIGIN}/games/horror?code=${code}&s=youtube`,

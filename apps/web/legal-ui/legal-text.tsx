@@ -1,4 +1,4 @@
-import { Banner } from '@sp/ui/components';
+import { Banner, CopyBlock } from '@sp/ui/components';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Fragment } from 'react';
@@ -8,6 +8,7 @@ import {
   legalText,
   slotValues,
   writtenDay,
+  type CodeAndPage,
   type LegalName,
   type SlotValue,
 } from '../lib/legal';
@@ -94,12 +95,16 @@ function BlockView({ block, fill }: { block: Block; fill: Fill }) {
           <Text parts={block.title} fill={fill} />
         </h3>
       );
-    case 'paragraph':
+    case 'paragraph': {
+      const [only, ...rest] = block.text;
+      const line = only?.kind === 'slot' && rest.length === 0 ? fill(only.name) : null;
+      if (line?.kind === 'paste') return <CopyBlock label={line.label} value={line.value} />;
       return (
         <p>
           <Text parts={block.text} fill={fill} />
         </p>
       );
+    }
     case 'clause':
       return (
         <p id={block.id} className={styles.clause}>
@@ -169,11 +174,12 @@ function BlockView({ block, fill }: { block: Block; fill: Fill }) {
 /**
  * A legal or company text (design 7.3 Help pages): its version and date under the title, a DRAFT
  * banner until it is final, then the text in a 680px column with its sections listed beside it.
- * What is not known yet about the company shows as a marked blank.
+ * What is not known yet about the company shows as a marked blank. `reader` is the creator whose
+ * code belongs in the lines to paste.
  */
-export function LegalText({ name }: { name: LegalName }) {
+export function LegalText({ name, reader }: { name: LegalName; reader?: CodeAndPage | null }) {
   const document = legalText(name);
-  const fill = slotValues(document.effective);
+  const fill = slotValues(document.effective, undefined, undefined, reader);
   const listed = document.sections.length > 3;
   const sections = document.sections.map(({ id, number, title }) => ({ id, number, title }));
   return (

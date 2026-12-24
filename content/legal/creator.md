@@ -515,7 +515,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **19.6** A disclosure must be easy to notice and understand. Do not hide it in a list of tags, in tiny text or behind a link.
 
-**19.7** Our disclosure guidelines page has examples. It helps you follow this section, but it does not replace the law where you live.
+**19.7** Our [disclosure guidelines page](/disclosure) has examples. It helps you follow this section, but it does not replace the law where you live.
 
 **19.8** If a disclosure is missing, we ask you to add it. If you keep leaving it out after we have asked, section 27 applies.
 

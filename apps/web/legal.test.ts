@@ -1,7 +1,9 @@
 import { siteCompany, siteCompanyEnvironmentSchema, terms } from '@sp/config';
+import { readCreatorCode, readCreatorHandle, textKit } from '@sp/domain';
 import { formatMoney } from '@sp/ui/format';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { FOOTER_NAV } from './chrome/nav';
 import {
   checkLegalTexts,
   LEGAL_NAMES,
@@ -293,11 +295,113 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
     }
   });
 
-  it('are at the addresses their files name, and `/terms` lists all but About and Contact', () => {
+  it('are at the addresses their files name, and `/terms` lists the ones the footer does not', () => {
     expect(new Set(LEGAL_NAMES.map((name) => LEGAL_PLACES[name].path)).size).toBe(
       LEGAL_NAMES.length,
     );
-    expect([...POLICIES, 'about', 'contact'].sort()).toEqual([...LEGAL_NAMES].sort());
+    expect([...POLICIES, 'disclosure', 'about', 'contact'].sort()).toEqual([...LEGAL_NAMES].sort());
+    const footer = FOOTER_NAV.map((link) => link.href);
+    for (const name of ['disclosure', 'about', 'contact'] as const) {
+      expect(footer, name).toContain(LEGAL_PLACES[name].path);
+    }
+  });
+
+  describe('on disclosure (plan 9.9, Creator Terms 19)', () => {
+    /** Every piece of text in a document's blocks, as a reader sees it. */
+    const pieces = (blocks: readonly Block[]): string[] =>
+      blocks.flatMap((b) => {
+        if (b.kind === 'heading') return [plain(b.title)];
+        if (b.kind === 'list') return b.items.map((item) => plain(item.text));
+        if (b.kind === 'table') return [b.head, ...b.rows].flat().map(plain);
+        return [plain(b.text)];
+      });
+    const section = (number: string) =>
+      legalText('creator').sections.find((s) => s.number === number)?.blocks ?? [];
+    const guidelines = legalText('disclosure').sections;
+    const fill = (reader?: { code: string; handle: string }) =>
+      slotValues(null, company, 'https://streamerpay.example', reader);
+    const line = (name: string, reader?: { code: string; handle: string }) => {
+      const slot = fill(reader)(`line.${name}`);
+      if (slot.kind !== 'paste') throw new Error(`${name} is no line to paste`);
+      return slot;
+    };
+
+    it('the terms quote the very lines we give streamers to paste', () => {
+      const clauses = pieces(section('19'));
+      expect(clauses).toContain(`If you bought the Game: “${line('commission').value}”`);
+      expect(clauses).toContain(`If you play a free copy: “${line('free').value}”`);
+      expect(pieces(section('36')).join(' ')).toContain(`For example: “${line('invite').value}”`);
+    });
+
+    it('the guidelines ask for exactly what the terms ask for in each place', () => {
+      const said = guidelines
+        .flatMap((s) => pieces(s.blocks))
+        .join(' ')
+        .toLowerCase();
+      const sentences = (text: string) => text.split(/(?<=\.) /).map((s) => s.replace(/\.$/, ''));
+      const [table] = section('19').filter((b) => b.kind === 'table');
+      const asked = (table?.rows ?? []).map(([where = [], what = []]) => ({
+        where: plain(where),
+        // The guidelines have the example that the clause in brackets points at.
+        what: sentences(plain(what).replace(/ \(clause [\d.]+\)$/, '')),
+      }));
+      expect(asked.length).toBeGreaterThan(6);
+      const clause = (number: string) =>
+        section(number.split('.')[0] ?? '').flatMap((b) =>
+          b.kind === 'clause' && b.number === number ? sentences(plain(b.text)) : [],
+        );
+      const rules = ['19.4', '19.5', '19.6'].map((n) => ({ where: n, what: clause(n) }));
+      // How long someone has to add one that is missing.
+      rules.push({ where: '27.5', what: clause('27.5').slice(-1) });
+      for (const { where, what } of [...asked, ...rules]) {
+        expect(what.length, where).toBeGreaterThan(0);
+        for (const sentence of what) {
+          // “Your Code” is a defined word in the terms only.
+          expect(said, where).toContain(sentence.toLowerCase());
+        }
+      }
+    });
+
+    it('the guidelines’ lines are the text kit’s, with the reader’s own code in them', () => {
+      const maya = { code: 'MAYA', handle: 'maya' };
+      for (const freeCopy of [true, false]) {
+        const kit = textKit({
+          game: { slug: 'horror', title: 'Horror game' },
+          code: 'MAYA',
+          origin: 'https://streamerpay.example',
+          preLaunch: false,
+          cheaper: true,
+          freeCopy,
+        });
+        expect(line(freeCopy ? 'free' : 'commission').value).toBe(kit.disclosure);
+        expect(kit.title.endsWith(` | ${line('title', maya).value}`)).toBe(true);
+      }
+      expect(line('panel', maya).value).toContain('\nhttps://streamerpay.example/c/maya');
+      expect(fill(maya)('line.note')).toMatchObject({ value: expect.stringMatching(/^Your code/) });
+
+      // Someone we do not know puts their own code in. What stands there cannot be anyone's.
+      for (const name of ['title', 'panel', 'chat', 'description']) {
+        expect(line(name).value, name).toContain('YOUR-CODE');
+      }
+      expect(readCreatorCode('YOUR-CODE')).toBeNull();
+      expect(line('panel').value).toContain('/c/your-code');
+      expect(readCreatorHandle('your-code')).toBeNull();
+      expect(fill()('line.note')).toMatchObject({ value: expect.stringMatching(/YOUR-CODE/) });
+    });
+
+    it('every line stands on the page once, and nothing on it is a slot without one', () => {
+      const slots = legalText('disclosure').slots;
+      expect([...slots].sort()).toEqual(
+        ['chat', 'commission', 'description', 'free', 'invite', 'note', 'panel', 'title'].map(
+          (name) => `line.${name}`,
+        ),
+      );
+      const labels = slots.flatMap((name) => {
+        const slot = fill()(name);
+        return slot.kind === 'paste' ? [slot.label] : [];
+      });
+      expect(new Set(labels).size).toBe(7);
+    });
   });
 
   describe('in the running app', () => {

@@ -312,8 +312,6 @@ founderTest.describe('console layout', () => {
 
 test('has no link in the public or the dashboard layout that leads nowhere', async ({ page }) => {
   test.slow();
-  // The disclosure guidelines come with M1b.43, which takes this out.
-  const toCome = ['/disclosure'];
   const links = new Set<string>();
   for (const path of ['/dev/public', '/dashboard/dev']) {
     await page.goto(path);
@@ -324,7 +322,6 @@ test('has no link in the public or the dashboard layout that leads nowhere', asy
   }
   expect([...links]).toEqual(expect.arrayContaining(['/', '/join', '/help', '/dashboard/tools']));
   for (const href of links) {
-    if (toCome.includes(href)) continue;
     expect((await page.request.get(href)).status(), href).toBe(200);
   }
 });

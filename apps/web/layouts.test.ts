@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EnvironmentStrip } from './chrome/environment-strip';
 import { CONSOLE_NAV, DASHBOARD_NAV, DASHBOARD_TABS, isCurrent, publicNav } from './chrome/nav';
 import { readStatusBanner } from './chrome/status-banner';
+import { readersCode } from './lib/creator';
 import { currentViewer, SIGNED_OUT } from './lib/viewer';
 
 describe('layout navigation (design 5.2, 7.3, plan 14.2)', () => {
@@ -186,5 +187,25 @@ describe('the viewer a layout renders for (design 7.3)', () => {
     };
     const headers = await cookieFor(ids.creator, 'twitch');
     expect(await currentViewer(headers, { sql: app, sessions: broken })).toEqual(SIGNED_OUT);
+    expect(await readersCode(headers, { sql: app, sessions: broken })).toBeNull();
+  });
+
+  it('knows a creator’s code once it works, for a page that anyone can open', async () => {
+    const read = async (userId: string) =>
+      readersCode(await cookieFor(userId, 'twitch'), { sql: app, sessions });
+    expect(await readersCode(new Headers(), { sql: app, sessions })).toBeNull();
+    expect(await read(ids.buyer)).toBeNull();
+    expect(await read(ids.creator)).toBeNull();
+    await db.sql`
+      INSERT INTO creator_codes (creator_id, code, is_primary)
+      SELECT id, 'MAYA', true FROM creators WHERE user_id = ${ids.creator}
+    `;
+    // Nobody can use it before they have pressed "I agree" (Creator Terms 1.7).
+    expect(await read(ids.creator)).toBeNull();
+    await db.sql`
+      INSERT INTO terms_acceptances (user_id, document, version)
+      VALUES (${ids.creator}, 'creator', '0.1')
+    `;
+    expect(await read(ids.creator)).toMatchObject({ code: 'MAYA', handle: 'maya' });
   });
 });

@@ -209,7 +209,7 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
-export { disclosureLine, textKit, type TextKit } from './text-kit';
+export { textKit, type TextKit } from './text-kit';
 export {
   clearCodeCookie,
   CODE_COOKIE_NAME,
@@ -344,3 +344,4 @@ export {
   type ReplyingLead,
   type ReplyToRead,
 } from './reply-import';
+export { disclosureLines, type DisclosureLines } from './disclosure';

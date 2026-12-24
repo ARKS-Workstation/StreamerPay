@@ -2,6 +2,7 @@ import type { SessionStore } from '@sp/db';
 import type postgres from 'postgres';
 
 import { webSessionStore, webSql } from './db';
+import { webLogger } from './log';
 import { currentSession, type HeaderSource } from './session';
 
 /** The signed-in creator, as the sign-up steps and the dashboard need them. */
@@ -51,4 +52,22 @@ export async function currentCreator(
     code: row.code,
     agreedTerms: row.agreed_terms,
   };
+}
+
+/**
+ * The code of the creator who is reading, for a page that anyone can open. Null for everyone else,
+ * for a creator whose code does not work yet (they have not agreed to the terms), and when the
+ * database cannot answer: the page is the same without it.
+ */
+export async function readersCode(
+  headers: HeaderSource,
+  deps: { sql?: postgres.Sql; sessions?: SessionStore } = {},
+): Promise<DashboardCreator | null> {
+  try {
+    const creator = await currentCreator(headers, deps);
+    return creator && hasDashboard(creator) ? creator : null;
+  } catch (error) {
+    webLogger().error({ err: error }, 'creator unreadable; showing the page as to a visitor');
+    return null;
+  }
 }

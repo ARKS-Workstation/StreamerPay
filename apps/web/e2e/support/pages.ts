@@ -69,6 +69,9 @@ export interface PageState {
   notifyLink?: NotifyLinkState;
 }
 
+/** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
+const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
+
 export const PAGES: readonly PageState[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -148,9 +151,9 @@ export const PAGES: readonly PageState[] = [
     name: 'terms-creator',
     path: '/terms/creator',
     firstScreen: true,
-    // The list of sections marks where the reader is once its script runs (from `xl`).
-    ready: { selector: 'nav [aria-current="location"]', from: 1280 },
+    ready: SECTION_LIST,
   },
+  { name: 'disclosure', path: '/disclosure', ready: SECTION_LIST },
   { name: 'about', path: '/about' },
   { name: 'contact', path: '/contact' },
   { name: 'public', path: '/dev/public' },
