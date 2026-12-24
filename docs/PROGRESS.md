@@ -455,7 +455,7 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
     - Hostile and automatic mail: only our own receiving server's DMARC result counts (`sender_check`), and two `From` headers are a failure; bounces, out-of-office answers, strangers' mailing lists and our own mail coming back are filed as `auto_reply` from their headers with no job; an address is read 20 times a day, then one queue item says so; tokens in links of ours that came back in a quote are taken out before anything is stored; no address and no word reaches a log or an error, PostgreSQL's quoted rows included.
     - Tests: `reply-text.test.ts` (60: Gmail, Apple, Outlook and phone quotes in many languages, inline answers, what only looks like history, and time bounds on hostile text), `inbound.test.ts` (33: the eight `.eml` fixtures, forged and doubled senders, limits, broken encodings), `replies.test.ts` in `@sp/db` (13, as `sp_app`: matching, sealing, six deliveries at once, the daily limit, grants) and in the worker (8: plain, HTML, Gmail-quoted and Outlook-quoted fixtures end to end, one failure among others, a source that cannot be told, nothing personal in logs). The worker and api bundles build with the new packages.
 - [ ] **M1b.3** Inbound adapter for the O10 choice (§3.7, O10) — BLOCKED: the owners choose Resend receiving or a dedicated mailbox (O10), and the email domain is live (M0.37)
-  - Done when: the chosen adapter feeds M1b.2 on staging, and a real reply lands as an `inbound_replies` row.
+  - Done when: the chosen adapter feeds M1b.2 on staging, and a real reply lands as an `inbound_replies` row; a reply from an address we do not know that quotes an email of ours is matched to its lead by the Message-ID, which also threads the founders' answers (M1b.7).
 - [x] **M1b.4** Keyword pre-filter (§11.3 step 2, AT-43)
   - Done when: unsubscribe, stop and remove-me phrases (a fixture set of variants plus false-positive guards) suppress the sender before and independent of any model call; AT-43 passes with the Claude client forced to fail; with the model switched off, 100% of the unsubscribe fixture set is suppressed (the second half of the M1b exit).
   - Verified:
@@ -500,7 +500,7 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
     - **Confident mistakes now surface.** The worker's `reply-checks` job (daily, 05:23 UTC) puts up to five replies a week, picked at random from those Claude was sure of and code dealt with, in the founder queue as `reply_check`: confirm, change category, or leave as it is. No more than five are open at once. A correction is acted on within a minute; it opens a lead again that was closed as "not a streamer", but takes back neither a stop nor an email that went out. A confirmation counts as a label too, so the test set does not hold only mistakes.
     - Tests: `run.test.ts` (18), `reply-checks.test.ts` (12, as `sp_app`), 5 new in `reply-classify.test.ts` and 1 in the worker's `founder-queue.test.ts`; 257 in the 12 files this touches. 24 deliberate faults, one at a time, in the picking, the scoring and the run: 22 were caught, and a test was added for each of the other two (the first request goes alone, because it writes the cache; after a failure nothing more is asked).
 - [ ] **M1b.9** Live reply-classification eval (§15 M1b exit) — BLOCKED: a Claude API key, and a founder's labels on the set of at least 50 replies (real replies to the automatic reply where they exist, plus the synthetic ones)
-  - Done when: category agreement is at least 90% on the founder-labelled set.
+  - Done when: category agreement is at least 90% on the founder-labelled set: `pnpm eval:replies --record` once with the key, with `answers.jsonl` committed, then `pnpm eval:replies --from-db`. Founders file what Claude doubted, so agreement on their replies alone is lower than on the set.
 - [ ] **M1b.10** Auto-reply import tool (§11.1 step 4)
   - Done when: `pnpm leads:import-replies <mbox or csv>` and a console upload match replies to leads, pull channel URLs out by pattern first and the model second (mocked), and fill `channel_url_hint`; fixture tests.
 - [ ] **M1b.11** Import the real auto-reply export (§11.1 step 4) — BLOCKED: an export of the replies to the form's automatic reply, if any exist
@@ -599,7 +599,7 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
 - [ ] **M1b.38b** Console: referral and code corrections (§12.1, T48, P13, P33)
   - Done when: on the creator profile, the referral correction form (reason required, calls `correct_referral`), void confirmation (calls `record_referral_void`, records the confirming founder) and code reassignment (calls `reassign_code`) work through destructive confirm dialogs that restate the change; a refused correction shows the function's reason; e2e for each; UI checks pass.
 - [ ] **M1b.39** Console: messages (§14.2)
-  - Done when: message history per person, reply drafts waiting for a founder and the variant approval queue sit in one section; UI checks pass.
+  - Done when: message history per person, reply drafts waiting for a founder (`reply_drafts`, `reply_answers`, `answerStart`) and the variant approval queue sit in one section; a variant is approved only in the wording the founder read, as `approveBankAnswer` does (M1b.7); UI checks pass.
 - [ ] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
   - Done when: `Ctrl+K` or `Cmd+K` opens a cmdk palette searching creators, leads, orders by ID, batches and sections; `/`, `j`, `k`, `Enter`, `x`, `Esc`, `?` and the `g` sequences work per design 8.2; no money, refund, suspension, switch, referral, release or overlay action has a shortcut (test); UI checks pass.
 - [ ] **M1b.41** Dashboard: content and per-video links (§9.3, §9.4, design 7.2 content row)
@@ -795,7 +795,7 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Tests:** `packages/db/src/downloads.test.ts` (8, as `sp_app`), 7 new in `apps/api/src/game/releases.test.ts`, `apps/web/downloads.test.ts` (4), 2 new in `packages/integrations/src/storage.test.ts`, 1 in `apps/web/web.test.ts`. I broke 54 lines one at a time, and the tests caught all of them, one only after I made the test of two requests at once stricter.
     - **Docs:** `docs/db.md` ("Downloads"), `docs/infra.md` (Buckets), `docs/secrets.md` (Game builds), and the contract with `openapi.v1.json`.
 - [ ] **M3a.15** Console releases page (§14.2 Releases)
-  - Done when: the console lists releases with their hash status; a founder publishes to stable, playtest or early, marks a release required and publishes a rollback manifest made by `release-cli`, each through a confirm dialog and audited; UI checks pass.
+  - Done when: the console lists releases with their hash status and the day their manifest expires; a founder publishes to stable, playtest or early (refused when the manifest has expired or its key no longer signs), marks a release required and publishes a rollback manifest made by `release-cli`, each through a confirm dialog and audited; UI checks pass.
 - [ ] **M3a.16** Play sessions and heartbeats (§8.5, T60, AT-28, AT-29)
   - Done when: sessions start, heartbeat (the server's receive minute is added to `covered`) and end; a licence's total is the length of the union of its sessions' minutes; AT-28 and the heartbeat half of AT-29 pass.
 - [ ] **M3a.17** Offline session batches (§8.5, AT-29, AT-30)
@@ -838,7 +838,7 @@ All SDK screens and the badge are built natively from `tokens.engine.json` per d
 - [ ] **M3a.29** First-engine SDK: activation flow and token storage (§8.3, §8.6) — BLOCKED: O5, which engine the first game to ship uses
   - Done when: device-code start and polling honour `slow_down`; licence and refresh tokens are kept in OS-protected storage where available, otherwise in an encrypted file tied to the install ID; the token refreshes silently when online and over a day old; a "go online once" prompt appears near expiry; core tests against the mock server.
 - [ ] **M3a.30** First-engine SDK: activation and update screens, EULA (§8.1, §8.6, design 8.4) — BLOCKED: O5, which engine the first game to ship uses
-  - Done when: the activation screen (user code in two groups of four, the address, the instruction line), the EULA screen and the update prompt follow design 8.4 (28 px minimum text, 64 px focus targets, controller navigation, input-device glyphs), and the accepted EULA version goes with the token request.
+  - Done when: the activation screen (user code in two groups of four, the address, the instruction line), the EULA screen and the update prompt follow design 8.4 (28 px minimum text, 64 px focus targets, controller navigation, input-device glyphs), and the accepted EULA version goes with the token request: the text is the one at the `eula.url` of the device-codes answer (or the same text built in), and `eula.version` is sent only once the player has pressed accept (M3a.12).
 - [ ] **M3a.31** First-engine SDK: update check (§8.4 v1 flow, T7, T59) — BLOCKED: O5, which engine the first game to ship uses
   - Done when: the SDK verifies the manifest, persists the last accepted `manifest_seq` and rejects a lower one, prompts for a new version (required or optional), and opens the signed URL in the browser, or the library page if the URL has expired; any failure leaves the current version running; core tests for AT-32 and AT-33 behaviour.
 - [ ] **M3a.32** First-engine SDK: telemetry, offline queue and chapters (§8.5, §8.6, T60) — BLOCKED: O5, which engine the first game to ship uses
@@ -859,7 +859,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 ## M2 Commerce and buyer support (§15 M2)
 
 - [ ] **M2.1** Buyer email-code sign-in (§6.1 step 2, P5, §3.10, design 7.2 checkout steps)
-  - Done when: checkout steps 1 and 2 (email, then the single-field 6-digit code from the Code email template) create or sign in the buyer; codes are stored hashed, single-use and expiring; the email form has invisible Turnstile; sending and verifying are rate-limited; tests; UI checks pass.
+  - Done when: checkout steps 1 and 2 (email, then the single-field 6-digit code from the Code email template) create or sign in the buyer; `/activate` offers the same sign-in and gets the buyer back (`activate-ui/sign-in-step.tsx`, `signInReturn`); codes are stored hashed, single-use and expiring; the email form has invisible Turnstile; sending and verifying are rate-limited; tests; UI checks pass.
 - [ ] **M2.2** Price block, Buy button and code validation (§6.1 step 1, §6.2, T11, AT-25, design 7.2)
   - Done when: the server checks that the code exists (case-insensitive), its streamer is not suspended and the signed-in buyer is not that streamer, who sees "You can't use your own code" and pays full price; a link-applied code stays locked unless removed by hand, with no free-text field while locked; the price block and Buy button show every design 7.2 state (struck list price, "Supporting: MAYA", owned, paused by the switch); prices never animate; AT-25 passes; UI checks pass.
 - [ ] **M2.3** Orders and the snapshot (§6.1 step 3, §6.2, §6.3, AT-27)
@@ -1156,7 +1156,7 @@ The drafts in `content/legal/` say these things about the product, and no task's
 Every BLOCKED task, grouped by what unblocks it. A task that needs several things is listed under the main one, with the rest in brackets.
 
 **DigitalOcean account with billing, the final domain (O12) and DNS access**
-- M0.33 Provision staging (also a Resend account with an API key and a webhook signing secret for the staging URL, and the company's legal name, postal address and two email senders, without which staging's api and worker do not start) With the public `assets` bucket: its CDN address in `ASSETS_ORIGIN`, and a CORS rule that lets our site read it (trailers and captions, M1a.29a). With the private `builds` bucket for the games' files: a key that may write, only for the computer that publishes (M3a.6); a key that can only read, `BUILDS_ACCESS_KEY_ID` and `BUILDS_SECRET_KEY` on the worker (M3a.7); and a lifecycle rule that aborts multipart uploads left unfinished for 7 days. Then publish one build there to see that Spaces takes it, once the key ceremony (M3a.4) has been held.
+- M0.33 Provision staging (also a Resend account with an API key and a webhook signing secret for the staging URL, and the company's legal name, postal address and two email senders, without which staging's api and worker do not start) With the public `assets` bucket: its CDN address in `ASSETS_ORIGIN`, and a CORS rule that lets our site read it (trailers and captions, M1a.29a). With the private `builds` bucket for the games' files: a key that may write, only for the computer that publishes (M3a.6); a key that can only read, `BUILDS_ACCESS_KEY_ID` and `BUILDS_SECRET_KEY` on the web app, the api and the worker (M3a.7, M3a.14); the bucket's CDN turned on, until P34 is decided; and a lifecycle rule that aborts multipart uploads left unfinished for 7 days. Then publish one build there and open one download link, to see that Spaces takes both, once the key ceremony (M3a.4) has been held.
 - M0.34 Production, manual promote and one-step rollback (also a Cloudflare account with a Turnstile widget in invisible mode for our host names: `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, without which production does not start; elsewhere the notify-me form then says that sign-ups are not open)
 - M0.35 The M0 platform checks of §3.6
 - M0.38 Restore drill on DigitalOcean
@@ -1176,15 +1176,16 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 **The founders themselves**
 - M0.40 Two-factor authentication on every vendor account, and two console passkeys each
 - M1a.17 Approve the E1 and E2 variants, confirm the form's wording they quote, and give the signing founder's first name (previews in docs/emails). Approve the "Sign-in reply" draft as well (M1b.6): until then every lead who answers that they want in waits
+- M1b.7 Read, change and approve the 14 answers of the answer bank (console, Messages, Answer bank). Until one is approved, Claude drafts no answer and the founders write every one
 - M1a.45 Go-ahead for the first real wave (also the lead CSV, the email domain, production and open sign-ups)
 - M3a.4 Key ceremony for the release and licence keys, with `docs/key-ceremony.md`: about an hour, two founders, four USB sticks. The game API stays off until `LICENCE_SIGNING_KEY` is set on the `api`, after the commit with the public keys is live
-- M2.40 Screen-reader pass with VoiceOver and NVDA (a person on macOS, iOS and Windows)
+- M2.40 Screen-reader pass with VoiceOver and NVDA (a person on macOS, iOS and Windows), `/activate` included (M3a.11)
 - M1a.9b Email client pass in Apple Mail, Gmail and Outlook, both themes (a person with those clients, or an Email on Acid or Litmus account)
 
 **Twitch developer application**
 - M1a.43 Live Twitch and Google sign-in (also the Google Cloud OAuth app). The Twitch application also runs stream detection and the IGDB look-ups; staging needs one of its own, as Twitch keeps one subscription per channel and type for each application. Each environment also gets a `TWITCH_EVENTSUB_SECRET` (`openssl rand -hex 32`), the same value on the api and the worker
 - M1b.18 IGDB entries and category IDs (also final game names, O1): each game's entry on IGDB, then on `/console/games` its two IDs and what it is called in stream titles. Until a game has one or the other, none of its streams are recorded
-- M1b.45 Live detection smoke test (also a company test channel and staging). The stream's title gives the code as a code ("code SPTEST"), or the stream is in one of our categories. Check too that signing in does not end the monitoring a quarter of an hour later, and that disconnecting StreamerPay on Twitch does end it
+- M1b.45 Live detection smoke test (also a company test channel and staging). The stream's title gives the code as a code ("code SPTEST"), or the stream is in one of our categories. Check too that signing in does not end the monitoring a quarter of an hour later, and that disconnecting StreamerPay on Twitch does end it. For the links under videos (M1b.25), check how `/shorts/<id>` answers our worker, that the player has the shape of the video, and whether YouTube makes a link of an address without `https://`
 
 **Google Cloud project**
 - The YouTube API key on the web app and on the worker (`YOUTUBE_API_KEY`), and for each environment a `YOUTUBE_WEBSUB_SECRET` (`openssl rand -hex 32`), the same value on the api and the worker (M1a.26, M1b.19). Both belong to M1a.43
@@ -1192,7 +1193,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - M4.18 YouTube quota audit
 
 **Claude API key**
-- M1b.9 Live reply-classification eval (also the founders' labels on the reply set). The key comes from the company's own Claude Console organization (`ANTHROPIC_API_KEY` on the worker, docs/secrets.md); a reply costs about 1 to 3 cents (P23). Without it every reply waits for a founder, and requests to stop are followed all the same
+- M1b.9 Live reply-classification eval (also the founders' labels on the reply set: a founder reads those in `tools/eval-replies/fixtures/replies.jsonl` and changes what they would file otherwise). The key comes from the company's own Claude Console organization (`ANTHROPIC_API_KEY` on the worker, docs/secrets.md); a reply costs about 1 to 3 cents (P23). Without it every reply waits for a founder, and requests to stop are followed all the same
 - M2.31 Live assistant eval
 
 **Stripe**
@@ -1207,7 +1208,8 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 
 **Lawyer**
 - M1a.44 Open sign-ups: creator terms with the referral program, privacy policy, cookie and device-ID decision (visits store no device ID until it is made; `DEVICE_ID_ON_VISITS` turns it on, M1a.30); the owners also answer the 172 questions in the review document of the drafts, where a default stands until they do (also production and M1a.43)
-- LG.6 Buyer terms, refund policy, withdrawal-consent wording and the game EULA
+- LG.6 Buyer terms, refund policy, withdrawal-consent wording and the game EULA. A new version number of the EULA makes every new activation ask again, so it changes only when the meaning does (M3a.12)
+- For M1b.23, and Google may answer it as well: may a channel's ID, as the proof of whose it is, be kept for more than 30 days without asking YouTube again? If so, only the name and the picture have to go, and a creator whose channel YouTube stops answering for need not prove it again
 
 **Accountant**
 - LG.7 Tax registrations in Stripe Tax, O6 and P2
@@ -1220,6 +1222,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - M3a.26 O4: sign builds or not (if yes, an Apple Developer account)
 - LG.9 O4 for every game (if yes, the Apple account and a Windows code-signing certificate)
 - M3a.27 to M3a.35 O5: which engine the first game uses (M3a.35 also needs a machine with that engine)
+- P34 (M3a.14): sign download links for the builds bucket itself, not for its CDN hostname? The CDN passes a signed request on to the bucket each time, so it makes these downloads no faster. If so, `BUILDS_AT_CDN` in `packages/config/src/game-api.ts` becomes false
 - M2b.11 O9: releasing referral holds when the recruit never adds bank details
 - M5.1 O11: the payout provider and its sandbox (also gated on volume)
 - M5.2 The big-seller rates and thresholds (also gated on 60 days of data)
@@ -1236,6 +1239,8 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - When a buyer opens two streamers' links, the first one keeps the sale unless the buyer switches by hand (T11 read literally, M1a.29b), and the browser forgets the code when it closes. "The last link wins" and a longer memory are each a one-line change.
 - The founders' weekly digest goes out on Mondays at 07:00 UTC (M1b.1a).
 - Whoever publishes a build signs in once a working day (the token lasts 8 hours), and a signed build list is good for 365 days (M3a.6).
+- A copy gives 10 download links in 6 hours (M3a.14); the plan asks for a limit and names no number.
+- Up to five replies a week that Claude was sure of come before a founder all the same, picked at random, so that confident mistakes show (M1b.8).
 - Replies are kept for 12 months, which the privacy draft says and M1b.47 will hold to; the plan names no period.
 - When a safety check of the Claude model declines a reply, Anthropic's API asks another Claude model and we pay for that call (M1b.5). Changing the `ai_model` setting to a newer model can change how long Anthropic keeps the text, so it is a privacy decision too.
 
