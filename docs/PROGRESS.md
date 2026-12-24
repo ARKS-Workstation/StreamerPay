@@ -422,10 +422,28 @@ Mutation checks: the new tests fail with each fix removed (the CA option, pgConn
   - Done when: a real Twitch sign-up and a real YouTube description-code sign-up on staging each end with a working code and links in one session.
 - [ ] **M1a.44** Open sign-ups in production (§15 M1a, §17.2) — BLOCKED: the lawyer's creator terms with the referral program (T52), the privacy policy naming the processors (Stripe, Resend, Anthropic), and the cookie and device-ID decision; also production (M0.34) and M1a.43
   - Done when: the lawyer's texts replace the DRAFT files and `signups_open` is on in production.
-- [ ] **M1a.45** First real wave (§11.2, M1a exit) — BLOCKED: the founders' go-ahead after M1a.17 and M1a.42, the email domain (M0.37), production (M0.34) and sign-ups open (M1a.44), because E1's button leads to sign-in
+- [ ] **M1a.45** First real wave (§11.2, M1a exit) — BLOCKED: the founders' go-ahead after M1a.17 and M1a.42, the email domain (M0.37), production (M0.34) and sign-ups open (M1a.44), because E1's button leads to sign-in; and a mailbox somebody reads behind the sending address (M1b.3, or one of your own), because people answer such emails
   - Done when: at least 100 leads were sent with bounces under 3% and complaints under 0.1%, and SPF, DKIM and DMARC pass on seed inboxes at Gmail and Outlook.
 
 Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 3 emails and no email after sign-up or unsubscribe within 1 minute, M1a.18; Twitch and YouTube sign-ups in one session, M1a.27 (mocked) and M1a.43 (live); notify-me credit, M1a.31; renamed game keeps old links, M1a.29a; first wave with clean bounces, complaints and authentication, M1a.45.
+
+M1a exit status (2026-12-24): met here, against local stand-ins for the platforms: an import reports every rejected row with its reason (M1a.11, M1a.20); at most 3 emails, and none a minute after a sign-up or an unsubscribe (M1a.18, M1a.12); a wave pauses itself (M1a.19); a Twitch and a YouTube sign-up each end with a working code and links in one session (M1a.27); notify-me credit (M1a.31); a renamed game keeps its old links (M1a.29a). Waiting on the owners: the real lead CSV (M1a.42), live Twitch and Google sign-in on staging (M1a.43), and the first real wave (M1a.45).
+
+M1a milestone review (2026-12-24): a review of every M1a change across mail, accounts, storefront and dashboard found 13 issues (5 of them major), each confirmed by an independent check that ran it; all are fixed:
+- **Signing out.** Creators had no way to sign out. `POST /sign-out` (`apps/web/lib/sign-out.ts`) ends this browser's session or every one of the account, without JavaScript too. It is in Settings, at the foot of the dashboard's sidebar, in the phone's menu and at both sign-up steps, for whoever is there with the wrong account. The console signs out through the same route (`sign-out.test.ts`, `e2e/sign-out.e2e.ts`).
+- **A new code after a reassignment (P13).** A YouTube creator whose code a founder gave to somebody else went in circles between the channel check and the terms screen. A sign-in or a channel check now issues the new code when a proved channel is left without one.
+- **YouTube beside Twitch.** Someone who joined with Twitch could never connect a YouTube channel. The first sign-in with Google now offers the channel check, which can wait, and Settings lists the channels and connects one later. Creator Terms 4.4 says so.
+- **Late sign-ins.** One that comes back after ten minutes, or in another browser, keeps the lead's link and the referral code. A creator who is signed in is no longer told that "nothing was set up", and a sign-in begun in another tab keeps its cookie.
+- **The channel check** says that its code has changed when another tab or device began a new check, and shows the new one, where it used to look for a dead code until the hour's tries ran out.
+- **Streamer-safe mode** (migration `0080`, in place of `0044`) turns on whenever a stream is really seen to start, also while an earlier "maybe live" window is open in which the streamer had turned it off.
+- **The console.** An action whose answer is lost on the way says so, and its dialog closes. Every dialog asks through one helper (`console-ui/console-request.ts`).
+- **Waves.** A wave now counts what its own emails led to, by the ID that Resend gives each (`email_harm`, migration `0081`), whatever has become of the lead since. A complaint from somebody who had joined, unsubscribed or been closed as "not a streamer" used to go uncounted, so a wave over the 0.1% limit went on sending.
+- **The send queue.** Confirmations, sign-in codes, receipts, answers and security notices go before a wave, where they used to wait behind it (`isAwaited`). A new kind of mail that says neither fails a test.
+- **Stopping emails for somebody who asks one of us.** "Stop emails to an address" on `/console/leads` does what the Unsubscribe link does, at every address we have for that person, and is audited without the address.
+- **Launch emails.** Whoever unsubscribed once and later confirmed a notify-me sign-up was told they were on the list, and would have got nothing. The lists alone decide now, and unsubscribing, or turning "News and invitations" off on the dashboard too, takes somebody off them.
+- **The Privacy Policy draft** says what the notify-me form says and what our tables hold (sections 5, 6.3, 7.8 and 17.4).
+
+For later tasks: M1b.38b gives the previous holder their new code at the moment of the reassignment and sends the email of Creator Terms 6.8; until then a Twitch creator in a running session gets it at their next sign-in.
 
 ---
 
@@ -456,6 +474,7 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
     - Tests: `reply-text.test.ts` (60: Gmail, Apple, Outlook and phone quotes in many languages, inline answers, what only looks like history, and time bounds on hostile text), `inbound.test.ts` (33: the eight `.eml` fixtures, forged and doubled senders, limits, broken encodings), `replies.test.ts` in `@sp/db` (13, as `sp_app`: matching, sealing, six deliveries at once, the daily limit, grants) and in the worker (8: plain, HTML, Gmail-quoted and Outlook-quoted fixtures end to end, one failure among others, a source that cannot be told, nothing personal in logs). The worker and api bundles build with the new packages.
 - [ ] **M1b.3** Inbound adapter for the O10 choice (§3.7, O10) — BLOCKED: the owners choose Resend receiving or a dedicated mailbox (O10), and the email domain is live (M0.37)
   - Done when: the chosen adapter feeds M1b.2 on staging, and a real reply lands as an `inbound_replies` row; a reply from an address we do not know that quotes an email of ours is matched to its lead by the Message-ID, which also threads the founders' answers (M1b.7).
+  - From the M1a review: this task also sets the Reply-To, which no email has yet. The address joins the environment schema with its tests, `docs/secrets.md`, both `infra/app-spec.*.yaml` files and the e2e server's settings, as the senders do; every email that invites an answer carries it (E1, E2, the sign-in reply, and the "If this wasn't you" line of `confirm.tsx`); and no wave or sequence email goes out without it, with the reason on the Leads page rather than in a log.
 - [x] **M1b.4** Keyword pre-filter (§11.3 step 2, AT-43)
   - Done when: unsubscribe, stop and remove-me phrases (a fixture set of variants plus false-positive guards) suppress the sender before and independent of any model call; AT-43 passes with the Claude client forced to fail; with the model switched off, 100% of the unsubscribe fixture set is suppressed (the second half of the M1b exit).
   - Verified:
@@ -620,8 +639,10 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
   - Done when: each §11.7 event that exists by M1b is recorded by its source (`lead.imported`, `lead.engaged`, `creator.code_issued`, `creator.link_live`, `creator.activated`, `referral.first_recruit_activated`); the console metrics page (design 7.2 Metrics: tiles over cohort tables, no charts) shows metric 1 (engagement within 14 days of E1 by weekly cohort, with the 72-hour rate) and metric 5 (posting streamers per month, with credited sales per posting streamer once sales exist); tests on seeded events; UI checks pass.
 - [ ] **M1b.36** Variant fast signals and harm monitor (§11.6, P25, T34)
   - Done when: fast signals (a human reply or sign-in within 72 hours) are recorded per variant from the first send; approved variants rotate equally; a variant whose unsubscribe-plus-complaint rate or pause rate exceeds twice the step's average after at least 30 sends goes to the founder queue for retirement; tests.
+  - From the M1a review: `packages/db/src/variants.ts` counts a variant's harm by the time of the suppression, so it misses a complaint from an address that had unsubscribed before; `email_harm` says which email it was about.
 - [ ] **M1b.37** Console: leads (§14.2)
   - Done when: the lead list and detail (status, messages, replies, funnel events), wave scheduling and the auto-reply upload sit in one console section; UI checks pass.
+  - From the M1a review: the stop form is on the Leads page already. A lead's own page can offer the same with `POST /console/api/leads/stop` and the lead's address.
 - [ ] **M1b.38a** Console: creators (§14.2)
   - Done when: the creator list (data table with search and tier and status filters) and the creator profile (tier, codes, channels, referral shown read-only, notes, pause and suspend through confirm dialogs, each audited) exist; e2e suspends a creator and sees the audit row; UI checks pass.
 - [ ] **M1b.38b** Console: referral and code corrections (§12.1, T48, P13, P33)
@@ -650,6 +671,7 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
   - Done when: the submission is made; once Google grants it, a follow-up task adds incremental authorization so new YouTube sign-ups need no description code.
 - [ ] **M1b.47** Keep to the Privacy Policy's periods: leads and creators (§17.2, `content/legal/privacy.md` sections 5 to 7 and 20)
   - Done when: a daily job deletes, or strips the person from, what the policy gives a period to and no other task deletes: lead records, sent emails and replies, notify-me sign-ups, sign-ups that stopped before a code or the terms, accounts made only for a review copy that was taken back (M3a.10), channel details (`channels.login`, M1a.32), dashboard sightings, and Twitch and YouTube notices about other games; it works through definer functions, because the application may not delete those rows itself; the periods live in `@sp/config` and a test compares the policy's tables with them; tests with a fake clock.
+  - From the M1a review: an `email_harm` row means nothing once its message is gone, so the two are deleted together.
 
 Exit criteria (§15 M1b): 90% agreement, M1b.9; pre-filter 100% with the model off, M1b.4; referral lock and AT-21, AT-22, M0.13, M0.14 and M1b.12; replayed EventSub and WebSub fixtures, M1b.16 and M1b.20; live smoke test, M1b.45; missing-link text within one hour, M1b.33; no agent message while live or maybe live, M1b.32; nothing stored for other games, M1b.16.
 
@@ -996,6 +1018,7 @@ Before the first sale of each game. Owner items are BLOCKED. Per-game items reco
   - Done when: `pnpm sim:month --volume 15000 --fixtures` runs a month of sales, refunds, disputes, fraud signals and replies through the real handlers and reports founder-queue items per week, at most 40.
 - [ ] **LG.4** Launch emails and E3 in throttled batches (§9.5, §11.2, §15 Launch gate, design 10.2 Launch)
   - Done when: at a game's launch each confirmed notify-me sign-up gets one Launch email with the crediting streamer's code link, and E3 goes to leads still in sequence that have not had E3, both in throttled batches spread over a configured window (hours to days) that the `lead_waves` switch can pause; tests with a fake clock; UI checks pass on the Launch template.
+  - From the M1a review: `docs/db.md` ("The launch email") has the rule. One message of kind `launch` for each sign-up that is confirmed and not unsubscribed, with its `notify_signup_id`; the send job asks again when its turn comes. Turning the news on again puts all of a person's sign-ups back, also for a game that has launched meanwhile, so send once for each sign-up and decide what somebody who comes back late gets.
 - [ ] **LG.5** Checkout load test on staging (§15 Launch gate) — BLOCKED: staging on DigitalOcean (M0.33) and Stripe test-mode keys (M2.37)
   - Done when: LG.2's script passes against staging.
 - [ ] **LG.6** Lawyer-approved buyer texts and EULA (§15 Launch gate, §17.2) — BLOCKED: the lawyer signs off the buyer terms, refund policy, EU and UK withdrawal-consent wording and the game EULA
@@ -1203,7 +1226,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 
 **Email: a Resend account and the inbound-reply choice (O10)**
 - M0.37 Email domain live (also the final domain and DNS, and the company's legal name and postal address for email footers)
-- M1b.3 Inbound adapter for the O10 choice. Until it is built nothing here reads replies: a founder has to watch the mailbox of the sending address, and unsubscribe by hand whoever asks
+- M1b.3 Inbound adapter for the O10 choice. Until it is built nothing here reads replies: a founder has to watch the mailbox of the sending address, and stop whoever asks with "Stop emails to an address" on `/console/leads`. The sending address has no mailbox of its own yet, so an answer to a lead email would come back as undeliverable
 
 **Sentry account**
 - M0.36 Monitoring live (also staging)
@@ -1215,7 +1238,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - M0.40 Two-factor authentication on every vendor account, and two console passkeys each
 - M1a.17 Approve the E1 and E2 variants, confirm the form's wording they quote, and give the signing founder's first name (previews in docs/emails). Approve the "Sign-in reply" draft as well (M1b.6): until then every lead who answers that they want in waits
 - M1b.7 Read, change and approve the 14 answers of the answer bank (console, Messages, Answer bank). Until one is approved, Claude drafts no answer and the founders write every one
-- M1a.45 Go-ahead for the first real wave (also the lead CSV, the email domain, production and open sign-ups)
+- M1a.45 Go-ahead for the first real wave (also the lead CSV, the email domain, production, open sign-ups and a mailbox for the answers)
 - M3a.4 Key ceremony for the release and licence keys, with `docs/key-ceremony.md`: about an hour, two founders, four USB sticks. The game API stays off until `LICENCE_SIGNING_KEY` is set on the `api`, after the commit with the public keys is live
 - M2.40 Screen-reader pass with VoiceOver and NVDA (a person on macOS, iOS and Windows), `/activate` included (M3a.11)
 - M1a.9b Email client pass in Apple Mail, Gmail and Outlook, both themes (a person with those clients, or an Email on Acid or Litmus account)
@@ -1604,3 +1627,9 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - A referral that is corrected after the activation records nothing for the new referrer. M1b.38b may want to.
   - Two lines of the Privacy Policy draft say it now: we note whether a visit looks like the Creator's own (4.3), and dashboard sightings tell their link visits apart too (7.5).
   - Migration number 0090: 0050 to 0059 are used up, and 0060 to 0084 are taken elsewhere.
+- The M1a review's fixes:
+  - **After an unsubscribe one more email can come.** AT-42 says that only receipts and payout notices follow one. Whoever unsubscribes and later confirms a notify-me sign-up gets that one launch email, as the page they confirm on promises, and nothing else with it. The preferences page says so to them, in a sentence that design 7.3 does not have.
+  - **A founder's stop is an unsubscribe, not a block.** Receipts, payout notices and codes still arrive, and the person can turn the rest back on. The stricter `manual` block, which stops receipts too, has no button.
+  - A wave counts bounces and complaints about E1 and E2 only: E3 goes out later and with no wave.
+  - An email that Resend took without our learning its ID (an answer lost twice) cannot be matched, so a bounce or complaint about it does not count for the wave. The address is still stopped.
+  - Payout notices are not put ahead in the send queue: a payout run is a batch itself.
