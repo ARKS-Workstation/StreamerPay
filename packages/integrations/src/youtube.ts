@@ -41,8 +41,11 @@ export interface YouTubeChannel {
   avatarUrl: string | null;
 }
 
-/** A channel with the playlist that holds its uploads; null when YouTube names none. */
+/** A channel with its age, and the playlist that holds its uploads. */
 export interface YouTubeChannelUploads extends YouTubeChannel {
+  /** Null when YouTube does not say. */
+  createdAt: Date | null;
+  /** Null when YouTube names none. */
   uploads: string | null;
 }
 
@@ -326,15 +329,18 @@ export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
       for (const lot of lots(ids)) {
         const query = {
           part: 'snippet,contentDetails',
-          fields: `items(id,snippet(${CHANNEL_FACE}),contentDetails/relatedPlaylists/uploads)`,
+          fields:
+            `items(id,snippet(publishedAt,${CHANNEL_FACE}),` +
+            'contentDetails/relatedPlaylists/uploads)',
           id: lot.join(','),
           maxResults: String(ITEMS_A_CALL),
         };
         for (const item of await list('channels', query, 'channel', options)) {
           const channel = toChannel(fields(item));
-          const { relatedPlaylists } = fields(fields(item).contentDetails);
-          const uploads = text(fields(relatedPlaylists).uploads);
-          if (channel && lot.includes(channel.id)) found.push({ ...channel, uploads });
+          const { snippet, contentDetails } = fields(item);
+          const createdAt = time(fields(snippet).publishedAt);
+          const uploads = text(fields(fields(contentDetails).relatedPlaylists).uploads);
+          if (channel && lot.includes(channel.id)) found.push({ ...channel, createdAt, uploads });
         }
       }
       return found;

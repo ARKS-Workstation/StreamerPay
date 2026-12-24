@@ -42,7 +42,7 @@ describe('switching YouTube monitoring on (plan 10.2)', () => {
     const { names, lines } = jobsWith(FULL, 'https://staging.example');
     expect(names).toEqual([
       ...['websub-sync', 'youtube-link-check', 'youtube-live-check', 'youtube-notice'],
-      ...['youtube-notice-prune', 'youtube-refresh', 'youtube-upload-poll'],
+      ...['youtube-notice-prune', 'youtube-refresh', 'youtube-tier', 'youtube-upload-poll'],
     ]);
     expect(lines).toBe('');
   });

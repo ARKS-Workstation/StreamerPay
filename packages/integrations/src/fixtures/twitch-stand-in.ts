@@ -21,6 +21,13 @@ export interface KeptSubscription {
   cost: number;
 }
 
+/** An account, as the test puts it there. */
+export interface ListedAccount {
+  createdAt: Date;
+  /** When its videos were made, in any order; none unless the test says so. */
+  videosAt?: readonly Date[];
+}
+
 /** A live stream, as the test puts it on. */
 export interface ListedStream {
   id: string;
@@ -58,6 +65,8 @@ const PAGE = 100;
 
 export class TwitchStandIn {
   readonly subscriptions = new Map<string, KeptSubscription>();
+  /** The accounts Get Users knows, by their ID. */
+  readonly accounts = new Map<string, ListedAccount>();
   /** The streams Get Streams lists now, by the ID of the channel. */
   readonly live = new Map<string, ListedStream>();
   readonly games: ListedGame[] = [];
@@ -125,6 +134,18 @@ export class TwitchStandIn {
       return error(failure?.status ?? 500, 'as the test asked');
     }
     switch (call) {
+      case 'GET users': {
+        const asked = new Set(url.searchParams.getAll('id'));
+        const all = [...this.accounts].filter(([id]) => asked.has(id));
+        return answer(200, { data: all.map(listedUser) });
+      }
+      case 'GET videos': {
+        const user = url.searchParams.get('user_id') ?? '';
+        const videos = [...(this.accounts.get(user)?.videosAt ?? [])].sort((a, b) => +b - +a);
+        const first = Number(url.searchParams.get('first') ?? 20);
+        const data = videos.slice(0, first).map((at) => listedVideo(user, at));
+        return answer(200, { data, pagination: {} });
+      }
       case 'POST eventsub/subscriptions':
         return this.create(JSON.parse(String(init.body)) as Record<string, unknown>);
       case 'GET eventsub/subscriptions': {
@@ -214,6 +235,40 @@ export class TwitchStandIn {
   }
 }
 
+/** A time as the API writes it, without the milliseconds. */
+const written = (at: Date) => at.toISOString().replace(/\.\d+Z$/, 'Z');
+
+/** An account as Get Users gives it. */
+const listedUser = ([id, { createdAt }]: [string, ListedAccount]) => ({
+  id,
+  login: `channel_${id}`,
+  display_name: `Channel_${id}`,
+  type: '',
+  broadcaster_type: '',
+  description: '',
+  profile_image_url: 'https://static-cdn.jtvnw.net/jtv_user_pictures/fixture-300x300.png',
+  offline_image_url: '',
+  view_count: 0,
+  created_at: written(createdAt),
+});
+
+/** A video as Get Videos gives it: a broadcast that was kept. */
+const listedVideo = (userId: string, at: Date) => ({
+  id: String(at.getTime()),
+  stream_id: null,
+  user_id: userId,
+  user_login: `channel_${userId}`,
+  user_name: `Channel_${userId}`,
+  title: 'Slow Sunday',
+  description: '',
+  created_at: written(at),
+  published_at: written(at),
+  url: `https://www.twitch.tv/videos/${at.getTime()}`,
+  viewable: 'public',
+  type: 'archive',
+  duration: '3h8m33s',
+});
+
 /** A stream as the API lists it. */
 const listedStream = ([userId, stream]: [string, ListedStream]) => ({
   id: stream.id,
@@ -225,7 +280,7 @@ const listedStream = ([userId, stream]: [string, ListedStream]) => ({
   type: 'live',
   title: stream.title,
   viewer_count: 12,
-  started_at: stream.startedAt.toISOString().replace(/\.\d+Z$/, 'Z'),
+  started_at: written(stream.startedAt),
   language: 'en',
   thumbnail_url: 'https://static-cdn.jtvnw.net/previews-ttv/fixture-{width}x{height}.jpg',
   tag_ids: [],

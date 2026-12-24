@@ -46,6 +46,7 @@ describe('switching Twitch monitoring on (plan 10.1)', () => {
       'twitch-category-poll',
       'twitch-event',
       'twitch-event-prune',
+      'twitch-tier',
     ]);
     expect(lines).toBe('');
   });

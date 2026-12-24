@@ -6,6 +6,7 @@ import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 
 import { enqueue, type JobDefinition } from './jobs';
+import { tierJob, youTubeTiers } from './tiers';
 import { webSubSyncJob } from './websub';
 import { linkCheckJob } from './youtube-links';
 import { youTubeLiveJob } from './youtube-live';
@@ -71,6 +72,7 @@ export function youTubeJobs({
       opensAsShort: shortsPage(),
       follow: linkChecker({ ourHosts }),
     }),
+    tierJob({ sql, source: youTubeTiers(youTube), alerter }),
     youTubeRefreshJob({ sql, youTube, alerter }),
     youTubeNoticePruneJob(sql),
   ];

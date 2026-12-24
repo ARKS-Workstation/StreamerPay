@@ -37,6 +37,8 @@ export interface HelixUser {
   login: string;
   displayName: string;
   avatarUrl: string | null;
+  /** When the account, and so its channel, was made; null when Twitch does not say. */
+  createdAt: Date | null;
 }
 
 export interface HelixStream {
@@ -100,6 +102,12 @@ export interface TwitchHelix {
     who: { ids?: readonly string[]; logins?: readonly string[] },
     options?: CallOptions,
   ): Promise<HelixUser[]>;
+  /**
+   * When the newest of the channel's videos was made, whatever kind it is; null when it has none.
+   * Twitch keeps past broadcasts only for channels that ask it to, and only for some weeks: having
+   * none does not mean that the channel was not live.
+   */
+  latestVideoAt(userId: string, options?: CallOptions): Promise<Date | null>;
   /** Which of these channels are live now. */
   streamsByUser(userIds: readonly string[], options?: CallOptions): Promise<HelixStream[]>;
   /**
@@ -153,6 +161,11 @@ const count = (value: string | null): number | null =>
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null;
 
+const time = (value: unknown): Date | null => {
+  const at = new Date(text(value) ?? Number.NaN);
+  return Number.isNaN(at.getTime()) ? null : at;
+};
+
 const chunks = <T>(items: readonly T[]): T[][] =>
   Array.from({ length: Math.ceil(items.length / PER_REQUEST) }, (_, i) =>
     items.slice(i * PER_REQUEST, (i + 1) * PER_REQUEST),
@@ -190,6 +203,7 @@ function readUser(entry: unknown): HelixUser | null {
     login: login.toLowerCase(),
     displayName: text(user.display_name) ?? login,
     avatarUrl: text(user.profile_image_url),
+    createdAt: time(user.created_at),
   };
 }
 
@@ -197,10 +211,8 @@ function readStream(entry: unknown): HelixStream | null {
   const stream = fields(entry);
   const id = text(stream.id);
   const userId = text(stream.user_id);
-  const startedAt = new Date(text(stream.started_at) ?? Number.NaN);
-  if (!id || !ID.test(id) || !userId || !ID.test(userId) || Number.isNaN(startedAt.getTime())) {
-    return null;
-  }
+  const startedAt = time(stream.started_at);
+  if (!id || !ID.test(id) || !userId || !ID.test(userId) || !startedAt) return null;
   return {
     id,
     userId,
@@ -371,6 +383,15 @@ export function twitchHelix(
         found.push(...entries(what, answer, readUser));
       }
       return found;
+    },
+
+    async latestVideoAt(userId, options = {}) {
+      const what = 'Twitch did not give the videos of a channel';
+      const query = new URLSearchParams([...list('user_id', ids([userId])), ['first', '1']]);
+      const answer = await get(what, 'videos', query, options);
+      // The newest comes first.
+      const [latest] = entries(what, answer, (entry) => time(fields(entry).created_at));
+      return latest ?? null;
     },
 
     async streamsByUser(userIds, options = {}) {

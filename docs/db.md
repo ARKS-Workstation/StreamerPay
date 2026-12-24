@@ -211,6 +211,15 @@ Migration `0056_youtube_live` (plan 10.2, 10.6). YouTube tells nobody when a str
 - **A start without an end** counts as live for twelve hours when YouTube no longer marks the video as live, since YouTube does not always put down an end.
 - **Whose word counts.** What is written about a streamer is written with their channels held (`holdingYouTube`), and while a video is followed, an earlier look never replaces a later one.
 
+### The tier of new streamers
+
+Migration `0059_channel_tiers` (plan 9.2, P14). Everyone signs up as `limited`, with a code and links that work, and nothing on their screen says so. `channels.tier_due_at`, which a new channel has by its default, says when its platform is next asked whether it makes its streamer `full`; it is null once that is known. So a sign-up neither waits for Twitch or YouTube nor can forget to have them asked.
+
+- **`twitch-tier` and `youtube-tier`** (worker, every minute, `apps/worker/src/tiers.ts`) ask how old the channel is and when its last video was published: one call for fifty channels and one for each. `tierVerdict` in `@sp/domain` has the rule: at least 30 days old when it signed up, a stream or a video in the last 60 days, and no sign of fraud. The streams we have seen ourselves count too. What the platform says is used and not stored.
+- **While it cannot be told**, the streamer stays `limited` and the channel is asked about daily, for 60 days after it signed up. Twitch keeps past broadcasts only for those who switch that on, so an old channel without videos may be live every night: the first stream we see makes it `full`. The same goes for a channel its platform does not show, and for one with a fraud flag about its streamer or their code, which counts until a founder releases it.
+- **While the platform does not answer**, it is asked again after a minute, then ever later, and hourly in the end (`tier_waiting_since` says since when).
+- **Nothing here lowers a tier.** Whoever finds a sign of fraud does that (M2.24), and setting `tier_due_at` once it turned out to be none has the channel asked about again. A limited streamer also moves up after activation and one cleared sale, without any of this (M2.19).
+
 ### YouTube's quota
 
 `youtube_quota` (0056) has the units we have used on each of YouTube's days, which begin at midnight in California. `youTubeMeter` counts and logs every call before it is made, the worker's and the site's. `@sp/config` has the numbers: what a day has (`YOUTUBE_DAILY_UNITS`, Google's default until the quota audit), when the founders are told (80%), and where monitoring stops (90%), which leaves the rest to the channel checks of those who are signing up. When YouTube itself says that nothing is left, monitoring asks again an hour later. A channel check is never held back, and never fails because it could not be counted.
@@ -361,6 +370,8 @@ Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `event
 YouTube monitoring raises `websub_renewal` (`apps/worker/src/websub.ts`) while a subscription has been due for over an hour without the hub confirming it: a renewal, which leaves about five days before that channel goes quiet, or a new channel's first. `websub-sync` clears it.
 
 It raises `youtube_refresh` (`apps/worker/src/youtube-refresh.ts`) when YouTube has not answered for days about channels and videos that must be refreshed or deleted within 30 days: three are left. `lastError` in the alert, and the `youtube-refresh` lines in the worker's log, say why: usually the API key or the day's quota. If nothing is done, those streamers have to prove their channel again; their accounts, codes and money are not touched.
+
+`tier_unanswered:twitch` and `tier_unanswered:youtube` (`apps/worker/src/tiers.ts`) mean that the platform has not answered for a day about someone who signed up; `error` in the alert is what it said last. They have their code and earn as everyone does, but stay on the limited tier: no playtest builds, and no place in "Live now". Each is over once everyone has an answer.
 
 `queue_urgent:<item>` belongs to the founder queue: a legal or press reply waits for a decision (below). `claude_unavailable` and `reply_waiting:reply_sign_in` belong to replies (below): Claude refuses our requests or a reply was given up on, and leads who want in wait for an approved sign-in reply.
 

@@ -13,6 +13,7 @@ export interface HostedChannel {
   /** With its `@`. */
   handle?: string;
   avatarUrl?: string;
+  createdAt?: Date;
 }
 
 /** A video as YouTube has it. */
@@ -38,6 +39,9 @@ const API_KEY = 'fixture-youtube-key-000000';
 /** What a video is called, and when it was published, unless the test says otherwise. */
 const TITLE = 'Night one, lights off';
 const PUBLISHED = new Date('2026-12-24T18:00:11Z');
+
+/** When a channel was made, unless the test says otherwise. */
+const CREATED = new Date('2019-05-02T09:30:00Z');
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -119,11 +123,17 @@ export class YouTubeStandIn {
       if (!channel) return [];
       const { title = 'MossyRook', handle = '@mossyrook' } = channel;
       const avatar = channel.avatarUrl ?? 'https://yt3.ggpht.com/fixture=s240';
+      const created = (channel.createdAt ?? CREATED).toISOString();
+      // Only what `fields` names comes back.
+      const asks = asked.get('fields')?.includes('publishedAt') ?? true;
       return [
         {
           kind: 'youtube#channel',
           id,
-          snippet: { title, customUrl: handle, thumbnails: { medium: { url: avatar } } },
+          snippet: {
+            ...{ title, customUrl: handle, thumbnails: { medium: { url: avatar } } },
+            ...(asks ? { publishedAt: created } : {}),
+          },
           contentDetails: { relatedPlaylists: { likes: '', uploads: uploadsOf(id) } },
         },
       ];

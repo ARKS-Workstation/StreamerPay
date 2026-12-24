@@ -325,3 +325,4 @@ export {
   letterText,
   type AnswerDraft,
 } from './answers';
+export { tierVerdict, type TierFacts, type TierVerdict } from './creator-tier';

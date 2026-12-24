@@ -289,11 +289,18 @@ describe('Get Users', () => {
         login: 'mossyrook',
         displayName: 'MossyRook',
         avatarUrl: 'https://static-cdn.jtvnw.net/jtv_user_pictures/fixture-300x300.png',
+        createdAt: new Date('2016-12-14T20:32:28Z'),
       },
     ]);
     expect(t.calls()[0]?.url.toString()).toBe(
       'https://api.twitch.tv/helix/users?id=141981764&login=mossyrook',
     );
+  });
+
+  it('gives an account whose age Twitch does not say, without one', async () => {
+    const [{ created_at: _age, ...user } = {}] = HELIX.users.body.data;
+    const t = twitch([{ ...HELIX.users, body: { data: [user] } }]);
+    expect(await t.client.users({ ids: ['141981764'] })).toMatchObject([{ createdAt: null }]);
   });
 
   it('asks for at most 100 accounts at a time, and for none not at all', async () => {
@@ -312,6 +319,27 @@ describe('Get Users', () => {
     await expect(t.client.users({ ids: ['1&login=x'] })).rejects.toBeInstanceOf(TypeError);
     await expect(t.client.streamsByGame([''])).rejects.toBeInstanceOf(TypeError);
     expect(t.calls()).toHaveLength(0);
+  });
+});
+
+describe('Get Videos (plan 9.2)', () => {
+  it('says when the newest video of a channel was made, or that it has none', async () => {
+    const t = twitch([HELIX.videos, HELIX.videosNone]);
+    expect(await t.client.latestVideoAt('141981764')).toEqual(new Date('2026-12-20T18:00:02Z'));
+    expect(await t.client.latestVideoAt('98765')).toBeNull();
+    expect(t.calls().map(({ url }) => url.toString())).toEqual([
+      'https://api.twitch.tv/helix/videos?user_id=141981764&first=1',
+      'https://api.twitch.tv/helix/videos?user_id=98765&first=1',
+    ]);
+  });
+
+  it('takes nothing for a date that is none, and no ID that is not one', async () => {
+    const [video] = HELIX.videos.body.data;
+    const odd = { data: [{ ...video, created_at: 'yesterday' }], pagination: {} };
+    const t = twitch([{ ...HELIX.videos, body: odd }]);
+    await expect(t.client.latestVideoAt('141981764')).rejects.toThrow(/unknown shape/);
+    await expect(t.client.latestVideoAt('1&first=9')).rejects.toBeInstanceOf(TypeError);
+    expect(t.calls()).toHaveLength(1);
   });
 });
 

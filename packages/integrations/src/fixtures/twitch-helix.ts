@@ -72,6 +72,37 @@ export const HELIX = {
       ],
     },
   },
+  /** `GET /helix/videos?user_id=141981764&first=1`: the newest, a broadcast that was kept. */
+  videos: {
+    status: 200,
+    headers: bucket(798),
+    body: {
+      data: [
+        {
+          id: '2335411218',
+          stream_id: '40952121000',
+          user_id: '141981764',
+          user_login: 'mossyrook',
+          user_name: 'MossyRook',
+          title: 'Slow Sunday',
+          description: '',
+          created_at: '2026-12-20T18:00:02Z',
+          published_at: '2026-12-20T18:00:02Z',
+          url: 'https://www.twitch.tv/videos/2335411218',
+          thumbnail_url: '',
+          viewable: 'public',
+          view_count: 41,
+          language: 'en',
+          type: 'archive',
+          duration: '3h8m33s',
+          muted_segments: null,
+        },
+      ],
+      pagination: { cursor: 'eyJiIjpudWxsLCJhIjp7Ik9mZnNldCI6MX19' },
+    },
+  },
+  /** The same for a channel that has no videos, or whose broadcasts Twitch does not keep. */
+  videosNone: { status: 200, headers: bucket(797), body: { data: [], pagination: {} } },
   /** `GET /helix/streams?user_id=141981764&user_id=98765&first=100`: one of the two is live. */
   streamsByUser: {
     status: 200,

@@ -104,6 +104,9 @@ export const channels = pgTable('channels', {
   avatarUrl: text('avatar_url'),
   /** Twitch only (migrations/0038_channel_login.sql). */
   login: text('login'),
+  /** When its platform is next asked what tier it gives (0059); null once that is known. */
+  tierDueAt: timestamp('tier_due_at', { withTimezone: true }).defaultNow(),
+  tierWaitingSince: timestamp('tier_waiting_since', { withTimezone: true }),
 });
 
 /** The YouTube channel check (migrations/0031_channel_checks.sql). */

@@ -255,12 +255,13 @@ describe('YouTube uploads (plan 10.2)', () => {
     return { youTube, api: youTubeApi(youTube.settings) };
   };
 
-  it('names the playlist of a channel’s uploads, for fifty channels a call', async () => {
+  it('gives a channel’s age and the playlist of its uploads, fifty channels a call', async () => {
     const { youTube, api } = world();
     expect(await api.channels([ID, OTHER, ID])).toEqual([
       {
         ...{ id: ID, title: 'Maya Plays', handle: 'mayaplays', description: '' },
         ...{ avatarUrl: 'https://yt3.ggpht.com/fixture=s240', uploads: 'UU_x5XG1OV2P6uZZ5FSM9Ttw' },
+        createdAt: new Date('2019-05-02T09:30:00Z'),
       },
     ]);
     expect(youTube.calls).toEqual([`channels.list ${ID},${OTHER}`]);
