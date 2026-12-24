@@ -223,7 +223,9 @@ export async function textSpacing(page: Page): Promise<string[]> {
           // Off the page on purpose, for screen readers.
           if (box.width <= 1 || box.height <= 1) break;
           if (['auto', 'scroll'].includes(style.overflowX)) break;
+          // Shortened on purpose, on its line or after a few: the whole text stands elsewhere.
           if (style.textOverflow === 'ellipsis' && style.overflowX !== 'visible') break;
+          if (style.webkitLineClamp !== 'none') break;
           const hidesX = style.overflowX !== 'visible';
           const hidesY = style.overflowY !== 'visible';
           const drawn =
