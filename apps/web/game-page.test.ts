@@ -122,6 +122,8 @@ describe('the game page (design 7.3)', () => {
           links: {
             games: 'https://games.example/all',
             game: (slug) => `/of/${slug}`,
+            creator: (handle) => `/of/by/${handle}`,
+            creatorAvatar: (handle) => `/of/by/${handle}/picture`,
             applyCode: '/of/apply',
             removeCode: '/of/remove',
             notify: '/of/notify',
@@ -250,6 +252,7 @@ describe('the game card’s picture (design 7.2)', () => {
     return renderToStaticMarkup(
       createElement(GameCard, {
         slug: 'horror',
+        href: '/games/horror',
         title: 'The Long Dark Hall',
         preLaunch: true,
         price: { toPay: '$29.99', list: null },

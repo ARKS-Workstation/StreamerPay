@@ -35,6 +35,26 @@ function loadFaces() {
   return faces;
 }
 
+/** The writing our fonts have: Latin, Vietnamese's too, and the usual punctuation. */
+const DRAWN =
+  /^[\u0020-\u007E\u00A0-\u00AC\u00AE-\u0131\u0134-\u0148\u014A-\u017E\u01A0\u01A1\u01AF\u01B0\u1E80-\u1E85\u1E9E\u1EA0-\u1EF9\u2013\u2014\u2018-\u201A\u201C-\u201E\u2020-\u2022\u2026\u2122]+$/u;
+
+/** Emoji and other signs, with what joins and colours them: a name reads without them. */
+const SIGNS = /[\p{S}\p{Cf}\p{Me}\p{Variation_Selector}]/gu;
+
+/**
+ * `text` as our fonts can draw it: without the signs they lack, and with plain letters for
+ * styled ones ("𝓜𝓪𝔂𝓪"). Null when it has other letters they lack: the drawing would fetch them
+ * from another company's servers, which our server has no business asking.
+ */
+export function drawableText(text: string): string | null {
+  const plain = Array.from(text, (letter) =>
+    DRAWN.test(letter) ? letter : letter.normalize('NFKC').replace(SIGNS, ''),
+  );
+  const name = plain.join('').replace(/\s+/gu, ' ').trim();
+  return DRAWN.test(name) ? name : null;
+}
+
 /** `color` at `alpha`, as an eight-digit hex: the drawing knows no `color-mix`. */
 const translucent = (color: Hex, alpha: number): string =>
   `${color}${Math.round(alpha * 255)

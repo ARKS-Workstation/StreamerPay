@@ -1,0 +1,154 @@
+/*
+ * A streamer's own page (design 7.3 `/c/<handle>`): the site's own look, no colours of theirs.
+ * Tokens only (2.5). Breakpoints: md 768px, lg 1024px.
+ */
+
+.page {
+  display: grid;
+  gap: var(--sp-space-32);
+  padding-block: var(--sp-space-48) var(--sp-space-64);
+}
+
+@media (min-width: 768px) {
+  .page {
+    padding-block: var(--sp-space-64) var(--sp-space-96);
+  }
+}
+
+/* The picture over the name on a phone, beside it from md up. */
+.who {
+  display: grid;
+  gap: var(--sp-space-16);
+  justify-items: start;
+}
+
+@media (min-width: 768px) {
+  .who {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--sp-space-24);
+    align-items: center;
+  }
+}
+
+.about {
+  display: grid;
+  gap: var(--sp-space-8);
+  min-width: 0;
+}
+
+/* A YouTube channel's name may be a hundred characters, and one long word. */
+.name {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-24);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.channel {
+  display: inline-block;
+  overflow-wrap: anywhere;
+  border-radius: var(--sp-radius-sm);
+}
+
+/* The arrow follows the last letter, on whichever line that is. */
+.channel svg {
+  margin-inline-start: var(--sp-space-4);
+  vertical-align: -0.15em;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .channel:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* A 24px line and 12 above and below it: over 44 to touch. */
+@media (pointer: coarse) {
+  .about,
+  .channels {
+    row-gap: 0;
+  }
+
+  .channel {
+    padding-block: var(--sp-space-12);
+  }
+}
+
+/* "Code MAYA applied", as wide as the cards under it. */
+.banner {
+  display: grid;
+  gap: var(--sp-space-16);
+  justify-items: start;
+  padding: var(--sp-space-16);
+  background-color: var(--sp-surface-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+}
+
+@media (min-width: 768px) {
+  .banner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-space-24);
+    align-items: center;
+    padding: var(--sp-space-24);
+  }
+}
+
+.says {
+  display: grid;
+  gap: var(--sp-space-4);
+  min-width: 0;
+  color: var(--sp-text-2);
+}
+
+.says p,
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: flex-start;
+  margin-block-end: var(--sp-space-4);
+  color: var(--sp-text);
+}
+
+/* The whole row, so that the words break only where it ends. */
+.title > span {
+  flex: 1;
+}
+
+/* As tall as a line, so it is level with the first when a long code needs more. */
+.check {
+  flex: none;
+  height: 1lh;
+  color: var(--sp-success);
+}
+
+/*
+ * Creator codes are in capitals, tracked by 0.04em (4.3), less the space after the last letter:
+ * the word or the full stop that follows stands where it would after any other word.
+ */
+.code {
+  margin-inline-end: -0.04em;
+  font-family: var(--sp-font-mono);
+  letter-spacing: 0.04em;
+}
+
+.title .code {
+  font-weight: 500;
+}
+
+.says p .code {
+  color: var(--sp-text);
+}

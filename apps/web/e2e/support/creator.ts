@@ -31,8 +31,9 @@ export async function newCreator(name?: string): Promise<E2eCreator> {
     `;
     const creatorId = creator?.id ?? '';
     await sql`
-      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via)
-      VALUES (${creatorId}, 'twitch', ${String(n)}, ${handle}, 'oauth')
+      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, login,
+                            verified_via)
+      VALUES (${creatorId}, 'twitch', ${String(n)}, ${handle}, ${handle}, 'oauth')
     `;
     const { code } = await issueCreatorCode(sql, {
       creatorId,

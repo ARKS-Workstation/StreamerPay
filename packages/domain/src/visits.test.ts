@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BROWSER_FAMILIES,
   browserFamily,
+  isOwnStep,
   isPrefetch,
   isProgram,
   isReload,
@@ -101,6 +102,15 @@ describe('who opened a page (plan 9.3, 10.6)', () => {
     expect(isReload(new Headers({ 'Cache-Control': 'no-cache' }))).toBe(true);
     expect(isReload(new Headers({ 'Cache-Control': 'max-age=3600' }))).toBe(false);
     expect(isReload(new Headers())).toBe(false);
+  });
+
+  it('knows a step from one of our own pages from a link followed anywhere else', () => {
+    expect(isOwnStep(new Headers({ 'Sec-Fetch-Site': 'same-origin' }))).toBe(true);
+    // Another subdomain is somewhere else, and so is an address that was typed.
+    for (const from of ['cross-site', 'same-site', 'none']) {
+      expect(isOwnStep(new Headers({ 'Sec-Fetch-Site': from })), from).toBe(false);
+    }
+    expect(isOwnStep(new Headers())).toBe(false);
   });
 
   it('reads a long user agent in no time, whatever is in it', () => {

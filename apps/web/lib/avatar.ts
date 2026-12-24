@@ -71,23 +71,23 @@ async function download(url: string, fetcher: typeof globalThis.fetch): Promise<
 const none = () =>
   new Response(null, { status: 404, headers: { 'Cache-Control': 'public, max-age=300' } });
 
+/** The picture at `url`, from memory or its platform; null when it cannot be had. */
+async function pictureAt(url: string, fetcher: typeof globalThis.fetch): Promise<Picture | null> {
+  const kept = cache.get(url);
+  if (kept && kept.until > Date.now()) return kept;
+  const picture = await download(url, fetcher).catch(() => null);
+  if (picture) keep(url, picture);
+  return picture;
+}
+
 /** The picture, or a 404, on which the avatar shows the name's first letter instead. */
 export async function avatarResponse(
   url: string | null,
   cacheControl = 'public, max-age=3600',
   fetcher: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<Response> {
-  if (!url) return none();
-  let picture = cache.get(url) ?? null;
-  if (!picture || picture.until <= Date.now()) {
-    try {
-      picture = await download(url, fetcher);
-    } catch {
-      picture = null;
-    }
-    if (!picture) return none();
-    keep(url, picture);
-  }
+  const picture = url && (await pictureAt(url, fetcher));
+  if (!picture) return none();
   return new Response(picture.bytes, {
     headers: {
       'Content-Type': picture.type,
@@ -98,4 +98,21 @@ export async function avatarResponse(
       'X-Content-Type-Options': 'nosniff',
     },
   });
+}
+
+/**
+ * The picture as a `data:` address, for a drawing that has to hold it (`next/og`), which knows
+ * only JPEG and PNG: null for any other kind. `loaded` is false when the platform did not send
+ * one, so that a drawing without it is not kept.
+ */
+export async function avatarData(
+  url: string | null,
+  fetcher: typeof globalThis.fetch = globalThis.fetch,
+): Promise<{ data: string | null; loaded: boolean }> {
+  if (!url) return { data: null, loaded: true };
+  const picture = await pictureAt(url, fetcher);
+  if (!picture) return { data: null, loaded: false };
+  const drawn = picture.type === 'image/jpeg' || picture.type === 'image/png';
+  const base64 = Buffer.from(picture.bytes).toString('base64');
+  return { data: drawn ? `data:${picture.type};base64,${base64}` : null, loaded: true };
 }

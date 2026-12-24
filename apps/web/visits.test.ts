@@ -142,6 +142,20 @@ describe('the visit log (plan 9.3, 10.6)', () => {
     expect(await visits()).toHaveLength(2);
   });
 
+  it('counts a streamer’s page and the game opened from it as one visit (9.3)', async () => {
+    const { held } = await open('/c/maya?s=profile', { 'sec-fetch-site': 'cross-site' });
+    const step = '/games/horror?code=MAYA&s=profile';
+    await open(step, { ...held, 'sec-fetch-site': 'same-origin' });
+    // “Use MAYA instead” comes back to her page, whose first opening counted already.
+    await open('/c/maya', { ...held, 'sec-fetch-site': 'same-origin' });
+    expect(await visits()).toEqual([{ code: 'MAYA', tag: 'profile', game: null, ...none }]);
+    // The same address from a chat, a bookmark or another site is a link of its own.
+    for (const [at, from] of ['cross-site', 'none', 'same-site'].entries()) {
+      await open(step, { 'sec-fetch-site': from, [IP_HEADER]: `198.51.100.${at + 1}` });
+    }
+    expect(await visits()).toHaveLength(4);
+  });
+
   it('gives and reads no device ID until the cookie decision allows it (M1a.44)', async () => {
     expect(DEVICE_ID_ON_VISITS).toBe(false);
     // The dashboard may have given this browser one (M1a.33).

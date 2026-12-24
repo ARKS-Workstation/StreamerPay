@@ -66,3 +66,11 @@ export function isPrefetch(headers: RequestHeaders): boolean {
 export function isReload(headers: RequestHeaders): boolean {
   return /\b(?:max-age=0|no-cache)\b/i.test(headers.get('cache-control') ?? '');
 }
+
+/**
+ * Whether one of our own pages led here: a step within a visit, not another one. Safari before
+ * 16.4 does not say, and then each page counts.
+ */
+export function isOwnStep(headers: RequestHeaders): boolean {
+  return headers.get('sec-fetch-site') === 'same-origin';
+}

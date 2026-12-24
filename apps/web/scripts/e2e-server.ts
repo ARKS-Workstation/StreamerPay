@@ -111,7 +111,10 @@ async function prepare(): Promise<string> {
       ALTER ROLE ${E2E_LOGIN.user} SET role = 'sp_app';
     `);
     const founder = await issueConsoleInvite(sql, { email: 'owner@example.test', now: new Date() });
-    const { maya } = await seedStoreCreators(sql, creatorTermsVersion());
+    const { maya } = await seedStoreCreators(sql, {
+      terms: creatorTermsVersion(),
+      pictures: assets.origin,
+    });
     for (const media of HORROR_MEDIA) {
       await sql`
         INSERT INTO game_media ${sql({ ...media, game_id: sql`(SELECT id FROM games WHERE slug = 'horror')` as never })}

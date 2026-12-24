@@ -1,0 +1,310 @@
+import { expect, test, type Page } from '@playwright/test';
+import { CODE_COOKIE_NAME } from '@sp/domain';
+
+import { expectNoAxeViolations } from './support/axe';
+import { newCreator } from './support/creator';
+import { withAdmin } from './support/db';
+import { CHANGES_GAMES } from './support/tags';
+
+/**
+ * A streamer's own page, `/c/<handle>` (plan 9.9, T41, design 7.3), in a browser, on the real
+ * server and database. The streamers are `STORE_CREATORS` (`support/store-creators.ts`): Maya with
+ * a Twitch channel and a picture, Alex with a YouTube channel and none, and Sam, who is suspended.
+ */
+
+const DESKTOP = { width: 1440, height: 1000 };
+const PHONE = { width: 375, height: 812 };
+const SMALLEST = { width: 320, height: 640 };
+
+const banner = (page: Page) => page.locator('[data-code-banner]');
+const avatar = (page: Page) => page.locator('main [data-avatar]');
+const cards = (page: Page) => page.locator('main li > a[data-game]');
+const codeCookie = async (page: Page) =>
+  (await page.context().cookies()).find((cookie) => cookie.name === CODE_COOKIE_NAME);
+const address = (page: Page) => {
+  const { pathname, search, hash } = new URL(page.url());
+  return `${pathname}${search}${hash}`;
+};
+const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test('shows who they are, applies their code and leads to the games with it (T41)', async ({
+  page,
+  baseURL,
+}) => {
+  const elsewhere: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.protocol.startsWith('http') && url.origin !== baseURL) elsewhere.push(url.href);
+  });
+  await page.setViewportSize(DESKTOP);
+  const response = await page.goto('/c/maya?s=profile');
+  expect(response?.status()).toBe(200);
+  expect(response?.request().redirectedFrom()).toBeNull();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Maya');
+  await expect(page).toHaveTitle('Maya · StreamerPay');
+  await expect(avatar(page)).toHaveAttribute('data-avatar', 'image');
+  const picture = avatar(page).locator('img');
+  await expect(picture).toHaveAttribute('src', '/c/maya/avatar');
+  expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(304);
+  const box = await avatar(page).boundingBox();
+  expect([box?.width, box?.height]).toEqual([96, 96]);
+  await expect(page.getByRole('link', { name: 'twitch.tv/maya' })).toHaveAttribute(
+    'href',
+    'https://www.twitch.tv/maya',
+  );
+
+  // The code applied with the landing's own answer, and its address is still their link.
+  await expect(banner(page).getByRole('heading')).toHaveText('Code MAYA applied');
+  await expect(banner(page).locator('p')).toHaveText([
+    'You get 10% off each game once it’s out.',
+    'Maya earns a commission when you buy with code MAYA.',
+  ]);
+  await expect(banner(page).getByRole('button')).toHaveCount(0);
+  expect(await codeCookie(page)).toMatchObject({ value: 'MAYA.profile', expires: -1 });
+  expect(address(page)).toBe('/c/maya?s=profile');
+
+  // Three cards in a row, each asking to notify before launch.
+  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page).getByText('Notify me', { exact: true })).toHaveCount(3);
+  const tops = await cards(page).evaluateAll((links) =>
+    links.map((link) => Math.round(link.getBoundingClientRect().top)),
+  );
+  expect(new Set(tops).size).toBe(1);
+
+  // Its parts in order, under one h1, and no step skipped (design 11).
+  expect(
+    await page
+      .locator('main :is(h1, h2, h3, h4)')
+      .evaluateAll((all) => all.map((one) => one.tagName)),
+  ).toEqual(['H1', 'H2', 'H2', 'H3', 'H3', 'H3']);
+  // Nothing plays as the page loads (6.3), and the browser asked our own site for all of it.
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  expect(elsewhere).toEqual([]);
+
+  await cards(page).first().click();
+  await expect(page).toHaveURL(/\/games\/horror\?code=MAYA&s=profile$/);
+  await expect(page.locator('[data-price-block]')).toContainText('Code MAYA · 10% off');
+  await expect(page.locator('[data-code-note]')).toHaveCount(0);
+});
+
+test('is the same page however the handle is typed, with one clean address and a preview', async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto('/c/MAYA?s=profile&utm_source=x');
+  await expect(banner(page)).toContainText('Code MAYA applied');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${baseURL}/c/maya`);
+  const meta = (property: string) =>
+    page.locator(`meta[property="${property}"], meta[name="${property}"]`).getAttribute('content');
+  expect(await meta('og:title')).toBe('Maya');
+  expect(await meta('og:url')).toBe(`${baseURL}/c/maya`);
+  // Whoever sees the link in a chat reads that she earns by it, too (T41).
+  const said = 'Use code MAYA for 10% off any of our games. Maya earns a commission.';
+  expect(await meta('og:description')).toBe(said);
+  expect(await meta('description')).toBe(said);
+  expect(await meta('twitter:card')).toBe('summary_large_image');
+  expect(await meta('og:image')).toBe(`${baseURL}/c/maya/preview`);
+  expect(await meta('og:image:alt')).toBe('Maya: code MAYA, 10% off');
+
+  const picture = await page.request.get('/c/maya/preview');
+  expect(picture.headers()['content-type']).toBe('image/png');
+  expect(picture.headers()['cache-control']).toBe('public, max-age=3600');
+  const png = await picture.body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  expect((await (await page.request.get('/c/alex/preview')).body()).equals(png)).toBe(false);
+});
+
+test('T11 another streamer’s code stays until the buyer changes it, by keyboard too', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.goto('/games/horror?code=ALEX&s=one');
+  await page.goto('/c/maya?s=two');
+  await expect(banner(page).getByRole('heading')).toHaveText('Your code is still ALEX');
+  await expect(banner(page).locator('p')).toHaveText([
+    'This page has code MAYA, which takes off the same 10%.',
+    'Maya earns a commission when you buy with code MAYA.',
+  ]);
+  expect(await codeCookie(page)).toMatchObject({ value: 'ALEX.one' });
+  // A game opened from here is Maya's link, which asks the same.
+  await expect(cards(page).first()).toHaveAttribute('href', '/games/horror?code=MAYA&s=two');
+
+  // In reading order, each with its ring.
+  await page.getByRole('link', { name: 'twitch.tv/maya' }).focus();
+  const order = [
+    page.getByRole('button', { name: 'Use MAYA instead' }),
+    ...['horror', 'cozy', 'szr'].map((slug) => page.locator(`main a[data-game="${slug}"]`)),
+  ];
+  for (const next of order) {
+    await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+    expect(await next.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+  }
+  for (let i = 1; i < order.length; i += 1) await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+
+  await expect(banner(page).getByRole('heading')).toHaveText('Code MAYA applied');
+  expect(address(page)).toBe('/c/maya?s=two#code');
+  await expect(banner(page)).toBeInViewport();
+  expect(await codeCookie(page)).toMatchObject({ value: 'MAYA.two' });
+  // The keyboard goes on from the banner: to the games.
+  await page.waitForLoadState();
+  await page.keyboard.press('Tab');
+  await expect(cards(page).first()).toBeFocused();
+});
+
+test('shows a letter for a channel without a picture, or with one that does not load', async ({
+  page,
+}) => {
+  await page.goto('/c/alex');
+  await expect(avatar(page)).toHaveText('A');
+  await expect(page.getByRole('link', { name: 'YouTube channel' })).toHaveAttribute(
+    'href',
+    /^https:\/\/www\.youtube\.com\/channel\/UC/,
+  );
+  expect((await page.request.get('/c/alex/avatar')).status()).toBe(404);
+
+  await page.route('**/c/maya/avatar', (route) => route.fulfill({ status: 404 }));
+  await page.goto('/c/maya');
+  await expect(avatar(page)).toHaveAttribute('data-avatar', 'letter');
+  await expect(avatar(page)).toHaveText('M');
+});
+
+test('there is no page, picture or code for anyone who has none to show (6.2, 9.9)', async ({
+  page,
+}) => {
+  const none = async (handle: string) => {
+    const response = await page.goto(`/c/${handle}`);
+    expect(response?.status(), handle).toBe(404);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(banner(page)).toHaveCount(0);
+    for (const part of ['avatar', 'preview']) {
+      expect((await page.request.get(`/c/${handle}/${part}`)).status(), part).toBe(404);
+    }
+    expect(await codeCookie(page), handle).toBeUndefined();
+  };
+  for (const handle of ['sam', 'nobody', 'x', '%3Cb%3E']) await none(handle);
+
+  // Theirs goes with their account, and is not there until they agree to the terms (1.7).
+  const { creatorId, userId, handle } = await newCreator();
+  const set = (status: string) =>
+    withAdmin((sql) => sql`UPDATE creators SET status = ${status} WHERE id = ${creatorId}`);
+  for (const status of ['suspended', 'closed']) {
+    await set(status);
+    await none(handle);
+  }
+  await set('active');
+  expect((await page.goto(`/c/${handle}`))?.status()).toBe(200);
+  await page.context().clearCookies();
+  await withAdmin((sql) => sql`DELETE FROM terms_acceptances WHERE user_id = ${userId}`);
+  await none(handle);
+});
+
+test(
+  'shows the code’s prices once a game is on sale (T9)',
+  { tag: CHANGES_GAMES },
+  async ({ page }) => {
+    await withAdmin((sql) => sql`UPDATE games SET status = 'on_sale' WHERE slug = 'szr'`);
+    try {
+      await page.goto('/c/maya');
+      await expect(banner(page).locator('p').first()).toHaveText('You get 10% off each game.');
+      const card = page.locator('main a[data-game="szr"]');
+      await expect(card.locator('s')).toHaveText('$12.99');
+      await expect(card.locator('[data-price]')).toHaveText('$11.69');
+      await expect(page.locator('main a[data-game="horror"] [data-price]')).toHaveCount(0);
+    } finally {
+      await withAdmin((sql) => sql`UPDATE games SET status = 'announced' WHERE slug = 'szr'`);
+    }
+  },
+);
+
+test('works without JavaScript', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto('/games/horror?code=ALEX');
+  await page.goto('/c/maya');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Maya');
+  await page.getByRole('button', { name: 'Use MAYA instead' }).click();
+  await expect(banner(page)).toContainText('Code MAYA applied');
+  await expect(cards(page)).toHaveCount(3);
+  await context.close();
+});
+
+test('holds the longest name, login and code, and is easy to touch', async ({ browser }) => {
+  const { creatorId, handle } = await newCreator();
+  const code = `W${Date.now().toString(36).toUpperCase()}`.padEnd(20, 'W');
+  await withAdmin(async (sql) => {
+    await sql`
+      UPDATE channels SET display_name = ${'W'.repeat(100)}, login = ${'w'.repeat(25)}
+      WHERE creator_id = ${creatorId}
+    `;
+    await sql`UPDATE creator_codes SET code = ${code} WHERE creator_id = ${creatorId}`;
+  });
+  const context = await browser.newContext({ viewport: SMALLEST, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const fits = async () => {
+    // After a click the next page can be read before its styles are there.
+    await page.waitForLoadState();
+    expect(await sideways(page), page.url()).toBe(0);
+    const wide = await page
+      .locator('main :is(h1, h2, p, a, button)')
+      .evaluateAll((all) =>
+        all
+          .filter((one) => one.getBoundingClientRect().right > window.innerWidth)
+          .map((one) => one.textContent),
+      );
+    expect(wide, page.url()).toEqual([]);
+  };
+  await page.goto(`/c/${handle}`);
+  await expect(banner(page).getByRole('heading')).toHaveText(`Code ${code} applied`);
+  await fits();
+  // The game's page has the same code in its price block, and the same button when it is another's.
+  await cards(page).first().click();
+  await expect(page.locator('[data-price-block]')).toContainText(`Code ${code} · 10% off`);
+  await fits();
+  await context.clearCookies();
+  await page.goto('/games/horror?code=ALEX');
+  await page.goto(`/games/horror?code=${code}`);
+  await expect(page.getByRole('button', { name: `Use ${code} instead` })).toBeVisible();
+  await fits();
+  await page.goto(`/c/${handle}`);
+  await expect(banner(page).getByRole('heading')).toHaveText('Your code is still ALEX');
+  await fits();
+  const touch = [
+    page.getByRole('link', { name: 'twitch.tv/' }),
+    page.getByRole('button', { name: `Use ${code} instead` }),
+  ];
+  for (const target of touch) {
+    expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  }
+  await context.close();
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  for (const [size, viewport] of Object.entries({
+    desktop: DESKTOP,
+    phone: PHONE,
+    'smallest phone': SMALLEST,
+  })) {
+    test(`has no accessibility violations (axe, ${theme}, ${size})`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport });
+      await context.addCookies([
+        { name: 'sp_theme', value: theme, domain: 'localhost', path: '/' },
+      ]);
+      const page = await context.newPage();
+      // Their code applied, then in the way of another streamer's.
+      for (const [handle, state] of [
+        ['alex', 'applied'],
+        ['maya', 'other'],
+      ] as const) {
+        await page.goto(`/c/${handle}`);
+        await expect(banner(page)).toHaveAttribute('data-code-banner', state);
+        await expectNoAxeViolations(page);
+        expect(await sideways(page), handle).toBe(0);
+      }
+      await context.close();
+    });
+  }
+}

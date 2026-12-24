@@ -262,6 +262,13 @@
       "breakpoints": true
     },
     {
+      "idx": 38,
+      "version": "7",
+      "when": 1797380000000,
+      "tag": "0038_channel_login",
+      "breakpoints": true
+    },
+    {
       "idx": 40,
       "version": "7",
       "when": 1797400000000,

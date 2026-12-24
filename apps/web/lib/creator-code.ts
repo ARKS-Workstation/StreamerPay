@@ -31,15 +31,15 @@ import { withRateLimit, type RateLimitOptions } from './rate-limit';
  * code is checked again and decides the commission.
  */
 
-/** The code a request carries, if a buyer can use it now, and its `creator_codes.id`. */
+/** The code a request carries, if a buyer can use it now: its `creator_codes.id`, and whose it is. */
 export async function currentCode(
   headers: HeaderSource,
   sql: postgres.Sql = webSql(),
-): Promise<(AppliedCode & { id: string }) | null> {
+): Promise<(AppliedCode & Pick<UsableCode, 'id' | 'creatorId'>) | null> {
   const carried = readCodeCookie(headers.get('cookie'));
   if (!carried) return null;
   const [usable] = await usableCodes(sql, [carried.code]);
-  return usable ? { ...carried, id: usable.id } : null;
+  return usable ? { ...carried, id: usable.id, creatorId: usable.creatorId } : null;
 }
 
 /**
@@ -173,6 +173,9 @@ export const CODE_FIELD_ID = 'creator-code';
 /** The price block's id: where a changed price is shown. */
 export const PRICE_ID = 'price';
 
+/** The id of the banner that says which code applies, on a streamer's own page. */
+export const CODE_BANNER_ID = 'code';
+
 /** `path` leading to one part of its page, in place of any fragment it has. */
 const leadingTo = (path: string, id: string): string => `${path.split('#', 1)[0]}#${id}`;
 
@@ -242,12 +245,13 @@ export function codeRoutes(
     /**
      * POST `returnTo`: "Remove code", the buyer's own hand (T11). With a streamer's link in
      * `returnTo` it is "Use ALEX instead": the link is followed again, with nothing in its way.
+     * It leads to the price, or to the part of the page that `returnTo` names itself.
      */
     remove: async (request: Request): Promise<Response> => {
       const form = await readFormBody(request, 2048);
       if (!form.ok) return form.response;
       const page = sameSitePath(form.value.get('returnTo'));
-      return goTo(leadingTo(page, PRICE_ID), clearCodeCookie());
+      return goTo(page.includes('#') ? page : leadingTo(page, PRICE_ID), clearCodeCookie());
     },
   };
 }

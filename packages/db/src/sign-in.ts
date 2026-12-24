@@ -1,4 +1,10 @@
-import { codeCandidates, neutralDigits, normalizeEmail, canonicalEmail } from '@sp/domain';
+import {
+  codeCandidates,
+  neutralDigits,
+  normalizeEmail,
+  canonicalEmail,
+  readTwitchLogin,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { issueCreatorCode } from './codes';
@@ -253,9 +259,9 @@ export async function nameFromChannel(
 }
 
 /**
- * Records a channel as the creator's, however they proved it, or refreshes its public name and
- * picture. A YouTube channel also goes on the list of channels to watch (10.2), which the worker
- * takes up with the hub. Throws `ChannelTakenError` when it is another creator's.
+ * Records a channel as the creator's, however they proved it, or refreshes its public name,
+ * picture and Twitch login. A YouTube channel also goes on the list of channels to watch (10.2),
+ * which the worker takes up with the hub. Throws `ChannelTakenError` when it is another creator's.
  */
 export async function proveChannel(
   tx: postgres.TransactionSql,
@@ -265,14 +271,15 @@ export async function proveChannel(
   now: Date,
 ): Promise<void> {
   const avatarUrl = channel.avatarUrl ?? null;
+  const login = channel.platform === 'twitch' ? readTwitchLogin(channel.name) : null;
   const [row] = await tx<{ id: string }[]>`
     INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, avatar_url,
-                          verified_via, verified_at)
+                          login, verified_via, verified_at)
     VALUES (${creatorId}, ${channel.platform}, ${channel.platformChannelId},
-            ${channel.displayName}, ${avatarUrl}, ${verifiedVia}, ${now})
+            ${channel.displayName}, ${avatarUrl}, ${login}, ${verifiedVia}, ${now})
     ON CONFLICT (platform, platform_channel_id) DO UPDATE
       SET display_name = EXCLUDED.display_name, avatar_url = EXCLUDED.avatar_url,
-          refreshed_at = ${now}
+          login = EXCLUDED.login, refreshed_at = ${now}
       WHERE channels.creator_id = EXCLUDED.creator_id
     RETURNING id
   `;

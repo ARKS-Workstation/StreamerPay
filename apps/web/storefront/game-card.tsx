@@ -1,5 +1,4 @@
 import type { GamePicture } from '@sp/db';
-import { gamePath } from '@sp/domain';
 import { PlatformMark, type GamePlatform } from '@sp/ui/components';
 
 import { assetUrl } from '../lib/assets';
@@ -11,6 +10,8 @@ import { ComingSoon } from './tags';
 /** A game as a store card shows it. */
 export interface GameCardProps {
   slug: string;
+  /** Its page, or a streamer's link to it. */
+  href: string;
   title: string;
   /** Before launch: "Coming soon" and "Notify me" in place of the price. */
   preLaunch: boolean;
@@ -32,9 +33,17 @@ export interface GameCardProps {
  * A plain link, not the router's: a game's page may load its trailer and the bot check from
  * elsewhere, which only the policy it is itself opened with allows (proxy.ts).
  */
-export function GameCard({ slug, title, preLaunch, price, platforms, capsule }: GameCardProps) {
+export function GameCard({
+  slug,
+  href,
+  title,
+  preLaunch,
+  price,
+  platforms,
+  capsule,
+}: GameCardProps) {
   return (
-    <a href={gamePath(slug)} className={`${styles.card} sp-lift`} data-game={slug}>
+    <a href={href} className={`${styles.card} sp-lift`} data-game={slug}>
       {capsule && assetUrl(capsule.file) ? (
         // The name is right below, so the picture is decoration here (design 11).
         <div className={styles.capsule}>

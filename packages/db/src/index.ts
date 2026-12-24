@@ -457,6 +457,7 @@ export {
   type NotifyMail,
 } from './notify';
 export type { NotifyUncounted } from './schema/monitoring';
+export { creatorPage, type CreatorPage, type CreatorPageChannel } from './creator-page';
 export {
   endOwnReleaseToken,
   endReleaseTokens,

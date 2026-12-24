@@ -213,6 +213,24 @@
 
 .codeButton {
   display: inline-flex;
+  max-width: 100%;
+}
+
+/* With a long code the words take a second line on a small phone, and the button grows with them. */
+.codeButton button {
+  height: auto;
+  padding-block: var(--sp-space-4);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* As high as its size otherwise. `:where` so that the 44px of a touch screen still wins. */
+:where(.codeButton) button {
+  min-height: var(--sp-control-sm);
+}
+
+:where(.codeButton[data-size='md']) button {
+  min-height: var(--sp-control-md);
 }
 
 /* Its words line up with the price above; the ghost's own edge reaches out on hover. */

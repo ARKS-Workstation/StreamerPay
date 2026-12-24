@@ -194,6 +194,8 @@ Migration `0055_youtube_videos` (plan 10.2, 10.6, T43) gives `videos` the channe
 
 Migration `0035_game_pages` (plan 9.1 P13, 14.1; design 7.3). `games` holds what each game's page says beside its name and price: `pitch`, `genres`, `features`, `content_descriptors` (a game with the genre "Horror" cannot be without them) and `credit`. `game_requirements` has a row per platform and level, null where the game's team has not said yet, and `game_media` the files in the public `assets` bucket by their key (one key art, capsule and trailer per game, up to ten screenshots; a trailer always with its still and captions). The application only reads these: an admin's script changes them (M1a.40). The words seeded are the owners' own facts (plan 2) until the real store text arrives. `getStoreGame(sql, slug)` in `@sp/db` reads a page; the slug never changes, the title may.
 
+Migration `0038_channel_login` (plan 9.9). `channels.login` is a Twitch channel's name as its address writes it, refreshed with the channel's name and picture at each sign-in; null for YouTube, whose addresses take the ID we have. `creatorPage(sql, handle)` in `@sp/db` reads what `/c/<handle>` shows of a streamer and nothing else: name, picture, channels and primary code.
+
 **Whose code works** (6.2, T8, T11; Creator Terms 1.7) is asked in one place, `packages/db/src/codes.ts`: `usableCodes` for a code someone brings, however it is written, and `creatorPageCode` for the page at `/c/<handle>`. Every code a streamer was ever given works, once they have agreed to the creator terms, any version of them (`creatorHasAgreed`), and while they are not suspended. Prices, visits, notify-me sign-ups and creator pages all ask it.
 
 ## The notify-me lists

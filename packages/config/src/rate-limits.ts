@@ -68,6 +68,9 @@ export const ROUTE_LIMITS = {
   // A creator code typed in the store. Codes are public and a whole audience may share an address,
   // so it only stops a flood.
   'code.apply': { ip: { limit: 120, windowSeconds: 60 } },
+  // The preview picture of a streamer's page. Drawing one keeps the server busy for a tenth of a
+  // second, and there are as many as streamers. An app that shows one asks once and keeps it.
+  'creator.preview': { ip: { limit: 60, windowSeconds: 60 } },
   // Console passkey ceremonies (options and verification, sign-in and registration).
   'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
   // What `release-cli` asks the console: a few requests for each build.

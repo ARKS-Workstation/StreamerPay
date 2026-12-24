@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  creatorAvatarPath,
   creatorHandleOf,
   creatorPagePath,
+  creatorPreviewPath,
   gamePath,
   gamePreviewPath,
   gameSlugOf,
+  readCreatorHandle,
   readGameSlug,
 } from './game-links';
 
@@ -37,6 +40,20 @@ describe('game page addresses (T10, P13)', () => {
     expect(creatorHandleOf('/c/Maya_99/')).toBe('maya_99');
     for (const other of ['/', '/c', '/c/', '/c/ab', '/c/maya/card', '/c/ma%20ya', '/games/maya']) {
       expect(creatorHandleOf(other), other).toBeNull();
+    }
+  });
+
+  it('keeps a streamer’s two pictures under their page, and applies no code there', () => {
+    for (const picture of [creatorAvatarPath('maya'), creatorPreviewPath('maya')]) {
+      expect(picture).toMatch(/^\/c\/maya\/[a-z]+$/);
+      expect(creatorHandleOf(picture)).toBeNull();
+    }
+  });
+
+  it('reads a handle in either case, and nothing that could not be one', () => {
+    expect(readCreatorHandle('Maya_99')).toBe('maya_99');
+    for (const bad of ['', 'ab', 'ma ya', 'maya/', 'måya', 'x'.repeat(21)]) {
+      expect(readCreatorHandle(bad), bad).toBeNull();
     }
   });
 

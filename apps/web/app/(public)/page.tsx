@@ -1,5 +1,6 @@
 import { terms } from '@sp/config';
 import { isPreLaunch, listStoreGames } from '@sp/db';
+import { gamePath } from '@sp/domain';
 import { ButtonLink } from '@sp/ui/components';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -53,6 +54,7 @@ export default async function HomePage() {
               <li key={game.slug}>
                 <GameCard
                   slug={game.slug}
+                  href={gamePath(game.slug)}
                   title={game.title}
                   preLaunch={isPreLaunch(game)}
                   price={storePrice(game.listPriceCents, code && terms.code_discount_bps)}

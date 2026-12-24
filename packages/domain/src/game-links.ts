@@ -56,11 +56,26 @@ export function creatorPagePath(handle: string, tag?: string | null): string {
   return tag ? `${path}?${TAG_PARAM}=${encodeURIComponent(tag)}` : path;
 }
 
-/** The handle a streamer's page is for, in any case it was typed; null for every other path. */
-export function creatorHandleOf(pathname: string): string | null {
-  const [, written] = /^\/c\/([^/]+)\/?$/.exec(pathname) ?? [];
-  const handle = written?.toLowerCase() ?? '';
+/** The handle an address names, in any case it was typed, or null when it cannot be one. */
+export function readCreatorHandle(raw: string): string | null {
+  const handle = raw.toLowerCase();
   return HANDLE.test(handle) ? handle : null;
+}
+
+/** The handle a streamer's page is for; null for every other path, its pictures' too. */
+export function creatorHandleOf(pathname: string): string | null {
+  const [, handle] = /^\/c\/([^/]+)\/?$/.exec(pathname) ?? [];
+  return handle ? readCreatorHandle(handle) : null;
+}
+
+/** A streamer's channel picture, at our own address (design 5.6). */
+export function creatorAvatarPath(handle: string): string {
+  return `${creatorPagePath(handle)}/avatar`;
+}
+
+/** The picture a link to a streamer's page previews with. */
+export function creatorPreviewPath(handle: string): string {
+  return `${creatorPagePath(handle)}/preview`;
 }
 
 /**
@@ -72,6 +87,10 @@ export interface StoreLinks {
   games: string;
   /** One game's page, or a streamer's link to it. */
   game(slug: string, link?: CodeLink): string;
+  /** A streamer's own page, with the tag it was opened with. */
+  creator(handle: string, tag?: string | null): string;
+  /** The picture on that page. */
+  creatorAvatar(handle: string): string;
   /** Where the code field is posted. */
   applyCode: string;
   /** Where "Remove code" is posted. */
@@ -85,6 +104,8 @@ export interface StoreLinks {
 export const storeLinks: StoreLinks = {
   games: '/#games',
   game: gamePath,
+  creator: creatorPagePath,
+  creatorAvatar: creatorAvatarPath,
   applyCode: '/code/apply',
   removeCode: '/code/remove',
   notify: '/notify',

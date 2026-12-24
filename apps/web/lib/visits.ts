@@ -4,6 +4,7 @@ import {
   browserFamily,
   deviceHash,
   hashIp,
+  isOwnStep,
   isPrefetch,
   isProgram,
   isReload,
@@ -52,11 +53,12 @@ export interface LoggedVisit {
 
 /**
  * Logs one opening of a streamer's link (plan 9.3, 10.6), the only place that does, whether the
- * link leads to a game's page or to `/c/<handle>`. Null when no person opened it: a page fetched
- * ahead of time, a link preview, a search engine. It keeps the code, tag, game and minute, a keyed
- * hash of the address, the browser's family and, with `deviceId`, a hash of its device ID, and
- * nothing else. Over the rate limit, or when the log cannot be written, the visit is lost and the
- * page is not.
+ * link leads to a game's page or to `/c/<handle>`. Null when no person opened it (a page fetched
+ * ahead of time, a link preview, a search engine), and for a step from one of our own pages: from
+ * a streamer's page to a game's it is one visit, which the first page logged. It keeps the code,
+ * tag, game and minute, a keyed hash of the address, the browser's family and, with `deviceId`, a
+ * hash of its device ID, and nothing else. Over the rate limit, or when the log cannot be written,
+ * the visit is lost and the page is not.
  *
  * A browser is told from the others by its device ID. One that sends none is new, however many
  * viewers of a stream share its address, unless it says it is reloading: then it kept no cookie.
@@ -74,7 +76,7 @@ export function logVisit(
 ): LoggedVisit | null {
   const { headers } = request;
   const userAgent = headers.get('user-agent');
-  if (isPrefetch(headers) || isProgram(userAgent)) return null;
+  if (isPrefetch(headers) || isProgram(userAgent) || isOwnStep(headers)) return null;
   const known = deviceId ? readDeviceCookie(headers.get('cookie')) : null;
   const device = deviceId ? (known ?? newDeviceId()) : null;
   const reload = isReload(headers);

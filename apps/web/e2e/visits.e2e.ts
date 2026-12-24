@@ -69,6 +69,26 @@ test('a link opened in a browser is one visit, however often its page is shown',
   await other.close();
 });
 
+test('a streamer’s page and the game opened from it are one visit, to the page', async ({
+  browser,
+}) => {
+  const context = await visitor(browser, '203.0.113.24');
+  const page = await context.newPage();
+  const tag = newTag('profile');
+  await page.goto(`/c/maya?s=${tag}`);
+  await expect
+    .poll(() => visits(tag))
+    .toEqual([{ code: 'MAYA', game: null, family: 'chrome', device: null }]);
+  await page.locator('main a[data-game="horror"]').click();
+  await expect(page).toHaveURL(new RegExp(`/games/horror\\?code=MAYA&s=${tag}$`));
+  // The next visit is written after that one would have been.
+  const next = newTag('next');
+  await page.goto(`/games/szr?code=MAYA&s=${next}`);
+  await expect.poll(() => visits(next)).toHaveLength(1);
+  expect(await visits(tag)).toHaveLength(1);
+  await context.close();
+});
+
 test('a link leaves the code and no device ID (M1a.44)', async ({ browser }) => {
   const context = await visitor(browser, '203.0.113.23');
   const page = await context.newPage();

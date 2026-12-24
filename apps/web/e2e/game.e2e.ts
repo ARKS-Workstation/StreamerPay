@@ -321,7 +321,7 @@ test('only a game’s page may load the trailer’s address', async ({ page }) =
     (await page.request.get(path)).headers()['content-security-policy'] ?? '';
   const { assetsOrigin } = e2eState();
   expect(await policy('/games/horror')).toContain(`media-src 'self' ${assetsOrigin};`);
-  for (const path of ['/', '/join', '/games/horror/preview', '/no-such-page']) {
+  for (const path of ['/', '/c/maya', '/join', '/games/horror/preview', '/no-such-page']) {
     expect(await policy(path), path).not.toContain('media-src');
     expect(await policy(path), path).not.toContain(assetsOrigin);
   }

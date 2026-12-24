@@ -69,6 +69,16 @@ const PAGES: readonly {
     path: '/games/horror?code=ALEX',
     only: '[data-price-block]',
   },
+  // A streamer's own page: their code applied, a YouTube channel without a picture, and the
+  // banner while another streamer's code holds its place.
+  { name: 'creator', path: '/c/maya' },
+  { name: 'creator-youtube', path: '/c/alex', firstScreen: true },
+  {
+    name: 'creator-code-other',
+    after: '/games/horror?code=ALEX',
+    path: '/c/maya',
+    only: '[data-code-banner]',
+  },
   // The notify-me form (7.2) once sent, and the page its email leads to.
   { name: 'notify-problem', path: '/games/cozy', only: '[data-notify]', signUp: 'viewer' },
   {

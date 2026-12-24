@@ -1,25 +1,44 @@
 import type postgres from 'postgres';
 
-/** The streamers whose codes the store's checks use, by handle, their primary code first (6.2). */
+/**
+ * The streamers whose codes and pages the store's checks use, by handle, their primary code first
+ * (6.2). A Twitch channel has a login; `picture` is a file of the picture hosts' stand-in
+ * (`mock-assets.ts`).
+ */
 export const STORE_CREATORS = {
-  maya: { codes: ['MAYA', 'MAYA_OLD'], status: 'active' },
-  alex: { codes: ['ALEX'], status: 'active' },
-  sam: { codes: ['SAM'], status: 'suspended' },
+  maya: {
+    codes: ['MAYA', 'MAYA_OLD'],
+    status: 'active',
+    channel: { platform: 'twitch', id: '5150', name: 'Maya', login: 'maya' },
+    picture: 'creators/maya.png',
+  },
+  alex: {
+    codes: ['ALEX'],
+    status: 'active',
+    channel: { platform: 'youtube', id: 'UCalexalexalexalexalexal', name: 'Alex', login: null },
+    picture: null,
+  },
+  sam: {
+    codes: ['SAM'],
+    status: 'suspended',
+    channel: { platform: 'twitch', id: '5151', name: 'Sam', login: 'sam' },
+    picture: null,
+  },
 } as const;
 
 export type StoreCreator = keyof typeof STORE_CREATORS;
 
 /**
- * Makes `STORE_CREATORS` with their codes, each having agreed to the Creator Terms, and says who
- * they are.
+ * Makes `STORE_CREATORS` with their channels and codes, each having agreed to the Creator Terms,
+ * and says who they are. Their channels have a picture where something serves them: `pictures`.
  */
 export async function seedStoreCreators(
   sql: postgres.Sql,
-  terms = '1.0',
+  { terms = '1.0', pictures }: { terms?: string; pictures?: string } = {},
 ): Promise<Record<StoreCreator, { userId: string; creatorId: string }>> {
   const made: Partial<Record<StoreCreator, { userId: string; creatorId: string }>> = {};
   for (const handle of Object.keys(STORE_CREATORS) as StoreCreator[]) {
-    const { codes, status } = STORE_CREATORS[handle];
+    const { codes, status, channel, picture } = STORE_CREATORS[handle];
     const email = `${handle}@example.test`;
     const [user] = await sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
@@ -36,6 +55,12 @@ export async function seedStoreCreators(
         VALUES (${code}, ${creatorId}, ${index === 0})
       `;
     }
+    await sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, login,
+                            avatar_url, verified_via)
+      VALUES (${creatorId}, ${channel.platform}, ${channel.id}, ${channel.name}, ${channel.login},
+              ${pictures && picture ? `${pictures}/${picture}` : null}, 'oauth')
+    `;
     await sql`
       INSERT INTO terms_acceptances (user_id, document, version)
       VALUES (${userId}, 'creator', ${terms})

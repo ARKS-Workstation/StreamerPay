@@ -98,6 +98,8 @@ export const channels = pgTable('channels', {
   verifiedAt: timestamp('verified_at', { withTimezone: true }).notNull().defaultNow(),
   refreshedAt: timestamp('refreshed_at', { withTimezone: true }),
   avatarUrl: text('avatar_url'),
+  /** Twitch only (migrations/0038_channel_login.sql). */
+  login: text('login'),
 });
 
 /** The YouTube channel check (migrations/0031_channel_checks.sql). */

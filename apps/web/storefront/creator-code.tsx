@@ -1,5 +1,11 @@
 import type { StoreLinks } from '@sp/domain';
-import { Button, buttonClassName, TextField } from '@sp/ui/components';
+import {
+  Button,
+  buttonClassName,
+  TextField,
+  type ButtonSize,
+  type ButtonVariant,
+} from '@sp/ui/components';
 
 import { CODE_FIELD_ID, type PageCode } from '../lib/creator-code';
 import styles from './game-page.module.css';
@@ -8,19 +14,23 @@ import styles from './game-page.module.css';
 export const UNKNOWN_CODE = 'That code doesn’t exist. Check the spelling.';
 
 /** A button that is a form of its own: it changes the code and comes back to `returnTo`. */
-function CodeButton({
+export function CodeButton({
   action,
   returnTo,
+  variant = 'ghost',
+  size = 'sm',
   children,
 }: {
   action: string;
   returnTo: string;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
   children: string;
 }) {
   return (
-    <form method="post" action={action} className={styles.codeButton}>
+    <form method="post" action={action} className={styles.codeButton} data-size={size}>
       <input type="hidden" name="returnTo" value={returnTo} />
-      <Button type="submit" variant="ghost" size="sm">
+      <Button type="submit" variant={variant} size={size}>
         {children}
       </Button>
     </form>

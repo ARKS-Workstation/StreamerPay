@@ -151,11 +151,14 @@ export {
 export { channelAvatarUrl } from './avatars';
 export {
   CODE_PARAM,
+  creatorAvatarPath,
   creatorHandleOf,
   creatorPagePath,
+  creatorPreviewPath,
   gamePath,
   gamePreviewPath,
   gameSlugOf,
+  readCreatorHandle,
   readGameSlug,
   storeLinks,
   TAG_PARAM,
@@ -221,6 +224,7 @@ export {
 export {
   BROWSER_FAMILIES,
   browserFamily,
+  isOwnStep,
   isPrefetch,
   isProgram,
   isReload,
@@ -268,6 +272,7 @@ export {
   notifyToken,
   notifyTokenHash,
 } from './notify';
+export { channelPageUrl, readTwitchLogin, shownChannelName, type ChannelAddress } from './channels';
 export {
   matchVideo,
   type VideoMatch,

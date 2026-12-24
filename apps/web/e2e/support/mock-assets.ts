@@ -7,12 +7,13 @@ import { serve, type MockServer } from './mock-http';
  * A stand-in for the public `assets` bucket (plan 3.1), serving the test pictures and the
  * two-second clip in `assets/`, with the CORS header the real bucket needs for a trailer's
  * captions. Only the horror game has any: the other two show what a page looks like before its
- * art arrives.
+ * art arrives. It plays the platforms' picture hosts as well, with a streamer's channel picture.
  */
 const FILES = join(import.meta.dirname, 'assets');
 
 const TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
+  '.png': 'image/png',
   '.webm': 'video/webm',
   '.vtt': 'text/vtt; charset=utf-8',
 };

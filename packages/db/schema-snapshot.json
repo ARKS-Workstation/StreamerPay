@@ -148,11 +148,13 @@
         "verified_via text not null",
         "verified_at timestamptz not null default now()",
         "refreshed_at timestamptz",
-        "avatar_url text"
+        "avatar_url text",
+        "login text"
       ],
       "constraints": [
         "channels_avatar_url_check: CHECK ((avatar_url ~ '^https?://'::text))",
         "channels_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "channels_login: CHECK (((login IS NULL) OR ((platform = 'twitch'::text) AND (login ~ '^[a-z0-9_]{1,25}$'::text))))",
         "channels_pkey: PRIMARY KEY (id)",
         "channels_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
         "channels_platform_check: CHECK ((platform = ANY (ARRAY['twitch'::text, 'youtube'::text])))",

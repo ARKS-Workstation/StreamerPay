@@ -112,7 +112,7 @@ describe('creator codes in the store', () => {
       // Theirs applies their primary code, and only that (9.9).
       expect(await open('/c/maya?s=profile&code=ALEX')).toEqual(link('MAYA', 'profile'));
       expect(await open('/c/maya', link('ALEX'))).toBeNull();
-      for (const path of ['/c/sam', '/c/nobody', '/c/maya/card']) {
+      for (const path of ['/c/sam', '/c/nobody', '/c/maya/avatar']) {
         expect(await follow(path), path).toBeNull();
       }
     });
@@ -207,14 +207,14 @@ describe('creator codes in the store', () => {
       pageCode(headers(held), search, app);
 
     it('knows the code it carries, and forgets one that can no longer be used', async () => {
-      const id = expect.any(String) as string;
+      const whose = { id: expect.any(String) as string, creatorId: expect.any(String) as string };
       expect(await currentCode(headers(link('MAYA', 'x')), app)).toEqual({
         ...link('MAYA', 'x'),
-        id,
+        ...whose,
       });
       expect(await currentCode(headers(typed('MAYA_OLD')), app)).toEqual({
         ...typed('MAYA_OLD'),
-        id,
+        ...whose,
       });
       for (const gone of [null, link('SAM'), typed('NOBODY')]) {
         expect(await currentCode(headers(gone), app)).toBeNull();
@@ -326,8 +326,15 @@ describe('creator codes in the store', () => {
       const dotted = await apply('NOBODY', null, '/.//evil.example');
       const { origin } = new URL(dotted.headers.get('location') ?? '', ORIGIN);
       expect(origin).toBe(ORIGIN);
-      // One fragment, whatever the page's address had.
-      expect((await remove('/#games')).headers.get('location')).toBe('/#price');
+      // One fragment: a typed code leads to the price, whatever the page's address had.
+      expect((await apply('MAYA', null, '/#games')).headers.get('location')).toBe('/#price');
+    });
+
+    it('comes back from “Use MAYA instead” to the part of a streamer’s page it was on', async () => {
+      const returnTo = '/c/maya?s=profile#code';
+      const response = await routes.remove(post({ returnTo }, link('ALEX')));
+      expect(response.headers.get('location')).toBe(returnTo);
+      expect(response.headers.get('set-cookie')).toMatch(/^__Host-sp_code=; .*Max-Age=0/);
     });
 
     it('is rate-limited', async () => {
