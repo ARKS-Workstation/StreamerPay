@@ -383,6 +383,7 @@ Under reduced motion (6.4) every `--sp-move-*` token becomes `0px` and every `*-
 | Dialog and sheet | Open and close | Scrim fades; the panel fades and scales `--sp-enter-scale` to 1 (sheets travel up `--sp-move-8` on mobile) | In `m` ease-out, out `s` ease-in | Fade only |
 | Menu, popover, tooltip | Open | Fade plus `--sp-move-4` travel; tooltips show after a 400ms hover delay (instantly on focus) | `s` ease-out | Fade only |
 | Wrong code shake | Invalid code on `/activate` or the 6-digit sign-in code | The input shakes sideways `--sp-move-4`, three times | `m` total | No shake; red border and message only |
+| Keys of a link | `g` is pressed, or a sidebar link is pointed at or focused (8.2) | The link's two keycaps fade in at its right end, and out again | `s` standard | Same |
 | Hold to reveal | Turning streamer-safe mode off while live (8.1) | A bar fills under the toggle while S or the button is held; release early and it drains | 1000ms linear fill; `s` drain | Same: this is progress feedback, not decoration |
 | Code reveal | The sign-up screen shows the new code (plan 9.1) | Code characters fade in left to right, 30ms apart, then the chip border turns accent for 600ms | About 400ms in total | Shown at once |
 | In-game badge sale flash | Badge sale event, only if switched on (off by default, plan 9.6) | Badge border turns accent and back, once | 600ms | The SDK skips it when the game's own reduce-motion or reduce-flashing option is on |
@@ -559,7 +560,7 @@ Streamers open their dashboard on stream all the time. Streamer-safe mode makes 
 - Count-ups, milestone cards and toasts respect the mode.
 
 ### 8.2 Keyboard shortcuts
-Shortcuts are shown as keycaps next to the controls they trigger (on `lg` screens) and in a `?` sheet styled like a game's controls screen. Single-key shortcuts don't fire while typing in a field, while a dialog is open (except `Esc`) or with Ctrl, Alt or Meta held (except the palette), and can be switched off in Settings (WCAG 2.1.4). Match on `event.key`, so `?` works on any keyboard layout. After `g`, the next key within 1 second completes the sequence and does not fire its own single-key action (`g` then `c` goes to Content and copies nothing); after 1 second the sequence is dropped.
+Shortcuts are shown as keycaps next to the controls they trigger (on `lg` screens) and in a `?` sheet styled like a game's controls screen. Single-key shortcuts don't fire while typing in a field, while a dialog is open (except `Esc`) or with Ctrl, Alt or Meta held (except the palette), and can be switched off in Settings (WCAG 2.1.4). Match on `event.key`, so `?` works on any keyboard layout. After `g`, the next key within 1 second completes the sequence and does not fire its own single-key action (`g` then `c` goes to Content and copies nothing); after 1 second the sequence is dropped. The sidebar's keycaps show once `g` is pressed, on all links, and on a link while it is pointed at or focused; all other keycaps always show. A game row's keycap hangs in the page's margin, so the copy fields stay in line. Where a key's control is on the page, the key presses it; on another page `c` and `1`-`3` copy all the same and a toast says what ("Copied your code, MAYA.").
 
 **Dashboard**
 

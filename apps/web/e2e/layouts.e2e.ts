@@ -18,7 +18,9 @@ function focused(page: Page): Promise<string> {
   return page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return 'body';
-    const name = el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '';
+    const read = el.cloneNode(true) as HTMLElement;
+    for (const unread of read.querySelectorAll('[aria-hidden="true"]')) unread.remove();
+    const name = el.getAttribute('aria-label') ?? read.textContent.trim();
     return `${el.tagName.toLowerCase()}:${name}`;
   });
 }
@@ -197,7 +199,7 @@ test.describe('dashboard layout', () => {
     await expectSkipLink(page);
 
     await page.goto('/dashboard/dev');
-    expect(await tabThrough(page, 10)).toEqual([
+    expect(await tabThrough(page, 11)).toEqual([
       'a:Skip to content',
       'a:StreamerPay dashboard',
       'a:Home',
@@ -206,6 +208,7 @@ test.describe('dashboard layout', () => {
       'a:Tools',
       'a:Invite',
       'a:Settings',
+      'button:Keyboard shortcuts',
       'button:Streamer-safe',
       'a:A link in the page',
     ]);

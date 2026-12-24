@@ -64,10 +64,26 @@
 
 @media (min-width: 768px) {
   .links li {
+    position: relative;
     grid-template-columns: 240px minmax(0, 1fr);
     column-gap: var(--sp-space-24);
     align-items: center;
   }
+}
+
+/* A row's key hangs in the page's margin, so the links line up with everything below them. */
+.key {
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% + var(--sp-space-12));
+  display: flex;
+  align-items: center;
+}
+
+.keyed {
+  display: flex;
+  gap: var(--sp-space-12);
+  align-items: center;
 }
 
 /* The tagged-link maker: game and tag side by side from md up, and the link under them. */

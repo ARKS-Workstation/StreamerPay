@@ -2,15 +2,18 @@ import {
   DASHBOARD_DEFAULTS,
   dashboardSettings,
   isCreatorLive,
+  listStoreGames,
   type DashboardSettings,
 } from '@sp/db';
-import { JOIN_PATH } from '@sp/domain';
+import { creatorPagePath, gamePath, JOIN_PATH } from '@sp/domain';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
+import type { ShortcutLinks } from '../dashboard-ui/shortcuts';
 import { currentCreator, type CurrentCreator } from './creator';
 import { webSql } from './db';
+import { webPublicOrigin } from './env';
 import { CHANNEL_CHECK_PATH, TERMS_PATH } from './join';
 
 /** A creator who has finished signing up: they have a code. */
@@ -38,17 +41,36 @@ export interface DashboardFrameState {
   settings: DashboardSettings;
   /** We see them live, or maybe live on YouTube (plan 10.1, 10.2). */
   live: boolean;
+  /** Their code and game links, which shortcuts copy from any page (design 8.2). */
+  links: ShortcutLinks | null;
 }
 
-/** The creator's settings and whether they are live; the defaults for a visitor. */
+/** The games in dashboard order, read once per request. */
+export const dashboardGames = cache(() => listStoreGames(webSql()));
+
+/** The link to a game's page that carries `code`. */
+export const gameLink = (slug: string, code: string): string =>
+  `${webPublicOrigin()}${gamePath(slug, { code })}`;
+
+/** The link to the creator's own page. */
+export const creatorLink = (handle: string): string =>
+  `${webPublicOrigin()}${creatorPagePath(handle)}`;
+
+/** The creator's settings, whether they are live, and their links; the defaults for a visitor. */
 export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
   const creator = await requestCreator();
-  if (!creator) return { settings: { ...DASHBOARD_DEFAULTS }, live: false };
-  const [settings, live] = await Promise.all([
-    dashboardSettings(webSql(), creator.creatorId),
-    isCreatorLive(webSql(), creator.creatorId, new Date()),
+  if (!creator) return { settings: { ...DASHBOARD_DEFAULTS }, live: false, links: null };
+  const { creatorId, code } = creator;
+  const [settings, live, games] = await Promise.all([
+    dashboardSettings(webSql(), creatorId),
+    isCreatorLive(webSql(), creatorId, new Date()),
+    dashboardGames(),
   ]);
-  return { settings, live };
+  const links = code && {
+    code,
+    games: games.map(({ slug, title }) => ({ title, url: gameLink(slug, code) })),
+  };
+  return { settings, live, links: links || null };
 });
 
 /**

@@ -59,6 +59,25 @@ test('the page link leads to the creator’s own page', async ({ browser }) => {
   await page.context().close();
 });
 
+test('a section with nothing in it yet says what will be there', async ({ browser }) => {
+  const { page, code } = await open(browser, '/dashboard/money');
+  await page.getByRole('button', { name: 'Copy your link' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await copied(page)).toBe(`${ORIGIN}/c/${code.toLowerCase()}`);
+
+  for (const [section, title] of [
+    ['money', 'No sales yet.'],
+    ['content', 'No streams spotted yet.'],
+    ['tools', 'No tools yet.'],
+    ['invite', 'Invites are locked.'],
+  ] as const) {
+    await page.goto(`/dashboard/${section}`);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await expectNoAxeViolations(page);
+  }
+  await page.context().close();
+});
+
 test('fits a phone, with nothing to scroll sideways', async ({ browser }) => {
   const { page } = await open(browser);
   for (const width of [PHONE.width, 320]) {

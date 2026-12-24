@@ -2,6 +2,12 @@ import type { Metadata } from 'next';
 
 import { webPublicOrigin } from './env';
 
+/** The head of a page only its reader sees: its name, and not in any search result. */
+export const privatePageMetadata = (title: string): Metadata => ({
+  title: `${title} · StreamerPay`,
+  robots: { index: false, follow: false },
+});
+
 /** The size every link preview picture is drawn at (`next/og`). */
 export const PREVIEW_SIZE = { width: 1200, height: 630 } as const;
 

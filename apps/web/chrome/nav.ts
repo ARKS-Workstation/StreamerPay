@@ -23,6 +23,8 @@ export interface NavItem {
   href: string;
   label: string;
   icon?: NavIcon;
+  /** After `g`, the key that goes here (design 8.2). */
+  goKey?: string;
 }
 
 /**
@@ -57,12 +59,12 @@ export const FOOTER_NAV: readonly NavItem[] = [
  * Settings live in the top-bar menu.
  */
 export const DASHBOARD_NAV: readonly NavItem[] = [
-  { href: '/dashboard', label: 'Home', icon: 'home' },
-  { href: '/dashboard/money', label: 'Money', icon: 'money' },
-  { href: '/dashboard/content', label: 'Content', icon: 'content' },
-  { href: '/dashboard/tools', label: 'Tools', icon: 'tools' },
-  { href: '/dashboard/invite', label: 'Invite', icon: 'invite' },
-  { href: '/dashboard/settings', label: 'Settings', icon: 'settings' },
+  { href: '/dashboard', label: 'Home', icon: 'home', goKey: 'h' },
+  { href: '/dashboard/money', label: 'Money', icon: 'money', goKey: 'm' },
+  { href: '/dashboard/content', label: 'Content', icon: 'content', goKey: 'c' },
+  { href: '/dashboard/tools', label: 'Tools', icon: 'tools', goKey: 't' },
+  { href: '/dashboard/invite', label: 'Invite', icon: 'invite', goKey: 'i' },
+  { href: '/dashboard/settings', label: 'Settings', icon: 'settings', goKey: 's' },
 ];
 
 /** How many dashboard sections the bottom tab bar holds below `lg` (design 5.2). */

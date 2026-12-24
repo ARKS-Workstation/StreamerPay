@@ -1,0 +1,12 @@
+/* The keycaps next to a control (design 8.2): from lg up, where a keyboard is likely. */
+.hint {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .hint {
+    display: inline-flex;
+    gap: var(--sp-space-4);
+    align-items: center;
+  }
+}

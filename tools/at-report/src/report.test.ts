@@ -88,29 +88,34 @@ describe('acceptance-test report', () => {
     expect(formatReport(results)).toContain('1 passing, 1 failing, 46 missing');
   });
 
-  it('exits non-zero from the command line unless every required number passes', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'sp-at-test-'));
-    try {
-      const file = join(dir, 'report.json');
-      writeFileSync(
-        file,
-        JSON.stringify(
-          report([
-            ['AT-01 ok', 'passed'],
-            ['AT-02 broken', 'failed'],
-          ]),
-        ),
-      );
-      const cli = join(import.meta.dirname, 'cli.ts');
-      const runCli = (...args: string[]) =>
-        spawnSync('pnpm', ['exec', 'tsx', cli, '--from', file, ...args], { encoding: 'utf8' });
+  // Four starts of the command line, which take a while on a busy machine.
+  it(
+    'exits non-zero from the command line unless every required number passes',
+    { timeout: 60_000 },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'sp-at-test-'));
+      try {
+        const file = join(dir, 'report.json');
+        writeFileSync(
+          file,
+          JSON.stringify(
+            report([
+              ['AT-01 ok', 'passed'],
+              ['AT-02 broken', 'failed'],
+            ]),
+          ),
+        );
+        const cli = join(import.meta.dirname, 'cli.ts');
+        const runCli = (...args: string[]) =>
+          spawnSync('pnpm', ['exec', 'tsx', cli, '--from', file, ...args], { encoding: 'utf8' });
 
-      expect(runCli('--require', '1').status).toBe(0);
-      expect(runCli('--require', '1-2').status).toBe(1);
-      expect(runCli('--require', '3').status).toBe(1);
-      expect(runCli().status).toBe(1);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        expect(runCli('--require', '1').status).toBe(0);
+        expect(runCli('--require', '1-2').status).toBe(1);
+        expect(runCli('--require', '3').status).toBe(1);
+        expect(runCli().status).toBe(1);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { Icon } from '@sp/ui/components';
+import { Icon, ShortcutHint, useShortcuts } from '@sp/ui/components';
 import {
   ArrowLeftRight,
   Banknote,
@@ -53,7 +53,8 @@ const TEXT = { header: 't-body', sidebar: 't-body', tabs: 't-body-sm', menu: 't-
 /**
  * A layout's links as a list, the current page marked with `aria-current="page"` and the 2px
  * current-item line (design 2.4). `variant` picks the look: the header's row, a sidebar's column,
- * the dashboard's bottom tab bar, or the rows of an open menu.
+ * the dashboard's bottom tab bar, or the rows of an open menu. A sidebar shows a link's keys while
+ * it is pointed at or focused, and all of them once `g` is pressed (design 8.2).
  */
 export function NavList({
   items,
@@ -68,8 +69,12 @@ export function NavList({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const { started } = useShortcuts();
   return (
-    <ul className={`${styles.navList} ${styles[`nav-${variant}`]}`}>
+    <ul
+      className={`${styles.navList} ${styles[`nav-${variant}`]}`}
+      data-started={started ?? undefined}
+    >
       {items.map((item) => {
         const current = isCurrent(item.href, pathname, root);
         const content = (
@@ -78,6 +83,11 @@ export function NavList({
               <Icon icon={ICONS[item.icon]} size={variant === 'tabs' ? 20 : 16} />
             ) : null}
             <span className={TEXT[variant]}>{item.label}</span>
+            {variant === 'sidebar' && item.goKey ? (
+              <span className={styles.goKeys}>
+                <ShortcutHint keys={['g', item.goKey]} />
+              </span>
+            ) : null}
           </>
         );
         const props = {

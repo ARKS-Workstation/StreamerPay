@@ -27,6 +27,11 @@
   translate: -50% -50%;
 }
 
+/* A dialog to read holds the keyboard itself: no ring, it is not a control. */
+.content:focus {
+  outline: none;
+}
+
 /* A bottom sheet below md (7.2). */
 @media (max-width: 767.98px) {
   .content {

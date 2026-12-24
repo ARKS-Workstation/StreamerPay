@@ -194,6 +194,7 @@ const next = spawn(
       YOUTUBE_API_KEY: MOCK_YOUTUBE_KEY,
       YOUTUBE_API_ORIGIN: youtube.origin,
       ASSETS_ORIGIN: assets.origin,
+      E2E_NO_DEV_BADGE: '1',
     },
   },
 );

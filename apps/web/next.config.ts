@@ -14,6 +14,8 @@ const assets = process.env.ASSETS_ORIGIN;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The UI checks read our own status messages: no "Compiling…" badge among them.
+  ...(process.env.E2E_NO_DEV_BADGE ? { devIndicators: false } : {}),
   // No AGENTS.md written into the repository by `next dev` or `next build`.
   agentRules: false,
   experimental: { agentUpgrade: false },

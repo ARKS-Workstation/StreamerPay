@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { DashboardChrome } from '../../chrome/dashboard-chrome';
 import { DashboardFrame } from '../../dashboard-ui/dashboard-frame';
+import { ControlsButton } from '../../dashboard-ui/shortcuts';
 import { StreamerSafeToggle } from '../../dashboard-ui/streamer-safe';
 import { dashboardFrame } from '../../lib/dashboard-viewer';
 
@@ -11,10 +12,19 @@ import { dashboardFrame } from '../../lib/dashboard-viewer';
  * Next.js does not run a layout again on every visit to a page inside it.
  */
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
-  const { settings, live } = await dashboardFrame();
+  const { settings, live, links } = await dashboardFrame();
   return (
-    <DashboardFrame settings={settings} live={live}>
-      <DashboardChrome actions={<StreamerSafeToggle />}>{children}</DashboardChrome>
+    <DashboardFrame settings={settings} live={live} links={links}>
+      <DashboardChrome
+        actions={
+          <>
+            <ControlsButton />
+            <StreamerSafeToggle />
+          </>
+        }
+      >
+        {children}
+      </DashboardChrome>
     </DashboardFrame>
   );
 }

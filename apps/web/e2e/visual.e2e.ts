@@ -36,6 +36,8 @@ const PAGES: readonly {
   variantStep?: string;
   /** Only what shows without scrolling. */
   firstScreen?: boolean;
+  /** A key that opens a dialog. */
+  press?: string;
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -54,6 +56,18 @@ const PAGES: readonly {
     mask: '[data-version]',
   },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
+  {
+    name: 'dashboard-controls',
+    path: '/dashboard',
+    creator: 'agreed',
+    press: '?',
+    firstScreen: true,
+  },
+  { name: 'dashboard-money', path: '/dashboard/money', creator: 'agreed' },
+  { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
+  { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
+  { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
+  { name: 'dashboard-settings', path: '/dashboard/settings', creator: 'agreed' },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
   { name: 'terms-creator', path: '/terms/creator', firstScreen: true },
@@ -196,6 +210,7 @@ for (const theme of ['dark', 'light'] as const) {
       unsubscribe,
       variantStep,
       firstScreen,
+      press,
     } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
@@ -239,6 +254,12 @@ for (const theme of ['dark', 'light'] as const) {
         }
         if (invite)
           await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
+        if (press) {
+          await expect(async () => {
+            await page.keyboard.press(press);
+            await expect(page.getByRole('dialog')).toBeVisible({ timeout: 500 });
+          }).toPass();
+        }
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await expect(page).toHaveScreenshot(`${name}-${width}-${theme}.png`, {
           fullPage: !firstScreen,

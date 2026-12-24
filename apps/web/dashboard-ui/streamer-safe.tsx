@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, useStreamerSafe, useToast } from '@sp/ui/components';
+import { Button, ShortcutHint, useShortcutKey, useStreamerSafe, useToast } from '@sp/ui/components';
 import { hold } from '@sp/ui/tokens';
 import { Eye, EyeOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -227,49 +227,54 @@ export function StreamerSafeControl({
 export function StreamerSafeToggle() {
   const { on, live, holding, turnOn, turnOff, startHold, endHold, explain } = useSafeControl();
   const guarded = on && live;
+  const key = useShortcutKey('s');
   /** The click that ends a finished hold is not another press. */
   const held = useRef(false);
   const isPress = (key: string) => key === 'Enter' || key === ' ';
   return (
-    <span className={styles.toggle}>
-      <Button
-        variant="secondary"
-        icon={on ? EyeOff : Eye}
-        className={styles.button}
-        aria-pressed={on}
-        data-streamer-safe-toggle=""
-        onPointerDown={(event) => {
-          held.current = guarded;
-          if (guarded && event.button === 0) startHold();
-        }}
-        onPointerUp={endHold}
-        onPointerLeave={endHold}
-        onPointerCancel={endHold}
-        onContextMenu={(event) => {
-          // A long press on a phone opens a menu over the bar.
-          if (guarded) event.preventDefault();
-        }}
-        onKeyDown={(event) => {
-          if (!isPress(event.key) || !guarded) return;
-          event.preventDefault();
-          if (!event.repeat) startHold();
-        }}
-        onKeyUp={(event) => {
-          if (isPress(event.key) && endHold()) explain();
-        }}
-        onBlur={endHold}
-        onClick={() => {
-          const wasHeld = held.current;
-          held.current = false;
-          if (guarded) explain();
-          else if (!wasHeld) (on ? () => turnOff(false) : turnOn)();
-        }}
-      >
-        <span className={styles.label}>{on ? 'Streamer-safe on' : 'Streamer-safe'}</span>
-      </Button>
-      <span className={styles.track} aria-hidden="true">
-        <span className={`${styles.fill} sp-hold-bar`} data-holding={holding} />
+    <span className={styles.control}>
+      <span className={styles.toggle}>
+        <Button
+          variant="secondary"
+          icon={on ? EyeOff : Eye}
+          className={styles.button}
+          aria-pressed={on}
+          aria-keyshortcuts={key}
+          data-streamer-safe-toggle=""
+          onPointerDown={(event) => {
+            held.current = guarded;
+            if (guarded && event.button === 0) startHold();
+          }}
+          onPointerUp={endHold}
+          onPointerLeave={endHold}
+          onPointerCancel={endHold}
+          onContextMenu={(event) => {
+            // A long press on a phone opens a menu over the bar.
+            if (guarded) event.preventDefault();
+          }}
+          onKeyDown={(event) => {
+            if (!isPress(event.key) || !guarded) return;
+            event.preventDefault();
+            if (!event.repeat) startHold();
+          }}
+          onKeyUp={(event) => {
+            if (isPress(event.key) && endHold()) explain();
+          }}
+          onBlur={endHold}
+          onClick={() => {
+            const wasHeld = held.current;
+            held.current = false;
+            if (guarded) explain();
+            else if (!wasHeld) (on ? () => turnOff(false) : turnOn)();
+          }}
+        >
+          <span className={styles.label}>{on ? 'Streamer-safe on' : 'Streamer-safe'}</span>
+        </Button>
+        <span className={styles.track} aria-hidden="true">
+          <span className={`${styles.fill} sp-hold-bar`} data-holding={holding} />
+        </span>
       </span>
+      <ShortcutHint keys={['s']} />
     </span>
   );
 }

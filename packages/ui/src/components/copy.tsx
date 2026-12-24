@@ -7,8 +7,8 @@ import { hold } from '../../tokens';
 import { Button } from './button';
 import { copyText } from './clipboard';
 import styles from './copy.module.css';
-import { Keycap } from './display';
 import { Icon } from './icon';
+import { ShortcutHint, useShortcutKey } from './shortcuts';
 import { useStreamerSafe } from './streamer-safe';
 
 /** "Copy" turns to "Copied" with a check for `--sp-hold-copied`, then back (design 6.2). */
@@ -62,9 +62,8 @@ const LONG_CODE = 12;
  * The streamer's code (design 7.2): one button, "Copy code MAYA", in `mono-xl` on the dashboard
  * or `mono-lg` on cards, with the copy icon on the right. A copy turns the icon to a check and the
  * border to the accent, then reverts. The visible text is the code alone, so the button's name
- * contains its visible label (WCAG 2.5.3). The `c` shortcut shows as a keycap next to the chip on
- * large screens (design 8.2); the dashboard shortcuts (M1a.36) wire the key. `reveal` shows a new
- * code arriving, on the sign-up screen (design 6.2).
+ * contains its visible label (WCAG 2.5.3). Its `shortcut` shows as a keycap next to the chip on
+ * large screens (design 8.2). `reveal` shows a new code arriving, on the sign-up screen (6.2).
  */
 export function CodeChip({
   code,
@@ -79,6 +78,7 @@ export function CodeChip({
 }) {
   const [copied, copy] = useCopied();
   const [characters, lit] = useReveal(reveal);
+  const key = useShortcutKey(shortcut);
   const upper = code.toUpperCase();
   return (
     <span className={styles.chipWrap}>
@@ -86,7 +86,7 @@ export function CodeChip({
         type="button"
         className={`${styles.chip} sp-press ${copied || lit ? 'sp-copied' : ''}`}
         aria-label={copied ? `Copied code ${upper}` : `Copy code ${upper}`}
-        aria-keyshortcuts={shortcut}
+        aria-keyshortcuts={key}
         onClick={() => void copy(upper)}
         data-code-chip={upper}
         data-long={upper.length > LONG_CODE ? '' : undefined}
@@ -112,12 +112,37 @@ export function CodeChip({
           {copied ? 'Copied' : ''}
         </span>
       </button>
-      {shortcut ? (
-        <span className={styles.shortcut} aria-hidden="true">
-          <Keycap>{shortcut}</Keycap>
-        </span>
-      ) : null}
+      {shortcut ? <ShortcutHint keys={[shortcut]} /> : null}
     </span>
+  );
+}
+
+/**
+ * A button that copies `value`, named by what it copies: "Copy your link" turns to "Copied"
+ * (design 6.2), at the same width.
+ */
+export function CopyButton({
+  value,
+  children,
+  variant = 'secondary',
+}: {
+  value: string;
+  children: string;
+  variant?: 'primary' | 'secondary';
+}) {
+  const [copied, copy] = useCopied();
+  return (
+    <>
+      <Button variant={variant} icon={copied ? Check : Copy} onClick={() => void copy(value)}>
+        <span className={styles.swap} data-copied={copied}>
+          <span>{children}</span>
+          <span>Copied</span>
+        </span>
+      </Button>
+      <span className="sp-visually-hidden" role="status">
+        {copied ? 'Copied' : ''}
+      </span>
+    </>
   );
 }
 
@@ -140,20 +165,24 @@ const withoutScheme = (value: string): string => value.replace(/^https?:\/\//, '
  * and the code stay visible; what is copied is the whole of it. A secret (the overlay URL) is
  * masked after its `#` until Reveal; streamer-safe mode keeps it masked and disables Reveal, while
  * Copy still works: the clipboard is not on stream. While masked the secret is not in the DOM.
+ * `shortcut` is the key that presses Copy (design 8.2); the row it stands in shows the keycap.
  */
 export function CopyField({
   label,
   value,
   secret = false,
   copyLabel = 'Copy',
+  shortcut,
 }: {
   /** What the value is, for assistive tech ("Overlay URL"). */
   label: string;
   value: string;
   secret?: boolean;
   copyLabel?: string;
+  shortcut?: string;
 }) {
   const safe = useStreamerSafe();
+  const key = useShortcutKey(shortcut);
   const [revealed, setRevealed] = useState(false);
   const [copied, copy] = useCopied();
   const masked = secret && (!revealed || safe.on);
@@ -185,6 +214,7 @@ export function CopyField({
         icon={copied ? Check : Copy}
         onClick={() => void copy(value)}
         aria-label={`${copied ? 'Copied' : copyLabel} ${label}`}
+        aria-keyshortcuts={key}
       >
         {copied ? 'Copied' : copyLabel}
       </Button>

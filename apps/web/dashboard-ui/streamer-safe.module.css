@@ -12,6 +12,12 @@
   pointer-events: none;
 }
 
+.control {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
 .toggle {
   position: relative;
   display: inline-flex;

@@ -271,6 +271,25 @@
   width: 2px;
 }
 
+/* Where `g` and a second key lead (8.2): on the link pointed at, or on all of them after `g`. */
+.goKeys {
+  display: inline-flex;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.nav-sidebar[data-started] .goKeys,
+.navLink:focus-visible .goKeys {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .navLink:hover .goKeys {
+    opacity: 1;
+  }
+}
+
 /* The dashboard's bottom tab bar: icon over label, the line along the top. */
 .nav-tabs {
   display: grid;

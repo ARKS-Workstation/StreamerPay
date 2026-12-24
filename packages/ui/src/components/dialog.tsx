@@ -2,7 +2,7 @@
 
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { useAnimated } from '../motion/animated';
 import { Button } from './button';
@@ -21,6 +21,7 @@ function Layer({
   children,
   closeLabel,
   onOpenAutoFocus,
+  returnFocus,
 }: {
   title: string;
   description?: ReactNode;
@@ -28,6 +29,7 @@ function Layer({
   /** A close button in the corner; confirms have Cancel instead. */
   closeLabel?: string;
   onOpenAutoFocus?: (event: Event) => void;
+  returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const animated = useAnimated() ? 'true' : 'false';
   return (
@@ -37,6 +39,14 @@ function Layer({
         className={`sp-dialog ${styles.content}`}
         data-animated={animated}
         {...(onOpenAutoFocus ? { onOpenAutoFocus } : {})}
+        {...(returnFocus
+          ? {
+              onCloseAutoFocus: (event: Event) => {
+                event.preventDefault();
+                returnFocus.current?.focus();
+              },
+            }
+          : {})}
         {...(description ? {} : { 'aria-describedby': undefined })}
       >
         <RadixDialog.Title className={`t-h4 ${styles.title}`}>{title}</RadixDialog.Title>
@@ -60,6 +70,12 @@ function Layer({
   );
 }
 
+/** Puts the keyboard on the open dialog itself. */
+function startOnPanel(event: Event): void {
+  event.preventDefault();
+  (event.target as HTMLElement).focus();
+}
+
 /** A dialog with a trigger, a title and any content (forms, details). */
 export function Dialog({
   trigger,
@@ -69,6 +85,8 @@ export function Dialog({
   footer,
   open,
   onOpenChange,
+  returnFocus,
+  toRead = false,
   closeLabel = 'Close',
 }: {
   trigger?: ReactNode;
@@ -78,6 +96,13 @@ export function Dialog({
   footer?: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Where focus goes when it closes, for a dialog that no trigger opened. */
+  returnFocus?: RefObject<HTMLElement | null>;
+  /**
+   * A dialog to read rather than to act in: the keyboard starts on the panel, at the top, not on
+   * a link or a button further down.
+   */
+  toRead?: boolean;
   closeLabel?: string;
 }) {
   return (
@@ -86,7 +111,13 @@ export function Dialog({
       {...(onOpenChange ? { onOpenChange } : {})}
     >
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
-      <Layer title={title} description={description} closeLabel={closeLabel}>
+      <Layer
+        title={title}
+        description={description}
+        closeLabel={closeLabel}
+        {...(returnFocus ? { returnFocus } : {})}
+        {...(toRead ? { onOpenAutoFocus: startOnPanel } : {})}
+      >
         {children}
         {footer ? <div className={styles.footer}>{footer}</div> : null}
       </Layer>

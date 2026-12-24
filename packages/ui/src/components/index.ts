@@ -22,7 +22,7 @@ export {
   type BannerLevel,
 } from './display';
 export { copyText } from './clipboard';
-export { CodeChip, CopyField, maskSecret, splitForTruncation } from './copy';
+export { CodeChip, CopyButton, CopyField, maskSecret, splitForTruncation } from './copy';
 export { DataTable, type Column, type SortDirection } from './data-table';
 export {
   Money,
@@ -33,5 +33,6 @@ export {
   type MoneyState,
 } from './money';
 export { PrivateText } from './private-text';
+export { ShortcutHint, ShortcutsProvider, useShortcutKey, useShortcuts } from './shortcuts';
 export { MONEY_MASK, PRIVATE_MASK, StreamerSafeProvider, useStreamerSafe } from './streamer-safe';
 export { StatusChip, type StatusTone } from './status-chip';

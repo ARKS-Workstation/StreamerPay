@@ -59,14 +59,18 @@
   grid-area: 1 / 1;
 }
 
-.shortcut {
-  display: none;
+/* Both labels share one place, so the button keeps its width when they swap. */
+.swap {
+  display: grid;
 }
 
-@media (min-width: 1024px) {
-  .shortcut {
-    display: inline-grid;
-  }
+.swap > * {
+  grid-area: 1 / 1;
+}
+
+.swap[data-copied='false'] > :last-child,
+.swap[data-copied='true'] > :first-child {
+  visibility: hidden;
 }
 
 /* Copy field: read-only mono text, cut in the middle, and a Copy button. */
