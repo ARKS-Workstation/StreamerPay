@@ -5,5 +5,7 @@ nextjs-portal {
 
 /* Masked, as it holds a date; one width, so a longer date does not move what stands beside it. */
 [data-changed] {
-  inline-size: 240px !important;
+  overflow: hidden !important;
+  inline-size: 200px !important;
+  white-space: nowrap !important;
 }

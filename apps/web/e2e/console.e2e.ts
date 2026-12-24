@@ -264,3 +264,26 @@ test('has no accessibility violations on sign-in, registration, account and a se
     await founder.close();
   }
 });
+
+test('no console page is wider than a phone', async ({ browser }) => {
+  const context = await asFounder(browser, { viewport: { width: 375, height: 812 } });
+  const page = await context.newPage();
+  const wide: Record<string, number> = {};
+  for (const path of [
+    '/console/queue',
+    '/console/leads',
+    '/console/messages',
+    '/console/switches',
+    '/console/settings',
+    '/console/audit-log',
+    '/console/account',
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Account, / })).toBeVisible();
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (width > 375) wide[path] = width;
+  }
+  expect(wide).toEqual({});
+  await context.close();
+});
