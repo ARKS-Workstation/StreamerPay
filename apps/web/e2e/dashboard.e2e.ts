@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEVICE_COOKIE_NAME, deviceHash } from '@sp/domain';
 
 import { expectNoAxeViolations } from './support/axe';
-import { dashboardOf, goLive, newCreator, type E2eCreator } from './support/creator';
+import { dashboardOf, goLive, maybeGoLive, newCreator, type E2eCreator } from './support/creator';
 import { E2E_PORT, withAdmin } from './support/db';
 import { signupLink } from './support/notify';
 
@@ -228,14 +228,15 @@ test.describe('streamer-safe mode (design 8.1)', () => {
       return row?.on ?? false;
     });
 
-  const openPrivate = async (browser: Browser, live = false) => {
+  const openPrivate = async (browser: Browser) => {
     const creator = await newCreator();
-    if (live) await goLive(creator);
     const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
     await page.goto('/dashboard/dev/private');
     await expect(pending(page)).toHaveText('$43.21');
     return { page, creator };
   };
+  const seenLive = (page: Page, words = 'Live') =>
+    page.getByRole('banner').getByText(words, { exact: true });
 
   test('hides every private value at once, and leaves none in the page or its source', async ({
     browser,
@@ -297,11 +298,19 @@ test.describe('streamer-safe mode (design 8.1)', () => {
     await page.context().close();
   });
 
-  test('while live it goes off only when held for a second', async ({ browser }) => {
-    const { page, creator } = await openPrivate(browser, true);
-    await page.keyboard.press('s');
+  test('goes on by itself when they go live, and off only when held for a second', async ({
+    browser,
+  }) => {
+    const creator = await newCreator();
+    await goLive(creator);
+    const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+    const sent = await page.goto('/dashboard/dev/private');
+    expect(leaks((await sent?.text()) ?? 'nothing')).toEqual([]);
+    await expect(toggle(page)).toHaveAccessibleName('Streamer-safe on');
     await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => isSaved(creator)).toBe(true);
+    await expect(seenLive(page)).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Amount hidden' })).toHaveCount(2);
+    await expectNoAxeViolations(page);
 
     // A press, of the key or the button, only says how.
     const how = page.getByText('You’re live. Hold for 1 second to turn it off.');
@@ -333,6 +342,40 @@ test.describe('streamer-safe mode (design 8.1)', () => {
     await expect(pending(page)).toHaveText('$43.21');
     await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
     expect(await isSaved(creator)).toBe(false);
+
+    // That was their choice for this stream: another notice about it changes nothing.
+    await goLive(creator);
+    await page.reload();
+    await expect(seenLive(page)).toBeVisible();
+    await expect(pending(page)).toHaveText('$43.21');
+    await page.context().close();
+  });
+
+  test('an open page hides the values within a minute of their going live', async ({ browser }) => {
+    const creator = await newCreator();
+    const page = await dashboardOf(browser, creator, { viewport: PHONE });
+    await page.clock.install();
+    await page.goto('/dashboard/dev/private');
+    await expect(pending(page)).toHaveText('$43.21');
+    await expect(seenLive(page)).toHaveCount(0);
+
+    await maybeGoLive(creator);
+    await page.clock.fastForward(60_000);
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByText('You may be live, so streamer-safe mode is on.').first(),
+    ).toBeVisible();
+    // On a phone it stands right under the top bar.
+    await expect(page.getByText('Maybe live', { exact: true }).last()).toBeInViewport();
+    expect(leaks(await page.content())).toEqual([]);
+    await expectNoAxeViolations(page);
+
+    // Settings has a plain switch for who cannot hold a key: it asks first.
+    await page.goto('/dashboard/settings');
+    await page.getByRole('switch', { name: 'Streamer-safe mode' }).click();
+    const sure = page.getByRole('dialog', { name: 'You may be live. Show your amounts?' });
+    await sure.getByRole('button', { name: 'Show amounts' }).click();
+    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
     await page.context().close();
   });
 
@@ -341,10 +384,12 @@ test.describe('streamer-safe mode (design 8.1)', () => {
     await toggle(page).click();
     await expect.poll(() => isSaved(creator)).toBe(true);
     await goLive(creator);
+    await expect(seenLive(page)).toHaveCount(0);
     await toggle(page).click();
     await expect(
       page.getByText('You’re live. Hold for 1 second to turn it off.').first(),
     ).toBeVisible();
+    await expect(seenLive(page)).toBeVisible();
     await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
     expect(leaks(await page.content())).toEqual([]);
     await toggle(page).focus();

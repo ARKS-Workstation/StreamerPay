@@ -15,14 +15,18 @@ const HOME = '/dashboard';
  * The creator dashboard layout (design 5.2, 7.3): a 240px sidebar with Home, Money, Content,
  * Tools, Invite and Settings from `lg` up, the page on the grid beside it. Below `lg`, a top bar
  * (the wordmark and a menu holding Invite and Settings) and a bottom tab bar with the other four.
- * `actions` (the streamer-safe toggle) go to the right of the top bar at every size. The status
- * banner sits under the top bar.
+ * `actions` (the streamer-safe toggle) go to the right of the top bar at every size. `live`, while
+ * we see them live, goes before those; a phone's top bar is full, so there it has a strip of its
+ * own under it. Then comes the status banner.
  */
 export function DashboardChrome({
   children,
+  live,
   actions,
 }: {
   children: ReactNode;
+  /** The LIVE indicator, or nothing. */
+  live: ReactNode;
   actions: ReactNode;
 }) {
   return (
@@ -45,11 +49,15 @@ export function DashboardChrome({
           >
             <Wordmark size="sm" />
           </Link>
-          <div className={styles.topBarActions}>{actions}</div>
+          <div className={styles.topBarActions}>
+            <div className={styles.topBarLive}>{live}</div>
+            {actions}
+          </div>
           <div className={styles.topBarMenu}>
             <SiteMenu items={DASHBOARD_NAV.slice(DASHBOARD_TABS)} label="Menu" root={HOME} />
           </div>
         </header>
+        <div className={styles.liveStrip}>{live}</div>
         <StatusBanner />
         <main id={MAIN_ID} tabIndex={-1} className={`${styles.main} ${styles.dashboardMain}`}>
           {children}

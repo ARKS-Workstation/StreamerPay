@@ -8,7 +8,7 @@ import { CHANGES_GAMES } from './support/tags';
 
 /**
  * Creator codes in links and in the price block (plan 6.1 step 1, 6.2, T9 to T11, design 7.2) in a
- * browser, on the real server and database. The codes are `STORE_CREATORS` (`support/state.ts`):
+ * browser, on the real server and database. The codes are `STORE_CREATORS` (`support/store-creators.ts`):
  * MAYA and her old code, ALEX, and SAM, who is suspended.
  */
 

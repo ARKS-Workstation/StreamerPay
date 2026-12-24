@@ -1,5 +1,5 @@
 import {
-  isCreatorLive,
+  creatorSeenLive,
   pauseCreatorMail,
   saveCreatorMailChoice,
   saveDashboardSetting,
@@ -62,13 +62,18 @@ export function saveSettingRoute(
     }
     const { setting, on, sure = false } = parsed.data;
     const now = clock();
-    if (
-      setting === 'streamerSafe' &&
-      !on &&
-      !sure &&
-      (await isCreatorLive(sql, creator.creatorId, now))
-    ) {
-      return errorResponse(request, 409, 'live', 'You’re live. Hold for 1 second to turn it off.');
+    if (setting === 'streamerSafe' && !on && !sure) {
+      const live = await creatorSeenLive(sql, creator.creatorId, now);
+      if (live) {
+        return live === 'live'
+          ? errorResponse(request, 409, 'live', 'You’re live. Hold for 1 second to turn it off.')
+          : errorResponse(
+              request,
+              409,
+              'maybe_live',
+              'You may be live. Hold for 1 second to turn it off.',
+            );
+      }
     }
     if (setting === 'mailPaused') await pauseCreatorMail(sql, creator.creatorId, on, now);
     else if (isMailSwitch(setting)) {

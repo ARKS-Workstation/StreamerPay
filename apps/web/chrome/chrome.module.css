@@ -372,6 +372,31 @@
   margin-left: auto;
 }
 
+/* LIVE on the dashboard: in the top bar, or on a phone, where that is full, right under it. */
+.topBarLive {
+  display: none;
+}
+
+.liveStrip:not(:empty) {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding-inline: var(--sp-space-16);
+  border-bottom: 1px solid var(--sp-border);
+}
+
+@media (min-width: 768px) {
+  .topBarLive:not(:empty) {
+    display: flex;
+    margin-right: var(--sp-space-8);
+  }
+
+  .liveStrip:not(:empty) {
+    display: none;
+  }
+}
+
 @media (min-width: 1024px) {
   .sidebar {
     position: sticky;

@@ -6,7 +6,7 @@ export interface DashboardSettings {
   shortcuts: boolean;
   /** Streamer-safe mode is on: amounts and private details are masked (8.1). */
   streamerSafe: boolean;
-  /** It turns itself on when we see them go live (plan 10.1). */
+  /** It turns itself on when we see them go live (0044). */
   streamerSafeAuto: boolean;
 }
 
@@ -33,7 +33,10 @@ export async function dashboardSettings(sql: Sql, creatorId: string): Promise<Da
   return row ? { ...row } : { ...DASHBOARD_DEFAULTS };
 }
 
-/** Turns one setting on or off; the others stay as they are. */
+/**
+ * Turns one setting on or off; the others stay as they are, but for streamer-safe mode: letting it
+ * turn itself on does so at once for someone who is live already.
+ */
 export async function saveDashboardSetting(
   sql: Sql,
   creatorId: string,
@@ -48,15 +51,24 @@ export async function saveDashboardSetting(
     ON CONFLICT (creator_id) DO UPDATE
     SET ${column} = excluded.${column}, updated_at = excluded.updated_at
   `;
+  if (setting === 'streamerSafeAuto' && on && (await isCreatorLive(sql, creatorId, now))) {
+    await saveDashboardSetting(sql, creatorId, 'streamerSafe', true, now);
+  }
 }
 
-/** Whether we see the creator live now, or maybe live on YouTube (plan 10.1, 10.2). */
-export async function isCreatorLive(sql: Sql, creatorId: string, now: Date): Promise<boolean> {
-  const [row] = await sql<{ live: boolean }[]>`
-    SELECT EXISTS (
-      SELECT 1 FROM live_status
-      WHERE creator_id = ${creatorId} AND (is_live OR maybe_live_until > ${now})
-    ) AS live
+/** Whether we see a creator live, on either platform, or maybe live on YouTube (plan 10.1, 10.2). */
+export type SeenLive = 'live' | 'maybe' | null;
+
+export async function creatorSeenLive(sql: Sql, creatorId: string, now: Date): Promise<SeenLive> {
+  const [row] = await sql<{ live: boolean | null }[]>`
+    SELECT bool_or(is_live) AS live FROM live_status
+    WHERE creator_id = ${creatorId} AND (is_live OR maybe_live_until > ${now})
   `;
-  return row?.live ?? false;
+  if (typeof row?.live !== 'boolean') return null;
+  return row.live ? 'live' : 'maybe';
+}
+
+/** Whether they are live or maybe live: what nudges wait for (plan 11.4). */
+export async function isCreatorLive(sql: Sql, creatorId: string, now: Date): Promise<boolean> {
+  return (await creatorSeenLive(sql, creatorId, now)) !== null;
 }

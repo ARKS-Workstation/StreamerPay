@@ -27,7 +27,7 @@ const PAGES: readonly {
   founder?: boolean;
   /** Signed in as a creator who is at this step of the YouTube channel check. */
   channelCheck?: ChannelCheckStep;
-  /** Signed in as a creator with a code, who has or has not agreed to the terms (T52). */
+  /** Signed in as a creator with a code, who has or has not agreed to the terms (T52), or is live. */
   creator?: Agreed;
   /** Arrives through a fresh invite link (registration). */
   invite?: boolean;
@@ -98,6 +98,8 @@ const PAGES: readonly {
     press: '?',
     firstScreen: true,
   },
+  // Seen live on Twitch, which turns streamer-safe mode on (8.1).
+  { name: 'dashboard-live', path: '/dashboard', creator: 'live', firstScreen: true },
   { name: 'dashboard-money', path: '/dashboard/money', creator: 'agreed' },
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
@@ -165,11 +167,16 @@ type ChannelCheckStep = 'link' | 'code';
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
 /** Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. */
-type Agreed = 'new' | 'agreed before' | 'agreed';
+type Agreed = 'new' | 'agreed before' | 'agreed' | 'live';
 
 /** A creator with the code MAYAPLAYS, or a variant of it (one name, one code). */
 async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
-  const name = { new: 'mayaplays', 'agreed before': 'mayaplayst', agreed: 'mayaplaysy' }[agreed];
+  const name = {
+    new: 'mayaplays',
+    'agreed before': 'mayaplayst',
+    agreed: 'mayaplaysy',
+    live: 'mayalive',
+  }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
     INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})
@@ -191,10 +198,16 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     now,
   });
   if (agreed !== 'new') {
-    const version = agreed === 'agreed' ? creatorTermsVersion() : '0.0.1';
+    const version = agreed === 'agreed before' ? '0.0.1' : creatorTermsVersion();
     // Settings shows this day: always the same, and with its year.
     const day = new Date('2025-01-12T12:00:00Z');
     await agreeToTerms(sql, { userId, document: 'creator', version, now: day });
+  }
+  if (agreed === 'live') {
+    await sql`
+      INSERT INTO live_status (creator_id, platform, is_live, since)
+      VALUES (${creator?.id ?? ''}, 'twitch', true, now()) ON CONFLICT DO NOTHING
+    `;
   }
   return userId;
 }
@@ -301,7 +314,7 @@ test.beforeAll(async () => {
   for (const step of ['link', 'code'] as const) {
     checkers.set(step, await withAdmin((sql) => channelChecker(sql, step)));
   }
-  for (const agreed of ['new', 'agreed before', 'agreed'] as const) {
+  for (const agreed of ['new', 'agreed before', 'agreed', 'live'] as const) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
   // One game of each kind: found by its category, by its title, and not at all.

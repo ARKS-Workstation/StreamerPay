@@ -1,9 +1,10 @@
 import {
+  creatorSeenLive,
   DASHBOARD_DEFAULTS,
   dashboardSettings,
-  isCreatorLive,
   listStoreGames,
   type DashboardSettings,
+  type SeenLive,
 } from '@sp/db';
 import { creatorPagePath, gamePath, JOIN_PATH } from '@sp/domain';
 import { headers } from 'next/headers';
@@ -37,8 +38,7 @@ export interface DashboardFrameState {
   /** Someone is signed in as a creator, at whatever step. */
   signedIn: boolean;
   settings: DashboardSettings;
-  /** We see them live, or maybe live on YouTube (plan 10.1, 10.2). */
-  live: boolean;
+  live: SeenLive;
   /** Their code and game links, which shortcuts copy from any page (design 8.2). */
   links: ShortcutLinks | null;
 }
@@ -58,12 +58,12 @@ export const creatorLink = (handle: string): string =>
 export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
   const creator = await requestCreator();
   if (!creator) {
-    return { signedIn: false, settings: { ...DASHBOARD_DEFAULTS }, live: false, links: null };
+    return { signedIn: false, settings: { ...DASHBOARD_DEFAULTS }, live: null, links: null };
   }
   const { creatorId, code } = creator;
   const [settings, live, games] = await Promise.all([
     dashboardSettings(webSql(), creatorId),
-    isCreatorLive(webSql(), creatorId, new Date()),
+    creatorSeenLive(webSql(), creatorId, new Date()),
     dashboardGames(),
   ]);
   const links = code && {

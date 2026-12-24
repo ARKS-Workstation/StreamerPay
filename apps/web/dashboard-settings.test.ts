@@ -108,9 +108,18 @@ describe('saving a dashboard setting', () => {
     expect(await safe({ on: false, sure: true })).toBe(204);
     expect((await dashboardSettings(app, maya.id)).streamerSafe).toBe(false);
 
-    // Not live, it goes off at a press.
+    // Maybe live on YouTube needs the same, and says so.
     await safe({ on: true });
     await db.sql`UPDATE live_status SET is_live = false WHERE creator_id = ${maya.id}`;
+    await db.sql`
+      INSERT INTO live_status (creator_id, platform, is_live, since, maybe_live_until)
+      VALUES (${maya.id}, 'youtube', false, ${NOW}, ${new Date(NOW.getTime() + 60_000)})
+    `;
+    const maybe = await change(maya.cookie, { setting: 'streamerSafe', on: false });
+    expect(await refusal(maybe)).toEqual([409, 'maybe_live']);
+
+    // Not live, it goes off at a press.
+    await db.sql`DELETE FROM live_status WHERE creator_id = ${maya.id}`;
     expect(await safe({ on: false })).toBe(204);
   });
 

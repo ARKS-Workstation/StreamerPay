@@ -1043,7 +1043,9 @@
       "indexes": [
         "CREATE UNIQUE INDEX live_status_pkey ON public.live_status USING btree (creator_id, platform)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER live_status_streamer_safe AFTER INSERT OR UPDATE ON public.live_status FOR EACH ROW EXECUTE FUNCTION streamer_safe_when_live()"
+      ]
     },
     "message_send_attempts": {
       "columns": [
@@ -2121,6 +2123,7 @@
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
     "sessions_revoked_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
+    "streamer_safe_when_live() owner=sp_migrator acl=sp_migrator=X/sp_migrator body=4ecd72967292ba6afe7fc07ab6fb01b4",
     "suppressions_only_stricter() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cf17d6220fd4198c5731e1ea3ac523d1",
     "uuidv7() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab",
     "webauthn_challenges_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"

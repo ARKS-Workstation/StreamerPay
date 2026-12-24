@@ -135,6 +135,7 @@ Migration `0011_payouts_game` (plan 4.1 Payouts and Game, 4.2, 7, 8).
 Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.7; 10; 13; 14). Only our games' streams and videos are stored; for every other stream only `live_status` (10.6). IP addresses only as keyed hashes with their key version.
 
 - **`live_status`** per creator and platform, with YouTube's "maybe live until" (10.2); **`streams`** (Twitch) and **`videos`** (YouTube, with the Short flag), each with the evidence that it is ours, its link status and `refreshed_at`.
+- **Streamer-safe mode follows `live_status`** (design 8.1, migration `0044`). A trigger turns `dashboard_settings.streamer_safe` on when a streamer starts to be seen live or maybe live, in the transaction that says so, whoever writes it and whether or not the dashboard is open. Only the start counts, on whichever platform comes first: what is heard later about a stream we know of does not overrule a streamer who turned the mode off during it. It never turns the mode off, and does nothing for a streamer who switched that off (`streamer_safe_auto`).
 - **`visits`** through a streamer's link, per code, tag, game and whole minute (an IP hash with its key version, a browser family, and a hashed device ID while `DEVICE_ID_ON_VISITS` is on; it is off until the cookie decision, M1a.44), written once and never changed, and **`command_hits`** per code, command and whole minute.
 - **`notify_signups`** (9.5): double opt-in with a hashed confirmation token; one confirmed sign-up per game and normalized email (partial unique index), and a confirmed sign-up keeps its game, address, credit, consent and confirmation time. See "The notify-me lists".
 - **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
@@ -171,6 +172,8 @@ Migration `0052_stream_detection` (plan 10.1, 10.6, T43). `packages/db/src/strea
 ## The store
 
 Migration `0035_game_pages` (plan 9.1 P13, 14.1; design 7.3). `games` holds what each game's page says beside its name and price: `pitch`, `genres`, `features`, `content_descriptors` (a game with the genre "Horror" cannot be without them) and `credit`. `game_requirements` has a row per platform and level, null where the game's team has not said yet, and `game_media` the files in the public `assets` bucket by their key (one key art, capsule and trailer per game, up to ten screenshots; a trailer always with its still and captions). The application only reads these: an admin's script changes them (M1a.40). The words seeded are the owners' own facts (plan 2) until the real store text arrives. `getStoreGame(sql, slug)` in `@sp/db` reads a page; the slug never changes, the title may.
+
+**Whose code works** (6.2, T8, T11; Creator Terms 1.7) is asked in one place, `packages/db/src/codes.ts`: `usableCodes` for a code someone brings, however it is written, and `creatorPageCode` for the page at `/c/<handle>`. Every code a streamer was ever given works, once they have agreed to the creator terms, any version of them (`creatorHasAgreed`), and while they are not suspended. Prices, visits, notify-me sign-ups and creator pages all ask it.
 
 ## The notify-me lists
 

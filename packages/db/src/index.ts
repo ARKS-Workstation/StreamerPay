@@ -10,11 +10,13 @@ export {
   type Migration,
 } from './migrate';
 export {
+  creatorSeenLive,
   DASHBOARD_DEFAULTS,
   dashboardSettings,
   isCreatorLive,
   saveDashboardSetting,
   type DashboardSettings,
+  type SeenLive,
 } from './dashboard-settings';
 export {
   creatorMail,

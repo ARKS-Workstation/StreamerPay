@@ -1,6 +1,14 @@
 'use client';
 
-import { Button, ShortcutHint, useShortcutKey, useStreamerSafe, useToast } from '@sp/ui/components';
+import type { SeenLive } from '@sp/db';
+import {
+  Button,
+  LiveIndicator,
+  ShortcutHint,
+  useShortcutKey,
+  useStreamerSafe,
+  useToast,
+} from '@sp/ui/components';
 import { hold } from '@sp/ui/tokens';
 import { Eye, EyeOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -10,6 +18,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,10 +45,14 @@ function dropSentValues(): void {
   }
 }
 
+/** What a page says of it: a notice about a video of theirs is not proof that they stream. */
+export const liveWords = (live: SeenLive): string =>
+  live === 'maybe' ? 'You may be live' : 'You’re live';
+
 interface SafeControl {
   on: boolean;
-  /** We see them live, as far as this page knows. */
-  live: boolean;
+  /** Whether we see them live, as far as this page knows. */
+  live: SeenLive;
   /** A hold is under way: the bar fills. */
   holding: boolean;
   turnOn: () => void;
@@ -67,14 +80,15 @@ export function useSafeControl(): SafeControl {
  * Streamer-safe mode on the dashboard (design 8.1). On is instant and saved behind it. Off is
  * saved first, because the server keeps the amounts back until it is. While live it takes a hold
  * of a second, of the button or of `s`, so a stray key press on stream shows nothing. The server
- * has the last word on whether they are live: this page may be older than the stream.
+ * has the last word on whether they are live: this page may be older than the stream. It also
+ * turns the mode on when they go live (0044), which an open page hears when it next refreshes.
  */
 export function StreamerSafeControl({
   live: seenLive,
   shortcut,
   children,
 }: {
-  live: boolean;
+  live: SeenLive;
   /** Whether `s` works: the creator can turn single-key shortcuts off (8.2). */
   shortcut: boolean;
   children: ReactNode;
@@ -92,6 +106,7 @@ export function StreamerSafeControl({
   const [said, setSaid] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const explained = useRef(-Infinity);
+  const liveNow = useRef(live);
   /** What they asked for last, and the save under way: the last press is the one that stays. */
   const wanted = useRef(on);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
@@ -110,7 +125,7 @@ export function StreamerSafeControl({
       if (performance.now() - explained.current < hold.toast) return;
       explained.current = performance.now();
       toast({
-        title: 'You’re live. Hold for 1 second to turn it off.',
+        title: `${liveWords(liveNow.current)}. Hold for 1 second to turn it off.`,
         body: 'You can also turn it off in Settings.',
       });
     };
@@ -118,7 +133,6 @@ export function StreamerSafeControl({
       wanted.current = true;
       setOn(true);
       setSaid('Streamer-safe on. Amounts are hidden.');
-      dropSentValues();
       otherTabs.current?.postMessage('on');
       void save(true).then((saved) => {
         if (saved.ok) return;
@@ -143,8 +157,9 @@ export function StreamerSafeControl({
           return;
         }
         wanted.current = true;
-        if (saved.code === 'live') {
-          setLive(true);
+        if (saved.code === 'live' || saved.code === 'maybe_live') {
+          liveNow.current = saved.code === 'live' ? 'live' : 'maybe';
+          setLive(liveNow.current);
           whenLive();
           return;
         }
@@ -183,8 +198,28 @@ export function StreamerSafeControl({
   const fromAnotherTab = useEffectEvent(() => {
     wanted.current = true;
     setOn(true);
-    dropSentValues();
   });
+  /** Nobody asked for it on this page: the server turned it on. */
+  const turnedOnForThem = useEffectEvent(() => {
+    if (wanted.current) return;
+    wanted.current = true;
+    const title = live
+      ? `${liveWords(live)}, so streamer-safe mode is on.`
+      : 'Streamer-safe mode is on.';
+    setSaid(`${title} Amounts are hidden.`);
+    toast({ title, body: 'Amounts stay hidden until you turn it off.' });
+  });
+
+  useLayoutEffect(() => {
+    liveNow.current = live;
+  }, [live]);
+  // Whatever turned it on: nothing this page was sent before stays in it.
+  useLayoutEffect(() => {
+    if (on) dropSentValues();
+  }, [on]);
+  useEffect(() => {
+    if (on) turnedOnForThem();
+  }, [on]);
 
   useEffect(() => {
     if (!shortcut) return;
@@ -223,13 +258,19 @@ export function StreamerSafeControl({
   );
 }
 
+/** The LIVE indicator (design 7.2), while we see them live. */
+export function LiveNow() {
+  const { live } = useSafeControl();
+  return live ? <LiveIndicator label={live === 'maybe' ? 'Maybe live' : 'Live'} /> : null;
+}
+
 /**
  * The top bar's toggle (design 8.1). It reads "Streamer-safe on" while on, so a look at it says
  * the window is safe to share. While live, the bar under it fills as the button is held.
  */
 export function StreamerSafeToggle() {
   const { on, live, holding, turnOn, turnOff, startHold, endHold, explain } = useSafeControl();
-  const guarded = on && live;
+  const guarded = on && live !== null;
   const key = useShortcutKey('s');
   /** The click that ends a finished hold is not another press. */
   const held = useRef(false);

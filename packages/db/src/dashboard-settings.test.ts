@@ -2,6 +2,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  creatorSeenLive,
   DASHBOARD_DEFAULTS,
   dashboardSettings,
   isCreatorLive,
@@ -69,22 +70,108 @@ describe('dashboard settings', () => {
     expect(await dashboardSettings(app, other)).toEqual(DASHBOARD_DEFAULTS);
   });
 
+  /** Writes what we see of a creator on a platform, as the code that watches it does. */
+  const see = (
+    creatorId: string,
+    platform: 'twitch' | 'youtube',
+    isLive: boolean,
+    maybeUntil: Date | null = null,
+  ) => app`
+    INSERT INTO live_status (creator_id, platform, is_live, since, maybe_live_until)
+    VALUES (${creatorId}, ${platform}, ${isLive}, ${NOW}, ${maybeUntil})
+    ON CONFLICT (creator_id, platform)
+    DO UPDATE SET is_live = excluded.is_live, maybe_live_until = excluded.maybe_live_until
+  `;
+
   it('says a creator is live on either platform, or maybe live until a time on YouTube', async () => {
     const maya = await creator();
-    const status = (platform: string, isLive: boolean, maybeUntil: Date | null) => app`
-      INSERT INTO live_status (creator_id, platform, is_live, since, maybe_live_until)
-      VALUES (${maya}, ${platform}, ${isLive}, ${NOW}, ${maybeUntil})
-      ON CONFLICT (creator_id, platform)
-      DO UPDATE SET is_live = excluded.is_live, maybe_live_until = excluded.maybe_live_until
-    `;
-    expect(await isCreatorLive(app, maya, NOW)).toBe(false);
-    await status('twitch', true, null);
+    const later = new Date(NOW.getTime() + 60_000);
+    expect(await creatorSeenLive(app, maya, NOW)).toBeNull();
+    await see(maya, 'twitch', true);
+    expect(await creatorSeenLive(app, maya, NOW)).toBe('live');
     expect(await isCreatorLive(app, maya, NOW)).toBe(true);
-    expect(await isCreatorLive(app, await creator(), NOW)).toBe(false);
+    expect(await creatorSeenLive(app, await creator(), NOW)).toBeNull();
 
-    await status('twitch', false, null);
-    await status('youtube', false, new Date(NOW.getTime() + 60_000));
+    await see(maya, 'youtube', false, later);
+    expect(await creatorSeenLive(app, maya, NOW)).toBe('live');
+    await see(maya, 'twitch', false);
+    expect(await creatorSeenLive(app, maya, NOW)).toBe('maybe');
     expect(await isCreatorLive(app, maya, NOW)).toBe(true);
-    expect(await isCreatorLive(app, maya, new Date(NOW.getTime() + 60_000))).toBe(false);
+    expect(await creatorSeenLive(app, maya, later)).toBeNull();
+    expect(await isCreatorLive(app, maya, later)).toBe(false);
+  });
+
+  /** The database compares with its own clock when it turns the mode on. */
+  describe('streamer-safe mode when they go live (design 8.1)', () => {
+    const inAnHour = new Date(Date.now() + 3_600_000);
+    const anHourAgo = new Date(Date.now() - 3_600_000);
+    const isSafe = async (creatorId: string) =>
+      (await dashboardSettings(app, creatorId)).streamerSafe;
+    const turnOff = (creatorId: string) =>
+      saveDashboardSetting(app, creatorId, 'streamerSafe', false, NOW);
+
+    it('turns on, whether or not they ever changed a setting, and leaves the others', async () => {
+      const [maya, alex, other] = [await creator(), await creator(), await creator()];
+      await saveDashboardSetting(app, alex, 'shortcuts', false, NOW);
+      await see(maya, 'twitch', false);
+      expect(await isSafe(maya)).toBe(false);
+      await see(maya, 'twitch', true);
+      await see(alex, 'twitch', true);
+      expect(await dashboardSettings(app, maya)).toEqual({
+        ...DASHBOARD_DEFAULTS,
+        streamerSafe: true,
+      });
+      expect(await dashboardSettings(app, alex)).toEqual({
+        shortcuts: false,
+        streamerSafe: true,
+        streamerSafeAuto: true,
+      });
+      expect(await isSafe(other)).toBe(false);
+    });
+
+    it('stays on when the stream ends, and off once they turn it off, until the next one', async () => {
+      const maya = await creator();
+      await see(maya, 'twitch', true);
+      await see(maya, 'twitch', false);
+      expect(await isSafe(maya)).toBe(true);
+      await turnOff(maya);
+      await see(maya, 'twitch', false);
+      expect(await isSafe(maya)).toBe(false);
+
+      await see(maya, 'twitch', true);
+      expect(await isSafe(maya)).toBe(true);
+      await turnOff(maya);
+      // A category change, the poll, a video on YouTube: still the same time on air.
+      await see(maya, 'twitch', true);
+      await see(maya, 'youtube', false, inAnHour);
+      await see(maya, 'twitch', false);
+      expect(await isSafe(maya)).toBe(false);
+    });
+
+    it('counts maybe live on YouTube, once until that has run out', async () => {
+      const maya = await creator();
+      await see(maya, 'youtube', false, anHourAgo);
+      expect(await isSafe(maya)).toBe(false);
+      await see(maya, 'youtube', false, inAnHour);
+      expect(await isSafe(maya)).toBe(true);
+      await turnOff(maya);
+      await see(maya, 'youtube', true, inAnHour);
+      expect(await isSafe(maya)).toBe(false);
+      await see(maya, 'youtube', false, anHourAgo);
+      await see(maya, 'youtube', false, inAnHour);
+      expect(await isSafe(maya)).toBe(true);
+    });
+
+    it('is theirs to stop; letting it again while live turns it on at once', async () => {
+      const maya = await creator();
+      await saveDashboardSetting(app, maya, 'streamerSafeAuto', false, NOW);
+      await saveDashboardSetting(app, maya, 'streamerSafeAuto', true, NOW);
+      expect(await isSafe(maya)).toBe(false);
+      await saveDashboardSetting(app, maya, 'streamerSafeAuto', false, NOW);
+      await see(maya, 'twitch', true);
+      expect(await isSafe(maya)).toBe(false);
+      await saveDashboardSetting(app, maya, 'streamerSafeAuto', true, NOW);
+      expect(await isSafe(maya)).toBe(true);
+    });
   });
 });

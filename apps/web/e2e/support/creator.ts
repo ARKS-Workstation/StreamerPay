@@ -73,3 +73,13 @@ export async function goLive(creator: E2eCreator): Promise<void> {
     `;
   });
 }
+
+/** Marks them maybe live, as a notice about a new video on their channel does (plan 10.2). */
+export async function maybeGoLive(creator: E2eCreator): Promise<void> {
+  await withAdmin(async (sql) => {
+    await sql`
+      INSERT INTO live_status (creator_id, platform, is_live, since, maybe_live_until)
+      VALUES (${creator.creatorId}, 'youtube', false, now(), now() + interval '1 hour')
+    `;
+  });
+}

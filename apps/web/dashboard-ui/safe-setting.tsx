@@ -3,7 +3,7 @@
 import { ConfirmDialog, Switch } from '@sp/ui/components';
 import { useState } from 'react';
 
-import { useSafeControl } from './streamer-safe';
+import { liveWords, useSafeControl } from './streamer-safe';
 
 /**
  * Streamer-safe mode as a plain switch (design 8.1), for anyone who cannot hold a key or a button
@@ -29,7 +29,7 @@ export function SafeSetting() {
         open={asking}
         onOpenChange={setAsking}
         destructive
-        title="You’re live. Show your amounts?"
+        title={`${liveWords(live)}. Show your amounts?`}
         description="Everyone watching your screen can read them."
         confirmLabel="Show amounts"
         cancelLabel="Keep them hidden"

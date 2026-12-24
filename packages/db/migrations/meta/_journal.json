@@ -290,6 +290,13 @@
       "breakpoints": true
     },
     {
+      "idx": 44,
+      "version": "7",
+      "when": 1797606000000,
+      "tag": "0044_streamer_safe_live",
+      "breakpoints": true
+    },
+    {
       "idx": 50,
       "version": "7",
       "when": 1797610000000,

@@ -1,6 +1,6 @@
 'use client';
 
-import type { DashboardSettings } from '@sp/db';
+import type { DashboardSettings, SeenLive } from '@sp/db';
 import { StreamerSafeProvider, ToastProvider } from '@sp/ui/components';
 import type { ReactNode } from 'react';
 
@@ -15,7 +15,7 @@ export function DashboardFrame({
   children,
 }: {
   settings: DashboardSettings;
-  live: boolean;
+  live: SeenLive;
   links: ShortcutLinks | null;
   children: ReactNode;
 }) {
