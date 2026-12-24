@@ -475,6 +475,14 @@ Migration `0074_downloads` (plan 6.5, P7). The update prompt in a game asks `POS
 - **When it began and ended** is what the device says, as far as that can be right: not in the future, not more than 30 days ago, and no end before the last heartbeat. Those two times are for people to read. Rules go by `covered`.
 - **What the database holds.** A trigger lets a session only gain minutes and end once, whoever asks.
 
+Migration `0075_offline_play` (plan 8.5, AT-29, AT-30). Without a connection a game keeps the times it was played, by the device's clock, and sends them in a batch later (`packages/db/src/offline-play.ts`).
+
+- **Counted as heartbeats would be:** one minute for each full minute of an interval. A session that is part online and part offline is one row.
+- **Only time that a licence token covered.** The rows of `licence_tokens` for this licence and install say when that was, so they are never deleted. A revoked token covers its time to the end: a game without a connection cannot know that it was revoked.
+- **Never more than has passed.** What a batch claims ahead of our clock does not count. It is kept in `claimed_ahead`, because the same batch may come again once those times are over, and must add nothing then.
+- **The batches of one licence wait for each other,** so that the `minutes_added` of two devices add up to what the licence gained.
+- **A session of which nothing counts leaves no row,** unless some of it was ahead. So a licence without rows is one whose playtime nobody knows, which is not the same as 0 minutes.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

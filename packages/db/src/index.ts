@@ -646,3 +646,9 @@ export {
   type PlayResult,
   type PlaySession,
 } from './play';
+export {
+  addOfflinePlay,
+  type OfflineRefusal,
+  type OfflineResult,
+  type OfflineSession,
+} from './offline-play';

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { PlaySession } from '@sp/api-contract';
+import { PlaySession, SessionBatchResponse, type OfflineSession } from '@sp/api-contract';
 import { ROUTE_LIMITS } from '@sp/config';
 import { playedMinutes } from '@sp/db';
 import { Value } from 'typebox/value';
@@ -201,5 +201,98 @@ describe('play sessions (plan 8.2, 8.5)', () => {
     await start(laptop);
     // However many heartbeats come in one minute, they are one minute of play.
     expect(await minutes(owner)).toBe(1);
+  });
+});
+
+describe('play sent after a time offline (plan 8.2, 8.5)', () => {
+  /** A session played without a break, by the device's clock. */
+  const offline = (from: string, to: string, session_id: string = randomUUID()): OfflineSession => {
+    const [started_at, ended_at] = [`2027-03-0${from}:00Z`, `2027-03-0${to}:00Z`];
+    const played = [{ from: started_at, to: ended_at }];
+    return { session_id, version: '1.3.0', platform: 'windows', started_at, ended_at, played };
+  };
+  const send = (
+    from: TestDevice,
+    sessions: OfflineSession[],
+    options?: { key?: string; at?: 0 | 1 },
+  ) => game.post(from, '/sessions/batch', { sessions }, options);
+
+  it('AT-29 adds its minutes once, whatever is sent again', async () => {
+    const owner = await game.licence();
+    const [pc, laptop] = [await game.device(owner), await game.device(owner)];
+    // The game started online and lost its connection after two minutes.
+    const id = await start(pc);
+    for (const seq of [1, 2]) {
+      game.clock.now = at(seq * 60);
+      await beat(pc, id, seq);
+    }
+    game.clock.now = new Date('2027-03-02T09:00:00Z');
+    const lost = offline('1T10:02', '1T10:30', id.toUpperCase());
+    const batch = [lost, offline('1T20:00', '1T21:30')];
+    const first = await send(pc, batch, { key: 'queue-1' });
+    expect([first.statusCode, first.json()]).toEqual([
+      200,
+      {
+        results: [
+          { session_id: id, status: 'accepted', minutes_added: 28 },
+          { session_id: batch[1]?.session_id, status: 'accepted', minutes_added: 90 },
+        ],
+      },
+    ]);
+    expect(Value.Check(SessionBatchResponse, first.json())).toBe(true);
+    expect(await minutes(owner)).toBe(120);
+
+    // The answer was lost. The same request gets it again, and any other finds nothing new.
+    expect((await send(pc, batch, { key: 'queue-1', at: 1 })).body).toBe(first.body);
+    for (const options of [{ key: 'queue-2' }, {}, { at: 1 } as const]) {
+      const { results } = (await send(pc, batch, options)).json<SessionBatchResponse>();
+      expect(results.map((result) => [result.status, result.minutes_added])).toEqual([
+        ['accepted', 0],
+        ['accepted', 0],
+      ]);
+    }
+    // Somebody else played on the laptop for half of that time.
+    const { results } = (
+      await send(laptop, [offline('1T21:00', '1T22:00')])
+    ).json<SessionBatchResponse>();
+    expect(results[0]?.minutes_added).toBe(30);
+    expect(await minutes(owner)).toBe(150);
+  });
+
+  it('AT-30 counts nothing outside the token’s time, nor what has not passed', async () => {
+    const owner = await game.licence();
+    // Its token starts at 10:00 on 1 March and is good for 30 days.
+    const pc = await game.device(owner);
+    game.clock.now = new Date('2027-03-01T12:00:00Z');
+    const stranger = await game.device(await game.licence());
+    const taken = await start(stranger);
+    const answer = await send(pc, [
+      offline('1T08:00', '1T10:15'),
+      offline('1T07:00', '1T08:00'),
+      offline('1T11:50', '1T13:00'),
+      offline('1T11:00', '1T11:30', taken),
+      { ...offline('1T11:00', '1T11:30'), ended_at: '2027-03-01T10:30:00Z' },
+    ]);
+    expect(answer.statusCode).toBe(200);
+    const { results } = answer.json<SessionBatchResponse>();
+    expect(results.map((result) => [result.status, result.minutes_added, result.reason])).toEqual([
+      ['partial', 15, 'outside_licence'],
+      ['rejected', 0, 'outside_licence'],
+      ['partial', 10, 'in_future'],
+      ['rejected', 0, 'id_conflict'],
+      ['rejected', 0, 'invalid'],
+    ]);
+    expect(await minutes(owner)).toBe(25);
+  });
+
+  it('may be sent 30 times an hour by each device', async () => {
+    const pc = await game.device(await game.licence());
+    const { limit } = ROUTE_LIMITS['play.batch'].account;
+    const codes = [];
+    for (let i = 0; i < limit; i += 1) {
+      codes.push((await send(pc, [offline('1T09:00', '1T09:10')])).statusCode);
+    }
+    expect(codes).toEqual(Array(limit).fill(200));
+    expect(errorCode(await send(pc, [offline('1T09:00', '1T09:10')]))).toBe('rate_limited');
   });
 });

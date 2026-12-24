@@ -71,7 +71,10 @@ export const PlayedInterval = Type.Object(
   { from: Timestamp, to: Timestamp },
   {
     title: 'PlayedInterval',
-    description: "Time the game was running without a break, by the device's clock.",
+    description:
+      "Time the game was running without a break, by the device's clock. Each full minute of it " +
+      'counts, as a heartbeat would. Measure its length with a clock that only runs forward: ' +
+      'setting the time during play must not make it longer.',
   },
 );
 export type PlayedInterval = Static<typeof PlayedInterval>;
@@ -116,7 +119,7 @@ export const RejectReason = strings(
     description: [
       '`outside_licence`: before or after the time a licence token of this install covered.',
       '`in_future`: later than the server’s clock.',
-      '`too_long`: longer than the time that really passed.',
+      '`too_long`: outside the session’s own start and end.',
       '`id_conflict`: the ID already belongs to something else.',
       '`invalid`: the times contradict each other.',
       'New reasons may be added.',
@@ -130,7 +133,7 @@ export const SessionResult = Type.Object(
     session_id: Uuid,
     status: strings(['accepted', 'partial', 'rejected'], {
       description:
-        '`partial`: some of the time was not counted. Whatever the status, forget the session: ' +
+        '`partial`: some of the time was not counted. Whatever the status, forget what you sent: ' +
         'sending it again changes nothing.',
     }),
     minutes_added: Type.Integer({

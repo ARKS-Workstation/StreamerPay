@@ -1,5 +1,11 @@
-import type { PlaySession } from '@sp/api-contract';
-import { addPlayedMinute, endPlaySession, startPlaySession, type PlayResult } from '@sp/db';
+import type { OfflineSession, PlaySession } from '@sp/api-contract';
+import {
+  addOfflinePlay,
+  addPlayedMinute,
+  endPlaySession,
+  startPlaySession,
+  type PlayResult,
+} from '@sp/db';
 import type { FastifyRequest } from 'fastify';
 
 import type { ApiError } from '../errors';
@@ -12,7 +18,7 @@ export interface PlayOptions {
   clock?: () => Date;
 }
 
-/** What a game reports while it is played online (plan 8.2, 8.5). */
+/** What a game reports while it is played, and what it kept while it was offline (plan 8.2, 8.5). */
 export function playOperations({ clock = () => new Date() }: PlayOptions = {}) {
   return (api: GameApi): void => {
     const before = [rateLimited('play.session', deviceOf)];
@@ -43,8 +49,32 @@ export function playOperations({ clock = () => new Date() }: PlayOptions = {}) {
         return answer(await endPlaySession(db, licence, end, clock()));
       },
     });
+
+    api.on('uploadOfflineSessions', {
+      before: [rateLimited('play.batch', deviceOf)],
+      handle: async ({ db, licence, body }) => {
+        const results = await addOfflinePlay(db, licence, body.sessions.map(asPlayed), clock());
+        return {
+          results: results.map(({ sessionId, status, minutesAdded, refusal }) => ({
+            session_id: sessionId,
+            status,
+            minutes_added: minutesAdded,
+            ...(refusal ? { reason: refusal } : {}),
+          })),
+        };
+      },
+    });
   };
 }
+
+const asPlayed = (session: OfflineSession) => ({
+  sessionId: session.session_id.toLowerCase(),
+  version: session.version,
+  platform: session.platform,
+  startedAt: new Date(session.started_at),
+  endedAt: session.ended_at === null ? null : new Date(session.ended_at),
+  played: session.played.map(({ from, to }) => ({ from: new Date(from), to: new Date(to) })),
+});
 
 /** The account that play is limited by: one licence on one device. */
 export const deviceOf = ({ licence }: FastifyRequest): string | null =>

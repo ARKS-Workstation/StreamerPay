@@ -117,12 +117,15 @@ export async function playedMinutes(
   entitlementId: string,
 ): Promise<number> {
   const [total] = await sql<{ minutes: number }[]>`
-    SELECT coalesce(sum(upper(played) - lower(played)), 0)::int AS minutes
-    FROM (SELECT unnest(range_agg(covered)) AS played
-          FROM play_sessions WHERE entitlement_id = ${entitlementId}) AS stretches
+    SELECT ${minutesIn(sql, sql`range_agg(covered)`)} AS minutes
+    FROM play_sessions WHERE entitlement_id = ${entitlementId}
   `;
   return total?.minutes ?? 0;
 }
+
+/** How many minutes there are in a set of ranges. */
+export const minutesIn = (sql: postgres.Sql | postgres.TransactionSql, set: postgres.Fragment) =>
+  sql`(SELECT coalesce(sum(upper(run) - lower(run)), 0)::int FROM unnest(${set}) AS run)`;
 
 /**
  * What the device's clock said, where it can be right. A clock that runs ahead of ours, or shows a

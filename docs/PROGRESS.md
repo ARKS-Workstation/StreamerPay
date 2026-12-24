@@ -867,8 +867,19 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Tests:** `apps/api/src/game/play.test.ts` (7) and `packages/db/src/play.test.ts` (4, as `sp_app`, three of them with two requests at once). I broke 16 lines one at a time, and the tests caught all of them.
     - **For the next tasks:** `apps/api/src/game/test-helpers.ts` gives a test file the game API on its own database, with two processes and a clock that stands still.
     - **Docs:** `docs/db.md` ("Playtime").
-- [ ] **M3a.17** Offline session batches (§8.5, AT-29, AT-30)
+- [x] **M3a.17** Offline session batches (§8.5, AT-29, AT-30)
   - Done when: `POST /v1/game/sessions/batch` accepts offline sessions only inside the token's validity and capped at real elapsed time, and a re-sent batch adds nothing; AT-29 and AT-30 pass.
+  - Verified:
+    - **`POST /v1/game/sessions/batch`** takes up to 100 sessions, each with the times the game ran, by the device's clock (`packages/db/src/offline-play.ts`, `apps/api/src/game/play.ts`). It answers for each one: `accepted`, `partial` or `rejected`, the minutes the licence gained, and why some did not count.
+    - **Counted as heartbeats would be:** one minute for each full minute of an interval. A test plays the same session both ways and gets the same minutes. A session can be part online and part offline.
+    - **Only in a token's time.** A minute counts if a licence token of this licence on this install covered all of it. Tokens that follow each other without a gap are one time. A token of another device, or of another licence on the same device, does not help.
+    - **Never more than has passed.** What lies after the server's clock does not count, and each minute counts once for the licence. 40 sessions that each claim 13 hours, one hour after the activation, add 60 minutes.
+    - **Sent again,** a batch adds nothing: at once, days later, and also when its device's clock ran ahead and those times have come since. That needs a memory, the new column `play_sessions.claimed_ahead` (migration `0075_offline_play`).
+    - **Two devices at once** wait for each other on the licence, so what both are told adds up to what the licence gained.
+    - **Odd input:** the years 0 and 9999, an end before the start, intervals that run backwards and an ID that is somebody else's get an answer for that session, and the others count.
+    - **AT-29** (a re-sent batch) and **AT-30** pass, over HTTP and as `sp_app` on the database. With M3a.16, AT-29 is complete.
+    - **Tests:** `packages/db/src/offline-play.test.ts` (19, one of them compares 500 random sessions with a count made minute by minute) and 3 more in `apps/api/src/game/play.test.ts`. I broke 36 lines one at a time. The tests missed three at first, so I tightened them, and now they catch all.
+    - **Docs:** `docs/db.md` ("Playtime") and the contract with `openapi.v1.json`.
 - [ ] **M3a.18** Chapter and checkpoint events (§8.2, T60)
   - Done when: `POST /v1/game/events` takes batches, idempotent per event UUID, and chapter IDs are queryable per creator licence for series progress (§11.4); tests.
 - [ ] **M3a.19** Crash reports (§8.2, §8.6, P20)
@@ -912,6 +923,7 @@ All SDK screens and the badge are built natively from `tokens.engine.json` per d
   - Done when: the SDK verifies the manifest, persists the last accepted `manifest_seq` and rejects a lower one, prompts for a new version (required or optional), and opens the signed URL in the browser, or the library page if the URL has expired; any failure leaves the current version running; core tests for AT-32 and AT-33 behaviour.
 - [ ] **M3a.32** First-engine SDK: telemetry, offline queue and chapters (§8.5, §8.6, T60) — BLOCKED: O5, which engine the first game to ship uses
   - Done when: session start, a heartbeat every `heartbeat_seconds` and session end are sent; an offline queue bounded to 30 days uploads through the batch endpoint on reconnect; `Chapter("ch3")` sends events with UUIDs; core tests against the mock server.
+  - From M3a.17: measure how long the game ran with a clock that only runs forward. If the player's clock is set right during play, an interval taken from the wall clock can come out days long, and the server cannot tell; the contract says so.
 - [ ] **M3a.33** First-engine SDK: crash detection and log upload (§8.6) — BLOCKED: O5, which engine the first game to ship uses
   - Done when: an unclean shutdown (a session with no end) uploads the previous log on the next launch (Unity `Player.log`, the Unreal game log, or Godot `user://logs/godot.log` plus the Godot 4.5 logger hook) through the presigned URL.
 - [ ] **M3a.34** First-engine SDK: badge widget (§9.6, §8.6, T38, P15, design 8.4) — BLOCKED: O5, which engine the first game to ship uses
@@ -1011,6 +1023,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.41** Keep to the Privacy Policy's periods: buyers (§17.2, `content/legal/privacy.md` sections 8, 9, 20 and 23)
   - Done when: the job of M1b.47 also covers Stripe's stored messages, the IP hash and device ID on orders, activation records, and support threads with their evidence; accounts closed since a backup was taken are listed outside the database (account number and date only) and the runbook's restore step deletes them again; the policy's tables match `@sp/config` (test); tests with a fake clock.
   - From M3a.16: deleting the single minutes of a play session after 13 months (Privacy Policy 9.1) must not shorten anybody's playtime. `playedMinutes` (`packages/db/src/play.ts`) adds up what the rows hold, so this task stores the total first and adds it there.
+  - From M3a.17: `play_sessions.claimed_ahead` holds single minutes too, and goes with `covered`.
 - [ ] **M2.39** Design consistency pass, buyer side (design 11)
   - Done when: every M2 page (price block, checkout steps, thank-you, library, refund, `/activate`, help, support, assistant) is reviewed against the design 11 checklist and its design 7.3 blueprint, with the result per page in `docs/screenshots/m2/README.md`; deviations are fixed; screenshots at both widths and in both themes are committed under `docs/screenshots/m2/`; the full Playwright suite passes against the updated baselines. The VoiceOver and NVDA pass (design 11) needs macOS and Windows machines and is listed as M2.40.
 - [ ] **M2.40** Screen-reader pass (design 11) — BLOCKED: a person with VoiceOver on macOS and iOS and NVDA on Windows (this container has no screen reader)
@@ -1650,3 +1663,7 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **The limit is a proposal.** 3.10 does not name these endpoints, and 8.1 asks for limits on public ones.
   - **Which device time is believed** is not in the plan: any within the last 30 days (`OFFLINE_QUEUE_DAYS`), since a session can start offline and be reported later.
   - **`client_time` of a heartbeat is read and not used.** The server's receive time counts (8.5).
+- Offline session batches (M3a.17):
+  - **A revoked token covers its time to the end.** A game without a connection cannot know that its device was removed. Otherwise somebody could remove the device on the website, play on offline, and still have 0 minutes for a refund.
+  - **Contract, words only:** `too_long` is time outside the session's own start and end, and the example adds 42 minutes, not 43, since only full minutes count. No shape changed.
+  - **The limit,** 30 batches an hour for a licence on one device, is a proposal.

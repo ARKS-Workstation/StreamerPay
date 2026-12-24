@@ -1594,10 +1594,12 @@
         "last_seq int4 not null default 0",
         "started_at timestamptz not null",
         "ended_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "claimed_ahead int4multirange not null default '{}'::int4multirange"
       ],
       "constraints": [
         "play_sessions_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
+        "play_sessions_claimed_ahead_check: CHECK ((isempty(claimed_ahead) OR ((NOT lower_inf(claimed_ahead)) AND (NOT upper_inf(claimed_ahead)) AND (lower(claimed_ahead) >= 28900000) AND (upper(claimed_ahead) <= 2100000000))))",
         "play_sessions_covered_check: CHECK ((isempty(covered) OR ((NOT lower_inf(covered)) AND (NOT upper_inf(covered)) AND (lower(covered) >= 28900000) AND (upper(covered) <= 2100000000))))",
         "play_sessions_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
         "play_sessions_last_seq_check: CHECK ((last_seq >= 0))",
@@ -2407,7 +2409,7 @@
     "payouts_amount_matches() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ccbdceb76600df5dd4f201e978fc53c2",
     "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f25b1559a3baa8ebde9ecf63ca0b0c91",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
-    "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f99c645d6cd055bff9ff767c7074423c",
+    "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f21c099e33fdde48fc2245f7a41f156b",
     "playtest_copy_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=46a294c3fa3d2bec3e948c6277a28d47",
     "provider_events_payload_only_emptied() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=414a341d27017250ae528483ecc5fb2c",
     "provider_events_processed_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=95a276da12b937cda207ac0912506386",
@@ -2741,6 +2743,7 @@
     "sp_app UPDATE payout_profiles(sanctions_checked_at)",
     "sp_app UPDATE payout_profiles(verified_at)",
     "sp_app UPDATE payouts",
+    "sp_app UPDATE play_sessions(claimed_ahead)",
     "sp_app UPDATE play_sessions(covered)",
     "sp_app UPDATE play_sessions(ended_at)",
     "sp_app UPDATE play_sessions(last_seq)",

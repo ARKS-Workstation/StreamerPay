@@ -378,7 +378,7 @@ export const GAME_OPERATIONS = {
         ],
       },
       response: {
-        results: [{ session_id: EXAMPLE.session, status: 'accepted', minutes_added: 43 }],
+        results: [{ session_id: EXAMPLE.session, status: 'accepted', minutes_added: 42 }],
       },
     },
   }),

@@ -133,6 +133,8 @@ export const playSessions = pgTable('play_sessions', {
   platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
   /** Minutes played, as minutes since the Unix epoch. */
   covered: int4multirange('covered').notNull().default('{}'),
+  /** Minutes that a batch claimed before they had come. They never count for this session. */
+  claimedAhead: int4multirange('claimed_ahead').notNull().default('{}'),
   lastSeq: integer('last_seq').notNull().default(0),
   startedAt: at('started_at').notNull(),
   endedAt: at('ended_at'),
