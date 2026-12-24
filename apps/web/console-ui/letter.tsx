@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import type { DecisionView, LetterView } from '../lib/queue';
+import { consoleRequest, LOST_QUESTION, type RouteError } from './console-request';
 import shared from './console.module.css';
 import styles from './queue.module.css';
 
@@ -33,12 +34,9 @@ export interface ShownLetter extends TypedLetter {
   seen: string;
 }
 
-interface RouteError {
-  error?: {
-    code?: string;
-    message?: string;
-    problems?: readonly { field: keyof TypedLetter; says: string }[];
-  };
+/** Why the server would not show it, with what is wrong in each field. */
+interface LetterRefusal extends RouteError {
+  problems?: readonly { field: keyof TypedLetter; says: string }[];
 }
 
 /** Asks the server for the email as it would go out. Sends nothing. */
@@ -50,32 +48,18 @@ export async function showLetter(
   | { ok: true; letter: ShownLetter }
   | { ok: false; errors: LetterErrors; message: string; decided: boolean }
 > {
-  const failed = (message: string, rest: { errors?: LetterErrors; decided?: boolean } = {}) => ({
-    ok: false as const,
-    errors: rest.errors ?? {},
-    message,
-    decided: rest.decided ?? false,
-  });
-  try {
-    const response = await fetch(`/console/api/queue/${id}/letter`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, ...typed }),
-      credentials: 'same-origin',
-    });
-    if (response.ok) return { ok: true, letter: (await response.json()) as ShownLetter };
-    const error = ((await response.json().catch(() => null)) as RouteError | null)?.error;
-    const errors: LetterErrors = {};
-    for (const { field, says } of error?.problems ?? []) {
-      errors[field] = errors[field] ? `${errors[field]}. ${says}` : says;
-    }
-    return failed(error?.message ?? 'That didn’t work. Try again.', {
-      errors,
-      decided: error?.code === 'already_decided',
-    });
-  } catch {
-    return failed('Can’t reach StreamerPay. Try again.');
+  const answer = await consoleRequest<ShownLetter, LetterRefusal>(
+    `/console/api/queue/${id}/letter`,
+    { decision, ...typed },
+    LOST_QUESTION,
+  );
+  if (answer.ok) return { ok: true, letter: answer.value };
+  const errors: LetterErrors = {};
+  for (const { field, says } of answer.error?.problems ?? []) {
+    errors[field] = errors[field] ? `${errors[field]}. ${says}` : says;
   }
+  const { code, message } = answer;
+  return { ok: false, errors, message, decided: code === 'already_decided' };
 }
 
 /** Seconds between looks at whether the draft has come, and how often it is looked for. */

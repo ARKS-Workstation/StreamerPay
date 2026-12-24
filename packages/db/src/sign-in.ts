@@ -7,6 +7,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { creatorChannels } from './channels';
 import { issueCreatorCode } from './codes';
 import { recordLeadEngaged } from './engagement';
 import { watchTwitchChannel } from './eventsub';
@@ -49,6 +50,8 @@ export interface SignedInCreator {
   code: string | null;
   /** This sign-in made the creator. */
   newCreator: boolean;
+  /** Their first sign-in with this Twitch or Google account. */
+  newIdentity: boolean;
 }
 
 /** Sign-ups are closed, and this sign-in would have made a new creator. */
@@ -84,7 +87,8 @@ export class ChannelTakenError extends Error {
  *   neutral one until a channel is proved: the handle is public, so it is never made from the
  *   address or the account's own name;
  * - the channel, verified via OAuth, its display name refreshed on each sign-in;
- * - the code (`issueCreatorCode`), once a channel is proved;
+ * - the code (`issueCreatorCode`), once a channel is proved, and a new one for a creator whose
+ *   code a founder gave to someone else (P13);
  * - for a Twitch channel, its place on the list of channels to watch (10.1), which the worker
  *   takes up with Twitch: a sign-in never waits for that;
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
@@ -101,7 +105,7 @@ export async function signInCreator(
   const email = canonicalEmail(input.email);
   const emailNormalized = normalizeEmail(email);
   const made = await sql.begin(async (tx) => {
-    const userId = await findOrMakeUser(tx, input, email, emailNormalized);
+    const { userId, newIdentity } = await findOrMakeUser(tx, input, email, emailNormalized);
     await keepScopes(tx, input);
     const { creatorId, newCreator } = await findOrMakeCreator(tx, userId, input);
     if (input.channel) {
@@ -113,7 +117,7 @@ export async function signInCreator(
       const twitchUserId = input.channel.platformChannelId;
       await watchTwitchChannel(tx, { creatorId, twitchUserId, now: input.now });
     }
-    return { userId, creatorId, newCreator };
+    return { userId, creatorId, newCreator, newIdentity };
   });
   if (input.lead) {
     await recordLeadEngaged(sql, {
@@ -123,12 +127,13 @@ export async function signInCreator(
       source: 'oauth_callback',
     });
   }
-  const code = input.channel
+  const channel = input.channel ?? (await provedBefore(sql, made.creatorId));
+  const code = channel
     ? (
         await issueCreatorCode(sql, {
           creatorId: made.creatorId,
-          channelName: input.channel.name,
-          platform: input.channel.platform,
+          channelName: channel.name,
+          platform: channel.platform,
           now: input.now,
         })
       ).code
@@ -166,7 +171,7 @@ export async function signInKnown(
       FOR UPDATE
     `;
     if (!known) return null;
-    const userId = await findOrMakeUser(tx, person, email, emailNormalized);
+    const { userId } = await findOrMakeUser(tx, person, email, emailNormalized);
     await keepScopes(tx, input);
     return { userId };
   });
@@ -187,12 +192,21 @@ async function primaryCode(sql: postgres.Sql, creatorId: string): Promise<string
   return primary?.code ?? null;
 }
 
+/** A channel the creator has proved, for a sign-in that proves none itself (Google). */
+async function provedBefore(
+  sql: postgres.Sql,
+  creatorId: string,
+): Promise<Pick<ProvedChannel, 'platform' | 'name'> | null> {
+  const [first] = await creatorChannels(sql, creatorId);
+  return first ? { platform: first.platform, name: first.login ?? first.displayName ?? '' } : null;
+}
+
 async function findOrMakeUser(
   tx: postgres.TransactionSql,
   input: PlatformSignIn,
   email: string,
   emailNormalized: string,
-): Promise<string> {
+): Promise<{ userId: string; newIdentity: boolean }> {
   const known = async () => {
     const [row] = await tx<{ user_id: string; deleted_at: Date | null }[]>`
       SELECT i.user_id, u.deleted_at
@@ -204,7 +218,7 @@ async function findOrMakeUser(
     return row?.user_id ?? null;
   };
   const existing = await known();
-  if (existing) return existing;
+  if (existing) return { userId: existing, newIdentity: false };
   // The same address is the same person: their buyer account, or the other platform's sign-up.
   await tx`
     INSERT INTO users (email, email_normalized) VALUES (${email}, ${emailNormalized})
@@ -221,7 +235,7 @@ async function findOrMakeUser(
     ON CONFLICT (provider, provider_subject) DO NOTHING
   `;
   // Two sign-ins of one account at once: the first to commit made the identity.
-  return (await known()) ?? user.id;
+  return { userId: (await known()) ?? user.id, newIdentity: true };
 }
 
 async function findOrMakeCreator(

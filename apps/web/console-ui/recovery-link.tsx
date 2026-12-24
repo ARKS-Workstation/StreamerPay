@@ -4,6 +4,7 @@ import { Button, CopyField, Dialog, TextArea } from '@sp/ui/components';
 import { LifeBuoy } from 'lucide-react';
 import { useState } from 'react';
 
+import { consoleRequest, LOST_QUESTION } from './console-request';
 import styles from './console.module.css';
 
 /**
@@ -34,23 +35,15 @@ export function RecoveryLink({ ownerId, email }: { ownerId: string; email: strin
     }
     setBusy(true);
     setError(null);
-    const response = await fetch(`/console/api/founders/${ownerId}/recovery-link`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: reason.trim() }),
-      credentials: 'same-origin',
-    });
-    const json = (await response.json().catch(() => null)) as {
-      url?: string;
-      expiresAt?: string;
-      error?: { message?: string };
-    } | null;
+    // One lost on the way opens nothing, as nobody has seen it.
+    const made = await consoleRequest<{ url: string; expiresAt: string }>(
+      `/console/api/founders/${ownerId}/recovery-link`,
+      { reason: reason.trim() },
+      LOST_QUESTION,
+    );
     setBusy(false);
-    if (!response.ok || !json?.url || !json.expiresAt) {
-      setError(json?.error?.message ?? 'The link could not be made. Try again.');
-      return;
-    }
-    setIssued({ url: json.url, expiresAt: json.expiresAt });
+    if (made.ok) setIssued(made.value);
+    else setError(made.message);
   };
 
   return (

@@ -102,7 +102,7 @@ summary: The agreement between you and us when you promote our games with your c
 - (c) You add that code to your channel description.
 - (d) We check the public description. After that you can remove the code.
 
-**4.4** If you use Twitch and YouTube with the same verified email address, both sign-ins open the same Creator account. If the addresses are different, you get two accounts (clause 4.10).
+**4.4** If you use Twitch and YouTube with the same verified email address, both sign-ins open the same Creator account. If the addresses are different, you get two accounts (clause 4.10). To avoid that, sign in with Twitch and connect your YouTube channel in your Dashboard's Settings. We check that it is yours in the way clause 4.3 describes, and it does not matter which address you use on YouTube.
 
 **4.5** We use the access that Twitch or Google gives us during sign-in and then throw it away. We do not keep it, and we cannot post, stream or change anything on your channel.
 

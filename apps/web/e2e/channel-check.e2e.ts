@@ -2,13 +2,21 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
 import { withAdmin } from './support/db';
-import { googlePerson, newChannel, onYouTube, signInWithGoogle } from './support/sign-up';
+import {
+  googlePerson,
+  newChannel,
+  onYouTube,
+  signInWithGoogle,
+  signInWithTwitch,
+  twitchPerson,
+} from './support/sign-up';
 
 /**
  * The YouTube channel check (plan 9.1, T35, design 7.3, M1a.26) end to end, against the local
  * stand-ins for Google and the YouTube Data API: a creator signs in with Google, pastes their
  * channel's link, puts the code in its description, and is verified, with every answer the page
- * can give on the way.
+ * can give on the way. Someone who came from Twitch adds their YouTube channel the same way, now or
+ * later from Settings.
  */
 
 const PHONE = { width: 375, height: 812 };
@@ -93,6 +101,91 @@ test('proves a channel: link, code in the description, verified, and a code of t
   await page.waitForURL((url) => url.pathname === '/join/terms');
   await page.goto('/join/channel');
   await page.waitForURL((url) => url.pathname === '/join/terms');
+});
+
+test('a creator from Twitch leaves it for later, then connects their channel in Settings', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  const onPath = (path: string) => (url: URL) => url.pathname === path;
+  const signOut = async () => {
+    await page.goto('/dashboard/settings');
+    await page.locator('main').getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.waitForURL(onPath('/'));
+  };
+  const twitch = twitchPerson();
+  await signInWithTwitch(page, twitch);
+  await page.waitForURL(onPath('/join/terms'));
+  await page.getByRole('button', { name: 'I agree' }).click();
+  await page.waitForURL(onPath('/dashboard'));
+
+  // The same person with Google, by their address: asked for their channel the first time only.
+  await signOut();
+  const google = { ...googlePerson(), email: twitch.email };
+  await signInWithGoogle(page, google);
+  await page.waitForURL(onPath('/join/channel'));
+  await expect(page.getByText('You can also do this later, in Settings.')).toBeVisible();
+  await expect(page.getByText('Wrong account?')).toHaveCount(0);
+  await expectNoAxeViolations(page);
+  await page.getByRole('link', { name: 'Not now' }).click();
+  await page.waitForURL(onPath('/dashboard'));
+  await signOut();
+  await signInWithGoogle(page, google);
+  await page.waitForURL(onPath('/dashboard'));
+
+  const mine = newChannel({ title: 'Maya on Tuesdays' });
+  await onYouTube(mine);
+  await page.goto('/dashboard/settings');
+  const channels = page.locator('[data-channels]').getByRole('listitem');
+  await expect(channels).toHaveText([`Twitch: ${twitch.login}`]);
+  await page.getByRole('link', { name: 'Connect your YouTube channel' }).click();
+  await page.waitForURL(onPath('/join/channel'));
+  await find(page, `youtube.com/@${mine.handle}`);
+  const code = (await page.locator('[data-code-chip]').getAttribute('data-code-chip')) ?? '';
+  await onYouTube({ ...mine, description: code });
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(heading(page)).toHaveText('Channel verified');
+  await page.getByRole('link', { name: 'Continue' }).click();
+  await page.waitForURL(onPath('/dashboard'));
+  // The code they had is still theirs, and Settings has both channels.
+  await expect(page.locator('main [data-code-chip]').first()).toHaveAttribute(
+    'data-code-chip',
+    twitch.login.toUpperCase(),
+  );
+  await page.goto('/dashboard/settings');
+  await expect(channels).toHaveText([`Twitch: ${twitch.login}`, `YouTube: ${mine.title}`]);
+  await expect(page.getByRole('link', { name: 'Connect your YouTube channel' })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+  await page.goto('/join/channel');
+  await page.waitForURL(onPath('/dashboard'));
+});
+
+test('a check started again in another tab gives this one its new code', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const mine = newChannel();
+  await onYouTube(mine);
+  await signedIn(page);
+  await find(page, `youtube.com/@${mine.handle}`);
+  const chip = (on: Page) => on.locator('[data-code-chip]');
+  const old = (await chip(page).getAttribute('data-code-chip')) ?? '';
+
+  const other = await page.context().newPage();
+  await other.goto('/join/channel');
+  await expect(chip(other)).toHaveAttribute('data-code-chip', old);
+  await other.getByRole('button', { name: 'Not your channel?' }).click();
+  await find(other, `youtube.com/@${mine.handle}`);
+  await expect(heading(other)).toHaveText('Add this code to your channel');
+  const now = (await chip(other).getAttribute('data-code-chip')) ?? '';
+  expect(now).not.toBe(old);
+
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Your code has changed.' })).toHaveText(
+    'Your code has changed. Put this one in your description, then press Check now.',
+  );
+  await expect(chip(page)).toHaveAttribute('data-code-chip', now);
+  await onYouTube({ ...mine, description: now });
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(heading(page)).toHaveText('Channel verified');
 });
 
 test('keeps what was typed and says what went wrong with a link', async ({ page }) => {

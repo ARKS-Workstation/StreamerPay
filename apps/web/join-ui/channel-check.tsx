@@ -3,7 +3,7 @@
 import { Avatar, Button, ButtonLink, CodeChip, Icon, TextField } from '@sp/ui/components';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import type { ChannelAnswer, ChannelCheckView } from '../lib/channel-check';
 import { tooManyTries } from '../lib/too-many';
@@ -18,6 +18,8 @@ type Step =
   | { at: 'verified'; next: string };
 
 const UNREACHABLE = 'We can’t reach YouTube right now. Try again in a minute.';
+/** The check was started again in another tab or on another device, and its code with it. */
+const NEW_CODE = 'Your code has changed. Put this one in your description, then press Check now.';
 const NETWORK = 'Can’t reach StreamerPay. Check your connection, then try again.';
 
 type Reply = ChannelAnswer | { status: 'signed_out' } | { status: 'network' };
@@ -41,9 +43,16 @@ async function post(path: string, body: unknown = {}): Promise<Reply> {
 /**
  * The two steps of the YouTube channel check (design 7.3): the channel's link, then the code to
  * put in its description. Every answer keeps what was typed, says what happened and what to do,
- * and is announced; a new step takes the focus to its heading.
+ * and is announced; a new step takes the focus to its heading. `foot` is under both steps, until
+ * the channel is verified.
  */
-export function ChannelCheck({ initial }: { initial: ChannelCheckView | null }) {
+export function ChannelCheck({
+  initial,
+  foot,
+}: {
+  initial: ChannelCheckView | null;
+  foot: ReactNode;
+}) {
   const [step, setStep] = useState<Step>(initial ? { at: 'code', check: initial } : { at: 'link' });
   const router = useRouter();
   const [link, setLink] = useState('');
@@ -117,8 +126,12 @@ export function ChannelCheck({ initial }: { initial: ChannelCheckView | null }) 
     if (step.at !== 'code' || busy) return;
     setStep({ at: 'code', check: step.check });
     setBusy(true);
-    const reply = await post('check');
+    const reply = await post('check', { code: step.check.code });
     setBusy(false);
+    if (reply.status === 'open') {
+      setStep({ at: 'code', check: reply.check, note: { tone: 'info', text: NEW_CODE } });
+      return;
+    }
     apply(reply, (text, tone) => {
       setStep({ at: 'code', check: step.check, note: { tone, text } });
     });
@@ -183,6 +196,7 @@ export function ChannelCheck({ initial }: { initial: ChannelCheckView | null }) 
         <p className="sp-visually-hidden" role="status">
           {step.error ?? ''}
         </p>
+        {foot}
       </section>
     );
   }
@@ -243,6 +257,7 @@ export function ChannelCheck({ initial }: { initial: ChannelCheckView | null }) 
           </>
         ) : null}
       </p>
+      {foot}
     </section>
   );
 }

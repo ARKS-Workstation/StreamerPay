@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import type postgres from 'postgres';
 
 import { webSessionStore, webSql } from './db';
+import { CONSOLE_SIGN_IN } from './paths';
 import { currentSession, type HeaderSource } from './session';
 
 /** The founder a console page renders for (plan 3.4 Auth, 3.9). */
@@ -14,8 +15,6 @@ export interface ConsoleViewer {
   /** Passkeys that are not revoked: under two, the console asks for another. */
   passkeys: number;
 }
-
-export const CONSOLE_SIGN_IN = '/console/sign-in';
 
 /**
  * The founder for a request: a passkey session whose account is still a live founder, as the

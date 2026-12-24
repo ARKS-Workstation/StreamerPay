@@ -201,11 +201,21 @@ export function channelCheckRoutes(next: string, getDeps: () => ChannelCheckDeps
         return answer({ status: 'open', check: channelCheckView(started.check) });
       }),
 
-    /** POST: looks for the code in the channel's description, and proves the channel with it. */
+    /**
+     * POST `{ code }`: looks for the open check's code in the channel's description, and proves
+     * the channel with it. `code` is the one on the page: when the check was started again
+     * somewhere else, the answer is the check as it is now, and it is no try of the limit's.
+     */
     check: (request: Request) =>
       forCreator(request, async (deps, creator, now) => {
+        const body = await readJsonBody(request, 1024);
+        if (!body.ok) return body.response;
         const open = await openChannelCheck(deps.sql, creator.creatorId, now);
         if (!open) return answer({ status: 'gone' });
+        const shown = (body.value as { code?: unknown } | null)?.code;
+        if (typeof shown === 'string' && shown !== open.code) {
+          return answer({ status: 'open', check: channelCheckView(open) });
+        }
         const over = await limited(request, deps, 'description_code.check', creator);
         if (over) return over;
         if (!deps.youtube) return answer({ status: 'unavailable' });

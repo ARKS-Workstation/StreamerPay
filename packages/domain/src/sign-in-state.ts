@@ -43,6 +43,12 @@ export interface SignInState {
   expiresAt: Date;
 }
 
+/** A state of ours, read back. */
+export interface OpenedSignInState extends SignInState {
+  /** Its time is over: it signs nobody in. What it was given can still go back to its page. */
+  expired: boolean;
+}
+
 /** A new nonce: 32 random bytes, base64url. */
 export function newSignInNonce(): string {
   return randomBytes(32).toString('base64url');
@@ -78,12 +84,15 @@ export function sealSignInState(keyring: Keyring, state: SignInState): string {
   return `${sealed.keyVersion}.${sealed.ciphertext.toString('base64url')}`;
 }
 
-/** The state a callback was given, or null for anything not ours, for another platform, or expired. */
+/**
+ * The state a callback was given, or null for anything not ours or for another platform. An
+ * expired one opens too, and says so.
+ */
 export function openSignInState(
   keyring: Keyring,
   value: string | null | undefined,
   expected: { provider: SignInProvider; now: Date },
-): SignInState | null {
+): OpenedSignInState | null {
   const match = /^(\d{1,4})\.([A-Za-z0-9_-]{40,1200})$/.exec(value ?? '');
   if (!match) return null;
   try {
@@ -95,7 +104,6 @@ export function openSignInState(
     const { p, n, t, r, b, x } = JSON.parse(plain.toString('utf8')) as Record<string, unknown>;
     const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
     if (p !== expected.provider || !isNonce(n) || typeof x !== 'number') return null;
-    if (x <= expected.now.getTime()) return null;
     return {
       provider: expected.provider,
       nonce: n,
@@ -103,6 +111,7 @@ export function openSignInState(
       ref: text(r),
       returnTo: signInReturn(b),
       expiresAt: new Date(x),
+      expired: x <= expected.now.getTime(),
     };
   } catch {
     return null;

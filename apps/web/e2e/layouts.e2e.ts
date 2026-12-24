@@ -193,7 +193,7 @@ test.describe('dashboard layout', () => {
     await expectSkipLink(page);
 
     await page.goto('/dashboard/dev');
-    expect(await tabThrough(page, 12)).toEqual([
+    expect(await tabThrough(page, 13)).toEqual([
       'a:Skip to content',
       'a:StreamerPay dashboard',
       'a:Home',
@@ -203,6 +203,7 @@ test.describe('dashboard layout', () => {
       'a:Invite',
       'a:Settings',
       'a:Help',
+      'button:Sign out',
       'button:Keyboard shortcuts',
       'button:Streamer-safe',
       'a:A link in the page',
@@ -231,7 +232,12 @@ test.describe('dashboard layout', () => {
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBe(PHONE.height);
     await page.getByRole('button', { name: 'Menu' }).focus();
     await page.keyboard.press('Enter');
-    expect(await tabThrough(page, 3)).toEqual(['a:Invite', 'a:Settings', 'a:Help']);
+    expect(await tabThrough(page, 4)).toEqual([
+      'a:Invite',
+      'a:Settings',
+      'a:Help',
+      'button:Sign out',
+    ]);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
   });

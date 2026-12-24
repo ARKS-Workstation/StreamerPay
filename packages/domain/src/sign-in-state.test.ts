@@ -38,7 +38,10 @@ describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
     const sealed = sealSignInState(ring, state);
     expect(sealed).toMatch(/^1\.[A-Za-z0-9_-]+$/);
     expect(sealed).not.toContain('MAYA');
-    expect(openSignInState(ring, sealed, { provider: 'twitch', now: NOW })).toEqual(state);
+    expect(openSignInState(ring, sealed, { provider: 'twitch', now: NOW })).toEqual({
+      ...state,
+      expired: false,
+    });
     // Without a token or code, both come back as null.
     const bare = sealSignInState(ring, { ...state, leadToken: null, ref: null });
     expect(openSignInState(ring, bare, { provider: 'twitch', now: NOW })).toMatchObject({
@@ -60,11 +63,16 @@ describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
     }
   });
 
-  it('is refused once expired, for another platform, under another key, or changed', () => {
+  it('says so once its time is over, and still gives back what it carried', () => {
     const sealed = sealSignInState(ring, state);
-    expect(
-      openSignInState(ring, sealed, { provider: 'twitch', now: later(SIGN_IN_STATE_SECONDS) }),
-    ).toBeNull();
+    const opened = (seconds: number) =>
+      openSignInState(ring, sealed, { provider: 'twitch', now: later(seconds) });
+    expect(opened(SIGN_IN_STATE_SECONDS - 1)?.expired).toBe(false);
+    expect(opened(SIGN_IN_STATE_SECONDS)).toEqual({ ...state, expired: true });
+  });
+
+  it('is refused for another platform, under another key, or changed', () => {
+    const sealed = sealSignInState(ring, state);
     expect(openSignInState(ring, sealed, { provider: 'google', now: NOW })).toBeNull();
     expect(openSignInState(keyring(), sealed, { provider: 'twitch', now: NOW })).toBeNull();
     const flipped = `${sealed.slice(0, -2)}${sealed.at(-2) === 'A' ? 'B' : 'A'}${sealed.slice(-1)}`;

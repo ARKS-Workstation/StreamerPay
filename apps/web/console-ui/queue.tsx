@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import type { DecisionView, LetterView, QueueRow } from '../lib/queue';
+import { consoleRequest, LOST_QUESTION } from './console-request';
 import {
   LetterDialog,
   LetterFields,
@@ -204,25 +205,11 @@ export function QueueEmpty() {
 type Answer = { ok: true } | { ok: false; decided: boolean; message: string };
 
 async function decide(id: string, body: unknown): Promise<Answer> {
-  try {
-    const response = await fetch(`/console/api/queue/${id}/decide`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-    });
-    if (response.ok) return { ok: true };
-    const json = (await response.json().catch(() => null)) as {
-      error?: { code?: string; message?: string };
-    } | null;
-    return {
-      ok: false,
-      decided: json?.error?.code === 'already_decided',
-      message: json?.error?.message ?? 'That didn’t work. Try again.',
-    };
-  } catch {
-    return { ok: false, decided: false, message: 'Can’t reach StreamerPay. Try again.' };
-  }
+  // Pressed twice, a decision is made once: the second is told that it has been.
+  const answer = await consoleRequest(`/console/api/queue/${id}/decide`, body, LOST_QUESTION);
+  return answer.ok
+    ? { ok: true }
+    : { ok: false, decided: answer.code === 'already_decided', message: answer.message };
 }
 
 /**

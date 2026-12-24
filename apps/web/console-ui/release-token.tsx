@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
 import styles from './console.module.css';
-import { consolePost } from './reason-dialog';
+import { consolePost, consoleRequest } from './console-request';
 
 /**
  * A founder's release token (plan 8.4), which `release-cli` signs in with: a reason for the audit
@@ -50,25 +50,19 @@ export function ReleaseToken({
     }
     setBusy(true);
     setError(null);
-    const response = await fetch('/console/api/release-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: reason.trim() }),
-      credentials: 'same-origin',
-    }).catch(() => null);
-    const json = (await response?.json().catch(() => null)) as {
-      token?: string;
-      expiresAt?: string;
-      error?: { message?: string };
-    } | null;
+    const made = await consoleRequest<{ token: string; expiresAt: string }>(
+      '/console/api/release-token',
+      { reason: reason.trim() },
+    );
     setBusy(false);
-    if (!response?.ok || !json?.token || !json.expiresAt) {
-      setError(json?.error?.message ?? 'The token could not be made. Try again.');
+    if (!made.ok) {
+      setError(made.message);
       return;
     }
+    const { token, expiresAt } = made.value;
     setEnded(false);
     setEndProblem(null);
-    setIssued({ token: json.token, until: formatTime(new Date(json.expiresAt), dates) });
+    setIssued({ token, until: formatTime(new Date(expiresAt), dates) });
     router.refresh();
   };
 

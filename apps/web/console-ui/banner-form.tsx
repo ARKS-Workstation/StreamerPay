@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import styles from './console.module.css';
-import { consolePost, ReasonDialog } from './reason-dialog';
+import { consolePost } from './console-request';
+import { ReasonDialog } from './reason-dialog';
 
 type Level = 'info' | 'warning' | 'danger';
 

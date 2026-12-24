@@ -138,6 +138,7 @@ describe('sign-in routes (plan 9.1)', () => {
   function started(
     carried: Partial<Pick<SignInState, 'leadToken' | 'ref' | 'returnTo'>> = {},
     provider: SignInProvider = 'twitch',
+    expiresAt = new Date(NOW.getTime() + 600_000),
   ) {
     const nonce = newSignInNonce();
     const state = sealSignInState(sealing, {
@@ -146,7 +147,7 @@ describe('sign-in routes (plan 9.1)', () => {
       leadToken: carried.leadToken ?? null,
       ref: carried.ref ?? null,
       returnTo: carried.returnTo ?? null,
-      expiresAt: new Date(NOW.getTime() + 600_000),
+      expiresAt,
     });
     return { nonce, state };
   }
@@ -209,19 +210,64 @@ describe('sign-in routes (plan 9.1)', () => {
     expect(twitch.revoked).toEqual(['token-for-c1']);
   });
 
-  it('signs nobody in without the browser’s cookie, or with a state that does not read', async () => {
+  it('signs nobody in without the browser’s cookie, or with a state that is over or not ours', async () => {
     const twitch = fakeTwitch({ user: account() });
-    const { state } = started({ ref: 'MAYA' });
-    for (const request of [
-      callback({ code: 'c2', state }, null),
-      callback({ code: 'c2', state }, newSignInNonce()),
-      callback({ code: 'c2', state: 'forged' }, newSignInNonce()),
-    ]) {
+    const carried = { leadToken: '1.a-lead', ref: 'MAYA' };
+    const begun = started(carried);
+    const over = started(carried, 'twitch', new Date(NOW.getTime() - 1));
+    const cases: [Request, string][] = [
+      // Ours: what `/join` had put in it goes back there, so the next press still carries it.
+      [callback({ code: 'c2', state: begun.state }, null), '&t=1.a-lead&ref=MAYA'],
+      [callback({ code: 'c2', state: begun.state }, newSignInNonce()), '&t=1.a-lead&ref=MAYA'],
+      [callback({ code: 'c2', state: over.state }, over.nonce), '&t=1.a-lead&ref=MAYA'],
+      [callback({ code: 'c2', state: 'forged' }, newSignInNonce()), ''],
+      [callback({ code: 'c2' }, newSignInNonce()), ''],
+    ];
+    for (const [request, kept] of cases) {
       const response = await twitchRoutes(twitch).callback(request);
-      // Nothing from an unproven state is carried back.
-      expect(response.headers.get('location')).toBe('/join?signin=expired&with=twitch');
+      expect(response.headers.get('location')).toBe(`/join?signin=expired&with=twitch${kept}`);
+      // The cookie may be that of a newer sign-in, still open in another tab.
+      expect(response.headers.getSetCookie()).toEqual([]);
     }
     expect(twitch.exchanged).toEqual([]);
+  });
+
+  it('lets the newer of two sign-ins finish, after the older one came back first', async () => {
+    const [older, newer] = [started(), started()];
+    const twitch = fakeTwitch({ user: account() });
+    const first = await twitchRoutes(twitch).callback(
+      callback({ code: 'tab-1', state: older.state }, newer.nonce),
+    );
+    expect(first.headers.get('location')).toBe('/join?signin=expired&with=twitch');
+    const second = await twitchRoutes(twitch).callback(
+      callback({ code: 'tab-2', state: newer.state }, newer.nonce),
+    );
+    expect(second.headers.get('location')).toBe('/join/terms');
+  });
+
+  it('sends a creator who goes back to a finished sign-in on to their step, still signed in', async () => {
+    const twitch = fakeTwitch({ user: account() });
+    const { nonce, state } = started();
+    const request = callback({ code: 'back-1', state }, nonce);
+    const signedIn = await twitchRoutes(twitch).callback(request);
+    const session = signedIn.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith('__Host-sp_session='))
+      ?.split(';')[0];
+    const again = await twitchRoutes(twitch).callback(
+      new Request(request.url, { headers: { cookie: session ?? '' } }),
+    );
+    expect(again.headers.get('location')).toBe('/join/terms');
+    expect(again.headers.getSetCookie()).toEqual([]);
+    expect(twitch.exchanged).toEqual(['back-1']);
+    // Begun on another page, it goes back there: that page knows what to show them.
+    const late = started({ returnTo: 'activate' });
+    const there = await twitchRoutes(twitch).callback(
+      new Request(callback({ code: 'back-2', state: late.state }, null).url, {
+        headers: { cookie: session ?? '' },
+      }),
+    );
+    expect(there.headers.get('location')).toBe('/activate?signin=expired&with=twitch');
   });
 
   it('sends each failure back to /join with the token and code kept', async () => {
@@ -397,16 +443,40 @@ describe('sign-in routes (plan 9.1)', () => {
     await twitchRoutes(fakeTwitch({ user: who })).callback(
       callback({ code: 'both-1', state: twitch.state }, twitch.nonce),
     );
-    const google = started({}, 'google');
-    await googleRoutes(
-      fakeGoogle({ subject: 'g-both', email: who.email, scopes: ['openid'] }),
-    ).callback(callback({ code: 'both-2', state: google.state }, google.nonce, 'google'));
+    const withGoogle = async (code: string) => {
+      const { nonce, state } = started({}, 'google');
+      const response = await googleRoutes(
+        fakeGoogle({ subject: 'g-both', email: who.email, scopes: ['openid'] }),
+      ).callback(callback({ code, state }, nonce, 'google'));
+      return response.headers.get('location');
+    };
+    // The first time, to their YouTube channel; they can leave it, and are not asked again.
+    expect(await withGoogle('both-2')).toBe('/join/channel');
+    expect(await withGoogle('both-3')).toBe('/join/terms');
     const users = await db.sql<{ provider: string; user_id: string }[]>`
       SELECT provider, user_id FROM oauth_identities
       WHERE provider_subject IN (${who.id}, 'g-both') ORDER BY provider
     `;
     expect(users.map((u) => u.provider)).toEqual(['google', 'twitch']);
     expect(new Set(users.map((u) => u.user_id)).size).toBe(1);
+  });
+
+  it('asks a creator whose YouTube channel we know for nothing, however new the account', async () => {
+    const who = account();
+    const twitch = started();
+    await twitchRoutes(fakeTwitch({ user: who })).callback(
+      callback({ code: 'known-1', state: twitch.state }, twitch.nonce),
+    );
+    await db.sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via, verified_at)
+      SELECT creator_id, 'youtube', ${`UC${who.id}`}, 'description_code', ${NOW} FROM channels
+      WHERE platform_channel_id = ${who.id}
+    `;
+    const { nonce, state } = started({}, 'google');
+    const response = await googleRoutes(
+      fakeGoogle({ subject: 'g-known', email: who.email, scopes: ['openid'] }),
+    ).callback(callback({ code: 'known-2', state }, nonce, 'google'));
+    expect(response.headers.get('location')).toBe('/join/terms');
   });
 
   it('refuses one platform’s state at the other’s callback', async () => {

@@ -2,39 +2,20 @@
 
 import { Button, buttonClassName, Icon, IconButton } from '@sp/ui/components';
 import { LogOut, UserRound } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
 
+import { CONSOLE_SIGN_IN, SIGN_OUT_PATH } from '../lib/paths';
 import styles from './console.module.css';
 
 /**
- * The top bar's right side: the signed-in founder (to their account page) and Sign out. On a
+ * The top bar's right side: the signed-in founder (to their account page) and "Sign out". On a
  * phone both are icons, so the bar fits; only the ones shown are in the accessibility tree.
  */
 export function AccountBar({ email }: { email: string }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const signOut = async () => {
-    setBusy(true);
-    await fetch('/console/api/sign-out', { method: 'POST', credentials: 'same-origin' });
-    router.replace('/console/sign-in');
-    router.refresh();
-  };
   return (
     <div className={styles.accountBar}>
       <a href="/console/account" className={`t-body-sm ${styles.founder} ${styles.wide}`}>
         {email}
       </a>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={LogOut}
-        loading={busy}
-        className={styles.wide}
-        onClick={() => void signOut()}
-      >
-        Sign out
-      </Button>
       <a
         href="/console/account"
         aria-label={`Account, ${email}`}
@@ -42,13 +23,13 @@ export function AccountBar({ email }: { email: string }) {
       >
         <Icon icon={UserRound} size={20} />
       </a>
-      <IconButton
-        icon={LogOut}
-        label="Sign out"
-        loading={busy}
-        className={styles.narrow}
-        onClick={() => void signOut()}
-      />
+      <form method="post" action={SIGN_OUT_PATH}>
+        <input type="hidden" name="returnTo" value={CONSOLE_SIGN_IN} />
+        <Button type="submit" variant="ghost" size="sm" icon={LogOut} className={styles.wide}>
+          Sign out
+        </Button>
+        <IconButton type="submit" icon={LogOut} label="Sign out" className={styles.narrow} />
+      </form>
     </div>
   );
 }

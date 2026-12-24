@@ -1,3 +1,5 @@
+import { SIGN_OUT_PATH } from '../lib/paths';
+
 /** The icons the layouts' links use (design 5.5 mapping), by name: `nav-list.tsx` draws them. */
 export type NavIcon =
   | 'home'
@@ -7,6 +9,7 @@ export type NavIcon =
   | 'invite'
   | 'settings'
   | 'help'
+  | 'signOut'
   | 'queue'
   | 'leads'
   | 'creators'
@@ -26,6 +29,8 @@ export interface NavItem {
   icon?: NavIcon;
   /** After `g`, the key that goes here (design 8.2). */
   goKey?: string;
+  /** A button that posts to `href`, for what is no page to go to. */
+  post?: true;
 }
 
 /**
@@ -67,8 +72,11 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: '/dashboard/settings', label: 'Settings', icon: 'settings', goKey: 's' },
 ];
 
-/** The dashboard's way to help: at the sidebar's foot, and last in the top-bar menu below `lg`. */
-export const DASHBOARD_HELP: NavItem = { href: '/help', label: 'Help', icon: 'help' };
+/** Help and the way out: at the sidebar's foot, and last in the top-bar menu below `lg`. */
+export const DASHBOARD_FOOT: readonly NavItem[] = [
+  { href: '/help', label: 'Help', icon: 'help' },
+  { href: SIGN_OUT_PATH, label: 'Sign out', icon: 'signOut', post: true },
+];
 
 /** How many dashboard sections the bottom tab bar holds below `lg` (design 5.2). */
 export const DASHBOARD_TABS = 4;

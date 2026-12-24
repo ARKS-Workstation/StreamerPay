@@ -1,0 +1,21 @@
+/* The line under a sign-up step (design 7.3): quiet, ruled off, its button at the end. */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-8);
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--sp-space-16);
+  border-top: 1px solid var(--sp-border);
+  color: var(--sp-text-2);
+}
+
+.foot p {
+  margin: 0;
+}
+
+/* Its words stand on the column's edge, not its padding. */
+.foot button,
+.foot a {
+  margin-right: calc(-1 * var(--sp-space-16));
+}

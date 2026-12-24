@@ -199,6 +199,31 @@ describe('the channel check’s routes', () => {
     expect(await said(routes().find(post(second.cookie, { link })))).toEqual({ status: 'taken' });
   });
 
+  it('shows the code there is now to a page that has an older one, as no try of theirs', async () => {
+    const me = await creator();
+    const mine = channel();
+    const link = `youtube.com/@${mine.handle ?? ''}`;
+    const old = await said(routes().find(post(me.cookie, { link })));
+    if (old.status !== 'open') throw new Error(old.status);
+    // On their phone: "Not your channel?", and the same link again.
+    await routes().reset(post(me.cookie));
+    const now = await said(routes().find(post(me.cookie, { link })));
+    if (now.status !== 'open') throw new Error(now.status);
+    expect(now.check.code).not.toBe(old.check.code);
+    mine.description = now.check.code;
+    youtube.asked.length = 0;
+    const limiter = createRateLimiter(app, (scope, value) => hashSessionToken(`${scope}:${value}`));
+    const tries = ROUTE_LIMITS['description_code.check'].account?.limit ?? 0;
+    for (let i = 0; i <= tries; i += 1) {
+      const stale = post(me.cookie, { code: old.check.code });
+      expect(await said(routes({ limiter }).check(stale))).toEqual(now);
+    }
+    expect(youtube.asked).toEqual([]);
+    expect(
+      await said(routes({ limiter }).check(post(me.cookie, { code: now.check.code }))),
+    ).toMatchObject({ status: 'verified' });
+  });
+
   it('says YouTube cannot be reached, and keeps the open check', async () => {
     const me = await creator();
     const mine = channel();

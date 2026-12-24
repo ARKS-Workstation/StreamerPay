@@ -112,6 +112,13 @@ export const PAGES: readonly PageState[] = [
   { name: 'join', path: '/join' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
+  // The same check for a creator who has a code from Twitch: it can wait.
+  {
+    name: 'join-channel-later',
+    path: '/join/channel',
+    creator: 'agreed',
+    only: '[data-step-foot]',
+  },
   { name: 'join-terms', path: '/join/terms', creator: 'new', mask: '[data-version]' },
   {
     name: 'join-terms-changed',
@@ -225,13 +232,13 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 /** Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. */
 type Agreed = 'new' | 'agreed before' | 'agreed' | 'live';
 
-/** A creator with the code MAYAPLAYS, or a variant of it (one name, one code). */
+/** From Twitch, with the code MAYAPLAYS or a variant of it (one name, one code). */
 async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
-  const name = {
-    new: 'mayaplays',
-    'agreed before': 'mayaplayst',
-    agreed: 'mayaplaysy',
-    live: 'mayalive',
+  const { name, twitchId } = {
+    new: { name: 'mayaplays', twitchId: '900000001' },
+    'agreed before': { name: 'mayaplayst', twitchId: '900000002' },
+    agreed: { name: 'mayaplaysy', twitchId: '900000003' },
+    live: { name: 'mayalive', twitchId: '900000004' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -245,6 +252,12 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   `;
   const [creator] = await sql<{ id: string }[]>`
     SELECT id FROM creators WHERE user_id = ${userId}
+  `;
+  await sql`
+    INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, login,
+                          verified_via)
+    VALUES (${creator?.id ?? ''}, 'twitch', ${twitchId}, ${name}, ${name}, 'oauth')
+    ON CONFLICT DO NOTHING
   `;
   const now = new Date();
   await issueCreatorCode(sql, {

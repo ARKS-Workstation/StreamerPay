@@ -83,6 +83,17 @@ export async function seedCreator(
   return { userId: user?.id ?? '', creatorId: creator?.id ?? '' };
 }
 
+/** Gives a creator's code to someone new, as a founder does when it is their name (P13). */
+export async function moveCodeAway(sql: postgres.Sql, code: string): Promise<void> {
+  const real = await seedCreator(sql, `real_${code.toLowerCase()}`);
+  const { userId: founder } = await seedCreator(sql, `founder_${code.toLowerCase()}`);
+  await sql`INSERT INTO founders (user_id) VALUES (${founder})`;
+  await sql`
+    SELECT reassign_code(id, ${real.creatorId}, 'the real channel', ${founder})
+    FROM creator_codes WHERE code = ${code}
+  `;
+}
+
 export type TestAttribution = 'credited' | 'self_purchase' | 'no_code' | 'free_copy';
 
 /** A paid horror order and the accounts a sale of it pays. */

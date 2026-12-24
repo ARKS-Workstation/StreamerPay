@@ -11,8 +11,9 @@ import {
   type ChannelCheck,
   type CheckedChannel,
 } from './channel-checks';
+import { creatorChannels } from './channels';
 import { signInCreator } from './sign-in';
-import { useMigratedDatabase } from './test-helpers';
+import { moveCodeAway, useMigratedDatabase } from './test-helpers';
 
 /** The YouTube channel check (plan 9.1, T35) on a real database, as the app role. */
 describe('the YouTube channel check', () => {
@@ -142,6 +143,62 @@ describe('the YouTube channel check', () => {
     expect(await startChannelCheck(app, { creatorId: id, channel: mine, now: NOW })).toEqual({
       status: 'yours',
     });
+  });
+
+  it('gives one whose code a founder moved a new one, for the channel that is theirs', async () => {
+    const id = await creator();
+    const mine = channel();
+    const check = await opened(id, mine);
+    const proved = await proveCheckedChannel(app, {
+      creatorId: id,
+      checkId: check.id,
+      seen: mine,
+      now: NOW,
+    });
+    if (proved.status !== 'verified') throw new Error(proved.status);
+    const codes = () => db.sql`SELECT code FROM creator_codes WHERE creator_id = ${id}`;
+    const again = () => startChannelCheck(app, { creatorId: id, channel: mine, now: NOW });
+    expect(await again()).toEqual({ status: 'yours' });
+    expect(await codes()).toEqual([{ code: proved.code }]);
+
+    await moveCodeAway(db.sql, proved.code);
+    expect(await codes()).toEqual([]);
+    expect(await again()).toEqual({ status: 'yours' });
+    expect(await codes()).toEqual([{ code: expect.stringMatching(/^Y[0-9]{5}$/) as string }]);
+  });
+
+  it('adds a channel to a creator who has one on Twitch, who keep their name and code', async () => {
+    const twitch = await signInCreator(app, {
+      provider: 'twitch',
+      subject: 'both-1',
+      email: 'both@example.com',
+      scopes: [],
+      channel: {
+        platform: 'twitch',
+        platformChannelId: 'both-1',
+        displayName: 'Both',
+        name: 'both_ways',
+      },
+      lead: null,
+      signupsOpen: true,
+      now: NOW,
+    });
+    const mine = channel({ name: 'other.name' });
+    const check = await opened(twitch.creatorId, mine);
+    expect(
+      await proveCheckedChannel(app, {
+        creatorId: twitch.creatorId,
+        checkId: check.id,
+        seen: mine,
+        now: NOW,
+      }),
+    ).toEqual({ status: 'verified', code: 'BOTH_WAYS' });
+    const [kept] = await db.sql`SELECT handle FROM creators WHERE id = ${twitch.creatorId}`;
+    expect(kept).toEqual({ handle: 'both_ways' });
+    expect(await creatorChannels(app, twitch.creatorId)).toMatchObject([
+      { platform: 'twitch', login: 'both_ways' },
+      { platform: 'youtube', login: null, displayName: mine.displayName },
+    ]);
   });
 
   it('proves nothing with another creator’s check, another channel, or one that ended', async () => {

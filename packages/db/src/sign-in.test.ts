@@ -1,6 +1,7 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { issueCreatorCode } from './codes';
 import {
   ChannelTakenError,
   ClosedAccountError,
@@ -9,7 +10,7 @@ import {
   SignupsClosedError,
   type PlatformSignIn,
 } from './sign-in';
-import { useMigratedDatabase } from './test-helpers';
+import { moveCodeAway, useMigratedDatabase } from './test-helpers';
 
 /** A creator's platform sign-in (plan 9.1, 10.6) on a real database, as the app role. */
 describe('signing a creator in from a platform', () => {
@@ -113,6 +114,7 @@ describe('signing a creator in from a platform', () => {
     expect(await signInCreator(app, { ...creator, signupsOpen: false })).toEqual({
       ...first,
       newCreator: false,
+      newIdentity: false,
     });
     const fromButton = await lead(`early${n}@example.test`);
     const stranger = twitch({ signupsOpen: false, lead: fromButton });
@@ -213,7 +215,7 @@ describe('signing a creator in from a platform', () => {
       channel: input.channel ? { ...input.channel, displayName: 'Renamed' } : null,
       now: later,
     });
-    expect(again).toEqual({ ...first, newCreator: false });
+    expect(again).toEqual({ ...first, newCreator: false, newIdentity: false });
     const [row] = await db.sql`
       SELECT i.scopes, ch.display_name, ch.refreshed_at,
              (SELECT count(*)::int FROM creator_codes WHERE creator_id = ${first.creatorId}) AS codes
@@ -361,5 +363,50 @@ describe('signing a creator in from a platform', () => {
     expect(await handleNow()).toBe(name);
     // Public, so it says nothing of the address.
     expect(creator?.handle).toMatch(/^y[0-9]{5}y?[0-9]*$/);
+  });
+
+  it('tells the first sign-in with an account of a platform from the next ones', async () => {
+    const input = twitch();
+    const google = {
+      ...input,
+      provider: 'google' as const,
+      subject: `g${input.subject}`,
+      channel: null,
+    };
+    const said = async (signIn: PlatformSignIn) => {
+      const { newCreator, newIdentity } = await signInCreator(app, signIn);
+      return { newCreator, newIdentity };
+    };
+    expect(await said(input)).toEqual({ newCreator: true, newIdentity: true });
+    expect(await said(input)).toEqual({ newCreator: false, newIdentity: false });
+    // The same address with Google: a second way into the same account.
+    expect(await said(google)).toEqual({ newCreator: false, newIdentity: true });
+    expect(await said(google)).toEqual({ newCreator: false, newIdentity: false });
+  });
+
+  it('gives a creator whose code a founder moved a new one, whichever platform they come from', async () => {
+    const input = twitch({ provider: 'google', channel: null });
+    const tuber = await signInCreator(app, input);
+    expect(tuber.code).toBeNull();
+    const name = `famous${n}`;
+    await db.sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via,
+                            verified_at)
+      VALUES (${tuber.creatorId}, 'youtube', ${`UC${input.subject}`}, ${name}, 'description_code',
+              ${NOW})
+    `;
+    const first = await issueCreatorCode(app, {
+      creatorId: tuber.creatorId,
+      channelName: name,
+      platform: 'youtube',
+      now: NOW,
+    });
+    expect((await signInCreator(app, input)).code).toBe(first.code);
+
+    await moveCodeAway(db.sql, first.code);
+    // Creator Terms 6.8: Y and five digits, and the name stays with the founder's choice.
+    const next = (await signInCreator(app, input)).code;
+    expect(next).toMatch(/^Y[0-9]{5}$/);
+    expect((await signInCreator(app, input)).code).toBe(next);
   });
 });

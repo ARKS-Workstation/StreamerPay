@@ -539,13 +539,6 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
       );
     }),
 
-    /** POST: signs out of the console (and the site). */
-    signOut: async (request: Request): Promise<Response> => {
-      const deps = getDeps();
-      const cleared = await endSession(request, deps.sessions);
-      return withCookie(Response.json({ signedOut: true }), cleared);
-    },
-
     /** GET: the signed-in founder, and whether they still need a second passkey. */
     session: (request: Request) =>
       withConsole<object>(async (_request, _context, { session, founder }) => {

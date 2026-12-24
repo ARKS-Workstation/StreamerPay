@@ -4,6 +4,7 @@ import { Button, Dialog, TextArea, TextField } from '@sp/ui/components';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 
+import { consolePost, consoleRequest } from './console-request';
 import { ReasonDialog } from './reason-dialog';
 import styles from './variants.module.css';
 
@@ -11,24 +12,6 @@ interface Wording {
   subject: string;
   preheader: string;
   body: string;
-}
-
-async function post(
-  path: string,
-  body: unknown,
-): Promise<{ ok: true; id?: string } | { ok: false; error: string }> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    credentials: 'same-origin',
-  });
-  const json = (await response.json().catch(() => null)) as {
-    id?: string;
-    error?: { message?: string };
-  } | null;
-  if (response.ok) return { ok: true, ...(json?.id ? { id: json.id } : {}) };
-  return { ok: false, error: json?.error?.message ?? 'That didn’t work. Try again.' };
 }
 
 /**
@@ -68,12 +51,12 @@ export function VariantFooter({
     if (!why) return setError('Say why, for the audit log.');
     setBusy(true);
     setError(null);
-    const result = await post(`/console/api/variants/${id}/approve`, {
+    const problem = await consolePost(`/console/api/variants/${id}/approve`, {
       signature: signed,
       reason: why,
     });
     setBusy(false);
-    if (!result.ok) return setError(result.error);
+    if (problem) return setError(problem);
     setApproving(false);
     router.refresh();
   };
@@ -137,10 +120,9 @@ export function VariantFooter({
         confirmLabel="Retire"
         destructive
         onConfirm={async (why) => {
-          const result = await post(`/console/api/variants/${id}/retire`, { reason: why });
-          if (!result.ok) return result.error;
-          router.refresh();
-          return undefined;
+          const problem = await consolePost(`/console/api/variants/${id}/retire`, { reason: why });
+          if (!problem) router.refresh();
+          return problem;
         }}
       />
     </div>
@@ -176,7 +158,7 @@ export function VariantEditor({
     if (!value('reason')) return setError('Say why, for the audit log.');
     setBusy(true);
     setError(null);
-    const result = await post('/console/api/variants', {
+    const result = await consoleRequest<{ id?: string }>('/console/api/variants', {
       ...(isDraft ? { id } : { from: id }),
       subject: value('subject'),
       preheader: value('preheader'),
@@ -184,9 +166,9 @@ export function VariantEditor({
       reason: value('reason'),
     });
     setBusy(false);
-    if (!result.ok) return setError(result.error);
+    if (!result.ok) return setError(result.message);
     setOpen(false);
-    if (!isDraft && result.id) router.push(`/console/messages/${result.id}`);
+    if (!isDraft && result.value.id) router.push(`/console/messages/${result.value.id}`);
     else router.refresh();
   };
 

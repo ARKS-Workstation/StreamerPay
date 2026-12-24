@@ -1,9 +1,16 @@
-import { creatorMail, lastAgreed } from '@sp/db';
-import { EMAIL_PAUSE_DAYS, switchIsOn, type PreferenceCategory } from '@sp/domain';
-import { ButtonLink, Keycap, PrivateText } from '@sp/ui/components';
+import { creatorChannels, creatorMail, lastAgreed, type CreatorChannel } from '@sp/db';
+import {
+  channelPageUrl,
+  EMAIL_PAUSE_DAYS,
+  shownChannelName,
+  switchIsOn,
+  type PreferenceCategory,
+} from '@sp/domain';
+import { Button, ButtonLink, Icon, Keycap, PrivateText } from '@sp/ui/components';
 import { formatDate } from '@sp/ui/format';
 import { MOTION_COOKIE, motionFromCookie } from '@sp/ui/motion-setting';
 import { THEME_COOKIE, themeFromCookie } from '@sp/ui/theme';
+import { ArrowUpRight } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -19,10 +26,12 @@ import { creatorTermsVersion } from '../../../lib/creator-terms';
 import { dashboardCreator, dashboardFrame, hidePrivate } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
 import { EMAIL_SWITCHES } from '../../../lib/email-switches';
-import { TERMS_PATH } from '../../../lib/join';
+import { CHANNEL_CHECK_PATH, SIGN_IN_START_PATH, TERMS_PATH } from '../../../lib/join';
 import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
+import { SIGN_OUT_PATH } from '../../../lib/paths';
 import { readerDateContext } from '../../../lib/reader';
+import { EVERYWHERE } from '../../../lib/sign-out';
 
 export const metadata = privatePageMetadata('Settings');
 
@@ -40,22 +49,54 @@ function Part({ id, title, children }: { id: string; title: string; children: Re
   );
 }
 
+/** A channel they have proved, by its name, with the way to its page. */
+function Channel({ channel }: { channel: CreatorChannel }) {
+  const url = channelPageUrl(channel);
+  const name = channel.login ?? shownChannelName(channel.displayName);
+  const content = (
+    <>
+      {channel.platform === 'twitch' ? 'Twitch' : 'YouTube'}
+      {name ? (
+        <>
+          : <bdi>{name}</bdi>
+        </>
+      ) : null}
+    </>
+  );
+  return (
+    <li>
+      {url ? (
+        <a href={url} className={`t-body ${styles.channel}`}>
+          {content}
+          <Icon icon={ArrowUpRight} size={16} />
+        </a>
+      ) : (
+        <span className="t-body">{content}</span>
+      )}
+    </li>
+  );
+}
+
 /**
  * Dashboard Settings (plan 9.4, T32; design 7.3, 8.1, 8.2): how the site looks and moves, the
- * keyboard, streamer-safe mode, our emails and their pause, the terms, and closing the account.
+ * keyboard, streamer-safe mode, their channels, our emails and their pause, the terms, signing
+ * out, and closing the account.
  */
 export default async function SettingsPage() {
   const creator = await dashboardCreator();
   const now = new Date();
-  const [{ settings }, hide, mail, agreed, reader, cookieStore] = await Promise.all([
+  const [{ settings }, hide, channels, mail, agreed, reader, cookieStore] = await Promise.all([
     dashboardFrame(),
     hidePrivate(),
+    creatorChannels(webSql(), creator.creatorId),
     creatorMail(webSql(), creator.creatorId, now),
     lastAgreed(webSql(), creator.userId, 'creator'),
     readerDateContext(),
     cookies(),
   ]);
   const stopped = mail.suppression !== null && mail.suppression !== 'unsubscribe';
+  const onPlatform = (platform: CreatorChannel['platform']) =>
+    channels.some((channel) => channel.platform === platform);
   const address = (
     <span className={styles.address}>
       <PrivateText value={hide(mail.email)} label="Your email" />
@@ -99,6 +140,29 @@ export default async function SettingsPage() {
             note="It stays on until you turn it off."
           />
         </Part>
+        <Part id="channels" title="Channels">
+          {channels.length > 0 ? (
+            <ul className={styles.channels} data-channels="">
+              {channels.map((channel) => (
+                <Channel key={channel.platformChannelId} channel={channel} />
+              ))}
+            </ul>
+          ) : null}
+          {onPlatform('youtube') ? null : (
+            <>
+              <p className="t-body">
+                On YouTube too? Connect your channel, and we see when you go live or post there.
+              </p>
+              <ButtonLink href={CHANNEL_CHECK_PATH}>Connect your YouTube channel</ButtonLink>
+            </>
+          )}
+          {onPlatform('twitch') ? null : (
+            <p className="t-body">
+              On Twitch too? <a href={SIGN_IN_START_PATH.twitch}>Sign in with Twitch</a> once. If
+              your email address there is the same as here, that channel joins this account.
+            </p>
+          )}
+        </Part>
         <Part id="emails" title="Emails">
           {stopped ? (
             <>
@@ -141,6 +205,17 @@ export default async function SettingsPage() {
           <p className="t-body">
             The <Link href={LEGAL_PLACES.privacy.path}>Privacy Policy</Link> says what we keep about
             you.
+          </p>
+        </Part>
+        <Part id="sign-out" title="Sign out">
+          <form method="post" action={SIGN_OUT_PATH} className={styles.signOut}>
+            <Button type="submit">Sign out</Button>
+            <Button type="submit" variant="ghost" name={EVERYWHERE} value="on">
+              Sign out everywhere
+            </Button>
+          </form>
+          <p className={`t-body-sm ${styles.quiet}`}>
+            Everywhere means every browser and device. Use it when you’ve lost one.
           </p>
         </Part>
         <Part id="close-account" title="Close your account">

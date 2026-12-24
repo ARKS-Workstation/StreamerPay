@@ -279,6 +279,7 @@ export {
   type ProvedCheck,
   type StartedCheck,
 } from './channel-checks';
+export { creatorChannels, type CreatorChannel } from './channels';
 export {
   freeCopies,
   getStoreGame,

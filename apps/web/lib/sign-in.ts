@@ -8,11 +8,13 @@ import {
   agreedVersions,
   ChannelTakenError,
   ClosedAccountError,
+  creatorChannels,
   signInCreator,
   signInKnown,
   SignupsClosedError,
   type PlatformSignIn,
   type SessionStore,
+  type SignedInCreator,
 } from '@sp/db';
 import {
   channelAvatarUrl,
@@ -36,10 +38,12 @@ import {
 import { googleSignIn, twitchSignIn, type GoogleSignIn, type TwitchSignIn } from '@sp/integrations';
 import type postgres from 'postgres';
 
+import { currentCreator } from './creator';
 import { nextStep } from './creator-terms';
 import { webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
 import {
+  CHANNEL_CHECK_PATH,
   PROVIDER_NAME,
   referralCode,
   RETURN_PATH,
@@ -58,7 +62,7 @@ import { signupsOpen } from './signups';
  * only from that browser, for that platform and before it expires, exchanges the code, reads the
  * account once and lets the token go, then makes or finds the account (`signInCreator`) and starts
  * the session. Every way it can fail returns to `/join` with what happened and the token and code
- * kept, so "try again" is one press.
+ * kept, so "try again" is one press; someone who is signed in already goes on to their own step.
  *
  * Another page can ask for a sign-in too (`RETURN_PATH`: `/activate`). It gets the person back
  * either way, and it gives nobody a new account: someone who picks the wrong platform there should
@@ -249,6 +253,21 @@ interface SignedInPerson {
 }
 
 /**
+ * Whether a sign-in goes to the channel check although the creator has a code: the first with
+ * Google on an account that Twitch opened (Creator Terms 4.4), while it has no YouTube channel.
+ * They can say "Not now", and find it in Settings later.
+ */
+async function offerChannelCheck(
+  sql: postgres.Sql,
+  provider: JoinProvider,
+  signedIn: SignedInCreator,
+): Promise<boolean> {
+  if (provider !== 'google' || !signedIn.newIdentity) return false;
+  const channels = await creatorChannels(sql, signedIn.creatorId);
+  return !channels.some((channel) => channel.platform === 'youtube');
+}
+
+/**
  * Finds the person's account, or on `/join` makes it, and says where they go now: back to the page
  * that asked for the sign-in, or on to the step of their sign-up. Null when that page needs an
  * account they do not have.
@@ -262,13 +281,17 @@ async function signIn(
     const known = await signInKnown(sql, person);
     return known && { ...known, newCreator: false, next: RETURN_PATH[returnTo] };
   }
-  const { userId, newCreator, code } = await signInCreator(sql, {
+  const signedIn = await signInCreator(sql, {
     ...person,
     lead: readLeadToken(keys, leadToken),
     signupsOpen: await open(),
   });
+  const { userId, newCreator, code } = signedIn;
   const agreedTerms = await agreedVersions(sql, userId, 'creator');
-  return { userId, newCreator, next: nextStep({ code, agreedTerms }) };
+  const next = (await offerChannelCheck(sql, person.provider, signedIn))
+    ? CHANNEL_CHECK_PATH
+    : nextStep({ code, agreedTerms });
+  return { userId, newCreator, next };
 }
 
 export function signInRoutes(
@@ -318,12 +341,19 @@ export function signInRoutes(
         provider,
         now,
       });
-      const clear = clearSignInCookie();
-      if (!state || !sameBrowser(state, readSignInCookie(request.headers.get('cookie')))) {
+      const cookies = request.headers.get('cookie');
+      if (!state || state.expired || !sameBrowser(state, readSignInCookie(cookies))) {
         log.info({ event, outcome: 'bad_state' }, 'sign-in refused');
-        // Nothing from a state that is not this browser's is carried back.
-        return redirect(joinWith(provider, 'expired', { leadToken: null, ref: null }), [clear]);
+        // The cookie stays: it can be that of a sign-in begun later, in another tab. A creator who
+        // is signed in is back from one that is over, by the browser's Back for example. Another
+        // page knows by itself what to show to someone who is signed in.
+        const creator = state?.returnTo ? null : await currentCreator(request.headers, deps);
+        if (creator) return redirect(nextStep(creator));
+        // Our own state gives back what `/join` had put in it, as a link with the same `t` and
+        // `ref` would. One that does not open gives nothing.
+        return redirect(joinWith(provider, 'expired', state ?? { leadToken: null, ref: null }));
       }
+      const clear = clearSignInCookie();
       const back = (problem: SignInProblem, detail?: Record<string, unknown>) => {
         log.info({ event, outcome: problem, ...detail }, 'sign-in did not finish');
         return redirect(joinWith(provider, problem, state), [clear]);

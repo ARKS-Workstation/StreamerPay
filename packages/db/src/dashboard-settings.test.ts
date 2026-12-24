@@ -155,11 +155,34 @@ describe('dashboard settings', () => {
       await see(maya, 'youtube', false, inAnHour);
       expect(await isSafe(maya)).toBe(true);
       await turnOff(maya);
-      await see(maya, 'youtube', true, inAnHour);
+      // Another notice, and the guess grows older: still the same guess.
+      await see(maya, 'youtube', false, new Date(inAnHour.getTime() + 60_000));
       expect(await isSafe(maya)).toBe(false);
       await see(maya, 'youtube', false, anHourAgo);
       await see(maya, 'youtube', false, inAnHour);
       expect(await isSafe(maya)).toBe(true);
+    });
+
+    it('turns on for a stream we are sure of, though they turned it off after a guess', async () => {
+      const [maya, alex] = [await creator(), await creator()];
+      for (const [who, platform] of [
+        [maya, 'twitch'],
+        [alex, 'youtube'],
+      ] as const) {
+        // An upload to YouTube: maybe live, and they are not.
+        await see(who, 'youtube', false, inAnHour);
+        await turnOff(who);
+        await see(who, platform, true, platform === 'youtube' ? inAnHour : null);
+        expect(await isSafe(who)).toBe(true);
+        // Their own word holds for the rest of the stream, whatever YouTube says.
+        await turnOff(who);
+        await see(who, 'youtube', platform === 'youtube', new Date(inAnHour.getTime() + 60_000));
+        await see(who, platform, true, platform === 'youtube' ? inAnHour : null);
+        expect(await isSafe(who)).toBe(false);
+      }
+      // The same stream on the second platform.
+      await see(maya, 'youtube', true, inAnHour);
+      expect(await isSafe(maya)).toBe(false);
     });
 
     it('is theirs to stop; letting it again while live turns it on at once', async () => {

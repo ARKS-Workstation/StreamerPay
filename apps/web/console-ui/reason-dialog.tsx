@@ -55,8 +55,14 @@ export function ReasonDialog({
     }
     setBusy(true);
     setError(null);
-    const problem = await onConfirm(why);
-    setBusy(false);
+    let problem: string | false | undefined;
+    try {
+      problem = await onConfirm(why);
+    } catch {
+      problem = 'That didn’t work. Try again.';
+    } finally {
+      setBusy(false);
+    }
     if (problem === false) return;
     if (problem) {
       setError(problem);
@@ -99,17 +105,4 @@ export function ReasonDialog({
       />
     </Dialog>
   );
-}
-
-/** POSTs JSON to a console route; returns the error message to show, or nothing on success. */
-export async function consolePost(path: string, body: unknown): Promise<string | undefined> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    credentials: 'same-origin',
-  });
-  if (response.ok) return undefined;
-  const json = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-  return json?.error?.message ?? 'That didn’t work. Try again.';
 }

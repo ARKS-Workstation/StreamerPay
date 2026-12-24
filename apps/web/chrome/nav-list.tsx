@@ -9,6 +9,7 @@ import {
   Gamepad2,
   House,
   Inbox,
+  LogOut,
   MessageSquare,
   MonitorPlay,
   Package,
@@ -36,6 +37,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   invite: UserPlus,
   settings: Settings,
   help: CircleQuestionMark,
+  signOut: LogOut,
   queue: Inbox,
   leads: UserSearch,
   creators: Users,
@@ -56,7 +58,8 @@ const TEXT = { header: 't-body', sidebar: 't-body', tabs: 't-body-sm', menu: 't-
  * A layout's links as a list, the current page marked with `aria-current="page"` and the 2px
  * current-item line (design 2.4). `variant` picks the look: the header's row, a sidebar's column,
  * the dashboard's bottom tab bar, or the rows of an open menu. A sidebar shows a link's keys while
- * it is pointed at or focused, and all of them once `g` is pressed (design 8.2).
+ * it is pointed at or focused, and all of them once `g` is pressed (design 8.2). An item that
+ * posts ("Sign out") is a button in a form of its own, and looks as the links do.
  */
 export function NavList({
   items,
@@ -104,7 +107,13 @@ export function NavList({
              * A link to a part of a page ("/#games") is a plain link, so the browser moves the
              * keyboard's starting point there too (WCAG 2.4.3); the router would only scroll.
              */}
-            {item.href.includes('#') ? (
+            {item.post ? (
+              <form method="post" action={item.href}>
+                <button type="submit" className={styles.navLink}>
+                  {content}
+                </button>
+              </form>
+            ) : item.href.includes('#') ? (
               <a {...props}>{content}</a>
             ) : (
               <Link {...props}>{content}</Link>

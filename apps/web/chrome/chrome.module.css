@@ -188,6 +188,15 @@
     background-color var(--sp-dur-s) var(--sp-ease-standard);
 }
 
+/* "Sign out": a button, as wide as the links' rows. */
+button.navLink {
+  width: 100%;
+  padding-block: 0;
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+}
+
 .navLink[aria-current='page'] {
   color: var(--sp-text);
 }
@@ -427,7 +436,7 @@
     background-color: var(--sp-bg);
   }
 
-  /* Help, the last, stands at the sidebar's foot, apart from the sections. */
+  /* Help and "Sign out", the last two, stand at the sidebar's foot, apart from the sections. */
   .dashboardNav {
     display: flex;
     flex: 1;
@@ -437,7 +446,7 @@
     flex: 1;
   }
 
-  .dashboardNav li:last-child {
+  .dashboardNav li:nth-last-child(2) {
     margin-top: auto;
   }
 

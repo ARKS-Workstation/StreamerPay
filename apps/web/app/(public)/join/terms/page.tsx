@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
+import { WrongAccount } from '../../../../join-ui/step-foot';
 import { TermsStep } from '../../../../join-ui/terms-step';
 import { currentCreator } from '../../../../lib/creator';
 import { nextStep } from '../../../../lib/creator-terms';
@@ -37,6 +38,7 @@ export default async function TermsPage() {
         again={creator.agreedTerms.length > 0}
         tips={switchIsOn('nudges', mail)}
       />
+      <WrongAccount />
     </div>
   );
 }

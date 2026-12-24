@@ -24,8 +24,9 @@ import {
 
 import { TOPIC_LABEL } from '../chrome/answer-copy';
 import styles from './answers.module.css';
+import { consolePost, consoleRequest } from './console-request';
 import shared from './console.module.css';
-import { consolePost, ReasonDialog } from './reason-dialog';
+import { ReasonDialog } from './reason-dialog';
 
 /**
  * The answer bank's controls (plan 11.3, P22): writing an answer, approving it in the wording the
@@ -137,7 +138,7 @@ export function AnswerEditor({
     setBusy(true);
     setErrors({});
     const reason = value('reason').replace(/\s+/g, ' ');
-    const result = await saveAnswer({
+    const result = await consoleRequest<{ id: string }>('/console/api/answers', {
       ...target,
       topic: value('topic'),
       question: value('question'),
@@ -145,9 +146,9 @@ export function AnswerEditor({
       ...(reason ? { reason } : {}),
     });
     setBusy(false);
-    if (!result.ok) return setErrors({ form: result.error });
+    if (!result.ok) return setErrors({ form: result.message });
     setOpen(false);
-    changed({ text: 'Draft saved.', focus: [result.id] });
+    changed({ text: 'Draft saved.', focus: [result.value.id] });
   };
 
   return (
@@ -203,28 +204,6 @@ export function AnswerEditor({
       </form>
     </Dialog>
   );
-}
-
-async function saveAnswer(
-  body: object,
-): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  const failed = { ok: false as const, error: 'That didn’t work. Try again.' };
-  try {
-    const response = await fetch('/console/api/answers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-    });
-    const json = (await response.json().catch(() => null)) as {
-      id?: string;
-      error?: { message?: string };
-    } | null;
-    if (response.ok && json?.id) return { ok: true, id: json.id };
-    return json?.error?.message ? { ok: false, error: json.error.message } : failed;
-  } catch {
-    return { ok: false, error: 'Can’t reach StreamerPay. Try again.' };
-  }
 }
 
 /** What a founder can do with an entry that is not out of use. */

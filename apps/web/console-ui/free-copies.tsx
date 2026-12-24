@@ -15,31 +15,16 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import styles from './console.module.css';
 import copies from './free-copies.module.css';
-import { consolePost, ReasonDialog } from './reason-dialog';
+import { consolePost, consoleRequest } from './console-request';
+import { ReasonDialog } from './reason-dialog';
 
-const TRY_AGAIN = 'That didn’t work. Try again.';
 const WHY = 'Say why, for the audit log.';
 const ofThem = (count: number, one: string) => (count === 1 ? `1 ${one}` : `${count} ${one}s`);
 
 /** Posts a change; returns the server's error, or nothing when it is made. */
-async function post(
-  path: string,
-  body: unknown,
-): Promise<{ code: string; message: string } | undefined> {
-  try {
-    const response = await fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-    });
-    if (response.ok) return undefined;
-    const json = (await response.json()) as { error?: { code: string; message: string } };
-    return { code: 'unknown', message: TRY_AGAIN, ...json.error };
-  } catch {
-    // Offline, a dropped connection, or an answer that is not ours.
-    return { code: 'unknown', message: TRY_AGAIN };
-  }
+async function post(path: string, body: unknown) {
+  const answer = await consoleRequest(path, body);
+  return answer.ok ? undefined : answer;
 }
 
 /**

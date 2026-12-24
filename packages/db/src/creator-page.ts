@@ -1,6 +1,7 @@
 import { channelPageUrl, shownChannelName } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { creatorChannels } from './channels';
 import { creatorPageCode } from './codes';
 
 /** A streamer's channel, as their page links to it. */
@@ -33,20 +34,7 @@ export interface CreatorPage {
 export async function creatorPage(sql: postgres.Sql, handle: string): Promise<CreatorPage | null> {
   const code = await creatorPageCode(sql, handle);
   if (!code) return null;
-  const proved = await sql<
-    {
-      platform: 'twitch' | 'youtube';
-      platformChannelId: string;
-      login: string | null;
-      displayName: string | null;
-      avatarUrl: string | null;
-    }[]
-  >`
-    SELECT platform, platform_channel_id AS "platformChannelId", login,
-           display_name AS "displayName", avatar_url AS "avatarUrl"
-    FROM channels WHERE creator_id = ${code.creatorId}
-    ORDER BY verified_at, id
-  `;
+  const proved = await creatorChannels(sql, code.creatorId);
   const names = proved.map((channel) => shownChannelName(channel.displayName));
   return {
     creatorId: code.creatorId,

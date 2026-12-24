@@ -14,6 +14,8 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { consoleRoutes, userHandle, type ConsoleDeps } from './lib/console';
+import { SIGN_OUT_PATH } from './lib/paths';
+import { signOutRoute } from './lib/sign-out';
 import fixture from './test-fixtures/passkey.json';
 
 const ORIGIN = fixture.origin;
@@ -371,7 +373,14 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
     ).toEqual([expect.objectContaining({ id: fixture.registration.response.id })]);
 
     // Sign-out ends the console session.
-    const out = await routes().signOut(post('/console/api/sign-out', {}, cookie));
+    const out = await signOutRoute(() => sessions)(
+      new Request(`${ORIGIN}${SIGN_OUT_PATH}`, {
+        method: 'POST',
+        headers: { cookie },
+        body: new URLSearchParams({ returnTo: '/console/sign-in' }),
+      }),
+    );
+    expect(out.headers.get('location')).toBe('/console/sign-in');
     expect(out.headers.get('set-cookie')).toMatch(/Max-Age=0/);
     expect((await routes().session(get('/console/api/session', cookie))).status).toBe(401);
   });

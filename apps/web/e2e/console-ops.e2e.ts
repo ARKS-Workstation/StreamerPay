@@ -88,6 +88,23 @@ test('signs in, pauses a switch with a reason, and finds its audit row and diff'
   await page.context().close();
 });
 
+test('a change whose answer is lost says so, and its dialog still closes', async ({ browser }) => {
+  const page = await (await asFounder(browser, { viewport: DESKTOP })).newPage();
+  await page.goto('/console/switches');
+  await page.route('**/console/api/switches/**', (route) => route.abort());
+  await page.locator('[data-switch="overlay_alerts"]').getByRole('switch').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Reason').fill('Checking what a lost connection says');
+  await dialog.getByRole('button', { name: /^(Pause|Resume) overlay alerts$/ }).click();
+  await expect(
+    dialog.getByText('We couldn’t reach StreamerPay. Reload to see whether it changed.'),
+  ).toBeVisible();
+  await expect(dialog.getByLabel('Reason')).toHaveValue('Checking what a lost connection says');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.context().close();
+});
+
 test('shows every agreed term read-only, with its config key', async ({ browser }) => {
   const context = await asFounder(browser, { viewport: DESKTOP });
   const page = await context.newPage();

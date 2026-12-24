@@ -65,7 +65,7 @@ export async function openChannelCheck(
 
 export type StartedCheck =
   | { status: 'open'; check: ChannelCheck }
-  /** The channel is this creator's already. */
+  /** The channel is this creator's already, and they have a code. */
   | { status: 'yours' }
   /** The channel is another creator's (one channel belongs to one creator, 4.1). */
   | { status: 'taken' };
@@ -87,7 +87,12 @@ export async function startChannelCheck(
       SELECT creator_id FROM channels
       WHERE platform = 'youtube' AND platform_channel_id = ${channel.platformChannelId}
     `;
-    if (owner) return { status: owner.creator_id === creatorId ? 'yours' : 'taken' };
+    if (owner && owner.creator_id !== creatorId) return { status: 'taken' };
+    if (owner) {
+      // One whose code a founder gave to someone else (P13) gets their new one here.
+      await issueCodeIn(tx, { creatorId, channelName: channel.name, platform: 'youtube', now });
+      return { status: 'yours' };
+    }
     const open = await openChannelCheck(tx, creatorId, now);
     if (open?.platformChannelId === channel.platformChannelId) {
       return { status: 'open', check: open };

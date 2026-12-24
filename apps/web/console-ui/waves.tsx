@@ -5,29 +5,15 @@ import { CircleCheck, CircleDashed, CirclePause, CircleSlash, Send } from 'lucid
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 
+import { consoleRequest } from './console-request';
 import styles from './console.module.css';
 import { ReasonDialog } from './reason-dialog';
 import waves from './waves.module.css';
 
 /** Posts a change; returns the server's error, or nothing when it is made. */
-async function post(
-  path: string,
-  body: unknown,
-): Promise<{ code: string; message: string } | undefined> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    credentials: 'same-origin',
-  });
-  if (response.ok) return undefined;
-  const json = (await response.json().catch(() => null)) as {
-    error?: { code?: string; message?: string };
-  } | null;
-  return {
-    code: json?.error?.code ?? 'unknown',
-    message: json?.error?.message ?? 'That didn’t work. Try again.',
-  };
+async function post(path: string, body: unknown) {
+  const answer = await consoleRequest(path, body);
+  return answer.ok ? undefined : answer;
 }
 
 export type WaveRowStatus = 'scheduled' | 'sending' | 'paused' | 'done' | 'unscheduled';

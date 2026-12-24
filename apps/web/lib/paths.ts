@@ -1,3 +1,8 @@
+/** Where every "Sign out" posts (`lib/sign-out.ts`). */
+export const SIGN_OUT_PATH = '/sign-out';
+/** Where a founder signs in, and where the console sends anyone who has not. */
+export const CONSOLE_SIGN_IN = '/console/sign-in';
+
 /**
  * A path on this site to send someone back to. Anything else (another host, `//host`, a scheme, a
  * backslash or whitespace that a browser might read as another host) goes home instead, so a form

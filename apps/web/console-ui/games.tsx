@@ -7,7 +7,8 @@ import { useRef, useState, type FormEvent } from 'react';
 
 import styles from './console.module.css';
 import games from './games.module.css';
-import { consolePost, ReasonDialog } from './reason-dialog';
+import { consolePost, consoleRequest, LOST_QUESTION } from './console-request';
+import { ReasonDialog } from './reason-dialog';
 
 /** How one game's streams are found, as the page loads it. */
 export interface GameRow {
@@ -33,27 +34,6 @@ interface CheckedGame {
   twitchCategoryId: string | null;
   streamNames: string[];
   found: { igdb: { name: string; year: number | null } | null; category: string | null } | null;
-}
-
-type Answer<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
-
-const TRY_AGAIN = 'That didn’t work. Try again.';
-
-async function post<T>(path: string, body: unknown): Promise<Answer<T>> {
-  try {
-    const response = await fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-    });
-    const json = (await response.json()) as T & { error?: { code: string; message: string } };
-    if (response.ok) return { ok: true, value: json };
-    return { ok: false, code: 'unknown', message: TRY_AGAIN, ...json.error };
-  } catch {
-    // Offline, a dropped connection, or an answer that is not ours.
-    return { ok: false, code: 'unknown', message: TRY_AGAIN };
-  }
 }
 
 const quoted = (text: string) => `“${text}”`;
@@ -199,7 +179,7 @@ function GameForm({ game, onDone }: { game: GameRow; onDone: () => void }) {
     event.preventDefault();
     setBusy(true);
     setErrors({});
-    const answer = await post<CheckedGame>(`${path}/check`, typed);
+    const answer = await consoleRequest<CheckedGame>(`${path}/check`, typed, LOST_QUESTION);
     setBusy(false);
     if (answer.ok) return setChecked(answer.value);
     const about = FIELD_OF[answer.code];
@@ -295,7 +275,11 @@ function GameFinder({ game, onUse }: { game: GameRow; onUse: (found: FoundGame) 
     if (!name.trim()) return setError('Type the name to look for.');
     setError(null);
     setBusy(true);
-    const answer = await post<{ games: FoundGame[] }>('/console/api/games/lookup', { name });
+    const answer = await consoleRequest<{ games: FoundGame[] }>(
+      '/console/api/games/lookup',
+      { name },
+      LOST_QUESTION,
+    );
     setBusy(false);
     if (!answer.ok) return setError(answer.message);
     const { length } = answer.value.games;
