@@ -93,6 +93,20 @@ export const visits = pgTable('visits', {
   browserFamily: text('browser_family'),
 });
 
+/**
+ * How many visits there were that are no longer in the log (0057). The view `visit_counts` has them
+ * together with those that are.
+ */
+export const visitTotals = pgTable('visit_totals', {
+  codeId: uuid('code_id')
+    .notNull()
+    .references(() => creatorCodes.id),
+  trackingTag: text('tracking_tag'),
+  gameId: uuid('game_id').references(() => games.id),
+  day: date('day', { mode: 'string' }).notNull(),
+  visits: integer('visits').notNull(),
+});
+
 export const commandHits = pgTable(
   'command_hits',
   {

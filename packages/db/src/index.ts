@@ -374,7 +374,7 @@ export {
   type GameDetectionProblem,
   type GameDetectionSettings,
 } from './game-detection';
-export { recordVisit, type Visit, type VisitOptions } from './visits';
+export { foldVisits, recordVisit, type Visit, type VisitOptions } from './visits';
 export {
   applyQueueRules,
   decidedQueueItems,
@@ -549,3 +549,13 @@ export {
   type ReviewCopy,
   type RuledCopy,
 } from './free-copies';
+export {
+  agedChannels,
+  agedVideos,
+  dropAgedChannels,
+  dropAgedVideos,
+  refreshChannel,
+  type AgedChannel,
+  type AgedVideo,
+  type ChannelFace,
+} from './youtube-storage';

@@ -1,9 +1,9 @@
 import { deviceHash, generateKeyEntry, hashIp, newDeviceId, parseKeyring } from '@sp/domain';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { seedCreator, useMigratedDatabase } from './test-helpers';
-import { recordVisit, type Visit, type VisitOptions } from './visits';
+import { foldVisits, recordVisit, type Visit, type VisitOptions } from './visits';
 
 /** The visit log (plan 9.3, 10.6) on a real database, as the app role. */
 
@@ -171,5 +171,151 @@ describe('the visit log', () => {
     const hash = deviceHash(newDeviceId());
     expect(await plan(db.sql`device_hash = ${hash}`)).toContain('visits_device');
     expect(await plan(db.sql`ip_hmac = ${hash}`)).toContain('visits_address');
+  });
+});
+
+/** What stays of visits once they are old (plan 10.6, P20; migration 0057), as the app role. */
+describe('old visits', () => {
+  const db = useMigratedDatabase();
+  let app: postgres.Sql;
+  const codes: string[] = [];
+  const DAY = new Date('2027-03-01T00:00:00Z');
+  const minutes = (n: number) => new Date(DAY.getTime() + n * 60_000);
+
+  beforeAll(async () => {
+    app = postgres(db.url, {
+      max: 6,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    for (const code of ['MAYA', 'ALEX']) {
+      const { creatorId } = await seedCreator(db.sql, code.toLowerCase());
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO creator_codes (code, creator_id, is_primary) VALUES (${code}, ${creatorId}, true)
+        RETURNING id
+      `;
+      codes.push(row?.id ?? '');
+    }
+  });
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+  beforeEach(async () => {
+    await db.sql`TRUNCATE visits, visit_totals`;
+  });
+
+  const visit = async (
+    at: Date,
+    { code = 'MAYA', tag = null as string | null, game = null as string | null, times = 1 } = {},
+  ) => {
+    await app`
+      INSERT INTO visits (code_id, tracking_tag, game_id, occurred_at, ip_hmac, key_version,
+                          browser_family)
+      SELECT ${codes[code === 'MAYA' ? 0 : 1] ?? ''}, ${tag},
+             (SELECT id FROM games WHERE slug = ${game}), ${at}, repeat('ab', 32), 1, 'chrome'
+      FROM generate_series(1, ${times})
+    `;
+  };
+  /** How many visits there were of each kind, read as whoever shows them would. */
+  const counted = async () => {
+    const rows = await app`
+      SELECT cc.code, v.tracking_tag AS tag, g.slug AS game, v.day::text, sum(v.visits)::int AS n
+      FROM visit_counts v JOIN creator_codes cc ON cc.id = v.code_id
+      LEFT JOIN games g ON g.id = v.game_id
+      GROUP BY 1, 2, 3, 4 ORDER BY 1, 2 NULLS FIRST, 3 NULLS FIRST, 4
+    `;
+    return rows.map(({ code, tag, game, day, n }) => [code, tag, game, day, n] as const);
+  };
+  const lines = async () => {
+    const [row] = await db.sql<{ log: number; totals: number }[]>`
+      SELECT (SELECT count(*)::int FROM visits) AS log,
+             (SELECT count(*)::int FROM visit_totals) AS totals
+    `;
+    return row;
+  };
+
+  it('are only counted from then on, by code, tag, game and day', async () => {
+    // Midnight in UTC parts two days, whatever the server's own time is.
+    await visit(minutes(-1), { game: 'horror' });
+    await visit(minutes(0), { game: 'horror', times: 2 });
+    await visit(minutes(5), { game: 'horror', tag: 'video-12' });
+    await visit(minutes(5), { game: 'szr' });
+    await visit(minutes(6), { times: 3 });
+    await visit(minutes(7), { code: 'ALEX' });
+    await visit(minutes(60), { times: 4 });
+    const before = [
+      ['ALEX', null, null, '2027-03-01', 1],
+      ['MAYA', null, null, '2027-03-01', 7],
+      ['MAYA', null, 'horror', '2027-02-28', 1],
+      ['MAYA', null, 'horror', '2027-03-01', 2],
+      ['MAYA', null, 'szr', '2027-03-01', 1],
+      ['MAYA', 'video-12', 'horror', '2027-03-01', 1],
+    ];
+    expect(await counted()).toEqual(before);
+
+    expect(await foldVisits(app, { before: minutes(60), limit: 100 })).toBe(9);
+    expect(await lines()).toEqual({ log: 4, totals: 6 });
+    expect(await counted()).toEqual(before);
+    // The same day again, onto the totals there are: those with no tag and no game as well.
+    expect(await foldVisits(app, { before: minutes(61), limit: 100 })).toBe(4);
+    expect(await foldVisits(app, { before: minutes(61), limit: 100 })).toBe(0);
+    expect(await lines()).toEqual({ log: 0, totals: 6 });
+    expect(await counted()).toEqual(before);
+    const [total] = await db.sql`SELECT * FROM visit_totals WHERE tracking_tag IS NOT NULL`;
+    expect(Object.keys(total ?? {}).sort()).toEqual(
+      ['code_id', 'day', 'game_id', 'tracking_tag', 'visits'].sort(),
+    );
+  });
+
+  it('are taken the oldest first, a few at a time', async () => {
+    for (const at of [3, 1, 2]) await visit(minutes(at), { tag: `t${at}` });
+    expect(await foldVisits(app, { before: minutes(10), limit: 2 })).toBe(2);
+    const left = await db.sql`SELECT tracking_tag AS tag FROM visits`;
+    expect(left.map(({ tag }) => tag as string)).toEqual(['t3']);
+  });
+
+  it('are counted once each when two runs come at once, and one that stops counts none', async () => {
+    for (const [n, tag] of [null, 'a', 'b', 'c'].entries()) {
+      await visit(minutes(n), { tag, times: 60 });
+      await visit(minutes(4 - n), { tag, code: 'ALEX', times: 60 });
+    }
+    const before = await counted();
+    let folded = 0;
+    while (folded < 480) {
+      const runs = [7, 40, 25, 60].map((limit) => foldVisits(app, { before: minutes(10), limit }));
+      folded += (await Promise.all(runs)).reduce((sum, n) => sum + n, 0);
+      expect(await counted()).toEqual(before);
+    }
+    expect(await lines()).toEqual({ log: 0, totals: 8 });
+
+    await visit(minutes(1));
+    const stopped = app.begin(async (tx) => {
+      expect(
+        await foldVisits(tx as unknown as postgres.Sql, { before: minutes(10), limit: 9 }),
+      ).toBe(1);
+      throw new Error('the worker stops');
+    });
+    await expect(stopped).rejects.toThrow('the worker stops');
+    expect(await lines()).toEqual({ log: 1, totals: 8 });
+  });
+
+  it('leave totals the app may only add to', async () => {
+    await visit(minutes(1));
+    await foldVisits(app, { before: minutes(10), limit: 9 });
+    await expect(app`DELETE FROM visit_totals`).rejects.toThrow(/permission denied/);
+    await expect(app`UPDATE visit_totals SET day = day + 1`).rejects.toThrow(/permission denied/);
+  });
+
+  it('are found by an index', async () => {
+    await db.sql`
+      INSERT INTO visits (code_id, occurred_at)
+      SELECT ${codes[0] ?? ''}, ${DAY}::timestamptz + n * interval '1 minute'
+      FROM generate_series(1, 20000) n
+    `;
+    await db.sql`ANALYZE visits`;
+    const plan = await db.sql`
+      EXPLAIN SELECT id FROM visits WHERE occurred_at < ${minutes(3000)} ORDER BY occurred_at LIMIT 1000
+    `;
+    expect(plan.map((line) => line['QUERY PLAN']).join('\n')).toContain('visits_occurred');
   });
 });

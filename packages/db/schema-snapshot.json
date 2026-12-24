@@ -2033,6 +2033,38 @@
       ],
       "triggers": []
     },
+    "visit_counts": {
+      "columns": [
+        "code_id uuid",
+        "tracking_tag text",
+        "game_id uuid",
+        "day date",
+        "visits int8"
+      ],
+      "constraints": [],
+      "indexes": [],
+      "triggers": []
+    },
+    "visit_totals": {
+      "columns": [
+        "code_id uuid not null",
+        "tracking_tag text",
+        "game_id uuid",
+        "day date not null",
+        "visits int4 not null"
+      ],
+      "constraints": [
+        "visit_totals_code_id_fkey: FOREIGN KEY (code_id) REFERENCES creator_codes(id)",
+        "visit_totals_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "visit_totals_key: UNIQUE NULLS NOT DISTINCT (code_id, tracking_tag, game_id, day)",
+        "visit_totals_tracking_tag_check: CHECK ((tracking_tag ~ '^[A-Za-z0-9_-]{1,64}$'::text))",
+        "visit_totals_visits_check: CHECK ((visits >= 1))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX visit_totals_key ON public.visit_totals USING btree (code_id, tracking_tag, game_id, day) NULLS NOT DISTINCT"
+      ],
+      "triggers": []
+    },
     "visits": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -2060,6 +2092,7 @@
         "CREATE INDEX visits_address ON public.visits USING btree (ip_hmac, code_id, occurred_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE INDEX visits_code ON public.visits USING btree (code_id, occurred_at)",
         "CREATE INDEX visits_device ON public.visits USING btree (device_hash, code_id, occurred_at) WHERE (device_hash IS NOT NULL)",
+        "CREATE INDEX visits_occurred ON public.visits USING btree (occurred_at)",
         "CREATE UNIQUE INDEX visits_pkey ON public.visits USING btree (id)"
       ],
       "triggers": []
@@ -2357,6 +2390,7 @@
     "sp_app INSERT terms_acceptances",
     "sp_app INSERT users",
     "sp_app INSERT videos",
+    "sp_app INSERT visit_totals",
     "sp_app INSERT visits",
     "sp_app INSERT webauthn_challenges",
     "sp_app INSERT websub_subscriptions",
@@ -2430,6 +2464,8 @@
     "sp_app SELECT terms_acceptances",
     "sp_app SELECT users",
     "sp_app SELECT videos",
+    "sp_app SELECT visit_counts",
+    "sp_app SELECT visit_totals",
     "sp_app SELECT visits",
     "sp_app SELECT webauthn_challenges",
     "sp_app SELECT websub_subscriptions",
@@ -2580,6 +2616,7 @@
     "sp_app UPDATE videos(published_at)",
     "sp_app UPDATE videos(refreshed_at)",
     "sp_app UPDATE videos(title)",
+    "sp_app UPDATE visit_totals(visits)",
     "sp_app UPDATE webauthn_challenges(used_at)",
     "sp_app UPDATE websub_subscriptions(attempts)",
     "sp_app UPDATE websub_subscriptions(confirmed_at)",

@@ -41,7 +41,7 @@ describe('switching YouTube monitoring on (plan 10.2)', () => {
     const { names, lines } = jobsWith(FULL, 'https://staging.example');
     expect(names).toEqual([
       ...['websub-sync', 'youtube-live-check', 'youtube-notice', 'youtube-notice-prune'],
-      'youtube-upload-poll',
+      ...['youtube-refresh', 'youtube-upload-poll'],
     ]);
     expect(lines).toBe('');
   });

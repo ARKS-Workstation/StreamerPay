@@ -136,7 +136,7 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 
 - **`live_status`** per creator and platform, with YouTube's "maybe live until" (10.2); **`streams`** (Twitch) and **`videos`** (YouTube, with the Short flag), each with the evidence that it is ours, its link status and `refreshed_at`.
 - **Streamer-safe mode follows `live_status`** (design 8.1, migration `0044`). A trigger turns `dashboard_settings.streamer_safe` on when a streamer starts to be seen live or maybe live, in the transaction that says so, whoever writes it and whether or not the dashboard is open. Only the start counts, on whichever platform comes first: what is heard later about a stream we know of does not overrule a streamer who turned the mode off during it. It never turns the mode off, and does nothing for a streamer who switched that off (`streamer_safe_auto`).
-- **`visits`** through a streamer's link, per code, tag, game and whole minute (an IP hash with its key version, a browser family, and a hashed device ID while `DEVICE_ID_ON_VISITS` is on; it is off until the cookie decision, M1a.44), written once and never changed, and **`command_hits`** per code, command and whole minute.
+- **`visits`** through a streamer's link, per code, tag, game and whole minute (an IP hash with its key version, a browser family, and a hashed device ID while `DEVICE_ID_ON_VISITS` is on; it is off until the cookie decision, M1a.44), written once, never changed and deleted after 90 days (How long things are kept, below), and **`command_hits`** per code, command and whole minute.
 - **`notify_signups`** (9.5): double opt-in with a hashed confirmation token; one confirmed sign-up per game and normalized email (partial unique index), and a confirmed sign-up keeps its game, address, credit, consent and confirmation time. See "The notify-me lists".
 - **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
 - **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default (The founder queue, below).
@@ -204,6 +204,16 @@ Migration `0056_youtube_live` (plan 10.2, 10.6). YouTube tells nobody when a str
 ### YouTube's quota
 
 `youtube_quota` (0056) has the units we have used on each of YouTube's days, which begin at midnight in California. `youTubeMeter` counts and logs every call before it is made, the worker's and the site's. `@sp/config` has the numbers: what a day has (`YOUTUBE_DAILY_UNITS`, Google's default until the quota audit), when the founders are told (80%), and where monitoring stops (90%), which leaves the rest to the channel checks of those who are signing up. When YouTube itself says that nothing is left, monitoring asks again an hour later. A channel check is never held back, and never fails because it could not be counted.
+
+### How long things are kept
+
+`RETENTION_DAYS` in `@sp/config` has the periods, and a test compares them with the Privacy Policy. The worker's **`retention`** job (daily at 04:53 UTC) goes through its list, `PERIODS` in `apps/worker/src/retention.ts`: a thousand of each at a time, in turns, and one that fails stops none of the others. To give something else a period, add it to both, and to the test.
+
+- **Visits** are deleted 90 days after they were made (P20). `foldVisits` adds them to `visit_totals` (migration `0057_retention`: how many for each code, tag, game and UTC day) in the statement that deletes them, so a visit is always in one of the two. Whatever shows a number of visits reads the view `visit_counts`, which has both. `sp_app` cannot delete a total.
+- **What YouTube told us** is refreshed or deleted within 30 days (10.2; policy 15.6). `channels.refreshed_at` (`verified_at` until the first refresh) and `videos.refreshed_at` say when it last told us.
+  - **`youtube-refresh`** (worker, hourly) asks again about what is 20 days old: fifty channels or videos cost one unit. A video it does not show loses its row. A channel it does not show stays until its time is over, since one that was taken down by mistake is often back within days.
+  - **At 28 days** the `retention` job deletes what is left, two days early because a run may fail: a channel with its videos, streams and live status, and the hub is asked to stop (`forgetYouTubeChannel`). The account, its code and its money stay, and the streamer can prove a channel again.
+  - When YouTube does not answer, nothing fails: each hour is another try. Once something it did not answer about is 25 days old, the founders get the alert `youtube_refresh`, which is over when nothing is.
 
 ## The store
 
@@ -339,6 +349,8 @@ Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `event
 | `eventsub_cost`             | Our subscriptions cost 80% of what Twitch allows the application (raised and cleared by `eventsub-reconcile`)                                                                                        |
 
 YouTube monitoring raises `websub_renewal` (`apps/worker/src/websub.ts`) while a subscription has been due for over an hour without the hub confirming it: a renewal, which leaves about five days before that channel goes quiet, or a new channel's first. `websub-sync` clears it.
+
+It raises `youtube_refresh` (`apps/worker/src/youtube-refresh.ts`) when YouTube has not answered for days about channels and videos that must be refreshed or deleted within 30 days: three are left. `lastError` in the alert, and the `youtube-refresh` lines in the worker's log, say why: usually the API key or the day's quota. If nothing is done, those streamers have to prove their channel again; their accounts, codes and money are not touched.
 
 `queue_urgent:<item>` belongs to the founder queue: a legal or press reply waits for a decision (below). `claude_unavailable` and `reply_waiting:reply_sign_in` belong to replies (below): Claude refuses our requests or a reply was given up on, and leads who want in wait for an approved sign-in reply.
 

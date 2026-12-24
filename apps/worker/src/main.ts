@@ -46,6 +46,7 @@ import { createBoss, stopGracefully } from './queue';
 import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { resendEventJob } from './resend';
+import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
 import { twitchJobs } from './twitch';
@@ -157,6 +158,7 @@ await registerJobs(
     deviceCodePruneJob(sql),
     refreshTokenPruneJob(sql),
     freeCopiesJob(sql),
+    retentionJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,

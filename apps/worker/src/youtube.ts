@@ -9,6 +9,7 @@ import { enqueue, type JobDefinition } from './jobs';
 import { webSubSyncJob } from './websub';
 import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob, youTubeNoticePruneJob } from './youtube-notices';
+import { youTubeRefreshJob } from './youtube-refresh';
 import { uploadPollJob } from './youtube-uploads';
 
 export interface YouTubeMonitoringDeps {
@@ -61,6 +62,7 @@ export function youTubeJobs({
     webSubSyncJob({ sql, hub: webSubHub(), alerter, callbacks, secret }),
     youTubeLiveJob({ sql, youTube }),
     uploadPollJob({ sql, youTube }),
+    youTubeRefreshJob({ sql, youTube, alerter }),
     youTubeNoticePruneJob(sql),
   ];
 }

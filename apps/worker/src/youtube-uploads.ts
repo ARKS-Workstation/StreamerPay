@@ -126,7 +126,8 @@ async function pollLot(
   return { channels: polled.length, failed, looked: news.size, found };
 }
 
-const quotaUsedUp = (error: unknown): boolean =>
+/** Nothing more can be asked of YouTube for now. */
+export const quotaUsedUp = (error: unknown): boolean =>
   error instanceof YouTubeApiError && error.quotaUsedUp;
 
 export const uploadPollJob = (deps: UploadPollDeps) =>

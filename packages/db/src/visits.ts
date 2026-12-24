@@ -73,3 +73,30 @@ export async function recordVisit(
     return written.count === 1;
   });
 }
+
+/**
+ * Deletes visits made before `before`, `limit` at most and the oldest first, and adds them to the
+ * totals of their code, tag, game and day in the same statement: each is always in the log or in a
+ * total, and never in both (`visit_counts`). Says how many there were.
+ */
+export async function foldVisits(
+  sql: postgres.Sql,
+  { before, limit }: { before: Date; limit: number },
+): Promise<number> {
+  const [row] = await sql<{ folded: number }[]>`
+    WITH old AS (
+      DELETE FROM visits
+      WHERE id IN (
+        SELECT id FROM visits WHERE occurred_at < ${before} ORDER BY occurred_at LIMIT ${limit}
+      )
+      RETURNING code_id, tracking_tag, game_id, (occurred_at AT TIME ZONE 'UTC')::date AS day
+    ), added AS (
+      INSERT INTO visit_totals AS t (code_id, tracking_tag, game_id, day, visits)
+      SELECT code_id, tracking_tag, game_id, day, count(*) FROM old
+      GROUP BY code_id, tracking_tag, game_id, day
+      ON CONFLICT ON CONSTRAINT visit_totals_key DO UPDATE SET visits = t.visits + EXCLUDED.visits
+    )
+    SELECT count(*)::int AS folded FROM old
+  `;
+  return row?.folded ?? 0;
+}
