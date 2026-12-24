@@ -6,6 +6,7 @@ import type postgres from 'postgres';
 
 import { activationOperations } from './activation';
 import { firstTokens, licenceOperations, licenceReader } from './licences';
+import { playOperations } from './play';
 import { releaseOperations } from './releases';
 import type { GameScopeOptions } from './scope';
 
@@ -37,6 +38,7 @@ export function gameApi({
     activationOperations({ ...licences, publicOrigin, eula, issueTokens: firstTokens(licences) }),
     licenceOperations({ ...licences, eula }),
     releaseOperations({ ...licences, builds }),
+    playOperations(licences),
   ];
   return {
     sql,

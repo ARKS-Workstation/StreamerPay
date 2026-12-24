@@ -636,3 +636,13 @@ export {
   type StreamLook,
   type StreamLooks,
 } from './creator-activation';
+export {
+  addPlayedMinute,
+  endPlaySession,
+  playedMinutes,
+  startPlaySession,
+  type NewPlaySession,
+  type Player,
+  type PlayResult,
+  type PlaySession,
+} from './play';

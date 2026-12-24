@@ -853,8 +853,20 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Docs:** `docs/db.md` ("Downloads"), `docs/infra.md` (Buckets), `docs/secrets.md` (Game builds), and the contract with `openapi.v1.json`.
 - [ ] **M3a.15** Console releases page (§14.2 Releases)
   - Done when: the console lists releases with their hash status and the day their manifest expires; a founder publishes to stable, playtest or early (refused when the manifest has expired or its key no longer signs), marks a release required and publishes a rollback manifest made by `release-cli`, each through a confirm dialog and audited; UI checks pass.
-- [ ] **M3a.16** Play sessions and heartbeats (§8.5, T60, AT-28, AT-29)
+- [x] **M3a.16** Play sessions and heartbeats (§8.5, T60, AT-28, AT-29)
   - Done when: sessions start, heartbeat (the server's receive minute is added to `covered`) and end; a licence's total is the length of the union of its sessions' minutes; AT-28 and the heartbeat half of AT-29 pass.
+  - Verified:
+    - **What a game can do:** `POST /v1/game/sessions`, `/sessions/{id}/heartbeat` and `/sessions/{id}/end` (`apps/api/src/game/play.ts`), over one service in `packages/db/src/play.ts`. No migration: `play_sessions` came with `0011`.
+    - **Minutes.** A heartbeat adds the minute in which it comes in, by the server's clock, to `covered`. A number that is not above the last one adds nothing. Several heartbeats in one minute are one minute.
+    - **The total** of a licence is `playedMinutes(sql, entitlementId)`: the length of the union of its sessions' minutes. M3a.21, M2.26 and the data export should call it and add nothing up themselves.
+    - **Whose it is.** A session belongs to its licence and install. To another device of the same licence it is unknown (404 `session_not_found`), and its ID is taken (409 `session_conflict`).
+    - **Sent again.** A repeated start answers with the session there is, unless it has ended. A second end answers the same as the first. A new heartbeat after the end is a conflict.
+    - **The device's clock** decides only `started_at` and `ended_at`, which are for people to read. A time in the future or more than 30 days ago becomes the server's, and no end is earlier than the last heartbeat.
+    - **Limit:** 60 requests a minute for a licence on one device (`play.session` in `ROUTE_LIMITS`).
+    - **AT-28** and the heartbeat half of **AT-29** pass over HTTP, against two api processes on one database.
+    - **Tests:** `apps/api/src/game/play.test.ts` (7) and `packages/db/src/play.test.ts` (4, as `sp_app`, three of them with two requests at once). I broke 16 lines one at a time, and the tests caught all of them.
+    - **For the next tasks:** `apps/api/src/game/test-helpers.ts` gives a test file the game API on its own database, with two processes and a clock that stands still.
+    - **Docs:** `docs/db.md` ("Playtime").
 - [ ] **M3a.17** Offline session batches (§8.5, AT-29, AT-30)
   - Done when: `POST /v1/game/sessions/batch` accepts offline sessions only inside the token's validity and capped at real elapsed time, and a re-sent batch adds nothing; AT-29 and AT-30 pass.
 - [ ] **M3a.18** Chapter and checkpoint events (§8.2, T60)
@@ -998,6 +1010,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - The pages were built with M1a.28. What is left: accepting and storing the version at first purchase, which needs the checkout (M2.4), and its tests.
 - [ ] **M2.41** Keep to the Privacy Policy's periods: buyers (§17.2, `content/legal/privacy.md` sections 8, 9, 20 and 23)
   - Done when: the job of M1b.47 also covers Stripe's stored messages, the IP hash and device ID on orders, activation records, and support threads with their evidence; accounts closed since a backup was taken are listed outside the database (account number and date only) and the runbook's restore step deletes them again; the policy's tables match `@sp/config` (test); tests with a fake clock.
+  - From M3a.16: deleting the single minutes of a play session after 13 months (Privacy Policy 9.1) must not shorten anybody's playtime. `playedMinutes` (`packages/db/src/play.ts`) adds up what the rows hold, so this task stores the total first and adds it there.
 - [ ] **M2.39** Design consistency pass, buyer side (design 11)
   - Done when: every M2 page (price block, checkout steps, thank-you, library, refund, `/activate`, help, support, assistant) is reviewed against the design 11 checklist and its design 7.3 blueprint, with the result per page in `docs/screenshots/m2/README.md`; deviations are fixed; screenshots at both widths and in both themes are committed under `docs/screenshots/m2/`; the full Playwright suite passes against the updated baselines. The VoiceOver and NVDA pass (design 11) needs macOS and Windows machines and is listed as M2.40.
 - [ ] **M2.40** Screen-reader pass (design 11) — BLOCKED: a person with VoiceOver on macOS and iOS and NVDA on Windows (this container has no screen reader)
@@ -1633,3 +1646,7 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - A wave counts bounces and complaints about E1 and E2 only: E3 goes out later and with no wave.
   - An email that Resend took without our learning its ID (an answer lost twice) cannot be matched, so a bounce or complaint about it does not count for the wave. The address is still stopped.
   - Payout notices are not put ahead in the send queue: a payout run is a batch itself.
+- Play sessions and heartbeats (M3a.16):
+  - **The limit is a proposal.** 3.10 does not name these endpoints, and 8.1 asks for limits on public ones.
+  - **Which device time is believed** is not in the plan: any within the last 30 days (`OFFLINE_QUEUE_DAYS`), since a session can start offline and be reported later.
+  - **`client_time` of a heartbeat is read and not used.** The server's receive time counts (8.5).

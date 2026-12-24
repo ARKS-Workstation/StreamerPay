@@ -50,6 +50,9 @@ export const ROUTE_LIMITS = {
     ip: { limit: 300, windowSeconds: 60 },
     account: { limit: 20, windowSeconds: 3600 },
   },
+  // What a game sends while it is played: the start, a heartbeat a minute and the end. The account
+  // is a licence on one device.
+  'play.session': { account: { limit: 60, windowSeconds: 60 } },
   // Each lookup spends YouTube quota (10.2), one or two units.
   'channel_link.find': {
     ip: { limit: 60, windowSeconds: 3600 },

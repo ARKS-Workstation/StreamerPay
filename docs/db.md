@@ -464,6 +464,17 @@ Migration `0074_downloads` (plan 6.5, P7). The update prompt in a game asks `POS
 - **The limit** counts those rows: 10 in 6 hours for each licence (`DOWNLOADS_PER_LICENCE`). A refused request uses nothing up, and neither does a repeat with the same `Idempotency-Key`.
 - **Races.** The licence stays locked from the check to the log. A refund at the same moment comes either before, and there is no link, or after, and finds the row. Two requests at once cannot both be the last one allowed.
 
+### Playtime
+
+`play_sessions`, from migration `0011` (plan 8.5, T60). A game starts a session, sends a heartbeat every minute, and ends it (`packages/db/src/play.ts`, `apps/api/src/game/play.ts`).
+
+- **One row for each session,** however long it lasts. `covered` is an `int4multirange` of minutes since 1970. A heartbeat adds the minute in which it comes in, by our clock, so nothing a device says makes play longer.
+- **The total of a licence** is `playedMinutes`: the length of the union of its sessions' minutes. Two devices at once, and whatever is sent again, count once. Ask that function, and add nothing up elsewhere.
+- **Heartbeats are numbered.** `last_seq` is the highest number so far, and one that is not above it adds nothing. The row's lock decides between two at once.
+- **Whose it is.** A session belongs to the licence and the install that started it. For any other, the ID is unknown (`session_not_found`), or taken when it tries to start with it (`session_conflict`).
+- **When it began and ended** is what the device says, as far as that can be right: not in the future, not more than 30 days ago, and no end before the last heartbeat. Those two times are for people to read. Rules go by `covered`.
+- **What the database holds.** A trigger lets a session only gain minutes and end once, whoever asks.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.
