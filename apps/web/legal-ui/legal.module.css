@@ -1,0 +1,354 @@
+/*
+ * The legal and company texts (design 7.3 Help pages): a 680px text column, h2 sections, and a
+ * sticky "On this page" list beside it from xl. Tokens only (2.5).
+ */
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(680px + 2 * var(--sp-space-32));
+  margin: 0 auto;
+  padding: var(--sp-space-48) var(--sp-space-16) var(--sp-space-96);
+}
+
+@media (min-width: 768px) {
+  .page {
+    padding: var(--sp-space-96) var(--sp-space-32);
+  }
+}
+
+@media (min-width: 1280px) {
+  .page[data-listed] {
+    display: grid;
+    grid-template-columns: 680px 240px;
+    column-gap: var(--sp-space-96);
+    justify-content: center;
+    max-width: none;
+  }
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.page > h1,
+.text p,
+.text ul,
+.text h1,
+.text h2,
+.text h3 {
+  margin: 0;
+}
+
+.text h2,
+.text h3 {
+  text-wrap: balance;
+  scroll-margin-top: var(--sp-space-32);
+}
+
+.head {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.version {
+  color: var(--sp-text-2);
+}
+
+.summary {
+  color: var(--sp-text-2);
+}
+
+/* The banner sits in the text column here, so it has the corners of a card. */
+.draft > div {
+  padding-inline: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+.text > section {
+  margin-top: var(--sp-space-64);
+}
+
+.text > section > * + * {
+  margin-top: var(--sp-space-16);
+}
+
+.text > section > h2 + * {
+  margin-top: var(--sp-space-24);
+}
+
+.text > section > h3 {
+  margin-top: var(--sp-space-48);
+}
+
+/* A clause's number hangs in the margin of its own text, so the numbers read down one line. */
+.clause {
+  scroll-margin-top: var(--sp-space-32);
+}
+
+.clause,
+.list[data-marked] li {
+  display: grid;
+  grid-template-columns: var(--sp-space-48) minmax(0, 1fr);
+}
+
+.number {
+  color: var(--sp-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The clause or section a link led to. */
+.clause:target {
+  border-radius: var(--sp-radius-sm);
+  background-color: var(--sp-surface-2);
+  box-shadow: 0 0 0 var(--sp-space-8) var(--sp-surface-2);
+}
+
+.list {
+  display: grid;
+  gap: var(--sp-space-8);
+  padding-left: var(--sp-space-48);
+}
+
+.list:not([data-marked]) li {
+  padding-left: var(--sp-space-4);
+}
+
+.list[data-marked] {
+  list-style: none;
+}
+
+.list[data-marked] li {
+  grid-template-columns: var(--sp-space-32) minmax(0, 1fr);
+}
+
+@media (max-width: 767px) {
+  .list {
+    padding-left: var(--sp-space-24);
+  }
+
+  .list[data-marked] {
+    padding-left: 0;
+  }
+}
+
+.blank {
+  padding: 0 var(--sp-space-4);
+  border-radius: var(--sp-radius-sm);
+  background-color: color-mix(in srgb, var(--sp-warning) 14%, var(--sp-surface-1));
+  color: var(--sp-text);
+}
+
+/*
+ * Tables: rules between rows only. Where the columns do not fit (a phone, or more than four), each
+ * row is stacked: its first cell is its title, and each other cell says which column it is.
+ */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: var(--sp-space-12) var(--sp-space-16) var(--sp-space-12) 0;
+  border-bottom: 1px solid var(--sp-border);
+  text-align: left;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th {
+  font-weight: 600;
+}
+
+.table tr > :last-child {
+  padding-right: 0;
+}
+
+.table[data-stacked],
+.table[data-stacked] tbody {
+  display: block;
+}
+
+.table[data-stacked] thead {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.table[data-stacked] tbody tr {
+  display: grid;
+  gap: var(--sp-space-12) var(--sp-space-24);
+  padding: var(--sp-space-16) 0;
+  border-bottom: 1px solid var(--sp-border);
+}
+
+.table[data-stacked] tbody tr > * {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.table[data-stacked] tbody th {
+  grid-column: 1 / -1;
+}
+
+.table[data-stacked] td[data-label]::before {
+  content: attr(data-label);
+  display: block;
+  color: var(--sp-text-3);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .table[data-stacked] tbody tr {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .table tbody tr {
+    display: grid;
+    gap: var(--sp-space-12);
+    padding: var(--sp-space-16) 0;
+    border-bottom: 1px solid var(--sp-border);
+  }
+
+  .table tbody tr > * {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--sp-text-3);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+}
+
+/* "On this page": folded under the text's head, or beside the text from xl. */
+.folded {
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+.folded summary {
+  padding: var(--sp-space-12) var(--sp-space-16);
+  border-radius: var(--sp-radius-md);
+  cursor: pointer;
+}
+
+.folded .contents {
+  padding: 0 var(--sp-space-16) var(--sp-space-16);
+}
+
+.beside {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .page[data-listed] .folded {
+    display: none;
+  }
+
+  .beside {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    position: sticky;
+    top: var(--sp-space-48);
+    overflow-y: auto;
+    max-height: calc(100dvh - 2 * var(--sp-space-48));
+  }
+
+  .page[data-listed] .text {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .beside > p {
+    margin: 0 0 var(--sp-space-8);
+    padding-left: var(--sp-space-16);
+    color: var(--sp-text-3);
+  }
+}
+
+.contents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contents a {
+  display: grid;
+  grid-template-columns: var(--sp-space-32) minmax(0, 1fr);
+  padding: var(--sp-space-4) var(--sp-space-8) var(--sp-space-4) var(--sp-space-16);
+  border-left: 2px solid var(--sp-border);
+  color: var(--sp-text-2);
+  text-decoration: none;
+  transition:
+    color var(--sp-dur-s) var(--sp-ease-out),
+    border-color var(--sp-dur-s) var(--sp-ease-out);
+}
+
+.contents a > :only-child {
+  grid-column: 1 / -1;
+}
+
+.contents a:hover {
+  color: var(--sp-text);
+}
+
+.contents a[aria-current] {
+  border-left-color: var(--sp-accent);
+  color: var(--sp-text);
+}
+
+.contentsNumber {
+  color: var(--sp-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* `/terms`: every text, one a row. */
+.index {
+  display: grid;
+  gap: var(--sp-space-32);
+  margin: var(--sp-space-48) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.index li {
+  display: grid;
+  gap: var(--sp-space-4);
+}
+
+.index h2,
+.index p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--sp-text-2);
+}

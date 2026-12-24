@@ -4,10 +4,11 @@ One page for when something is wrong (plan 3.8). Details: docs/infra.md, docs/db
 
 ## Kill switches
 
-Every switch is on (the feature runs) until an owner turns it off. Change one in the console
-(Kill switches, `/console/switches`, with a reason) or, signed in to the console with a passkey:
-`POST /console/api/switches/<name>` with `{"on": false, "reason": "..."}`. A reason is required,
-every change is in the audit log, and every service sees it within 10 seconds.
+Every switch is on (the feature runs) until an owner turns it off, except `signups_open`, which is
+off in production until an owner opens sign-ups. Change one in the console (Kill switches,
+`/console/switches`) or, signed in there: `POST /console/api/switches/<name>` with
+`{"on": false, "reason": "..."}`. A reason is required, every change is in the audit log, and every
+service sees it within 10 seconds.
 
 | Switch            | Off means                                                                     |
 | ----------------- | ----------------------------------------------------------------------------- |
@@ -18,6 +19,7 @@ every change is in the audit log, and every service sees it within 10 seconds.
 | `checkout:horror` | Checkout for the horror game is closed                                        |
 | `checkout:cozy`   | Checkout for the cozy platformer is closed                                    |
 | `checkout:szr`    | Checkout for SZR racing is closed                                             |
+| `signups_open`    | Nobody new can join; creators still sign in                                   |
 
 A new game gets its `checkout:<slug>` switch in the migration that adds it; until then its
 checkout counts as paused.
@@ -34,13 +36,12 @@ paused wave or the switch go once it runs; one that may already have reached Res
 ## Status banner
 
 The one sentence under the header on every page, for an incident or maintenance. Show it from
-the console (Kill switches, Status banner: message, level, link, then a reason), or with
+the console (Kill switches, Status banner), or with
 `POST /console/api/status-banner` and `{"banner": {"message": "...", "level": "info" | "warning" |
 "danger", "link": "/status"}, "reason": "..."}`; hide it with `{"banner": null, "reason": "..."}`.
 The row is `status_banner` in `runtime_switches`. Keep the message to one plain sentence; the link
-is a path on the site or an https URL, shown as "Details". Every layout (public pages, dashboard,
-console) shows it within 10 seconds; info and warning can be dismissed per page view, danger
-cannot. Say whether money moved, as errors do ("Payouts are running late today. Nothing is lost.").
+is a path on the site or an https URL, shown as "Details". Every layout shows it within 10
+seconds; info and warning can be dismissed, danger cannot. Say whether money moved, as errors do ("Payouts are running late today. Nothing is lost.").
 
 ## Roll back a deploy
 
@@ -60,8 +61,9 @@ delete or re-sign an old manifest.
 
 - **Keyrings** (`IP_HASH_KEYS`, `ACCOUNT_HASH_KEYS`, `SEALING_KEYS`): generate the next version
   (`node -e "console.log('2:' + require('node:crypto').randomBytes(32).toString('base64'))"`), put
-  it first in the list, deploy, and drop the old version once the new one has been current for 35
-  days (docs/secrets.md).
+  it first in the list and deploy. Drop an old `IP_HASH_KEYS` version after 35 days. Keep every
+  old version of the other two: without it, stored bank details and replies cannot be read, and
+  unsubscribe links in sent email stop working (docs/secrets.md).
 - **Provider keys** (Resend, Stripe, Turnstile, Sentry): create the new key at the provider, set it
   in App Platform, deploy, then revoke the old key.
 - **`RESEND_WEBHOOK_SECRET`**: rotate in Resend, set the new value, deploy at once; deliveries in

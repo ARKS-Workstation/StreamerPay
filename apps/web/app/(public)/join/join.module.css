@@ -42,3 +42,13 @@
 .buttons [data-provider] {
   width: 100%;
 }
+
+/* While sign-ups are closed: what is so, and the way in for a creator who has an account. */
+.closed {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.closed p {
+  margin: 0;
+}

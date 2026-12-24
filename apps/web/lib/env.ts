@@ -1,15 +1,15 @@
 import {
   baseEnvironmentSchema,
-  companyEnvironmentSchema,
-  companyIdentity,
   googleEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
+  siteCompany,
+  siteCompanyEnvironmentSchema,
   twitchEnvironmentSchema,
   youTubeEnvironmentSchema,
-  type CompanyIdentity,
   type ServiceEnvironment,
+  type SiteCompany,
 } from '@sp/config';
 import { loadKeyrings } from '@sp/domain';
 
@@ -21,11 +21,11 @@ export function webEnvironment(): ServiceEnvironment {
   return cached;
 }
 
-let company: CompanyIdentity | undefined;
+let company: SiteCompany | undefined;
 
-/** The company's legal name and postal address, for the public footer (design 7.3). */
-export function webCompany(): CompanyIdentity {
-  company ??= companyIdentity(loadEnvironment(companyEnvironmentSchema));
+/** The company as the footer, About, Contact and the legal texts show it (design 7.3). */
+export function webCompany(): SiteCompany {
+  company ??= siteCompany(loadEnvironment(siteCompanyEnvironmentSchema));
   return company;
 }
 
@@ -43,7 +43,7 @@ export function checkWebStartup(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): void {
   loadEnvironment(baseEnvironmentSchema, { ...env });
-  loadEnvironment(companyEnvironmentSchema, { ...env });
+  loadEnvironment(siteCompanyEnvironmentSchema, { ...env });
   loadEnvironment(twitchEnvironmentSchema, { ...env });
   loadEnvironment(googleEnvironmentSchema, { ...env });
   loadEnvironment(youTubeEnvironmentSchema, { ...env });

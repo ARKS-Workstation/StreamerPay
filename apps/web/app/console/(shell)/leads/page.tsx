@@ -6,6 +6,8 @@ import {
   listLeads,
   listSwitches,
   listWaves,
+  signupsOpenByDefault,
+  storedSignups,
   waveSizeRange,
   waveStarts,
   waveStatus,
@@ -20,6 +22,7 @@ import { ScheduleWave, WaveTable, type WaveRow } from '../../../../console-ui/wa
 import waves from '../../../../console-ui/waves.module.css';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
+import { webEnvironment } from '../../../../lib/env';
 import { readerDateContext } from '../../../../lib/reader';
 
 export const metadata: Metadata = { title: 'Leads · Console · StreamerPay' };
@@ -59,8 +62,9 @@ export default async function LeadsPage({
   const query = await searchParams;
   const status = LEAD_STATUSES.find((s) => s === query.status);
   const before = typeof query.before === 'string' ? query.before : undefined;
-  const [list, waiting, switches, starts, dates, leads, counts] = await Promise.all([
+  const [list, signups, waiting, switches, starts, dates, leads, counts] = await Promise.all([
     listWaves(sql),
+    storedSignups(sql, signupsOpenByDefault(webEnvironment().APP_ENV)),
     leadsWaitingForWave(sql),
     listSwitches(sql),
     waveStarts(sql),
@@ -139,6 +143,13 @@ export default async function LeadsPage({
           level="warning"
           message="Lead waves are paused with the kill switch: nothing goes out until it is back on. "
           link={{ href: '/console/switches', label: 'Kill switches' }}
+        />
+      )}
+      {signups.isOn ? null : (
+        <Banner
+          level="warning"
+          message="Sign-ups are closed: a streamer who follows an email’s link can’t join yet. "
+          link={{ href: '/console/switches', label: 'Open sign-ups' }}
         />
       )}
       <section className={styles.section} aria-labelledby="waves">

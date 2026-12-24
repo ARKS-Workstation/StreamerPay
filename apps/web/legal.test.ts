@@ -1,0 +1,324 @@
+import { siteCompany, siteCompanyEnvironmentSchema, terms } from '@sp/config';
+import { formatMoney } from '@sp/ui/format';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import {
+  checkLegalTexts,
+  LEGAL_NAMES,
+  LEGAL_PLACES,
+  legalText,
+  legalTexts,
+  POLICIES,
+  slotValues,
+} from './lib/legal';
+import {
+  curly,
+  linkReferences,
+  parseLegalDocument,
+  type Block,
+  type Inline,
+} from './lib/legal-document';
+
+const head = (over: Record<string, string> = {}) =>
+  [
+    '---',
+    ...Object.entries({
+      document: 'sample',
+      title: 'Sample Terms',
+      version: "'1.0'",
+      status: 'draft',
+      updated: "'2027-01-10'",
+      summary: 'What this is.',
+      ...over,
+    }).map(([name, value]) => `${name}: ${value}`),
+    '---',
+    '',
+  ].join('\n');
+const parse = (body: string, over: Record<string, string> = {}) =>
+  parseLegalDocument('sample.md', `${head(over)}\n${body}\n`);
+
+/** The words a reader sees, with slots by name. */
+const plain = (parts: readonly Inline[]): string =>
+  parts.map((p) => (p.kind === 'slot' ? `{${p.name}}` : p.text)).join('');
+
+describe('reading a legal text (M1a.28)', () => {
+  it('reads sections, clauses, lists, tables, slots and links, and leaves the questions out', () => {
+    const document = parse(
+      [
+        '## 1. Who we are',
+        '',
+        '**1.1** We are {{company.legal_name}}. "You" means **you**.',
+        '',
+        '> [LAWYER] Is this right?',
+        '',
+        '**1.2** We keep:',
+        '',
+        '- (a) your email;',
+        '- (b) your [settings](/settings).',
+        '',
+        '### Part A. Figures',
+        '',
+        '| What | How much |',
+        '| ---- | -------- |',
+        '| Fee  | $0.00    |',
+        '',
+        'See https://example.org/terms.',
+        '',
+        '> [OWNERS] Do you agree?',
+      ].join('\n'),
+    );
+    expect(document).toMatchObject({
+      document: 'sample',
+      title: 'Sample Terms',
+      version: '1.0',
+      status: 'draft',
+      updated: '2027-01-10',
+      effective: null,
+      slots: ['company.legal_name'],
+      notes: [
+        { for: 'lawyer', text: 'Is this right?', about: '1.1' },
+        { for: 'owners', text: 'Do you agree?', about: '1.2' },
+      ],
+    });
+    const [section] = document.sections;
+    expect(section).toMatchObject({ id: 's1', number: '1', title: 'Who we are' });
+    expect(section?.blocks.map((b) => b.kind)).toEqual([
+      'clause',
+      'clause',
+      'list',
+      'heading',
+      'table',
+      'paragraph',
+    ]);
+    const [first, , list, , table, last] = section?.blocks ?? [];
+    expect(first).toMatchObject({ number: '1.1', id: 'c1-1' });
+    expect(first?.kind === 'clause' && first.text).toEqual([
+      { kind: 'text', text: 'We are ', strong: false },
+      { kind: 'slot', name: 'company.legal_name', strong: false },
+      { kind: 'text', text: '. “You” means ', strong: false },
+      { kind: 'text', text: 'you', strong: true },
+      { kind: 'text', text: '.', strong: false },
+    ]);
+    expect(list?.kind === 'list' && list.items.map((i) => [i.mark, plain(i.text)])).toEqual([
+      ['(a)', 'your email;'],
+      ['(b)', 'your settings.'],
+    ]);
+    expect(table?.kind === 'table' && table.rows.map((row) => row.map(plain))).toEqual([
+      ['Fee', '$0.00'],
+    ]);
+    // The full stop after an address is not part of it.
+    expect(last?.kind === 'paragraph' && last.text).toEqual([
+      { kind: 'text', text: 'See ', strong: false },
+      { kind: 'link', text: 'https://example.org/terms', href: 'https://example.org/terms' },
+      { kind: 'text', text: '.', strong: false },
+    ]);
+  });
+
+  it.each([
+    ['## 2. Starts at two', 'section 2 comes after section 0'],
+    ['## 1. One\n\n**2.1** Elsewhere.', 'clause 2.1 does not belong in section 1'],
+    ['## 1. One\n\n**1.1** Once.\n\n**1.1** Twice.', 'two clauses are numbered 1.1'],
+    ['# Title', 'a heading is ## or ###'],
+    ['1. A numbered list', 'this kind of line is not used'],
+    ['> A quote', 'a question starts with > [LAWYER] or > [OWNERS]'],
+    ['A {{Slot}}.', 'not a slot'],
+    ['An **open bold.', 'a ** is not closed'],
+    ['Some `code`.', 'only bold, links and slots'],
+    ['A <b>tag</b>.', 'only bold, links and slots'],
+    ['A [link](http://example.org).', 'a link goes to a page of ours or an https address'],
+    ['A [link](javascript:alert).', 'a link goes to a page of ours or an https address'],
+    ['| A | B |\n| - | - |\n| 1 |', 'this row has 1 cells, the head 2'],
+    ['| A | B |\n| 1 | 2 |', 'a table has a line of --- under its head'],
+  ])('refuses %j, naming the line', (body, message) => {
+    expect(() => parse(body)).toThrow(message);
+    expect(() => parse(body)).toThrow(/^sample\.md:\d+: /);
+  });
+
+  it('refuses settings it cannot use', () => {
+    expect(() => parse('', { status: 'ready' })).toThrow('status is draft or final');
+    expect(() => parse('', { updated: '10 January' })).toThrow('a day is written 2027-01-31');
+    expect(() => parse('', { status: 'final' })).toThrow('needs the setting effective');
+    expect(parse('', { status: 'final', effective: '2027-02-01' }).effective).toBe('2027-02-01');
+    expect(() => parseLegalDocument('sample.md', '## 1. No settings')).toThrow('starts with ---');
+  });
+
+  it('writes quotes and apostrophes as they are read', () => {
+    expect(curly(`"Don't", she said ("it's 'fine'").`)).toBe('“Don’t”, she said (“it’s ‘fine’”).');
+  });
+
+  it('links a reference to its clause, here or in another text, and refuses one to nothing', () => {
+    const other = parse('## 1. A\n\n**1.1** One.\n\n## 2. B', { title: 'Other Policy' });
+    const link = (sentence: string) => {
+      const main = parse(`## 1. A\n\n**1.1** ${sentence}\n\n**1.2** Two.`);
+      const linked = linkReferences(
+        { main, other },
+        {
+          main: { path: '/main', title: 'Sample Terms' },
+          other: { path: '/other', title: 'Other Policy' },
+        },
+      ).main;
+      const [clause] = linked.sections[0]?.blocks ?? [];
+      const parts = clause?.kind === 'clause' ? clause.text : [];
+      expect(plain(parts)).toBe(sentence);
+      return parts.flatMap((p) => (p.kind === 'link' ? [[p.text, p.href]] : []));
+    };
+    expect(link('See clauses 1.1 (b) and 1.2, and section 1.')).toEqual([
+      ['1.1', '#c1-1'],
+      ['1.2', '#c1-2'],
+      ['1', '#s1'],
+    ]);
+    expect(link('Section 2 of the Other Policy says so.')).toEqual([['2', '/other#s2']]);
+    expect(link('The Other Policy (clause 1.1) says so.')).toEqual([['1.1', '/other#c1-1']]);
+    expect(link('As in the Other Policy, section 1.')).toEqual([['1', '/other#s1']]);
+    expect(link('Section 1 of these terms and section 2 of the Other Policy.')).toEqual([
+      ['1', '#s1'],
+      ['2', '/other#s2'],
+    ]);
+    expect(() => link('See clause 9.9.')).toThrow(
+      '"clause 9.9" points at 9.9, which is not in main',
+    );
+    expect(() => link('See section 7 of the Other Policy.')).toThrow('which is not in other');
+    expect(() => link('See section 1 of the Old Policy.')).toThrow('names a text there is none of');
+  });
+});
+
+describe('the texts in content/legal (plan 9.1, 17.2)', () => {
+  const company = siteCompany(
+    siteCompanyEnvironmentSchema.parse({
+      APP_ENV: 'test',
+      COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
+      COMPANY_POSTAL_ADDRESS: 'Storgatan 1, 111 22 Stockholm, Sweden',
+      COMPANY_CONTACT_EMAIL: 'hello@streamerpay.test',
+    }),
+  );
+
+  it('all read, with every reference and slot leading somewhere', () => {
+    const documents = legalTexts();
+    expect(Object.keys(documents).sort()).toEqual([...LEGAL_NAMES].sort());
+    expect(checkLegalTexts('production', company)).toEqual(
+      LEGAL_NAMES.filter((name) => documents[name].status === 'draft'),
+    );
+    for (const name of POLICIES) {
+      expect(documents[name].sections.length, name).toBeGreaterThan(5);
+      expect(documents[name].summary.length, name).toBeLessThanOrEqual(220);
+    }
+  });
+
+  it('show a blank for what the owners have not given yet, and never put one in a final text', () => {
+    const fill = slotValues(null, company, 'https://streamerpay.test');
+    expect(fill('company.legal_name')).toEqual({ kind: 'text', value: 'StreamerPay Games AB' });
+    // Until it has its own address, privacy questions go to the contact address.
+    expect(fill('company.privacy_email')).toEqual({
+      kind: 'link',
+      value: 'hello@streamerpay.test',
+      href: 'mailto:hello@streamerpay.test',
+    });
+    expect(fill('company.vat_id')).toEqual({ kind: 'blank', label: 'VAT or tax number' });
+    expect(fill('effective_date')).toEqual({ kind: 'blank', label: 'start date' });
+    expect(slotValues('2027-02-01', company, 'x')('effective_date')).toEqual({
+      kind: 'text',
+      value: '1 February 2027',
+    });
+    expect(() => fill('company.owner')).toThrow('no slot is called company.owner');
+
+    const documents = legalTexts();
+    const final = {
+      ...documents,
+      buyer: { ...documents.buyer, status: 'final' as const, effective: '2027-02-01' },
+    };
+    expect(() => checkLegalTexts('production', company, final)).toThrow(
+      /^buyer\.md is final but still needs: .*registration number/,
+    );
+    const everything = {
+      ...company,
+      country: 'Sweden',
+      registrationNumber: '559000-0000',
+      vatId: 'SE559000000001',
+      governingLaw: 'Sweden',
+      courts: 'the district court of Stockholm',
+    };
+    expect(checkLegalTexts('production', everything, final)).not.toContain('buyer');
+  });
+
+  /** The figures the Creator Terms list in one place (Schedule 2), by name. */
+  const figures = () => {
+    const schedule = legalText('creator').sections.find((s) => s.title.startsWith('Schedule 2'));
+    const tables = (schedule?.blocks ?? []).filter(
+      (b): b is Extract<Block, { kind: 'table' }> => b.kind === 'table',
+    );
+    return new Map(
+      tables.flatMap((t) => t.rows.map((row) => [plain(row[0] ?? []), plain(row[1] ?? [])])),
+    );
+  };
+  const percent = (bps: number) => `${bps / 100}%`;
+  const dollars = (cents: number) => formatMoney(BigInt(cents));
+
+  it('state the money and time terms exactly as the code runs them', () => {
+    const [horror] = terms.games;
+    const share = 'of each sale after sales tax and card fees';
+    const expected: [figure: string, starts: string][] = [
+      ['Your Commission', `${percent(terms.creator_bps)} ${share}`],
+      ['Your Commission on a boosted sale', `${percent(terms.boost_creator_bps)} ${share}`],
+      ['Number of boosted sales', `${terms.boost_sales}, each from a different Buyer`],
+      ['Referral share', `${percent(terms.referral_bps)} ${share}`],
+      ['StreamerPay’s share when nobody invited you', `${percent(terms.platform_bps)} ${share}`],
+      ['Buyer’s discount with your Code', `${percent(terms.code_discount_bps)} off`],
+      ['List price of the horror game', dollars(horror?.list_price_cents ?? 0)],
+      ['Refund Window', `${horror?.refund_window_days} days`],
+      [
+        'Playtime limit for a change-of-mind refund',
+        `Less than ${(horror?.refund_max_play_minutes ?? 0) / 60} hours`,
+      ],
+      ['First payout, minimum amount', dollars(terms.first_payout_min_cents)],
+      ['First payout, age of the sales', `At least ${terms.first_payout_min_age_days} days`],
+      ['First payout, number of Different Buyers', `At least ${terms.first_payout_min_buyers}`],
+      ['Later payouts, minimum amount', dollars(terms.payout_min_cents)],
+      ['Recap emails', `At most ${terms.recap_max_per_day} a day`],
+      ['Tips from us', `At most 1 in any ${terms.nudge_min_gap_days} days`],
+      ['Correcting a referral', `Within ${terms.referral_correction_days} days of sign-up`],
+    ];
+    const stated = figures();
+    for (const [figure, starts] of expected) {
+      expect(stated.get(figure), figure).toMatch(
+        new RegExp(`^${starts.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+      );
+    }
+  });
+
+  it('never call the commission a share of the price, or promise an income', () => {
+    for (const name of LEGAL_NAMES) {
+      const text = JSON.stringify(legalText(name));
+      expect(text, name).not.toMatch(/\d+% of the price/i);
+      expect(text, name).not.toMatch(/passive income|guaranteed (?:income|earnings)|get rich/i);
+    }
+  });
+
+  it('are at the addresses their files name, and `/terms` lists all but About and Contact', () => {
+    expect(new Set(LEGAL_NAMES.map((name) => LEGAL_PLACES[name].path)).size).toBe(
+      LEGAL_NAMES.length,
+    );
+    expect([...POLICIES, 'about', 'contact'].sort()).toEqual([...LEGAL_NAMES].sort());
+  });
+
+  describe('in the running app', () => {
+    beforeAll(() => {
+      vi.stubEnv('APP_ENV', 'test');
+      vi.stubEnv('COMPANY_LEGAL_NAME', 'StreamerPay Games AB');
+      vi.stubEnv('COMPANY_POSTAL_ADDRESS', 'Storgatan 1, 111 22 Stockholm, Sweden');
+      vi.stubEnv('COMPANY_CONTACT_EMAIL', 'hello@streamerpay.test');
+    });
+    afterAll(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('take the company and the site’s address from the settings', () => {
+      const fill = slotValues(null);
+      expect(fill('company.contact_email')).toMatchObject({ value: 'hello@streamerpay.test' });
+      expect(fill('site.origin')).toEqual({
+        kind: 'link',
+        value: 'http://localhost:3000',
+        href: '/',
+      });
+    });
+  });
+});

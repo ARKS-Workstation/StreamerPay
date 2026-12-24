@@ -1,4 +1,11 @@
-import { listFounders, listSwitches, storedBanner } from '@sp/db';
+import {
+  listFounders,
+  listSwitches,
+  SIGNUPS_OPEN,
+  signupsOpenByDefault,
+  storedBanner,
+  storedSignups,
+} from '@sp/db';
 import { formatDate } from '@sp/ui/format';
 import type { Metadata } from 'next';
 
@@ -8,6 +15,8 @@ import styles from '../../../../console-ui/console.module.css';
 import { SwitchRows } from '../../../../console-ui/switch-rows';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
+import { webEnvironment } from '../../../../lib/env';
+import { LEGAL_PLACES, legalTexts } from '../../../../lib/legal';
 import { readerDateContext } from '../../../../lib/reader';
 
 export const metadata: Metadata = { title: 'Kill switches · Console · StreamerPay' };
@@ -28,9 +37,10 @@ const planOrder = (name: string) => {
 export default async function SwitchesPage() {
   await requireConsoleViewer();
   const sql = webSql();
-  const [switches, banner, founders, dates] = await Promise.all([
+  const [switches, banner, signups, founders, dates] = await Promise.all([
     listSwitches(sql),
     storedBanner(sql),
+    storedSignups(sql, signupsOpenByDefault(webEnvironment().APP_ENV)),
     listFounders(sql),
     readerDateContext(),
   ]);
@@ -39,6 +49,14 @@ export default async function SwitchesPage() {
     by
       ? `Changed ${formatDate(at, dates)} by ${email.get(by) ?? 'a former owner'}`
       : `Since ${formatDate(at, dates)}`;
+  // What a new streamer agrees to and is told; both should be final before anyone joins (17.2).
+  const texts = legalTexts();
+  const drafts = (['creator', 'privacy'] as const).filter((name) => texts[name].status === 'draft');
+  const draftNote =
+    drafts.length === 0
+      ? ''
+      : ` The ${drafts.map((name) => LEGAL_PLACES[name].title).join(' and the ')} ${drafts.length > 1 ? 'are still drafts' : 'is still a draft'}.`;
+  const signupCopy = switchCopy(SIGNUPS_OPEN);
   return (
     <div className={styles.page}>
       <h1 className="t-h2">Kill switches</h1>
@@ -59,6 +77,34 @@ export default async function SwitchesPage() {
               isOn: s.isOn,
               changed: changed(s.changedAt, s.changedBy),
             }))}
+        />
+      </section>
+      <section className={styles.section} aria-labelledby="signups">
+        <h2 className="t-h3" id="signups">
+          Sign-ups
+        </h2>
+        <p className={`t-body ${styles.muted}`}>
+          Whether new streamers can join. In production they start closed.{draftNote}
+        </p>
+        <SwitchRows
+          label="Sign-ups"
+          rows={[
+            {
+              name: SIGNUPS_OPEN,
+              ...signupCopy,
+              running: signups.isOn ? signupCopy.running : `${signupCopy.running}${draftNote}`,
+              isOn: signups.isOn,
+              changed: signups.changedBy
+                ? changed(signups.changedAt, signups.changedBy)
+                : 'Not set yet',
+              words: {
+                on: 'Open',
+                off: 'Closed',
+                turnOn: 'Open sign-ups',
+                turnOff: 'Close sign-ups',
+              },
+            },
+          ]}
         />
       </section>
       <section className={styles.section} aria-labelledby="banner">

@@ -16,6 +16,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  AFTER_SIGN_IN_PATH,
   googlePlatform,
   joinWith,
   signInProblemText,
@@ -104,12 +105,15 @@ describe('sign-in routes (plan 9.1)', () => {
     await app.end({ timeout: 5 });
   });
 
+  /** Whether sign-ups are open (M1a.28). */
+  let open = true;
   const deps =
     (platform: SignInPlatform | null): (() => SignInDeps) =>
     () => ({
       sql: app,
       sealing,
       platform,
+      signupsOpen: async () => open,
       sessions: createSessionStore(app),
       clock: () => NOW,
     });
@@ -251,6 +255,32 @@ describe('sign-in routes (plan 9.1)', () => {
       fakeTwitch({ user: { ...who, email: `other${n}@example.com` } }),
     ).callback(callback({ code: 'c7', state: again.state }, again.nonce));
     expect(response.headers.get('location')).toBe('/join?signin=channel_taken&with=twitch');
+  });
+
+  it('while sign-ups are closed, signs a creator in and sends anyone new back', async () => {
+    const who = account();
+    const first = started();
+    await twitchRoutes(fakeTwitch({ user: who })).callback(
+      callback({ code: 'c8', state: first.state }, first.nonce),
+    );
+    open = false;
+    try {
+      const again = started();
+      const back = await twitchRoutes(fakeTwitch({ user: who })).callback(
+        callback({ code: 'c9', state: again.state }, again.nonce),
+      );
+      expect(back.headers.get('location')).toBe(AFTER_SIGN_IN_PATH);
+      expect(back.headers.getSetCookie().join()).toContain('__Host-sp_session=');
+
+      const stranger = started();
+      const refused = await twitchRoutes(fakeTwitch({ user: account() })).callback(
+        callback({ code: 'c10', state: stranger.state }, stranger.nonce),
+      );
+      expect(refused.headers.get('location')).toBe('/join?signin=not_open&with=twitch');
+      expect(refused.headers.getSetCookie().join()).not.toContain('__Host-sp_session=');
+    } finally {
+      open = true;
+    }
   });
 
   it('signs a Google account in with no channel or code yet, on one PKCE secret', async () => {

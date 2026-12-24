@@ -20,6 +20,12 @@ export function switchCopy(name: string): SwitchCopy {
     };
   }
   const known: Record<string, SwitchCopy> = {
+    signups_open: {
+      label: 'Sign-ups',
+      running: 'New streamers can join with Twitch or Google.',
+      pausing:
+        'The join page shows no sign-in buttons, and nobody new can join. Creators who have an account can still sign in.',
+    },
     lead_waves: {
       label: 'Lead waves',
       running: 'Scheduled lead emails go out in waves.',

@@ -30,11 +30,14 @@ export function Banner({
   message,
   link,
   dismissLabel = 'Dismiss',
+  dismissible = level !== 'danger',
 }: {
   level: BannerLevel;
   message: string;
   link?: { href: string; label: string };
   dismissLabel?: string;
+  /** False for one that is true of the page itself, like a draft's. */
+  dismissible?: boolean;
 }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
@@ -49,9 +52,9 @@ export function Banner({
         {message}
         {link ? <a href={link.href}>{link.label}</a> : null}
       </p>
-      {level === 'danger' ? null : (
+      {dismissible ? (
         <IconButton icon={X} label={dismissLabel} size="sm" onClick={() => setDismissed(true)} />
-      )}
+      ) : null}
     </div>
   );
 }

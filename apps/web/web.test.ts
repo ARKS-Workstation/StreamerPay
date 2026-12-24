@@ -102,7 +102,8 @@ describe('web start-up checks (instrumentation)', () => {
     ACCOUNT_HASH_KEYS: generateKeyEntry(1),
     SEALING_KEYS: generateKeyEntry(1),
     COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
-    COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
+    COMPANY_POSTAL_ADDRESS: 'Storgatan 1, 111 22 Stockholm, Sweden',
+    COMPANY_CONTACT_EMAIL: 'hello@streamerpay.com',
     // Creator sign-in (plan 9.1), required in production.
     TWITCH_CLIENT_ID: 'abcdefghij1234567890',
     TWITCH_CLIENT_SECRET: 'twitch-client-secret-0000',
@@ -126,11 +127,27 @@ describe('web start-up checks (instrumentation)', () => {
     // The public footer carries them (design 7.3).
     ['COMPANY_LEGAL_NAME', /COMPANY_LEGAL_NAME/],
     ['COMPANY_POSTAL_ADDRESS', /COMPANY_POSTAL_ADDRESS/],
+    ['COMPANY_CONTACT_EMAIL', /COMPANY_CONTACT_EMAIL/],
     ['TWITCH_CLIENT_ID', /TWITCH_CLIENT_ID/],
     ['GOOGLE_CLIENT_ID', /GOOGLE_CLIENT_ID/],
     ['YOUTUBE_API_KEY', /YOUTUBE_API_KEY/],
   ] as const)('stops the server without %s', (name, message) => {
     expect(() => checkWebStartup(without(name))).toThrow(message);
+  });
+
+  it.each([
+    ['COMPANY_LEGAL_NAME', 'Your company'],
+    ['COMPANY_LEGAL_NAME', '[TBD]'],
+    ['COMPANY_POSTAL_ADDRESS', 'Exempelgatan 1, 111 22 Stockholm, Sweden'],
+    ['COMPANY_CONTACT_EMAIL', 'hello@streamerpay.example'],
+    ['COMPANY_CONTACT_EMAIL', 'info@example.com'],
+    ['COMPANY_VAT_ID', 'xxxxx'],
+  ] as const)('stops a production server while %s is a placeholder', (name, value) => {
+    expect(() => checkWebStartup({ ...complete, [name]: value })).toThrow(
+      `${name} is malformed: still a placeholder`,
+    );
+    // Staging may run on made-up facts.
+    expect(() => checkWebStartup({ ...complete, APP_ENV: 'staging', [name]: value })).not.toThrow();
   });
 
   it('stops the server on a malformed key, naming it but never its value', () => {

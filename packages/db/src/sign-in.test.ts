@@ -5,6 +5,7 @@ import {
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
+  SignupsClosedError,
   type PlatformSignIn,
 } from './sign-in';
 import { useMigratedDatabase } from './test-helpers';
@@ -44,6 +45,7 @@ describe('signing a creator in from a platform', () => {
         name: `streamer${n}`,
       },
       lead: null,
+      signupsOpen: true,
       now: NOW,
       ...overrides,
     };
@@ -102,6 +104,34 @@ describe('signing a creator in from a platform', () => {
       'updated_at',
       'user_id',
     ]);
+  });
+
+  it('while sign-ups are closed, lets a creator in and keeps nothing of anyone new', async () => {
+    const creator = twitch();
+    const first = await signInCreator(app, creator);
+    expect(await signInCreator(app, { ...creator, signupsOpen: false })).toEqual({
+      ...first,
+      newCreator: false,
+    });
+    const fromButton = await lead(`early${n}@example.test`);
+    const stranger = twitch({ signupsOpen: false, lead: fromButton });
+    await expect(signInCreator(app, stranger)).rejects.toThrow(SignupsClosedError);
+    // A buyer is not a creator either, and stays as they were.
+    const buyer = twitch({ signupsOpen: false });
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized)
+      VALUES (${buyer.email.toLowerCase()}, ${buyer.email.toLowerCase()}) RETURNING id
+    `;
+    await expect(signInCreator(app, buyer)).rejects.toThrow(SignupsClosedError);
+    const [left] = await db.sql`
+      SELECT (SELECT count(*)::int FROM users WHERE email_normalized = ${stranger.email.toLowerCase()}) AS users,
+             (SELECT count(*)::int FROM oauth_identities
+              WHERE provider_subject IN (${stranger.subject}, ${buyer.subject})) AS identities,
+             (SELECT count(*)::int FROM creators WHERE user_id = ${user?.id ?? ''}) AS creators,
+             (SELECT status FROM leads WHERE id = ${fromButton.leadId}) AS lead,
+             (SELECT count(*)::int FROM funnel_events WHERE subject_id = ${fromButton.leadId}) AS events
+    `;
+    expect(left).toEqual({ users: 0, identities: 0, creators: 0, lead: 'in_sequence', events: 0 });
   });
 
   it('finds the same account on the next sign-in, refreshing the channel name and scopes', async () => {

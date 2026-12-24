@@ -93,9 +93,63 @@ function companyEnvironmentSchemaShape() {
   });
 }
 
-export const companyEnvironmentSchema = companyEnvironmentSchemaShape();
+export type CompanyEnvironment = z.infer<ReturnType<typeof companyEnvironmentSchemaShape>>;
 
-export type CompanyEnvironment = z.infer<typeof companyEnvironmentSchema>;
+/**
+ * A made-up company fact, typed to get a server going: an example name or street, a "to be
+ * decided", a template's brackets, or an address at a domain reserved for examples (RFC 2606).
+ */
+const PLACEHOLDER =
+  /\b(?:example|exempel\w*|placeholder|sample|dummy|lorem|tbd|tbc|todo|to be (?:added|confirmed|decided)|change ?me|your (?:company|name|address))\b|x{3,}|[[\]{}<>]|(?:\.(?:example|test|invalid|localhost|local)|\bexample\.(?:com|net|org))$/i;
+
+export const isPlaceholder = (value: string): boolean => PLACEHOLDER.test(value);
+
+/** In production, no company setting may hold a placeholder (plan 17.2, M1a.28). */
+function refusePlaceholders(env: Record<string, string | undefined>, context: z.RefinementCtx) {
+  if (env.APP_ENV !== 'production') return;
+  for (const [name, value] of Object.entries(env)) {
+    if (!name.startsWith('COMPANY_') || value === undefined || !isPlaceholder(value)) continue;
+    context.addIssue({
+      code: 'custom',
+      path: [name],
+      message: 'still a placeholder; production needs the real one',
+    });
+  }
+}
+
+const oneLine = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(2)
+    .max(max)
+    .regex(/^[^\r\n]+$/, 'one line');
+
+/**
+ * The company as the site shows it (design 7.3, plan 17.2): in the footer, on About and Contact
+ * and in the legal texts. The name, address and contact email are always needed. The rest depend
+ * on where the company is registered and what the owners' lawyer decides: until one is set, the
+ * draft texts show a marked blank for it, and a text that uses it cannot be final.
+ */
+export const siteCompanyEnvironmentSchema = companyEnvironmentSchemaShape()
+  .extend({
+    APP_ENV: z.enum(['development', 'test', 'staging', 'production']),
+    /** Where anyone can write to the company. */
+    COMPANY_CONTACT_EMAIL: z.email(),
+    /** For questions about personal data; the contact email until set. */
+    COMPANY_PRIVACY_EMAIL: z.email().optional(),
+    /** The country the company is registered in. */
+    COMPANY_COUNTRY: oneLine(60).optional(),
+    COMPANY_REGISTRATION_NUMBER: oneLine(60).optional(),
+    COMPANY_VAT_ID: oneLine(40).optional(),
+    /** Whose law the terms follow, as the texts write it: "The law of … applies". */
+    COMPANY_GOVERNING_LAW: oneLine(80).optional(),
+    /** Which courts hear a dispute: "the courts of …". */
+    COMPANY_COURTS: oneLine(120).optional(),
+  })
+  .superRefine(refusePlaceholders);
+
+export type SiteCompanyEnvironment = z.infer<typeof siteCompanyEnvironmentSchema>;
 
 /**
  * What sending email needs (plan 3.7): the company identity every commercial email carries, and
@@ -104,6 +158,7 @@ export type CompanyEnvironment = z.infer<typeof companyEnvironmentSchema>;
  */
 export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
   .extend({
+    APP_ENV: z.enum(['development', 'test', 'staging', 'production']).optional(),
     EMAIL_FROM_TRANSACTIONAL: mailbox,
     EMAIL_FROM_LEAD: mailbox,
     /** Unset only where mail goes to the in-memory transport (development and tests). */
@@ -120,7 +175,8 @@ export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
         message: 'must use a different subdomain from EMAIL_FROM_TRANSACTIONAL',
       });
     }
-  });
+  })
+  .superRefine(refusePlaceholders);
 
 export type EmailEnvironment = z.infer<typeof emailEnvironmentSchema>;
 
@@ -132,6 +188,30 @@ export interface CompanyIdentity {
 
 export function companyIdentity(env: CompanyEnvironment): CompanyIdentity {
   return { legalName: env.COMPANY_LEGAL_NAME, postalAddress: env.COMPANY_POSTAL_ADDRESS };
+}
+
+/** Everything the site can say about the company; null where the owners have not given it yet. */
+export interface SiteCompany extends CompanyIdentity {
+  contactEmail: string;
+  privacyEmail: string;
+  country: string | null;
+  registrationNumber: string | null;
+  vatId: string | null;
+  governingLaw: string | null;
+  courts: string | null;
+}
+
+export function siteCompany(env: SiteCompanyEnvironment): SiteCompany {
+  return {
+    ...companyIdentity(env),
+    contactEmail: env.COMPANY_CONTACT_EMAIL,
+    privacyEmail: env.COMPANY_PRIVACY_EMAIL ?? env.COMPANY_CONTACT_EMAIL,
+    country: env.COMPANY_COUNTRY ?? null,
+    registrationNumber: env.COMPANY_REGISTRATION_NUMBER ?? null,
+    vatId: env.COMPANY_VAT_ID ?? null,
+    governingLaw: env.COMPANY_GOVERNING_LAW ?? null,
+    courts: env.COMPANY_COURTS ?? null,
+  };
 }
 
 /**

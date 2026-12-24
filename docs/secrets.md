@@ -33,12 +33,30 @@ Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/con
 
 | Variable                   | Meaning                                                                                                              |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `COMPANY_LEGAL_NAME`       | The company's legal name, in every email footer and the site footer (web and worker).                                |
-| `COMPANY_POSTAL_ADDRESS`   | Its postal address on one line, in every email footer (commercial mail must carry it) and the site footer.           |
+| `COMPANY_LEGAL_NAME`       | The company's legal name, in every email footer (see "Company settings").                                            |
+| `COMPANY_POSTAL_ADDRESS`   | Its postal address on one line, in every email footer: commercial mail must carry it.                                |
 | `EMAIL_FROM_TRANSACTIONAL` | The sender for sign-in codes, receipts, payout and service messages, such as `StreamerPay <hello@mail.example.com>`. |
 | `EMAIL_FROM_LEAD`          | The sender for lead and launch mail, on a different subdomain from the transactional one (enforced).                 |
 
 The mailer (`createMailer` in `@sp/integrations`) sends each stream from its sender, with an idempotency key per message (Resend sends a key once within 24 hours, so a retried job never sends twice). Commercial mail (all lead mail, and launch mail to buyers) must carry the postal address and the unsubscribe link in both its HTML and text parts, and gets `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058); the mailer refuses it otherwise. Nothing is sent to an address suppressed for a bounce, a complaint or by a founder; an unsubscribe stops commercial mail, while transactional messages such as receipts still arrive. The base layout is `BaseLayout` in `@sp/emails`, rendered to HTML and text with `renderEmail`.
+
+## Company settings
+
+Who runs the site: the footer, `/about`, `/contact` and the legal texts in `content/legal/` (`siteCompanyEnvironmentSchema` in `@sp/config`, plan 17.2). The owners provide them (M1a.41). None is secret, but they are not written in this public repository. In production neither web nor the worker starts while one of them is still a placeholder, such as "Example AB" or an address at `example.com`.
+
+| Variable                      | Meaning                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `COMPANY_LEGAL_NAME`          | The legal name. Web and the worker need it to start.                                     |
+| `COMPANY_POSTAL_ADDRESS`      | The postal address, on one line. Web and the worker need it to start.                    |
+| `COMPANY_CONTACT_EMAIL`       | Where anyone can write to the company. Web needs it to start.                            |
+| `COMPANY_PRIVACY_EMAIL`       | For questions about personal data. Until it is set, the texts give the contact email.    |
+| `COMPANY_COUNTRY`             | The country the company is registered in.                                                |
+| `COMPANY_REGISTRATION_NUMBER` | The company registration number.                                                         |
+| `COMPANY_VAT_ID`              | The VAT or tax number.                                                                   |
+| `COMPANY_GOVERNING_LAW`       | Whose law the terms follow, as the texts write it. The owners' lawyer decides (M1a.44).  |
+| `COMPANY_COURTS`              | Which courts hear a dispute, as the texts write it. The owners' lawyer decides (M1a.44). |
+
+A legal text marked `status: draft` shows a marked blank for a setting that is missing. A text marked `status: final` must have every setting it uses, or production refuses to start.
 
 ## Backups
 

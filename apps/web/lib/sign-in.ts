@@ -8,6 +8,7 @@ import {
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
+  SignupsClosedError,
   type PlatformSignIn,
   type SessionStore,
   type SignedInCreator,
@@ -42,6 +43,7 @@ import {
 } from './join';
 import { requestLogger } from './log';
 import { startSession } from './session';
+import { signupsOpen } from './signups';
 
 /**
  * Creator sign-in with Twitch, or with Google for YouTube creators (plan 9.1, 10.6, P26).
@@ -73,6 +75,7 @@ export const SIGN_IN_PROBLEMS = [
   'unavailable',
   'channel_taken',
   'closed',
+  'not_open',
 ] as const;
 export type SignInProblem = (typeof SIGN_IN_PROBLEMS)[number];
 
@@ -97,6 +100,8 @@ export function signInProblemText(problem: SignInProblem, provider: JoinProvider
       return `This ${name} channel is already on another StreamerPay account. Sign in with the account that added it, or contact support.`;
     case 'closed':
       return `This ${name} account belonged to a closed StreamerPay account. Contact support to reopen it.`;
+    case 'not_open':
+      return `No StreamerPay account uses this ${name} account, and sign-ups aren’t open right now, so nothing was set up.`;
   }
 }
 
@@ -163,6 +168,8 @@ export interface SignInDeps {
   sealing: Keyring;
   /** Null when the platform's credentials are not set (development without the owners' app). */
   platform: SignInPlatform | null;
+  /** Whether someone new can join, or only sign in to an account they have. */
+  signupsOpen: () => Promise<boolean>;
   sessions?: SessionStore;
   clock?: () => Date;
 }
@@ -204,7 +211,7 @@ const webSignInDeps = (provider: JoinProvider) => (): SignInDeps => {
   sealing ??= loadKeyrings().sealing;
   let platform = platforms[provider];
   if (platform === undefined) platform = platforms[provider] = makePlatform[provider]();
-  return { sql: webSql(), sealing, platform, sessions: webSessionStore() };
+  return { sql: webSql(), sealing, platform, signupsOpen, sessions: webSessionStore() };
 };
 
 /** `/join`, with a platform's problem to show and the token and referral code to carry on. */
@@ -308,11 +315,13 @@ export function signInRoutes(
           scopes: account.scopes,
           channel: account.channel,
           lead: readLeadToken(deps.sealing, state.leadToken),
+          signupsOpen: await deps.signupsOpen(),
           now,
         });
       } catch (error) {
         if (error instanceof ChannelTakenError) return back('channel_taken');
         if (error instanceof ClosedAccountError) return back('closed');
+        if (error instanceof SignupsClosedError) return back('not_open');
         throw error;
       }
       const { setCookie } = await startSession(

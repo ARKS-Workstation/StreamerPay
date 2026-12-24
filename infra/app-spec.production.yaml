@@ -109,11 +109,33 @@ services:
       - key: YOUTUBE_API_KEY
         type: SECRET
         scope: RUN_TIME
-      # The public footer carries them (design 7.3), as every email does.
+      # Who runs the site (docs/secrets.md "Company settings"): the footer, About, Contact and the
+      # legal texts. The first three are needed to start; the rest once the texts are final.
       - key: COMPANY_LEGAL_NAME
         type: SECRET
         scope: RUN_TIME
       - key: COMPANY_POSTAL_ADDRESS
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_CONTACT_EMAIL
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_PRIVACY_EMAIL
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_COUNTRY
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_REGISTRATION_NUMBER
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_VAT_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_GOVERNING_LAW
+        type: SECRET
+        scope: RUN_TIME
+      - key: COMPANY_COURTS
         type: SECRET
         scope: RUN_TIME
   - name: api

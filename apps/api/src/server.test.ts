@@ -167,6 +167,7 @@ describe('api server (plan 3.1, 3.3, 3.6, 9.7)', () => {
       switches: {
         isPaused: async (name) => paused.has(name),
         statusBanner: async () => null,
+        signupsOpen: async () => true,
       },
       routes: (scope) => {
         scope.get('/t/alerts', async (request) => ({

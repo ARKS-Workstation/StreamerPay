@@ -60,9 +60,14 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
       'lead_waves',
       'overlay_alerts',
       'payout_drafting',
+      'signups_open',
       'status_banner',
     ]);
-    expect(rows.every((r) => r.is_on === (r.name !== 'status_banner'))).toBe(true);
+    // The banner starts hidden and sign-ups closed (0032); every kill switch starts running.
+    expect(rows.filter((r) => !r.is_on).map((r) => r.name)).toEqual([
+      'signups_open',
+      'status_banner',
+    ]);
     // Flipping one is a founder's audited change (0018, switches.test.ts), never a bare update.
     await expect(
       asApp(

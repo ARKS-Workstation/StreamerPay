@@ -31,12 +31,19 @@ const PAGES: readonly {
   unsubscribe?: UnsubscribeAddress;
   /** The review page of this step's seeded draft (`/console/messages/<id>`). */
   variantStep?: string;
+  /** Only what shows without scrolling. */
+  firstScreen?: boolean;
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
   { name: 'join', path: '/join' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
+  { name: 'terms', path: '/terms' },
+  // The longest text, as far down as one screen: its whole length would change with each edit.
+  { name: 'terms-creator', path: '/terms/creator', firstScreen: true },
+  { name: 'about', path: '/about' },
+  { name: 'contact', path: '/contact' },
   { name: 'public', path: '/dev/public' },
   { name: 'dashboard', path: '/dashboard/dev' },
   { name: 'console', path: '/console/dev', founder: true },
@@ -135,6 +142,7 @@ for (const theme of ['dark', 'light'] as const) {
       mask,
       unsubscribe,
       variantStep,
+      firstScreen,
     } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
@@ -178,7 +186,7 @@ for (const theme of ['dark', 'light'] as const) {
           await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await expect(page).toHaveScreenshot(`${name}-${width}-${theme}.png`, {
-          fullPage: true,
+          fullPage: !firstScreen,
           animations: 'disabled',
           caret: 'hide',
           stylePath: join(import.meta.dirname, 'support', 'screenshot.css'),

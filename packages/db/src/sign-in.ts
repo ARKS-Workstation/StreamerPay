@@ -29,6 +29,8 @@ export interface PlatformSignIn {
   channel: ProvedChannel | null;
   /** The lead a `/join?t=` token named, carried through the sign-in's state (T31, T34). */
   lead: { leadId: string; messageId: string } | null;
+  /** Whether a new creator may be made (the `signups_open` setting, M1a.28). */
+  signupsOpen: boolean;
   now: Date;
 }
 
@@ -39,6 +41,14 @@ export interface SignedInCreator {
   code: string | null;
   /** This sign-in made the creator. */
   newCreator: boolean;
+}
+
+/** Sign-ups are closed, and this sign-in would have made a new creator. */
+export class SignupsClosedError extends Error {
+  constructor() {
+    super('sign-ups are closed');
+    this.name = 'SignupsClosedError';
+  }
 }
 
 /** The account was closed: its platform identity cannot open a new one. */
@@ -70,6 +80,7 @@ export class ChannelTakenError extends Error {
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
  *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence; a token's
  *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34).
+ * While sign-ups are closed, only someone who is a creator already can sign in.
  * The account is made in one transaction; the code and the lead's engagement follow in their
  * own, and both are idempotent, so a sign-in that stops between them finishes at the next one.
  */
@@ -171,6 +182,8 @@ async function findOrMakeCreator(
   };
   const existing = await find();
   if (existing) return { creatorId: existing, newCreator: false };
+  // Nothing is kept of someone who cannot join: the user made above goes with the transaction.
+  if (!input.signupsOpen) throw new SignupsClosedError();
   // The handle as the code is made: the channel name and a free variant, or a neutral one.
   const name = input.channel?.name ?? '';
   const platform = input.channel?.platform ?? (input.provider === 'google' ? 'youtube' : 'twitch');

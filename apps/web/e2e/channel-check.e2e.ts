@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
 import { e2eState, withAdmin } from './support/db';
@@ -133,8 +133,15 @@ test('keeps what was typed and says what went wrong with a link', async ({ page 
   await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
   await expect(field(page)).toBeFocused();
   await expectNoAxeViolations(page);
-  // A link to something else entirely, and none at all.
+  // A link to something else entirely, and none at all. The words are the same as before, so wait
+  // for this answer itself: a press while the button is still working does nothing.
+  const answered = page.waitForResponse('**/join/channel/find');
   await find(page, 'https://twitch.tv/maya');
+  await answered;
+  await expect(page.getByRole('button', { name: 'Find my channel' })).not.toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
   await expect(page.locator('main form').getByText(notFound)).toBeVisible();
   await field(page).fill('');
   await field(page).press('Enter');
@@ -195,24 +202,27 @@ test('too many tries, a lost connection and an ended sign-in each say so', async
   await signedIn(page);
   await find(page, `youtube.com/@${mine.handle}`);
   const check = page.getByRole('button', { name: 'Check now' });
-  const answers = [
-    () => ({ status: 429, json: { status: 'rate_limited', retryAfterSeconds: 60 } }),
-    () => ({ status: 429, json: { status: 'rate_limited', retryAfterSeconds: 1500 } }),
+  const says = (words: string) =>
+    expect(page.getByRole('status').filter({ hasText: words })).toBeVisible();
+  // One route for them all, answering in turn: taking a route off and putting the next one on
+  // between two presses can let the second press through to the real server.
+  const answers: ((route: Route) => Promise<void>)[] = [
+    (route) =>
+      route.fulfill({ status: 429, json: { status: 'rate_limited', retryAfterSeconds: 60 } }),
+    (route) =>
+      route.fulfill({ status: 429, json: { status: 'rate_limited', retryAfterSeconds: 1500 } }),
+    (route) => route.abort(),
   ];
-  const words = [
-    'Too many tries. Wait a minute, then try again.',
-    'Too many tries. Wait 25 minutes, then try again.',
-  ];
-  for (const [i, answer] of answers.entries()) {
-    await page.route('**/join/channel/check', (route) => route.fulfill(answer()), { times: 1 });
-    await check.click();
-    await expect(page.getByRole('status').filter({ hasText: words[i] ?? '' })).toBeVisible();
-  }
-  await page.route('**/join/channel/check', (route) => route.abort(), { times: 1 });
+  await page.route('**/join/channel/check', (route) => {
+    const answer = answers.shift();
+    return answer ? answer(route) : route.continue();
+  });
   await check.click();
-  await expect(
-    page.getByRole('status').filter({ hasText: 'Can’t reach StreamerPay.' }),
-  ).toBeVisible();
+  await says('Too many tries. Wait a minute, then try again.');
+  await check.click();
+  await says('Too many tries. Wait 25 minutes, then try again.');
+  await check.click();
+  await says('Can’t reach StreamerPay.');
   await expectNoAxeViolations(page);
   await page.context().clearCookies();
   await check.click();

@@ -30,7 +30,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: shared,
-      testIgnore: ['**/banner.e2e.ts', '**/visual.e2e.ts'],
+      testIgnore: ['**/banner.e2e.ts', '**/signups.e2e.ts', '**/visual.e2e.ts'],
       dependencies: ['visual'],
     },
     // Screenshots rasterise the same on every machine: Skia's baseline CPU path (not one picked
@@ -53,7 +53,7 @@ export default defineConfig({
     {
       name: 'banner',
       use: shared,
-      testMatch: '**/banner.e2e.ts',
+      testMatch: ['**/banner.e2e.ts', '**/signups.e2e.ts'],
       dependencies: ['chromium'],
     },
   ],
@@ -76,6 +76,9 @@ export default defineConfig({
       SEALING_KEYS: key(),
       COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
       COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
+      COMPANY_CONTACT_EMAIL: 'hello@streamerpay.example',
+      // Not every fact, as before launch: the texts show a marked blank for the rest.
+      COMPANY_COUNTRY: 'Sweden',
       // The lead import's mail check answers as the fixture CSV expects, without DNS.
       LEAD_MAIL_CHECK: 'fixture',
     },

@@ -22,6 +22,15 @@ export type KillSwitch = (typeof KILL_SWITCHES)[number] | `checkout:${string}`;
 /** The row that holds the site's status banner. */
 export const STATUS_BANNER = 'status_banner';
 
+/**
+ * The row that says whether new streamers can sign up (M1a.28). It is a launch gate, not a kill
+ * switch: until a founder sets it, `signupsOpenByDefault` decides.
+ */
+export const SIGNUPS_OPEN = 'signups_open';
+
+/** Sign-ups start closed in production, where the legal texts must be final first (plan 17.2). */
+export const signupsOpenByDefault = (appEnv: string): boolean => appEnv !== 'production';
+
 export type BannerLevel = 'info' | 'warning' | 'danger';
 
 /** One sentence under the header in every layout (design 7.3 Banner). */
@@ -92,9 +101,28 @@ async function readAll(sql: postgres.Sql | postgres.TransactionSql): Promise<Swi
   `;
 }
 
-/** Every kill switch (not the banner), for the console. */
+const NOT_KILL_SWITCHES: ReadonlySet<string> = new Set([STATUS_BANNER, SIGNUPS_OPEN]);
+
+/** Every kill switch (not the banner or the sign-ups gate), for the console. */
 export async function listSwitches(sql: postgres.Sql): Promise<SwitchState[]> {
-  return (await readAll(sql)).filter((row) => row.name !== STATUS_BANNER).map(toState);
+  return (await readAll(sql)).filter((row) => !NOT_KILL_SWITCHES.has(row.name)).map(toState);
+}
+
+/** Open or closed: what a founder set, else `byDefault`. */
+const signupsState = (row: SwitchRow | undefined, byDefault: boolean): boolean => {
+  if (!row) throw new UnknownSwitchError(SIGNUPS_OPEN);
+  return row.changed_by === null ? byDefault : row.is_on;
+};
+
+/** The sign-ups gate as it now stands, for the console. */
+export async function storedSignups(sql: postgres.Sql, byDefault: boolean): Promise<SwitchState> {
+  const [row] = await sql<SwitchRow[]>`
+    SELECT name, is_on, changed_by, changed_at, message, level, link
+    FROM runtime_switches WHERE name = ${SIGNUPS_OPEN}
+  `;
+  const isOn = signupsState(row, byDefault);
+  if (!row) throw new UnknownSwitchError(SIGNUPS_OPEN);
+  return { ...toState(row), isOn };
 }
 
 /** The banner as stored, shown or not, for the console. */
@@ -148,7 +176,9 @@ export async function setSwitch(
       `;
       if (!before) throw new UnknownSwitchError(name);
       // Decided under the lock: a founder who lost a race to make the same change changes nothing.
-      if (before.is_on === on) {
+      // The sign-ups gate nobody has set yet stands at its default, so any choice is a change.
+      const unset = name === SIGNUPS_OPEN && before.changed_by === null;
+      if (before.is_on === on && !unset) {
         return { before: null, after: null, result: toState(before), unchanged: true };
       }
       const at = stampAfter(now, before.changed_at);
@@ -213,6 +243,8 @@ export interface SwitchReader {
   isPaused(name: KillSwitch): Promise<boolean>;
   /** The banner to show, or null. */
   statusBanner(): Promise<StatusBanner | null>;
+  /** Whether new streamers can sign up; `byDefault` stands until a founder sets it. */
+  signupsOpen(byDefault: boolean): Promise<boolean>;
 }
 
 /**
@@ -259,6 +291,9 @@ export function createSwitchReader(
     },
     async statusBanner() {
       return toBanner((await rows()).get(STATUS_BANNER));
+    },
+    async signupsOpen(byDefault) {
+      return signupsState((await rows()).get(SIGNUPS_OPEN), byDefault);
     },
   };
 }

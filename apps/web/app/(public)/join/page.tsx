@@ -1,8 +1,16 @@
 import { Banner, SignInButton } from '@sp/ui/components';
 import type { Metadata } from 'next';
 
-import { JOIN_START_PATH, joinLead, joinProvider, oneParam, referralCode } from '../../../lib/join';
+import {
+  JOIN_START_PATH,
+  joinLead,
+  joinProvider,
+  oneParam,
+  referralCode,
+  SIGN_IN_START_PATH,
+} from '../../../lib/join';
 import { signInProblem, signInProblemText } from '../../../lib/sign-in';
+import { signupsOpen } from '../../../lib/signups';
 import { moneyPitch } from '../../../storefront/pitch';
 import styles from './join.module.css';
 
@@ -34,7 +42,8 @@ export async function generateMetadata({
  * `/join/start`, which records a lead's engagement and starts that platform's sign-in, carrying
  * the token and a referral code (`ref`, kept for M1b.12). A sign-in that did not finish comes
  * back here with `signin` saying why and `with` which platform, shown above the buttons, with the
- * token and code kept.
+ * token and code kept. While sign-ups are closed (M1a.28) there are no buttons, only plain links
+ * for a creator who has an account.
  */
 export default async function JoinPage({ searchParams }: { searchParams: SearchParams }) {
   const query = await searchParams;
@@ -44,6 +53,7 @@ export default async function JoinPage({ searchParams }: { searchParams: SearchP
   const ref = referralCode(oneParam(query.ref));
   const problem = signInProblem(oneParam(query.signin));
   const tried = joinProvider(oneParam(query.with)) ?? 'twitch';
+  const open = await signupsOpen();
   const [first, ...rest] = moneyPitch().split(/(?<=\.)\s+/);
   return (
     <div className={styles.column}>
@@ -58,16 +68,27 @@ export default async function JoinPage({ searchParams }: { searchParams: SearchP
         ))}
       </section>
       {problem ? <Banner level="warning" message={signInProblemText(problem, tried)} /> : null}
-      <form method="post" action={JOIN_START_PATH} className={styles.buttons}>
-        {lead ? <input type="hidden" name="t" value={lead} /> : null}
-        {ref ? <input type="hidden" name="ref" value={ref} /> : null}
-        <SignInButton provider="twitch" submit={{ name: 'provider', value: 'twitch' }} />
-        <SignInButton
-          provider="google"
-          submit={{ name: 'provider', value: 'google' }}
-          caption="For YouTube creators"
-        />
-      </form>
+      {open ? (
+        <form method="post" action={JOIN_START_PATH} className={styles.buttons}>
+          {lead ? <input type="hidden" name="t" value={lead} /> : null}
+          {ref ? <input type="hidden" name="ref" value={ref} /> : null}
+          <SignInButton provider="twitch" submit={{ name: 'provider', value: 'twitch' }} />
+          <SignInButton
+            provider="google"
+            submit={{ name: 'provider', value: 'google' }}
+            caption="For YouTube creators"
+          />
+        </form>
+      ) : (
+        <section className={styles.closed} data-signups="closed">
+          <p className="t-h4">Sign-ups aren’t open right now.</p>
+          <p className="t-body">
+            Already have a StreamerPay account? Sign in with{' '}
+            <a href={SIGN_IN_START_PATH.twitch}>Twitch</a> or{' '}
+            <a href={SIGN_IN_START_PATH.google}>Google</a>.
+          </p>
+        </section>
+      )}
     </div>
   );
 }

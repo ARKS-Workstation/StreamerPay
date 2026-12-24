@@ -44,6 +44,7 @@ describe('the YouTube channel check', () => {
       scopes: ['openid'],
       channel: null,
       lead: null,
+      signupsOpen: true,
       now: NOW,
     });
     return made.creatorId;

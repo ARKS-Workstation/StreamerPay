@@ -48,6 +48,7 @@ const REQUIRED: Record<string, string[]> = {
     'SEALING_KEYS',
     'COMPANY_LEGAL_NAME',
     'COMPANY_POSTAL_ADDRESS',
+    'COMPANY_CONTACT_EMAIL',
   ],
   api: [
     'APP_ENV',

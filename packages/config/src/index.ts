@@ -14,8 +14,10 @@ export {
 } from './terms';
 export {
   backupEnvironmentSchema,
-  companyEnvironmentSchema,
   companyIdentity,
+  isPlaceholder,
+  siteCompany,
+  siteCompanyEnvironmentSchema,
   databaseCaCert,
   DEV_PUBLIC_ORIGIN,
   emailEnvironmentSchema,
@@ -31,6 +33,8 @@ export {
   type BaseEnvironment,
   type CompanyEnvironment,
   type CompanyIdentity,
+  type SiteCompany,
+  type SiteCompanyEnvironment,
   type EmailEnvironment,
   type GoogleEnvironment,
   type ServiceEnvironment,

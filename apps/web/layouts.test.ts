@@ -80,6 +80,7 @@ describe('environment strip (design 7.2 Ops console)', () => {
 describe('status banner read (plan 3.8)', () => {
   const reader = (statusBanner: SwitchReader['statusBanner']): SwitchReader => ({
     isPaused: async () => false,
+    signupsOpen: async () => true,
     statusBanner,
   });
 

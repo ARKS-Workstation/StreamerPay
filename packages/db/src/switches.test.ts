@@ -8,7 +8,9 @@ import {
   listSwitches,
   setStatusBanner,
   setSwitch,
+  signupsOpenByDefault,
   storedBanner,
+  storedSignups,
   UnknownSwitchError,
 } from './switches';
 import { useMigratedDatabase } from './test-helpers';
@@ -244,6 +246,37 @@ describe('the audit log and kill switches (plan 3.8, 14.2)', () => {
         ),
       ).toMatchObject({ link: 'https://status.streamerpay.example/incidents/42' });
       await setStatusBanner(app, null, { founderId, reason: 'x', now: tick() });
+    });
+  });
+
+  describe('the sign-ups gate (M1a.28)', () => {
+    it('stands at its default until a founder sets it, then at what they set', async () => {
+      expect(signupsOpenByDefault('production')).toBe(false);
+      expect(signupsOpenByDefault('staging')).toBe(true);
+      const read = (byDefault: boolean) =>
+        createSwitchReader(app, { ttlMs: 0 }).signupsOpen(byDefault);
+      expect([await read(true), await read(false)]).toEqual([true, false]);
+      expect(await storedSignups(app, true)).toMatchObject({ isOn: true, changedBy: null });
+      // It is no kill switch: the list of those leaves it out.
+      expect((await listSwitches(app)).map((s) => s.name)).not.toContain('signups_open');
+
+      // Closing sign-ups that are open only by default is a change, audited like any other.
+      const change = (on: boolean, reason: string) =>
+        setSwitch(app, 'signups_open', on, { founderId, reason, now: tick() });
+      expect(await change(false, 'Terms first')).toMatchObject({
+        isOn: false,
+        changedBy: founderId,
+      });
+      expect([await read(true), await read(false)]).toEqual([false, false]);
+      await change(true, 'The terms are final');
+      expect([await read(true), await read(false)]).toEqual([true, true]);
+      expect(await storedSignups(app, false)).toMatchObject({ isOn: true, changedBy: founderId });
+      // Setting it to what it is writes nothing.
+      await change(true, 'Again');
+      expect((await auditRows('runtime_switch:signups_open')).map((row) => row.reason)).toEqual([
+        'Terms first',
+        'The terms are final',
+      ]);
     });
   });
 

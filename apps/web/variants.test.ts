@@ -61,6 +61,7 @@ describe('variant review routes (plan 11.6)', () => {
     vi.stubEnv('PUBLIC_ORIGIN', ORIGIN);
     vi.stubEnv('COMPANY_LEGAL_NAME', 'StreamerPay Games AB');
     vi.stubEnv('COMPANY_POSTAL_ADDRESS', 'Storgatan 1, 111 22 Stockholm, Sweden');
+    vi.stubEnv('COMPANY_CONTACT_EMAIL', 'hello@streamerpay.example');
     await migrate(db.url);
     app = postgres(db.url, {
       prepare: false,
