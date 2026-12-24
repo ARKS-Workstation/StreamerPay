@@ -31,11 +31,11 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 - (a) "we", "us" and "our" mean {{company.legal_name}}, the company that runs StreamerPay and sells the games;
 - (b) "you" means the Buyer, the person who bought the Game from us;
 - (c) "StreamerPay" means the website, store, apps and services that we run;
-- (d) "Game" means a computer game that we sell as a download, with its updates;
+- (d) "Game" means a computer game that we sell as a download, with its updates and any playtest or early build of it;
 - (e) "Creator" means a streamer or video maker who has joined StreamerPay and has a Code;
 - (f) "Code" means a Creator's own code, such as MAYA, which gives a Buyer 10% off and tells us which Creator to pay;
 - (g) "Order" means one purchase of one Game by one Buyer;
-- (h) "Refund Window" means the 14 days that start when payment for an Order is confirmed.
+- (h) "Refund Window" means the time in which a Buyer can ask for a change-of-mind refund. It starts when payment for an Order is confirmed and lasts 14 days, unless a different number of days was set for the Game when the Order started checkout.
 
 **2.3** A "change-of-mind refund" is a refund that you get without giving a reason, under section 3.
 
@@ -51,8 +51,6 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 **3.2** The Refund Window starts at the moment your payment is confirmed. It ends 14 days later, at the same time of day. For example, if your payment was confirmed on 1 March at 18:30, you can ask until 15 March at 18:30.
 
-> [LAWYER] Is counting from the minute of payment allowed next to the legal right to withdraw? The legal period is counted in full days, from the day after the contract, so it can end some hours later than ours. The build plan counts 14 days from the time of payment. The draft assumes that this is fine, because section 10 keeps the longer legal period for buyers who have it. To check: Directive 2011/83/EU, Article 9, and the UK Consumer Contracts Regulations 2013. Not verified in this draft.
-
 **3.3** These things do not matter for a change-of-mind refund:
 
 - (a) your reason;
@@ -60,17 +58,21 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 - (c) whether you downloaded the Game or activated it;
 - (d) how many other Games you have refunded.
 
-**3.4** The day that counts is the day you first ask, not the day we decide.
+**3.4** The day that counts is the day you first ask, not the day we decide. If we are waiting for you, for example to confirm the refund, a change-of-mind request stays open for 7 days. Then it ends, and a new request counts from the day you make it. The 48-hour rule in clause 6.3 stays as it is.
 
-> [OWNERS] May the first request fix both the date and the playtime? The build plan does not say what happens if the 14 days end, or the 2 hours pass, while a buyer is trying to sync a device. Without a rule, someone at 119 minutes would lose the refund by opening the Game as we asked. The draft assumes that the first request counts.
+**3.5** You also get a full refund if all of these are true:
+
+- (a) the Game shows you a newer version of the Game Licence than the one you agreed to at checkout;
+- (b) you do not agree to the newer version;
+- (c) you never activated the Game on any device.
+
+**3.6** Clause 3.5 has no time limit. After the Refund Window, choose "Legal rights" when you ask, and tell us that it is about the licence.
 
 ## 4. How we count playtime
 
 **4.1** We count playtime on our servers, not on your computer. While the Game is running, it reports to us once a minute, and each minute counts.
 
 **4.2** Playtime starts when a play session starts in the Game and stops when the session ends. Time in menus and time with the Game paused count too, because the Game is running. Time spent downloading, installing or activating the Game does not count.
-
-> [OWNERS] Should menus and pauses count as playtime? The build plan counts every minute from the start of a play session to its end, so they do, and a buyer who leaves the Game open could lose the refund. The draft describes that honestly. If you do not want it, the Game must stop counting when it is paused.
 
 **4.3** We add up the minutes from all your devices. If you play on two devices at the same time, those minutes count once, not twice. For example, 30 minutes of play on two devices at once is 30 minutes, not 60.
 
@@ -80,9 +82,7 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 **4.6** Playtime belongs to one Order. Time that you played on a playtest copy, or under an earlier Order that was refunded, is not added to it.
 
-> [OWNERS] Do you want earlier playtime to count when someone refunds a Game and buys it again? The build plan counts playtime for each licence separately, so each new purchase starts at zero, and a person could play for nearly 2 hours again and again. The draft follows the build plan. Only the general rule on misuse in clause 12.3 limits this.
-
-**4.7** Minutes that you play after you have asked for a refund do not count against that request.
+**4.7** Minutes that you play after you have asked for a change-of-mind refund do not count against that request, up to 2 more hours. If you play for longer than that, the request ends. This limit does not apply to the paths in section 7 or to the right to withdraw in section 10.
 
 **4.8** If you think that our count is wrong, choose "Legal rights" when you ask, and tell us why. A person checks the records with you.
 
@@ -95,7 +95,7 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 - (c) read the answer, which says in one sentence whether you qualify;
 - (d) confirm, and we do the rest.
 
-**5.2** If you cannot get into your account, write to {{company.contact_email}} from the address you bought with, or by post to {{company.postal_address}}. Give your Order ID if you have it. The date on which you sent your message counts as the date you asked.
+**5.2** If you cannot get into your account, write to {{company.contact_email}}, from the address you bought with if you can, or by post to {{company.postal_address}}. Give your Order ID if you have it. The date on which you sent your message counts as the date you asked.
 
 **5.3** Our AI assistant can tell you how refunds work and take you to the right page. It cannot approve or refuse a refund.
 
@@ -103,15 +103,16 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 ## 6. What our system answers
 
-**6.1** When you press "Request refund", our system checks the date and your playtime, and you get one of these answers straight away:
+**6.1** When you press "Request refund", our system checks whether you still have the right to withdraw, then the date and your playtime. You get one of these answers straight away. The first line that fits you counts.
 
 | Your situation                                                                                                                                                    | Answer                                                                             |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| You live in the EU or the UK and still have the right to withdraw (section 10)                                                                                    | Refunded at once, however long you have played                                     |
 | Within 14 days, and the Game was never activated                                                                                                                  | Refunded at once                                                                   |
 | Within 14 days, played for less than 2 hours, and every device with a licence for offline play has been in contact with us in the last 24 hours                   | Refunded at once                                                                   |
 | Within 14 days, and the Game was activated, but we have no playtime from it                                                                                       | We ask you to open the Game online once and then ask again                         |
 | Within 14 days, played for less than 2 hours as far as we know, but a device with a licence for offline play has not been in contact with us in the last 24 hours | We ask you to open the Game online once on that device and then ask again          |
-| More than 14 days, or 2 hours of play or more                                                                                                                     | The change-of-mind refund is declined, and we offer you the two paths in section 7 |
+| More than 14 days, or 2 hours of play or more, and no right to withdraw under section 10                                                                          | The change-of-mind refund is declined, and we offer you the two paths in section 7 |
 
 **6.2** We ask you to open the Game online because a device that has been offline may hold playtime that we have not seen yet. The minutes that you spend on it do not count against you.
 
@@ -133,13 +134,11 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 **7.3** Choose "Legal rights" if you believe that the law gives you a refund, whatever the reason. You do not have to name a law. Tell us in your own words what happened.
 
-**7.4** Tell us what goes wrong, when it happens and what computer you use. If you agree, crash logs and system details are attached. You can say no to that, but it may then take us longer to understand the problem.
+**7.4** Tell us what goes wrong, when it happens and what computer you use. The form also attaches the crash logs that the Game has sent us, and your system details. That box is already ticked. You can untick it, but it may then take us longer to understand the problem.
 
 **7.5** If we know a quick way to get the Game working, we tell you. You can try it, or you can ask us to go on with the refund. We do not make you go through a long series of attempts.
 
 **7.6** The law may also give you the right to have a faulty Game put right for free, or to keep it and pay less. Section 16 of the Buyer Terms explains this. Our own refunds are always for the full price. If you want a price reduction that the law gives you, write to us, and a person will deal with it.
-
-> [OWNERS] Can you pay a partial refund when the law requires one? The build plan issues full refunds only in the first version, but some buyers have a legal right to keep a faulty Game and pay less. The draft assumes that a founder settles such a case by hand.
 
 **7.7** We set no time limit for these two paths. The law where you live may set one for your legal rights.
 
@@ -151,28 +150,22 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 - (b) "Legal rights";
 - (c) requests where we are still missing your playtime after 48 hours.
 
-**8.2** We confirm that we have your request. You can keep playing while you wait, and it does not count against you.
+**8.2** We confirm that we have your request. You can keep playing while you wait. For a change-of-mind request, clause 4.7 sets a limit.
 
 **8.3** We decide within 3 days of your request. If we have not decided by then, your request is approved automatically, unless one of these is true:
 
 - (a) you have already had a refund from us;
 - (b) our fraud checks have flagged the Order.
 
-> [OWNERS] Do you want to publish that a request is approved automatically after 3 days? The build plan works this way, because a refund costs less than a lost chargeback. Saying so is honest and clear, but some people may use it. If you prefer, the text can promise only a decision within 3 days. The draft states the full rule.
-
 **8.4** For a request under clause 6.3, the 3 days start when the request goes to a person, which is 48 hours after you first asked.
 
 **8.5** In the two cases in clause 8.3 a person always decides, and we give you our answer within 14 days of your request. Neither of them is a reason to say no.
 
-> [OWNERS] Is 14 days a deadline you can keep for the requests that are not approved automatically? The build plan gives them no time limit, but a contract needs one, and the founders look at the queue once a week. The draft assumes 14 days.
-
-**8.6** We approve a request on these paths if the Game does not work as it should and we cannot put that right quickly, or if the law gives you the refund. We look at what you tell us, the crash logs if you sent them, and your activation and playtime records.
+**8.6** We approve a request on these paths if the Game does not work as it should and we cannot put that right quickly, or if the law or another clause of this policy gives you the refund. We look at what you tell us, the crash logs if you sent them, and your activation and playtime records.
 
 **8.7** We email you the decision. If we say no, we tell you why.
 
 **8.8** If you do not agree, write to {{company.contact_email}} with anything that you want to add. A person looks at it again and answers within 14 days. You can also use your legal rights, as section 23 of the Buyer Terms explains.
-
-> [OWNERS] Will you look at a refused refund a second time? The build plan has no second look, but it is fairer, and it is cheaper than a chargeback. The draft assumes yes, with an answer within 14 days.
 
 ## 9. What you get back
 
@@ -184,16 +177,12 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 **9.4** We refund in US dollars. If your card is in another currency, your bank converts the amount at its own rate. You may get slightly more or less than you paid in your own currency. We do not control that rate.
 
-> [LAWYER] Must we make up the difference if a buyer who withdraws under EU or UK law gets back less in their own currency? The law asks for all payments to be returned, but we charge and refund the same amount in US dollars. The draft assumes that returning the full US-dollar amount is enough. To check: Directive 2011/83/EU, Article 13(1). Not verified in this draft.
-
 **9.5** We send the refund as soon as it is approved. Banks usually take 5 to 10 days to show it on your account. If the law sets a time limit for us, we keep to it.
 
 **9.6** If your bank cannot accept the refund, for example because the account is closed, the money comes back to us. We then:
 
 - (a) put the Game back in your library, so that you are not left without both;
 - (b) email you to agree on another way to pay you back.
-
-> [OWNERS] How will you pay a buyer whose refund fails? The build plan gives the Game back when a refund fails, but it does not say what happens to the money you still owe. The draft assumes that a founder writes to the buyer and arranges another way, such as a bank transfer. When the money has arrived, the licence ends again.
 
 **9.7** We email you a confirmation when the refund is made. It shows the amount and the Order ID.
 
@@ -203,13 +192,13 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 **10.2** At checkout you tick a box. With it you ask us to make the download available straight away, and you accept that this right ends once the download starts. Until the download starts, you can still withdraw within the 14 days and get a full refund.
 
-**10.3** If we did not show you the box, or you did not tick it, your right to withdraw did not end early.
+**10.3** If we did not show you the box, if you did not tick it, or if we did not confirm your choice in your receipt, your right to withdraw did not end early. You can then withdraw for at least 14 days, even if you have downloaded or played the Game. If the law where you live gives you more time because we did not tell you about this right properly, the longer time applies.
 
-**10.4** You can withdraw with the same "Request refund" button, with the form, or with any clear message to {{company.contact_email}}.
+**10.4** You can withdraw with the same "Request refund" button, with the form, or with any clear message to {{company.contact_email}}. The button checks this right first, before the date and your playtime.
 
 **10.5** When the right to withdraw has ended, sections 3 and 7 of this policy still apply. So you can start the download, play for less than 2 hours, and still change your mind within the 14 days.
 
-**10.6** The legal period is counted in full days and can end a few hours after our Refund Window. If you have the right to withdraw, the later time counts.
+**10.6** The legal period is counted in full days, in the time zone where you live, and can end some hours after our Refund Window. If you have the right to withdraw, the later time counts.
 
 ## 11. What happens to your Game after a refund
 
@@ -251,7 +240,7 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 **13.6** If we sold you a Game at a price that was so clearly a mistake that you must have noticed it, we may cancel the Order. We then refund you in full at once. Clause 5.8 of the Buyer Terms explains this.
 
-**13.7** If something outside our control keeps you from using a Game for more than 30 days in a row, you can end the contract for that Game and get a full refund. Clause 20.4 of the Buyer Terms explains this.
+**13.7** If our services fail because of something outside our control, and you cannot use a Game for more than 30 days in a row because of that, you can end the contract for that Game and get a full refund. A fault in your own computer or internet connection does not count. Clause 20.4 of the Buyer Terms says the same.
 
 ## 14. Chargebacks
 
@@ -262,7 +251,7 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 **14.3** While a chargeback on an Order is open:
 
 - (a) your licence for that Game is suspended, so you cannot download it, activate it or renew its offline licence;
-- (b) a device that is offline can keep playing until its offline licence runs out, which is 30 days at most;
+- (b) a device that is already activated can keep playing until the licence it holds runs out, which is 30 days at most;
 - (c) you cannot buy the same Game again on that account;
 - (d) your account and your other Games work as usual;
 - (e) we do not also refund the Order, because the bank has already taken the money back from us.
@@ -278,46 +267,48 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 ## 15. Every case at a glance
 
-**15.1** This table shows what happens in each case. The clause in the last column has the details.
+**15.1** This table shows what happens in each case. The clause in the last column has the details. If you live in the EU or the UK and still have the right to withdraw, section 10 comes first.
 
-| Case                                                                                       | What happens                                                                    | Clause       |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ------------ |
-| Within 14 days, Game never activated                                                       | Full refund at once                                                             | 6.1          |
-| Within 14 days, played for less than 2 hours, all devices in contact in the last 24 hours  | Full refund at once                                                             | 6.1          |
-| Within 14 days, played for 119 minutes                                                     | Full refund at once                                                             | 4.5          |
-| Within 14 days, played for 120 minutes or more                                             | Change-of-mind refund declined; the paths in section 7 stay open                | 4.5 and 7.1  |
-| Within 14 days, activated, but we have no playtime                                         | Open the Game online once, then ask again                                       | 6.1          |
-| Within 14 days, but a device has not been in contact in the last 24 hours                  | Open the Game online once on that device, then ask again                        | 6.1          |
-| Your playtime is still missing 48 hours after you first asked                              | A person decides within 3 more days                                             | 6.3 and 8.4  |
-| More than 14 days, even if you never played                                                | Change-of-mind refund declined; the paths in section 7 stay open                | 6.1 and 7.1  |
-| You asked in time, but the 14 days ended while you waited for us                           | Your request still counts                                                       | 3.4          |
-| The Game does not start or keeps crashing, at any time                                     | A person decides within 3 days                                                  | 7.2 and 8.3  |
-| You have a legal right to a refund, at any time                                            | A person decides within 3 days                                                  | 7.3 and 8.3  |
-| We have not decided after 3 days                                                           | Approved automatically, unless you had a refund before or the Order is flagged  | 8.3          |
-| You had a refund before, or the Order is flagged                                           | A person decides within 14 days                                                 | 8.5          |
-| You live in the EU or the UK and have not started the download, within 14 days             | You can withdraw; full refund                                                   | 10.2         |
-| You live in the EU or the UK, ticked the box and started the download                      | The right to withdraw has ended; the 14-day and 2-hour rule still applies       | 10.5         |
-| You live in the EU or the UK, but we did not show you the box                              | You can withdraw within 14 days, even if you have downloaded or played the Game | 10.3         |
-| Your computer does not meet the system requirements                                        | The 14-day and 2-hour rule applies                                              | 3.1          |
-| You used a Code                                                                            | You get back what you paid after the discount                                   | 9.2          |
-| You forgot to use a Code, or the price dropped later                                       | We cannot change a paid Order; if you still qualify, get a refund and buy again | 3.1 and 11.4 |
-| You paid twice for the same Game                                                           | The later payment is refunded automatically; you keep the Game                  | 13.1         |
-| Your card was declined or the checkout expired                                             | Nothing was charged                                                             | 13.2         |
-| We are warned that the card was probably stolen                                            | Refunded at once; the licence ends                                              | 13.3         |
-| You paid, but the Game never arrived                                                       | We put it right, or you get a full refund                                       | 13.5         |
-| You do not agree to the Game Licence and never activated the Game, within 14 days          | Full refund at once                                                             | 6.1          |
-| The price was an obvious mistake                                                           | We may cancel the Order and refund you in full at once                          | 13.6         |
-| Something outside our control keeps you from using the Game for more than 30 days in a row | Full refund if you ask                                                          | 13.7         |
-| Your bank cannot accept the refund                                                         | The Game goes back in your library, and we agree on another way to pay you      | 9.6          |
-| You opened a chargeback                                                                    | The licence is suspended until the bank decides; no second refund from us       | 14.3         |
-| The chargeback ends with the money going back to you                                       | The licence ends                                                                | 14.5         |
-| The chargeback ends with the payment standing                                              | The licence is restored                                                         | 14.5         |
-| Free Creator, playtest or review copy                                                      | Nothing was paid, so nothing is refunded                                        | 2.6          |
-| You deleted your account and then want a refund                                            | Write to us with your Order ID; the same rules apply                            | 15.2         |
+| Case                                                                                                                                   | What happens                                                                          | Clause                  |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------- |
+| Within 14 days, Game never activated                                                                                                   | Full refund at once                                                                   | 6.1                     |
+| Within 14 days, played for less than 2 hours, all devices in contact in the last 24 hours                                              | Full refund at once                                                                   | 6.1                     |
+| Within 14 days, played for 119 minutes                                                                                                 | Full refund at once                                                                   | 4.5                     |
+| Within 14 days, played for 120 minutes or more, and no right to withdraw                                                               | Change-of-mind refund declined; the paths in section 7 stay open                      | 4.5 and 7.1             |
+| Within 14 days, activated, but we have no playtime                                                                                     | Open the Game online once, then ask again                                             | 6.1                     |
+| Within 14 days, but a device has not been in contact in the last 24 hours                                                              | Open the Game online once on that device, then ask again                              | 6.1                     |
+| Your playtime is still missing 48 hours after you first asked                                                                          | A person decides within 3 more days                                                   | 6.3 and 8.4             |
+| More than 14 days, even if you never played, and no right to withdraw                                                                  | Change-of-mind refund declined; the paths in section 7 stay open                      | 6.1 and 7.1             |
+| You asked in time, but the 14 days ended while you waited for us                                                                       | Your request still counts                                                             | 3.4                     |
+| You asked for a change-of-mind refund but did not confirm it within 7 days                                                             | The request ends; you can ask again, and the new day counts                           | 3.4                     |
+| You played for more than 2 hours after you asked for a change-of-mind refund                                                           | The request ends; the paths in section 7 stay open                                    | 4.7                     |
+| The Game does not start or keeps crashing, at any time                                                                                 | A person decides within 3 days                                                        | 7.2 and 8.3             |
+| You have a legal right to a refund, at any time                                                                                        | A person decides within 3 days                                                        | 7.3 and 8.3             |
+| We have not decided after 3 days                                                                                                       | Approved automatically, unless you had a refund before or the Order is flagged        | 8.3                     |
+| You had a refund before, or the Order is flagged                                                                                       | A person decides within 14 days                                                       | 8.5                     |
+| You live in the EU or the UK and have not started the download, within 14 days                                                         | You can withdraw; full refund                                                         | 10.2                    |
+| You live in the EU or the UK, ticked the box and started the download                                                                  | The right to withdraw has ended; the 14-day and 2-hour rule still applies             | 10.5                    |
+| You live in the EU or the UK, and we did not show you the box, you did not tick it, or your receipt did not confirm it                 | You can withdraw for at least 14 days, even if you have downloaded or played the Game | 10.3                    |
+| Your computer does not meet the system requirements                                                                                    | The 14-day and 2-hour rule applies                                                    | 3.1                     |
+| You used a Code                                                                                                                        | You get back what you paid after the discount                                         | 9.2                     |
+| You forgot to use a Code, or the price dropped later                                                                                   | We cannot change a paid Order; if you still qualify, get a refund and buy again       | 3.1 and 11.4            |
+| Someone under 18 bought the Game without a parent's or guardian's permission                                                           | Full refund if the parent or guardian asks                                            | Buyer Terms, clause 3.6 |
+| You paid twice for the same Game                                                                                                       | The later payment is refunded automatically; you keep the Game                        | 13.1                    |
+| Your card was declined or the checkout expired                                                                                         | Nothing was charged                                                                   | 13.2                    |
+| We are warned that the card was probably stolen                                                                                        | Refunded at once; the licence ends                                                    | 13.3                    |
+| You paid, but the Game never arrived                                                                                                   | We put it right, or you get a full refund                                             | 13.5                    |
+| You do not agree to the Game Licence and never activated the Game, within 14 days                                                      | Full refund at once                                                                   | 6.1                     |
+| The Game Licence changed after you bought the Game, you do not agree to the new version, and you never activated the Game, at any time | Full refund if you ask                                                                | 3.5                     |
+| The price was an obvious mistake                                                                                                       | We may cancel the Order and refund you in full at once                                | 13.6                    |
+| Our services fail for more than 30 days in a row because of something outside our control, and you cannot use the Game                 | Full refund if you ask                                                                | 13.7                    |
+| Your bank cannot accept the refund                                                                                                     | The Game goes back in your library, and we agree on another way to pay you            | 9.6                     |
+| You opened a chargeback                                                                                                                | The licence is suspended until the bank decides; no second refund from us             | 14.3                    |
+| The chargeback ends with the money going back to you                                                                                   | The licence ends                                                                      | 14.5                    |
+| The chargeback ends with the payment standing                                                                                          | The licence is restored                                                               | 14.5                    |
+| Free Creator, playtest or review copy                                                                                                  | Nothing was paid, so nothing is refunded                                              | 2.6                     |
+| You deleted your account and then want a refund                                                                                        | Write to us with your Order ID; the same rules apply                                  | 15.2                    |
 
 **15.2** If you delete your account, you lose the "Request refund" button. You can still ask by email or by post, as clause 5.2 says. We keep the Order record, but your playtime record is deleted with the account, as section 23 of the Privacy Policy says. We then go by what you tell us and by the records that are left.
-
-> [OWNERS] Should playtime records be deleted at once with the account? The build plan keeps Order and payment records but does not say what happens to a buyer's playtime. Once it is gone, a late refund request cannot be checked against the 2 hours. The draft assumes that it is deleted, as the Privacy Policy draft says, and that a founder then decides on what is left.
 
 ## 16. Changes and questions
 

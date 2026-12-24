@@ -9,7 +9,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 ## 1. Who we are and what this contract covers
 
-**1.1** These Buyer Terms are a contract between you and {{company.legal_name}}. They cover your buyer account, every Order you place, and the Games in your library. They apply from {{effective_date}}.
+**1.1** These Buyer Terms are a contract between you and {{company.legal_name}}. They cover your buyer account, every Order you place, and the Games in your library. You agree to them when you place your first Order (clause 7.2). They apply from {{effective_date}}.
 
 **1.2** These are our details.
 
@@ -24,13 +24,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 | Email for privacy questions                    | {{company.privacy_email}}       |
 | Website                                        | {{site.origin}}                 |
 
-> [LAWYER] Must we also publish a telephone number? As the drafter recalls, the EU consumer-rights rules on information before a distance contract ask for a phone number as well as an email address. This matters because missing information can extend a buyer's rights. The draft assumes email and post are enough, and it has no slot for a number. To check: Directive 2011/83/EU, Article 6(1)(c), as changed by Directive (EU) 2019/2161. Not verified in this draft.
-
-> [LAWYER] Does selling to people in the EU and the UK from {{company.country}} require a local representative or a local registration for consumer purposes? A note in the build plan suggests that the company may be in the UAE, but the documents do not decide it. The draft assumes that no consumer-law representative is needed. Data-protection representatives belong in the Privacy Policy.
-
 **1.3** We are the seller. When you buy a Game, you buy it from us. You do not buy it from a Creator, and you do not buy it from Stripe, the company that processes your payment for us.
-
-> [OWNERS] Does {{company.legal_name}} own the Games, or does it sell them with permission from another company in the founding group? A seller must be able to give the licence it sells. The draft assumes that the company has the right to sell and license every Game.
 
 **1.4** Four documents make up your contract with us for a Game:
 
@@ -52,12 +46,12 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (a) "we", "us" and "our" mean {{company.legal_name}}, the company that runs StreamerPay and sells the games;
 - (b) "you" means the Buyer;
 - (c) "StreamerPay" means the website, store, apps and services that we run;
-- (d) "Game" means a computer game that we sell as a download, with its updates;
+- (d) "Game" means a computer game that we sell as a download, with its updates and any playtest or early build of it;
 - (e) "Creator" means a streamer or video maker who has joined StreamerPay and has a Code;
 - (f) "Buyer" means a person who has a buyer account or buys a Game from us;
 - (g) "Code" means a Creator's own code, such as MAYA, which gives a Buyer 10% off and tells us which Creator to pay;
 - (h) "Order" means one purchase of one Game by one Buyer;
-- (i) "Refund Window" means the 14 days that start when payment for an Order is confirmed;
+- (i) "Refund Window" means the time in which a Buyer can ask for a change-of-mind refund. It starts when payment for an Order is confirmed and lasts 14 days, unless a different number of days was set for the Game when the Order started checkout;
 - (j) "Cleared" means that the Refund Window of an Order has ended and the Order is not refunded, disputed or on hold. It matters only for what a Creator earns.
 
 **2.2** In these Buyer Terms, "licence" means your permission to play a Game, and "library" means the page of your account that lists your Games.
@@ -68,17 +62,15 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **3.1** You must be at least 18 to place an Order. If you are under 18, a parent or guardian can place the Order in their own account, with their own card, and let you play the Game. They are then the Buyer.
 
-> [OWNERS] Is 18 the right minimum age to buy? The build plan sets no age. 18 is the simplest safe choice, because minors can often cancel contracts, but it turns away younger players who have their own cards. The draft assumes 18, with a parent or guardian buying for anyone younger.
-
 **3.2** A Game may not suit every age. Read the Game's page before you buy, including any content notice. Clause 11.4 says more.
 
 **3.3** The Games are sold to people for their own private use. You may still stream or record a Game where the Game Licence allows it. If you want to buy as a business, or want many copies, write to us first.
 
 **3.4** You can buy if our store offers the Game to you and the payment page accepts your card. We do not sell where the law forbids it.
 
-> [OWNERS] Which countries will we sell to? The build plan names none, and it says that tax is collected only where the company is registered. The answer decides which consumer laws and tax registrations matter. The draft assumes sales to every country that the payment page accepts, except where the law forbids it.
-
 **3.5** The information you give us must be true, and the card you use must be yours or used with its owner's permission.
+
+**3.6** If someone under 18 placed an Order without a parent's or guardian's permission, the parent or guardian can write to us. Once they have shown us that, we refund the Order in full, whatever the playtime, and the licence ends.
 
 ## 4. Your account
 
@@ -101,9 +93,9 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **4.7** You cannot change the email address of your account yourself at the moment. If you are losing access to your address, or have lost it, write to us. We will ask for details that show the account is yours, such as an Order ID, before we help.
 
-> [OWNERS] How should a buyer who loses their email address get their games back? The build plan shows the email as read-only and has no recovery path, so without a rule the buyer loses what they paid for. The draft assumes that a founder handles it by hand after checking Order details.
-
 **4.8** From your account you can export your data as a file. The file holds your account, your Orders, your Games, your devices and your support messages. You can also delete your account. Section 21 explains what that does.
+
+**4.9** If you mark an email from us as spam, or your email provider tells us that your address does not exist, we stop all email to that address, sign-in codes included (clause 17.5 of the Privacy Policy). You keep your account and your Games. Write to us from any address. Once we know that the account is yours, we send you sign-in codes again within 3 days. If you want a refund, the day you write to us counts.
 
 ## 5. Prices, currency and tax
 
@@ -112,8 +104,6 @@ summary: The contract between you and us when you use our store and buy a Game.
 **5.2** The price of a Game is the price on its page when you start your Order. If a Code applies, the page shows the price before and after the 10% discount.
 
 **5.3** Sales tax or VAT may apply, depending on where you are. We work it out at checkout from the location details you give. The Game's page says whether its price already includes tax or whether tax is added at checkout. Before you pay, the payment page shows the tax and the full total. You never pay more than that total to us.
-
-> [LAWYER] May we show EU and UK buyers a price without VAT and add the VAT at checkout? As the drafter recalls, consumer prices there must include tax from the start. The accountant's decision on tax-inclusive or tax-exclusive prices by region is still open. The draft works either way, but the Game pages must follow the answer. To check: Directive 98/6/EC, Directive 2011/83/EU, Article 6(1)(e), and the UK rules on total prices. Not verified in this draft.
 
 **5.4** You can pay by debit or credit card. Apple Pay and Google Pay work too, where the payment page offers them, because they use your card. We do not take other payment methods.
 
@@ -125,13 +115,11 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **5.8** If we show a price that is clearly a mistake, we may decline your Order before we take payment. If you have already paid, and the mistake was so clear that you must have noticed it, we may cancel the Order. We then refund you in full at once and tell you the right price, so that you can buy again if you like. We never ask you to pay more for a Game that you keep.
 
-> [LAWYER] Is this pricing-mistake clause fair and enforceable, given that payment and delivery are automatic and immediate? If not, we must honor any price that the store has charged. The build plan is silent. The draft assumes that we may cancel and refund only when the mistake was obvious to the buyer. To check: Directive 93/13/EEC and the UK Consumer Rights Act 2015, Part 2. Not verified in this draft.
-
 **5.9** If we ever charge you more than the total that you agreed to, tell us. We put it right at our own cost.
 
 ## 6. Creator codes, the discount and the commission
 
-**6.1** A valid Code takes 10% off the list price of a Game, before tax, rounded to the nearest cent. For example, on a list price of $29.99 the discount is $3.00, so you pay $26.99 plus any tax.
+**6.1** A valid Code takes 10% off the list price of a Game, before tax, rounded to the nearest cent. For example, on a list price of $29.99 the discount is $3.00, so you pay $26.99 plus any tax. The list price is the price that every Buyer without a Code pays on that day, also during a sale. It is not an earlier price.
 
 **6.2** A Code reaches your Order in one of two ways:
 
@@ -144,7 +132,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 - (a) one Order can have one Code;
 - (b) capital letters make no difference;
-- (c) the Code must exist, and its Creator's account must not be suspended;
+- (c) the Code must exist, and its Creator's account must not be suspended or closed. We may still give you the discount on the Code of a closed account, and the price on the page tells you;
 - (d) if you are a Creator, you cannot use your own Code, and you pay the full price;
 - (e) a Code cannot be exchanged for cash, and it is not a gift card or a key for a Game.
 
@@ -159,11 +147,9 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **6.7** We pay these commissions out of the money we receive. They add nothing to your price. If your Order is refunded, the commission is canceled too. Your refund never depends on the Creator.
 
-**6.8** Creators do not see who you are. We do not show them your email address, your name, your country or the price you paid. They can see that a sale was made with their Code, which Game it was, the date, what they earned from it, and whether it was later canceled by a refund or a chargeback. A Creator's stream may show an anonymous alert that someone just got the Game with their Code.
+**6.8** Creators do not see who you are. We do not show them your email address, your name, your country or the price you paid. They can see that a sale was made with their Code, which Game it was, the date, what they earned from it, and whether it was later canceled by a refund or a chargeback. Tax and card fees differ from place to place, so what a Creator earned can hint at the price and at the kind of country you are in. It does not say who you are. A Creator's stream may show an anonymous alert that someone just got the Game with their Code.
 
 **6.9** Creators are independent. They are not our staff, and they cannot change these Buyer Terms or promise you a refund for us. The Game's page is where we describe the Game. If a Creator told you something about a Game that turned out to be wrong, tell us. Any right that the law gives you because of what a Creator said publicly is not affected.
-
-> [LAWYER] Could a Creator's public statements about a Game count as our own statements when a court decides whether the Game is "as described"? As the drafter recalls, EU rules on digital content cover public statements by others in the sales chain. The draft assumes that they can count, so clause 6.9 does not try to exclude it. To check: Directive (EU) 2019/770, Article 8(1)(b). Not verified in this draft.
 
 ## 7. How an Order works
 
@@ -176,9 +162,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (e) you enter your card details and see the tax and the full total;
 - (f) you press the pay button on that page.
 
-**7.2** Before your first Order we ask you to agree to these Buyer Terms. We record the version that you agreed to, and we store with each Order the version that applies to it.
-
-> [LAWYER] Is one agreement at the first purchase enough for later Orders, or must the buyer agree again each time? The build plan records acceptance at the first purchase and stores the version number with each Order. The draft assumes that a clear link to the terms on every checkout is enough while the version has not changed.
+**7.2** Before your first Order we ask you to agree to these Buyer Terms. The checkout shows this line above the "Continue to payment" button: "By continuing you agree to the Buyer Terms, the Refund Policy and the Game Licence." It is separate from the box in section 14, and neither one replaces the other. We record the version that you agreed to, and we store with each Order the version that applies to it. If you have an account but have never placed an Order, these Buyer Terms do not bind you, and you can delete the account at any time.
 
 **7.3** You can check and correct your details at every step. Until you press the pay button, you can go back or close the page, and nothing is charged.
 
@@ -209,13 +193,9 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **7.13** These Buyer Terms and our store are in English, and the contract is made in English. We keep each version of the Buyer Terms. You can ask us for the version that applies to your Order at any time.
 
-> [LAWYER] Do any of the countries we sell to require the contract, the withdrawal information or the checkout to be in the local language? If so, an English-only store may not bind buyers there. The draft assumes English only.
-
 ## 8. What you get: one licence for one account
 
-**8.1** When you buy a Game, you buy a licence to download and play it. You do not become the owner of the Game itself. The Game Licence sets out what you may do with it. You can read it before you buy. The Game shows it again when you first start it, and asks you to agree. If you do not agree, do not activate the Game, and ask for a refund within the 14 days in section 15.
-
-> [LAWYER] Is this statement clear enough, and in the right place, for laws that restrict words like "buy" for digital goods that are licensed? As the drafter recalls, California has such a law and it asks for a separate acknowledgement. The draft assumes that this clause and a short line near the Buy button are enough. To check: California Business and Professions Code, section 17500.6. Not verified in this draft.
+**8.1** When you buy a Game, you buy a licence to download and play it. You do not become the owner of the Game itself. The Game Licence sets out what you may do with it. You can read it before you buy, and you agree to it at checkout (clause 7.2). The Game shows it again when you first start it. If its text has changed since you bought the Game and you do not agree to the new text, clause 3.5 of the Refund Policy applies.
 
 **8.2** Your licence has no end date. It ends only in the cases listed in clause 21.5.
 
@@ -227,8 +207,6 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **8.6** You may not sell, rent, lend or pass on your account or your licence. If the law where you live gives you a right to do so that a contract cannot remove, that right stays.
 
-> [LAWYER] Can we forbid the resale of a downloaded game to EU buyers? As the drafter recalls, EU court decisions treat resale of software licences and of other digital content differently, and games sit in between. The draft forbids resale but keeps any right that the law protects. To check: Court of Justice cases C-128/11 (UsedSoft) and C-263/18 (Tom Kabinet). Not verified in this draft.
-
 ## 9. Delivery, your library and downloads
 
 **9.1** We deliver a Game by adding it to your library as soon as your payment is confirmed. The page after payment and your receipt both link to it. We do not send a disc or a box.
@@ -237,7 +215,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **9.3** A download link can be started for 15 minutes. A download that has started carries on after that. If it breaks off after the 15 minutes, get a fresh link from your library. A fresh link is free.
 
-**9.4** You can download a Game again as often as you reasonably need, for as long as you hold the licence. We limit how many downloads can start in a short time, to stop misuse. If you meet that limit, wait and try again, or write to us.
+**9.4** You can download a Game again as often as you reasonably need, for as long as you hold the licence and we keep the Game available. Section 12 says how long that is at least, and what we do before it ends. We limit how many downloads can start in a short time, to stop misuse. If you meet that limit, wait and try again, or write to us.
 
 **9.5** The download comes from a storage service over the internet. You need an internet connection and enough free space, and your internet provider may charge you for the data.
 
@@ -256,17 +234,15 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **10.3** You can have up to 3 active devices for each Game. Each installation of a Game counts as a device, so installing it again on the same computer can use another place.
 
-**10.4** Your library lists your active devices. You can remove one at any time to make room for another. A removed device has to be activated again before it can be used.
+**10.4** Your library lists your active devices. You can remove one at any time to make room for another. A removed device has to be activated again. If it is offline when you remove it, the Game can keep running there until its offline licence runs out, which is 30 days at most.
 
 **10.5** You can play without an internet connection. An activated device holds a licence that works offline for 30 days. Whenever the Game is online and that licence is more than one day old, the Game renews it in the background, and the 30 days start again.
 
 **10.6** If a device has been offline for close to 30 days, the Game asks you to go online once. After the 30 days it needs to go online before you can carry on playing.
 
-**10.7** If our servers are down, the Game does not stop you from playing on the licence that your device already holds.
+**10.7** If our servers are down, the Game does not stop you from playing on an activated device, even if the 30 days run out in that time. It renews the licence when our servers are back.
 
-> [OWNERS] What should a Game do if a device's 30 days run out while our own servers are down? The build plan says that a player is never stopped because a server is down, and it also says that the offline licence expires. The draft covers only a licence that is still valid. A grace period in the Game would close the gap.
-
-**10.8** While you play, the Game sends us play sessions, progress points and, after a crash, a crash log. We use this to run the Game, to count playtime for refunds and to find faults. Sections 9 and 16 of the Privacy Policy explain this in full.
+**10.8** While you play, the Game sends us play sessions. After a crash it asks if it may send a crash log. We use this to run the Game, to count playtime for refunds and to find faults. Sections 9 and 16 of the Privacy Policy explain this in full.
 
 ## 11. System requirements and content notices
 
@@ -278,7 +254,13 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **11.4** Our horror Game has a content notice on its page, which you can read before the trailer plays. Read it if you are sensitive to frightening scenes, or if you are buying for someone younger.
 
-> [OWNERS] Will the Games have official age ratings, and which ones? Some countries require a rating, or an age check, before a horror game is sold online. The build plan mentions only a content notice. The draft assumes no official rating yet.
+**11.5** Near the price, the Game's page also tells you that the Game:
+
+- (a) needs a StreamerPay account;
+- (b) must be activated online, once on each device;
+- (c) has to go online at least once every 30 days;
+- (d) works on up to 3 devices at a time;
+- (e) reports your playtime to us.
 
 ## 12. Updates, and how long we support a Game
 
@@ -290,15 +272,13 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **12.4** Updates can fix, improve or change a Game. We do not use an update to take away a main part of a Game that you paid for, unless the law or someone else's rights leave us no choice. If an update makes the Game clearly worse for you, tell us. You may have the right to end the contract and get money back.
 
-**12.5** If you do not install an update that we offered and told you about, we are not responsible for a fault that the update would have fixed. This does not apply if our instructions were wrong or the update itself does not work.
+**12.5** If we told you about an update and about what can go wrong without it, and you did not install it within a reasonable time, we are not responsible for a fault that the update would have fixed. This does not apply if our instructions were wrong or the update itself does not work.
 
 **12.6** For at least 2 years after you buy a Game, we:
 
 - (a) keep it available in your library to download;
 - (b) keep the activation service running;
 - (c) provide the updates that the Game needs, including security updates, so that it keeps working as described on its page.
-
-> [OWNERS] How long will you promise to support a Game after a sale? The build plan sets no period, but buyers in many countries have a right to updates for a reasonable time, and the Games cannot be activated without your servers. The draft assumes at least 2 years from each purchase.
 
 **12.7** If the law where you live gives you a longer time than clause 12.6, the longer time applies.
 
@@ -308,19 +288,15 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (b) let you download the Game until that day;
 - (c) make sure, before that day, that a copy you bought can be installed and played without activation or renewal, as the Game Licence says in section 15.
 
-> [OWNERS] Will you commit to letting bought copies run without the activation service after it closes? Without it, buyers lose a Game that they paid for when the service ends. The build plan is silent. The draft assumes yes, with 90 days' notice, because it is fair to people who paid once for a Game. It is a real commitment, and you may prefer another remedy, such as a refund.
-
-> [OWNERS] Does any Game have online features, such as online races or leaderboards, that depend on a server? If so, its page and this section must say how long they will run. The draft assumes that the only online parts are activation, updates, playtime and crash logs.
-
 ## 13. Before a Game goes on sale
 
 **13.1** On the page of a Game that is not on sale yet, you can leave your email address under "Notify me at launch". It is free. It is not an Order, it reserves nothing, and it does not oblige you to buy.
 
 **13.2** We first send you a link to confirm your address. The link works for 24 hours. If you do not confirm, you are not on the list.
 
-**13.3** When the Game goes on sale, you get one email. We send these emails in batches, so yours may come some time after the launch. If you came to the page through a Creator's link, the email contains that Creator's link with their Code applied. You can remove the Code before you pay.
+**13.3** When the Game goes on sale, you get one email. We send these emails in batches, so yours may come some time after the launch. If a Code was applied when you signed up, the email contains that Creator's link with the Code applied. You can remove the Code before you pay.
 
-**13.4** You can unsubscribe from any of these emails with one click. The Creator whose link brought you sees only how many people signed up, never your address.
+**13.4** You can unsubscribe at any time with the link at the bottom of the email, or with the unsubscribe button that your email app shows. The Creator whose Code was applied sees only how many people signed up, never your address.
 
 **13.5** We do not take payment before a Game goes on sale. We may change a launch date, a price or a planned feature before then.
 
@@ -330,15 +306,9 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **14.2** To get the Game straight away, you tick a box at checkout. You ask us to make the download available now, and you accept that your right to withdraw ends once the download starts. The box is never ticked for you.
 
-> [LAWYER] May we make this box a condition of buying? The build plan does not let an EU or UK buyer continue without ticking it. The alternative is to let the buyer wait 14 days for the download. The draft assumes that it may be required, because we offer the Game only for immediate download. To check: Directive 2011/83/EU, Article 16(m), and Directive 93/13/EEC. Not verified in this draft.
-
 **14.3** Until the download starts, you can still withdraw within the 14 days. You then get a full refund.
 
-**14.4** If we did not show you the box, or you did not tick it, your right to withdraw did not end early.
-
-> [OWNERS] How will the checkout know that a buyer lives in the EU or the UK? The box comes before the payment page, where the buyer gives an address, and the build plan does not say what to use. A wrong guess means that the buyer keeps the full right to withdraw even after playing. The draft assumes that you show the box when the location is in the EU or the UK or is not clear.
-
-> [LAWYER] Should this section also cover Iceland, Liechtenstein and Norway? As the drafter recalls, they follow the same EU consumer rules. The build plan speaks only of the EU and the UK, and the draft follows it.
+**14.4** If we did not show you the box, if you did not tick it, or if we did not confirm your choice in your receipt, your right to withdraw did not end early. You can then withdraw for at least 14 days, even if you have downloaded or played the Game. If the law where you live gives you more time because we did not tell you about this right properly, the longer time applies.
 
 **14.5** When your right to withdraw has ended, you can still get a refund under section 15, within its limits, and your rights in section 16 are not affected.
 
@@ -355,18 +325,15 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **15.4** We count playtime on our servers. While the Game is running, it reports to us once a minute, and each minute counts. Time in menus and time with the Game paused count too. If you play on two devices at the same time, those minutes count once, not twice. Minutes that you play offline are added when the device next goes online. 119 minutes is under the limit. 120 minutes is not.
 
-> [OWNERS] Should menus and pauses count as playtime? The build plan counts every minute from the start of a play session to its end, so they do, and a buyer who leaves the Game open could lose the refund. The draft describes that honestly. If you do not want it, the Game must stop counting when it is paused.
-
 **15.5** To ask for a refund, open your library and press "Request refund" next to the Game. Our system gives you one of these answers straight away:
 
 - (a) if the Game was never activated and you are within the 14 days, you are refunded at once;
 - (b) if you are within the 14 days and under 2 hours, and every device with a licence for offline play has been in contact with us in the last 24 hours, you are refunded at once;
 - (c) if the Game was activated but we have no playtime from it, or one of those devices has not been in contact, we ask you to open the Game online once and then ask again;
-- (d) if you are past the 14 days, or have played for 2 hours or more, the change-of-mind refund is declined, and we offer you the two other paths in clause 15.7.
+- (d) if you are past the 14 days, or have played for 2 hours or more, and point (e) does not fit you, the change-of-mind refund is declined, and we offer you the two other paths in clause 15.7;
+- (e) if you live in the EU or the UK and still have the right to withdraw (section 14), you are refunded at once, however long you have played. We check this first.
 
-**15.6** In the case in clause 15.5(c), if we are still missing your playtime 48 hours after you first asked, you do not have to do more. A person looks at your request, and the 3 days in clause 15.8 start then. The day and time when you first asked is what counts for the 14 days, and minutes that you play after that do not count against you.
-
-> [OWNERS] May the first request fix both the date and the playtime? The build plan does not say what happens if the 14 days end, or the 2 hours pass, while a buyer is trying to sync a device. Without a rule, someone at 119 minutes would lose the refund by opening the Game as we asked. The draft assumes that the first request counts.
+**15.6** In the case in clause 15.5(c), if we are still missing your playtime 48 hours after you first asked, you do not have to do more. A person looks at your request, and the 3 days in clause 15.8 start then. The day and time when you first asked is what counts for the 14 days, and minutes that you play after that do not count against you, up to 2 more hours.
 
 **15.7** Two other paths are always open, also after 14 days and after 2 hours of play:
 
@@ -379,8 +346,6 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (b) our fraud checks have flagged the Order.
 
 **15.9** In those two cases a person always decides, and we give you our answer within 14 days of your request. Neither of them is a reason to say no.
-
-> [OWNERS] Is 14 days a deadline you can keep for the requests that are not approved automatically? The build plan gives them no time limit, but a contract needs one, and the founders look at the queue once a week. The draft assumes 14 days.
 
 **15.10** A refund is always for the full amount that you paid for the Order, including sales tax or VAT. We do not keep a card fee. If you used a Code, you get back what you paid after the discount.
 
@@ -409,17 +374,11 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **16.3** These rights come from the law, not from us. They do not depend on the 14 days or on the 2 hours of play. Our own refund rules in section 15 come on top of them.
 
-> [LAWYER] What must this section say about how long these rights last, and in which countries? As the drafter recalls, the EU rules on digital content give at least 2 years, and UK claims can be brought for longer. Some countries also want set wording on the legal guarantee. The draft names no period, so that it is not wrong anywhere. To check: Directive (EU) 2019/770, Articles 7, 8, 11 and 14, and the UK Consumer Rights Act 2015, Part 1, Chapter 3. Not verified in this draft.
-
-> [LAWYER] Do we need a disclaimer of implied warranties for buyers in the United States? US terms usually have one in capital letters. The draft leaves it out, because it would clash with the plain promise in clause 16.1 and could not apply to EU or UK consumers.
-
-**16.4** To use these rights, press "Request refund" in your library and choose "The game doesn't work" or "Legal rights", or write to {{company.contact_email}}. Tell us what goes wrong and what computer you use. If you agree, crash logs and system details are attached, so that we can find the fault.
+**16.4** To use these rights, press "Request refund" in your library and choose "The game doesn't work" or "Legal rights", or write to {{company.contact_email}}. Tell us what goes wrong and what computer you use. The form also attaches the crash logs that the Game has sent us, and your system details, so that we can find the fault. You can untick that box.
 
 **16.5** We first try to help you get the Game working, if that is quick and you want it. You do not have to accept a long series of attempts before you get your money back.
 
 **16.6** Our own refunds are always for the full price. If the law gives you a price reduction and you want to keep the Game, write to us, and a person will deal with it.
-
-> [OWNERS] Can you pay a partial refund when the law requires one? The build plan issues full refunds only in the first version, but some buyers have a legal right to keep a faulty Game and pay less. The draft assumes that a founder settles such a case by hand.
 
 ## 17. Chargebacks: if you ask your bank for the money
 
@@ -430,12 +389,10 @@ summary: The contract between you and us when you use our store and buy a Game.
 **17.3** While a chargeback on an Order is open:
 
 - (a) your licence for that Game is suspended, so you cannot download it, activate it or renew its offline licence;
-- (b) a device that is offline can keep playing until its offline licence runs out, which is 30 days at most;
+- (b) a device that is already activated can keep playing until the licence it holds runs out, which is 30 days at most;
 - (c) you cannot buy the same Game again on that account;
 - (d) your account and your other Games work as usual;
 - (e) we do not also refund the Order, because the bank has already taken the money back from us.
-
-> [LAWYER] May we suspend the licence while a chargeback is open, before anyone has decided who is right? The buyer has the money back for that time, which seems fair, but some countries may see it as a penalty. The draft assumes that it is allowed, because the licence comes back if the bank decides that the payment stands.
 
 **17.4** We may send your bank information about the Order through Stripe, so that the bank can decide. This is the receipt, the record of downloads, the activation and playtime records, and the country that your connection came from.
 
@@ -472,19 +429,17 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (b) removing a device from your licence;
 - (c) not taking new Orders from you;
 - (d) ending your licence for the Game concerned, but only if the breach is serious;
-- (e) closing your account.
-
-> [OWNERS] Do you want the right to refuse new Orders from a buyer who misuses refunds or chargebacks? The build plan has no such block for buyers. It only turns off a Creator's alerts and stops automatic approval. The draft reserves the right, with notice and a way to object, and it would need a small feature or a manual step.
+- (e) closing your account, but only if none of the other steps can stop the harm.
 
 **18.5** Before we take step (c), (d) or (e), we write to you with the reason and give you 14 days to answer. We may act first and write straight afterwards only if waiting would cause real harm, for example when a card is stolen or someone else has taken over your account.
 
 **18.6** You can object to any decision in this section, including one that a computer made. Write to {{company.contact_email}} and say why you think it is wrong. A person who can change the decision looks at it and answers within 14 days. You can also go to court or to a consumer body, as section 23 explains.
 
-> [OWNERS] Are 14 days to answer a warning, and 14 days for you to answer an objection, right for you? The build plan has no objection process for buyers, but a fair contract and the rules on automated decisions both call for one. The draft assumes 14 days each way.
-
 **18.7** If we got it wrong, we restore your licence or your account. If we cannot restore it, we refund the Order in full.
 
 **18.8** Ending a licence for misuse does not cancel a refund that you already have a right to under section 15 or under the law.
+
+**18.9** If we close your account, you do not lose the Games that the misuse had nothing to do with. We either keep your library open, so that you can download, activate and play them, or refund what you paid for them.
 
 ## 19. Help and complaints
 
@@ -492,17 +447,11 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **19.2** If you ask a question in the help chat, an AI assistant answers first. It is a computer program, not a person. It can look up your Orders, your Games and whether an Order qualifies for a refund, and it can point you to the right page. It cannot approve or refuse a refund, and it cannot change these Buyer Terms.
 
-> [LAWYER] Is this enough notice that people are talking to an AI, and may we rely on it if the assistant gets something wrong? As the drafter recalls, EU rules on AI ask for a clear notice at the start of the chat, and courts elsewhere have held companies to what a chatbot said. The draft assumes that the chat window shows a notice too, and clause 19.3 does not exclude our responsibility. To check: Regulation (EU) 2024/1689, Article 50. Not verified in this draft.
-
-**19.3** If the assistant tells you something that does not match these Buyer Terms, tell us, and a person will look at it. If you relied on a wrong answer and lost out, we take that into account.
+**19.3** If the assistant tells you something that does not match these Buyer Terms, tell us, and a person will look at it. If you missed a deadline or lost a right because you relied on a wrong answer, we treat you as if you had acted in time.
 
 **19.4** You can ask for a person at any time. Use the contact form in the help pages or write to {{company.contact_email}}. Include your Order ID if you have one. We aim to answer within 7 days. Refund requests have their own times, in section 15.
 
-> [OWNERS] Can you answer buyers within 7 days? The build plan has the founders look at the queue once a week and sets no reply time for buyers. The draft assumes 7 days as an aim, not as a guarantee.
-
-**19.5** If you are not happy with an answer, write to us again and say that it is a complaint. A person looks at the whole matter again and answers in writing.
-
-> [LAWYER] Must we publish information about how accessible our store is for people with disabilities? As the drafter recalls, EU accessibility rules for online shops have applied since 2025, with an exception for very small service companies. The draft has no accessibility statement and assumes that the exception applies or that a separate page will follow. To check: Directive (EU) 2019/882. Not verified in this draft.
+**19.5** If you are not happy with an answer, write to us again and say that it is a complaint. A person looks at the whole matter again and answers in writing within 14 days.
 
 ## 20. Our responsibility to you
 
@@ -513,15 +462,11 @@ summary: The contract between you and us when you use our store and buy a Game.
 **20.3** We are not responsible for:
 
 - (a) loss that neither of us could have expected when you bought the Game;
-- (b) loss that you could have avoided by following clear instructions, such as installing an update that we offered;
+- (b) loss that you could have avoided by following clear instructions, for example by installing an update when clause 12.5 applies;
 - (c) loss of business or profit, because the Games are sold for private use;
 - (d) delay or failure caused by something outside our reasonable control, such as a wide internet outage, for as long as it lasts.
 
-> [LAWYER] Is this list fair in every country we sell to? A limit that goes too far can make the whole clause fail. The build plan is silent. The draft assumes that a short list, with the way out in clause 20.4, is safer than a broad exclusion or a money cap.
-
-**20.4** If something in clause 20.3(d) keeps you from using a Game for more than 30 days in a row, you can end the contract for that Game and get a full refund.
-
-> [OWNERS] Do you accept this 30-day way out for buyers? The build plan does not cover a long outage. The clause is there to balance clause 20.3(d). It should rarely matter, because a Game plays offline for 30 days. The draft assumes yes.
+**20.4** If our services fail because of something in clause 20.3(d), and you cannot use a Game for more than 30 days in a row because of that, you can end the contract for that Game and get a full refund. A fault in your own computer or internet connection does not count.
 
 **20.5** Nothing in these Buyer Terms limits or excludes our responsibility for:
 
@@ -544,8 +489,6 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (c) a device that is already activated can keep playing until its offline licence runs out, which is 30 days at most;
 - (d) you cannot get your Games back, even if you open a new account with the same address.
 
-> [OWNERS] Should deleting an account really end access to paid Games? The build plan says that personal details are erased and Order records are kept, but not what happens to the licences. Activation needs an account, so the draft assumes that access ends, with a clear warning first. Some buyers may have a right to erase their data without losing what they paid for, so ask the lawyer as well.
-
 **21.3** We keep Order, refund and payment records after you delete your account, for as long as tax and accounting rules require. Sections 20 and 23 of the Privacy Policy say more.
 
 **21.4** If you may want a refund, ask for it before you delete your account. If you have already deleted it, write to us with your Order ID. Your legal rights do not end because the account is gone.
@@ -558,7 +501,8 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (d) the payment was made with a stolen card;
 - (e) you delete your account;
 - (f) we end it for misuse, after the steps in section 18;
-- (g) you seriously break the Game Licence, and we end it after the notice in section 14 of that licence.
+- (g) you seriously break the Game Licence, and we end it after the notice in section 14 of that licence;
+- (h) you write to us that you give up the licence for good.
 
 **21.6** If we ever stop running StreamerPay, clause 12.8 applies to every Game in your library.
 
@@ -568,9 +512,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **22.2** We can publish a new version for later Orders. Every version has a number and a date. If the version has changed since your last Order, we ask you to agree to the new one before you buy again.
 
-**22.3** Some rules are about using your account and not about one Order. We may change those for everyone, but only for a good reason, such as a change in the law, a security risk or a new feature. If a change matters to you, we email you at least 30 days before it applies and say what changes.
-
-> [OWNERS] Is 30 days' notice acceptable to you? The build plan does not set a notice period for buyers. Consumer rules in many countries expect fair notice, and email is the only channel you have to every buyer. The draft assumes 30 days.
+**22.3** Some rules are about using your account and not about one Order. We may change those for everyone, but only for one of these reasons: a change in the law, a security or fraud risk, a new or changed feature of the account, or to make the terms clearer or better for you. If a change matters to you, we email you at least 30 days before it applies and say what changes.
 
 **22.4** If you do not accept a change, write to us before it applies. You keep your Games, and the earlier version stays in force for them. We never use a change to take away a Game that you paid for, or a refund that is due to you.
 
@@ -580,17 +522,11 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **23.1** The law of {{company.governing_law}} applies to this contract. If you are a consumer, you also keep the protection of the consumer laws of the country where you live, wherever those laws give you more.
 
-> [LAWYER] Does the choice of our own law work for EU, UK and US consumers? As the drafter recalls, EU and UK rules let a consumer keep the mandatory protection of their home law when a seller directs its sales there. This is most important if the company is outside those places. The draft assumes that the second sentence of clause 23.1 is enough. To check: Regulation (EC) No 593/2008 (Rome I), Article 6. Not verified in this draft.
-
 **23.2** If we disagree, please write to {{company.contact_email}} first. Most problems can be solved that way. You do not have to do this before you go to court.
 
 **23.3** The courts of {{company.courts}} can decide disputes about this contract. If you are a consumer, you can also go to the courts where you live, and we will bring a claim against you only there.
 
-> [LAWYER] Do you agree with this choice of courts, and with having no arbitration clause and no ban on class actions for US buyers? Many US sellers have both. The draft leaves them out because they would not bind EU or UK consumers and are often seen as unfair. This is a decision about risk that the owners should take with you.
-
 **23.4** You can also ask a consumer organization or a public consumer authority in your country for help. We are not signed up to an outside dispute service at the moment.
-
-> [LAWYER] Must we join, or name, an out-of-court dispute body? As the drafter recalls, the EU's online dispute platform closed in 2025, and national rules differ. The draft assumes that no membership exists and says so. To check: Directive 2013/11/EU and Regulation (EU) 2024/3228. Not verified in this draft.
 
 ## 24. General
 
@@ -600,6 +536,6 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **24.3** This contract is between you and us. No one else can enforce it. A person who becomes entitled to your rights by law, such as an heir, can use them.
 
-**24.4** We may transfer this contract to another company, for example if our business moves to one. We tell you before that happens. Your Games and your rights stay the same. If you do not agree, you can close your account, and any right to a refund that you have stays.
+**24.4** We may transfer this contract only to a company that takes over the store or the Game and takes on everything we owe you. We tell you at least 30 days before. Your Games, their licences and your rights stay the same, and we stay responsible for anything that went wrong before the transfer.
 
 **24.5** We send messages about your Orders and your account to the email address of your account. We may send you a notice by email, and you can send us one at {{company.contact_email}} or by post to {{company.postal_address}}.

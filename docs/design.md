@@ -480,7 +480,7 @@ Every component follows these unless its row in 7.2 says otherwise.
 | Fix-link card | Top of Home when present; 4px accent rule on the left; title "Your link is missing on '{title}'"; the exact text to paste in a `mono` block; Copy; "We'll re-check automatically." | Open, checking (loader + "Checking your description…"), fixed (success icon, "Fixed. You're getting credit.", dismisses after 3s). Ambiguous matches never show a card (plan 10.4) |
 | Content row | 16:9 thumbnail (96px wide), title, platform icon, date, link-health chip, credited sales count, "Copy link for this video" | Link health: Working (success), Missing (warning), Checking (info), Code only (neutral, for Shorts, plan 10.5) |
 | Notify-me counter | Per game: game dot + name, the count in `mono-xl`, "confirmed sign-ups" | Zero: "0 sign-ups. Drop your link in chat and watch this move." |
-| Invite card | Always on Home (plan 9.4); `UserPlus` icon, title, body, action | Locked: `Lock` icon, "Go live with your own link once to unlock invites." Unlocked: invite link copy field, "Copy a ready-to-send DM", the terms in one line ("You get 5% of their sales after sales tax and card fees, paid by us. They keep their full 30%."). With earnings: the combined referral total by state and the count of recruits who signed up and activated, never per-recruit figures (plan 12.6) |
+| Invite card | Always on Home (plan 9.4); `UserPlus` icon, title, body, action | Locked: `Lock` icon, "Go live with your own link once to unlock invites." Unlocked: invite link copy field, "Copy a ready-to-send DM", the terms in one line ("When someone buys with their code, we pay you 5% of that sale after sales tax and card fees. It never comes out of what they earn."). With earnings: the combined referral total by state and the count of recruits who signed up and activated, never per-recruit figures (plan 12.6) |
 | Tool cards | Chat-bot lines (tabs: Nightbot, StreamElements; each command in a copy field); overlay (masked URL, Copy, "Send test alert", "Regenerate URL", position and counter settings, Calm alerts switch, a 16:9 preview); in-game badge (position, size S/M/L, opacity 80-100%, on/off, sale flash on/off, live preview) | Regenerate opens a confirm: "The old URL stops working right away. Paste the new one into OBS." Test alert shows a toast "Test alert sent. Check OBS." |
 | Position picker | 16:9 preview with a neutral sample frame; five targets for the overlay alert and counter (four corners and top centre), four for the badge (corners only, 8.4); each target is a button | Arrow keys move the selection; the selected target shows the accent outline; the alert and counter can't share a target |
 | Recap card (plan 9.10) | On Home under the fix-link cards until the next stream, and on the Content row of its stream or video: `h4` "Last stream: {title or date}"; credited sales and money pending for the stream window in `mono-lg`, each with "your average: {x}" in `body-sm` text-2 (the 5-stream average); the payout-bar line; any link-fix text in a `mono` block with Copy | Masked in streamer-safe mode (counts stay). No sales: "No sales from this one yet. Sales can arrive for days after a stream." Money only ever counts up (6.3) |
@@ -691,7 +691,7 @@ Errors have three parts: what happened, whether money moved, what to do next.
 | First sale (milestone) | **First sale.** {{amount}} is pending and clears on {{clears_on}}. |
 | First sale cleared (milestone) | **First sale cleared.** {{amount}} is yours. GG. |
 | Payout sent (milestone) | **Payout sent.** {{amount}} is on its way to your bank. |
-| Invite unlocked (milestone) | **Invites unlocked.** Know a streamer who'd like this? You get 5% of their sales after sales tax and card fees, paid by us. They keep their full 30%. |
+| Invite unlocked (milestone) | **Invites unlocked.** Know a streamer who'd like this? When someone buys with their code, we pay you 5% of that sale after sales tax and card fees. It never comes out of what they earn. |
 | Link fixed | Fixed. You're getting credit for this one. |
 
 ### 9.4 The money pitch
@@ -702,10 +702,10 @@ The pitch always says **"30% of each sale after sales tax and card fees"** (T20)
 | The pitch | Get 30% of each sale after sales tax and card fees. On {{game.horror.name}} that's about {{per_sale.horror}} a copy. Free to join. |
 | Launch boost (T18) | Your first 5 cleared sales from different buyers pay 50% of each sale after sales tax and card fees instead of 30%. |
 | Payouts (T25, T26) | First payout from {{first_payout_min}}, then monthly from {{payout_min}}. Paid by bank transfer; we cover the transfer fee. |
-| Referral (T17, T51, T52) | Invite another streamer. When they sell, you get 5% of each of their sales after sales tax and card fees, paid by us. Their 30% stays theirs. |
+| Referral (T17, T51, T52) | Invite another streamer. When someone buys with their code, we pay you 5% of that sale after sales tax and card fees. It never comes out of what they earn. |
 | Pending, tooltip | In the {{refund_window_days}}-day refund window. Clears on {{clears_on}}. |
 | Reserved, tooltip | Counts toward your first payout once it's {{first_payout_min_age_days}} days old and you have sales from {{first_payout_min_buyers}} different buyers. |
-| Held, tooltip | We're running a check. Nothing to do unless we email you. |
+| Held, tooltip | We're running a check: {{hold_reason}}. On hold since {{held_on}}. Nothing to do unless we email you. |
 | Cleared, tooltip | Yours. It goes out with your next payout. |
 | In payout, tooltip | On its way in the {{batch_date}} batch. |
 | Paid, tooltip | Sent on {{paid_on}}. Bank reference {{bank_ref}}. |
@@ -716,12 +716,14 @@ The pitch always says **"30% of each sale after sales tax and card fees"** (T20)
 1. Free to join. No fees, no targets.
 2. You get 30% of each sale after sales tax and card fees made with your code or links.
 3. Your first {{boost_sales}} cleared sales from different buyers pay 50% of each sale after sales tax and card fees.
-4. Sales clear after the {{refund_window_days}}-day refund window. First payout from {{first_payout_min}}, then monthly from {{payout_min}}, by bank transfer.
+4. Sales clear after the {{refund_window_days}}-day refund window. A refund takes the commission back. First payout from {{first_payout_min}}, once your sales are {{first_payout_min_age_days}} days old and come from {{first_payout_min_buyers}} different buyers, then monthly from {{payout_min}}, by bank transfer.
 5. No buying with your own code, no coupon sites, and say on stream that you earn a commission. [Read the full terms]
 
 **Referral words to avoid** (T52): "team", "downline", "upline", "ranks", "levels", "network", "recruit" (in UI; fine internally). Say "invite" and "streamers you invited".
 
-**Disclosure line** (plan 9.9): "I earn a commission when you buy with my code, and I may have received a free copy."
+**Disclosure line** (plan 9.9), whichever is true:
+- The creator bought the game: "I earn a commission when you buy with my code."
+- The creator plays a free copy: "I earn a commission when you buy with my code, and I got this game for free." The text kit shows this one to everyone who has a creator copy.
 
 ---
 

@@ -91,7 +91,9 @@ test('the sections stay beside a long text, and mark the one being read', async 
   await expect(section).toHaveAttribute('aria-current', 'location');
   await expect(nav.locator('[aria-current]')).toHaveCount(1);
   // Far down the text it is still there, and it has followed the reader to the right entry.
-  await page.getByRole('heading', { name: /Every figure in one place/ }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('heading', { name: /The main figures in one place/ })
+    .scrollIntoViewIfNeeded();
   const last = nav.locator('[aria-current]');
   await expect(last).toContainText('Schedule');
   await expect(last).toBeInViewport();

@@ -24,8 +24,6 @@ A streamer who joins gets a code. When someone buys with it, the streamer earns 
 | Country             | {{company.country}}             |
 | Email               | {{company.contact_email}}       |
 
-> [OWNERS] Which of these facts must your company show on its website? This matters because many countries set a list for online sellers, and it differs from one to another. The draft shows the usual ones.
-
 ## Our terms
 
 The rules for streamers are in the [Creator Terms](/terms/creator), and what we do with personal data is in the [Privacy Policy](/privacy). [Every text is listed here](/terms).

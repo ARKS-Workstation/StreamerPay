@@ -13,9 +13,9 @@ summary: The agreement between you and us when you promote our games with your c
 
 **1.2** We record which version you accepted, and when. You can ask us for a copy of any version you accepted.
 
-**1.3** The referral programme is in Schedule 1 (section 36). Every figure in these terms is listed in Schedule 2 (section 37). Both schedules are part of these terms.
+**1.3** The referral programme is in Schedule 1 (section 36). The main figures are repeated in Schedule 2 (section 37). Both schedules are part of these terms. If Schedule 2 and a clause differ, the one that is better for you applies.
 
-**1.4** The sign-up screen shows a five-line summary. It is there to help you. These terms are the full agreement.
+**1.4** The sign-up screen shows a five-line summary. It is there to help you. These terms are the full agreement. If a line of the summary and these terms differ, the one that is better for you applies.
 
 **1.5** These documents also matter to you:
 
@@ -24,29 +24,38 @@ summary: The agreement between you and us when you promote our games with your c
 - (c) The Game Licence covers how you may play, stream and record a Game, including free copies.
 - (d) The Buyer Terms and the Refund Policy are our agreement with Buyers. They decide when a sale is refunded.
 
-**1.6** If another document and these terms disagree about your earnings or payouts, these terms decide.
+**1.6** If another document and these terms disagree about your earnings or payouts, these terms decide. Clause 1.4 has its own rule for the summary.
 
-> [LAWYER] Is pressing "I agree" under a five-line summary with a link to the full terms enough to make them binding in the main creator countries? It matters because every later rule depends on it. The draft assumes yes; the version and time are stored (plan 9.1).
+**1.7** We make your account when you first sign in, before you press "I agree". If you use Twitch, we make your Code at the same moment. If you use YouTube, we make it when we have checked your channel. Until you press "I agree":
+
+- (a) your Code is not accepted, so no sale and no launch sign-up is credited to you;
+- (b) your Creator page is not online;
+- (c) no referral counts, whether you invited someone or someone invited you.
+
+**1.8** If you do not press "I agree" within 90 days of signing in, we delete your account. We keep only your Code and the name in your page's web address, if we had already made them, so that nobody else can take them.
 
 ## 2. Words we use
 
 **2.1** These words have a fixed meaning in these terms:
 
 - (a) "We", "us" and "our" mean {{company.legal_name}}, the company that runs StreamerPay and sells the games.
-- (b) "StreamerPay" means the website, store, apps and services that we run.
+- (b) "StreamerPay" means the website, store, apps and services that we run. Where these terms say that StreamerPay pays, keeps or gets money, they mean us.
 - (c) "Creator" means a streamer or video maker who has joined StreamerPay and has a Code. "You" means the Creator who accepts these terms.
 - (d) "Buyer" means a person who has a buyer account or buys a Game from us.
-- (e) "Game" means a computer game that we sell as a download, with its updates. There are three so far: a horror game, a cozy platform game and a racing game. They may not be on sale yet.
+- (e) "Game" means a computer game that we sell as a download, with its updates and any playtest or early build of it. There are three so far: a horror game, a cozy platform game and a racing game. They may not be on sale yet.
 - (f) "Code" means a Creator's own code, such as MAYA, which gives a Buyer 10% off and tells us which Creator to pay.
 - (g) "Creator Link" means a link to our store that carries your Code. Your game links, your tagged links and your Creator page are all Creator Links.
 - (h) "Order" means one purchase of one Game by one Buyer.
 - (i) "Net Sale" means what is left of the amount a Buyer paid after we take off sales tax and the card fee. Section 9 shows the exact sum.
 - (j) "Commission" means your share of the Net Sale.
-- (k) "Refund Window" means the 14 days that start when payment for an Order is confirmed.
-- (l) "Cleared" describes an Order whose Refund Window has ended without a refund or an open dispute. Money from a sale that is on hold is not Cleared until the hold ends.
+- (k) "Refund Window" means the time in which a Buyer can ask for a change-of-mind refund. It starts when payment for an Order is confirmed and lasts 14 days, unless a different number of days was set for the Game when the Order started checkout.
+- (l) "Cleared" describes an Order whose Refund Window has ended without a refund or an open dispute. Money from a sale that is on hold is not Cleared until the hold ends. Before your first payout, the Dashboard can show a Cleared sale as Reserved (clause 13.2). It is still Cleared for every rule in these terms, such as the launch boost, your tier, the first payout and clause 22.3.
 - (m) "Different Buyers" means Buyers with separate accounts whose card, email address and device are also different from each other.
 - (n) "Dashboard" means the pages you see when you sign in as a Creator.
 - (o) "Working day" means a day when banks are open for business in {{company.country}}.
+- (p) "Your sales" means the Orders that are credited to your Code. The same goes for the sales of another Creator. We are the seller in all of them.
+- (q) "Credited sale" means a paid Order that is credited to a Creator's Code, because nothing in section 8 excludes it. It still counts as one if it is refunded later, for example in clauses 6.7, 6.9 and 36.10. It does not count if we find later that it was your own purchase or that clause 8.6 applies.
+- (r) "Founder" means one of the owners of our company, or a person they have chosen to decide for them.
 
 **2.2** "Sales tax" includes value added tax and any similar tax on a sale.
 
@@ -64,17 +73,21 @@ summary: The agreement between you and us when you promote our games with your c
 - (b) be at least 18 years old, or older if you need to be older where you live to make a binding agreement;
 - (c) agree to these terms.
 
-> [OWNERS] Should creators under 18 be able to join? Twitch and YouTube both allow younger creators, and the plan sets no age and no age question at sign-up. The draft assumes 18 or older as a term only, with nothing new on the sign-up screen. The alternative is to let a parent or guardian agree and receive the payouts.
-
 **3.3** If you join for a business, you confirm that you are allowed to agree to these terms for it. In that case "you" means the business.
 
-**3.4** One person or business may have one Creator account. You must not open extra accounts to get another launch boost, another Code or a referral share on your own sales.
+**3.4** One person or business may have one Creator account. You must not open extra accounts to get another launch boost, another Code or a referral share on your own sales. Clause 4.10 covers a second account that you got by mistake.
 
 **3.5** Each channel can belong to one Creator account only. If someone else has already connected a channel that is yours, write to us and we will check who controls it.
 
 **3.6** We cannot send payouts to some countries because of sanctions law. If your country is one of them, you cannot save payout details. The Dashboard tells you so. Money you have already earned stays on record in your name until the law lets us pay it.
 
-> [LAWYER] May we accept a creator from a sanctioned country at all, and hold a balance for them? The plan (7.4) only blocks the payout details, after they have started to earn. The draft assumes that holding the balance is allowed.
+**3.7** If we learn that you are younger than clause 3.2 (b) asks, we suspend your account (clause 27.9). Then:
+
+- (a) the Commission from real sales stays yours, and your age is never a reason for us to keep it;
+- (b) we pay it under the normal rules once a parent or guardian agrees in writing, or once you are old enough;
+- (c) the suspension ends when you are old enough and agree to these terms again.
+
+**3.8** If Twitch or YouTube closes your channel, your Creator account, your Code and your balance stay. Write to us, and we help you to sign in another way (clause 4.8). If the channel was closed for something that also breaks these terms, section 27 applies.
 
 ## 4. Your account and sign-in
 
@@ -89,7 +102,7 @@ summary: The agreement between you and us when you promote our games with your c
 - (c) You add that code to your channel description.
 - (d) We check the public description. After that you can remove the code.
 
-**4.4** If you use Twitch and YouTube with the same verified email address, both sign-ins open the same Creator account.
+**4.4** If you use Twitch and YouTube with the same verified email address, both sign-ins open the same Creator account. If the addresses are different, you get two accounts (clause 4.10).
 
 **4.5** We use the access that Twitch or Google gives us during sign-in and then throw it away. We do not keep it, and we cannot post, stream or change anything on your channel.
 
@@ -99,15 +112,13 @@ summary: The agreement between you and us when you promote our games with your c
 
 **4.8** We send notices to the email address on your account. Keep it working. If you lose access to it, or to your Twitch or Google account, write to us. We will ask for proof that the account is yours before we change anything.
 
-> [OWNERS] How should a creator who loses their Twitch or Google account prove who they are? The plan has no recovery path for creators, and the balance could be large. The draft promises only that we ask for proof, not which proof.
-
 **4.9** Twitch and YouTube are not part of this agreement, and they do not sponsor or run StreamerPay. Their own terms still apply to your channel. If you connect a YouTube channel, YouTube's Terms of Service apply to your use of YouTube.
 
-> [LAWYER] Do Google's rules for the YouTube API require exact wording here, such as a link to YouTube's Terms of Service and Google's Privacy Policy? A breach could cost us API access. The draft uses a short sentence and has not been checked against those rules.
+**4.10** If you got a second account because your email addresses were different, that is not a breach of clause 3.4. Tell us, and we help you to go on with one account. The Commission that both accounts have earned stays yours. We take back only a launch boost or a referral share that the second account made possible.
 
 ## 5. Approval and tiers
 
-**5.1** Your account works at once. We do not make you wait for approval.
+**5.1** Your account works as soon as you press "I agree". We do not make you wait for approval.
 
 **5.2** Our software places every channel in one of two tiers:
 
@@ -122,8 +133,6 @@ summary: The agreement between you and us when you promote our games with your c
 
 - (a) we have seen a published stream or video of one of our Games with your Code or a working Creator Link;
 - (b) you have one Cleared sale from a real Buyer, not from yourself.
-
-> [OWNERS] Are you happy to publish the tier rules (30 days, 60 days)? They are proposal P14 in the plan, and once published in a contract a change needs a new version. The draft assumes yes, because creators should know why something is locked.
 
 ## 6. Your Code
 
@@ -143,7 +152,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **6.5** Your Code never expires. If you rename your channel, your Code stays the same, so links in your old videos keep working. If we ever give you a new Code, your old one keeps working and its sales still count for you.
 
-**6.6** Only three things can stop your Code from earning for you: a suspension (section 27), the closing of your account (section 30) and the rare move in clause 6.7. We do not switch a Code off for any other reason.
+**6.6** Once your Code works (clause 1.7), only three things can stop it from earning for you: a suspension (section 27), the closing of your account (section 30) and the rare move in clause 6.7. We do not switch a Code off for any other reason.
 
 **6.7** We may move a Code to another Creator only if all of these are true:
 
@@ -154,8 +163,6 @@ summary: The agreement between you and us when you promote our games with your c
 **6.8** If we move your Code under clause 6.7, we tell you why by email and give you a new Code: a T or a Y followed by 5 random digits. You keep your account. No Commission is lost, because the Code never had a credited sale. Launch sign-ups recorded under the Code move with it.
 
 **6.9** Once a Code has had one credited sale, we do not move it, unless a court or the law makes us.
-
-> [LAWYER] Is a promise never to move a code after its first credited sale safe if a trademark owner complains later? The database blocks the move, so even a court order would need special work. The draft adds the exception for courts and the law.
 
 **6.10** Your Code is a tool for crediting sales. You do not own it as property, and you may not sell it, rent it or let someone else use it as theirs.
 
@@ -174,17 +181,15 @@ summary: The agreement between you and us when you promote our games with your c
 
 **7.5** Cookies, clicks and visits earn nothing on their own. If a viewer opens your link today and comes back another day without your Code, the sale is not credited to you. If a viewer opens links from two Creators, the Code on the Order when it is paid is the one that counts.
 
-**7.6** We cannot add or change a Code after an Order is paid.
+**7.6** We cannot add or change a Code after an Order is paid. If a fault in our system kept your Code off a paid Order, and our records show it, we pay you what you would have earned, as a correction (clause 13.6).
 
 **7.7** You can add a tag to a link to see which video or stream it came from. Tags are for your statistics only. They never change your Commission.
 
 **7.8** The terms of a sale are fixed when the Buyer starts checkout. We store the price, the discount, the Code, your share, the launch boost rate, any referral and the Refund Window with the Order. Later changes never touch it.
 
-**7.9** Only sales that we make ourselves count. A sale of one of our games by another shop is not covered by these terms.
+**7.9** These terms cover every sale of a Game on a website or in an app that we run. If another company of our owners sells a Game on a website or in an app of its own, your Code works there too, and these terms cover that sale as if we had made it. They do not cover a sale by a shop that someone else runs, such as Steam.
 
-> [OWNERS] How are creators credited if the games go on Steam (open item O3)? Creators will ask, because viewers may buy there instead. The draft assumes no Commission on sales by another shop.
-
-**7.10** Before a Game is on sale, viewers can ask us to email them at launch. If they came through your Creator Link:
+**7.10** Before a Game is on sale, viewers can ask us to email them at launch. If your Code is applied when they sign up, through your Creator Link or because they typed it:
 
 - (a) the sign-up is counted for you once they confirm their email address;
 - (b) we count one sign-up per email address and Game, and the first confirmed one keeps the credit;
@@ -207,6 +212,7 @@ summary: The agreement between you and us when you promote our games with your c
 | The Order was discounted by 100%                                             | No money was paid, so there is nothing to share                           |
 | The Net Sale is zero or less                                                 | Nothing is left to share                                                  |
 | Your account is suspended when the Buyer starts checkout                     | Your Code is not accepted, and the Buyer pays the list price              |
+| You have not pressed "I agree" yet, or your account is closed                | No Creator is credited (clauses 1.7 and 30.3)                             |
 | The Buyer paid for the same Game twice by mistake                            | The later Order is refunded automatically, and its Commission is reversed |
 | The Order is refunded, or the Buyer's bank takes the payment back            | The Commission is reversed (section 12)                                   |
 | Launch sign-ups, visits, views, follows and chat commands                    | They are not sales                                                        |
@@ -214,21 +220,17 @@ summary: The agreement between you and us when you promote our games with your c
 **8.2** You cannot earn on your own purchase. If you are signed in, the store refuses your own Code and you pay the list price. After payment we also treat an Order as your own purchase if any of these match:
 
 - (a) the Buyer's account is your account;
-- (b) the card has been used on your own Orders;
-- (c) the device has been used to open your Dashboard;
+- (b) the card was used on your own Orders in the last 13 months;
+- (c) the device was used to open your Dashboard in the last 30 days;
 - (d) the internet address was used to open your Dashboard in the last 30 days.
 
 **8.3** If we find a match later, for example because the name on the payment is your payout name, we reverse the Commission then. The Dashboard shows the reason as "self purchase".
 
-> [LAWYER] Is it fair to refuse Commission on one matching signal, such as a shared home internet address? A family member or housemate can be a real Buyer. The draft assumes yes, because clause 8.4 gives the Creator a way to have the case checked by a person.
-
-**8.4** People who live with you can share your internet address, card or device. If you think we treated a real Buyer as you, object under section 28. If we were wrong, we credit the Commission.
-
-> [OWNERS] Are you willing to credit a sale that was wrongly marked as a self-purchase? The software cannot do it today: once a sale is posted, its credit can only change from "credited" to "self purchase", never back. The draft promises the correction because a contract without one would be hard to defend, so a manual or new posting path is needed.
+**8.4** People who live with you can share your internet address, card or device. Your Dashboard shows how many Orders we treated as your own purchase (clause 13.1). If you think that one of them came from a real Buyer, object under section 28. If we were wrong, we credit the Commission.
 
 **8.5** Buying a Game for yourself without your Code is always fine.
 
-**8.6** If we find that Orders were made with stolen cards, by software, or by people you paid or refunded to buy, we may refund those Orders. The Commission is then reversed like any other refund.
+**8.6** Orders made with stolen cards, by software, or by people you paid or refunded to buy earn no Commission. If we find one later, we reverse the Commission, as we do for your own purchases (clause 8.3). Whether the Buyer gets a refund is decided under the Buyer Terms.
 
 **8.7** One Buyer account can buy one copy of each Game.
 
@@ -255,11 +257,9 @@ summary: The agreement between you and us when you promote our games with your c
 - (d) the cost of sending your payout;
 - (e) the referral share, if someone invited you.
 
-> [OWNERS] Do you and the accountant confirm that VAT on Stripe's fees and currency conversion are company costs (proposal P2)? Creators' shares get smaller if not. The draft assumes that you do.
-
 **9.5** The rest of the Net Sale is shared like this:
 
-- (a) StreamerPay's own share is 5% of the Net Sale. If another Creator invited you, that 5% goes to them instead (Schedule 1).
+- (a) Our own share for running StreamerPay is 5% of the Net Sale. If another Creator invited you, that 5% goes to them instead (Schedule 1).
 - (b) The Game's publisher gets everything that is left. This is about 65%.
 - (c) The Games we sell today belong to the same founding group that runs StreamerPay, so that group keeps both of those shares.
 
@@ -283,11 +283,9 @@ summary: The agreement between you and us when you promote our games with your c
 
 **9.8** The rounding in the first column works like this: 10% of $29.99 is $2.999, which rounds to $3.00. 30% of $25.40 is exactly $7.62. 5% is exactly $1.27. The publisher gets $25.40 minus $7.62 minus $1.27, which is $16.51.
 
-> [OWNERS] Will prices include tax in places such as the EU and UK, or will tax be added on top (open item O6)? It changes what creators earn there: $6.27 instead of about $7.60 in this example. The draft shows both, so nobody is surprised.
-
 **9.9** The Commission appears in your Dashboard after the card processor has told us the real fee. That is usually soon after the sale, but it can take longer.
 
-**9.10** We may change the price of a Game or run a sale on it. Your Commission is always worked out from what the Buyer was actually charged.
+**9.10** We may change the price of a Game or run a sale on it. During a sale, the sale price counts as the list price in clause 9.2. Your Commission is always worked out from what the Buyer was actually charged.
 
 ## 10. The launch boost
 
@@ -309,14 +307,10 @@ summary: The agreement between you and us when you promote our games with your c
 
 **10.6** If a sale is on hold when its Refund Window ends, we check it for the boost when the hold is released.
 
-> [OWNERS] Should a sale that was on hold when its window ended still get the boost when it is released? The plan (5.3) checks for a boost only when the window ends. The draft assumes yes, because otherwise a false alarm would cost the creator money.
-
 **10.7** What a refund does to a boost:
 
 - (a) If the sale is refunded before it clears, it never uses a boost. Your next Cleared sale from a new Buyer can use it.
 - (b) If a boosted sale is refunded or disputed later, the boost is reversed together with the Commission. That boost stays used and is not given again.
-
-> [OWNERS] Do you agree that a used boost is not given back after a later refund (proposal P3)? A creator can lose a boost through no fault of their own. The draft follows the plan.
 
 **10.8** Each Creator gets 5 boosts once. Rejoining, a second channel or a new Code does not give you more.
 
@@ -324,7 +318,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 ## 11. When a sale clears
 
-**11.1** A new sale is Pending during its Refund Window. It clears 14 days after payment, if it has not been refunded or disputed and is not on hold.
+**11.1** A new sale is Pending during its Refund Window. It clears when the window ends, if it has not been refunded or disputed and is not on hold. Today that is 14 days after payment for every Game.
 
 **11.2** Our system checks once an hour, so the change can show up to about an hour late.
 
@@ -332,7 +326,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **11.4** During the Refund Window, a Buyer can get a change-of-mind refund if they have played for less than 2 hours. The full rules are in the Refund Policy (sections 3 to 6).
 
-**11.5** Clearing means that you can be paid for the sale. It does not mean that the sale can never be reversed. A bank dispute, a faulty Game or a Buyer's legal rights can lead to a refund later. Section 12 explains what happens then.
+**11.5** Clearing means that the sale counts toward your payouts (section 14). It does not mean that the sale can never be reversed. A bank dispute, a faulty Game or a Buyer's legal rights can lead to a refund later. Section 12 explains what happens then.
 
 ## 12. Refunds and disputes
 
@@ -366,33 +360,33 @@ summary: The agreement between you and us when you promote our games with your c
 
 **12.7** We decide whether to contest a dispute. We send evidence when our records show that the Game was activated or played. If there are no such records, the card was most likely stolen, and we accept the dispute.
 
-**12.8** Both the original line and the reversal stay in your sale list, with the reason. We never delete or edit a line.
-
-> [LAWYER] Should there be a last date after which we no longer reverse a paid Commission? Card disputes can arrive months after a sale. The draft sets no end date, but it limits recovery to later earnings, so a creator who has stopped selling pays nothing back.
+**12.8** Both the original line and the reversal stay in your sale list, with the reason. We never edit a line, and we keep both for as long as we keep your sales records.
 
 ## 13. Your Dashboard and your balance
 
-**13.1** Your Dashboard shows each credited sale with its Game, date, state, your amount and any reason for a reversal.
+**13.1** Your Dashboard shows each credited sale with its Game, date, state, your amount and any reason for a reversal. It also shows how many paid Orders with your Code we treated as your own purchase, by Game and month.
 
-**13.2** Your money is always in one of these states:
+**13.2** The Dashboard shows your money in one of these states:
 
-| State     | What it means                                                                                   | What happens next                                                                             |
-| --------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Pending   | The sale is in its Refund Window                                                                | It becomes Cleared, Reserved or Held on its date, or Reversed                                 |
-| Reserved  | The Refund Window has ended, but the sale does not yet meet the first-payout rule (clause 14.1) | It becomes Cleared once the rule is met. You no longer see this state after your first payout |
-| Held      | We are running a check (section 27)                                                             | It becomes Cleared when the check is passed                                                   |
-| Cleared   | It is yours, and it goes out with your next payout                                              | In payout                                                                                     |
-| In payout | It is in a monthly batch that we have approved                                                  | Paid, or back to Cleared if the transfer fails                                                |
-| Paid      | The transfer is confirmed, with a bank reference                                                | Nothing more                                                                                  |
-| Reversed  | The sale was refunded, disputed or found to be your own purchase                                | Nothing more, unless the refund fails or we win the dispute                                   |
+| State     | What it means                                                                                                                                              | What happens next                                                                                                                              |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pending   | The sale is in its Refund Window                                                                                                                           | It becomes Cleared, Reserved or Held on its date, or Reversed                                                                                  |
+| Reserved  | The sale is Cleared, but it cannot be paid out yet: it is not 30 days old, or your sales do not yet come from 3 Different Buyers (clause 14.1 (a) and (b)) | It shows as Cleared once both are met, and goes into your first payout under clause 14.1. You no longer see this state after your first payout |
+| Held      | We are running a check (section 27)                                                                                                                        | It becomes Cleared when the check is passed. If the check finds a problem, clause 27.13 applies                                                |
+| Cleared   | You have earned it, and it goes out with your next payout                                                                                                  | In payout, once your balance reaches the minimum (section 14)                                                                                  |
+| In payout | It is in a monthly batch that we have approved                                                                                                             | Paid, or back to Cleared if the transfer fails                                                                                                 |
+| Paid      | The transfer is confirmed, with a bank reference                                                                                                           | Nothing more                                                                                                                                   |
+| Reversed  | The sale was refunded or disputed, or we found that it earns no Commission (clauses 8.3 and 8.6)                                                           | Nothing more, unless the refund fails or we win the dispute                                                                                    |
 
 **13.3** If reversals are larger than your Cleared money, your balance is shown as below zero (clause 17.5).
 
-**13.4** We cannot show you who bought, their email address, their country or the price they paid. This protects Buyers. Do not try to find out who a Buyer is from anything we show you.
+**13.4** We do not show you who bought, their email address, their country or the price they paid. This protects Buyers. Do not try to find out who a Buyer is from anything we show you.
 
 **13.5** If a figure looks wrong, write to us. We check it against our records and the card processor's records, and we tell you what we found. There is no deadline in these terms for asking.
 
 **13.6** If we find a mistake of our own, we correct it with a new line that points to the wrong one, and we tell you. If the mistake was in your favour and already paid, we take it back only from later earnings.
+
+**13.7** Your balance is our record of what we owe you. It is not a bank account, a deposit or electronic money. You cannot pay with it or send it to someone else.
 
 ## 14. When you can be paid
 
@@ -408,13 +402,13 @@ summary: The agreement between you and us when you promote our games with your c
 
 **14.3** After your first payout, we pay you every month in which your Cleared balance is at least $50.00. All Cleared lines count, plus and minus. $49.99 waits for the next month. $50.00 is paid. Points (d) and (e) of clause 14.1 still apply.
 
-**14.4** Commission, launch boosts and referral shares go into one balance. They count together toward the $25.00 and the $50.00.
+**14.4** Commission, launch boosts and referral shares go into one balance. They count together toward the $25.00 and the $50.00. For clause 14.1, a referral share counts with the age and the Buyer of the sale it comes from.
 
-**14.5** A balance below the minimum rolls over to the next month. It never expires, and we charge nothing for holding it. It does not earn interest.
-
-> [LAWYER] Do unclaimed-money laws anywhere apply to balances that never reach the minimum? Some countries and US states may make a company report or hand over old balances. The draft promises that balances never expire (T26).
+**14.5** A balance below the minimum rolls over to the next month. It never expires, and waiting costs you nothing. It does not earn interest.
 
 **14.6** Before the first payout, your Dashboard shows how far you are from the $25.00 and the 3 Different Buyers, and the date your oldest sale turns 30 days old. After that it shows how far you are from $50.00 and the date of the next batch.
+
+**14.7** If your sales come from only 1 or 2 Different Buyers, the money does not have to wait forever. Once 90 days have passed since your first sale cleared, and everything else in clause 14.1 is met, you can ask us to check your sales by hand. If they are real, we pay them with the next monthly batch.
 
 ## 15. How we pay you
 
@@ -427,23 +421,19 @@ summary: The agreement between you and us when you promote our games with your c
 
 **15.2** Banks need time, often a few days for transfers abroad. If a transfer is not confirmed 7 days after we sent the batch to the bank, our system flags it and we follow it up.
 
-> [OWNERS] How many days after the first working day should every payout have left your bank at the latest? The plan gives only the start date, and a creator can fairly expect an end date. The draft sets no latest day.
-
 **15.3** We pay by bank transfer only, to an account in your own legal name or your business's name.
 
 **15.4** We pay our bank's fee for sending the transfer. Your own bank may charge you for receiving it. Those charges are between you and your bank.
 
-> [OWNERS] Who pays the fees of banks in between on an international transfer? The plan says that the company pays the transfer fees (T27) but does not mention banks in the middle, and they can be large on a $25 payout. The draft says that we pay the sending fee and the creator's bank's own charges are theirs.
-
 **15.5** We keep your balance and send your payout in US dollars. If your account uses another currency, your bank converts it at its own rate and may charge for that.
-
-> [OWNERS] Will payouts be sent in US dollars, or in the creator's own currency? The plan records everything in US dollars but does not say what leaves the bank. The draft assumes US dollars.
 
 **15.6** We may start to use a payment company to send payouts for us. If that means you have to give it any details, or that anything changes for you, we tell you first. It does not change what you earn or the minimums.
 
 **15.7** If a technical or security problem makes us stop a whole monthly batch, we say so on StreamerPay and run it as soon as it is safe.
 
 **15.8** You cannot ask for a payout in cash, crypto, gift cards or Games.
+
+**15.9** Every payout in a batch leaves our bank at the latest 10 working days after the day we prepare the batch. Days on which your payout is on hold, or the batch is stopped (clause 15.7), do not count. If we are late for any other reason, we tell you why and when you will get your money.
 
 ## 16. Your payout details
 
@@ -466,8 +456,6 @@ summary: The agreement between you and us when you promote our games with your c
 
 **16.7** The 7-day hold protects you if someone else gets into your account. If we prepare a monthly batch during those 7 days, your payout goes into the next monthly batch. Nothing is lost.
 
-> [OWNERS] Should a payout that misses the batch because of the 7-day hold go out as soon as the hold ends, instead of a month later? The plan (P10) sets the hold but not what follows. The draft assumes the next monthly batch, which can mean a wait of about 5 weeks.
-
 **16.8** If you get a notice about a change you did not make, tell us at once.
 
 ## 17. When a payout goes wrong
@@ -480,17 +468,13 @@ summary: The agreement between you and us when you promote our games with your c
 
 **17.4** If money goes to the wrong account because of our mistake or a failure of our security, we pay you in full.
 
-> [LAWYER] Is this split of risk between clauses 17.3 and 17.4 fair and enforceable, also for creators who count as consumers? The plan does not decide who bears a misdirected payout. The draft puts it on whoever caused it.
-
 **17.5** Your balance can drop below zero if a sale is reversed after we paid you for it. Then:
 
 - (a) we take the amount from your later earnings, before the next payout;
 - (b) we do not charge interest or a fee;
 - (c) we do not take money from your bank account or send you a bill.
 
-**17.6** If you stop selling or close your account while your balance is below zero, you owe us nothing. The only exception is money that you got through fraud (clause 27.11).
-
-> [OWNERS] Do you accept that a negative balance is written off when a creator leaves? The plan says that it is recovered only from future earnings (T23), and the draft reads that as "never a debt". The cost is the Commission on refunds that arrive after someone has stopped.
+**17.6** If nobody buys with your Code any more, or you close your account, while your balance is below zero, you owe us nothing. The only exception is money that you got through fraud (clause 27.11).
 
 ## 18. Your taxes
 
@@ -500,19 +484,18 @@ summary: The agreement between you and us when you promote our games with your c
 
 **18.3** We may have to collect tax information from you, or report your earnings to a tax authority. If so, we tell you what we need and why. We may hold your payouts until you have given it to us. The money stays yours and does not expire.
 
-> [OWNERS] What tax information must be collected from creators before you pay them (open item O7, accountant)? It decides whether first payouts will be delayed. The draft allows us to ask for it, but the payout form does not ask today.
-
 **18.4** If the law makes us withhold tax from a payout, we withhold only that amount, pay it to the tax authority and give you a record of it.
 
 **18.5** Your Commission includes any value added tax or similar tax that you have to charge us. If you need to send us an invoice, or need one from us, write to us.
-
-> [LAWYER] Should a creator who is registered for VAT get it on top of the Commission? It matters for business creators in the EU and UK. The draft assumes that the Commission includes it, because the plan splits the Net Sale to the cent with nothing on top. Please settle it with the accountant.
 
 ## 19. Telling people that you earn a commission
 
 **19.1** Your viewers must know that you earn money when they use your Code. Say so clearly every time you promote it. This is a rule of these terms, and in many places it is also the law.
 
-**19.2** You can use this line: "I earn a commission when you buy with my code, and I may have received a free copy." Say it in the language you use with your viewers.
+**19.2** You can use one of these lines. Say it in the language you use with your viewers.
+
+- (a) If you bought the Game: "I earn a commission when you buy with my code."
+- (b) If you play a free copy: "I earn a commission when you buy with my code, and I got this game for free."
 
 **19.3** What we expect in each place:
 
@@ -536,8 +519,6 @@ summary: The agreement between you and us when you promote our games with your c
 
 **19.8** If a disclosure is missing, we ask you to add it. If you keep leaving it out after we have asked, section 27 applies.
 
-> [LAWYER] Does section 19 meet the disclosure rules in the main creator countries? Please check at least the US (FTC endorsement guides), the UK (ASA and CMA influencer guidance) and the EU (unfair commercial practices rules), and whether we must monitor disclosures ourselves. None of these was checked for this draft.
-
 ## 20. Promoting fairly
 
 **20.1** Be honest:
@@ -556,8 +537,6 @@ summary: The agreement between you and us when you promote our games with your c
 - (c) Do not use stolen cards or cards that you are not allowed to use.
 - (d) Do not use bots, scripts, fake accounts or paid clicks for visits, launch sign-ups, chat commands, views or Orders.
 
-> [OWNERS] Is it a problem if a creator gives something back to buyers, for example a raffle among everyone who used the code? The plan bans fake and arranged purchases but says nothing about real giveaways. The draft bans every reward for buying, which is the strictest reading.
-
 **20.4** Do not send spam. Do not send bulk or unwanted emails, direct messages, comments or chat messages with your Code or links.
 
 **20.5** Do not load our pages or apply your Code without the viewer's choice, for example through hidden frames, pop-ups, forced redirects or software on their device.
@@ -566,13 +545,9 @@ summary: The agreement between you and us when you promote our games with your c
 
 **20.7** Do not buy search or social ads that use our name, a Game's title or a close misspelling as a keyword, or that send people straight to our store. Ads for your own channel or videos are fine.
 
-> [OWNERS] Do you want to ban ads on your brand and game names, and impersonation of StreamerPay itself? Neither rule is in the plan, which covers only impersonating another channel's code. The draft includes both, because without them a creator could buy the clicks of people who were already looking for the game.
-
-**20.8** Follow the law and the rules of the platforms you use, including their rules on age limits and mature content. The horror game has a content notice. Mark your stream or video as mature if your platform asks for that.
+**20.8** Follow the law and the rules of the platforms you use, including their rules on age limits and mature content. The horror game has a content notice. Mark your stream or video as mature if your platform asks for that. If your country asks you to register or to hold a permit before you post ads, getting it is up to you.
 
 **20.9** Do not promote our Games next to content that is illegal, or that calls for hatred or violence against people.
-
-> [LAWYER] Is clause 20.9 clear enough to rely on? The plan has no content rule, and the owners do not want a word list on codes. The draft keeps it to illegal content and to calls for hatred or violence, so that it cannot be used against ordinary gaming talk.
 
 **20.10** You choose how, when and how often you promote our Games. You can stop at any time, and you can promote any other game or shop.
 
@@ -613,25 +588,21 @@ summary: The agreement between you and us when you promote our games with your c
 
 **22.2** Playtest builds go out 2 to 4 weeks before a Game launches, if there is a build ready. Only full-tier Creators with a verified channel can get one.
 
-**22.3** You count as a proven seller when you have at least $100.00 of Cleared Commission from Different Buyers. You can then choose to:
+**22.3** You count as a proven Creator when you have at least $100.00 of Cleared Commission from Different Buyers. You can then choose to:
 
 - (a) get early builds, and switch them off again whenever you like;
 - (b) appear in the "Live now" place on game pages while you are live. It links to your channel. It does not apply your Code.
 
-> [OWNERS] Are you happy to publish the $100.00 threshold for proven sellers (proposal P16)? Once it is in the terms, creators can rely on it. The draft assumes yes, but promises only that they can opt in, not that a build exists.
-
 **22.4** These rules apply to all four kinds:
 
 - (a) The Game Licence applies, including its rules on not sharing, selling or lending a copy (clauses 3.4, 3.5 and 8.1 of the Game Licence, and section 10 of the Game Licence).
-- (b) Free access has no cash value, and it earns no Commission.
+- (b) You cannot swap free access for money, and it earns no Commission. It is still worth something, so check whether you have to report it for tax (clause 18.1).
 - (c) You must say that you got it for free (clause 19.4).
 - (d) You never have to say anything positive in return, or publish anything at all.
 
 **22.5** Playtest and early builds can crash, lose your saved games or stop working. Please tell us about problems.
 
 **22.6** You may stream, record and publish playtest and early builds, like any other copy. The only exception is a build that must stay private until a certain date. We tell you that before you download it.
-
-> [OWNERS] Do you want to be able to keep a build private until a date? The plan has no such rule and counts playtest streams as real content (10.3). It matters for spoilers and first impressions. The draft allows streaming from day one, unless you set a date for a build. The Game Licence (clause 10.7) says the same, so change both together.
 
 **22.7** A playtest build ends when the playtest ends. Your Creator copy and early builds end when your Creator account closes. We may end free access sooner if you share it, sell it or break the Game Licence in another serious way. We follow the steps in the Game Licence (section 14) when we do. Games that you bought are not affected.
 
@@ -644,8 +615,6 @@ summary: The agreement between you and us when you promote our games with your c
 **23.3** The permission in clause 23.2 is free, it is for you only, and it lasts while you have a Creator account. Videos and posts that you published during that time can stay online after you leave.
 
 **23.4** Everything else stays with us or with the people whose work we use. That includes the Games, their names, artwork and music, and the StreamerPay name.
-
-> [OWNERS] Do you have the rights to every piece of music in the games for streams and videos? A copyright claim against a creator's video would hurt the whole programme, and the plan does not mention music. The draft relies on the permission in the Game Licence (clause 7.7).
 
 ## 24. Your name, picture and channel
 
@@ -660,28 +629,34 @@ summary: The agreement between you and us when you promote our games with your c
 - (e) the "Live now" place, if you opted in;
 - (f) the sign-up page that opens from your invite link, so that a streamer you invite can see who invited them.
 
-**24.3** This permission is free. It covers only what clause 24.2 lists, and it ends when you close your account. We then take your name and picture down.
+**24.3** This permission is free. It covers only what clause 24.2 lists, and it ends when you close your account. We then take your name and picture down. Your Code stays reserved (clause 30.4), and so does the name in your page's web address. The Code can still appear where someone opens an old link, and on Orders and receipts that used it.
 
 **24.4** We ask you first if we want to use your name, face, voice or content for anything else, such as an ad.
 
-> [OWNERS] Is it fine to promise that you ask first before using a creator's name or clips in ads? The plan does not cover advertising with creators. The draft assumes yes, because it is what creators expect.
+**24.5** Anyone can tell us that a Creator page uses a name, picture or video that belongs to someone else, or that something on it breaks the law. This is how it works:
+
+- (a) They write to {{company.contact_email}} and send us the link.
+- (b) A person looks at it and takes down what should not be there.
+- (c) We tell the Creator, and the person who wrote to us, what we decided and why.
+- (d) The Creator can object under section 28.
 
 ## 25. What we look at on your channel
 
-**25.1** We use public information from Twitch and YouTube to see when you play our Games and whether your links work. This lets us fix missing links, credit your content in your statistics and avoid writing to you while you are live.
+**25.1** We use public information from Twitch and YouTube to see when you play our Games and whether your links work. This lets us fix missing links, credit your content in your statistics and avoid writing to you while you are live. It also helps us set your tier and check for misuse (sections 5 and 27).
 
 **25.2** This is what we look at and what we keep:
 
-| What we look at                                                    | What we keep                                                                                       |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Whether you are live, and since when                               | Only that: live or not, and since when                                                             |
-| The category and title of your Twitch stream                       | A record of the stream, only if it shows one of our Games, names one or has your Code in the title |
-| The title, description, tags and length of your new YouTube videos | A record of the video, only if it is about one of our Games                                        |
-| The links in the descriptions of those videos                      | Whether one leads to our store with your Code                                                      |
-| Visits through your links and use of your chat commands            | Counts, and the time and tag. The Privacy Policy covers visitors' data                             |
-| Play sessions under your Creator copy                              | When you played and for how long, so that we can match them to your stream                         |
+| What we look at                                                                                                                            | What we keep                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Whether you are live, and since when                                                                                                       | Only that: live or not, and since when                                                                                                               |
+| Your channel's age, the date of your last stream or video, your followers or subscribers, and your average viewers on streams of our Games | These figures. We use them to set your tier (section 5) and to decide whether to offer you a call                                                    |
+| The category and title of your Twitch stream                                                                                               | A record of the stream, only if it shows one of our Games, names one or has your Code in the title                                                   |
+| The title, description, tags and length of your new YouTube videos                                                                         | A record of the video, only if it names one of our Games, you registered it with us, or you played your Creator copy of a Game in the 14 days before |
+| The links in the descriptions of those videos                                                                                              | Whether one leads to our store with your Code                                                                                                        |
+| Visits through your links and use of your chat commands                                                                                    | Counts, and the time and tag. The Privacy Policy covers visitors' data                                                                               |
+| Play sessions and chapters under your Creator copy                                                                                         | When you played, for how long and which chapters you reached, so that we can match your play to your stream and follow a series                      |
 
-**25.3** We do not record your streams or read your chat. Apart from whether you are live, we keep nothing about your streams or videos of other games.
+**25.3** We do not record your streams or read your chat. Apart from what the table in clause 25.2 lists, and the notices described in clause 14.3 of the Privacy Policy, we keep nothing about your other streams and videos.
 
 **25.4** If you play one of our Games and we find no working link or Code, we show you the exact text to paste, normally within one hour after the stream ends or the video appears. This is help, not a penalty. Shorts never get this message.
 
@@ -691,7 +666,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 ## 26. Emails from us
 
-**26.1** Some emails we have to send. These always go out:
+**26.1** Some emails we have to send. Unsubscribing does not stop these:
 
 - (a) payout emails: your first Cleared sale, bank details needed, payout sent;
 - (b) security notices, such as a change of bank details;
@@ -700,7 +675,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **26.2** Recap emails show your sales after a stream. You get at most one a day. You can turn them off, and the recap still appears in your Dashboard.
 
-**26.3** Tips are other messages that we start ourselves, such as a missing link, a quiet period after a series, or no sale after 3 streams. For these:
+**26.3** Tips are other messages that we start ourselves, such as a missing link, a quiet period after a series, no sale after 3 streams, or a reminder that you can invite others. The sign-up screen tells you about them, and you can say no there or later. For these:
 
 - (a) you get at most one in any 14 days;
 - (b) we do not send one while you are live;
@@ -711,7 +686,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **26.5** Pausing or unsubscribing never affects your Code, your Commission or your payouts.
 
-> [LAWYER] May we always send notices about these terms by email, even to someone who has unsubscribed from everything? The mail system today lets only receipts, payout, security and requested mail through after an unsubscribe. The draft assumes that contract notices are allowed too.
+**26.6** If an email to you bounces, or you mark one of our emails as spam, we stop all email to that address (clause 17.5 of the Privacy Policy). Your Dashboard then shows our notices and asks you for an address that works.
 
 ## 27. Checks, holds and suspension
 
@@ -726,32 +701,32 @@ summary: The agreement between you and us when you promote our games with your c
 
 **27.2** These are the holds that we use:
 
-| Reason                                                                                                    | What we hold                                      | When the hold ends                                                                                  |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| The card processor rates a payment as higher risk                                                         | The Commission, alert and boost for that sale     | When the sale would clear, if there is no dispute or fraud warning. This is automatic               |
-| Part of a payment was refunded or disputed                                                                | The money from that sale                          | When we have worked out the right share (clause 12.2)                                               |
-| More than 1% of your sales in the last 90 days were disputed                                              | Your payouts                                      | When the rate is back at 1% or below, or when our review finds nothing wrong, whichever comes first |
-| Signs that these terms were broken, such as sales pointing to a coupon site, false sales or fake accounts | The sales in question or, if needed, your payouts | When our review is finished                                                                         |
-| The check between you and a Creator you invited, or who invited you                                       | Referral shares only (Schedule 1)                 | When the check is passed                                                                            |
-| You changed your bank details                                                                             | Your next payout                                  | After 7 days                                                                                        |
+| Reason                                                                                                    | What we hold                                      | When the hold ends                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The card processor rates a payment as higher risk                                                         | The Commission, alert and boost for that sale     | When the sale would clear, if there is no dispute or fraud warning. This is automatic                                                           |
+| Part of a payment was refunded or disputed                                                                | The money from that sale                          | When we have worked out the right share (clause 12.2), within the times in clause 27.12                                                         |
+| More than 1% of your sales in the last 90 days were disputed, and at least 3 of them                      | Your payouts                                      | When the rate is back at 1% or below, or when our review finds nothing wrong, whichever comes first. Clause 27.12 sets the times for the review |
+| Signs that these terms were broken, such as sales pointing to a coupon site, false sales or fake accounts | The sales in question or, if needed, your payouts | When our review is finished, within the times in clause 27.12                                                                                   |
+| The check between you and a Creator you invited, or who invited you                                       | Referral shares only (Schedule 1)                 | When the check is passed, or when a person has decided (clause 36.21)                                                                           |
+| You changed your bank details                                                                             | Your next payout                                  | After 7 days                                                                                                                                    |
+| Your name matches a sanctions list (clause 16.5)                                                          | Your payout                                       | When the match is cleared up                                                                                                                    |
+| We need tax information from you (clause 18.3)                                                            | Your payouts                                      | When you have given it to us                                                                                                                    |
+| Your account is suspended (clause 27.6)                                                                   | Your payouts                                      | When our review is finished (clause 27.10), within the times in clause 27.12                                                                    |
 
-> [OWNERS] Should the 1% dispute limit need a minimum number of sales? As the plan has it (P28), one dispute among a creator's first 10 sales is a rate of 10% and stops their payouts. The draft follows the plan and adds a release when a review finds nothing wrong, which the plan does not describe.
-
-**27.3** The Dashboard shows held money as Held. We look at open cases at least once a week. If we need something from you, we email you.
+**27.3** The Dashboard shows held money as Held, with the reason from the table in clause 27.2 and the day the hold started, unless the law forbids us to tell you. We look at open cases at least once a week. If we hold your payouts, or need something from you, we email you.
 
 **27.4** A hold is not a penalty. When it ends without a problem, the money becomes Cleared and goes out with your next payout under the normal rules.
 
-**27.5** If you break these terms in a small way, for example with a missing disclosure or a Code on a coupon site, we first ask you to fix it. You get 14 days.
+**27.5** If you break these terms in a way that clause 27.7 does not cover, for example with a missing disclosure or a Code on a coupon site, we first ask you to fix it. You get 14 days.
 
 **27.6** We may suspend your account if:
 
 - (a) you do not fix a problem within the time in clause 27.5, or you repeat it;
-- (b) we have good reason to believe that you took part in fraud, false sales, stolen cards, bots, spam or impersonation;
-- (c) the law, a court or an authority requires it.
+- (b) we have good reason to believe that you took part in fraud, false sales, stolen cards, bots, spam, impersonation or forced clicks (clause 20.5), or that you promoted our Games next to content that calls for hatred or violence (clause 20.9);
+- (c) the law, a court or an authority requires it;
+- (d) you are younger than clause 3.2 (b) asks (clause 3.7).
 
-**27.7** For the serious cases in clause 27.6 (b) and (c), we may suspend you without asking you to fix it first.
-
-> [OWNERS] Are 14 days to fix a small problem right? The plan has suspension in the console but no steps before it. The draft adds a warning, because suspending someone at once for a missing line of text would not hold up as fair.
+**27.7** In the cases in clause 27.6 (b), (c) and (d), we may suspend you without asking you to fix it first.
 
 **27.8** When we suspend you, we email you the reasons, the facts they are based on, what is held and how to object. We may leave out details that the law forbids us to share or that would help someone get around our checks. We then tell you at least the kind of reason.
 
@@ -763,29 +738,32 @@ summary: The agreement between you and us when you promote our games with your c
 - (d) your payouts are on hold;
 - (e) you can still sign in to see your money and your data.
 
-> [OWNERS] Can suspended creators still sign in and see their balance? The plan says only that a suspended creator's code stops working at checkout. The draft assumes that they can, because they need the figures to object.
-
 **27.10** Suspension does not take away money from honest sales. When our review is finished, we pay it under the normal rules, whether you come back or not. We keep back only the Commission on sales that were refunded, lost in a dispute, your own purchases or part of the fraud.
-
-> [OWNERS] Is it right that a creator removed for fraud still gets the Commission on their honest sales? The plan reverses single sales and never mentions losing a whole balance. The draft follows that. Keeping honest earnings as a penalty would also need the lawyer's view first.
 
 **27.11** If you got money from us through fraud, we may ask you to pay that money back.
 
+**27.12** These times apply to the review behind a hold or a suspension:
+
+- (a) We finish it within 30 days.
+- (b) It may take longer only while we wait for you, a bank, the card processor or an authority. We then tell you what we are waiting for, and again every 30 days.
+- (c) After 180 days we decide in any case, unless a dispute about those sales is still open, or a law, a court or an authority forbids it.
+- (d) Clause 3.7, tax information that we are waiting for (clause 18.3) and the referral check (clause 36.21) have their own rules.
+
+**27.13** If a review finds a problem, we keep back only the money that clause 27.10 lists. We release everything else at once and send you our reasons.
+
+**27.14** A suspension ends when its reason is gone: you have fixed the problem, our review finds that you did nothing wrong, or the law, the court or the authority no longer asks for it. Your Code then works again. If that does not happen, clause 30.10 says when we may close your account.
+
 ## 28. If you disagree with a decision
 
-**28.1** You can object to any decision about your sales, holds, referral shares, Code, tier or account. Write to {{company.contact_email}}. Say what you disagree with and send anything that helps your case. It costs nothing.
+**28.1** You can object to any decision about your sales, holds, referral shares, Code, tier, Creator page or account. Write to {{company.contact_email}}. Say what you disagree with and send anything that helps your case. It costs nothing.
 
 **28.2** A person looks at your objection. If we can, we have someone other than the person who made the first decision do it.
 
-**28.3** We answer within 14 days, with our reasons. If we need longer, we tell you why and when you will hear from us.
+**28.3** We answer within 14 days, with our reasons. If we need longer, we tell you why, and you get our answer within 30 more days at the latest.
 
 **28.4** If we were wrong, we put it right: we release the hold, credit the sale, open your Code again or whatever else is needed.
 
 **28.5** You do not have to object first before you use your legal rights, and objecting never counts against you.
-
-> [OWNERS] Can you promise an answer within 14 days and, where possible, by a second person? The plan reviews the queue weekly but sets no reply time and no second look. The draft assumes that both are possible with several founders.
-
-> [LAWYER] Do platform rules apply to us, for example the EU rules on fairness toward business users of online platforms and on giving reasons for restrictions? They could fix notice periods, reasons and a complaint process. We sell only our own games, so they may not apply. The draft gives reasons, notice and a way to object in any case.
 
 ## 29. Changes to these terms and rates
 
@@ -795,9 +773,9 @@ summary: The agreement between you and us when you promote our games with your c
 - (b) we add, change or stop a feature, or change how payouts are sent;
 - (c) we need to stop a new kind of fraud or misuse;
 - (d) we want to make the terms clearer or better for you;
-- (e) we need to change a rate or a minimum for the future.
+- (e) costs that we carry ourselves (clauses 9.4 (c) and (d) and 12.4) have gone up so much that we cannot keep a rate for new Orders, or a payout minimum, as it is. We then tell you which cost went up and by how much.
 
-**29.2** We email you and show the change in your Dashboard at least 30 days before it starts. We say what is new and why. When you next sign in, we ask you to accept the new version.
+**29.2** We email you and show the change in your Dashboard at least 30 days before it starts, or at least 90 days before for a lower rate (clause 29.5). We say what is new and why. When you next sign in, we ask you to accept the new version.
 
 **29.3** A change that only helps you, or that the law requires sooner, can start earlier. We still tell you.
 
@@ -807,7 +785,7 @@ summary: The agreement between you and us when you promote our games with your c
 - (b) Commission, boosts and referral shares that you have already earned stay as they are.
 - (c) Your balance never gets smaller because of a change to these terms.
 
-**29.5** If we lower a Commission rate, the lower rate applies only to Orders that start checkout after the new version starts. If you have boosts left from clause 10.1, you keep them at 50%.
+**29.5** If we lower a Commission rate, we tell you at least 90 days before it starts. The lower rate applies only to Orders that start checkout after that. If you have boosts left from clause 10.1, you keep them at 50%.
 
 **29.6** If we raise the payout minimums, a balance that already reached the old minimum when the change starts is paid in the next batch under the old rule.
 
@@ -815,9 +793,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **29.8** We may later offer higher rates to Creators with many sales. Those would apply only to new sales, and we would publish the rules first.
 
-> [OWNERS] Is 30 days the right notice for a change that makes things worse for creators? The plan only says that a new version asks for acceptance at the next sign-in. The draft adds the notice, the protection of unused boosts and the protection for balances over the old minimum. The software has none of these yet.
-
-> [LAWYER] What happens to a creator who neither accepts the new version nor closes the account? Their old videos keep selling, and some people will not sign in for months. The draft applies the new terms to new Orders after proper notice. Please confirm that this works without an active "yes", including for consumers.
+**29.9** If you do not press "I agree" to a new version, your Code keeps working, and the new version applies to Orders that start checkout after its start date. You can still sign in, see your money, change your payout details, download your data and close your account.
 
 ## 30. Leaving and closing your account
 
@@ -835,37 +811,40 @@ summary: The agreement between you and us when you promote our games with your c
 
 **30.4** Your Code stays reserved. We do not give it to anyone else, except under clause 6.7. Your old links still open our game pages. We decide whether Buyers who use them still get the 10% discount.
 
-> [OWNERS] What should happen to a closed creator's code? The plan says that codes stay valid forever (T8), and its checkout rule blocks only suspended creators, so a closed one would still be credited. The draft assumes that the links keep working and the Commission stops. The checkout and the crediting need a rule for closed accounts.
-
 **30.5** We pay your remaining balance in one final payout:
 
 - (a) It goes out with the first monthly batch after your last sale has cleared, every hold has ended and your sales are at least 30 days old.
 - (b) The $25.00 and $50.00 minimums do not apply to it.
 - (c) If you have never been paid before, we check your sales by hand instead of requiring 3 Different Buyers.
-- (d) You need valid payout details. If you have not saved any, do it before you close. If you forget, write to us. The money stays on record in your name.
-
-> [OWNERS] Will you pay out a final balance that is below the minimum? The plan says only that small balances roll over forever, which after closing would mean never. The draft pays it all. A transfer abroad may cost more than the balance, so the alternative is to pay the final balance only from $25.00, the lowest minimum in the plan.
+- (d) You need valid payout details. If you have not saved any, do it before you close. If you forget, write to us. The money stays on record under the ID of your Twitch or Google account, and we ask you to show that this account is yours.
 
 **30.6** If a sale is refunded after your final payout, that is our cost.
 
 **30.7** Closing is final. Signing in later with the same Twitch or Google account does not open a new Creator account. Write to us if you want to come back.
 
-> [OWNERS] Should a creator who closed their account be able to come back? The software refuses the same Twitch or Google account forever. The draft states that, so people know before they close. Allowing a return needs a change.
-
 **30.8** Closing your Creator account is not the same as deleting your whole StreamerPay account. If you bought Games with the same email address, you keep them when you close only the Creator side. If you delete the whole account, section 21 of the Buyer Terms says what happens to your Games.
-
-> [OWNERS] Can a creator close only the creator side and keep the Games they bought? Buyer and creator share one account record, and account deletion is not built yet. The draft assumes that the two can be closed separately.
 
 **30.9** After closing, we delete what we collected from monitoring your channel. We keep records of sales, payouts and accepted terms for as long as tax and accounting law requires. The Privacy Policy has the details.
 
 **30.10** We may close your account:
 
-- (a) with 30 days' notice by email and a reason, if we stop the programme or can no longer work with you;
-- (b) at once, after a suspension for a serious case under clause 27.6 (b) or (c), once our review has confirmed it.
+- (a) with at least 30 days' notice by email, if we stop the whole programme, or if a law, our bank or our card processor no longer lets us keep your account open. The email says which of these it is;
+- (b) at once, after a suspension for a serious case under clause 27.6 (b) or (c), once our review has confirmed it;
+- (c) with at least 30 days' notice by email, if you are suspended under clause 27.6 (a) and do not fix the problem before the notice ends.
 
 **30.11** If we close your account, clauses 30.3 to 30.9 apply, with clause 27.10 for money from sales that broke these terms. If we stop the whole programme, every Creator gets the final payout in clause 30.5.
 
-> [LAWYER] Are 30 days' notice and a stated reason enough when we end an account that did nothing wrong? A creator may have made many videos around the Code. The plan does not cover it.
+**30.12** We never close an account to avoid paying Commission or a referral share.
+
+**30.13** These parts still apply after your account closes:
+
+- (a) clause 13.4, on Buyers' privacy;
+- (b) clauses 13.5 and 13.6, on mistakes;
+- (c) sections 17 and 18, on payouts that go wrong and on taxes;
+- (d) clause 27.11, on money from fraud;
+- (e) section 28, on objections;
+- (f) clauses 30.3 to 30.9, on your last sales and your final payout;
+- (g) sections 32 to 34.
 
 ## 31. Your independence
 
@@ -873,18 +852,16 @@ summary: The agreement between you and us when you promote our games with your c
 
 **31.2** You decide your own hours, content, equipment and costs. We do not pay expenses, benefits, insurance or a minimum income.
 
-**31.3** You cannot sign contracts, make promises or take payments for us. Buyers always buy from us, never from you.
+**31.3** You cannot negotiate a sale, sign contracts, make promises or take payments for us. Buyers always buy from us, never from you, at prices and on terms that we set.
 
 **31.4** If you work with other people, such as moderators, editors or an agency, you are responsible for what they do with your Code and for paying them.
-
-> [LAWYER] Could a creator be treated as a commercial agent, or as a worker, in the EU, the UK or elsewhere? Some agency laws give a right to compensation when the relationship ends. The draft assumes that they are independent affiliates who never negotiate or conclude sales.
 
 ## 32. What we are each responsible for
 
 **32.1** Nothing in these terms limits or excludes:
 
 - (a) our duty to pay you what you have earned;
-- (b) responsibility for fraud, for harm done on purpose, or for death or injury caused by carelessness;
+- (b) responsibility for fraud, for harm done on purpose, or for death or injury caused by carelessness, and our own responsibility for harm that we cause through gross carelessness;
 - (c) any right or responsibility that the law does not let us limit.
 
 **32.2** We do not promise a number of sales, an income, a launch date, or that StreamerPay is always available or free of faults.
@@ -892,7 +869,7 @@ summary: The agreement between you and us when you promote our games with your c
 **32.3** We are not responsible for:
 
 - (a) what Twitch, YouTube, your bank or another company does, such as closing your channel or changing its rules;
-- (b) sales that did not happen, for example because the store was down, a Game was late or a link was wrong;
+- (b) sales that did not happen, for example because the store was down, a Game was late or you used a wrong link. Clause 7.6 covers a sale that did happen and that a fault of ours kept from you;
 - (c) losses that neither of us could have expected when you accepted these terms.
 
 **32.4** For anything else, the most we owe you for all claims from one 12-month period is the larger of:
@@ -901,8 +878,6 @@ summary: The agreement between you and us when you promote our games with your c
 - (b) $100.00.
 
 **32.5** The same limit applies to what you owe us, unless you caused the loss on purpose or through fraud. Ordinary refunds, disputes and card fees are never your debt.
-
-> [LAWYER] Are the limits in clauses 32.3 and 32.4 allowed for consumers and small businesses in the countries where creators live? The plan sets no liability limit. The 12 months and the $100.00 are placeholders in this draft.
 
 **32.6** If someone makes a claim against us because of something you did that broke these terms or the law, you help us sort it out and cover the reasonable loss that you caused. The limit in clause 32.5 applies.
 
@@ -914,17 +889,17 @@ summary: The agreement between you and us when you promote our games with your c
 
 **33.2** The law of {{company.governing_law}} applies to these terms.
 
-**33.3** The courts of {{company.courts}} decide disputes about them.
+**33.3** The courts of {{company.courts}} can decide disputes about these terms. If you are a consumer, you can also go to the courts where you live, and we will bring a claim against you only there.
 
 **33.4** If the country where you live gives you legal protection that a contract cannot take away, you keep it. That includes any right to go to court where you live.
 
-> [LAWYER] Which governing law and courts should fill the slots, and do they hold against creators abroad? The plan (8.7) hints at a UAE company, and that is not decided in the documents. A UAE law and court clause may be weak against consumers or small businesses in the EU and UK. The draft keeps local protections in clause 33.4.
-
-> [LAWYER] Do creators count as consumers, as businesses, or as either one depending on the person? It decides which protections apply. The draft is written so that it should be fair in both cases.
-
 ## 34. General
 
-**34.1** These terms, with their schedules and the documents in clause 1.5, are the whole agreement between you and us about promoting our Games.
+**34.1** These terms, with Schedules 1 and 2, are the whole agreement between you and us about promoting our Games. The documents in clause 1.5 are not part of it:
+
+- (a) the Game Licence is a separate agreement about using a Game;
+- (b) the Privacy Policy and the Cookie and Device Notice inform you, and you do not have to agree to them;
+- (c) the Buyer Terms and the Refund Policy are our agreement with Buyers.
 
 **34.2** If a court finds that one part is not valid, the rest still applies.
 
@@ -932,11 +907,15 @@ summary: The agreement between you and us when you promote our games with your c
 
 **34.4** You cannot pass your account or your Code to someone else without our written agreement. Money that we owe you can be paid to the person who takes over your rights by law, for example your heirs, once they have shown us proof.
 
-**34.5** We may pass this agreement to another company only if that company takes over StreamerPay and takes on everything we owe you. We tell you before it happens. If you do not want that, you can close your account.
+**34.5** We may pass this agreement to another company only if that company takes over StreamerPay and takes on everything we owe you. We tell you at least 30 days before. If you do not want that, you can close your account.
 
 **34.6** We send notices to you by email and show them in your Dashboard. You can send notices to us by email or post (section 35).
 
 **34.7** If we publish these terms in another language, the English version decides, unless the law where you live says otherwise.
+
+**34.8** When a period starts with one of our notices, it starts on the day we email the notice. If we know that the email did not reach you, it starts on the day you next open your Dashboard, or 30 days after we sent the email if you do not open it before then.
+
+**34.9** Clause 34.1 does not take away a right that you have because of something we told you before you joined.
 
 ## 35. Contact
 
@@ -950,15 +929,15 @@ summary: The agreement between you and us when you promote our games with your c
 
 ### Part A. How an invite works
 
-**36.1** You can invite other streamers to StreamerPay. When a streamer you invited makes a sale, you get 5% of that sale after sales tax and card fees. We call this the referral share.
+**36.1** You can invite other streamers to StreamerPay. When a Buyer buys a Game with the Code of a streamer you invited, we pay you 5% of that sale after sales tax and card fees. We call this the referral share.
 
 **36.2** Taking part is your choice, and it is free. Your own Commission, your launch boost and your payouts never depend on inviting anyone.
 
 **36.3** Your invite link unlocks once you have been live with your own link. That means one of these:
 
-- (a) While you are live, someone opens your Creator Link on a device that is not yours.
-- (b) While you are live, someone uses one of your chat commands, and we can confirm that it came from your channel.
-- (c) If you are a YouTube creator, the first visit through your Creator Link from a device that is not yours, or the first confirmed launch sign-up through it. You do not have to be live.
+- (a) While you are live, someone else opens your Creator Link. A visit does not count if you are signed in as yourself, or if its internet address opened your Dashboard in the last 30 days.
+- (b) While you are live, someone uses one of your chat commands, and we can confirm that it came from your channel. Today we can confirm this only for commands that go through Nightbot, not through StreamElements.
+- (c) If you are a YouTube creator, the first such visit through your Creator Link, or the first confirmed launch sign-up through it. You do not have to be live.
 
 **36.4** It does not matter which game you are playing. Once your invite link is unlocked, it stays unlocked.
 
@@ -969,7 +948,7 @@ summary: The agreement between you and us when you promote our games with your c
 - (a) The streamer opens your invite link and signs up from there.
 - (b) The sign-up page shows them your channel name and says that your share is paid by us and does not reduce their earnings.
 - (c) They confirm it.
-- (d) We record the referral when their account is created. From then on it is locked.
+- (d) We record the referral when their account is created. From then on it is locked. It counts only once they press "I agree" (clause 1.7).
 
 **36.7** We carry the invite through the link itself, not through a cookie. If the streamer leaves, they can come back through the same link. If they sign up without it, there is no referral.
 
@@ -987,33 +966,31 @@ summary: The agreement between you and us when you promote our games with your c
 - (b) they have not had a credited sale yet;
 - (c) a founder checks it and records the reason.
 
-> [OWNERS] What if a streamer says that nobody invited them, but a referral was recorded? The correction tool can change or add an inviter, but it cannot remove one. The draft promises only corrections of a wrong or missing inviter, and the confirmation step should prevent the rest.
-
 ### Part B. What you earn
 
-**36.11** The referral share is 5% of the Net Sale of each credited sale made by a streamer you invited. It is the 5% that StreamerPay would otherwise keep.
+**36.11** The referral share is 5% of the Net Sale of each credited sale with the Code of a streamer you invited. It is the 5% that we would otherwise keep.
 
-**36.12** The referral share never reduces what the invited streamer earns. They keep their full 30%, and their full 50% during their launch boost.
+**36.12** The referral share never reduces what the invited streamer earns. They keep their full Commission, also during their launch boost.
 
 **36.13** On the example horror sale without tax (clause 9.7), the money is shared like this:
 
-| Who                            | Normal sale | Sale by a streamer you invited | The same sale with their launch boost |
-| ------------------------------ | ----------- | ------------------------------ | ------------------------------------- |
-| The streamer who made the sale | $7.62       | $7.62                          | $12.70                                |
-| You, as the inviter            | $0.00       | $1.27                          | $1.27                                 |
-| StreamerPay                    | $1.27       | $0.00                          | $0.00                                 |
-| Publisher                      | $16.51      | $16.51                         | $11.43                                |
-| Net Sale                       | $25.40      | $25.40                         | $25.40                                |
+| Who                              | Normal sale | Sale with the Code of a streamer you invited | The same sale with their launch boost |
+| -------------------------------- | ----------- | -------------------------------------------- | ------------------------------------- |
+| The streamer whose Code was used | $7.62       | $7.62                                        | $12.70                                |
+| You, as the inviter              | $0.00       | $1.27                                        | $1.27                                 |
+| StreamerPay                      | $1.27       | $0.00                                        | $0.00                                 |
+| Publisher                        | $16.51      | $16.51                                       | $11.43                                |
+| Net Sale                         | $25.40      | $25.40                                       | $25.40                                |
 
-**36.14** There is one level only. You earn on the sales of streamers you invited yourself. You earn nothing on the sales of streamers that they invite. If Maya invites Leo, and Leo invites Sam, Maya gets a share of Leo's sales and never of Sam's.
+**36.14** You earn a referral share only when Buyers use the Code of a streamer you invited yourself. You earn nothing when Buyers use the Code of a streamer that they invite. If Maya invites Leo, and Leo invites Sam, Maya gets a share of sales with Leo's Code and never of sales with Sam's.
 
-**36.15** Every referral share comes from a real sale of a Game to a real Buyer. We pay nothing for a sign-up, a first stream, a number of invites or anything else.
+**36.15** Every referral share comes from a real sale of a Game to a real Buyer. We pay nothing for a sign-up, a first stream, a number of invites or anything else. If an invited streamer buys a Game with their own Code, there is no Commission and no referral share (clauses 8.2 and 8.3).
 
 **36.16** There is no launch boost on referral shares.
 
 **36.17** Your referral shares go into the same balance as your Commission. They follow the same Refund Window, payout minimums and payout dates (sections 11, 14 and 15).
 
-**36.18** Your Dashboard shows one combined referral total by state, and how many of the streamers you invited have signed up and become active. We do not show you their sales, Games, dates or earnings.
+**36.18** Your Dashboard shows one combined referral total by state, and how many of the streamers you invited have signed up and become active. We do not show you their sales, Games, dates or earnings. If only one of them has sales with their Code, we update the total once a month, when we prepare the batch, and not sale by sale. So you cannot follow that streamer's single sales.
 
 ### Part C. The check before we pay
 
@@ -1027,22 +1004,18 @@ summary: The agreement between you and us when you promote our games with your c
 | Payout name, device, or internet address in the last 30 days | The referral shares stay Held, and a founder looks at the case in the weekly review. Families and streaming partners can share these, so a match is not proof |
 | Nothing                                                      | The check is passed, and the shares become Cleared                                                                                                            |
 
-**36.21** The check runs when either of you adds or changes payout details, and again before every monthly batch with your referral shares in it.
+**36.21** The check runs when either of you adds or changes payout details, and again before every monthly batch with your referral shares in it. A person decides each match within 30 days. They either release the shares or write to you under clause 36.24. Once they have released a match, the same match does not hold your shares again.
 
 **36.22** If the invited streamer has not added payout details, we cannot compare everything. In that case we release your referral shares once they have 3 Cleared sales from Different Buyers and there is no match on device, card or internet address. We check again when they add their details.
 
-> [OWNERS] Do you accept this release rule for referral shares when the invited streamer never adds bank details (open item O9)? Without a rule the inviter's money would wait forever. The draft uses the plan's suggested fix, which is not approved or built.
-
 **36.23** The invited streamer's own Commission is not held because of this check.
 
-**36.24** If it looks as if you invited yourself, we first tell you what kind of match we found and give you 14 days to explain. If a founder then confirms it:
+**36.24** If it looks as if you invited yourself, we first tell you what kind of match we found and give you 14 days to explain. A founder then decides, within the times in clause 28.3, and tells you the result and the reason. If they do not confirm it, we release the shares. If they do:
 
-- (a) the Held referral shares go to StreamerPay;
+- (a) we keep the Held referral shares, as on a sale without an inviter;
 - (b) later sales of that account pay you no referral share;
 - (c) you can still object under section 28 and use your legal rights;
 - (d) section 27 can apply, because one person may have only one account (clause 3.4).
-
-> [OWNERS] Can you add the 14 days to explain before a referral is voided? The plan has no such step, and a void cannot be undone in the software. If an objection succeeds after a void, you would have to pay the amount another way.
 
 ### Part D. Refunds and disputes
 
@@ -1056,19 +1029,15 @@ summary: The agreement between you and us when you promote our games with your c
 
 ### Part E. How long it lasts
 
-**36.29** A referral has no end date. You get the referral share on every credited sale of the invited streamer for as long as you both have Creator accounts. We will not lower the 5% for a referral that is already locked.
+**36.29** A referral has no end date. You get the referral share on every credited sale with the invited streamer's Code for as long as you both have Creator accounts. We will not lower the 5% for a referral that is already locked.
 
-> [OWNERS] Is "forever" also a promise not to cut the rate for existing referrals? You said that the 5% runs forever (T17), and the draft reads it that way. The software stores one rate for everyone, so a lower rate for new referrals only would need extra work.
-
-**36.30** The referral share on new Orders ends when you close your account or we close it. Shares from earlier Orders are still paid under clause 30.5. While you are suspended, referral shares are still recorded and are on hold.
-
-> [OWNERS] Should a referral share stop when the inviter closes their account? The software would go on recording it, because every sale of an invited streamer must pay its inviter unless the referral was voided. The draft stops it, because there is no one left to pay.
+**36.30** The referral share on new Orders ends when you close your account, or when we close it under clause 30.10. Shares from earlier Orders are still paid under clause 30.5. While you are suspended, referral shares are still recorded and are on hold.
 
 **36.31** If the invited streamer closes their account or is suspended, their Code earns nothing on new Orders, so there is no referral share on them either.
 
 ### Part F. Sharing your invite fairly
 
-**36.32** When you share your invite link in public, say that you earn a referral share from it. For example: "If you join with my link, I get 5% of your sales after sales tax and card fees, paid by StreamerPay. You keep your full 30%."
+**36.32** When you share your invite link in public, say that you earn a referral share from it. For example: "If you join with my link and people buy with your code, StreamerPay pays me 5% of each sale after sales tax and card fees. That does not reduce what you get, which is 30% of each sale after sales tax and card fees."
 
 **36.33** When you invite someone:
 
@@ -1079,90 +1048,100 @@ summary: The agreement between you and us when you promote our games with your c
 
 **36.34** We offer no titles, prizes or public tables for inviting people.
 
-> [LAWYER] Does this programme stay clear of pyramid and multi-level selling rules in the main creator countries? It has one level, no fee, no required purchase and payment only from real sales to Buyers. Please also check whether a share with no end date changes that view (T52).
-
 ### Part G. If someone invited you
 
 **36.35** You see who invited you before you confirm. You can also join without a referral.
 
-> [OWNERS] May a streamer who opened an invite link decline the referral and still sign up? The plan says that they "confirm" it but not what happens if they do not. The draft assumes that they can join without one.
+**36.36** You keep your full share of every sale. Your inviter's share comes out of our 5%, not out of yours.
 
-**36.36** You keep your full share of every sale. Your inviter's share comes from StreamerPay's part.
-
-**36.37** Your inviter sees only a combined total for everyone they invited and a count of streamers. If you are the only one they invited, that total comes only from your sales, so they could work out your sales from it.
-
-> [OWNERS] Is it acceptable that an inviter with a single invited streamer can work out that streamer's sales from the "combined" total? The plan promises that an inviter never sees an invited streamer's sales (T51). The draft tells the invited streamer openly. The alternative is to hide the total until there are at least two.
+**36.37** Your inviter sees only a combined total for everyone they invited and a count of streamers. If you are the only one of them who has sales with your Code, that total comes only from those sales. We then update it once a month and not sale by sale, so your inviter cannot follow single sales. They can still work out roughly what you earned that month.
 
 **36.38** You owe your inviter nothing, and they have no say over your channel.
 
-## 37. Schedule 2: Every figure in one place
+## 37. Schedule 2: The main figures in one place
 
 ### Part A. What you earn
 
-| Figure                                      | Amount                                                    | Clause     |
-| ------------------------------------------- | --------------------------------------------------------- | ---------- |
-| Your Commission                             | 30% of each sale after sales tax and card fees            | 9.1        |
-| Your Commission on a boosted sale           | 50% of each sale after sales tax and card fees            | 10.1       |
-| Number of boosted sales                     | 5, each from a different Buyer, once per Creator          | 10.1, 10.8 |
-| Referral share                              | 5% of each sale after sales tax and card fees, paid by us | 36.1       |
-| How far a referral reaches                  | One level: only streamers you invited yourself            | 36.14      |
-| StreamerPay's share when nobody invited you | 5% of each sale after sales tax and card fees             | 9.5        |
-| Publisher's share                           | What is left, about 65%, or about 45% on a boosted sale   | 9.5, 10.9  |
-| Buyer's discount with your Code             | 10% off the list price                                    | 6.1        |
-| Rounding                                    | To the nearest cent, with half a cent rounded up          | 9.6        |
-| List price of the horror game               | $29.99                                                    | 9.7        |
+| Figure                                      | Amount                                                      | Clause     |
+| ------------------------------------------- | ----------------------------------------------------------- | ---------- |
+| Your Commission                             | 30% of each sale after sales tax and card fees              | 9.1        |
+| Your Commission on a boosted sale           | 50% of each sale after sales tax and card fees              | 10.1       |
+| Number of boosted sales                     | 5, each from a different Buyer, once per Creator            | 10.1, 10.8 |
+| Referral share                              | 5% of each sale after sales tax and card fees, paid by us   | 36.1       |
+| How far a referral reaches                  | Only streamers you invited yourself, and nobody they invite | 36.14      |
+| StreamerPay's share when nobody invited you | 5% of each sale after sales tax and card fees               | 9.5        |
+| Publisher's share                           | What is left, about 65%, or about 45% on a boosted sale     | 9.5, 10.9  |
+| Buyer's discount with your Code             | 10% off the list price                                      | 6.1        |
+| Rounding                                    | To the nearest cent, with half a cent rounded up            | 9.6        |
+| List price of the horror game               | $29.99                                                      | 9.7        |
 
 ### Part B. When you are paid
 
-| Figure                                                  | Amount                                     | Clause    |
-| ------------------------------------------------------- | ------------------------------------------ | --------- |
-| Refund Window                                           | 14 days from payment                       | 2.1, 11.1 |
-| Playtime limit for a change-of-mind refund              | Less than 2 hours                          | 11.4      |
-| First payout, minimum amount                            | $25.00                                     | 14.1      |
-| First payout, age of the sales                          | At least 30 days from payment              | 14.1      |
-| First payout, number of Different Buyers                | At least 3                                 | 14.1      |
-| Later payouts, minimum amount                           | $50.00                                     | 14.3      |
-| Final payout after closing                              | No minimum amount                          | 30.5      |
-| Batch day                                               | First working day of each month            | 15.1      |
-| Follow-up of an unconfirmed transfer                    | 7 days after we sent the batch to the bank | 15.2      |
-| Hold after a change of bank details                     | 7 days                                     | 16.6      |
-| Life of the link that confirms a change of bank details | 24 hours                                   | 16.6      |
-| Fee for sending your payout                             | $0.00 for you, we pay it                   | 15.4      |
+| Figure                                                  | Amount                                                 | Clause    |
+| ------------------------------------------------------- | ------------------------------------------------------ | --------- |
+| Refund Window                                           | 14 days from payment                                   | 2.1, 11.1 |
+| Check whether a sale has cleared                        | Once an hour                                           | 11.2      |
+| Playtime limit for a change-of-mind refund              | Less than 2 hours                                      | 11.4      |
+| First payout, minimum amount                            | $25.00                                                 | 14.1      |
+| First payout, age of the sales                          | At least 30 days from payment                          | 14.1      |
+| First payout, number of Different Buyers                | At least 3                                             | 14.1      |
+| First payout, hand check instead of 3 Buyers            | If you ask, from 90 days after your first sale cleared | 14.7      |
+| Later payouts, minimum amount                           | $50.00                                                 | 14.3      |
+| Final payout, minimum amount                            | None                                                   | 30.5      |
+| Final payout, age of the sales                          | At least 30 days from payment                          | 30.5      |
+| Batch day                                               | First working day of each month                        | 15.1      |
+| Latest day a payout leaves our bank                     | 10 working days after the batch day                    | 15.9      |
+| Follow-up of an unconfirmed transfer                    | 7 days after we sent the batch to the bank             | 15.2      |
+| Hold after a change of bank details                     | 7 days                                                 | 16.6      |
+| Life of the link that confirms a change of bank details | 24 hours                                               | 16.6      |
+| Fee for sending your payout                             | $0.00 for you, we pay it                               | 15.4      |
 
 ### Part C. Accounts, tools and emails
 
-| Figure                                  | Amount                                                       | Clause |
-| --------------------------------------- | ------------------------------------------------------------ | ------ |
-| Minimum age                             | 18 years, or older where the law says so                     | 3.2    |
-| Joining fee                             | $0.00                                                        | 3.1    |
-| Creator accounts per person or business | 1                                                            | 3.4    |
-| Signed in without using StreamerPay     | 7 days                                                       | 4.6    |
-| Signed in at most                       | 30 days                                                      | 4.6    |
-| Full tier, age of your channel          | At least 30 days                                             | 5.2    |
-| Full tier, last stream or video         | In the last 60 days                                          | 5.2    |
-| Length of a Code                        | 3 to 20 characters                                           | 6.2    |
-| Badge opacity                           | 80% to 100%                                                  | 21.2   |
-| Playtest builds                         | 2 to 4 weeks before launch, if there is a build              | 22.2   |
-| Proven seller                           | At least $100.00 of Cleared Commission from Different Buyers | 22.3   |
-| Text for a missing link                 | Normally within 1 hour                                       | 25.4   |
-| Recap emails                            | At most 1 a day                                              | 26.2   |
-| Tips from us                            | At most 1 in any 14 days                                     | 26.3   |
+| Figure                                                        | Amount                                                       | Clause   |
+| ------------------------------------------------------------- | ------------------------------------------------------------ | -------- |
+| Minimum age                                                   | 18 years, or older where the law says so                     | 3.2      |
+| Account without "I agree"                                     | Deleted after 90 days                                        | 1.8      |
+| Joining fee                                                   | $0.00                                                        | 3.1      |
+| Creator accounts per person or business                       | 1                                                            | 3.4      |
+| Signed in without using StreamerPay                           | 7 days                                                       | 4.6      |
+| Signed in at most                                             | 30 days                                                      | 4.6      |
+| Full tier, age of your channel                                | At least 30 days                                             | 5.2      |
+| Full tier, last stream or video                               | In the last 60 days                                          | 5.2      |
+| Length of a Code                                              | 3 to 20 characters                                           | 6.2      |
+| Random digits in a Code that we make up                       | 5                                                            | 6.2, 6.8 |
+| Badge opacity                                                 | 80% to 100%                                                  | 21.2     |
+| Playtest builds                                               | 2 to 4 weeks before launch, if there is a build              | 22.2     |
+| Proven Creator                                                | At least $100.00 of Cleared Commission from Different Buyers | 22.3     |
+| Time between playing a Game and a video that we record for it | At most 14 days                                              | 25.2     |
+| Text for a missing link                                       | Normally within 1 hour                                       | 25.4     |
+| Recap emails                                                  | At most 1 a day                                              | 26.2     |
+| Tips from us                                                  | At most 1 in any 14 days                                     | 26.3     |
+| Referral total while only one invited streamer has sales      | Updated once a month                                         | 36.18    |
+| Tip about no sales                                            | After 3 streams                                              | 26.3     |
 
 ### Part D. Checks, objections and changes
 
-| Figure                                                 | Amount                                                       | Clause     |
-| ------------------------------------------------------ | ------------------------------------------------------------ | ---------- |
-| Internet address match, own purchases and referrals    | Last 30 days                                                 | 8.2, 36.20 |
-| Alerts switched off                                    | More than 15% refunded, over the last 20 or more Orders      | 21.3       |
-| Payout hold for disputes                               | More than 1% of sales in the last 90 days                    | 27.2       |
-| Review of open cases                                   | At least once a week                                         | 27.3       |
-| Time to fix a small problem                            | 14 days                                                      | 27.5       |
-| Answer to an objection                                 | 14 days                                                      | 28.3       |
-| Notice before a change to these terms                  | At least 30 days                                             | 29.2       |
-| Notice if we close your account without a serious case | 30 days                                                      | 30.10      |
-| Correcting a referral                                  | Within 30 days of sign-up and before the first credited sale | 36.10      |
-| Release of referral shares without payout details      | 3 Cleared sales from Different Buyers and no match           | 36.22      |
-| Time to explain a referral match                       | 14 days                                                      | 36.24      |
-| Limit on claims                                        | The larger of 12 months of credited earnings and $100.00     | 32.4       |
-
-> [OWNERS] Do you approve the figures that this draft had to add? They are not in the plan: 18 years (3.2), 14 days to fix a problem (27.5), 14 days to answer an objection (28.3), 30 days' notice of changes (29.2) and of closing an account (30.10), no minimum for the final payout (30.5), 14 days to explain a referral match (36.24), and 12 months and $100.00 as the limit on claims (32.4). Every other figure comes from the plan, the design brief or the code.
+| Figure                                                  | Amount                                                             | Clause |
+| ------------------------------------------------------- | ------------------------------------------------------------------ | ------ |
+| Device or internet address match, own purchases         | Last 30 days                                                       | 8.2    |
+| Card match, own purchases                               | Last 13 months                                                     | 8.2    |
+| Internet address match, referrals                       | Last 30 days                                                       | 36.20  |
+| Internet address match, visits to your own link         | Last 30 days                                                       | 36.3   |
+| Alerts switched off                                     | More than 15% refunded, over the last 20 or more Orders            | 21.3   |
+| Payout hold for disputes                                | More than 1% of sales in the last 90 days, and at least 3 disputes | 27.2   |
+| Review of open cases                                    | At least once a week                                               | 27.3   |
+| Time to finish a review                                 | 30 days, with news every 30 days if we have to wait longer         | 27.12  |
+| Longest time before we decide                           | 180 days, unless a dispute is still open or the law forbids it     | 27.12  |
+| Time to fix a problem                                   | 14 days                                                            | 27.5   |
+| Answer to an objection                                  | 14 days, and at most 30 more if we tell you why                    | 28.3   |
+| Notice before a change to these terms                   | At least 30 days                                                   | 29.2   |
+| Notice before we pass this agreement to another company | At least 30 days                                                   | 34.5   |
+| Notice before a lower Commission rate                   | At least 90 days                                                   | 29.5   |
+| Notice if we close your account without a serious case  | At least 30 days                                                   | 30.10  |
+| Correcting a referral                                   | Within 30 days of sign-up and before the first credited sale       | 36.10  |
+| Release of referral shares without payout details       | 3 Cleared sales from Different Buyers and no match                 | 36.22  |
+| Decision on a referral match                            | 30 days                                                            | 36.21  |
+| Time to explain a referral match                        | 14 days                                                            | 36.24  |
+| Limit on claims                                         | The larger of 12 months of credited earnings and $100.00           | 32.4   |
+| Start of a period when our email did not reach you      | Your next visit to the Dashboard, or 30 days after the email       | 34.8   |

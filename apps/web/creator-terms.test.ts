@@ -15,7 +15,7 @@ describe('the terms in five lines (plan 9.1, T20, design 9.4)', () => {
       'Free to join. No fees, no targets.',
       'You get 30% of each sale after sales tax and card fees made with your code or links.',
       'Your first 5 cleared sales from different buyers pay 50% of each sale after sales tax and card fees.',
-      'Sales clear after the 14-day refund window. First payout from $25.00, then monthly from $50.00, by bank transfer.',
+      'Sales clear after the 14-day refund window. A refund takes the commission back. First payout from $25.00, once your sales are 30 days old and come from 3 different buyers, then monthly from $50.00, by bank transfer.',
       'No buying with your own code, no coupon sites, and say on stream that you earn a commission.',
     ]);
   });
