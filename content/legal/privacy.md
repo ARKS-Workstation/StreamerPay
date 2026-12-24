@@ -507,6 +507,8 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **18.6** Chat bots such as Nightbot and StreamElements fetch public text from us. We do not send them data about Buyers.
 
+**18.7** Cloudflare's check runs out of sight. Its Turnstile Privacy Addendum says what Cloudflare collects for it and what it does with that: https://www.cloudflare.com/turnstile-privacy-policy/.
+
 ## 19. Where your data goes
 
 **19.1** Our servers, our database and its weekly backups are in DigitalOcean's Amsterdam region, in the Netherlands.
