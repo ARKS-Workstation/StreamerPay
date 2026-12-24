@@ -61,6 +61,17 @@ test('the page link leads to the creator’s own page', async ({ browser }) => {
   await page.context().close();
 });
 
+/**
+ * A minute passes on the page's own clock, and what it brings shows. Another one does when it does
+ * not: a minute that passed before the page's scripts had started was not theirs.
+ */
+async function aMinuteLater(page: Page, brings: () => Promise<void>): Promise<void> {
+  await expect(async () => {
+    await page.clock.runFor(61_000);
+    await brings();
+  }).toPass();
+}
+
 test('the notify-me counters show confirmed sign-ups, and move while they are watched (plan 9.5)', async ({
   browser,
 }) => {
@@ -86,8 +97,9 @@ test('the notify-me counters show confirmed sign-ups, and move while they are wa
   await signupLink(viewer(3), { code: 'MAYA', confirmed: true });
   const tag = page.getByRole('textbox', { name: 'Tag', exact: true });
   await tag.fill('half-typed');
-  await page.clock.runFor(61_000);
-  await expect(count('horror')).toHaveText('Horror game1confirmed sign-up');
+  await aMinuteLater(page, () =>
+    expect(count('horror')).toHaveText('Horror game1confirmed sign-up', { timeout: 5_000 }),
+  );
   await expect(count('cozy')).toHaveText('Cozy platformer0confirmed sign-ups');
   await expect(page.getByText('People who came through your link')).toBeVisible();
   // The page took in the new number, not the place of what the streamer was doing.
@@ -360,8 +372,9 @@ test.describe('streamer-safe mode (design 8.1)', () => {
     await expect(seenLive(page)).toHaveCount(0);
 
     await maybeGoLive(creator);
-    await page.clock.fastForward(60_000);
-    await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await aMinuteLater(page, () =>
+      expect(toggle(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 }),
+    );
     await expect(
       page.getByText('You may be live, so streamer-safe mode is on.').first(),
     ).toBeVisible();
