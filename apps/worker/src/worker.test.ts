@@ -8,7 +8,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { heartbeatJob } from './heartbeat';
 import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
-import { idempotencyPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
+import {
+  deviceCodePruneJob,
+  idempotencyPruneJob,
+  rateLimitPruneJob,
+  sessionPruneJob,
+} from './maintenance';
 import { createBoss, stopGracefully } from './queue';
 
 const waitFor = async (check: () => boolean, timeoutMs = 15_000) => {
@@ -128,6 +133,24 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     await prune.handler({}, { log } as unknown as JobContext);
     const left = await db.sql<{ key: string }[]>`SELECT key FROM api_idempotency`;
     expect(left.map((row) => row.key)).toEqual(['today']);
+  });
+
+  it('prunes activation codes a day after they expired (plan 8.2), hourly', async () => {
+    const code = (userCode: string, hours: number) => db.sql`
+      INSERT INTO device_codes (user_code, device_code_hash, game_id, install_id, platform,
+                                device_name, created_at, expires_at)
+      SELECT ${userCode}, ${userCode.toLowerCase().charCodeAt(0).toString(16).repeat(32)}, id,
+             gen_random_uuid(), 'windows', 'PC', now() - ${`${hours + 1} hours`}::interval,
+             now() - ${`${hours} hours`}::interval
+      FROM games WHERE slug = 'horror'
+    `;
+    await code('BBBBBBBB', 25);
+    await code('CCCCCCCC', 23);
+    const prune = deviceCodePruneJob(db.sql);
+    expect(prune.cron).toBe('57 * * * *');
+    await prune.handler({}, { log } as unknown as JobContext);
+    const left = await db.sql<{ user_code: string }[]>`SELECT user_code FROM device_codes`;
+    expect(left.map((row) => row.user_code)).toEqual(['CCCCCCCC']);
   });
 
   it('prunes sessions that ended more than 30 days ago, daily', async () => {

@@ -1,5 +1,6 @@
 import {
   pruneChannelChecks,
+  pruneDeviceCodes,
   pruneIdempotency,
   pruneProviderEvents,
   pruneRateLimitHits,
@@ -79,5 +80,21 @@ export const idempotencyPruneJob = (sql: postgres.Sql) =>
     handler: async (_payload, context) => {
       const deleted = await pruneIdempotency(sql);
       context.log.info({ deleted }, 'pruned answers kept for repeated requests');
+    },
+  });
+
+/**
+ * Deletes activation codes a day after they expired (plan 8.2), at 57 minutes past each hour. Until
+ * then a game or a person who comes back late still hears what became of theirs.
+ */
+export const deviceCodePruneJob = (sql: postgres.Sql) =>
+  defineJob<Record<string, never>>({
+    name: 'device-code-prune',
+    cron: '57 * * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 60,
+    handler: async (_payload, context) => {
+      const deleted = await pruneDeviceCodes(sql);
+      context.log.info({ deleted }, 'pruned expired activation codes');
     },
   });

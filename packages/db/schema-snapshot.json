@@ -349,7 +349,9 @@
         "expires_at timestamptz not null",
         "approved_by uuid",
         "approved_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "entitlement_id uuid",
+        "last_polled_at timestamptz"
       ],
       "constraints": [
         "device_codes_approved_by_fkey: FOREIGN KEY (approved_by) REFERENCES users(id)",
@@ -360,7 +362,9 @@
         "device_codes_device_code_hash_check: CHECK ((device_code_hash ~ '^[0-9a-f]{64}$'::text))",
         "device_codes_device_code_hash_key: UNIQUE (device_code_hash)",
         "device_codes_device_name_check: CHECK (((device_name <> ''::text) AND (length(device_name) <= 100)))",
+        "device_codes_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
         "device_codes_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "device_codes_licence: CHECK (((approved_by IS NULL) = (entitlement_id IS NULL)))",
         "device_codes_pkey: PRIMARY KEY (id)",
         "device_codes_platform_check: CHECK ((platform = ANY (ARRAY['windows'::text, 'macos'::text])))",
         "device_codes_status_check: CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'denied'::text, 'expired'::text, 'consumed'::text])))",
@@ -368,8 +372,10 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX device_codes_device_code_hash_key ON public.device_codes USING btree (device_code_hash)",
+        "CREATE INDEX device_codes_expires ON public.device_codes USING btree (expires_at)",
         "CREATE UNIQUE INDEX device_codes_pending_user_code ON public.device_codes USING btree (user_code) WHERE (status = 'pending'::text)",
-        "CREATE UNIQUE INDEX device_codes_pkey ON public.device_codes USING btree (id)"
+        "CREATE UNIQUE INDEX device_codes_pkey ON public.device_codes USING btree (id)",
+        "CREATE INDEX device_codes_user_code ON public.device_codes USING btree (user_code)"
       ],
       "triggers": [
         "CREATE TRIGGER device_codes_forward BEFORE UPDATE ON public.device_codes FOR EACH ROW EXECUTE FUNCTION device_codes_forward()",
@@ -384,22 +390,31 @@
         "game_id uuid not null",
         "platform text not null",
         "first_seen timestamptz not null default now()",
-        "last_seen timestamptz not null default now()"
+        "last_seen timestamptz not null default now()",
+        "entitlement_id uuid not null",
+        "device_name text not null",
+        "removed_at timestamptz"
       ],
       "constraints": [
         "devices_check: CHECK ((last_seen >= first_seen))",
+        "devices_device_name_check: CHECK (((device_name <> ''::text) AND (length(device_name) <= 100)))",
+        "devices_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
         "devices_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "devices_install_id_game_id_key: UNIQUE (install_id, game_id)",
         "devices_pkey: PRIMARY KEY (id)",
         "devices_platform_check: CHECK ((platform = ANY (ARRAY['windows'::text, 'macos'::text])))",
+        "devices_removed: CHECK ((removed_at >= first_seen))",
         "devices_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
       ],
       "indexes": [
+        "CREATE INDEX devices_entitlement ON public.devices USING btree (entitlement_id)",
         "CREATE UNIQUE INDEX devices_install_id_game_id_key ON public.devices USING btree (install_id, game_id)",
         "CREATE UNIQUE INDEX devices_pkey ON public.devices USING btree (id)",
         "CREATE INDEX devices_user ON public.devices USING btree (user_id, game_id)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER devices_limit BEFORE INSERT OR UPDATE ON public.devices FOR EACH ROW EXECUTE FUNCTION devices_limit()"
+      ]
     },
     "disputes": {
       "columns": [
@@ -1910,8 +1925,9 @@
     "creator_codes_store_in_capitals() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eeea4b4385e084c1803f43c6627fc497",
     "creators_signed_up_now() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b1e019eeeb2ca953d63fefd009061419",
     "definer_preconditions(text,uuid) owner=sp_definer config=search_path=public, pg_temp acl=sp_definer=X/sp_definer body=4276886584c29418906df905c7f4c761",
-    "device_codes_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=644ba0aec9c8426ac3a7dc4ceaa8a9c4",
+    "device_codes_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2328fa7f02cbf8ac11057ff8fb3970ff",
     "device_codes_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1596f06b2f23f10f75ab36d9b2f794ef",
+    "devices_limit() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d65cc6df257fea040489197ddb60782",
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
     "lead_sequence_stop(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=864d68444d0c6b45f04e9f54cfdc75e1",

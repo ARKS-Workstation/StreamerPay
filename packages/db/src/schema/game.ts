@@ -5,7 +5,7 @@ import { bytea, int4multirange } from './columns';
 import { entitlements, games } from './commerce';
 import { users } from './people';
 
-/** Typed views of the game tables created by migrations/0011_payouts_game.sql. */
+/** Typed views of the game tables created by migrations/0011_payouts_game.sql and 0041. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const id = () =>
@@ -33,6 +33,9 @@ export const deviceCodes = pgTable('device_codes', {
   approvedBy: uuid('approved_by').references(() => users.id),
   approvedAt: at('approved_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** The licence it was approved under. */
+  entitlementId: uuid('entitlement_id').references(() => entitlements.id),
+  lastPolledAt: at('last_polled_at'),
 });
 
 export const devices = pgTable('devices', {
@@ -47,6 +50,12 @@ export const devices = pgTable('devices', {
   platform: text('platform', { enum: GAME_PLATFORMS }).notNull(),
   firstSeen: at('first_seen').notNull().defaultNow(),
   lastSeen: at('last_seen').notNull().defaultNow(),
+  /** The licence it counts against. */
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  deviceName: text('device_name').notNull(),
+  removedAt: at('removed_at'),
 });
 
 export const licenceTokens = pgTable('licence_tokens', {

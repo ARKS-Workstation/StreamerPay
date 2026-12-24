@@ -279,3 +279,22 @@ export {
   type NamedRequest,
   type Outcome,
 } from './idempotency';
+export {
+  approveActivation,
+  consumeActivation,
+  denyActivation,
+  findActivation,
+  pollActivation,
+  pruneDeviceCodes,
+  removeDevice,
+  startActivation,
+  type ActivationRequest,
+  type ActiveDevice,
+  type ApprovalResult,
+  type ApprovedActivation,
+  type GamePlatform,
+  type PollResult,
+  type StartedActivation,
+  type UserCodeResult,
+  type WaitingActivation,
+} from './activation';

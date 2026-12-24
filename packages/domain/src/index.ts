@@ -187,3 +187,11 @@ export {
   type NewManifest,
   type ReleaseTarget,
 } from './manifests';
+export {
+  newOpaqueToken,
+  readOpaqueToken,
+  sameHash,
+  type OpaqueToken,
+  type OpaqueTokenKind,
+} from './opaque-tokens';
+export { cleanDeviceName, newUserCode, readUserCode } from './activation';

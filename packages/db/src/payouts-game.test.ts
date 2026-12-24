@@ -428,6 +428,10 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
       const [user] = await db.sql<{ id: string }[]>`
         INSERT INTO users (email, email_normalized) VALUES ('dc@b.test', 'dc@b.test') RETURNING id
       `;
+      const [licence] = await db.sql<{ id: string }[]>`
+        INSERT INTO entitlements (user_id, game_id, kind)
+        VALUES (${user?.id ?? ''}, ${game?.id ?? ''}, 'review') RETURNING id
+      `;
       const code = async (userCode: string, expires: string) => {
         const [row] = await db.sql<{ id: string }[]>`
           INSERT INTO device_codes (user_code, device_code_hash, game_id, install_id, platform, device_name, expires_at)
@@ -438,7 +442,7 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
         return row?.id ?? '';
       };
       const approve = (id: string) =>
-        db.sql`UPDATE device_codes SET status = 'approved', approved_by = ${user?.id ?? ''}, approved_at = now() WHERE id = ${id}`;
+        db.sql`UPDATE device_codes SET status = 'approved', approved_by = ${user?.id ?? ''}, approved_at = now(), entitlement_id = ${licence?.id ?? ''} WHERE id = ${id}`;
       const live = await code('BCDFGHJK', '15 minutes');
       await approve(live);
       await db.sql`UPDATE device_codes SET status = 'consumed' WHERE id = ${live}`;
@@ -453,8 +457,8 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
       await expect(approve(stale)).rejects.toThrow(/the device code has expired/);
       await expect(
         db.sql`
-          INSERT INTO device_codes (user_code, device_code_hash, game_id, install_id, platform, device_name, expires_at, status, approved_by, approved_at)
-          VALUES ('VWXZBCDF', ${'3'.repeat(64)}, ${game?.id ?? ''}, ${randomUUID()}, 'windows', 'PC', now() + interval '1 hour', 'approved', ${user?.id ?? ''}, now())
+          INSERT INTO device_codes (user_code, device_code_hash, game_id, install_id, platform, device_name, expires_at, status, approved_by, approved_at, entitlement_id)
+          VALUES ('VWXZBCDF', ${'3'.repeat(64)}, ${game?.id ?? ''}, ${randomUUID()}, 'windows', 'PC', now() + interval '1 hour', 'approved', ${user?.id ?? ''}, now(), ${licence?.id ?? ''})
         `,
       ).rejects.toThrow(/a device code starts pending/);
     });

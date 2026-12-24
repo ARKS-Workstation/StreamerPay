@@ -56,15 +56,11 @@ describe('the shared rate limiter (plan 3.10)', () => {
   it('limits per account as well as per IP, and the stricter one wins', async () => {
     const rl = limiter();
     const now = at('2027-01-02T10:00:01Z');
-    expect(
-      await rl.check('device_code.poll', { ip: '198.51.100.1', account: 'device:abc' }, now),
-    ).toEqual({ allowed: true });
-    expect(
-      await rl.check('device_code.poll', { ip: '198.51.100.2', account: 'device:abc' }, now),
-    ).toEqual({
-      allowed: false,
-      retryAfterSeconds: 4,
-    });
+    // Ten from as many addresses; the eleventh is over the account's limit, not the address's.
+    const check = (i: number) =>
+      rl.check('device_code.create', { ip: `198.51.100.${i}`, account: 'install:abc' }, now);
+    for (let i = 1; i <= 10; i += 1) expect(await check(i)).toEqual({ allowed: true });
+    expect(await check(11)).toEqual({ allowed: false, retryAfterSeconds: 899 });
   });
 
   it('counts concurrent requests atomically', async () => {

@@ -1,6 +1,7 @@
 import { pino, type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 
 import { KEY_ENV } from './keys';
+import { OPAQUE_TOKEN_PATTERN } from './opaque-tokens';
 
 export type { DestinationStream, Logger, LoggerOptions };
 
@@ -82,6 +83,8 @@ export function secretScrubber(
       .replace(/\b\d{1,5}:[A-Za-z0-9+/_-]{40,}={0,2}/g, '[redacted]')
       // Unsubscribe and lead tokens in links (`?t=<version>.<sealed claims>`).
       .replace(/([?&]t=)\d{1,4}\.[A-Za-z0-9_-]{40,}/g, '$1[redacted]')
+      // The device codes and refresh tokens that games hold (plan 8.2, 8.3).
+      .replace(OPAQUE_TOKEN_PATTERN, '[redacted]')
       .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@"]+@/gi, '$1[redacted]@')
       .replace(
         /"((?:[A-Za-z0-9_]*(?:_KEY|_KEYS|SECRET|Secret|secret|PASSWORD|Password|password|TOKEN|Token|token))|key|keys)":"(?:[^"\\]|\\.)*"/g,

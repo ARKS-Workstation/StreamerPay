@@ -24,6 +24,7 @@ import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
 import {
   channelCheckPruneJob,
+  deviceCodePruneJob,
   idempotencyPruneJob,
   providerEventPruneJob,
   rateLimitPruneJob,
@@ -112,6 +113,7 @@ await registerJobs(
     channelCheckPruneJob(sql),
     providerEventPruneJob(sql),
     idempotencyPruneJob(sql),
+    deviceCodePruneJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,

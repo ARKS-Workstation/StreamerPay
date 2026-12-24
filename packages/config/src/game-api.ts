@@ -20,6 +20,21 @@ export const DEVICE_CODE_SECONDS = 15 * 60;
 /** How long a game waits between two polls (RFC 8628 3.2: 5 seconds when nothing else is said). */
 export const DEVICE_CODE_POLL_SECONDS = 5;
 
+/**
+ * How much sooner than the interval a poll may arrive before it gets `slow_down`: two polls sent 5
+ * seconds apart can arrive closer together, and one `slow_down` makes the player wait longer.
+ */
+export const DEVICE_CODE_POLL_LEEWAY_SECONDS = 1;
+
+/**
+ * How long a game has to pick up its licence once a person has approved it, even when the code runs
+ * out in that time: whoever reads "Approved" must not find the game asking again.
+ */
+export const DEVICE_CODE_PICKUP_SECONDS = 5 * 60;
+
+/** Device codes are kept this long after they expire, so a late poll or visit hears why. */
+export const DEVICE_CODE_RETENTION_HOURS = 24;
+
 /** How long a licence token lets a game play offline (PROPOSED P11: 30 days). */
 export const LICENCE_TOKEN_DAYS = 30;
 

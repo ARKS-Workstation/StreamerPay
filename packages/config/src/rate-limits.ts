@@ -11,7 +11,7 @@ export interface Limit {
 export interface RouteLimits {
   /** Per client IP (hashed). */
   ip?: Limit;
-  /** Per account, or per email address or device code before there is an account (hashed). */
+  /** Per account, or per email address or game install before there is an account (hashed). */
   account?: Limit;
 }
 
@@ -29,11 +29,14 @@ export const ROUTE_LIMITS = {
     ip: { limit: 20, windowSeconds: 900 },
     account: { limit: 20, windowSeconds: 900 },
   },
-  // RFC 8628: a device polling faster than every 5 seconds gets slow_down.
-  'device_code.poll': {
-    ip: { limit: 600, windowSeconds: 60 },
-    account: { limit: 1, windowSeconds: 5 },
+  // Starting an activation. The account is the game's install.
+  'device_code.create': {
+    ip: { limit: 60, windowSeconds: 900 },
+    account: { limit: 10, windowSeconds: 900 },
   },
+  // Over it, a poll gets slow_down, not rate_limited. How fast one device code may be polled
+  // (RFC 8628) is kept on its own row, `device_codes.last_polled_at`, to the second.
+  'device_code.poll': { ip: { limit: 600, windowSeconds: 60 } },
   // Each lookup spends YouTube quota (10.2), one or two units.
   'channel_link.find': {
     ip: { limit: 60, windowSeconds: 3600 },

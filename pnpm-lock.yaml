@@ -270,6 +270,9 @@ importers:
       '@sp/api-contract':
         specifier: workspace:*
         version: link:../api-contract
+      '@sp/config':
+        specifier: workspace:*
+        version: link:../config
       pino:
         specifier: 10.4.0
         version: 10.4.0

@@ -253,6 +253,13 @@
       "when": 1797400000000,
       "tag": "0040_idempotency_sealed",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0041_device_activation",
+      "breakpoints": true
     }
   ]
 }

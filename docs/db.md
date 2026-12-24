@@ -251,6 +251,16 @@ Migration `0040_idempotency_sealed` (plan 4.2, 8.1, AT-10). `api_idempotency` ke
 - **Successes only.** A CHECK refuses any other status, and a trigger lets the answer be recorded once. Work that throws leaves nothing. Work that is refused keeps what it wrote but not its key, so one key can serve a whole round of polling.
 - **A day.** The worker's `idempotency-prune` job deletes answers after 24 hours, hourly.
 
+Migration `0041_device_activation` (plan 8.2, 8.3, P11). A player activates a game on a device with two codes: the game polls with the device code, and the player types the user code on `/activate`.
+
+- **Secrets.** A device code is its row's ID and 32 random bytes. The row keeps only a SHA-256, and the comparison takes the same time wherever two hashes differ.
+- **Pace.** `device_codes.last_polled_at` says when a code was last polled, and every poll locks the row. So `slow_down` counts the same on every api process.
+- **Approval.** `approveActivation` (`@sp/db`) picks the licence, writes it on the code, and gives the install one of the licence's places in `devices`, all in one transaction. The code's licence and approver never change after that.
+- **At most 3 devices.** The `devices_limit` trigger locks the licence, then counts, so two approvals at once cannot both take the last place. The number is `MAX_ACTIVE_DEVICES` in `@sp/config`; changing it takes a migration too, and a test compares the two.
+- **One row per install and game.** A removed device keeps its row (`removed_at`). An install that is activated again, by anyone, gets the same row back, under the new licence.
+- **Lock order.** The code, then the licence, then the device. Keep to it in new code, and requests wait for each other instead of deadlocking.
+- The worker's `device-code-prune` job deletes codes a day after they expired, hourly.
+
 ## Backups and the restore drill
 
 Besides the managed backups and point-in-time restore (plan 3.9), the worker's `weekly-dump` job (Sundays 02:23 UTC) writes a logical dump to the backups target: `dumps/<time>.dump` (`pg_dump --format=custom`) and, last, its manifest `dumps/<time>.json`. The dump runs inside one repeatable-read transaction that exports its snapshot, counts every table of `public` and `pgboss` in that snapshot, and has `pg_dump --snapshot` read the same one, so the manifest's counts are exactly what the dump holds however busy the database is.
