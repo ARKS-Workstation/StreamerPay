@@ -71,15 +71,64 @@ jobs:
       - run: pnpm --filter @sp/worker render-check
       # The production build holds no development-only page, such as /dev/design (design 12.7).
       - run: pnpm --filter @sp/web check:routes
-      # UI checks in Chromium against the dev server (design 12.7).
+
+  # The UI checks in Chromium against the dev server (design 12.7), in two parts side by side. Each
+  # part has a server and a database of its own, so the order the projects keep among themselves
+  # (playwright.config.ts) needs no `dependencies` here.
+  ui:
+    name: UI checks (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: screenshots
+            projects: visual
+          - part: behaviour
+            projects: chromium games banner
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: streamerpay_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/streamerpay_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sp/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @sp/web test:ui
+      # Every project runs, also after one has failed.
+      - name: Run the checks
+        run: |
+          failed=0
+          for project in ${{ matrix.projects }}; do
+            pnpm --filter @sp/web test:ui --project="$project" --no-deps --output="test-results/$project" || failed=1
+          done
+          exit "$failed"
       # A failed UI check leaves its screenshots and diffs here (actual, expected and diff).
       - name: Keep the UI check results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-check-results
+          name: ui-check-results-${{ matrix.part }}
           path: apps/web/test-results
           retention-days: 7
 
