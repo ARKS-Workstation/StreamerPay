@@ -129,6 +129,17 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
       'confirm',
       'security_notice',
     ]);
+    // A new kind of mail belongs in one of the two lists.
+    expect(KINDS.filter((kind) => !isAwaited(kind))).toEqual([
+      'lead',
+      'launch',
+      'playtest_invite',
+      'nudge',
+      'invite_ask',
+      'recap',
+      'payout_notice',
+      'founder_alert',
+    ]);
   });
 
   it('sends lead and launch mail from the lead stream, the rest from the transactional one', () => {
