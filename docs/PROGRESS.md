@@ -1028,6 +1028,7 @@ The drafts in `content/legal/` say these things about the product, and no task's
 | M1b.12           | A referral counts only once both have pressed "I agree": the streamer who was invited and the one who invited them                                                                                                                                                                      | Creator Terms 1.7, 36.6                                             |
 | M1b.32, M1b.39   | Emails about new terms (30 days ahead, 90 for a lower rate), holds, warnings, suspension and closing. The same notices on the dashboard, which asks for a new address after a bounce. A blocked address is let through again within 3 days of the person writing from it              | Creator Terms 26.1, 26.6, 27.3, 29.2, 34.8; Privacy Policy 17.5     |
 | M1b.38a          | A founder can warn (14 days to fix), suspend and close an account from the listed reasons, with the review deadlines on the case. A creator who lost their sign-in, or has two accounts, is helped by hand                                                                              | Creator Terms 3.7, 3.8, 4.8, 4.10, 27.5, 27.8, 27.12, 30.10         |
+| M1b.41           | A creator can register a video of theirs that names no game of ours in its title, description or tags (`registerVideo` in `@sp/db`, M1b.20)                                                                                                                                           | Creator Terms 25.2; Privacy Policy 14.6 (b)                                    |
 | M1b.42           | One creator page, or one picture on it, can be taken down after a report. Twitch's player loads after a press                                                                                                                                                                         | Creator Terms 24.5; Cookie and Device Notice 5.3                               |
 | M1b.44           | Closing only the creator side keeps bought games. A closed creator's links still open our pages and earn nothing. The inviter's share ends. The email address stays until the money is settled, then goes within 30 days. Totals are merged or deleted after 24 months                  | Creator Terms 30.3 to 30.8, 36.30; Privacy Policy 20.6, 23.1        |
 | M1b.47           | Unfinished sign-ups are deleted after 90 days, and founder-queue cases 24 months after the decision                                                                                                                                                                                   | Creator Terms 1.8; Privacy Policy 7.11, 20.8                        |
@@ -1059,7 +1060,7 @@ The drafts in `content/legal/` say these things about the product, and no task's
 Every BLOCKED task, grouped by what unblocks it. A task that needs several things is listed under the main one, with the rest in brackets.
 
 **DigitalOcean account with billing, the final domain (O12) and DNS access**
-- M0.33 Provision staging (also a Resend account with an API key and a webhook signing secret for the staging URL, and the company's legal name, postal address and two email senders, without which staging's api and worker do not start) With the public `assets` bucket: its CDN address in `ASSETS_ORIGIN`, and a CORS rule that lets our site read it (trailers and captions, M1a.29a).
+- M0.33 Provision staging (also a Resend account with an API key and a webhook signing secret for the staging URL, and the company's legal name, postal address and two email senders, without which staging's api and worker do not start) With the public `assets` bucket: its CDN address in `ASSETS_ORIGIN`, and a CORS rule that lets our site read it (trailers and captions, M1a.29a). With the private `builds` bucket for the games' files: a key that may write, only for the computer that publishes (M3a.6); a key that can only read, `BUILDS_ACCESS_KEY_ID` and `BUILDS_SECRET_KEY` on the worker (M3a.7); and a lifecycle rule that aborts multipart uploads left unfinished for 7 days. Then publish one build there to see that Spaces takes it, once the key ceremony (M3a.4) has been held.
 - M0.34 Production, manual promote and one-step rollback (also a Cloudflare account with a Turnstile widget in invisible mode for our host names: `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, without which production does not start; elsewhere the notify-me form then says that sign-ups are not open)
 - M0.35 The M0 platform checks of §3.6
 - M0.38 Restore drill on DigitalOcean
@@ -1090,6 +1091,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - M1b.45 Live detection smoke test (also a company test channel and staging). The stream's title gives the code as a code ("code SPTEST"), or the stream is in one of our categories. Check too that signing in does not end the monitoring a quarter of an hour later, and that disconnecting StreamerPay on Twitch does end it
 
 **Google Cloud project**
+- The YouTube API key on the web app and on the worker (`YOUTUBE_API_KEY`), and for each environment a `YOUTUBE_WEBSUB_SECRET` (`openssl rand -hex 32`), the same value on the api and the worker (M1a.26, M1b.19). Both belong to M1a.43
 - M1b.46 `youtube.readonly` verification
 - M4.18 YouTube quota audit
 
@@ -1137,6 +1139,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - The plan asks for a private repository before code lands (§1, §17.1). The tracker keeps every secret out of git whatever the repository's visibility.
 - When a buyer opens two streamers' links, the first one keeps the sale unless the buyer switches by hand (T11 read literally, M1a.29b), and the browser forgets the code when it closes. "The last link wins" and a longer memory are each a one-line change.
 - The founders' weekly digest goes out on Mondays at 07:00 UTC (M1b.1a).
+- Whoever publishes a build signs in once a working day (the token lasts 8 hours), and a signed build list is good for 365 days (M3a.6).
 - Replies are kept for 12 months, which the privacy draft says and M1b.47 will hold to; the plan names no period.
 - When a safety check of the Claude model declines a reply, Anthropic's API asks another Claude model and we pay for that call (M1b.5). Changing the `ai_model` setting to a newer model can change how long Anthropic keeps the text, so it is a privacy decision too.
 
