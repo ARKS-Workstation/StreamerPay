@@ -34,6 +34,7 @@ const nextConfig: NextConfig = {
     '@sp/domain',
     '@sp/emails',
     '@sp/integrations',
+    '@sp/ledger',
     '@sp/ui',
   ],
   // pino, Sentry and postgres.js run on the server only, from node_modules.

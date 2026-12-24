@@ -57,6 +57,16 @@ export const UNSUBSCRIBE_ADDRESSES = {
 
 export type UnsubscribeAddress = keyof typeof UNSUBSCRIBE_ADDRESSES;
 
+/**
+ * Streamers whose codes the store's checks use, by handle, their primary code first (T8, 6.2).
+ * `maya` is `E2eState.creatorUserId`.
+ */
+export const STORE_CREATORS = {
+  maya: { codes: ['MAYA', 'MAYA_OLD'], status: 'active' },
+  alex: { codes: ['ALEX'], status: 'active' },
+  sam: { codes: ['SAM'], status: 'suspended' },
+} as const;
+
 /** The dev server's database login: throwaway, on a throwaway database. */
 export const E2E_LOGIN = { user: 'sp_e2e_web', password: 'e2e' };
 

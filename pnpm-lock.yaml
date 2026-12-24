@@ -132,6 +132,9 @@ importers:
       '@sp/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations
+      '@sp/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
       '@sp/ui':
         specifier: workspace:*
         version: link:../../packages/ui

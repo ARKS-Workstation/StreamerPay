@@ -1,3 +1,4 @@
+import { CODE_COOKIE_SECONDS } from '@sp/config';
 import {
   acceptRequestId,
   checkCsrf,
@@ -6,11 +7,15 @@ import {
   ONE_CLICK_PATH,
   REQUEST_ID_HEADER,
   SAFE_METHODS,
+  serializeCodeCookie,
+  withCodeCookie,
 } from '@sp/domain';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { assetsOrigin } from './lib/assets';
+import { followCodeLink } from './lib/creator-code';
 import { webPublicOrigin } from './lib/env';
+import { requestLogger } from './lib/log';
 import {
   contentSecurityPolicy,
   FRAMEABLE_PREFIX,
@@ -33,8 +38,10 @@ function policyOpening(pathname: string): PolicyOpening {
  * Runs before every route (Next 16 Proxy, formerly middleware): gives the request an ID that its
  * logs and queued jobs carry (plan 3.8) and a fresh CSP nonce, and refuses any state-changing
  * request that did not come from our own origin (CSRF, plan 3.4 Auth), Server Actions included.
+ * A streamer's link applies its code here (plan 6.1 step 1), because a page cannot set a cookie
+ * while it renders: the answer sets it, and the page reads it as if the browser had sent it.
  */
-export function proxy(request: NextRequest): NextResponse {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const requestId = acceptRequestId(request.headers.get(REQUEST_ID_HEADER));
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = contentSecurityPolicy(
@@ -64,8 +71,18 @@ export function proxy(request: NextRequest): NextResponse {
   headers.set('x-nonce', nonce);
   headers.set('Content-Security-Policy', csp);
 
+  const applied = await followCodeLink(request).catch((error: unknown) => {
+    // The page still opens, at the full price, and offers the link's code by hand.
+    requestLogger(headers).error({ event: 'code.follow_failed', err: error }, 'code not applied');
+    return null;
+  });
+  if (applied) headers.set('cookie', withCodeCookie(headers.get('cookie'), applied));
+
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(REQUEST_ID_HEADER, requestId);
+  if (applied) {
+    response.headers.append('Set-Cookie', serializeCodeCookie(applied, CODE_COOKIE_SECONDS));
+  }
   // An email preview sets its own, stricter policy, which our console may frame (lib/variants.ts).
   if (!request.nextUrl.pathname.startsWith(FRAMEABLE_PREFIX)) {
     response.headers.set('Content-Security-Policy', csp);

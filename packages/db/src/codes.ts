@@ -100,3 +100,30 @@ export async function issueCodeIn(
   }
   throw new Error('no free code: every candidate is taken');
 }
+
+/** A creator code a buyer can use now (plan 6.2). */
+export interface UsableCode {
+  id: string;
+  /** As issued, in capitals. */
+  code: string;
+  creatorId: string;
+}
+
+/**
+ * Those of `codes` a buyer can use now, however they are written (`lower(code)` is unique): they
+ * exist and their streamer is not suspended. A code never expires (T8), so an old one counts, and
+ * so does one of a streamer who paused their emails or closed their account. Buying with one's
+ * own code is refused where the buyer is known, at checkout (6.2).
+ */
+export async function usableCodes(
+  sql: postgres.Sql | postgres.TransactionSql,
+  codes: readonly string[],
+): Promise<UsableCode[]> {
+  if (codes.length === 0) return [];
+  return sql<UsableCode[]>`
+    SELECT c.id, c.code, c.creator_id AS "creatorId"
+    FROM creator_codes c JOIN creators ON creators.id = c.creator_id
+    WHERE lower(c.code) = ANY(${codes.map((code) => code.toLowerCase())}::text[])
+      AND creators.status <> 'suspended'
+  `;
+}

@@ -1,29 +1,37 @@
+import { terms } from '@sp/config';
 import { isPreLaunch, listStoreGames } from '@sp/db';
 import { ButtonLink } from '@sp/ui/components';
-import { formatMoney } from '@sp/ui/format';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 
 import chrome from '../../chrome/chrome.module.css';
+import { currentCode } from '../../lib/creator-code';
 import { webSql } from '../../lib/db';
+import { webPublicOrigin } from '../../lib/env';
 import { GameCard } from '../../storefront/game-card';
 import { moneyPitch } from '../../storefront/pitch';
+import { storePrice } from '../../storefront/price';
 import styles from '../../storefront/storefront.module.css';
 
-export const metadata: Metadata = {
-  title: 'StreamerPay',
-  description:
-    'A horror game, a cozy platformer and a racer from one small studio, sold here with the streamers who play them.',
-};
+export function generateMetadata(): Metadata {
+  return {
+    metadataBase: new URL(webPublicOrigin()),
+    title: 'StreamerPay',
+    description:
+      'A horror game, a cozy platformer and a racer from one small studio, sold here with the streamers who play them.',
+    alternates: { canonical: '/' },
+  };
+}
 
 /**
  * The storefront home (design 7.3): one display line, a sub-line, the three game cards in a row
  * (one column on a phone), then the "For streamers" band with the money pitch (9.4) and its only
  * button, "Sign in with Twitch or YouTube", to `/join`. No carousel, no pop-up. The cards are the
- * `games` rows, so a new display name or a launch shows here at once; `#games` is the header's
- * "Games" link.
+ * `games` rows, so a new display name or a launch shows here at once, with the price a buyer's
+ * creator code gives them; `#games` is the header's "Games" link.
  */
 export default async function HomePage() {
-  const games = await listStoreGames(webSql());
+  const [games, code] = await Promise.all([listStoreGames(webSql()), currentCode(await headers())]);
   return (
     <>
       <div className={`${chrome.container} ${styles.home}`}>
@@ -47,7 +55,7 @@ export default async function HomePage() {
                   slug={game.slug}
                   title={game.title}
                   preLaunch={isPreLaunch(game)}
-                  price={formatMoney(game.listPriceCents)}
+                  price={storePrice(game.listPriceCents, code && terms.code_discount_bps)}
                   platforms={game.platforms}
                   capsule={game.capsule}
                 />

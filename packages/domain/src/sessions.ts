@@ -79,21 +79,30 @@ function trimCookieSpace(value: string): string {
 }
 
 /**
- * The session token in a Cookie header, or null. A header with the cookie twice, or with a value
- * that is not a token, gives null: neither comes from a browser that obeyed the prefix rules.
+ * The value of our cookie `name` in a Cookie header, or null when it is not there. A header with
+ * the cookie twice gives null: that does not come from a browser that obeyed the prefix rules.
  * Names are compared exactly as browsers store them: a cookie whose name only looks like ours
  * after wider trimming (such as a leading no-break space, which a sibling subdomain could set)
  * is someone else's cookie, not ours.
  */
-export function readSessionCookie(cookieHeader: string | null | undefined): string | null {
+export function readHostCookie(
+  cookieHeader: string | null | undefined,
+  name: string,
+): string | null {
   if (!cookieHeader) return null;
   let found: string | null = null;
   for (const part of cookieHeader.split(';')) {
     const separator = part.indexOf('=');
     if (separator === -1) continue;
-    if (trimCookieSpace(part.slice(0, separator)) !== SESSION_COOKIE_NAME) continue;
+    if (trimCookieSpace(part.slice(0, separator)) !== name) continue;
     if (found !== null) return null;
     found = trimCookieSpace(part.slice(separator + 1));
   }
+  return found;
+}
+
+/** The session token in a Cookie header, or null when there is none or it is not a token. */
+export function readSessionCookie(cookieHeader: string | null | undefined): string | null {
+  const found = readHostCookie(cookieHeader, SESSION_COOKIE_NAME);
   return isSessionToken(found) ? found : null;
 }

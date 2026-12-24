@@ -27,7 +27,7 @@ describe('CSRF on every state-changing web request (plan 3.4 Auth)', () => {
       {},
     ];
     for (const headers of refusedHeaders) {
-      const refused = post(headers);
+      const refused = await post(headers);
       expect(refused.status).toBe(403);
       expect(refused.headers.get('x-middleware-next')).toBeNull();
       expect(refused.headers.get('cache-control')).toBe('no-store');
@@ -35,19 +35,20 @@ describe('CSRF on every state-changing web request (plan 3.4 Auth)', () => {
       expect(body.error.code).toBe('csrf_refused');
       expect(body.error.requestId).toBe(refused.headers.get('x-request-id'));
     }
-    expect(post({ 'sec-fetch-site': 'cross-site' }, 'DELETE').status).toBe(403);
+    expect((await post({ 'sec-fetch-site': 'cross-site' }, 'DELETE')).status).toBe(403);
   });
 
-  it('passes same-origin requests and every read', () => {
-    expect(post({ 'sec-fetch-site': 'same-origin' }).headers.get('x-middleware-next')).toBe('1');
-    expect(post({ origin: ORIGIN }).headers.get('x-middleware-next')).toBe('1');
-    const read = proxy(
+  it('passes same-origin requests and every read', async () => {
+    const fetched = await post({ 'sec-fetch-site': 'same-origin' });
+    expect(fetched.headers.get('x-middleware-next')).toBe('1');
+    expect((await post({ origin: ORIGIN })).headers.get('x-middleware-next')).toBe('1');
+    const read = await proxy(
       new NextRequest(`${ORIGIN}/games`, { headers: { 'sec-fetch-site': 'cross-site' } }),
     );
     expect(read.headers.get('x-middleware-next')).toBe('1');
   });
 
-  it("lets only the one-click unsubscribe through without an origin (RFC 8058: the mail provider's servers post it)", () => {
+  it("lets only the one-click unsubscribe through without an origin (RFC 8058: the mail provider's servers post it)", async () => {
     const at = (path: string, headers: Record<string, string> = {}) =>
       proxy(
         new NextRequest(`${ORIGIN}${path}?t=1.abc`, {
@@ -56,12 +57,9 @@ describe('CSRF on every state-changing web request (plan 3.4 Auth)', () => {
           body: 'List-Unsubscribe=One-Click',
         }),
       );
-    expect(at('/unsubscribe/one-click').headers.get('x-middleware-next')).toBe('1');
-    expect(
-      at('/unsubscribe/one-click', { origin: 'https://mail.example' }).headers.get(
-        'x-middleware-next',
-      ),
-    ).toBe('1');
+    expect((await at('/unsubscribe/one-click')).headers.get('x-middleware-next')).toBe('1');
+    const mailed = await at('/unsubscribe/one-click', { origin: 'https://mail.example' });
+    expect(mailed.headers.get('x-middleware-next')).toBe('1');
     // The page's button and the preferences still need our origin; so does a near miss.
     for (const path of [
       '/unsubscribe/confirm',
@@ -69,7 +67,7 @@ describe('CSRF on every state-changing web request (plan 3.4 Auth)', () => {
       '/unsubscribe/one-click/x',
       '/unsubscribe/one-click/',
     ]) {
-      expect(at(path).status).toBe(403);
+      expect((await at(path)).status).toBe(403);
     }
   });
 });

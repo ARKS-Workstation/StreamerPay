@@ -19,8 +19,8 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
-  it('gives every request an ID, keeping a plausible incoming one', () => {
-    const kept = proxy(
+  it('gives every request an ID, keeping a plausible incoming one', async () => {
+    const kept = await proxy(
       new NextRequest('https://streamerpay.example/healthz', {
         headers: { 'x-request-id': 'req_0123456789' },
       }),
@@ -28,7 +28,7 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
     expect(kept.headers.get('x-request-id')).toBe('req_0123456789');
     // The route sees the same ID on its request.
     expect(kept.headers.get('x-middleware-request-x-request-id')).toBe('req_0123456789');
-    const fresh = proxy(
+    const fresh = await proxy(
       new NextRequest('https://streamerpay.example/healthz', {
         headers: { 'x-request-id': 'bad id\n' },
       }),
@@ -36,9 +36,9 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
     expect(isUuidv7(fresh.headers.get('x-request-id') ?? '')).toBe(true);
   });
 
-  it('sets a nonce CSP per request and the static security headers', () => {
-    const a = proxy(new NextRequest('https://streamerpay.example/'));
-    const b = proxy(new NextRequest('https://streamerpay.example/'));
+  it('sets a nonce CSP per request and the static security headers', async () => {
+    const a = await proxy(new NextRequest('https://streamerpay.example/'));
+    const b = await proxy(new NextRequest('https://streamerpay.example/'));
     const csp = a.headers.get('content-security-policy') ?? '';
     expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);
     expect(csp).toContain("frame-ancestors 'none'");
@@ -47,10 +47,8 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
     expect(contentSecurityPolicy('n', false)).not.toContain('unsafe-eval');
     // Forms post only to us, on every page, /join's included (its press ends on /join/go).
     expect(csp).toContain("form-action 'self';");
-    const join = proxy(new NextRequest('https://streamerpay.example/join?t=x')).headers.get(
-      'content-security-policy',
-    );
-    expect(join).toContain("form-action 'self';");
+    const join = await proxy(new NextRequest('https://streamerpay.example/join?t=x'));
+    expect(join.headers.get('content-security-policy')).toContain("form-action 'self';");
     const names = STATIC_SECURITY_HEADERS.map((h) => h.key);
     expect(names).toEqual(
       expect.arrayContaining([
@@ -66,7 +64,7 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
       vi.resetModules();
       vi.stubEnv('ASSETS_ORIGIN', assets);
       const { proxy: fresh } = await import('./proxy');
-      const response = fresh(new NextRequest(`https://streamerpay.example${path}`));
+      const response = await fresh(new NextRequest(`https://streamerpay.example${path}`));
       return response.headers.get('content-security-policy') ?? '';
     };
     vi.stubEnv('APP_ENV', 'test');

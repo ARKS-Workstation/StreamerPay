@@ -1,17 +1,19 @@
-import { PRICE_TAX_BEHAVIOR, type GameTerms } from '@sp/config';
+import { PRICE_TAX_BEHAVIOR, terms as storeTerms, type GameTerms } from '@sp/config';
 import { isPreLaunch, type StoreGamePage } from '@sp/db';
 import type { StoreLinks } from '@sp/domain';
-import { formatPlaytime } from '@sp/emails';
+import { formatPlaytime, formatShare } from '@sp/emails';
 import { ButtonLink, PlatformMark } from '@sp/ui/components';
-import { formatMoney } from '@sp/ui/format';
 import type { ReactNode } from 'react';
 
 import chrome from '../chrome/chrome.module.css';
 import { assetUrl } from '../lib/assets';
+import type { PageCode } from '../lib/creator-code';
 import { ContentNotice } from './content-notice';
+import { CreatorCode } from './creator-code';
 import { GameBar } from './game-bar';
 import styles from './game-page.module.css';
 import { Picture } from './picture';
+import { Price, storePrice } from './price';
 import { PriceBlock } from './price-block';
 import { PLATFORM_NAME, Requirements } from './requirements';
 import { ComingSoon, GenreTag } from './tags';
@@ -98,21 +100,23 @@ function Media({ game }: { game: StoreGamePage }) {
  * The body of a game's page (design 7.3), in the blueprint's order: the hero (key art over the
  * game's wash, title, pitch, the content notice, price), screenshots and the trailer, a few
  * feature lines, system requirements, platforms, the refund rule and the studio's credit; on a
- * phone the price stays in reach in a bar once the hero has scrolled away. It knows the game and
- * the links it is given, and never names the site or its address.
+ * phone the price stays in reach in a bar once the hero has scrolled away. It knows the game, the
+ * buyer's code and the links it is given, and never names the site or its address.
  */
 export function GamePage({
   game,
   terms,
+  code,
   links,
 }: {
   game: StoreGamePage;
   terms: GameTerms;
+  code: PageCode;
   links: StoreLinks;
 }) {
   const preLaunch = isPreLaunch(game);
   const retired = game.status === 'retired';
-  const price = formatMoney(game.listPriceCents);
+  const price = storePrice(game.listPriceCents, code.applied && storeTerms.code_discount_bps);
   return (
     <article data-game={game.slug}>
       <section id={HERO_ID} className={styles.hero} aria-labelledby="game-title">
@@ -159,7 +163,14 @@ export function GamePage({
                 price={price}
                 tax={PRICE_TAX_BEHAVIOR}
                 provisional={preLaunch && terms.price_is_placeholder}
-              />
+              >
+                <CreatorCode
+                  slug={game.slug}
+                  code={code}
+                  off={formatShare(storeTerms.code_discount_bps)}
+                  links={links}
+                />
+              </PriceBlock>
             )}
           </div>
         </div>
@@ -199,7 +210,9 @@ export function GamePage({
       </div>
       {retired ? null : (
         <GameBar heroId={HERO_ID}>
-          <p className={`t-mono-lg ${styles.barPrice}`}>{price}</p>
+          <p className={styles.barPrice}>
+            <Price price={price} size="t-mono-lg" />
+          </p>
           {preLaunch ? <ComingSoon /> : null}
         </GameBar>
       )}

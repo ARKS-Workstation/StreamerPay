@@ -1,7 +1,9 @@
 import { gamePath, gamePreviewPath, storeLinks } from '@sp/domain';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
+import { pageCode } from '../../../../lib/creator-code';
 import { sharedPageMetadata } from '../../../../lib/metadata';
 import { soldGame } from '../../../../lib/store';
 import { GamePage } from '../../../../storefront/game-page';
@@ -22,10 +24,18 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /**
  * `/games/<slug>` (T10, design 7.3), for ever: the slug is permanent and the name is only what the
- * page says, so a renamed game keeps every link in every old video (P13).
+ * page says, so a renamed game keeps every link in every old video (P13). With `?code=` it is a
+ * streamer's link: the proxy has applied the code by the time this renders (6.1 step 1).
  */
-export default async function GameRoute({ params }: { params: Params }) {
+export default async function GameRoute({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const sold = await soldGame((await params).slug);
   if (!sold) notFound();
-  return <GamePage game={sold.game} terms={sold.terms} links={storeLinks} />;
+  const code = await pageCode(await headers(), await searchParams);
+  return <GamePage game={sold.game} terms={sold.terms} code={code} links={storeLinks} />;
 }

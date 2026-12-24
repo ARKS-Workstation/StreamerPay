@@ -41,13 +41,17 @@ export function FieldShell({
   help,
   error,
   disabledReason,
+  id: ownId,
   className,
   children,
 }: Omit<FieldText, 'forceState'> & {
+  /** The control's own id, for an address that leads to it (`#creator-code`). */
+  id?: string;
   className?: string;
   children: (control: FieldControl) => ReactNode;
 }) {
-  const id = useId();
+  const madeId = useId();
+  const id = ownId ?? madeId;
   const noteId = `${id}-note`;
   const note = error ?? disabledReason ?? help;
   return (
@@ -88,18 +92,24 @@ export function TextField({
   help,
   error,
   disabledReason,
+  id,
   forceState,
   prefixIcon,
   suffix,
+  action,
   className,
   readOnly,
   type = 'text',
   ...rest
 }: FieldText & {
+  /** The input's own id, for an address that leads to it (`#creator-code`). */
+  id?: string;
   prefixIcon?: LucideIcon;
   /** An action inside the field's end, such as a small Copy button. */
   suffix?: ReactNode;
   ref?: Ref<HTMLInputElement>;
+  /** A button beside the field, such as Apply: an error shows under both. */
+  action?: ReactNode;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'id'>) {
   return (
     <FieldShell
@@ -107,29 +117,40 @@ export function TextField({
       help={help}
       error={error}
       disabledReason={disabledReason}
+      id={id}
       className={className}
     >
-      {(control) => (
-        <span
-          className={[
-            styles.control,
-            prefixIcon ? styles.hasPrefix : '',
-            suffix ? styles.hasSuffix : '',
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        >
-          {prefixIcon ? <Icon icon={prefixIcon} size={16} className={styles.prefix} /> : null}
-          <input
-            {...rest}
-            {...controlProps(control, disabledReason, forceState)}
-            type={type}
-            readOnly={readOnly || Boolean(disabledReason)}
-            className={`t-body ${styles.input}`}
-          />
-          {suffix ? <span className={styles.suffix}>{suffix}</span> : null}
-        </span>
-      )}
+      {(control) => {
+        const field = (
+          <span
+            className={[
+              styles.control,
+              prefixIcon ? styles.hasPrefix : '',
+              suffix ? styles.hasSuffix : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            {prefixIcon ? <Icon icon={prefixIcon} size={16} className={styles.prefix} /> : null}
+            <input
+              {...rest}
+              {...controlProps(control, disabledReason, forceState)}
+              type={type}
+              readOnly={readOnly || Boolean(disabledReason)}
+              className={`t-body ${styles.input}`}
+            />
+            {suffix ? <span className={styles.suffix}>{suffix}</span> : null}
+          </span>
+        );
+        return action ? (
+          <span className={styles.withAction}>
+            {field}
+            {action}
+          </span>
+        ) : (
+          field
+        );
+      }}
     </FieldShell>
   );
 }

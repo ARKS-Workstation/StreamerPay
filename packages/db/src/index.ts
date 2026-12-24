@@ -239,7 +239,7 @@ export {
   type EngagementSource,
   type LeadEventOutcome,
 } from './engagement';
-export { issueCreatorCode, type IssuedCode } from './codes';
+export { issueCreatorCode, usableCodes, type IssuedCode, type UsableCode } from './codes';
 export {
   ChannelTakenError,
   ClosedAccountError,

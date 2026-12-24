@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { buttonClassName } from './button-class';
 import styles from './button.module.css';
 import { Icon } from './icon';
 import { Loader } from './loader';
@@ -33,25 +34,6 @@ interface CommonProps {
   /** Gallery only: show a state without the pointer. */
   forceState?: 'hover' | 'active' | 'focus';
   children: ReactNode;
-}
-
-export function buttonClassName(
-  variant: ButtonVariant,
-  size: ButtonSize,
-  extra: { loading?: boolean; iconOnly?: boolean; className?: string | undefined } = {},
-): string {
-  return [
-    styles.button,
-    styles[variant],
-    size === 'md' ? '' : styles[size],
-    extra.iconOnly ? styles.icon : '',
-    extra.loading ? styles.loading : '',
-    't-label',
-    'sp-press',
-    extra.className ?? '',
-  ]
-    .filter(Boolean)
-    .join(' ');
 }
 
 function Content({

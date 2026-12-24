@@ -105,6 +105,7 @@ export {
   hashSessionToken,
   isSessionToken,
   newSessionToken,
+  readHostCookie,
   readSessionCookie,
   serializeSessionCookie,
   SESSION_COOKIE_NAME,
@@ -192,3 +193,15 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
+export {
+  clearCodeCookie,
+  CODE_COOKIE_NAME,
+  keepsItsPlace,
+  readCodeCookie,
+  readCreatorCode,
+  readTrackingTag,
+  serializeCodeCookie,
+  withCodeCookie,
+  type AppliedCode,
+  type CodeOwner,
+} from './applied-code';

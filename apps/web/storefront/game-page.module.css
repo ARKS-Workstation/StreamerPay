@@ -110,6 +110,7 @@
 .notice,
 .price p,
 .buy p,
+.codeRow p,
 .content p,
 .barPrice,
 .toCome {
@@ -164,10 +165,87 @@
 .price {
   display: grid;
   gap: var(--sp-space-8);
+  /* What changes the price leads back to it: clear of the window's edge. */
+  scroll-margin-block-start: var(--sp-space-96);
 }
 
 .taxNote,
 .toCome {
+  color: var(--sp-text-2);
+  text-wrap: pretty;
+}
+
+/* The creator code (7.2): what it is, and the one thing to do about it. */
+.code {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+  width: 100%;
+}
+
+.codeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-space-4);
+  align-items: center;
+}
+
+/* A chip as the system's are: pill, 24 high, body-sm 500. */
+.codeChip {
+  display: inline-flex;
+  gap: 0.5ch;
+  align-items: center;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 var(--sp-space-8);
+  font-weight: 500;
+  white-space: nowrap;
+  background-color: var(--sp-surface-2);
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-pill);
+}
+
+/* Creator codes are in capitals, tracked by 0.04em (4.3). */
+.codeText {
+  font-family: var(--sp-font-mono);
+  letter-spacing: 0.04em;
+}
+
+.codeButton {
+  display: inline-flex;
+}
+
+/* Its words line up with the price above; the ghost's own edge reaches out on hover. */
+.haveCodeSummary,
+.brought .codeButton {
+  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
+}
+
+.haveCodeSummary {
+  list-style: none;
+}
+
+.haveCodeSummary::-webkit-details-marker {
+  display: none;
+}
+
+.haveCode {
+  width: 100%;
+}
+
+.codeForm {
+  max-width: 320px;
+  padding-block: var(--sp-space-8);
+}
+
+.codeForm input[name='code'] {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.brought {
+  display: grid;
+  justify-items: start;
   color: var(--sp-text-2);
 }
 

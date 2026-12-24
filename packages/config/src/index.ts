@@ -69,7 +69,7 @@ export {
   WAVE_SIZE,
   type SequenceStepName,
 } from './sequence';
-export { PRICE_TAX_BEHAVIOR, type PriceTaxBehavior } from './storefront';
+export { CODE_COOKIE_SECONDS, PRICE_TAX_BEHAVIOR, type PriceTaxBehavior } from './storefront';
 export { assetsEnvironmentSchema, type AssetsEnvironment } from './environment';
 export {
   BADGE_OPACITY,

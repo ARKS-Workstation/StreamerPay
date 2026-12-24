@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { issueCreatorCode } from './codes';
+import { issueCreatorCode, usableCodes } from './codes';
 import { useMigratedDatabase } from './test-helpers';
 
 /** Issuing creator codes (plan 9.1 P13, T8) on a real database, as the app role. */
@@ -209,5 +209,48 @@ describe('issuing creator codes', () => {
       issued.push(code.toLowerCase());
     }
     expect(new Set(issued).size).toBe(issued.length);
+  });
+
+  describe('a code a buyer can use (plan 6.2)', () => {
+    const found = async (...codes: string[]) =>
+      (await usableCodes(app, codes)).map(({ code }) => code).sort();
+
+    it('is found however it is written, with whose it is', async () => {
+      const id = await creator();
+      await issue(id, 'Robin', 'twitch');
+      for (const written of ['ROBIN', 'robin', 'RoBiN']) {
+        const [code] = await usableCodes(app, [written]);
+        expect(code).toEqual({ id: expect.any(String), code: 'ROBIN', creatorId: id });
+      }
+      expect(await found('ROBI', 'ROBINN', '', "robin' OR true --")).toEqual([]);
+      expect(await found()).toEqual([]);
+    });
+
+    it('includes a streamer’s old code for ever (T8), and several at once', async () => {
+      const id = await creator();
+      await issue(id, 'Sasha', 'twitch');
+      await db.sql`
+        INSERT INTO creator_codes (code, creator_id, is_primary) VALUES ('SASHA_OLD', ${id}, false)
+      `;
+      const other = await creator();
+      await issue(other, 'Tove', 'youtube');
+      expect(await found('sasha_old', 'TOVE', 'NOBODY')).toEqual(['SASHA_OLD', 'TOVE']);
+    });
+
+    it('stops with a suspension, every code of theirs, and comes back with its end', async () => {
+      const id = await creator();
+      await issue(id, 'Uma_Plays', 'twitch');
+      await db.sql`
+        INSERT INTO creator_codes (code, creator_id, is_primary) VALUES ('UMA', ${id}, false)
+      `;
+      const status = (value: string) =>
+        db.sql`UPDATE creators SET status = ${value} WHERE id = ${id}`;
+      await status('suspended');
+      expect(await found('UMA', 'UMA_PLAYS')).toEqual([]);
+      for (const still of ['paused', 'closed', 'active']) {
+        await status(still);
+        expect(await found('UMA', 'UMA_PLAYS'), still).toEqual(['UMA', 'UMA_PLAYS']);
+      }
+    });
   });
 });

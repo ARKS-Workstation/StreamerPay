@@ -38,6 +38,10 @@ const PAGES: readonly {
   firstScreen?: boolean;
   /** A key that opens a dialog. */
   press?: string;
+  /** Opened first, by the same visitor. */
+  after?: string;
+  /** Only this part of the page: one state of it, when the rest is in another image. */
+  only?: string;
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -45,6 +49,15 @@ const PAGES: readonly {
   { name: 'game-horror', path: '/games/horror' },
   { name: 'game-cozy', path: '/games/cozy' },
   { name: 'game-szr', path: '/games/szr' },
+  // A streamer's code (7.2 Price block): applied, unknown, and another streamer's link.
+  { name: 'game-code', path: '/games/horror?code=MAYA', only: '[data-price-block]' },
+  { name: 'game-code-unknown', path: '/games/horror?typed=MAYAA', only: '[data-price-block]' },
+  {
+    name: 'game-code-other',
+    after: '/games/horror?code=MAYA',
+    path: '/games/horror?code=ALEX',
+    only: '[data-price-block]',
+  },
   { name: 'join', path: '/join' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
@@ -222,6 +235,8 @@ for (const theme of ['dark', 'light'] as const) {
       variantStep,
       firstScreen,
       press,
+      after,
+      only,
     } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
@@ -254,6 +269,7 @@ for (const theme of ['dark', 'light'] as const) {
         const token = invite ? inviteToken : null;
         const query = unsubscribe ? `?t=${e2eState().unsubscribeTokens[unsubscribe]}` : '';
         const variant = variantStep ? (variantIds.get(variantStep) ?? '') : '';
+        if (after) await page.goto(after);
         await page.goto(token ? `${path}#${token}` : `${path}${variant}${query}`);
         // The review page's email frames have rendered.
         for (const frame of variantStep ? [600, 375] : []) {
@@ -272,14 +288,16 @@ for (const theme of ['dark', 'light'] as const) {
           }).toPass();
         }
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        await expect(page).toHaveScreenshot(`${name}-${width}-${theme}.png`, {
-          fullPage: !firstScreen,
+        const file = `${name}-${width}-${theme}.png`;
+        const compared = {
           animations: 'disabled',
           caret: 'hide',
           stylePath: join(import.meta.dirname, 'support', 'screenshot.css'),
           ...(mask ? { mask: [page.locator(mask)] } : {}),
           maxDiffPixelRatio: 0.002,
-        });
+        } as const;
+        if (only) await expect(page.locator(only)).toHaveScreenshot(file, compared);
+        else await expect(page).toHaveScreenshot(file, { ...compared, fullPage: !firstScreen });
         await context.close();
       });
     }

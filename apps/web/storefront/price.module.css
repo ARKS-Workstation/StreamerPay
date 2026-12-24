@@ -1,0 +1,12 @@
+/* A price (design 7.2), the same on a card, in the price block and in the phone's bar. */
+.price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-space-12);
+  align-items: baseline;
+  color: var(--sp-text);
+}
+
+.list {
+  color: var(--sp-text-3);
+}

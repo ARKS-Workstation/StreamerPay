@@ -22,6 +22,7 @@
     "@sp/domain": "workspace:*",
     "@sp/emails": "workspace:*",
     "@sp/integrations": "workspace:*",
+    "@sp/ledger": "workspace:*",
     "@sp/ui": "workspace:*",
     "lucide-react": "1.89.0",
     "next": "^16.5.1",

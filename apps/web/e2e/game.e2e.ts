@@ -63,7 +63,7 @@ for (const { slug, title, price, genres } of GAMES) {
     await expect(hero.locator('[data-price-block]')).toContainText(
       'Plus sales tax or VAT where it applies, calculated at checkout.',
     );
-    // No code, so nothing is struck out and nothing about a code is said.
+    // No code, so nothing is struck out (`creator-code.e2e.ts` has the rest).
     await expect(article.locator('s, del')).toHaveCount(0);
 
     // Only the horror game carries a notice, under its pitch (plan 14.1).

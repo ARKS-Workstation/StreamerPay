@@ -3,7 +3,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentPropsWithRef, MouseEvent } from 'react';
 
-import { buttonClassName } from './button';
+import { buttonClassName } from './button-class';
 import { Icon } from './icon';
 import { Loader } from './loader';
 import { Tooltip } from './tooltip';

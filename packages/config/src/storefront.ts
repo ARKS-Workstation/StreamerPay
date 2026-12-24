@@ -6,3 +6,11 @@
 export type PriceTaxBehavior = 'exclusive' | 'inclusive';
 
 export const PRICE_TAX_BEHAVIOR: PriceTaxBehavior = 'exclusive';
+
+/**
+ * How long a buyer's browser keeps the creator code it carries, in seconds. `null` keeps it until
+ * the browser closes, which is the plan's "kept in the session" (6.1 step 1) for a visitor who has
+ * not signed in. The owners decide it, against T11 (cookies alone earn nothing) and with the
+ * lawyer's cookie decision (M1a.44).
+ */
+export const CODE_COOKIE_SECONDS: number | null = null;

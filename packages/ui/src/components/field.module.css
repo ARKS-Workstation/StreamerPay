@@ -34,6 +34,18 @@
   align-items: center;
 }
 
+/* A field and the button beside it. */
+.withAction {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.withAction .control {
+  flex: 1;
+  min-width: 0;
+}
+
 .input {
   box-sizing: border-box;
   width: 100%;

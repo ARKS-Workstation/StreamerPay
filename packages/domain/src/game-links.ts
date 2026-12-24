@@ -56,8 +56,17 @@ export function gameSlugOf(pathname: string): string | null {
 export interface StoreLinks {
   /** All the games together. */
   games: string;
-  /** One game's page. */
-  game(slug: string): string;
+  /** One game's page, or a streamer's link to it. */
+  game(slug: string, link?: CodeLink): string;
+  /** Where the code field is posted. */
+  applyCode: string;
+  /** Where "Remove code" is posted. */
+  removeCode: string;
 }
 
-export const storeLinks: StoreLinks = { games: '/#games', game: gamePath };
+export const storeLinks: StoreLinks = {
+  games: '/#games',
+  game: gamePath,
+  applyCode: '/code/apply',
+  removeCode: '/code/remove',
+};

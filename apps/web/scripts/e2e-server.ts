@@ -1,9 +1,9 @@
 /**
  * The UI checks' server (design 12.7). It makes a throwaway database, migrates it, adds the app
  * login a deploy uses (a member of `sp_app` that runs as `sp_app`, docs/db.md), seeds a founder
- * and a creator, then runs `next dev` on that database. The checks read the admin URL and the
- * seeded IDs from a state file, to change what a test needs (the status banner) and to sign in.
- * Creators sign in with Twitch and Google, and prove their YouTube channel, against local
+ * and creators with their codes, then runs `next dev` on that database. The checks read the admin
+ * URL and the seeded IDs from a state file, to change what a test needs (the status banner) and to
+ * sign in. Creators sign in with Twitch and Google, and prove their YouTube channel, against local
  * stand-ins (`e2e/support/mock-*.ts`).
  *
  * The database server is `E2E_PG_ADMIN_URL` when set (CI's postgres service, through its admin
@@ -28,6 +28,7 @@ import {
   E2E_LOGIN,
   e2eStatePath,
   JOIN_LEADS,
+  STORE_CREATORS,
   UNSUBSCRIBE_ADDRESSES,
   type E2eState,
   type JoinLead,
@@ -104,11 +105,24 @@ async function prepare(): Promise<string> {
       ALTER ROLE ${E2E_LOGIN.user} SET role = 'sp_app';
     `);
     const founder = await issueConsoleInvite(sql, { email: 'owner@example.test', now: new Date() });
-    const [user] = await sql<{ id: string }[]>`
-      INSERT INTO users (email, email_normalized)
-      VALUES ('maya@example.test', 'maya@example.test') RETURNING id
-    `;
-    await sql`INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, 'maya')`;
+    const userIds = new Map<string, string>();
+    for (const [handle, { codes, status }] of Object.entries(STORE_CREATORS)) {
+      const [user] = await sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized)
+        VALUES (${`${handle}@example.test`}, ${`${handle}@example.test`}) RETURNING id
+      `;
+      const [creator] = await sql<{ id: string }[]>`
+        INSERT INTO creators (user_id, handle, status)
+        VALUES (${user?.id ?? ''}, ${handle}, ${status}) RETURNING id
+      `;
+      for (const [index, code] of codes.entries()) {
+        await sql`
+          INSERT INTO creator_codes (code, creator_id, is_primary)
+          VALUES (${code}, ${creator?.id ?? ''}, ${index === 0})
+        `;
+      }
+      userIds.set(handle, user?.id ?? '');
+    }
     for (const media of HORROR_MEDIA) {
       await sql`
         INSERT INTO game_media ${sql({ ...media, game_id: sql`(SELECT id FROM games WHERE slug = 'horror')` as never })}
@@ -152,7 +166,7 @@ async function prepare(): Promise<string> {
     state = {
       adminUrl,
       founderUserId: founder.userId,
-      creatorUserId: user?.id ?? '',
+      creatorUserId: userIds.get('maya') ?? '',
       unsubscribeTokens,
       joinLinks: joinLinks as E2eState['joinLinks'],
       twitchOrigin: twitch.origin,

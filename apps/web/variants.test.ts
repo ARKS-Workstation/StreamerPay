@@ -221,9 +221,9 @@ describe('variant review routes (plan 11.6)', () => {
   });
 
   it('lets only the preview be framed: the proxy leaves its policy alone, and no other page frames', async () => {
-    const preview = proxy(new NextRequest(`${ORIGIN}${FRAMEABLE_PREFIX}variants/abc`));
+    const preview = await proxy(new NextRequest(`${ORIGIN}${FRAMEABLE_PREFIX}variants/abc`));
     expect(preview.headers.get('content-security-policy')).toBeNull();
-    const page = proxy(new NextRequest(`${ORIGIN}/console/messages`));
+    const page = await proxy(new NextRequest(`${ORIGIN}/console/messages`));
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     const rules = await nextConfig.headers?.();
     const frameRule = rules?.find((rule) => rule.headers.some((h) => h.key === 'X-Frame-Options'));

@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { PageCode } from './lib/creator-code';
 import { stillToCome } from './storefront/requirements';
 import { refundRule } from './storefront/game-page';
 import { TAX_NOTE } from './storefront/price-block';
@@ -65,14 +66,18 @@ afterEach(() => {
 /** Renders the page with the bucket at `assets`, or with none. */
 async function render(
   game: StoreGamePage,
-  { assets, links = storeLinks }: { assets?: string; links?: typeof storeLinks } = {},
+  {
+    assets,
+    links = storeLinks,
+    code = { applied: null, brought: null },
+  }: { assets?: string; links?: typeof storeLinks; code?: PageCode } = {},
 ): Promise<string> {
   vi.resetModules();
   vi.stubEnv('APP_ENV', 'test');
   vi.stubEnv('ASSETS_ORIGIN', assets ?? '');
   const { GamePage } = await import('./storefront/game-page');
   return renderToStaticMarkup(
-    createElement(GamePage, { game, terms: gameTerms(game.slug), links }),
+    createElement(GamePage, { game, terms: gameTerms(game.slug), code, links }),
   );
 }
 
@@ -108,12 +113,19 @@ describe('the game page (design 7.3)', () => {
         { ...HORROR, status },
         {
           assets: 'https://cdn.example.com',
-          links: { games: 'https://games.example/all', game: (slug) => `https://${slug}.example/` },
+          links: {
+            games: 'https://games.example/all',
+            game: (slug) => `/of/${slug}`,
+            applyCode: '/of/apply',
+            removeCode: '/of/remove',
+          },
         },
       );
       expect(html, status).not.toMatch(/streamerpay/i);
-      const addresses = [...html.matchAll(/(?:href|action)="([^"]+)"/g)].map(([, to]) => to);
-      expect(addresses, status).toEqual(status === 'retired' ? ['https://games.example/all'] : []);
+      const addresses = [...html.matchAll(/(?:href|action|value)="([^"]+)"/g)].map(([, to]) => to);
+      expect(addresses, status).toEqual(
+        status === 'retired' ? ['https://games.example/all'] : ['/of/apply', '/of/horror'],
+      );
     }
   });
 
@@ -225,7 +237,7 @@ describe('the game card’s picture (design 7.2)', () => {
         slug: 'horror',
         title: 'The Long Dark Hall',
         preLaunch: true,
-        price: '$29.99',
+        price: { toPay: '$29.99', list: null },
         platforms: ['windows'],
         capsule: { file: 'games/horror/capsule.jpg', alt: 'The Long Dark Hall' },
       }),

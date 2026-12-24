@@ -89,6 +89,24 @@ describe('text fields (design 7.1, 7.2)', () => {
     expect(input.value).toBe('maya@example.com');
   });
 
+  it('takes an id of its own and a button beside it, with the error under both', () => {
+    render(
+      <TextField
+        id="creator-code"
+        label="Creator code"
+        error="That code doesn’t exist. Check the spelling."
+        action={<Button type="submit">Apply</Button>}
+      />,
+    );
+    const input = screen.getByLabelText('Creator code');
+    expect(input.id).toBe('creator-code');
+    expect(describedBy(input)).toBe('That code doesn’t exist. Check the spelling.');
+    const button = screen.getByRole('button', { name: 'Apply' });
+    const error = screen.getByText('That code doesn’t exist. Check the spelling.');
+    expect(input.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(button.compareDocumentPosition(error)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('renders a textarea and a select with the same wiring', async () => {
     const user = userEvent.setup();
     render(
