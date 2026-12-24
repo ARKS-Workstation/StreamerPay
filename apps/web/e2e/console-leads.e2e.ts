@@ -443,6 +443,81 @@ test('schedules a wave of the leads waiting, pauses, resumes and unschedules it'
   ]);
 });
 
+test('stops emails to an address for somebody who asked, and says what happened', async ({
+  page,
+}) => {
+  const email = `stop.e2e.${process.pid}_${test.info().workerIndex}_${Date.now()}@example.com`;
+  await withAdmin(
+    (sql) => sql`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok, status)
+      VALUES (${email}, ${email}, '01900000-0000-7000-8000-0000000000e3', true, 'in_sequence')
+    `,
+  );
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/leads');
+  const lead = page
+    .getByRole('table', { name: 'Leads', exact: true })
+    .getByRole('row')
+    .filter({ hasText: email });
+  await expect(lead).toContainText('In sequence');
+  const section = page.getByRole('region', { name: 'Stop emails to an address' });
+  const field = section.getByLabel('Email');
+  const stop = section.getByRole('button', { name: 'Stop emails' });
+
+  // What is no address is said on the field, which has the keyboard; nothing is asked yet.
+  for (const wrong of ['', 'maya', 'Maya maya@example.com']) {
+    await field.fill(wrong);
+    await field.press('Enter');
+    await expect(field).toHaveAccessibleDescription('Type one email address.');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toBeFocused();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // The dialog names the address and says what stops; it needs a reason without an address in it.
+  await field.fill(` ${email} `);
+  await stop.click();
+  const dialog = page.getByRole('dialog', { name: 'Stop emails to this address?' });
+  await expect(dialog).toContainText(`recaps to ${email}, and`);
+  await expect(dialog).toContainText(
+    'Receipts, payout notices and codes they ask for still arrive.',
+  );
+  await expectNoAxeViolations(page);
+  const confirm = dialog.getByRole('button', { name: 'Stop emails' });
+  await confirm.click();
+  await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+  const reason = dialog.getByLabel('Reason');
+  await reason.fill(`${email} wrote to us`);
+  await confirm.click();
+  await expect(dialog.getByText('Leave the address out of the reason')).toBeVisible();
+  await reason.fill('UI check: asked by reply');
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+
+  // It says what it did, and the list below shows it.
+  const status = section.getByRole('status');
+  await expect(status).toHaveText(
+    `Stopped. ${email} gets no more invitations, news, tips or recaps.`,
+  );
+  await expect(field).toHaveValue('');
+  await expect(lead).toContainText('Unsubscribed');
+  await expectNoAxeViolations(page);
+  const [stored] = await withAdmin(
+    (sql) => sql`SELECT reason, source FROM suppressions WHERE email_normalized = ${email}`,
+  );
+  expect(stored).toEqual({
+    reason: 'unsubscribe',
+    source: `founder:${e2eState().founderUserId}`,
+  });
+
+  // Once more does no harm, and says so.
+  await field.fill(email);
+  await stop.click();
+  await reason.fill('UI check: pressed again');
+  await confirm.click();
+  await expect(status).toHaveText(`${email} was stopped already. Nothing changed.`);
+});
+
 test('says when the kill switch holds every wave', async ({ page }) => {
   const founderId = e2eState().founderUserId;
   await withAdmin((sql) =>

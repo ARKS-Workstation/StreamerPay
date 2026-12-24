@@ -240,13 +240,13 @@ export async function keepChannel(
 /**
  * Unsubscribes whoever asks us to stop at every address we may have for them: the one they wrote
  * from, the ones our emails in their reply went to, and with each the account and the lead it
- * belongs to.
+ * belongs to. Returns the addresses at which something still had to stop, normalized.
  */
 export async function stopWriting(
   tx: postgres.TransactionSql,
   addresses: readonly string[],
   input: { source: string; now: Date },
-): Promise<void> {
+): Promise<string[]> {
   const known = new Set<string>();
   for (const address of addresses) {
     try {
@@ -271,7 +271,11 @@ export async function stopWriting(
     SELECT l.email_normalized FROM theirs JOIN leads l ON l.creator_id = theirs.id
     ORDER BY email_normalized
   `;
-  for (const row of rows) await unsubscribeWithin(tx, row.email_normalized, input);
+  const stopped: string[] = [];
+  for (const { email_normalized: address } of rows) {
+    if (await unsubscribeWithin(tx, address, input)) stopped.push(address);
+  }
+  return stopped;
 }
 
 /** The variants and the template of the answer to a lead who wants in (11.3 step 5). */

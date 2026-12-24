@@ -626,3 +626,4 @@ export {
   type ChannelLook,
 } from './creator-tiers';
 export { importReplies, replyingLeads, type ReplyImport } from './reply-import';
+export { stopEmails, StopEmailsError, type StoppedEmails } from './stop-emails';

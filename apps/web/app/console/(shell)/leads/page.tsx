@@ -19,6 +19,7 @@ import styles from '../../../../console-ui/console.module.css';
 import { LeadImport, LeadList, type LeadListRow } from '../../../../console-ui/lead-import';
 import imports from '../../../../console-ui/lead-import.module.css';
 import { ReplyImport } from '../../../../console-ui/reply-import';
+import { StopEmails } from '../../../../console-ui/stop-emails';
 import { ScheduleWave, WaveTable, type WaveRow } from '../../../../console-ui/waves';
 import waves from '../../../../console-ui/waves.module.css';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
@@ -50,8 +51,8 @@ const PAGE = 50;
 
 /**
  * Leads (plan 11.1, 11.2, 14.2): the CSV import with its preview, the import of old replies, the
- * waves (weekly, 100 to 300, pausing themselves on a bounce or complaint spike), and the leads
- * with their status. Each lead's detail joins this page with M1b.37.
+ * waves (weekly, 100 to 300, pausing themselves on a bounce or complaint spike), a stop for whoever
+ * asks one of us, and the leads with their status. Each lead's detail joins this page with M1b.37.
  */
 export default async function LeadsPage({
   searchParams,
@@ -194,6 +195,16 @@ export default async function LeadsPage({
           and what they wrote isn&rsquo;t kept.
         </p>
         <ReplyImport />
+      </section>
+      <section className={styles.section} aria-labelledby="stop">
+        <h2 className="t-h3" id="stop">
+          Stop emails to an address
+        </h2>
+        <p className={`t-body-sm ${styles.muted}`}>
+          For anyone who asks us to stop, in a reply or any other way. It works like the Unsubscribe
+          link in our emails.
+        </p>
+        <StopEmails />
       </section>
       <section className={styles.section} aria-labelledby="leads">
         <h2 className="t-h3" id="leads">

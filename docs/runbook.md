@@ -32,6 +32,8 @@ Pause one by hand, or unschedule one that has sent nothing (its leads wait again
 paused wave or the switch go once it runs; one that may already have reached Resend waits at most
 23 hours, then counts as sent.
 
+Somebody asks us to stop, by reply or any other way: "Stop emails to an address", on the same page.
+
 ## Status banner
 
 One plain sentence under the header of every page, for an incident or maintenance (the

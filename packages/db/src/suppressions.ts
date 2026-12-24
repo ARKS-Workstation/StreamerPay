@@ -114,15 +114,14 @@ async function markNotifySignups(
   normalized: string,
   wanted: boolean,
   now: Date,
-): Promise<void> {
+): Promise<{ count: number }> {
   if (wanted) {
-    await tx`
+    return tx`
       UPDATE notify_signups SET unsubscribed_at = NULL
       WHERE email_normalized = ${normalized} AND unsubscribed_at IS NOT NULL
     `;
-    return;
   }
-  await tx`
+  return tx`
     UPDATE notify_signups SET unsubscribed_at = ${now}
     WHERE email_normalized = ${normalized} AND confirmed_at IS NOT NULL AND unsubscribed_at IS NULL
   `;
@@ -142,29 +141,40 @@ export async function unsubscribeAddress(
   await sql.begin((tx) => unsubscribeWithin(tx, email, input));
 }
 
-/** `unsubscribeAddress` as part of the caller's transaction. */
+/**
+ * `unsubscribeAddress` as part of the caller's transaction. False when all of it was off already,
+ * also if somebody else turned it off a moment ago.
+ */
 export async function unsubscribeWithin(
   tx: postgres.TransactionSql,
   email: string,
   input: { source: string; now: Date },
-): Promise<void> {
+): Promise<boolean> {
   const normalized = normalizeEmail(email);
+  const changes = [
+    await tx`
+      INSERT INTO suppressions (email_normalized, reason, source, created_at)
+      VALUES (${normalized}, 'unsubscribe', ${input.source}, ${input.now})
+      ON CONFLICT (email_normalized) DO NOTHING
+    `,
+    await tx`
+      INSERT INTO email_preferences AS p (email_normalized, lead_mail, nudges, recaps, updated_at)
+      VALUES (${normalized}, false, false, false, ${input.now})
+      ON CONFLICT (email_normalized) DO UPDATE
+      SET lead_mail = false, nudges = false, recaps = false, updated_at = excluded.updated_at
+      WHERE (p.lead_mail, p.nudges, p.recaps) IS DISTINCT FROM (false, false, false)
+    `,
+    await tx`
+      UPDATE leads SET status = 'unsubscribed'
+      WHERE email_normalized = ${normalized} AND status IN ('imported', 'in_sequence', 'engaged')
+    `,
+    await markNotifySignups(tx, normalized, false, input.now),
+  ];
+  // Asked again, it says the same but later: the time of a choice is the last time they made it.
   await tx`
-    INSERT INTO suppressions (email_normalized, reason, source, created_at)
-    VALUES (${normalized}, 'unsubscribe', ${input.source}, ${input.now})
-    ON CONFLICT (email_normalized) DO NOTHING
+    UPDATE email_preferences SET updated_at = ${input.now} WHERE email_normalized = ${normalized}
   `;
-  await tx`
-    INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
-    VALUES (${normalized}, false, false, false, ${input.now})
-    ON CONFLICT (email_normalized) DO UPDATE
-    SET lead_mail = false, nudges = false, recaps = false, updated_at = excluded.updated_at
-  `;
-  await tx`
-    UPDATE leads SET status = 'unsubscribed'
-    WHERE email_normalized = ${normalized} AND status IN ('imported', 'in_sequence', 'engaged')
-  `;
-  await markNotifySignups(tx, normalized, false, input.now);
+  return changes.some(({ count }) => count > 0);
 }
 
 /**
