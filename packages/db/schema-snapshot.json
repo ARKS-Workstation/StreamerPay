@@ -546,6 +546,65 @@
       ],
       "triggers": []
     },
+    "game_media": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "game_id uuid not null",
+        "kind text not null",
+        "position int2 not null default 1",
+        "file text not null",
+        "alt text not null",
+        "poster text",
+        "captions text",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "game_media_alt_check: CHECK ((alt <> ''::text))",
+        "game_media_captions_check: CHECK (((captions ~ '^games/[a-z0-9][a-z0-9/_.-]*\\.vtt$'::text) AND (captions !~ '//|\\.\\.'::text)))",
+        "game_media_check: CHECK (((kind = 'screenshot'::text) OR (\"position\" = 1)))",
+        "game_media_check1: CHECK (((kind = 'trailer'::text) = (poster IS NOT NULL)))",
+        "game_media_check2: CHECK (((kind = 'trailer'::text) = (captions IS NOT NULL)))",
+        "game_media_file_check: CHECK (((file ~ '^games/[a-z0-9][a-z0-9/_.-]*[a-z0-9]$'::text) AND (file !~ '//|\\.\\.'::text)))",
+        "game_media_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "game_media_game_id_kind_position_key: UNIQUE (game_id, kind, \"position\")",
+        "game_media_kind_check: CHECK ((kind = ANY (ARRAY['key_art'::text, 'capsule'::text, 'screenshot'::text, 'trailer'::text])))",
+        "game_media_pkey: PRIMARY KEY (id)",
+        "game_media_position_check: CHECK (((\"position\" >= 1) AND (\"position\" <= 10)))",
+        "game_media_poster_check: CHECK (((poster ~ '^games/[a-z0-9][a-z0-9/_.-]*[a-z0-9]$'::text) AND (poster !~ '//|\\.\\.'::text)))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX game_media_game_id_kind_position_key ON public.game_media USING btree (game_id, kind, \"position\")",
+        "CREATE UNIQUE INDEX game_media_pkey ON public.game_media USING btree (id)"
+      ],
+      "triggers": []
+    },
+    "game_requirements": {
+      "columns": [
+        "game_id uuid not null",
+        "platform text not null",
+        "level text not null",
+        "os text not null",
+        "processor text",
+        "memory text",
+        "graphics text",
+        "storage text"
+      ],
+      "constraints": [
+        "game_requirements_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "game_requirements_graphics_check: CHECK ((graphics <> ''::text))",
+        "game_requirements_level_check: CHECK ((level = ANY (ARRAY['minimum'::text, 'recommended'::text])))",
+        "game_requirements_memory_check: CHECK ((memory <> ''::text))",
+        "game_requirements_os_check: CHECK ((os <> ''::text))",
+        "game_requirements_pkey: PRIMARY KEY (game_id, platform, level)",
+        "game_requirements_platform_check: CHECK ((platform = ANY (ARRAY['windows'::text, 'mac'::text])))",
+        "game_requirements_processor_check: CHECK ((processor <> ''::text))",
+        "game_requirements_storage_check: CHECK ((storage <> ''::text))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX game_requirements_pkey ON public.game_requirements USING btree (game_id, platform, level)"
+      ],
+      "triggers": []
+    },
     "games": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -559,10 +618,21 @@
         "twitch_category_id text",
         "status text not null default 'announced'::text",
         "created_at timestamptz not null default now()",
-        "platforms _text not null default ARRAY['windows'::text]"
+        "platforms _text not null default ARRAY['windows'::text]",
+        "pitch text not null default ''::text",
+        "genres _text not null default '{}'::text[]",
+        "features _text not null default '{}'::text[]",
+        "content_descriptors _text not null default '{}'::text[]",
+        "credit text not null default 'Made and sold by one small studio.'::text"
       ],
       "constraints": [
+        "games_content_descriptors_check: CHECK (((cardinality(content_descriptors) <= 8) AND (array_position(content_descriptors, NULL::text) IS NULL) AND (array_position(content_descriptors, ''::text) IS NULL)))",
+        "games_credit_check: CHECK ((credit <> ''::text))",
+        "games_features_check: CHECK (((cardinality(features) <= 6) AND (array_position(features, NULL::text) IS NULL) AND (array_position(features, ''::text) IS NULL)))",
+        "games_genres_check: CHECK (((cardinality(genres) <= 4) AND (array_position(genres, NULL::text) IS NULL) AND (array_position(genres, ''::text) IS NULL)))",
+        "games_horror_notice: CHECK (((NOT (genres @> ARRAY['Horror'::text])) OR (cardinality(content_descriptors) > 0)))",
         "games_list_price_cents_check: CHECK ((list_price_cents > 0))",
+        "games_pitch_check: CHECK (((length(pitch) <= 160) AND (pitch !~ '[\\r\\n]'::text)))",
         "games_pkey: PRIMARY KEY (id)",
         "games_platforms_check: CHECK ((((platforms = ARRAY['windows'::text]) OR (platforms = ARRAY['mac'::text])) OR (platforms = ARRAY['windows'::text, 'mac'::text])))",
         "games_publisher_id_fkey: FOREIGN KEY (publisher_id) REFERENCES publishers(id)",
@@ -1965,6 +2035,8 @@
     "sp_app SELECT founders",
     "sp_app SELECT funnel_events",
     "sp_app SELECT game_events",
+    "sp_app SELECT game_media",
+    "sp_app SELECT game_requirements",
     "sp_app SELECT games",
     "sp_app SELECT hold_events",
     "sp_app SELECT inbound_replies",

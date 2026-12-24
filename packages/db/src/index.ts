@@ -255,3 +255,10 @@ export {
   type ProvedCheck,
   type StartedCheck,
 } from './channel-checks';
+export {
+  getStoreGame,
+  type GamePicture,
+  type GameRequirements,
+  type GameTrailer,
+  type StoreGamePage,
+} from './games';

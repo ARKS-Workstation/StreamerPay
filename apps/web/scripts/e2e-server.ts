@@ -20,6 +20,7 @@ import { leadToken, loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/d
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
+import { HORROR_MEDIA, startMockAssets } from '../e2e/support/mock-assets';
 import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google';
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
 import { MOCK_YOUTUBE_KEY, startMockYouTube } from '../e2e/support/mock-youtube';
@@ -40,6 +41,8 @@ const twitch = await startMockTwitch(port + 50);
 const google = await startMockGoogle(port + 51);
 // The YouTube Data API's (M1a.26): the channel check looks channels up in it.
 const youtube = await startMockYouTube(port + 52);
+// The `assets` bucket's stand-in (M1a.29a): the horror game's pictures and trailer.
+const assets = await startMockAssets(port + 53);
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -62,6 +65,7 @@ async function cleanUp(): Promise<void> {
   twitch.server.close();
   google.server.close();
   youtube.server.close();
+  assets.server.close();
   if (cluster) {
     await cluster.stop();
     return;
@@ -105,6 +109,11 @@ async function prepare(): Promise<string> {
       VALUES ('maya@example.test', 'maya@example.test') RETURNING id
     `;
     await sql`INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, 'maya')`;
+    for (const media of HORROR_MEDIA) {
+      await sql`
+        INSERT INTO game_media ${sql({ ...media, game_id: sql`(SELECT id FROM games WHERE slug = 'horror')` as never })}
+      `;
+    }
     await unsubscribeAddress(sql, UNSUBSCRIBE_ADDRESSES.unsubscribed, {
       source: 'e2e_seed',
       now: new Date(),
@@ -149,6 +158,7 @@ async function prepare(): Promise<string> {
       twitchOrigin: twitch.origin,
       googleOrigin: google.origin,
       youtubeOrigin: youtube.origin,
+      assetsOrigin: assets.origin,
     };
   } finally {
     await sql.end();
@@ -183,6 +193,7 @@ const next = spawn(
       GOOGLE_TOKEN_ORIGIN: google.origin,
       YOUTUBE_API_KEY: MOCK_YOUTUBE_KEY,
       YOUTUBE_API_ORIGIN: youtube.origin,
+      ASSETS_ORIGIN: assets.origin,
     },
   },
 );

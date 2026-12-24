@@ -69,3 +69,5 @@ export {
   WAVE_SIZE,
   type SequenceStepName,
 } from './sequence';
+export { PRICE_TAX_BEHAVIOR, type PriceTaxBehavior } from './storefront';
+export { assetsEnvironmentSchema, type AssetsEnvironment } from './environment';

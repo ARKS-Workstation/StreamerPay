@@ -49,6 +49,7 @@ export default async function HomePage() {
                   preLaunch={isPreLaunch(game)}
                   price={formatMoney(game.listPriceCents)}
                   platforms={game.platforms}
+                  capsule={game.capsule}
                 />
               </li>
             ))}

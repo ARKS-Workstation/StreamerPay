@@ -51,6 +51,55 @@ export const games = pgTable('games', {
     .array()
     .notNull()
     .default(sql`ARRAY['windows']::text[]`),
+  /** The page's own words (design 7.3): one line, genre tags, feature lines and the studio credit. */
+  pitch: text('pitch').notNull().default(''),
+  genres: text('genres')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  features: text('features')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  /** What the content notice names; a horror game always has one (plan 14.1). */
+  contentDescriptors: text('content_descriptors')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  credit: text('credit').notNull().default('Made and sold by one small studio.'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** What a computer needs to run a game; a null field is still to come from its team. */
+export const gameRequirements = pgTable(
+  'game_requirements',
+  {
+    gameId: uuid('game_id')
+      .notNull()
+      .references(() => games.id),
+    platform: text('platform', { enum: ['windows', 'mac'] }).notNull(),
+    level: text('level', { enum: ['minimum', 'recommended'] }).notNull(),
+    os: text('os').notNull(),
+    processor: text('processor'),
+    memory: text('memory'),
+    graphics: text('graphics'),
+    storage: text('storage'),
+  },
+  (table) => [primaryKey({ columns: [table.gameId, table.platform, table.level] })],
+);
+
+/** A game's pictures and trailer, by their key in the public `assets` bucket (plan 3.1). */
+export const gameMedia = pgTable('game_media', {
+  id: id(),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  kind: text('kind', { enum: ['key_art', 'capsule', 'screenshot', 'trailer'] }).notNull(),
+  position: smallint('position').notNull().default(1),
+  file: text('file').notNull(),
+  alt: text('alt').notNull(),
+  poster: text('poster'),
+  captions: text('captions'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 

@@ -142,6 +142,10 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 - **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when (and, for the status banner from `0018`, set its message, level and link); the console writes the audit log (M0.25).
 - **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
 
+## The store
+
+Migration `0035_game_pages` (plan 9.1 P13, 14.1; design 7.3). `games` holds what each game's page says beside its name and price: `pitch`, `genres`, `features`, `content_descriptors` (a game with the genre "Horror" cannot be without them) and `credit`. `game_requirements` has a row per platform and level, null where the game's team has not said yet, and `game_media` the files in the public `assets` bucket by their key (one key art, capsule and trailer per game, up to ten screenshots; a trailer always with its still and captions). The application only reads these: an admin's script changes them (M1a.40). The words seeded are the owners' own facts (plan 2) until the real store text arrives. `getStoreGame(sql, slug)` in `@sp/db` reads a page; the slug never changes, the title may.
+
 ## The job queue
 
 The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss`). The schema is created by a privileged migration, owned by `sp_migrator`, from pg-boss's own construction plan with its BEGIN and COMMIT removed; `sp_app` can read and write it and create nothing, and the worker starts pg-boss with `migrate: false`. To upgrade pg-boss, add a migration from `getMigrationPlans('pgboss', <installed version>)` the same way; never let the worker migrate its own schema.

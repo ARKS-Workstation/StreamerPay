@@ -1,0 +1,344 @@
+/*
+ * A game's page (design 7.3 Game page, 7.2 Game hero, 3.3): tokens only (2.5). Breakpoints: md
+ * 768px, lg 1024px.
+ */
+
+/* The hero, under the game's wash (3.3); its colour stops where the page's own begins. */
+.hero {
+  background: radial-gradient(
+    ellipse 80% 60% at 50% 0%,
+    color-mix(in srgb, var(--sp-game) 12%, transparent),
+    transparent 100%
+  );
+}
+
+.heroInner {
+  display: grid;
+  gap: var(--sp-space-24);
+  padding-block: var(--sp-space-16) var(--sp-space-48);
+}
+
+@media (min-width: 768px) {
+  .heroInner {
+    gap: var(--sp-space-32);
+    padding-block: var(--sp-space-32) var(--sp-space-64);
+  }
+}
+
+/* What the game is on the left, what it costs on the right. */
+@media (min-width: 1024px) {
+  .heroInner {
+    grid-template-columns: minmax(0, 1fr) 384px;
+    column-gap: var(--sp-space-64);
+  }
+
+  .art {
+    grid-column: 1 / -1;
+  }
+}
+
+/*
+ * The key art: 4:5 on a phone, 21:9 from md, no border and radius 12 (5.6), at the top: at the
+ * bottom it fades into the page, and a corner there would show as a curve.
+ */
+.art {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: var(--sp-radius-lg) var(--sp-radius-lg) 0 0;
+}
+
+/* The legibility fade over its bottom third (3.3). */
+.art:not(:has(.artPlaceholder))::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(100% / 3);
+  background: linear-gradient(to bottom, transparent 0%, var(--sp-bg) 100%);
+}
+
+.art:has(.artPlaceholder) {
+  aspect-ratio: 16 / 9;
+}
+
+@media (min-width: 768px) {
+  .art {
+    aspect-ratio: 21 / 9;
+  }
+
+  .art:has(.artPlaceholder) {
+    aspect-ratio: 4 / 1;
+  }
+}
+
+.artPicture,
+.fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/*
+ * Until the key art arrives: the 24px grid coming out of the dark in the game's colour, with no
+ * edge of its own. Shorter than the art, so the title is not pushed down for nothing.
+ */
+.artPlaceholder {
+  height: 100%;
+  background:
+    radial-gradient(
+      ellipse 50% 60% at 50% 50%,
+      color-mix(in srgb, var(--sp-game) 28%, transparent),
+      transparent 100%
+    ),
+    repeating-linear-gradient(to right, var(--sp-border) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(to bottom, var(--sp-border) 0 1px, transparent 1px 24px);
+  mask-image: radial-gradient(ellipse 60% 50% at 50% 50%, var(--sp-bg), transparent 100%);
+}
+
+.about {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--sp-space-16);
+  min-width: 0;
+}
+
+.tags,
+.title,
+.pitch,
+.notice,
+.price p,
+.buy p,
+.content p,
+.barPrice,
+.toCome {
+  margin: 0;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+/* The title on its 2px rule in the game's colour (3.3, 5.4). */
+.title {
+  padding-block-end: var(--sp-space-16);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  border-block-end: 2px solid var(--sp-game);
+}
+
+.pitch {
+  max-width: 600px;
+  color: var(--sp-text-2);
+  text-wrap: pretty;
+}
+
+/* The content notice (7.2): a surface-1 row with a 1px border, in body-sm text-2. */
+.notice {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: flex-start;
+  padding: var(--sp-space-8) var(--sp-space-12);
+  color: var(--sp-text-2);
+  background-color: var(--sp-surface-1);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+.notice svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+
+.buy {
+  display: grid;
+  gap: var(--sp-space-24);
+  align-content: start;
+  justify-items: start;
+}
+
+.price {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.taxNote,
+.toCome {
+  color: var(--sp-text-2);
+}
+
+/* Under the hero: each part on its own 1px rule, its name left and what it says right. */
+.sections {
+  padding-block-end: var(--sp-space-48);
+}
+
+.section {
+  display: grid;
+  gap: var(--sp-space-16);
+  padding-block: var(--sp-space-32);
+  border-block-start: 1px solid var(--sp-border);
+}
+
+.section h2 {
+  margin: 0;
+}
+
+.content {
+  min-width: 0;
+  max-width: 680px;
+}
+
+@media (min-width: 1024px) {
+  .sections {
+    padding-block-end: var(--sp-space-64);
+  }
+
+  .section {
+    grid-template-columns: 1fr 2fr;
+    gap: var(--sp-space-24);
+    align-items: baseline;
+    padding-block: var(--sp-space-48);
+  }
+}
+
+.features,
+.platforms,
+.screenshots {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.features {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-24);
+}
+
+.platforms li {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.mark {
+  display: inline-flex;
+}
+
+/* Screenshots and the trailer: 16:9, radius 12, no border (5.6). */
+.media {
+  display: grid;
+  gap: var(--sp-space-24);
+  padding-block: var(--sp-space-8) var(--sp-space-48);
+}
+
+.screenshots {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+@media (min-width: 768px) {
+  .screenshots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-space-24);
+  }
+}
+
+.screenshots li,
+.trailer {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: var(--sp-surface-2);
+  border-radius: var(--sp-radius-lg);
+}
+
+.trailer {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.trailerFront {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: var(--sp-space-16);
+  align-content: center;
+  justify-items: center;
+  padding: var(--sp-space-16);
+}
+
+/* System requirements: a plain table, 1px rules between its rows. */
+.requirements {
+  display: grid;
+  gap: var(--sp-space-32);
+}
+
+.platform {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: var(--sp-space-12) var(--sp-space-16) var(--sp-space-12) 0;
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--sp-border);
+}
+
+.table thead th {
+  padding-block-start: 0;
+  color: var(--sp-text-2);
+}
+
+.table tbody th {
+  width: 30%;
+  font-weight: 500;
+}
+
+/* The bar on a phone (7.3): at once, never in a movement (6.3). */
+.bar {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  .bar:not([hidden]) {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: var(--sp-z-sticky);
+    display: flex;
+    gap: var(--sp-space-16);
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    min-height: var(--sp-space-64);
+    padding: var(--sp-space-8) var(--sp-space-16);
+    padding-block-end: max(var(--sp-space-8), env(safe-area-inset-bottom));
+    background-color: var(--sp-surface-1);
+    border-block-start: 1px solid var(--sp-border);
+  }
+
+  /* Room for it under the page, and what has the focus is scrolled clear of it (11). */
+  :global(html):has(.bar) {
+    scroll-padding-block-end: 96px;
+  }
+
+  :global(body):has(.bar) {
+    padding-block-end: var(--sp-space-64);
+  }
+}

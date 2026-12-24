@@ -130,7 +130,8 @@
  * "Coming soon": a chip as the system's are (7.2: pill, 24 high, padding 0 8, body-sm 500), with
  * the game's colour as its text and edge (3.3), on the card's own surface.
  */
-.soon {
+.soon,
+.genre {
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
@@ -145,6 +146,14 @@
 
 .notify {
   color: var(--sp-text-2);
+}
+
+/* The key art, once it arrives: the whole capsule, title included. */
+.capsuleArt {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .platforms {

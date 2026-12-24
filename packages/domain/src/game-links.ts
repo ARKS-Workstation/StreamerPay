@@ -1,0 +1,45 @@
+/**
+ * The addresses of the store's pages (plan 2 T10, 9.1 P13). Every link to a game's page is built
+ * here and nowhere else, so a page can move to another address without a hunt through the code.
+ */
+
+/** `games.slug`, as the database checks it: permanent, whatever the game's display name becomes. */
+const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
+
+/** A game's page. */
+export function gamePath(slug: string): string {
+  return `/games/${slug}`;
+}
+
+/** The picture a link to a game's page previews with. */
+export function gamePreviewPath(slug: string): string {
+  return `${gamePath(slug)}/preview`;
+}
+
+/**
+ * The slug an address names, or null when it cannot be one. Typed by hand from a stream it may be
+ * in capitals: `/games/Horror` is the same page.
+ */
+export function readGameSlug(raw: string): string | null {
+  const slug = raw.toLowerCase();
+  return SLUG.test(slug) ? slug : null;
+}
+
+/** The slug of the game whose page `pathname` is; null for every other path, its picture's too. */
+export function gameSlugOf(pathname: string): string | null {
+  const [, slug] = /^\/games\/([^/]+)\/?$/.exec(pathname) ?? [];
+  return slug ? readGameSlug(slug) : null;
+}
+
+/**
+ * The addresses the body of a store page links to. The page's route hands them over, so the same
+ * body can be served somewhere else without knowing where that is.
+ */
+export interface StoreLinks {
+  /** All the games together. */
+  games: string;
+  /** One game's page. */
+  game(slug: string): string;
+}
+
+export const storeLinks: StoreLinks = { games: '/#games', game: gamePath };

@@ -1,0 +1,208 @@
+import { PRICE_TAX_BEHAVIOR, type GameTerms } from '@sp/config';
+import { isPreLaunch, type StoreGamePage } from '@sp/db';
+import type { StoreLinks } from '@sp/domain';
+import { formatPlaytime } from '@sp/emails';
+import { ButtonLink, PlatformMark } from '@sp/ui/components';
+import { formatMoney } from '@sp/ui/format';
+import type { ReactNode } from 'react';
+
+import chrome from '../chrome/chrome.module.css';
+import { assetUrl } from '../lib/assets';
+import { ContentNotice } from './content-notice';
+import { GameBar } from './game-bar';
+import styles from './game-page.module.css';
+import { Picture } from './picture';
+import { PriceBlock } from './price-block';
+import { PLATFORM_NAME, Requirements } from './requirements';
+import { ComingSoon, GenreTag } from './tags';
+import { Trailer } from './trailer';
+
+const HERO_ID = 'game';
+
+/** The change-of-mind rule in one line (T22, design 7.3), from the game's own terms. */
+export const refundRule = (
+  terms: Pick<GameTerms, 'refund_window_days' | 'refund_max_play_minutes'>,
+): string =>
+  `Refund within ${terms.refund_window_days} days if you’ve played under ${formatPlaytime(terms.refund_max_play_minutes)}.`;
+
+/** One part of the page under the hero: its name on the left, what it says on the right. */
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className={styles.section} aria-labelledby={id}>
+      <h2 id={id} className="t-h2">
+        {title}
+      </h2>
+      <div className={styles.content}>{children}</div>
+    </section>
+  );
+}
+
+/**
+ * The trailer and the screenshots (design 5.6, 7.3), as wide as the page. Before launch a game
+ * whose pictures are not here yet says so in one line; afterwards it says nothing.
+ */
+function Media({ game }: { game: StoreGamePage }) {
+  const screenshots = game.screenshots.filter((shot) => assetUrl(shot.file));
+  const trailer = game.trailer;
+  const video = trailer && assetUrl(trailer.file);
+  const captions = trailer && assetUrl(trailer.captions);
+  if (!video && screenshots.length === 0) {
+    return isPreLaunch(game) ? (
+      <Section id="media-title" title="Screenshots">
+        <p className="t-body-lg">On their way. You’ll see them here before launch.</p>
+      </Section>
+    ) : null;
+  }
+  return (
+    <section className={styles.media} aria-labelledby="media-title">
+      <h2 id="media-title" className="sp-visually-hidden">
+        {video ? 'Trailer and screenshots' : 'Screenshots'}
+      </h2>
+      {trailer && video && captions ? (
+        <Trailer
+          src={video}
+          captions={captions}
+          label={`Trailer for ${game.title}`}
+          still={
+            <Picture
+              picture={{ file: trailer.poster, alt: trailer.alt }}
+              width={1920}
+              height={1080}
+              sizes="(min-width: 1296px) 1200px, 100vw"
+              className={styles.fill}
+            />
+          }
+          notice={<ContentNotice descriptors={game.contentDescriptors} />}
+        />
+      ) : null}
+      {screenshots.length > 0 ? (
+        <ul className={styles.screenshots}>
+          {screenshots.map((shot) => (
+            <li key={shot.file}>
+              <Picture
+                picture={shot}
+                width={1920}
+                height={1080}
+                sizes="(min-width: 768px) 600px, 100vw"
+                className={styles.fill}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * The body of a game's page (design 7.3), in the blueprint's order: the hero (key art over the
+ * game's wash, title, pitch, the content notice, price), screenshots and the trailer, a few
+ * feature lines, system requirements, platforms, the refund rule and the studio's credit; on a
+ * phone the price stays in reach in a bar once the hero has scrolled away. It knows the game and
+ * the links it is given, and never names the site or its address.
+ */
+export function GamePage({
+  game,
+  terms,
+  links,
+}: {
+  game: StoreGamePage;
+  terms: GameTerms;
+  links: StoreLinks;
+}) {
+  const preLaunch = isPreLaunch(game);
+  const retired = game.status === 'retired';
+  const price = formatMoney(game.listPriceCents);
+  return (
+    <article data-game={game.slug}>
+      <section id={HERO_ID} className={styles.hero} aria-labelledby="game-title">
+        <div className={`${chrome.container} ${styles.heroInner}`}>
+          <div className={styles.art} data-key-art="">
+            {game.keyArt && assetUrl(game.keyArt.file) ? (
+              <Picture
+                picture={game.keyArt}
+                width={3840}
+                height={2160}
+                // On a phone the 4:5 crop shows a picture 2.2 times as wide as the screen; asking
+                // for 1.5 keeps it sharp without the heaviest file.
+                sizes="(min-width: 1296px) 1200px, (min-width: 768px) 100vw, 150vw"
+                first
+                className={styles.artPicture}
+              />
+            ) : (
+              <div className={styles.artPlaceholder} aria-hidden="true" data-placeholder="" />
+            )}
+          </div>
+          <div className={styles.about}>
+            <p className={styles.tags}>
+              {game.genres.map((genre) => (
+                <GenreTag key={genre} genre={genre} />
+              ))}
+              {preLaunch ? <ComingSoon /> : null}
+            </p>
+            <h1 id="game-title" className={`t-display-xl ${styles.title}`}>
+              {game.title}
+            </h1>
+            {game.pitch ? <p className={`t-body-lg ${styles.pitch}`}>{game.pitch}</p> : null}
+            <ContentNotice descriptors={game.contentDescriptors} />
+          </div>
+          <div className={styles.buy}>
+            {retired ? (
+              <>
+                <p className="t-body-lg">This game is no longer on sale.</p>
+                <ButtonLink href={links.games} size="lg">
+                  See our games
+                </ButtonLink>
+              </>
+            ) : (
+              <PriceBlock
+                price={price}
+                tax={PRICE_TAX_BEHAVIOR}
+                provisional={preLaunch && terms.price_is_placeholder}
+              />
+            )}
+          </div>
+        </div>
+      </section>
+      <div className={`${chrome.container} ${styles.sections}`}>
+        <Media game={game} />
+        <Section id="features-title" title="The game">
+          <ul className={styles.features}>
+            {game.features.map((feature) => (
+              <li key={feature} className="t-body-lg">
+                {feature}
+              </li>
+            ))}
+          </ul>
+        </Section>
+        <Section id="requirements-title" title="System requirements">
+          <Requirements requirements={game.requirements} preLaunch={preLaunch} />
+        </Section>
+        <Section id="platforms-title" title="Platforms">
+          <ul className={styles.platforms}>
+            {game.platforms.map((platform) => (
+              <li key={platform} className="t-body-lg">
+                <span className={styles.mark} aria-hidden="true">
+                  <PlatformMark platform={platform} />
+                </span>
+                {PLATFORM_NAME[platform]}
+              </li>
+            ))}
+          </ul>
+        </Section>
+        <Section id="refund-title" title="Refunds">
+          <p className="t-body-lg">{refundRule(terms)}</p>
+        </Section>
+        <Section id="studio-title" title="Studio">
+          <p className="t-body-lg">{game.credit}</p>
+        </Section>
+      </div>
+      {retired ? null : (
+        <GameBar heroId={HERO_ID}>
+          <p className={`t-mono-lg ${styles.barPrice}`}>{price}</p>
+          {preLaunch ? <ComingSoon /> : null}
+        </GameBar>
+      )}
+    </article>
+  );
+}

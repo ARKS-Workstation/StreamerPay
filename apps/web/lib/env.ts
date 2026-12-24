@@ -1,4 +1,5 @@
 import {
+  assetsEnvironmentSchema,
   baseEnvironmentSchema,
   googleEnvironmentSchema,
   loadEnvironment,
@@ -47,5 +48,6 @@ export function checkWebStartup(
   loadEnvironment(twitchEnvironmentSchema, { ...env });
   loadEnvironment(googleEnvironmentSchema, { ...env });
   loadEnvironment(youTubeEnvironmentSchema, { ...env });
+  loadEnvironment(assetsEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

@@ -111,6 +111,11 @@ services:
         scope: RUN_TIME
       # Who runs the site (docs/secrets.md "Company settings"): the footer, About, Contact and the
       # legal texts. The first three are needed to start; the rest once the texts are final.
+      # The public assets bucket's CDN address (docs/secrets.md); not a secret, set with the bucket.
+      - key: ASSETS_ORIGIN
+        type: SECRET
+        scope: RUN_TIME
+      # The public footer carries them (design 7.3), as every email does.
       - key: COMPANY_LEGAL_NAME
         type: SECRET
         scope: RUN_TIME

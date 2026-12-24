@@ -2,7 +2,7 @@ import { Writable } from 'node:stream';
 
 import { generateKeyEntry, isUuidv7 } from '@sp/domain';
 import { NextRequest } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { GET } from './app/healthz/route';
 import { requestClientIp } from './lib/client-ip';
@@ -59,6 +59,34 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
         'X-Content-Type-Options',
       ]),
     );
+  });
+
+  it('opens the policy to the assets bucket on a game’s page alone (design 5.6)', async () => {
+    const policy = async (path: string, assets: string) => {
+      vi.resetModules();
+      vi.stubEnv('ASSETS_ORIGIN', assets);
+      const { proxy: fresh } = await import('./proxy');
+      const response = fresh(new NextRequest(`https://streamerpay.example${path}`));
+      return response.headers.get('content-security-policy') ?? '';
+    };
+    vi.stubEnv('APP_ENV', 'test');
+    try {
+      const assets = 'https://assets.streamerpay.example';
+      for (const path of ['/games/horror', '/games/Horror/', '/games/szr?code=MAYA']) {
+        expect(await policy(path, assets), path).toContain(`; media-src 'self' ${assets};`);
+      }
+      // Everything else keeps the policy as it was, the page's own preview picture included.
+      const plain = contentSecurityPolicy('n', false);
+      for (const path of ['/', '/games', '/games/horror/preview', '/c/maya', '/join']) {
+        const said = (await policy(path, assets)).replace(/'nonce-[^']+'/g, "'nonce-n'");
+        expect(said, path).toBe(plain);
+      }
+      // With no bucket there is nothing to open to.
+      expect(await policy('/games/horror', '')).not.toContain('media-src');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it('writes the request ID on every log line', async () => {
@@ -148,6 +176,15 @@ describe('web start-up checks (instrumentation)', () => {
     );
     // Staging may run on made-up facts.
     expect(() => checkWebStartup({ ...complete, APP_ENV: 'staging', [name]: value })).not.toThrow();
+  });
+
+  it('starts without the assets bucket, and stops on an address that is not one', () => {
+    expect(() =>
+      checkWebStartup({ ...complete, ASSETS_ORIGIN: 'https://assets.streamerpay.example' }),
+    ).not.toThrow();
+    expect(() =>
+      checkWebStartup({ ...complete, ASSETS_ORIGIN: 'http://assets.streamerpay.example' }),
+    ).toThrow(/ASSETS_ORIGIN/);
   });
 
   it('stops the server on a malformed key, naming it but never its value', () => {

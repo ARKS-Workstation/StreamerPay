@@ -19,6 +19,8 @@ export interface E2eState {
   googleOrigin: string;
   /** The stand-in for the YouTube Data API (`support/mock-youtube.ts`). */
   youtubeOrigin: string;
+  /** The stand-in for the public `assets` bucket (`support/mock-assets.ts`). */
+  assetsOrigin: string;
 }
 
 /**

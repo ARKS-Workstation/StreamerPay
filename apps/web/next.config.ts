@@ -9,6 +9,9 @@ import { EMAIL_FONT_HEADERS, FRAME_HEADERS, STATIC_SECURITY_HEADERS } from './li
  */
 const devPages = process.env.NODE_ENV !== 'production';
 
+/** Game pictures come from the `assets` bucket (plan 3.1) through our own image address. */
+const assets = process.env.ASSETS_ORIGIN;
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // No AGENTS.md written into the repository by `next dev` or `next build`.
@@ -16,6 +19,12 @@ const nextConfig: NextConfig = {
   experimental: { agentUpgrade: false },
   pageExtensions: devPages ? ['tsx', 'ts', 'dev.tsx', 'dev.ts'] : ['tsx', 'ts'],
   poweredByHeader: false,
+  images: {
+    formats: ['image/avif', 'image/webp'],
+    remotePatterns: assets && URL.canParse(assets) ? [new URL('/games/**', assets)] : [],
+    // The UI checks' stand-in for the bucket is on this machine; the real one never is.
+    dangerouslyAllowLocalIP: devPages,
+  },
   // Workspace packages ship TypeScript source.
   transpilePackages: [
     '@sp/config',

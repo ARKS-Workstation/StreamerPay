@@ -39,6 +39,10 @@ const PAGES: readonly {
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
+  // With stand-in art and a trailer; the other two as they are until theirs arrives.
+  { name: 'game-horror', path: '/games/horror' },
+  { name: 'game-cozy', path: '/games/cozy' },
+  { name: 'game-szr', path: '/games/szr' },
   { name: 'join', path: '/join' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },

@@ -13,7 +13,7 @@ import { defineConfig } from '@playwright/test';
  * (`visual`) run in a Chromium set up to draw the same pixels on any machine.
  */
 // E2E_PORT lets several checkouts run their checks side by side, 100 apart (the stand-ins use
-// port + 50 to + 52).
+// port + 50 to + 53).
 const port = Number(process.env.E2E_PORT ?? 3100);
 const key = () => `1:${randomBytes(32).toString('base64')}`;
 const shared = { browserName: 'chromium' } as const;

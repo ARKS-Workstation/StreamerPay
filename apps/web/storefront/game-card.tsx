@@ -1,7 +1,12 @@
+import type { GamePicture } from '@sp/db';
+import { gamePath } from '@sp/domain';
 import { PlatformMark, type GamePlatform } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { assetUrl } from '../lib/assets';
+import { Picture } from './picture';
 import styles from './storefront.module.css';
+import { ComingSoon } from './tags';
 
 /** A game as a store card shows it. */
 export interface GameCardProps {
@@ -12,6 +17,8 @@ export interface GameCardProps {
   /** The list price, formatted ("$29.99"). */
   price: string;
   platforms: readonly GamePlatform[];
+  /** The 3:4 capsule, title included; none until the key art arrives. */
+  capsule?: GamePicture | null;
 }
 
 /**
@@ -21,17 +28,30 @@ export interface GameCardProps {
  * and it lifts under a pointer. Until the key art arrives (M1a.40) the capsule is a quiet
  * placeholder: the title over a 2px rule in the game's colour (design 3.3).
  */
-export function GameCard({ slug, title, preLaunch, price, platforms }: GameCardProps) {
+export function GameCard({ slug, title, preLaunch, price, platforms, capsule }: GameCardProps) {
   return (
-    <Link href={`/games/${slug}`} className={`${styles.card} sp-lift`} data-game={slug}>
-      <div className={styles.capsule} aria-hidden="true" data-placeholder="">
-        <span className={`t-h2 ${styles.capsuleTitle}`}>{title}</span>
-      </div>
+    <Link href={gamePath(slug)} className={`${styles.card} sp-lift`} data-game={slug}>
+      {capsule && assetUrl(capsule.file) ? (
+        // The name is right below, so the picture is decoration here (design 11).
+        <div className={styles.capsule}>
+          <Picture
+            picture={{ ...capsule, alt: '' }}
+            width={1200}
+            height={1600}
+            sizes="(min-width: 1024px) 384px, (min-width: 768px) 33vw, 100vw"
+            className={styles.capsuleArt}
+          />
+        </div>
+      ) : (
+        <div className={styles.capsule} aria-hidden="true" data-placeholder="">
+          <span className={`t-h2 ${styles.capsuleTitle}`}>{title}</span>
+        </div>
+      )}
       <div className={styles.body}>
         <h3 className={`t-h3 ${styles.name}`}>{title}</h3>
         {preLaunch ? (
           <p className={styles.line}>
-            <span className={`t-body-sm ${styles.soon}`}>Coming soon</span>
+            <ComingSoon />
             <span className={`t-body-sm ${styles.notify}`}>Notify me</span>
           </p>
         ) : (

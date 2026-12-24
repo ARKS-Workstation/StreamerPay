@@ -418,3 +418,32 @@ export const youTubeEnvironmentSchema = z
   );
 
 export type YouTubeEnvironment = z.infer<typeof youTubeEnvironmentSchema>;
+
+/**
+ * Where the public `assets` bucket is reached (plan 3.1): the CDN's origin, which serves each
+ * game's pictures and trailer. Unset until the bucket exists (M0.33, M1a.40); the pages then draw
+ * their placeholders.
+ */
+export const assetsEnvironmentSchema = z
+  .object({
+    APP_ENV: appEnv,
+    ASSETS_ORIGIN: z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => URL.canParse(value) && new URL(value).origin === value, {
+        message: 'an origin, with no path or trailing slash',
+        when: (payload) => payload.issues.length === 0,
+      })
+      .optional(),
+  })
+  .superRefine((env, context) => {
+    if (env.APP_ENV !== 'staging' && env.APP_ENV !== 'production') return;
+    if (env.ASSETS_ORIGIN && !env.ASSETS_ORIGIN.startsWith('https://')) {
+      context.addIssue({
+        code: 'custom',
+        path: ['ASSETS_ORIGIN'],
+        message: 'must be https on staging and production',
+      });
+    }
+  });
+
+export type AssetsEnvironment = z.infer<typeof assetsEnvironmentSchema>;

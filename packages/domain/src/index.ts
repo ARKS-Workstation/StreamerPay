@@ -144,3 +144,11 @@ export {
   type YouTubeChannelRef,
 } from './youtube-channel';
 export { channelAvatarUrl } from './avatars';
+export {
+  gamePath,
+  gamePreviewPath,
+  gameSlugOf,
+  readGameSlug,
+  storeLinks,
+  type StoreLinks,
+} from './game-links';

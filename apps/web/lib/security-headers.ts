@@ -30,13 +30,24 @@ export const EMAIL_FONT_HEADERS: readonly { key: string; value: string }[] = [
   { key: 'Cache-Control', value: 'public, max-age=604800' },
 ];
 
+/** What one page needs from beyond our own origin; every other page keeps the policy as it is. */
+export interface PolicyOpening {
+  /** Where a game page's trailer and its captions come from: the `assets` bucket. */
+  media?: string | null;
+}
+
 /**
  * A strict, nonce-based CSP: only our own scripts and styles, and inline ones carrying this
  * request's nonce. Development adds 'unsafe-eval', which React needs there and only there. Forms
  * post only to us, and every redirect of a form's submission stays with us too: `/join`'s press
- * ends on our own `/join/go` page, which moves on to the platform's sign-in.
+ * ends on our own `/join/go` page, which moves on to the platform's sign-in. Pictures from the
+ * `assets` bucket come through our own image address, so only a trailer needs an opening.
  */
-export function contentSecurityPolicy(nonce: string, development: boolean): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  development: boolean,
+  opening: PolicyOpening = {},
+): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
@@ -44,6 +55,7 @@ export function contentSecurityPolicy(nonce: string, development: boolean): stri
     // ignores 'unsafe-inline' wherever a nonce is listed, so development lists none.
     development ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' blob: data:",
+    ...(opening.media ? [`media-src 'self' ${opening.media}`] : []),
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",
