@@ -1,0 +1,531 @@
+import type { StreamMatch, StreamSignal } from '@sp/domain';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { forgetTwitchChannel, watchTwitchChannel } from './eventsub';
+import {
+  streamEnded,
+  streamFacts,
+  streamListed,
+  streamStarted,
+  takeStreamFollowups,
+  twitchLiveStatus,
+  type SeenStream,
+} from './streams';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
+
+const EVENING = new Date('2026-12-24T18:00:00.000Z');
+/** Minutes into the evening. */
+const at = (minutes: number) => new Date(EVENING.getTime() + minutes * 60_000);
+
+function permutations<T>(items: readonly T[]): T[][] {
+  if (items.length < 2) return [[...items]];
+  return items.flatMap((item, i) =>
+    permutations(items.filter((_, j) => j !== i)).map((rest) => [item, ...rest]),
+  );
+}
+
+/** Live status and our games' streams (plan 10.1, 10.6), written as the application role. */
+describe('streams on Twitch', () => {
+  const db = useMigratedDatabase();
+  let sql: postgres.Sql;
+  let n = 0;
+
+  beforeAll(() => {
+    sql = postgres(db.url, {
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  });
+  afterAll(() => sql.end({ timeout: 5 }));
+
+  /** A streamer, with a channel of theirs that we watch. */
+  const streamer = async () => {
+    n += 1;
+    const { creatorId } = await seedCreator(db.sql, `streams_${n}`);
+    const twitchUserId = await channelOf(creatorId);
+    return { creatorId, twitchUserId };
+  };
+  const channelOf = async (creatorId: string) => {
+    n += 1;
+    const twitchUserId = String(300_000 + n);
+    await sql.begin((tx) => watchTwitchChannel(tx, { creatorId, twitchUserId, now: EVENING }));
+    return twitchUserId;
+  };
+  const statusOf = async (creatorId: string) => {
+    const [row] = await db.sql<{ is_live: boolean; since: Date }[]>`
+      SELECT is_live, since FROM live_status WHERE creator_id = ${creatorId}
+    `;
+    return row && { live: row.is_live, since: row.since };
+  };
+  const streamsOf = (creatorId: string) => db.sql<
+    {
+      platform_stream_id: string;
+      game: string | null;
+      title: string;
+      started_at: Date;
+      ended_at: Date | null;
+      evidence: object;
+    }[]
+  >`
+    SELECT s.platform_stream_id, g.slug AS game, s.title, s.started_at, s.ended_at, s.evidence
+    FROM streams s LEFT JOIN games g ON g.id = s.game_id
+    WHERE s.creator_id = ${creatorId} ORDER BY s.started_at
+  `;
+  const followupsOf = async (creatorId: string) => {
+    const rows = await db.sql<{ kind: string; due_at: Date; done_at: Date | null }[]>`
+      SELECT f.kind, f.due_at, f.done_at FROM stream_followups f
+      JOIN streams s ON s.id = f.stream_id
+      WHERE s.creator_id = ${creatorId} ORDER BY s.started_at, f.kind
+    `;
+    return rows.map(({ kind, due_at: due, done_at: done }) => ({ kind, due, done }));
+  };
+
+  const match = (game: string | null, ...by: StreamSignal[]): StreamMatch => ({
+    game,
+    reasons: by.map((one) => ({ by: one, game: one === 'code' ? null : game })),
+  });
+  const seen = (minutes: number, title: string, matched: StreamMatch): SeenStream => ({
+    title,
+    match: matched,
+    at: at(minutes),
+  });
+  const started = async (twitchUserId: string, minutes: number, sent = minutes + 0.1) => {
+    const start = { twitchUserId, startedAt: at(minutes), sentAt: at(sent) };
+    const status = await streamStarted(sql, start);
+    return status && (status.isLive ? 'live' : 'over');
+  };
+  const ended = async (
+    twitchUserId: string,
+    minutes: number,
+    streamId: string | null = null,
+    others: { userId: string; startedAt: Date }[] = [],
+  ) => {
+    const known = (await twitchLiveStatus(sql, twitchUserId)) ?? {
+      ...{ isLive: false, since: at(0), asOf: at(0) },
+    };
+    return streamEnded(sql, { twitchUserId, streamId, at: at(minutes), known, others });
+  };
+  /** The stream `id` that began at `start`, listed at `now`. */
+  const listed = (
+    twitchUserId: string,
+    [id, start]: [string, number],
+    now: number,
+    what: SeenStream | null = null,
+  ) =>
+    streamListed(sql, {
+      twitchUserId,
+      stream: { id, startedAt: at(start) },
+      seen: what,
+      now: at(now),
+    });
+
+  describe('whether a streamer is live', () => {
+    it('is what was true last, in whatever order the messages are handled', async () => {
+      // A stream, a restart whose start comes before the word of the end, and the end of that.
+      const messages = [
+        (id: string) => started(id, 0),
+        (id: string) => ended(id, 60, 'one'),
+        (id: string) => started(id, 59.8, 60.2),
+      ];
+      for (const order of permutations(messages)) {
+        const { creatorId, twitchUserId } = await streamer();
+        for (const message of order) await message(twitchUserId);
+        expect(await statusOf(creatorId)).toEqual({ live: true, since: at(59.8) });
+        // Said again, it changes nothing.
+        for (const message of order) await message(twitchUserId);
+        expect(await statusOf(creatorId)).toEqual({ live: true, since: at(59.8) });
+      }
+      const all = [...messages, (id: string) => ended(id, 120, 'two')];
+      for (const order of permutations(all)) {
+        const { creatorId, twitchUserId } = await streamer();
+        for (const message of order) await message(twitchUserId);
+        expect(await statusOf(creatorId)).toEqual({ live: false, since: at(120) });
+      }
+    });
+
+    it('says so to who asks, and nothing of a channel we do not watch', async () => {
+      const { twitchUserId } = await streamer();
+      const before = await twitchLiveStatus(sql, twitchUserId);
+      expect(before).toMatchObject({ isLive: false, twitchUserIds: [twitchUserId] });
+      expect(await started(twitchUserId, 0)).toBe('live');
+      expect(await twitchLiveStatus(sql, twitchUserId)).toEqual({
+        isLive: true,
+        since: at(0),
+        asOf: at(0.1),
+        twitchUserIds: [twitchUserId],
+      });
+      expect(await twitchLiveStatus(sql, '299999')).toBeNull();
+    });
+
+    it('does not take an old message that is sent again for news', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      await started(twitchUserId, 0);
+      await ended(twitchUserId, 60);
+      expect(await started(twitchUserId, 0, 61)).toBe('over');
+      expect(await statusOf(creatorId)).toEqual({ live: false, since: at(60) });
+      // One that Twitch was slow to send at all, though, is of a stream that began since.
+      expect(await started(twitchUserId, 70, 85)).toBe('live');
+      expect(await statusOf(creatorId)).toEqual({ live: true, since: at(70) });
+    });
+
+    it('believes Twitch’s list, but not for a while after an end', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      // Nobody told us that it began.
+      expect(await listed(twitchUserId, ['one', 0], 8)).toBe('live');
+      expect(await statusOf(creatorId)).toEqual({ live: true, since: at(0) });
+      await ended(twitchUserId, 60, 'one');
+      expect(await listed(twitchUserId, ['one', 0], 61)).toBe('over');
+      expect(await listed(twitchUserId, ['two', 59.8], 64.9)).toBe('over');
+      expect(await statusOf(creatorId)).toEqual({ live: false, since: at(60) });
+      // A stream that began since is another one, and one still listed later never ended.
+      expect(await listed(twitchUserId, ['two', 60.5], 61)).toBe('live');
+      expect(await statusOf(creatorId)).toEqual({ live: true, since: at(60.5) });
+      expect(await listed(twitchUserId, ['one', 0], 61.5)).toBe('over');
+      await ended(twitchUserId, 70, 'two');
+      expect(await listed(twitchUserId, ['two', 60.5], 75)).toBe('live');
+      expect(await statusOf(creatorId)).toEqual({ live: true, since: at(60.5) });
+      // Word of the first end again is older than all this, and that of a later one is not.
+      await ended(twitchUserId, 60, 'one');
+      expect((await statusOf(creatorId))?.live).toBe(true);
+      await ended(twitchUserId, 76, 'two');
+      expect(await statusOf(creatorId)).toEqual({ live: false, since: at(76) });
+    });
+
+    it('stays true while another stream of theirs is on', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const second = await channelOf(creatorId);
+      await started(twitchUserId, 0);
+      await started(second, 30);
+      expect((await twitchLiveStatus(sql, second))?.twitchUserIds).toEqual([twitchUserId, second]);
+      const first = { userId: twitchUserId, startedAt: at(0) };
+      expect(await ended(second, 60, 'b1', [first])).toEqual({ live: true, ended: 0 });
+      expect(await statusOf(creatorId)).toEqual({ live: true, since: at(0) });
+      expect(await ended(twitchUserId, 90, 'a1')).toEqual({ live: false, ended: 0 });
+      expect(await statusOf(creatorId)).toEqual({ live: false, since: at(90) });
+    });
+
+    it('does not end by what was known before a start that was handled meanwhile', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      await started(twitchUserId, 0);
+      const known = await twitchLiveStatus(sql, twitchUserId);
+      if (!known) throw new Error('we watch this channel');
+      await listed(twitchUserId, ['two', 60.2], 60.5, seen(60.2, 'x', match('szr', 'name')));
+      const end = { twitchUserId, streamId: 'one', at: at(60.3), known, others: [] };
+      expect(await streamEnded(sql, end)).toBe('changed');
+      expect(await statusOf(creatorId)).toEqual({ live: true, since: at(60.2) });
+      expect((await streamsOf(creatorId))[0]?.ended_at).toBeNull();
+    });
+
+    it('is not kept for a channel we do not watch, or no longer', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const none = seen(0, 'Night one', match('horror', 'category'));
+      await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId, now: at(0) }));
+      for (const id of [twitchUserId, '299999']) {
+        expect(await streamFacts(sql, id)).toBeNull();
+        expect(await started(id, 0)).toBeNull();
+        expect(await listed(id, ['one', 0], 1, none)).toBeNull();
+        expect(await ended(id, 60)).toBeNull();
+      }
+      expect(await statusOf(creatorId)).toBeUndefined();
+      expect(await streamsOf(creatorId)).toHaveLength(0);
+
+      const closed = await streamer();
+      await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${closed.creatorId}`;
+      expect(await started(closed.twitchUserId, 0)).toBeNull();
+      expect(await streamFacts(sql, closed.twitchUserId)).toBeNull();
+    });
+
+    it('is not written once a channel is being forgotten', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      let writing: Promise<unknown> | undefined;
+      await sql.begin(async (tx) => {
+        await forgetTwitchChannel(tx, { twitchUserId, now: at(1) });
+        writing = listed(twitchUserId, ['one', 0], 1, seen(0, 'x', match('horror', 'category')));
+        // Long enough for it to get as far as it can: it waits for this transaction.
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+      expect(await writing).toBeNull();
+      expect(await statusOf(creatorId)).toBeUndefined();
+      expect(await streamsOf(creatorId)).toHaveLength(0);
+    });
+  });
+
+  describe('a stream of our games', () => {
+    it('is compared with its streamer’s codes and our games', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      await db.sql`
+        INSERT INTO creator_codes (code, creator_id, is_primary)
+        VALUES ('STREAMS_B', ${creatorId}, true), ('STREAMS_A', ${creatorId}, false)
+      `;
+      await asApp(db.sql, async (tx) => {
+        await tx`
+          UPDATE games SET twitch_category_id = '900001', stream_names = ARRAY['Night Shift']
+          WHERE slug = 'horror'
+        `;
+        const facts = await streamFacts(tx, twitchUserId);
+        expect(facts?.codes).toEqual(['STREAMS_A', 'STREAMS_B']);
+        expect(facts?.games).toEqual([
+          { slug: 'cozy', twitchCategoryId: null, streamNames: [] },
+          { slug: 'horror', twitchCategoryId: '900001', streamNames: ['Night Shift'] },
+          { slug: 'szr', twitchCategoryId: null, streamNames: [] },
+        ]);
+      });
+    });
+
+    it('is stored once, with why it is ours and what it is about by now', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const night = seen(0, 'Night one', match('horror', 'category'));
+      // Two messages about it at once.
+      await Promise.all([
+        listed(twitchUserId, ['four', 0], 1, night),
+        listed(twitchUserId, ['four', 0], 1, night),
+      ]);
+      expect([...(await streamsOf(creatorId))]).toEqual([
+        {
+          platform_stream_id: 'four',
+          game: 'horror',
+          title: 'Night one',
+          started_at: at(0),
+          ended_at: null,
+          evidence: { seen: [{ by: 'category', game: 'horror', at: at(0).toISOString() }] },
+        },
+      ]);
+      // They switch to another of ours. Word of a switch before that comes late.
+      await listed(twitchUserId, ['four', 0], 41, seen(40, 'Cozy now', match('cozy', 'category')));
+      await listed(twitchUserId, ['four', 0], 42, seen(20, 'SZR!', match('szr', 'name')));
+      // Then to a stream that has only their code in its title, and back to the first game.
+      await listed(twitchUserId, ['four', 0], 51, seen(50, 'code X', match(null, 'code')));
+      const [row] = await streamsOf(creatorId);
+      expect(row).toMatchObject({ game: 'cozy', title: 'code X', ended_at: null });
+      expect(row?.evidence).toEqual({
+        seen: [
+          { by: 'category', game: 'horror', at: at(0).toISOString() },
+          { by: 'category', game: 'cozy', at: at(40).toISOString() },
+          { by: 'name', game: 'szr', at: at(20).toISOString() },
+          { by: 'code', game: null, at: at(50).toISOString() },
+        ],
+      });
+      // The same reason earlier than we knew.
+      await listed(twitchUserId, ['four', 0], 60, seen(30, '-', match('cozy', 'category')));
+      const [again] = await streamsOf(creatorId);
+      expect(again).toMatchObject({ game: 'cozy', title: 'code X' });
+      expect(JSON.stringify(again?.evidence)).toContain(at(30).toISOString());
+      expect(JSON.stringify(again?.evidence)).not.toContain(at(40).toISOString());
+    });
+
+    it('keeps a title that PostgreSQL would refuse as it came', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const odd = seen(0, 'Night\u0000 one \ud83d', match('horror', 'category'));
+      await listed(twitchUserId, ['five', 0], 1, odd);
+      expect((await streamsOf(creatorId))[0]?.title).toBe('Night\ufffd one \ufffd');
+    });
+
+    it('ends when Twitch says so, and only then', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      await listed(twitchUserId, ['six', 0], 1, seen(0, 'Night one', match('horror', 'category')));
+      // They move on to a game that is not ours, which is nobody's business here.
+      expect(await listed(twitchUserId, ['six', 0], 50)).toBe('live');
+      expect((await streamsOf(creatorId))[0]?.ended_at).toBeNull();
+      expect(await followupsOf(creatorId)).toEqual([]);
+      expect(await ended(twitchUserId, 90, 'six')).toEqual({ live: false, ended: 1 });
+      expect((await streamsOf(creatorId))[0]).toMatchObject({ ended_at: at(90), game: 'horror' });
+      const due = [
+        { kind: 'activation_check', due: at(90), done: null },
+        { kind: 'recap', due: at(150), done: null },
+      ];
+      expect(await followupsOf(creatorId)).toEqual(due);
+      // Twice changes nothing.
+      expect(await ended(twitchUserId, 90, 'six')).toEqual({ live: false, ended: 0 });
+      expect(await followupsOf(creatorId)).toEqual(due);
+    });
+
+    it('ends the one that is meant around a restart, in either order', async () => {
+      const night = (minutes: number) => seen(minutes, 'Night', match('horror', 'category'));
+      for (const streamId of ['seven', null]) {
+        for (const endFirst of [true, false]) {
+          const { creatorId, twitchUserId } = await streamer();
+          const [one, two] = [`one-${n}`, `two-${n}`];
+          await listed(twitchUserId, [one, 0], 1, night(0));
+          const end = () => ended(twitchUserId, 60, streamId && one);
+          if (endFirst) await end();
+          await started(twitchUserId, 59.8, 60.2);
+          if (!endFirst) await end();
+          await listed(twitchUserId, [two, 59.8], 61, night(59.8));
+          const both = await streamsOf(creatorId);
+          expect(both.map((row) => row.ended_at)).toEqual([at(60), null]);
+          expect(await followupsOf(creatorId)).toHaveLength(2);
+          expect(await statusOf(creatorId)).toEqual({ live: true, since: at(59.8) });
+        }
+      }
+    });
+
+    it('ends when a newer one is on the channel, if nobody said so', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const night = seen(0, 'Night one', match('horror', 'category'));
+      await listed(twitchUserId, ['eight', 0], 1, night);
+      // The next stream is of another game: all we hear is that it is on.
+      await listed(twitchUserId, ['nine', 300], 301);
+      const rows = await streamsOf(creatorId);
+      expect(rows.map((row) => [row.platform_stream_id, row.ended_at])).toEqual([
+        ['eight', at(300)],
+      ]);
+      expect(await followupsOf(creatorId)).toHaveLength(2);
+    });
+
+    it('takes the earliest end it hears of, and moves what follows with it', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const night = seen(0, 'Night one', match('horror', 'category'));
+      await listed(twitchUserId, ['ten', 0], 1, night);
+      // First only that a newer one is on, then the message about the end itself, then another.
+      await listed(twitchUserId, ['eleven', 100], 101);
+      expect(await ended(twitchUserId, 95, 'ten')).toEqual({ live: true, ended: 0 });
+      await ended(twitchUserId, 97, 'ten');
+      expect((await streamsOf(creatorId))[0]?.ended_at).toEqual(at(95));
+      expect((await followupsOf(creatorId)).map((one) => one.due)).toEqual([at(95), at(155)]);
+    });
+
+    it('drops one that only a title set after its end made ours', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      // Set for the next stream, and taken for this one before word of its end had come.
+      const next = seen(60.5, 'Horror tonight', match('horror', 'category'));
+      await started(twitchUserId, 0);
+      await listed(twitchUserId, ['twelve', 0], 61.5, next);
+      expect(await streamsOf(creatorId)).toHaveLength(1);
+      expect(await ended(twitchUserId, 60, 'twelve')).toEqual({ live: false, ended: 1 });
+      expect(await streamsOf(creatorId)).toHaveLength(0);
+      // One with a reason of its own stays, and so does one with evidence of another kind.
+      const night = seen(70, 'Night one', match('horror', 'category'));
+      await listed(twitchUserId, ['thirteen', 70], 71, night);
+      await listed(twitchUserId, ['thirteen', 70], 131, seen(131, 'SZR', match('szr', 'name')));
+      await ended(twitchUserId, 130, 'thirteen');
+      await listed(twitchUserId, ['fourteen', 140], 141, seen(171, 'SZR', match('szr', 'name')));
+      await db.sql`
+        UPDATE streams SET evidence = evidence || '{"session": "x"}'
+        WHERE platform_stream_id = 'fourteen'
+      `;
+      await ended(twitchUserId, 170, 'fourteen');
+      expect((await streamsOf(creatorId)).map((row) => row.platform_stream_id)).toEqual([
+        'thirteen',
+        'fourteen',
+      ]);
+    });
+
+    it('leaves the streams of the streamer’s other channel alone', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const second = await channelOf(creatorId);
+      const night = seen(0, 'Night one', match('horror', 'category'));
+      await listed(twitchUserId, ['a1', 0], 1, night);
+      await listed(second, ['b1', 10], 11, night);
+      const first = { userId: twitchUserId, startedAt: at(0) };
+      expect(await ended(second, 60, 'b1', [first])).toEqual({ live: true, ended: 1 });
+      expect((await streamsOf(creatorId)).map((row) => row.ended_at)).toEqual([null, at(60)]);
+      // Leaving with one channel takes that one's streams, and keeps the other's.
+      await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId: second, now: at(61) }));
+      const left = await streamsOf(creatorId);
+      expect(left.map((row) => row.platform_stream_id)).toEqual(['a1']);
+    });
+  });
+
+  describe('what follows a stream', () => {
+    const take = (kind: 'activation_check' | 'recap', minutes: number, limit = 10) =>
+      sql.begin((tx) => takeStreamFollowups(tx, { kind, now: at(minutes), limit }));
+    const night = seen(0, 'Night one', match('horror', 'category'));
+    const over = async (id: string, minutes: number) => {
+      const { creatorId, twitchUserId } = await streamer();
+      await listed(twitchUserId, [id, 0], 1, night);
+      await ended(twitchUserId, minutes, id);
+      const [row] = await db.sql<{ id: string }[]>`
+        SELECT id FROM streams WHERE platform_stream_id = ${id}
+      `;
+      return { creatorId, twitchUserId, streamId: row?.id ?? '' };
+    };
+
+    beforeAll(async () => {
+      await db.sql`DELETE FROM streams`;
+    });
+
+    it('is taken once, when it is due, the longest due first', async () => {
+      const later = await over('f2', 95);
+      const first = await over('f1', 90);
+      const due = (one: typeof first, minutes: number) => ({
+        streamId: one.streamId,
+        creatorId: one.creatorId,
+        endedAt: at(minutes),
+      });
+      expect(await take('activation_check', 89)).toEqual([]);
+      expect(await take('activation_check', 96, 1)).toEqual([due(first, 90)]);
+      expect(await take('activation_check', 96)).toEqual([due(later, 95)]);
+      expect(await take('activation_check', 96)).toEqual([]);
+      // The recap has its own time.
+      expect(await take('recap', 149)).toEqual([]);
+      expect(await take('recap', 155)).toEqual([due(first, 90), due(later, 95)]);
+    });
+
+    it('is still due when the job that took it failed, and never goes to two at once', async () => {
+      const { streamId } = await over('f3', 90);
+      const failing = sql.begin(async (tx) => {
+        const mine = await takeStreamFollowups(tx, { kind: 'recap', now: at(200), limit: 10 });
+        expect(mine.map((one) => one.streamId)).toEqual([streamId]);
+        // Another run meanwhile passes it over rather than waiting for it.
+        expect(await take('recap', 200)).toEqual([]);
+        throw new Error('the job failed');
+      });
+      await expect(failing).rejects.toThrow('the job failed');
+      expect(await take('recap', 200)).toHaveLength(1);
+    });
+
+    it('waits for the real end of a stream that turned out to be live', async () => {
+      const { twitchUserId, creatorId } = await over('f4', 90);
+      await take('activation_check', 91);
+      expect(await listed(twitchUserId, ['f4', 0], 100)).toBe('live');
+      expect((await streamsOf(creatorId))[0]?.ended_at).toBeNull();
+      expect(await take('recap', 200)).toEqual([]);
+      await ended(twitchUserId, 180, 'f4');
+      // The recap moves with the end. The check has been done, and one is enough.
+      expect(await followupsOf(creatorId)).toEqual([
+        { kind: 'activation_check', due: at(90), done: at(91) },
+        { kind: 'recap', due: at(240), done: null },
+      ]);
+    });
+
+    it('goes with its stream, and the application cannot drop it', async () => {
+      const { twitchUserId, creatorId } = await over('f5', 90);
+      await expect(
+        asApp(db.sql, (tx) => tx`DELETE FROM stream_followups WHERE kind = 'recap'`),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        asApp(db.sql, (tx) => tx`UPDATE stream_followups SET kind = 'recap'`),
+      ).rejects.toThrow(/permission denied/);
+      await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId, now: at(91) }));
+      expect(await followupsOf(creatorId)).toEqual([]);
+      const [left] = await db.sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM stream_followups f
+        WHERE NOT EXISTS (SELECT 1 FROM streams s WHERE s.id = f.stream_id)
+      `;
+      expect(left?.n).toBe(0);
+    });
+  });
+
+  it('lets the founders name a game for titles, with no empty or endless list', async () => {
+    const name = (names: (string | null)[]) =>
+      asApp(db.sql, async (tx) => {
+        const [game] = await tx<{ names: string[] }[]>`
+          UPDATE games SET stream_names = ${names as string[]}::text[] WHERE slug = 'szr'
+          RETURNING stream_names AS names
+        `;
+        return game?.names;
+      });
+    expect(await name(['SZR', 'SZR Racing'])).toEqual(['SZR', 'SZR Racing']);
+    expect(await name([])).toEqual([]);
+    for (const bad of [[''], [null], Array(11).fill('x')]) {
+      await expect(name(bad)).rejects.toThrow(/check constraint/);
+    }
+    // Until they do, no game is known by a name.
+    const [none] = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM games WHERE stream_names <> '{}'
+    `;
+    expect(none?.n).toBe(0);
+  });
+});

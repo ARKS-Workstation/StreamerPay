@@ -44,6 +44,11 @@ export const games = pgTable('games', {
     .references(() => publishers.id),
   igdbId: bigint('igdb_id', { mode: 'number' }),
   twitchCategoryId: text('twitch_category_id'),
+  /** What it is called in stream titles, for finding its streams (0052). */
+  streamNames: text('stream_names')
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
   status: text('status', { enum: ['announced', 'playtest', 'on_sale', 'retired'] })
     .notNull()
     .default('announced'),

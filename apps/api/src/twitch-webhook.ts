@@ -3,8 +3,10 @@ import {
   eventSubByTwitchId,
   expectsTwitchEvent,
   storeProviderEvent,
+  streamFacts,
   TWITCH_EVENT_JOB,
 } from '@sp/db';
+import { matchStream } from '@sp/domain';
 import {
   eventSubMessageKey,
   eventSubSettings,
@@ -36,6 +38,24 @@ const typeForLog = (type: string): string =>
   /^[a-z0-9_.]{1,64}$/.test(type) ? type : '(not a type)';
 
 /**
+ * What may be kept of an event (plan 10.6); null when nothing may. Of a channel's title and
+ * category that is only what is about one of our games: every other `channel.update` is dropped
+ * before it is stored, queued or logged, and one that is ours by its title keeps no category of
+ * somebody else's.
+ */
+async function toKeep(
+  tx: postgres.TransactionSql,
+  event: TwitchEvent,
+): Promise<TwitchEvent | null> {
+  if (event.type !== 'channel.update') return event;
+  const facts = await streamFacts(tx, event.userId);
+  const match = facts && matchStream(event, facts);
+  if (!match) return null;
+  const ours = match.reasons.some(({ by }) => by === 'category');
+  return { ...event, categoryId: ours ? event.categoryId : null };
+}
+
+/**
  * `POST /webhooks/twitch` (plan 3.3, 10.1): EventSub's messages.
  *
  * - The signature is checked on the exact bytes received, then the time. What fails gets 400.
@@ -43,8 +63,8 @@ const typeForLog = (type: string): string =>
  *   recorded after the answer has gone, so a slow database cannot fail the check.
  * - An event of a channel we watch is stored once under its message ID and its job queued, in one
  *   transaction, then answered with 200. A repeat, two copies at once included, stores and queues
- *   nothing. Only the fields we act on are stored (`storedTwitchEvent`), and the worker empties
- *   them once the event is handled (10.6).
+ *   nothing. Only the fields we act on are stored (`storedTwitchEvent`), nothing of another game
+ *   among them (`toKeep`), and the worker empties them once the event is handled (10.6).
  * - Anything else that Twitch really signed is acknowledged and dropped: it would only be sent
  *   again otherwise, and a callback that keeps refusing loses its subscriptions.
  */
@@ -107,12 +127,13 @@ export function twitchWebhook(deps: TwitchWebhookDeps) {
 
       const { event } = message;
       const stored = await deps.sql.begin(async (tx) => {
-        if (!(await expected(tx, event))) return false;
+        const kept = (await expected(tx, event)) ? await toKeep(tx, event) : null;
+        if (!kept) return false;
         const first = await storeProviderEvent(tx, {
           provider: 'twitch',
           eventId: messageId,
-          type: event.type,
-          payload: storedTwitchEvent(event),
+          type: kept.type,
+          payload: storedTwitchEvent(kept),
           now,
         });
         if (first) {

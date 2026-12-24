@@ -704,7 +704,8 @@
         "genres _text not null default '{}'::text[]",
         "features _text not null default '{}'::text[]",
         "content_descriptors _text not null default '{}'::text[]",
-        "credit text not null default 'Made and sold by one small studio.'::text"
+        "credit text not null default 'Made and sold by one small studio.'::text",
+        "stream_names _text not null default '{}'::text[]"
       ],
       "constraints": [
         "games_content_descriptors_check: CHECK (((cardinality(content_descriptors) <= 8) AND (array_position(content_descriptors, NULL::text) IS NULL) AND (array_position(content_descriptors, ''::text) IS NULL)))",
@@ -722,6 +723,7 @@
         "games_slug_check: CHECK ((slug ~ '^[a-z][a-z0-9-]{1,39}$'::text))",
         "games_slug_key: UNIQUE (slug)",
         "games_status_check: CHECK ((status = ANY (ARRAY['announced'::text, 'playtest'::text, 'on_sale'::text, 'retired'::text])))",
+        "games_stream_names_check: CHECK (((cardinality(stream_names) <= 10) AND (array_position(stream_names, NULL::text) IS NULL) AND (array_position(stream_names, ''::text) IS NULL)))",
         "games_title_check: CHECK ((title <> ''::text))"
       ],
       "indexes": [
@@ -1743,6 +1745,24 @@
         "CREATE TRIGGER sessions_revoked_final BEFORE UPDATE ON public.sessions FOR EACH ROW EXECUTE FUNCTION sessions_revoked_final()"
       ]
     },
+    "stream_followups": {
+      "columns": [
+        "stream_id uuid not null",
+        "kind text not null",
+        "due_at timestamptz not null",
+        "done_at timestamptz"
+      ],
+      "constraints": [
+        "stream_followups_kind_check: CHECK ((kind = ANY (ARRAY['activation_check'::text, 'recap'::text])))",
+        "stream_followups_pkey: PRIMARY KEY (stream_id, kind)",
+        "stream_followups_stream_id_fkey: FOREIGN KEY (stream_id) REFERENCES streams(id) ON DELETE CASCADE"
+      ],
+      "indexes": [
+        "CREATE INDEX stream_followups_due ON public.stream_followups USING btree (kind, due_at) WHERE (done_at IS NULL)",
+        "CREATE UNIQUE INDEX stream_followups_pkey ON public.stream_followups USING btree (stream_id, kind)"
+      ],
+      "triggers": []
+    },
     "streams": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1755,7 +1775,8 @@
         "ended_at timestamptz",
         "evidence jsonb not null",
         "link_status text not null default 'unknown'::text",
-        "refreshed_at timestamptz not null default now()"
+        "refreshed_at timestamptz not null default now()",
+        "platform_channel_id text not null"
       ],
       "constraints": [
         "streams_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
@@ -1764,12 +1785,14 @@
         "streams_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "streams_link_status_check: CHECK ((link_status = ANY (ARRAY['unknown'::text, 'ok'::text, 'missing'::text, 'fixed'::text])))",
         "streams_pkey: PRIMARY KEY (id)",
+        "streams_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
         "streams_platform_check: CHECK ((platform = 'twitch'::text))",
         "streams_platform_platform_stream_id_key: UNIQUE (platform, platform_stream_id)",
         "streams_platform_stream_id_check: CHECK ((platform_stream_id <> ''::text))"
       ],
       "indexes": [
         "CREATE INDEX streams_creator ON public.streams USING btree (creator_id, started_at)",
+        "CREATE INDEX streams_open ON public.streams USING btree (platform_channel_id) WHERE (ended_at IS NULL)",
         "CREATE UNIQUE INDEX streams_pkey ON public.streams USING btree (id)",
         "CREATE UNIQUE INDEX streams_platform_platform_stream_id_key ON public.streams USING btree (platform, platform_stream_id)"
       ],
@@ -2124,6 +2147,7 @@
     "sp_app INSERT refunds",
     "sp_app INSERT releases",
     "sp_app INSERT sessions",
+    "sp_app INSERT stream_followups",
     "sp_app INSERT streams",
     "sp_app INSERT stripe_events",
     "sp_app INSERT support_threads",
@@ -2191,6 +2215,7 @@
     "sp_app SELECT releases",
     "sp_app SELECT runtime_switches",
     "sp_app SELECT sessions",
+    "sp_app SELECT stream_followups",
     "sp_app SELECT streams",
     "sp_app SELECT stripe_events",
     "sp_app SELECT support_threads",
@@ -2240,6 +2265,7 @@
     "sp_app UPDATE games(igdb_id)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(status)",
+    "sp_app UPDATE games(stream_names)",
     "sp_app UPDATE games(title)",
     "sp_app UPDATE games(twitch_category_id)",
     "sp_app UPDATE inbound_replies",
@@ -2316,6 +2342,8 @@
     "sp_app UPDATE sessions(idle_expires_at)",
     "sp_app UPDATE sessions(last_seen_at)",
     "sp_app UPDATE sessions(revoked_at)",
+    "sp_app UPDATE stream_followups(done_at)",
+    "sp_app UPDATE stream_followups(due_at)",
     "sp_app UPDATE streams",
     "sp_app UPDATE stripe_events(processed_at)",
     "sp_app UPDATE support_threads",

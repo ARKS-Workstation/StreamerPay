@@ -59,6 +59,10 @@ describe('POST /webhooks/twitch (plan 3.3, 10.1)', () => {
       INSERT INTO creators (user_id, handle) SELECT id, 'mossyrook' FROM u RETURNING id
     `;
     creatorId = creator?.id ?? '';
+    await db.sql`
+      INSERT INTO creator_codes (code, creator_id, is_primary)
+      VALUES ('MOSSYROOK', ${creatorId}, true)
+    `;
   }, DATABASE_HOOK_TIMEOUT_MS);
 
   beforeEach(async () => {
@@ -67,6 +71,7 @@ describe('POST /webhooks/twitch (plan 3.3, 10.1)', () => {
     await db.sql`DELETE FROM provider_events`;
     await db.sql`DELETE FROM eventsub_subscriptions`;
     await db.sql`UPDATE creators SET status = 'active' WHERE id = ${creatorId}`;
+    await db.sql`UPDATE games SET twitch_category_id = NULL, stream_names = '{}'`;
     // What sign-up puts on the list; the first is already made at Twitch.
     await db.sql`
       INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id, twitch_id)
@@ -282,25 +287,74 @@ describe('POST /webhooks/twitch (plan 3.3, 10.1)', () => {
     expect(await jobs()).toHaveLength(1);
   });
 
-  it('never stores, queues or logs a title, a category or a name', async () => {
-    expect((await send(EVENTSUB.channelUpdate())).json()).toEqual({ received: true, stored: true });
+  describe('AT-38: a change of title or category (10.1, 10.6)', () => {
+    const ours = '900001';
+    const kept = async () => {
+      const found = await events();
+      expect(found).toHaveLength(1);
+      expect(await jobs()).toHaveLength(1);
+      return found[0]?.payload;
+    };
+
+    beforeEach(async () => {
+      await db.sql`
+        UPDATE games SET twitch_category_id = ${ours}, stream_names = ARRAY['Night Shift']
+        WHERE slug = 'horror'
+      `;
+    });
+
+    it('is kept when it is to one of our games', async () => {
+      expect((await send(EVENTSUB.channelUpdate())).json()).toEqual({
+        received: true,
+        stored: true,
+      });
+      expect(await kept()).toEqual({
+        sent_at: NOW.toISOString(),
+        broadcaster_user_id: FIXTURE_CHANNEL.id,
+        title: 'Night one, lights off',
+        category_id: ours,
+      });
+    });
+
+    it.each(['code MOSSYROOK for 10% off', 'Night Shift later tonight'])(
+      'is kept for the title "%s", without another game’s category',
+      async (title) => {
+        const update = { title, categoryId: '512953', categoryName: 'Elden Ring' };
+        await send(EVENTSUB.channelUpdate(update));
+        expect(await kept()).toMatchObject({ title, category_id: '' });
+        expect(JSON.stringify([await events(), await jobs(), lines])).not.toMatch(/512953|Elden/);
+      },
+    );
+
+    it('leaves nothing behind when it is to anything else: no row, no job, no word', async () => {
+      const others = [
+        { title: 'MossyRook plays Elden Ring', categoryId: '512953', categoryName: 'Elden Ring' },
+        { title: 'code SOMEBODY', categoryId: '509658', categoryName: 'Just Chatting' },
+        { title: '', categoryId: '', categoryName: '' },
+        // A channel that is not ours, on our game.
+        { userId: '555000111', title: 'Night Shift, blind', categoryId: ours },
+      ];
+      for (const update of others) {
+        const response = await send(EVENTSUB.channelUpdate(update));
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ received: true, stored: false });
+      }
+      await nothingKept();
+      expect(lines.join('')).toContain('channel.update');
+      expect(lines.join('')).not.toMatch(/Elden|512953|Chatting|509658|SOMEBODY|Night|555000111/i);
+    });
+  });
+
+  it('never stores, queues or logs a name, nor logs whose event it was', async () => {
     await send(EVENTSUB.streamOnline());
-    await send(EVENTSUB.channelUpdate({ userId: '555000111', title: 'Somebody else entirely' }));
+    await send(EVENTSUB.streamOffline());
+    await send(EVENTSUB.channelUpdate());
     await send(EVENTSUB.authorizationRevoke());
-    const kept = JSON.stringify([await events(), await jobs(), lines]);
-    expect(lines.length).toBeGreaterThan(0);
-    for (const word of [
-      'Night one',
-      'Horror',
-      '900001',
-      'Somebody else',
-      '555000111',
-      FIXTURE_CHANNEL.login,
-      FIXTURE_CHANNEL.name,
-    ]) {
-      expect(kept).not.toContain(word);
+    expect(await events()).toHaveLength(3);
+    const everything = JSON.stringify([await events(), await jobs(), lines]);
+    for (const word of ['Horror', 'Mature', FIXTURE_CHANNEL.login, FIXTURE_CHANNEL.name]) {
+      expect(everything).not.toContain(word);
     }
-    // Nor does a log line say whose event it was.
     expect(lines.join('')).not.toContain(FIXTURE_CHANNEL.id);
     expect(lines.join('')).not.toContain(SECRET);
   });

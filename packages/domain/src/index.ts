@@ -183,3 +183,11 @@ export {
   type OpaqueTokenKind,
 } from './opaque-tokens';
 export { cleanDeviceName, newUserCode, readUserCode } from './activation';
+export {
+  gamesNamed,
+  matchStream,
+  type StreamGame,
+  type StreamMatch,
+  type StreamReason,
+  type StreamSignal,
+} from './stream-match';

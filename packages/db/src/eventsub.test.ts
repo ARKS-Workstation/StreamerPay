@@ -219,8 +219,9 @@ describe('watching and forgetting a channel (plan 10.1, 10.6)', () => {
         VALUES (${creatorId}, 'twitch', true, ${NOW}), (${creatorId}, 'youtube', false, ${NOW})
       `;
       await db.sql`
-        INSERT INTO streams (creator_id, platform, platform_stream_id, started_at, evidence)
-        VALUES (${creatorId}, 'twitch', ${`stream-${id}`}, ${NOW}, '{}')
+        INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id,
+                             started_at, evidence)
+        VALUES (${creatorId}, 'twitch', ${id}, ${`stream-${id}`}, ${NOW}, '{}')
       `;
     }
     expect(await forget('210', minutes(1))).toBe(true);

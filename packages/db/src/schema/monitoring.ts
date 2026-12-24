@@ -47,6 +47,8 @@ export const streams = pgTable('streams', {
     .notNull()
     .references(() => creators.id),
   platform: text('platform', { enum: ['twitch'] }).notNull(),
+  /** The channel it was on (0052). */
+  platformChannelId: text('platform_channel_id').notNull(),
   platformStreamId: text('platform_stream_id').notNull(),
   gameId: uuid('game_id').references(() => games.id),
   title: text('title'),
@@ -256,3 +258,17 @@ export const eventsubSubscriptions = pgTable('eventsub_subscriptions', {
   lastError: text('last_error'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
+
+/** What is to be done after a stream of ours has ended, and whether it has been (0052). */
+export const streamFollowups = pgTable(
+  'stream_followups',
+  {
+    streamId: uuid('stream_id')
+      .notNull()
+      .references(() => streams.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['activation_check', 'recap'] }).notNull(),
+    dueAt: at('due_at').notNull(),
+    doneAt: at('done_at'),
+  },
+  (t) => [primaryKey({ columns: [t.streamId, t.kind] })],
+);

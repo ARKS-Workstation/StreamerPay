@@ -4,8 +4,9 @@ import type { TwitchHelixSettings } from '../twitch-helix';
 
 /**
  * Twitch's API as a small world in memory, for tests only: it keeps the subscriptions it is asked
- * to make and answers as Helix documents, so a test drives the real client (`twitchHelix`) against
- * it and looks at what Twitch would now hold. No real account is in it.
+ * to make, lists the streams the test puts on, and answers as Helix documents, so a test drives
+ * the real client (`twitchHelix`) against it and looks at what Twitch would now hold. No real
+ * account is in it.
  */
 
 export interface KeptSubscription {
@@ -17,6 +18,16 @@ export interface KeptSubscription {
   secret: string;
   status: string;
   cost: number;
+}
+
+/** A live stream, as the test puts it on. */
+export interface ListedStream {
+  id: string;
+  /** The category; empty when none is set. */
+  gameId: string;
+  gameName: string;
+  title: string;
+  startedAt: Date;
 }
 
 const answer = (status: number, body: unknown): Response =>
@@ -35,6 +46,8 @@ const PAGE = 100;
 
 export class TwitchStandIn {
   readonly subscriptions = new Map<string, KeptSubscription>();
+  /** The streams Get Streams lists now, by the ID of the channel. */
+  readonly live = new Map<string, ListedStream>();
   /** Every Helix call in order, such as `POST eventsub/subscriptions`. */
   readonly calls: string[] = [];
   /** How many subscriptions it takes before it says the limit is reached. */
@@ -103,6 +116,16 @@ export class TwitchStandIn {
         );
         return this.page(url, all.map(listed));
       }
+      case 'GET streams': {
+        const users = url.searchParams.getAll('user_id');
+        const games = url.searchParams.getAll('game_id');
+        const all = [...this.live].filter(
+          ([userId, stream]) =>
+            (users.length === 0 || users.includes(userId)) &&
+            (games.length === 0 || games.includes(stream.gameId)),
+        );
+        return this.page(url, all.map(listedStream));
+      }
       case 'DELETE eventsub/subscriptions':
         return this.subscriptions.delete(url.searchParams.get('id') ?? '')
           ? answer(204, null)
@@ -150,6 +173,25 @@ export class TwitchStandIn {
     return answer(200, { data, pagination, ...this.costs() });
   }
 }
+
+/** A stream as the API lists it. */
+const listedStream = ([userId, stream]: [string, ListedStream]) => ({
+  id: stream.id,
+  user_id: userId,
+  user_login: `channel_${userId}`,
+  user_name: `Channel_${userId}`,
+  game_id: stream.gameId,
+  game_name: stream.gameName,
+  type: 'live',
+  title: stream.title,
+  viewer_count: 12,
+  started_at: stream.startedAt.toISOString().replace(/\.\d+Z$/, 'Z'),
+  language: 'en',
+  thumbnail_url: 'https://static-cdn.jtvnw.net/previews-ttv/fixture-{width}x{height}.jpg',
+  tag_ids: [],
+  tags: [],
+  is_mature: false,
+});
 
 /** A subscription as the API shows it: never its secret. */
 const listed = ({ callback, secret: _secret, ...rest }: KeptSubscription) => ({

@@ -155,7 +155,14 @@ describe('reading EventSub messages (plan 10.1, 10.6)', () => {
     expect(event(EVENTSUB.channelUpdate())).toEqual({
       type: 'channel.update',
       userId: FIXTURE_CHANNEL.id,
+      title: 'Night one, lights off',
+      categoryId: '900001',
       at: NOW,
+    });
+    // A channel may have neither.
+    expect(event(EVENTSUB.channelUpdate({ title: '', categoryId: '' }))).toMatchObject({
+      title: '',
+      categoryId: null,
     });
     for (const gone of [false, true]) {
       expect(event(EVENTSUB.authorizationRevoke({ gone }))).toEqual({
@@ -202,6 +209,7 @@ describe('reading EventSub messages (plan 10.1, 10.6)', () => {
       EVENTSUB.streamOffline(),
       EVENTSUB.streamOffline({ streamId: null }),
       EVENTSUB.channelUpdate(),
+      EVENTSUB.channelUpdate({ categoryId: '' }),
       EVENTSUB.authorizationRevoke(),
       EVENTSUB.revocation('stream.offline', 'notification_failures_exceeded'),
     ].map((body) => {
@@ -211,10 +219,10 @@ describe('reading EventSub messages (plan 10.1, 10.6)', () => {
     });
     const stored = events.map((event) => ({ type: event.type, payload: storedTwitchEvent(event) }));
     expect(stored.map(({ type, payload }) => readStoredTwitchEvent(type, payload))).toEqual(events);
-    // The stream's title, category and ID, and the channel's name, are not in any of them.
+    // The channel's name, its language and labels, and what its category is called are in none.
     const text = JSON.stringify(stored);
-    for (const kept of ['Night one', '900001', 'Horror', FIXTURE_CHANNEL.name]) {
-      expect(text).not.toContain(kept);
+    for (const word of [FIXTURE_CHANNEL.name, FIXTURE_CHANNEL.login, 'Mature', 'Horror']) {
+      expect(text).not.toContain(word);
     }
     expect(stored[0]?.payload).toEqual({
       sent_at: NOW.toISOString(),

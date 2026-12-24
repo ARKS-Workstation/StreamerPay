@@ -98,7 +98,8 @@ export type TwitchEvent = { at: Date } & (
   | { type: 'stream.online'; userId: string; startedAt: Date }
   /** Twitch has named the stream that ended since June 2026. */
   | { type: 'stream.offline'; userId: string; streamId: string | null }
-  | { type: 'channel.update'; userId: string }
+  /** The channel's title and category now, whether it is live or not. */
+  | { type: 'channel.update'; userId: string; title: string; categoryId: string | null }
   | { type: 'user.authorization.revoke'; userId: string }
   /** Twitch ended one of our subscriptions; the reason is the status it now has. */
   | { type: 'revocation'; subscriptionId: string; reason: string }
@@ -139,7 +140,10 @@ function readEvent(type: string, value: unknown, at: Date): TwitchEvent | null {
     }
     case 'stream.offline':
       return { type, userId, streamId: id(raw.id), at };
-    case 'channel.update':
+    case 'channel.update': {
+      const title = typeof raw.title === 'string' ? raw.title : '';
+      return { type, userId, title, categoryId: id(raw.category_id), at };
+    }
     case 'user.authorization.revoke':
       return { type, userId, at };
     default:
@@ -149,8 +153,8 @@ function readEvent(type: string, value: unknown, at: Date): TwitchEvent | null {
 
 /**
  * What is stored of an event until it has been handled: these fields, under Twitch's own names,
- * and nothing else. A channel's title and category are left out, because they are about whatever
- * is being played.
+ * and nothing else. A `channel.update` says what is being played, so one that is about another
+ * game must never get as far as this (10.6): the api drops it first.
  */
 export function storedTwitchEvent(event: TwitchEvent): Record<string, string> {
   const sent = { sent_at: event.at.toISOString() };
@@ -169,7 +173,12 @@ export function storedTwitchEvent(event: TwitchEvent): Record<string, string> {
         ...(event.streamId ? { id: event.streamId } : {}),
       };
     case 'channel.update':
-      return { ...sent, broadcaster_user_id: event.userId };
+      return {
+        ...sent,
+        broadcaster_user_id: event.userId,
+        title: event.title,
+        category_id: event.categoryId ?? '',
+      };
     case 'user.authorization.revoke':
       return { ...sent, user_id: event.userId };
     case 'revocation':

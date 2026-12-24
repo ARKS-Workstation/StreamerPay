@@ -477,8 +477,10 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
         VALUES (${streamer.creatorId}, 'twitch', true, ${START})
       `;
       await sql`
-        INSERT INTO streams (creator_id, platform, platform_stream_id, started_at, evidence)
-        VALUES (${streamer.creatorId}, 'twitch', ${`stream-${n}`}, ${START}, '{}')
+        INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id,
+                             started_at, evidence)
+        VALUES (${streamer.creatorId}, 'twitch', ${streamer.userId}, ${`stream-${n}`}, ${START},
+                '{}')
       `;
     });
 

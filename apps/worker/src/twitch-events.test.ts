@@ -115,7 +115,7 @@ describe('handling stored Twitch events (plan 3.3, 10.6)', () => {
   });
 
   it('is done with an event nobody handles, or that cannot be read', async () => {
-    await store('msg-3', { type: 'channel.update', userId: USER, at: NOW });
+    await store('msg-3', { type: 'user.authorization.revoke', userId: USER, at: NOW });
     await run('msg-3', {});
     await storeProviderEvent(sql, {
       provider: 'twitch',

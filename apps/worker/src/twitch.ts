@@ -13,7 +13,8 @@ import {
   type EventSubDeps,
 } from './eventsub';
 import { enqueue, type JobDefinition } from './jobs';
-import { twitchEventJob, twitchEventPruneJob } from './twitch-events';
+import { handleOffline, handleOnline, handleUpdate } from './streams';
+import { twitchEventJob, twitchEventPruneJob, type TwitchEventHandlers } from './twitch-events';
 
 export interface TwitchMonitoringDeps {
   env: TwitchMonitoringEnvironment;
@@ -23,6 +24,18 @@ export interface TwitchMonitoringDeps {
   boss: PgBoss;
   alerter: Alerter;
   log: Logger;
+}
+
+/** What we do about each event that Twitch sends us. */
+export function twitchEventHandlers(deps: EventSubDeps): TwitchEventHandlers {
+  const clock = deps.clock ?? (() => new Date());
+  return {
+    'stream.online': (event) => handleOnline(deps, event, clock()),
+    'channel.update': (event) => handleUpdate(deps, event, clock()),
+    'stream.offline': (event) => handleOffline(deps, event, clock()),
+    'user.authorization.revoke': (event) => handleAuthorizationRevoke(deps, event, clock()),
+    revocation: (event) => handleRevocation(deps, event, clock()),
+  };
 }
 
 /**
@@ -65,11 +78,7 @@ export function twitchJobs({
   const eventSub: EventSubDeps = { sql, helix, alerter, clientId, callback, secret };
   const eventJob = twitchEventJob({
     sql,
-    handlers: {
-      'user.authorization.revoke': (event) =>
-        handleAuthorizationRevoke(eventSub, event, new Date()),
-      revocation: (event) => handleRevocation(eventSub, event, new Date()),
-    },
+    handlers: twitchEventHandlers(eventSub),
     again: (payload, requestId, startAfterSeconds) =>
       enqueue(boss, eventJob, payload, requestId, { startAfterSeconds }),
   });
