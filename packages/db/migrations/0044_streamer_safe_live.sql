@@ -7,6 +7,7 @@
 -- know of does not overrule a streamer who turned the mode off during it.
 CREATE FUNCTION streamer_safe_when_live() RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF NOT (NEW.is_live OR coalesce(NEW.maybe_live_until > now(), false)) THEN

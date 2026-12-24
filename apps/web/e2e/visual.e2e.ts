@@ -426,6 +426,10 @@ for (const theme of ['dark', 'light'] as const) {
         if (shot.ready && width >= shot.ready.from)
           await expect(page.locator(shot.ready.selector)).toBeVisible();
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        // A picture that cannot load has given way to what stands in for it.
+        await page.waitForFunction(() =>
+          [...document.images].every((image) => !image.complete || image.naturalWidth > 0),
+        );
         const file = `${name}-${width}-${theme}.png`;
         const compared = {
           animations: 'disabled',
