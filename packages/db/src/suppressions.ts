@@ -44,12 +44,22 @@ export async function recipientState(
   preferences: EmailPreferences;
   /** The address is a creator's whose pause (`creators.paused_until`, T32) is not over. */
   paused: boolean;
+  /**
+   * When they last unsubscribed. The suppression keeps the first time; every one after it turns
+   * the switches off again.
+   */
+  unsubscribedAt: Date | null;
 }> {
   let normalized: string;
   try {
     normalized = normalizeEmail(email);
   } catch {
-    return { suppression: 'manual', preferences: NO_CHOICES, paused: false };
+    return {
+      suppression: 'manual',
+      preferences: NO_CHOICES,
+      paused: false,
+      unsubscribedAt: null,
+    };
   }
   const [row] = await sql<
     {
@@ -58,9 +68,14 @@ export async function recipientState(
       nudges: boolean | null;
       recaps: boolean | null;
       paused: boolean;
+      unsubscribed_at: Date | null;
     }[]
   >`
     SELECT s.reason, p.lead_mail, p.nudges, p.recaps,
+           CASE WHEN s.reason = 'unsubscribe' THEN greatest(
+             s.created_at,
+             CASE WHEN NOT (p.lead_mail OR p.nudges OR p.recaps) THEN p.updated_at END
+           ) END AS unsubscribed_at,
            EXISTS (
              SELECT 1 FROM users u JOIN creators c ON c.user_id = u.id
              WHERE u.email_normalized = a.email_normalized AND u.deleted_at IS NULL
@@ -78,6 +93,7 @@ export async function recipientState(
       recaps: row?.recaps ?? null,
     },
     paused: row?.paused ?? false,
+    unsubscribedAt: row?.unsubscribed_at ?? null,
   };
 }
 

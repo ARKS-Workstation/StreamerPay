@@ -357,6 +357,7 @@ test('no console page is wider than a phone', async ({ browser }) => {
     '/console/queue/decided',
     '/console/leads',
     '/console/messages',
+    '/console/messages/answers',
     '/console/switches',
     '/console/games',
     '/console/settings',

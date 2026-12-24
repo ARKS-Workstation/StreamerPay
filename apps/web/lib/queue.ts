@@ -1,5 +1,8 @@
 import {
+  DecisionRefused,
   decideQueueItem,
+  getQueueItem,
+  letterStart,
   liveEvidence,
   QUEUE_KINDS,
   QueueError,
@@ -7,24 +10,38 @@ import {
   type DetailSources,
   type EvidenceFormat,
   type EvidenceSection,
+  type LetterStart,
+  type LetterToSend,
   type QueueItem,
   type QueueItemDetail,
   type QueueKinds,
   type QueueOutcome,
+  type TransactionalQueue,
 } from '@sp/db';
-import { loadKeyrings, type Keyring } from '@sp/domain';
+import {
+  acceptRequestId,
+  ANSWER_MAX,
+  ANSWER_SUBJECT_MAX,
+  loadKeyrings,
+  REQUEST_ID_HEADER,
+  type Keyring,
+} from '@sp/domain';
 import { formatMoney, type DateContext } from '@sp/ui/format';
 import { z } from 'zod';
 
+import { describeFinding } from '../chrome/letter-copy';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { webSql } from './db';
+import { webOurHosts } from './env';
 import { errorResponse } from './http';
+import { checkLetter, type LetterProblem } from './letters';
+import { webMessageQueue } from './message-queue';
 
 /**
  * The console's queue (plan 14.2, P36, design 7.2 Queue split view): how an item reads to the
- * founder looking at it, from its kind's own definition (`QUEUE_KINDS` in @sp/db), and the route
- * that decides one. Everything here is plain text for the page to show as text: strangers write
- * most of it.
+ * founder looking at it, from its kind's own definition (`QUEUE_KINDS` in @sp/db), and the routes
+ * that check a founder's email and decide an item. Everything here is plain text for the page to
+ * show as text: strangers write most of it.
  */
 
 /** How this founder reads money and dates. */
@@ -122,6 +139,19 @@ export interface QueueItemView {
   sections: readonly EvidenceSection[];
   /** Empty once the item is decided. */
   decisions: readonly DecisionView[];
+  /** The email that one of the decisions sends; null when none does. */
+  letter: LetterView | null;
+}
+
+/** An email that a founder writes, as they start it. */
+export interface LetterView extends Pick<
+  LetterStart,
+  'to' | 'subject' | 'text' | 'signature' | 'notes' | 'waiting'
+> {
+  /** The decision that sends it. */
+  decision: string;
+  /** Why it cannot be sent: there is then nothing to write, and no decision that sends it. */
+  blocked: string | null;
 }
 
 /** Everything the detail shows about an item. */
@@ -182,29 +212,58 @@ export function queueItemView(
                 }
               : null,
           })),
+    letter: null,
   };
 }
 
 let sealing: Keyring | undefined;
+const webSealing = (): Keyring => (sealing ??= loadKeyrings().sealing);
 
-const webSources = (): DetailSources => {
-  sealing ??= loadKeyrings().sealing;
-  return { sql: webSql(), sealing };
-};
+const webSources = (): DetailSources => ({ sql: webSql(), sealing: webSealing() });
 
 /**
- * `queueItemView`, after what the item's kind reads as a founder opens it: the words of a reply,
- * say, which the queue itself never holds.
+ * `queueItemView`, with what the item's kind reads as a founder opens it: the words of a reply,
+ * say, which the queue itself never holds, and the draft of an answer to it.
  */
 export async function openedItemView(
   item: QueueItemDetail,
   format: EvidenceFormat,
+  founder: { id: string; now?: Date },
   sources: DetailSources = webSources(),
   kinds: QueueKinds = QUEUE_KINDS,
 ): Promise<QueueItemView> {
-  const live = await liveEvidence(sources, item, kinds);
   const view = queueItemView(item, format, kinds);
-  return { ...view, sections: [...live, ...view.sections] };
+  const [live, letter] = await Promise.all([
+    liveEvidence(sources, item, kinds),
+    item.outcome
+      ? null
+      : letterStart(sources, item, { id: founder.id, now: founder.now ?? new Date() }, kinds),
+  ]);
+  const sections = [...live, ...view.sections];
+  const sends = letter && view.decisions.some(({ name }) => name === letter.decision);
+  if (!sends) return { ...view, sections };
+  const { decision, start } = letter;
+  const { to, subject, text, signature, notes, waiting, blocked, rejected } = start;
+  return {
+    ...view,
+    sections: [
+      ...sections,
+      ...(rejected
+        ? [
+            {
+              heading: 'Claude’s draft, not used',
+              text: rejected.text,
+              rows: rejected.problems.map((problem) => ({
+                label: 'Problem',
+                value: { text: describeFinding(problem) },
+              })),
+            },
+          ]
+        : []),
+    ],
+    decisions: view.decisions.filter(({ name }) => !blocked || name !== decision),
+    letter: { decision, to, subject, text, signature, notes, waiting, blocked },
+  };
 }
 
 /** The item to open after this one: the next in the list, or the one before the last. */
@@ -220,13 +279,47 @@ const STATUS = {
   unknown_decision: 422,
   reason_needed: 422,
   choice_needed: 422,
+  letter_needed: 422,
 } as const;
 
 const decisionName = z.string().min(1).max(40);
 
-/** The queue's route, for `app/console/api/queue`. */
+/** What a founder typed; `checkLetter` cleans it and says what is wrong with it. */
+const letterFields = {
+  subject: z.string().max(ANSWER_SUBJECT_MAX),
+  text: z.string().max(ANSWER_MAX),
+  signature: z.string().max(100),
+};
+
+/** What the queue's routes use beside the console's own. */
+export interface QueueDeps extends ConsoleDeps {
+  /** Opens what people wrote to us, and seals what founders answer. */
+  sealing: Keyring;
+  /** Takes the email that goes out with a decision. */
+  queue: () => Promise<TransactionalQueue>;
+}
+
+const webQueueDeps = (): QueueDeps => ({
+  ...webConsoleDeps(),
+  sealing: webSealing(),
+  queue: webMessageQueue,
+});
+
+/** An email that cannot go as the founder wrote it, or that they have not looked at as it is now. */
+class LetterRefused extends Error {
+  constructor(
+    readonly code: 'letter_refused' | 'letter_changed' | 'letter_unsure',
+    message: string,
+    readonly problems: readonly LetterProblem[] = [],
+  ) {
+    super(message);
+    this.name = 'LetterRefused';
+  }
+}
+
+/** The queue's routes, for `app/console/api/queue`. */
 export function queueRoutes(
-  getDeps: () => ConsoleDeps = webConsoleDeps,
+  getDeps: () => QueueDeps = webQueueDeps,
   kinds: QueueKinds = QUEUE_KINDS,
 ) {
   const message = (error: QueueError): string => {
@@ -242,12 +335,96 @@ export function queueRoutes(
         return 'Say why, for the audit log.';
       case 'choice_needed':
         return 'Pick an answer first.';
+      case 'letter_needed':
+        return 'Write the email first.';
       default:
         return 'This item does not offer that decision.';
     }
   };
+  const now = (deps: QueueDeps) => (deps.clock ?? (() => new Date()))();
+  const json = (body: object, status = 200) =>
+    Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+  /** What a decision that cannot be made is answered with. */
+  const refusal = (request: Request, error: unknown): Response => {
+    if (error instanceof QueueError) {
+      return errorResponse(request, STATUS[error.code], error.code, message(error));
+    }
+    if (error instanceof DecisionRefused) {
+      return errorResponse(request, 409, 'refused', error.message);
+    }
+    if (error instanceof LetterRefused) {
+      const problems = error.problems.map(({ field, ...finding }) => ({
+        field,
+        says: describeFinding(finding),
+      }));
+      return json(
+        { error: { code: error.code, message: error.message, problems } },
+        error.code === 'letter_changed' ? 409 : 422,
+      );
+    }
+    throw error;
+  };
+
+  /** The email as it would go out now to whoever the item is about. */
+  const readLetter = async (
+    deps: QueueDeps,
+    id: string,
+    decision: string,
+    typed: { subject: string; text: string; signature: string },
+    founderId: string,
+  ) => {
+    const item = await getQueueItem(deps.sql, id);
+    if (!item) throw new QueueError('not_found', 'no such queue item');
+    if (item.outcome) throw new QueueError('already_decided', 'decided already', item.outcome);
+    const at = now(deps);
+    const letter = await letterStart(deps, item, { id: founderId, now: at }, kinds);
+    if (letter?.decision !== decision) {
+      throw new QueueError('unknown_decision', 'this decision sends no email');
+    }
+    const { start } = letter;
+    if (start.blocked) throw new DecisionRefused(start.blocked);
+    const checked = checkLetter(typed, start, { ourHosts: webOurHosts(), now: at });
+    if (!checked.ok) {
+      throw new LetterRefused('letter_refused', 'It can’t go out like this.', checked.problems);
+    }
+    return { to: start.to, ...checked };
+  };
+
   return {
-    /** POST `{ decision, choice?, reason? }`: decides an item once, audited. */
+    /**
+     * POST `{ decision, subject, text, signature }`: the email a decision would send, as it would
+     * go out, or what is wrong with it. It sends nothing and changes nothing. `seen` stands for
+     * exactly this email: sending it takes that back.
+     */
+    letter: (request: Request, id: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(
+          request,
+          z.strictObject({ decision: decisionName, ...letterFields }),
+        );
+        if (!body.ok) return body.response;
+        const { decision, ...typed } = body.value;
+        try {
+          const { to, letter, doubts, seen } = await readLetter(
+            deps,
+            id,
+            decision,
+            typed,
+            founder.userId,
+          );
+          return json({ to, ...letter, doubts: doubts.map(describeFinding), seen });
+        } catch (error) {
+          return refusal(request, error);
+        }
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ decision, choice?, reason?, letter? }`: decides an item once, audited. A decision
+     * that sends an email takes the one the founder looked at last (`seen`), and `sure` when the
+     * check still doubts something in it.
+     */
     decide: (request: Request, id: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
         const deps = getDeps();
@@ -257,29 +434,50 @@ export function queueRoutes(
             decision: decisionName,
             choice: decisionName.optional(),
             reason: plainText(500).optional(),
+            letter: z
+              .strictObject({ ...letterFields, seen: z.string().max(100), sure: z.boolean() })
+              .optional(),
           }),
         );
         if (!body.ok) return body.response;
+        const { decision, choice, reason, letter: typed } = body.value;
         try {
+          let letter: LetterToSend | null = null;
+          if (typed) {
+            const read = await readLetter(deps, id, decision, typed, founder.userId);
+            if (read.seen !== typed.seen) {
+              throw new LetterRefused(
+                'letter_changed',
+                'This email isn’t the one you looked at. Close this and look again.',
+              );
+            }
+            if (read.doubts.length > 0 && !typed.sure) {
+              throw new LetterRefused('letter_unsure', 'Say that it’s right first.');
+            }
+            letter = {
+              ...read.letter,
+              accepted: [...new Set(read.doubts.map(({ kind }) => kind))],
+              queue: await deps.queue(),
+              sealing: deps.sealing,
+              requestId: acceptRequestId(request.headers.get(REQUEST_ID_HEADER)),
+            };
+          }
           const outcome = await decideQueueItem(
             deps.sql,
             id,
             {
               founderId: founder.userId,
-              decision: body.value.decision,
-              choice: body.value.choice ?? null,
-              reason: body.value.reason ?? null,
-              now: (deps.clock ?? (() => new Date()))(),
+              decision,
+              choice: choice ?? null,
+              reason: reason ?? null,
+              letter,
+              now: now(deps),
             },
             kinds,
           );
-          return Response.json(
-            { id, decision: outcome.decision, at: outcome.at.toISOString() },
-            { headers: { 'Cache-Control': 'no-store' } },
-          );
+          return json({ id, decision: outcome.decision, at: outcome.at.toISOString() });
         } catch (error) {
-          if (!(error instanceof QueueError)) throw error;
-          return errorResponse(request, STATUS[error.code], error.code, message(error));
+          return refusal(request, error);
         }
       }, getDeps)(request, {}),
   };

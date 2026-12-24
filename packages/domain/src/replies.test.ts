@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { generateKeyEntry, parseKeyring } from './keys';
 import { FOUNDER_REASONS } from './model-answers';
 import {
+  ANSWER_TOPICS,
   keptClassification,
   quotedRecipients,
   REPLY_CATEGORIES,
   REPLY_TOPICS,
   replyActions,
   SENDER_CHECKS,
+  wantsDraft,
   withoutLinkTokens,
   type ReplyActions,
   type ReplyCategory,
@@ -297,6 +299,52 @@ describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('which replies get a draft of an answer (plan 11.3, P22)', () => {
+  const sorted = (
+    category: ReplyCategory,
+    topics: ReplyClassification['question_topics'] = [],
+  ) => ({
+    category,
+    question_topics: topics,
+  });
+
+  it('are questions from people we may write to, about what the answer bank can hold', () => {
+    for (const from of ['lead', 'creator'] as const) {
+      for (const category of REPLY_CATEGORIES) {
+        expect({
+          category,
+          draft: wantsDraft({ sorted: sorted(category), label: null, from }),
+        }).toEqual({ category, draft: category === 'question' });
+      }
+      for (const topic of REPLY_TOPICS) {
+        const about = sorted('question', ['earnings', topic]);
+        expect({ topic, draft: wantsDraft({ sorted: about, label: null, from }) }).toEqual({
+          topic,
+          draft: !['money_dispute', 'legal', 'press'].includes(topic),
+        });
+      }
+      expect(wantsDraft({ sorted: null, label: null, from })).toBe(false);
+    }
+    expect(
+      REPLY_TOPICS.filter((topic) => !(ANSWER_TOPICS as readonly string[]).includes(topic)),
+    ).toEqual(['money_dispute', 'legal', 'press']);
+  });
+
+  it('are whatever a founder says is a question, and nothing they say is something else', () => {
+    for (const label of REPLY_CATEGORIES) {
+      for (const about of [null, sorted('hostile', ['legal']), sorted('question', ['payouts'])]) {
+        expect(wantsDraft({ sorted: about, label, from: 'lead' })).toBe(label === 'question');
+      }
+    }
+  });
+
+  it('are never those of somebody we do not know (T29)', () => {
+    for (const label of [null, ...REPLY_CATEGORIES]) {
+      expect(wantsDraft({ sorted: sorted('question'), label, from: 'unknown' })).toBe(false);
     }
   });
 });

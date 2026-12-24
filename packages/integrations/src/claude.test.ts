@@ -94,10 +94,16 @@ describe('asking Claude (plan 11.3, P23)', () => {
     );
   });
 
-  it('works harder on a draft than on sorting', async () => {
+  it('works harder on a draft than on sorting, and waits longer for a longer answer', async () => {
     const { claude, requests } = setUp(CLAUDE_ANSWERS.answered);
     await claude.ask({ ...task, call: 'draft' }, {});
-    expect(requests[0]?.body.output_config).toMatchObject({ effort: 'medium' });
+    await claude.ask({ ...task, maxTokens: 8_000 }, {});
+    expect(requests.map((request) => request.body.output_config)).toMatchObject([
+      { effort: 'medium' },
+      { effort: 'low' },
+    ]);
+    const seconds = requests.map((request) => request.headers.get('x-stainless-timeout'));
+    expect(seconds).toEqual(['30', '120']);
   });
 
   it('sends it nowhere else and prints none of it, whatever the environment says', async () => {

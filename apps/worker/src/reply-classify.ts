@@ -1,9 +1,11 @@
 import {
   approvedSequenceVariants,
+  askForDraft,
   closeLead,
   getReply,
   keepChannel,
   lockReply,
+  questionToFounders,
   queueMessage,
   recipientState,
   recordReplyEngaged,
@@ -16,6 +18,7 @@ import {
   replySignInKey,
   replyToFounders,
   openReplyWords,
+  reviveDrafts,
   saveClassification,
   SEND_WINDOW_HOURS,
   settleReply,
@@ -33,6 +36,7 @@ import {
   founderReason,
   replyActions,
   sendPolicy,
+  wantsDraft,
   type Keyring,
   type Logger,
   type ReplyActions,
@@ -40,6 +44,7 @@ import {
 import { ClaudeApiError, classifyReply, type Claude } from '@sp/integrations';
 import type postgres from 'postgres';
 
+import { claudeAnswers, claudeFailed, refusedByApi } from './claude-alert';
 import { defineJob } from './jobs';
 import { withoutRow } from './replies';
 import { pickVariant, usableVariants } from './sequence';
@@ -47,7 +52,8 @@ import { pickVariant, usableVariants } from './sequence';
 /**
  * What follows from a stored reply (plan 11.3 steps 3 to 5, P22, P23). `reply-classify` asks Claude
  * what the person wants, then acts on it. `reply-actions` does every minute what is still due: what
- * goes with the category a founder gave a reply, and what waited or failed before.
+ * goes with the category a founder gave a reply, and what waited or failed before. A question gets a
+ * draft of an answer from `reply-draft` while it waits for a founder.
  *
  * Claude only sorts. `replyActions` says what each category leads to, and `actOnReply` does it in
  * one transaction with the reply locked, so a repeated job, or two at once, do it once. Whatever
@@ -60,14 +66,12 @@ export const REPLY_ACTIONS_JOB = 'reply-actions';
 /** Replies acted on per run. */
 export const REPLY_ACTIONS_BATCH = 500;
 
-/** The alert raised while Claude refuses our requests, or a reply was given up on (plan 3.8). */
-export const CLAUDE_ALERT = 'claude_unavailable';
 /** The alert raised while leads wait for an approved sign-in reply. */
 export const REPLY_WAITING_ALERT = `reply_waiting:${REPLY_SIGN_IN_STEP}`;
 
 export interface ReplyActionDeps {
   sql: postgres.Sql;
-  /** Queues the send job in the same transaction as the message row. */
+  /** Queues the send job and the draft job, each in the transaction that writes its row. */
   queue: TransactionalQueue;
   sealing: Keyring;
   alerter: Alerter;
@@ -130,13 +134,17 @@ export async function actOnReply(
       if (answer === 'answering' || answer === 'waiting') return answer;
       founder = answer === 'answered' ? null : answer.founder;
     }
-    // A founder who has seen a reply is not asked about it again.
+    const question = wantsDraft({ sorted: classification, label, from: reply.from });
+    if (question) await askForDraft(tx, deps.queue, id, { requestId, now });
     if (founder && !label) {
       await replyToFounders(tx, reply, founder, now);
       return 'founder';
     }
+    // A founder who has seen a reply is not asked about it again, except for the answer to what
+    // they say is a question.
+    if (question) await questionToFounders(tx, reply, now);
     await settleReply(tx, id, now);
-    return 'settled';
+    return question ? 'founder' : 'settled';
   });
 }
 
@@ -247,10 +255,6 @@ async function leaveUnsorted(
   });
 }
 
-/** Whether the API refused what we sent, which no later try can change. */
-const refusedByApi = ({ status }: ClaudeApiError): boolean =>
-  status !== null && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-
 /**
  * Sorts a stored reply and acts on it. Claude is asked outside any transaction, and its answer is
  * kept before it is acted on, so an action that fails is tried again without asking twice. While
@@ -281,20 +285,11 @@ export async function classifyStoredReply(
     const outcome = context.lastTry
       ? await leaveUnsorted(deps, id, 'Claude could not be reached, so nobody has read it')
       : null;
-    if (outcome || refusedByApi(error)) {
-      await deps.alerter.raise({
-        key: CLAUDE_ALERT,
-        title: 'Claude does not answer, so replies wait for a founder',
-        detail: {
-          answer: error.message,
-          fix: 'Check the API key and the credit in the Claude Console. Replies that nobody sorted are in the queue.',
-        },
-      });
-    }
+    if (outcome || refusedByApi(error)) await claudeFailed(deps.alerter, error);
     if (!outcome) throw error;
     return outcome;
   }
-  await deps.alerter.clear(CLAUDE_ALERT);
+  await claudeAnswers(deps.alerter);
   if (answer.status === 'unanswered') {
     return leaveUnsorted(deps, id, FOUNDER_REASONS[answer.founder]);
   }
@@ -303,8 +298,8 @@ export async function classifyStoredReply(
 }
 
 /**
- * Does what is still due on replies, and gives the founders those whose job was lost. One that
- * fails does not stop the others: the failures are thrown together at the end.
+ * Does what is still due on replies and their drafts, and gives the founders those whose job was
+ * lost. One that fails does not stop the others: the failures are thrown together at the end.
  */
 export async function runReplyActions(
   deps: ReplyActionDeps,
@@ -327,6 +322,10 @@ export async function runReplyActions(
   );
   await each(await repliesForgotten(deps.sql, clockOf(deps)), (id) =>
     leaveUnsorted(deps, id, 'Sorting it failed on our side, so nobody has read it'),
+  );
+
+  await reviveDrafts(deps.sql, deps.queue, { requestId, now: clockOf(deps) }).catch(
+    (error: unknown) => failures.push(withoutRow(error)),
   );
 
   if (counts.waiting) {

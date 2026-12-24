@@ -1,4 +1,4 @@
-import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
+import { getTableConfig, PgArray, PgTable, type PgColumn } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
 import { useMigratedDatabase } from './test-helpers';
@@ -11,7 +11,6 @@ const UDT: Record<string, string> = {
   PgText: 'text',
   PgTimestamp: 'timestamptz',
   PgBoolean: 'bool',
-  PgArray: '_text',
   PgBigInt64: 'int8',
   PgBigInt53: 'int8',
   PgInteger: 'int4',
@@ -20,6 +19,12 @@ const UDT: Record<string, string> = {
   PgJsonb: 'jsonb',
   PgDateString: 'date',
   PgDate: 'date',
+};
+
+const udtOf = (column: PgColumn): string => {
+  if (column instanceof PgArray) return `_${udtOf(column.baseColumn as PgColumn)}`;
+  if (column.columnType === 'PgCustomColumn') return column.getSQLType();
+  return UDT[column.columnType] ?? column.columnType;
 };
 
 const tables: PgTable[] = Object.values(schema as Record<string, unknown>).filter(
@@ -52,10 +57,7 @@ describe('Drizzle definitions match the migrated database', () => {
         .columns.map((c) => ({
           column_name: c.name,
           is_nullable: c.notNull ? 'NO' : 'YES',
-          udt_name:
-            c.columnType === 'PgCustomColumn'
-              ? c.getSQLType()
-              : (UDT[c.columnType] ?? c.columnType),
+          udt_name: udtOf(c),
         }))
         .sort((a, b) => a.column_name.localeCompare(b.column_name));
       expect(columns).toEqual(expected);

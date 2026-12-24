@@ -46,6 +46,7 @@ import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
 import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
+import { replyDraftJob } from './reply-draft';
 import { resendEventJob } from './resend';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
@@ -122,6 +123,7 @@ const sendJob = messageSendJob({
   templates: MESSAGE_TEMPLATES,
   company,
   origin,
+  ourHosts: ourHosts(backupEnv),
   sealing: keyrings.sealing,
   alerter,
   // A held message that may have reached Resend is checked again later by a new job.
@@ -129,8 +131,8 @@ const sendJob = messageSendJob({
     enqueue(boss, sendJob, { messageId }, requestId, { startAfterSeconds: HOLD_RECHECK_SECONDS }),
 });
 
-// Claude sorts the replies people send us (plan 11.3). The worker runs without a key too: every
-// reply then goes to the founders as it is.
+// Claude sorts the replies people send us and drafts answers to questions (plan 11.3). The worker
+// runs without a key too: every reply then goes to the founders as it is.
 const claude = claudeEnv.ANTHROPIC_API_KEY
   ? claudeClient({
       apiKey: claudeEnv.ANTHROPIC_API_KEY,
@@ -138,10 +140,14 @@ const claude = claudeEnv.ANTHROPIC_API_KEY
       log: (usage) => log.info(usage, 'claude answered'),
     })
   : null;
-if (!claude) log.warn('ANTHROPIC_API_KEY is not set: the founders sort every reply');
+if (!claude) log.warn('ANTHROPIC_API_KEY is not set: the founders sort and answer every reply');
+const draftJob = replyDraftJob({
+  ...{ sql, sealing: keyrings.sealing, alerter, claude },
+  ourHosts: ourHosts(backupEnv),
+});
 const replyDeps = {
   sql,
-  queue: transactionalQueue(boss, [sendJob]),
+  queue: transactionalQueue(boss, [sendJob, draftJob]),
   sealing: keyrings.sealing,
   alerter,
 };
@@ -170,6 +176,8 @@ await registerJobs(
       ...{ env: youTubeEnv, origin, sql, boss, alerter, log },
       ourHosts: ourHosts(backupEnv),
     }),
+    // Before the jobs that queue it.
+    draftJob,
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     queueRulesJob(sql),

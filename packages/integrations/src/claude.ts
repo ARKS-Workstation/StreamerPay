@@ -4,8 +4,8 @@ import {
   CONFIDENCE,
   founderReason,
   type Confidence,
-  type FounderReason,
   type ModelAnswer,
+  type NoAnswerReason,
 } from '@sp/domain';
 import { z } from 'zod';
 
@@ -54,9 +54,12 @@ export interface ClaudeTask<T extends SelfChecked> {
   /** The last word, after the data: what to do with it, and that it is only data. */
   reminder: string;
   answer: z.ZodType<T>;
-  /** The longest answer, the model's thinking included. */
+  /** The longest answer, the model's thinking included; it also sets how long we wait. */
   maxTokens: number;
 }
+
+/** Milliseconds to wait for each token an answer may have: about 65 of them a second. */
+const MS_PER_TOKEN = 15;
 
 /** What a call used, for the log: never a word of what was asked or answered. */
 export interface ClaudeUsage {
@@ -84,7 +87,7 @@ export interface ClaudeSettings {
   model: string;
   log: (usage: ClaudeUsage) => void;
   fetch?: typeof globalThis.fetch;
-  /** For one attempt. A failed one is tried again twice. */
+  /** For one attempt, instead of what the task's longest answer takes. A failed one is tried twice more. */
   timeoutMs?: number;
 }
 
@@ -135,7 +138,7 @@ export interface Claude {
 }
 
 /** Why there is nothing to read: only `end_turn` means that the answer is whole and in the form. */
-function unanswered(stopReason: string | null): FounderReason | null {
+function unanswered(stopReason: string | null): NoAnswerReason | null {
   switch (stopReason) {
     case 'end_turn':
       return null;
@@ -152,7 +155,6 @@ function unanswered(stopReason: string | null): FounderReason | null {
 export function claudeClient(settings: ClaudeSettings): Claude {
   const client = new Anthropic({
     apiKey: settings.apiKey,
-    timeout: settings.timeoutMs ?? 60_000,
     maxRetries: 2,
     ...(settings.fetch ? { fetch: settings.fetch } : {}),
     // The SDK would take these from the environment, where one variable could send people's mail to
@@ -186,7 +188,10 @@ export function claudeClient(settings: ClaudeSettings): Claude {
             fallbacks: 'default',
             betas: ['server-side-fallback-2026-07-01'],
           },
-          signal ? { signal } : {},
+          {
+            timeout: settings.timeoutMs ?? task.maxTokens * MS_PER_TOKEN,
+            ...(signal ? { signal } : {}),
+          },
         )
         .catch((error: unknown) => {
           throw apiError(error);

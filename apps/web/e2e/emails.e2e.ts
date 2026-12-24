@@ -14,6 +14,7 @@ const SAMPLES = [
   'lead-e1',
   'lead-e2',
   'lead-reply',
+  'answer',
   'note-lead',
   'note-link-fix',
   'code',

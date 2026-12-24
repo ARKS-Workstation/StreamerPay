@@ -8,6 +8,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,15 +16,24 @@ import {
   type ReactNode,
 } from 'react';
 
-import type { DecisionView, QueueRow } from '../lib/queue';
+import type { DecisionView, LetterView, QueueRow } from '../lib/queue';
+import {
+  LetterDialog,
+  LetterFields,
+  showLetter,
+  type LetterErrors,
+  type ShownLetter,
+  type TypedLetter,
+} from './letter';
 import styles from './queue.module.css';
 import { ReasonDialog } from './reason-dialog';
 
 /**
  * The founder queue's interactive parts (design 7.2 Queue split view): its list, the open item's
- * heading, and the footer with that item's decisions. Every item has a page of its own, so the list
- * and the item are always read afresh. What has to outlive a page is kept in the frame around them:
- * what was just decided, where the list was scrolled to, and that the next item takes the focus.
+ * heading, the email a decision of it sends, and the footer with its decisions. Every item has a
+ * page of its own, so the list and the item are always read afresh. What has to outlive a page is
+ * kept in the frame around them: what was just decided, where the list was scrolled to, that the
+ * next item takes the focus, and an email that a founder left half written.
  */
 interface Frame {
   /** An item is opening from inside the queue: what shows next takes the focus. */
@@ -41,11 +51,30 @@ function useFrame(): Frame {
   return frame;
 }
 
+/** What a founder typed into the email of an item, by the item's ID: only what they changed. */
+type Letters = Readonly<Record<string, Partial<TypedLetter>>>;
+
+/** In a context of its own, since it changes with every key. */
+const LettersContext = createContext<{
+  letters: Letters;
+  /** Keeps what was typed for an item; null forgets it. */
+  keep: (id: string, typed: Partial<TypedLetter> | null) => void;
+} | null>(null);
+
 /** Goes around every page of the queue. */
 export function QueueFrame({ children }: { children: ReactNode }) {
   const openingRef = useRef(false);
   const listScrollRef = useRef(0);
+  const [letters, setLetters] = useState<Letters>({});
   const [notice, notify] = useState<{ id: string; text: string } | null>(null);
+  const kept = useMemo(
+    () => ({
+      letters,
+      keep: (id: string, typed: Partial<TypedLetter> | null) =>
+        setLetters(({ [id]: _, ...rest }) => (typed ? { ...rest, [id]: typed } : rest)),
+    }),
+    [letters],
+  );
   return (
     <FrameContext value={useMemo(() => ({ openingRef, listScrollRef, notify }), [])}>
       <div role="status" className={styles.status}>
@@ -56,9 +85,15 @@ export function QueueFrame({ children }: { children: ReactNode }) {
           </p>
         ) : null}
       </div>
-      {children}
+      <LettersContext value={kept}>{children}</LettersContext>
     </FrameContext>
   );
+}
+
+function useLetters() {
+  const kept = useContext(LettersContext);
+  if (!kept) throw new Error('the queue needs its frame');
+  return kept;
 }
 
 /** Gives `ref` the focus when what it holds was opened from inside the queue. */
@@ -191,25 +226,30 @@ async function decide(id: string, body: unknown): Promise<Answer> {
 }
 
 /**
- * The fixed footer (design 7.2): one button per decision the item offers. Each opens a dialog that
- * says what happens, asks why, and repeats the verb. After a decision the next item opens; when
- * someone else decided first, the dialog says so and the item then shows their decision.
+ * The email that a decision sends, if one does, and the fixed footer (design 7.2) with one button
+ * per decision the item offers. Each opens a dialog that says what happens and repeats the verb: it
+ * asks why, or shows the email as it goes out. After a decision the next item opens; when someone
+ * else decided first, the dialog says so and the item then shows their decision.
  */
-export function QueueFooter({
+export function QueueDecisions({
   id,
   title,
   decisions,
+  letter,
   next,
 }: {
   id: string;
   title: string;
   decisions: readonly DecisionView[];
+  letter: LetterView | null;
   /** The item to open after this one. */
   next: string | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const { openingRef, notify } = useFrame();
+  const { letters, keep } = useLetters();
+  const formId = useId();
   const [deciding, setDeciding] = useState<DecisionView | null>(null);
   const [open, setOpen] = useState(false);
   const [answer, setAnswer] = useState('');
@@ -218,6 +258,70 @@ export function QueueFooter({
   const decidedElsewhere = useRef(false);
   const primary = decisions.find((decision) => !decision.destructive)?.name;
   const chosen = deciding?.choice?.options.find((option) => option.value === answer);
+
+  // A field nobody touched takes the draft when it comes.
+  const edits = letters[id] ?? {};
+  const [letterErrors, setLetterErrors] = useState<LetterErrors>({});
+  const [letterError, setLetterError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [shown, setShown] = useState<ShownLetter | null>(null);
+  const [showing, setShowing] = useState(false);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const typed: TypedLetter = {
+    subject: edits.subject ?? letter?.subject ?? '',
+    text: edits.text ?? letter?.text ?? '',
+    signature: edits.signature ?? letter?.signature ?? '',
+  };
+  const sending = decisions.find((decision) => decision.name === letter?.decision);
+  const type = (change: Partial<TypedLetter>) => {
+    keep(id, { ...edits, ...change });
+    setLetterErrors((errors) =>
+      Object.fromEntries(Object.entries(errors).filter(([field]) => !(field in change))),
+    );
+    setLetterError(null);
+  };
+  const takeDraft = () => {
+    const { text: _, ...rest } = edits;
+    keep(id, rest);
+    setLetterErrors({});
+  };
+  const check = async () => {
+    if (!sending || checking) return;
+    setChecking(true);
+    setLetterErrors({});
+    setLetterError(null);
+    const answer = await showLetter(id, sending.name, typed);
+    setChecking(false);
+    if (answer.ok) {
+      setShown(answer.letter);
+      setShowing(true);
+      return;
+    }
+    setLetterErrors(answer.errors);
+    if (Object.keys(answer.errors).length === 0) setLetterError(answer.message);
+    if (answer.decided) router.refresh();
+  };
+
+  /** Records a decision and opens the next item, or says why it was not taken. */
+  const submit = async (decision: DecisionView, body: object): Promise<string | undefined> => {
+    const result = await decide(id, { decision: decision.name, ...body });
+    if (!result.ok) {
+      decidedElsewhere.current = result.decided;
+      return result.message;
+    }
+    setLeaving(true);
+    keep(id, null);
+    notify({ id, text: decision.done });
+    openingRef.current = true;
+    const target = next ? `/console/queue/${next}` : '/console/queue';
+    if (target !== pathname) router.push(target);
+    router.refresh();
+    return undefined;
+  };
+  // The item changed under this founder: show it as it is now.
+  const closed = () => {
+    if (decidedElsewhere.current) router.refresh();
+  };
 
   const start = (decision: DecisionView) => {
     setAnswer(decision.choice?.initial ?? '');
@@ -231,43 +335,66 @@ export function QueueFooter({
       setAnswerMissing(true);
       return false;
     }
-    const result = await decide(id, {
-      decision: deciding.name,
+    return submit(deciding, {
       ...(chosen ? { choice: chosen.value } : {}),
       ...(reason ? { reason } : {}),
     });
-    if (!result.ok) {
-      decidedElsewhere.current = result.decided;
-      return result.message;
-    }
-    setLeaving(true);
-    notify({ id, text: deciding.done });
-    openingRef.current = true;
-    const target = next ? `/console/queue/${next}` : '/console/queue';
-    if (target !== pathname) router.push(target);
-    router.refresh();
-    return undefined;
   };
 
   return (
-    <div className={styles.footer} data-queue-footer="">
-      {decisions.map((decision) => (
-        <Button
-          key={decision.name}
-          variant={decision.name === primary ? 'primary' : 'secondary'}
-          loading={leaving}
-          onClick={() => start(decision)}
-        >
-          {decision.label}
-        </Button>
-      ))}
+    <>
+      {letter && sending ? (
+        <LetterFields
+          formId={formId}
+          letter={letter}
+          typed={typed}
+          errors={letterErrors}
+          error={letterError}
+          onType={type}
+          onUseDraft={takeDraft}
+          onSubmit={() => void check()}
+        />
+      ) : null}
+      <div className={styles.footer} data-queue-footer="">
+        {decisions.map((decision) => (
+          <Button
+            key={decision.name}
+            variant={decision.name === primary ? 'primary' : 'secondary'}
+            loading={leaving || (decision === sending && checking)}
+            {...(decision === sending
+              ? { ref: sendButton, type: 'submit' as const, form: formId }
+              : { onClick: () => start(decision) })}
+          >
+            {decision.label}
+          </Button>
+        ))}
+      </div>
+      {sending && shown ? (
+        <LetterDialog
+          key={shown.seen}
+          open={showing}
+          onOpenChange={(open) => {
+            setShowing(open);
+            if (!open) closed();
+          }}
+          returnFocus={sendButton}
+          decision={sending}
+          letter={shown}
+          onSend={async (sure) => {
+            const { subject, text, signature } = typed;
+            const letter = { subject, text, signature, seen: shown.seen, sure };
+            const problem = await submit(sending, { letter });
+            if (!problem) setShowing(false);
+            return problem;
+          }}
+        />
+      ) : null}
       {deciding ? (
         <ReasonDialog
           open={open}
           onOpenChange={(next) => {
             setOpen(next);
-            // The item changed under this founder: show it as it is now.
-            if (!next && decidedElsewhere.current) router.refresh();
+            if (!next) closed();
           }}
           title={`${deciding.label}: ${title}`}
           restatement={deciding.says}
@@ -295,6 +422,6 @@ export function QueueFooter({
           ) : null}
         </ReasonDialog>
       ) : null}
-    </div>
+    </>
   );
 }

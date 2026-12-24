@@ -3,6 +3,10 @@ import { REPLY_CATEGORIES, type Keyring, type ReplyCategory } from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
+import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
+import { DecisionRefused } from './decision-refused';
+import type { CreatorLedgerFigures } from './ledger';
+import type { TransactionalQueue } from './messages';
 import { closeReply, labelReply, REPLY_CATEGORY_NAMES, replyEvidence } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
 
@@ -49,6 +53,51 @@ export interface DetailSources {
   sealing: Keyring;
 }
 
+/** An email that a founder writes to the person an item is about, as it goes out. */
+export interface Letter {
+  subject: string;
+  /** Its paragraphs, with every slot filled. */
+  text: string;
+  /** The first name under it. */
+  signature: string;
+}
+
+/** What a founder starts a letter from. */
+export interface LetterStart {
+  /** The address it goes to. */
+  to: string;
+  subject: string;
+  /** A draft, with slots; empty when there is none. */
+  text: string;
+  signature: string;
+  /** What to know about the draft, or why there is none, a sentence each. */
+  notes: readonly string[];
+  /** A draft that broke the rules for our emails: shown, never put into the letter. */
+  rejected: {
+    text: string;
+    problems: readonly { kind: string; found: string }[];
+  } | null;
+  /** A draft is still on its way. */
+  waiting: boolean;
+  /** Why nothing can be sent, in a sentence; null when a letter can go. */
+  blocked: string | null;
+  /** What the slots about the person are filled with (11.5). */
+  facts: {
+    /** YYYY-MM-DD. */
+    formDate: string | null;
+    figures: CreatorLedgerFigures | null;
+  };
+}
+
+/** A letter and what sending it takes. */
+export interface LetterToSend extends Letter {
+  /** What the draft check still finds in it, by kind, which the founder has seen and accepted. */
+  accepted: readonly string[];
+  queue: TransactionalQueue;
+  sealing: Keyring;
+  requestId: string;
+}
+
 /** How the reader writes money and dates; the console passes its own. */
 export interface EvidenceFormat {
   money: (cents: number) => string;
@@ -67,6 +116,8 @@ export interface DecisionContext<E> {
   choice: string | null;
   /** The founder who decided; null when the rule did. */
   founderId: string | null;
+  /** What the founder wrote, for a decision that sends it. */
+  letter: LetterToSend | null;
   now: Date;
 }
 
@@ -90,6 +141,15 @@ export interface QueueDecision<E> {
   /** Whether the founder must say why; whatever they say is kept in the audit log. */
   reason: 'required' | 'optional';
   choice?: DecisionChoice<E>;
+  /**
+   * It sends an email that the founder writes: what they start from, read as they open the item.
+   * Null when there is nobody left to write to.
+   */
+  letter?: (
+    sources: DetailSources,
+    subjectId: string,
+    founder: { id: string; now: Date },
+  ) => Promise<LetterStart | null>;
   /**
    * What it changes, in the transaction that records the decision: if it throws, nothing was
    * decided. It only writes rows; a slow or outside step (a refund at Stripe, an email) belongs to
@@ -187,7 +247,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
     if (!NAME.test(name)) throw new Error(`${definition.label}: "${name}" is not a decision name`);
   }
   const ruled = rule ? definition.decisions[rule.decision] : undefined;
-  if (rule && (!ruled || ruled.choice)) {
+  if (rule && (!ruled || ruled.choice || ruled.letter)) {
     throw new Error(`${definition.label}: the rule makes a decision it does not offer`);
   }
   const read = (evidence: unknown): E => definition.evidence.parse(evidence);
@@ -210,7 +270,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
     decisions: Object.fromEntries(
       Object.entries(definition.decisions).map(
         ([name, decision]): [string, QueueDecision<unknown>] => {
-          const { choice, apply } = decision;
+          const { choice, letter, apply } = decision;
           return [
             name,
             {
@@ -228,6 +288,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
                     },
                   }
                 : {}),
+              ...(letter ? { letter } : {}),
               ...(apply
                 ? {
                     apply: (context: DecisionContext<unknown>) =>
@@ -299,7 +360,8 @@ function namesLine(names: readonly string[]): string {
 const SORTED_AS: Readonly<Record<ReplyCategory, string>> = {
   interested:
     'A lead gets the email with the sign-in button, unless they had it before or our emails to them have stopped.',
-  question: "Nothing is sent: answer them from your own mailbox. A lead's sequence ends.",
+  question:
+    "It comes back to the queue within a minute with a draft of an answer, for you to edit and send. From an address we don't know, nothing more happens. A lead's sequence ends.",
   sent_channel_link:
     'We keep the channel, and a lead gets the email with the sign-in button, unless they had it before or our emails to them have stopped.',
   not_a_streamer: 'A lead is closed and gets nothing more. Nothing is sent.',
@@ -439,12 +501,14 @@ export const QUEUE_KINDS = {
   /**
    * A reply a founder must read (11.3). Its text is sealed in `inbound_replies` and never copied
    * here: `detail` opens it. Legal and press replies cannot wait for the weekly review (P36 part
-   * 3). A decision only writes down what the founder says; the worker's `reply-actions` job then
-   * does what goes with it, within a minute.
+   * 3). An answer goes out with the founder's decision (P22). Any other decision only writes down
+   * what the founder says; the worker's `reply-actions` job then does what goes with it, within a
+   * minute. For a reply that a founder files as a question, that is a second item
+   * (`inbound_question`), to answer it from.
    */
   reply: queueKind({
     label: 'Reply',
-    subjects: ['inbound_reply'],
+    subjects: ['inbound_reply', 'inbound_question'],
     once: true,
     evidence: z.strictObject({
       /** Why it needs a founder, in one line. */
@@ -461,7 +525,10 @@ export const QUEUE_KINDS = {
         : topics.includes('press')
           ? 'Reply from the press'
           : why,
-    detail: ({ sql, sealing }, replyId) => replyEvidence(sql, sealing, replyId),
+    detail: async ({ sql, sealing }, replyId) => [
+      ...(await replyEvidence(sql, sealing, replyId)),
+      ...(await answerEvidence(sql, sealing, replyId)),
+    ],
     show: ({ why, category, topics }) => [
       {
         heading: 'Why it is here',
@@ -477,6 +544,18 @@ export const QUEUE_KINDS = {
     ],
     urgent: ({ topics }) => topics.includes('legal') || topics.includes('press'),
     decisions: {
+      answer: {
+        label: 'Send answer',
+        done: 'Answer sent',
+        says: () => "They get this email from us, signed by you. A lead's sequence ends.",
+        reason: 'optional',
+        letter: answerStart,
+        apply: async ({ tx, subjectId, itemId, founderId, letter, now }) => {
+          if (!letter || !founderId) throw new Error('an answer is written by a founder');
+          const { message } = await sendAnswer(tx, subjectId, letter, { itemId, founderId, now });
+          return { message, ...(letter.accepted.length > 0 ? { accepted: letter.accepted } : {}) };
+        },
+      },
       sort: {
         label: 'Save category',
         done: 'Sorted',
@@ -493,6 +572,12 @@ export const QUEUE_KINDS = {
           initial: ({ category }) => category,
         },
         apply: async ({ tx, subjectId, choice }) => {
+          // Filing it again would close the item with the question still open.
+          if (choice === 'question' && (await draftState(tx, subjectId))) {
+            throw new DecisionRefused(
+              'It is a question already. Send an answer, or mark it as handled.',
+            );
+          }
           if (choice) await labelReply(tx, subjectId, choice);
           return undefined;
         },

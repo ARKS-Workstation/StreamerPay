@@ -16,6 +16,7 @@ import {
   type QueueKinds,
   type RateLimiter,
   type SessionStore,
+  type TransactionalQueue,
 } from '@sp/db';
 import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
@@ -61,6 +62,8 @@ describe('the console’s queue (plan 14.2, P36)', () => {
   let buyerCookie = '';
   let nowMs = Date.parse('2027-03-01T09:00:00Z');
   const now = () => new Date(nowMs);
+  const keys = () => parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+  const sealing = keys();
   const deps = () => ({
     sql: app,
     sessions,
@@ -68,6 +71,10 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     origin: ORIGIN,
     env: { TRUSTED_PROXY_HEADER: undefined },
     clock: now,
+    sealing,
+    queue: async (): Promise<TransactionalQueue> => {
+      throw new Error('no decision here sends an email');
+    },
   });
   const format = queueFormat({ locale: 'en-GB', timeZone: 'Europe/Stockholm' });
 
@@ -99,6 +106,14 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     if (!found) throw new Error('no item');
     return found;
   };
+  /** An item as Ada opens it. */
+  const opened = async (id: string, keyring = sealing) =>
+    openedItemView(
+      await item(id),
+      format,
+      { id: ada.userId, now: now() },
+      { sql: app, sealing: keyring },
+    );
 
   beforeAll(async () => {
     await migrate(db.url);
@@ -347,8 +362,6 @@ describe('the console’s queue (plan 14.2, P36)', () => {
   });
 
   it('reads the words of a reply as it is opened, and takes a founder’s category for it (11.3)', async () => {
-    const keys = () => parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
-    const sealing = keys();
     const text = '<b>Count me in</b>, though a manager answers my mail.';
     const reply = await storeReply(
       app,
@@ -374,7 +387,7 @@ describe('the console’s queue (plan 14.2, P36)', () => {
       },
       now: now(),
     });
-    const view = await openedItemView(await item(id), format, { sql: app, sealing });
+    const view = await opened(id);
     expect(view.sections.map((section) => section.heading)).toEqual([
       'What they wrote',
       'The email',
@@ -389,7 +402,7 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     // The queue's own copy says why it is there, and nothing of what was written, or by whom.
     expect(JSON.stringify(queueItemView(await item(id), format))).not.toMatch(/agency|Count me/);
     // With the keys gone it can still be decided.
-    const locked = await openedItemView(await item(id), format, { sql: app, sealing: keys() });
+    const locked = await opened(id, keys());
     expect(locked.sections[0]?.text).toBe('It cannot be opened with the keys we have.');
 
     expect(view.decisions[0]).toMatchObject({ name: 'sort', choice: { initial: null } });
@@ -402,15 +415,13 @@ describe('the console’s queue (plan 14.2, P36)', () => {
       SELECT human_label, settled_at FROM inbound_replies WHERE id = ${reply.id}
     `;
     expect(stored).toEqual({ human_label: 'interested', settled_at: null });
-    const decided = await openedItemView(await item(id), format, { sql: app, sealing });
+    const decided = await opened(id);
     expect(decided.outcome?.text).toMatch(/^Sorted: Interested by ada@example\.test on /);
     expect(decided.sections[0]?.text).toBe(text);
 
     // A kind that keeps all of its evidence reads nothing more.
-    const refund = await item((await openRefund()).id);
-    expect(await openedItemView(refund, format, { sql: app, sealing })).toEqual(
-      queueItemView(refund, format),
-    );
+    const refund = await openRefund();
+    expect(await opened(refund.id)).toEqual(queueItemView(await item(refund.id), format));
   });
 
   it('still shows an item whose evidence an earlier version stored', async () => {

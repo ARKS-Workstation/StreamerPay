@@ -353,8 +353,9 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       expect(sent).toMatchObject({ from: 'creator', stopped: true });
       const state = await recipientState(app, 'reply_stops@example.com');
       const kinds = Object.keys(MESSAGE_KINDS) as MessageKind[];
+      // An answer to what they wrote before they stopped us is one more email they did not want.
       expect(kinds.filter((kind) => sendPolicy(kind, state).send)).toEqual(
-        kinds.filter((kind) => !isCommercial(kind)),
+        kinds.filter((kind) => !isCommercial(kind) && kind !== 'answer'),
       );
       const [row] = await db.sql`SELECT status FROM creators WHERE id = ${creatorId}`;
       expect(row).toEqual({ status: 'active' });

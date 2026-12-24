@@ -52,6 +52,38 @@
         "CREATE TRIGGER alert_incidents_forward BEFORE UPDATE ON public.alert_incidents FOR EACH ROW EXECUTE FUNCTION alert_incidents_forward()"
       ]
     },
+    "answer_bank": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "topic text not null",
+        "question text not null",
+        "answer text not null",
+        "status text not null default 'draft'::text",
+        "replaces uuid",
+        "approved_by uuid",
+        "approved_at timestamptz",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "answer_bank_answer_check: CHECK (((char_length(answer) >= 1) AND (char_length(answer) <= 2000)))",
+        "answer_bank_approved_by_fkey: FOREIGN KEY (approved_by) REFERENCES users(id)",
+        "answer_bank_check: CHECK ((replaces <> id))",
+        "answer_bank_check1: CHECK (((approved_by IS NULL) = (approved_at IS NULL)))",
+        "answer_bank_check2: CHECK (((status = 'retired'::text) OR ((status = 'approved'::text) = (approved_by IS NOT NULL))))",
+        "answer_bank_pkey: PRIMARY KEY (id)",
+        "answer_bank_question_check: CHECK (((char_length(question) >= 1) AND (char_length(question) <= 200)))",
+        "answer_bank_replaces_fkey: FOREIGN KEY (replaces) REFERENCES answer_bank(id)",
+        "answer_bank_status_check: CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text, 'retired'::text])))",
+        "answer_bank_topic_check: CHECK ((topic = ANY (ARRAY['earnings'::text, 'payouts'::text, 'joining'::text, 'games'::text, 'code_and_links'::text, 'referrals'::text, 'account'::text, 'company'::text, 'privacy'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX answer_bank_one_replacement ON public.answer_bank USING btree (replaces) WHERE (status = 'draft'::text)",
+        "CREATE UNIQUE INDEX answer_bank_pkey ON public.answer_bank USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER answer_bank_frozen BEFORE UPDATE ON public.answer_bank FOR EACH ROW EXECUTE FUNCTION answer_bank_frozen()"
+      ]
+    },
     "api_idempotency": {
       "columns": [
         "scope text not null",
@@ -1145,6 +1177,7 @@
         "notify_signup_id uuid"
       ],
       "constraints": [
+        "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
         "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
@@ -1186,6 +1219,7 @@
         "CREATE INDEX messages_variant ON public.messages USING btree (variant_id, created_at) WHERE (variant_id IS NOT NULL)"
       ],
       "triggers": [
+        "CREATE CONSTRAINT TRIGGER messages_answer_by_founder AFTER INSERT OR UPDATE OF kind, recipient, lead_id, creator_id, variant_id ON public.messages DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.kind = 'reply'::text) AND (new.variant_id IS NULL))) EXECUTE FUNCTION messages_answer_by_founder()",
         "CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate()",
         "CREATE TRIGGER messages_sent_fixed BEFORE UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_sent_fixed()"
       ]
@@ -1801,6 +1835,64 @@
         "CREATE TRIGGER releases_forward BEFORE INSERT OR UPDATE ON public.releases FOR EACH ROW EXECUTE FUNCTION releases_forward()"
       ]
     },
+    "reply_answers": {
+      "columns": [
+        "reply_id uuid not null",
+        "queue_item_id uuid not null",
+        "message_id uuid not null",
+        "body_encrypted bytea not null",
+        "body_key_version int2 not null",
+        "signature text not null",
+        "sent_by uuid not null",
+        "created_at timestamptz not null"
+      ],
+      "constraints": [
+        "reply_answers_body_encrypted_check: CHECK ((octet_length(body_encrypted) >= 29))",
+        "reply_answers_body_key_version_check: CHECK ((body_key_version >= 1))",
+        "reply_answers_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id)",
+        "reply_answers_message_id_key: UNIQUE (message_id)",
+        "reply_answers_pkey: PRIMARY KEY (reply_id)",
+        "reply_answers_queue_item_id_fkey: FOREIGN KEY (queue_item_id) REFERENCES founder_queue_items(id)",
+        "reply_answers_queue_item_id_key: UNIQUE (queue_item_id)",
+        "reply_answers_reply_id_fkey: FOREIGN KEY (reply_id) REFERENCES inbound_replies(id) ON DELETE CASCADE",
+        "reply_answers_sent_by_fkey: FOREIGN KEY (sent_by) REFERENCES users(id)",
+        "reply_answers_signature_check: CHECK ((signature ~ '^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .''-]{0,39}$'::text))"
+      ],
+      "indexes": [
+        "CREATE INDEX reply_answers_founder ON public.reply_answers USING btree (sent_by, created_at DESC)",
+        "CREATE UNIQUE INDEX reply_answers_message_id_key ON public.reply_answers USING btree (message_id)",
+        "CREATE UNIQUE INDEX reply_answers_pkey ON public.reply_answers USING btree (reply_id)",
+        "CREATE UNIQUE INDEX reply_answers_queue_item_id_key ON public.reply_answers USING btree (queue_item_id)"
+      ],
+      "triggers": []
+    },
+    "reply_drafts": {
+      "columns": [
+        "reply_id uuid not null",
+        "outcome text not null default 'waiting'::text",
+        "body_encrypted bytea",
+        "body_key_version int2",
+        "answer_ids _uuid not null default '{}'::uuid[]",
+        "model text",
+        "asked_at timestamptz not null",
+        "finished_at timestamptz"
+      ],
+      "constraints": [
+        "reply_drafts_body_encrypted_check: CHECK ((octet_length(body_encrypted) >= 29))",
+        "reply_drafts_body_key_version_check: CHECK ((body_key_version >= 1))",
+        "reply_drafts_check: CHECK (((outcome = 'waiting'::text) = (finished_at IS NULL)))",
+        "reply_drafts_check1: CHECK (((body_encrypted IS NULL) = (body_key_version IS NULL)))",
+        "reply_drafts_check2: CHECK (((outcome = ANY (ARRAY['drafted'::text, 'not_covered'::text, 'rejected'::text])) = (body_encrypted IS NOT NULL)))",
+        "reply_drafts_outcome_check: CHECK ((outcome = ANY (ARRAY['waiting'::text, 'drafted'::text, 'not_covered'::text, 'rejected'::text, 'refused'::text, 'cut_off'::text, 'unreadable'::text, 'no_answers'::text, 'unavailable'::text, 'not_needed'::text])))",
+        "reply_drafts_pkey: PRIMARY KEY (reply_id)",
+        "reply_drafts_reply_id_fkey: FOREIGN KEY (reply_id) REFERENCES inbound_replies(id) ON DELETE CASCADE"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX reply_drafts_pkey ON public.reply_drafts USING btree (reply_id)",
+        "CREATE INDEX reply_drafts_unfinished ON public.reply_drafts USING btree (asked_at) WHERE (outcome = ANY (ARRAY['waiting'::text, 'no_answers'::text]))"
+      ],
+      "triggers": []
+    },
     "runtime_switches": {
       "columns": [
         "name text not null",
@@ -2246,6 +2338,7 @@
   },
   "functions": [
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
+    "answer_bank_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3a89873aa4efcf60709a178db065abee",
     "api_idempotency_answer_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=585989948481998979adaa8bc13b10e8",
     "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1b2b6fe93837af40a831b9e45dd56e14",
     "console_registration_links_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7b1dd3e589beaf991df40bf72ba04360",
@@ -2277,6 +2370,7 @@
     "ledger_referrals_followed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=565e111a32f4618de62ff92e44f2074f",
     "licence_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b7b5b41bf1a989a2832b943fe990d0",
     "message_variants_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7f4c84030cb78c25fdbe6637d3f73b1d",
+    "messages_answer_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=466c60641af489db8e76f54b4d2c9c27",
     "messages_nudge_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bbf0699cb3725a04d5c851d3902cde8d",
     "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8b61151fe200e4284b857647bc6867ed",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eb8fdb370b7740ce4b13a1a7f9693153",
@@ -2341,6 +2435,12 @@
     "sp_app DELETE youtube_broadcasts",
     "sp_app INSERT account_sightings",
     "sp_app INSERT alert_incidents",
+    "sp_app INSERT answer_bank(answer)",
+    "sp_app INSERT answer_bank(created_at)",
+    "sp_app INSERT answer_bank(id)",
+    "sp_app INSERT answer_bank(question)",
+    "sp_app INSERT answer_bank(replaces)",
+    "sp_app INSERT answer_bank(topic)",
     "sp_app INSERT api_idempotency",
     "sp_app INSERT audit_log",
     "sp_app INSERT channel_checks",
@@ -2410,6 +2510,9 @@
     "sp_app INSERT refunds",
     "sp_app INSERT release_tokens",
     "sp_app INSERT releases",
+    "sp_app INSERT reply_answers",
+    "sp_app INSERT reply_drafts(asked_at)",
+    "sp_app INSERT reply_drafts(reply_id)",
     "sp_app INSERT sessions",
     "sp_app INSERT stream_followups",
     "sp_app INSERT streams",
@@ -2428,6 +2531,7 @@
     "sp_app INSERT youtube_quota",
     "sp_app SELECT account_sightings",
     "sp_app SELECT alert_incidents",
+    "sp_app SELECT answer_bank",
     "sp_app SELECT api_idempotency",
     "sp_app SELECT audit_log",
     "sp_app SELECT channel_checks",
@@ -2484,6 +2588,8 @@
     "sp_app SELECT refunds",
     "sp_app SELECT release_tokens",
     "sp_app SELECT releases",
+    "sp_app SELECT reply_answers",
+    "sp_app SELECT reply_drafts",
     "sp_app SELECT runtime_switches",
     "sp_app SELECT sessions",
     "sp_app SELECT stream_followups",
@@ -2506,6 +2612,12 @@
     "sp_app UPDATE alert_incidents(detail)",
     "sp_app UPDATE alert_incidents(last_seen_at)",
     "sp_app UPDATE alert_incidents(notified_at)",
+    "sp_app UPDATE answer_bank(answer)",
+    "sp_app UPDATE answer_bank(approved_at)",
+    "sp_app UPDATE answer_bank(approved_by)",
+    "sp_app UPDATE answer_bank(question)",
+    "sp_app UPDATE answer_bank(status)",
+    "sp_app UPDATE answer_bank(topic)",
     "sp_app UPDATE api_idempotency(key_version)",
     "sp_app UPDATE api_idempotency(response_sealed)",
     "sp_app UPDATE api_idempotency(status_code)",
@@ -2620,6 +2732,13 @@
     "sp_app UPDATE release_tokens(ended_at)",
     "sp_app UPDATE release_tokens(last_used_at)",
     "sp_app UPDATE releases",
+    "sp_app UPDATE reply_drafts(answer_ids)",
+    "sp_app UPDATE reply_drafts(asked_at)",
+    "sp_app UPDATE reply_drafts(body_encrypted)",
+    "sp_app UPDATE reply_drafts(body_key_version)",
+    "sp_app UPDATE reply_drafts(finished_at)",
+    "sp_app UPDATE reply_drafts(model)",
+    "sp_app UPDATE reply_drafts(outcome)",
     "sp_app UPDATE runtime_switches(changed_at)",
     "sp_app UPDATE runtime_switches(changed_by)",
     "sp_app UPDATE runtime_switches(is_on)",

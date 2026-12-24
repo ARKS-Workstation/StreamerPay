@@ -62,6 +62,12 @@ export interface StoredReply extends SealedReply {
   senderCheck: SenderCheck;
   from: ReplySender;
   leadId: string | null;
+  creatorId: string | null;
+  /**
+   * Where an answer goes: to the address they wrote from, or for a lead to the one they gave us,
+   * which may be the same mailbox spelled another way.
+   */
+  answerTo: string;
   /** Where the sender stands with us now. */
   stage: ReplyStage;
   receivedAt: Date;
@@ -70,7 +76,7 @@ export interface StoredReply extends SealedReply {
   model: string | null;
   /** The category a founder gave it, which replaces any other. */
   label: ReplyCategory | null;
-  /** The founder who decided its queue item. */
+  /** The founder who last decided a queue item of it. */
   founderId: string | null;
   /** Nothing is code's to do: it is settled, or a founder has yet to decide. */
   done: boolean;
@@ -91,28 +97,32 @@ const STAGE: Readonly<Record<(typeof LEAD_STATUSES)[number], ReplyStage>> = {
 export async function getReply(sql: Sql, id: string): Promise<StoredReply | null> {
   if (!isUuid(id)) return null;
   const [row] = await sql<
-    (Omit<StoredReply, 'from' | 'stage'> & {
-      creatorId: string | null;
-      leadStatus: keyof typeof STAGE | null;
-    })[]
+    (Omit<StoredReply, 'from' | 'stage'> & { leadStatus: keyof typeof STAGE | null })[]
   >`
     SELECT r.id, r.sender, r.sender_check AS "senderCheck", r.lead_id AS "leadId",
-           r.creator_id AS "creatorId", l.status AS "leadStatus", r.received_at AS "receivedAt",
+           r.creator_id AS "creatorId", coalesce(l.email, r.sender) AS "answerTo",
+           l.status AS "leadStatus", r.received_at AS "receivedAt",
            r.classification, r.model, r.human_label AS label, r.body_encrypted,
-           r.body_key_version, q.resolved_by AS "founderId",
-           r.settled_at IS NOT NULL OR (q.id IS NOT NULL AND r.human_label IS NULL) AS done
+           r.body_key_version, items.founder AS "founderId",
+           r.settled_at IS NOT NULL OR (items.opened AND r.human_label IS NULL) AS done
     FROM inbound_replies r
     LEFT JOIN leads l ON l.id = r.lead_id
-    LEFT JOIN founder_queue_items q
-      ON q.kind = 'reply' AND q.subject = 'inbound_reply:' || r.id::text
+    CROSS JOIN LATERAL (
+      SELECT count(*) > 0 AS opened,
+             (array_agg(q.resolved_by ORDER BY q.resolved_at DESC, q.id DESC)
+                FILTER (WHERE q.resolved_by IS NOT NULL))[1] AS founder
+      FROM founder_queue_items q
+      WHERE q.kind = 'reply'
+        AND q.subject IN ('inbound_reply:' || r.id::text, 'inbound_question:' || r.id::text)
+    ) items
     WHERE r.id = ${id}
   `;
   if (!row) return null;
-  const { creatorId, leadStatus, ...reply } = row;
+  const { leadStatus, ...reply } = row;
   return {
     ...reply,
-    from: creatorId ? 'creator' : row.leadId ? 'lead' : 'unknown',
-    stage: creatorId ? 'signed_up' : leadStatus ? STAGE[leadStatus] : 'stranger',
+    from: row.creatorId ? 'creator' : row.leadId ? 'lead' : 'unknown',
+    stage: row.creatorId ? 'signed_up' : leadStatus ? STAGE[leadStatus] : 'stranger',
   };
 }
 

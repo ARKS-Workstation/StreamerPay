@@ -149,6 +149,7 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     templates: TEMPLATES,
     company,
     origin: ORIGIN,
+    ourHosts: ['streamerpay.example'],
     sealing,
     alerter,
     ...over,

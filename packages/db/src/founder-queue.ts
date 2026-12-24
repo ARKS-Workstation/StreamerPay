@@ -9,6 +9,8 @@ import {
   type DetailSources,
   type EvidenceSection,
   type FounderQueueKind,
+  type LetterStart,
+  type LetterToSend,
   type QueueDecision,
   type QueueEvidence,
   type QueueKind,
@@ -122,6 +124,23 @@ export async function liveEvidence(
   return (await kinds[item.kind].detail?.(sources, splitSubject(item.subject)[1])) ?? [];
 }
 
+/**
+ * What a founder starts the email from that a decision on this item sends (`QueueDecision.letter`),
+ * by the decision's name; null when no decision sends one, or nobody is left to write to.
+ */
+export async function letterStart(
+  sources: DetailSources,
+  item: Pick<QueueItem, 'kind' | 'subject'>,
+  founder: { id: string; now: Date },
+  kinds: QueueKinds = QUEUE_KINDS,
+): Promise<{ decision: string; start: LetterStart } | null> {
+  for (const [decision, { letter }] of Object.entries(kinds[item.kind].decisions)) {
+    const start = await letter?.(sources, splitSubject(item.subject)[1], founder);
+    if (start) return { decision, start };
+  }
+  return null;
+}
+
 export type QueueErrorCode =
   /** No item with this ID. */
   | 'not_found'
@@ -130,7 +149,9 @@ export type QueueErrorCode =
   /** The kind has no such decision. */
   | 'unknown_decision'
   | 'reason_needed'
-  | 'choice_needed';
+  | 'choice_needed'
+  /** The decision sends an email that the founder writes, and there was none. */
+  | 'letter_needed';
 
 /** A decision the queue does not take; nothing was changed. */
 export class QueueError extends Error {
@@ -212,7 +233,12 @@ async function lockItem(
 async function decide(
   tx: postgres.TransactionSql,
   item: QueueItem,
-  decision: { name: string; does: QueueDecision<unknown>; choice: string | null },
+  decision: {
+    name: string;
+    does: QueueDecision<unknown>;
+    choice: string | null;
+    letter?: LetterToSend | null;
+  },
   by: { founderId: string | null; at: Date },
 ) {
   const resolution = resolutionOf(decision.name, decision.choice);
@@ -231,6 +257,7 @@ async function decide(
     evidence: item.evidence,
     choice: decision.choice,
     founderId: by.founderId,
+    letter: decision.letter ?? null,
     now: by.at,
   });
   return {
@@ -253,6 +280,8 @@ export interface FounderDecision {
   decision: string;
   /** The answer, for a decision that asks a question. */
   choice?: string | null;
+  /** The email, for a decision that sends one. */
+  letter?: LetterToSend | null;
   reason?: string | null;
   now?: Date;
 }
@@ -260,7 +289,8 @@ export interface FounderDecision {
 /**
  * Decides an item as a founder, audited, in one transaction with whatever the decision changes.
  * Throws a `QueueError` when the item was decided before (by anyone, or by its rule): the first
- * decision stands and the second is told what it was.
+ * decision stands and the second is told what it was. Throws `DecisionRefused` when what the
+ * decision depends on no longer allows it; the item then stays open.
  */
 export async function decideQueueItem(
   sql: postgres.Sql,
@@ -295,12 +325,15 @@ export async function decideQueueItem(
       if (does.choice ? !does.choice.options.some((o) => o.value === choice) : choice !== null) {
         throw new QueueError('choice_needed', 'this decision needs one of its own answers');
       }
+      if (Boolean(does.letter) !== Boolean(input.letter)) {
+        throw new QueueError('letter_needed', 'only a decision that sends an email comes with one');
+      }
       // A server whose clock is behind still decides after the item was opened.
       const at = now > item.openedAt ? now : item.openedAt;
       const change = await decide(
         tx,
         item,
-        { name: input.decision, does, choice },
+        { name: input.decision, does, choice, letter: input.letter ?? null },
         { founderId: input.founderId, at },
       );
       const [decided] = await tx<ItemRow[]>`

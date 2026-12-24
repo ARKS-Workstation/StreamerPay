@@ -10,8 +10,8 @@ export const metadata: Metadata = { title: 'Queue · Console · StreamerPay' };
 
 /** One item of the queue, waiting or decided, beside the ones that wait (design 7.2). */
 export default async function QueueItemPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireConsoleViewer();
+  const { founder } = await requireConsoleViewer();
   const item = await getQueueItem(webSql(), (await params).id);
   if (!item) notFound();
-  return <QueueView item={item} />;
+  return <QueueView founder={founder} item={item} />;
 }

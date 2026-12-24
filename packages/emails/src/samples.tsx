@@ -1,9 +1,11 @@
-import type { CompanyIdentity } from '@sp/config';
+import { ourHosts, type CompanyIdentity } from '@sp/config';
 import type { ReactElement } from 'react';
 
+import { ANSWER_DRAFTS } from './answer-drafts';
 import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lead-drafts';
 import { notifyConfirmation } from './notify';
-import { recipientSlotValues, termSlotValues } from './slots';
+import { fillSlots, recipientSlotValues, termSlotValues } from './slots';
+import { AnswerEmail } from './templates/answer';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
 import { FounderDigestEmail } from './templates/digest';
@@ -53,6 +55,30 @@ function leadSample(draft: VariantText, origin: string): ReactElement {
   );
 }
 
+/** A founder's answer, made of two entries of the answer bank and a line of their own. */
+function answerSample(origin: string): ReactElement {
+  const about = (question: string) =>
+    ANSWER_DRAFTS.find((entry) => entry.question === question)?.answer ?? '';
+  const text = [
+    'Hi Maya,',
+    about('How much do I earn?'),
+    about('How do you pay, and what does it cost me?'),
+    // A link of ours as production has it, which the previews' http address is not.
+    `You can start here: ${SAMPLE_ORIGIN}/join`,
+  ].join('\n\n');
+  return (
+    <AnswerEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      subject="Re: Your code could sell our games"
+      text={fillSlots(text, termSlotValues())}
+      signature="Alex"
+      ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+      unsubscribeUrl={`${origin}/unsubscribe?t=sample-unsubscribe-token`}
+    />
+  );
+}
+
 /** The samples, with links and font files on `origin` (the previews pass the dev server's). */
 export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
   return [
@@ -70,6 +96,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'lead-reply',
       description: 'The answer to a lead who wants in (draft), as a Note.',
       element: leadSample(REPLY_SIGN_IN_DRAFT, origin),
+    },
+    {
+      name: 'answer',
+      description: 'A founder’s answer to a question someone wrote back with.',
+      element: answerSample(origin),
     },
     {
       name: 'note-lead',

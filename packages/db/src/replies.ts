@@ -1,5 +1,6 @@
 import { REPLIES_READ_FROM_STRANGERS, REPLIES_READ_PER_SENDER } from '@sp/config';
 import {
+  ANSWER_TOPICS,
   normalizeEmail,
   stopRequest,
   uuidv7,
@@ -10,6 +11,7 @@ import {
   type ReplyCategory,
   type ReplyClassification,
   type ReplySender,
+  type ReplyTopic,
   type SenderCheck,
 } from '@sp/domain';
 import type postgres from 'postgres';
@@ -265,6 +267,29 @@ export async function replyToFounders(
       why,
       category: reply.classification?.category ?? null,
       topics: reply.classification?.question_topics ?? [],
+    },
+    now,
+  });
+}
+
+/**
+ * Brings a reply back to a founder who said that it is a question, now to answer it: the item it
+ * came in with is decided. Once per reply.
+ */
+export async function questionToFounders(
+  tx: postgres.TransactionSql,
+  reply: Pick<StoredReply, 'id' | 'classification'>,
+  now: Date,
+): Promise<void> {
+  const answerable: ReadonlySet<ReplyTopic> = new Set(ANSWER_TOPICS);
+  await openQueueItem(tx, {
+    kind: 'reply',
+    subject: `inbound_question:${reply.id}`,
+    evidence: {
+      why: 'You filed it as a question, so it needs an answer',
+      category: 'question',
+      // They have read it: a legal matter in it is no news to alert them about again.
+      topics: reply.classification?.question_topics.filter((topic) => answerable.has(topic)) ?? [],
     },
     now,
   });

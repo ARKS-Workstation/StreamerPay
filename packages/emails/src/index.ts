@@ -29,6 +29,7 @@ export {
 } from './slots';
 export {
   checkDraft,
+  ownLinks,
   type DraftCheckOptions,
   type DraftProblem,
   type DraftProblemKind,
@@ -56,3 +57,5 @@ export {
   type FounderDigestEmailProps,
 } from './templates/digest';
 export { notifyConfirmation, type NotifyConfirmation } from './notify';
+export { ANSWER_DRAFTS, type AnswerText } from './answer-drafts';
+export { AnswerEmail, type AnswerEmailProps } from './templates/answer';

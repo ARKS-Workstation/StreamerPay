@@ -8,6 +8,7 @@ import {
   migrate,
   recipientState,
   REPLY_CLASSIFY_POLICY,
+  REPLY_DRAFT_JOB,
   REPLY_SIGN_IN_STEP,
   REPLY_SIGN_IN_TEMPLATE_ID,
   retireVariant,
@@ -52,11 +53,11 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { CLAUDE_ALERT } from './claude-alert';
 import type { JobContext } from './jobs';
 import { sendQueuedMessage } from './messages';
 import {
   actOnReply,
-  CLAUDE_ALERT,
   classifyStoredReply,
   REPLY_WAITING_ALERT,
   replyActionsJob,
@@ -95,15 +96,18 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
   let now = NOW;
   /** The messages whose send job is queued. */
   let sends: string[] = [];
+  /** The replies whose draft job is queued. */
+  let drafts: string[] = [];
   let queueDown = false;
   let resendRefuses = false;
   let alerts: Alert[] = [];
   let cleared: string[] = [];
   const queue: TransactionalQueue = {
-    send: async (_name, envelope) => {
+    send: async (name, envelope) => {
       if (queueDown) throw new Error('the queue is down');
-      const { messageId } = envelope.payload as { messageId?: string };
+      const { messageId, replyId } = envelope.payload as { messageId?: string; replyId?: string };
       if (messageId) sends.push(messageId);
+      if (name === REPLY_DRAFT_JOB && replyId) drafts.push(replyId);
       return randomUUID();
     },
   };
@@ -168,6 +172,7 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
     transport = memoryTransport();
     now = NOW;
     sends = [];
+    drafts = [];
     queueDown = false;
     resendRefuses = false;
     alerts = [];
@@ -271,6 +276,7 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
           templates: MESSAGE_TEMPLATES,
           company,
           origin: ORIGIN,
+          ourHosts: ['streamerpay.example'],
           sealing,
           alerter,
           clock: () => now,
@@ -397,6 +403,22 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
         founder: 'They ask a question',
         urgent: false,
       });
+      expect(sends).toEqual([]);
+      // With a draft on its way to them, asked for once.
+      expect(await outcomeOf(id)).toBe('done');
+      expect(drafts).toEqual([id]);
+    });
+
+    it('question: asks for no draft about a dispute, the law or the press, nor for a stranger', async () => {
+      for (const topic of ['money_dispute', 'legal', 'press']) {
+        const id = await store((await lead()).email);
+        const claude = says({ category: 'question', question_topics: ['earnings', topic] });
+        expect(await classifyStoredReply(claude, id, first)).toBe('founder');
+      }
+      const stranger = await store('someone@stranger.example');
+      const claude = says({ category: 'question', question_topics: ['earnings'] });
+      expect(await classifyStoredReply(claude, stranger, first)).toBe('founder');
+      expect(drafts).toEqual([]);
       expect(sends).toEqual([]);
     });
 
@@ -686,7 +708,7 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       queueDown = true;
       const interested = says({ category: 'interested' });
       await expect(classifyStoredReply(interested, failing, first)).rejects.toThrow();
-      await classifyStoredReply(says({ category: 'question' }), fine, first);
+      await classifyStoredReply(says({ category: 'hostile' }), fine, first);
       await decide(fine, 'not_a_streamer');
       await expect(act()).rejects.toThrow('some replies are not settled yet');
       expect(await standing(fine)).toMatchObject({ settled: true, lead: 'not_a_streamer' });
@@ -884,7 +906,14 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       const { id, email } = await unsure({ text: 'My channel: twitch.tv/maya' });
       await decide(id, category);
       const wantsIn = category === 'interested' || category === 'sent_channel_link';
-      expect(await act()).toEqual(wantsIn ? { answering: 1 } : { settled: 1 });
+      expect(await act()).toEqual(
+        wantsIn
+          ? { answering: 1 }
+          : // Back to the founders, to answer it.
+            category === 'question'
+            ? { founder: 1 }
+            : { settled: 1 },
+      );
       await sendAll();
       await act();
       expect(sentTo(email)).toHaveLength(wantsIn ? 1 : 0);
@@ -910,6 +939,32 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
         channel: category === 'sent_channel_link' ? 'https://twitch.tv/maya' : null,
       });
       expect(await act()).toEqual({});
+    });
+
+    it('brings a question back with a draft on its way, once, and sends nothing itself', async () => {
+      const { id, email } = await unsure();
+      await decide(id, 'question');
+      expect(await act()).toEqual({ founder: 1 });
+      expect(await act()).toEqual({});
+      const items = await db.sql`
+        SELECT status, evidence->>'why' AS why FROM founder_queue_items
+        WHERE subject IN (${`inbound_reply:${id}`}, ${`inbound_question:${id}`}) ORDER BY id
+      `;
+      expect(items).toEqual([
+        { status: 'resolved', why: FOUNDER_REASONS.low_confidence },
+        { status: 'open', why: 'You filed it as a question, so it needs an answer' },
+      ]);
+      expect(drafts).toEqual([id]);
+      expect(sends).toEqual([]);
+      expect(sentTo(email)).toEqual([]);
+    });
+
+    it('brings a stranger’s question back to nobody: we may not answer it from here', async () => {
+      const id = await store('unsure@stranger.example');
+      await classifyStoredReply(says({ category: 'question', confidence: 'low' }), id, first);
+      await decide(id, 'question');
+      expect(await act()).toEqual({ settled: 1 });
+      expect(drafts).toEqual([]);
     });
 
     it('asks no founder twice: what cannot be sent then is only not sent', async () => {
@@ -950,7 +1005,7 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       const over = await store(often.email);
       expect((await standing(over)).founder).toMatch(/^This address wrote over/);
       await decide(over, 'question');
-      expect((await act()).settled).toBe(1);
+      expect((await act()).founder).toBe(1);
       expect(await standing(over)).toMatchObject({ lead: 'engaged', settled: true });
     });
   });

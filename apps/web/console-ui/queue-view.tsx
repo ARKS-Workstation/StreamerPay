@@ -4,10 +4,11 @@ import {
   type EvidenceFormat,
   type EvidenceSection,
   type EvidenceValue,
+  type Founder,
   type QueueItemDetail,
 } from '@sp/db';
 import { StatusChip } from '@sp/ui/components';
-import { CircleCheck, Clock, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Clock, MailX, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 
 import { webSql } from '../lib/db';
@@ -20,7 +21,7 @@ import {
 } from '../lib/queue';
 import { readerDateContext } from '../lib/reader';
 import shared from './console.module.css';
-import { QueueEmpty, QueueFooter, QueueHeading, QueueList } from './queue';
+import { QueueDecisions, QueueEmpty, QueueHeading, QueueList } from './queue';
 import styles from './queue.module.css';
 
 /** The most items the list shows at once; the rest move up as these are decided. */
@@ -145,12 +146,19 @@ function Detail({
         ) : null}
       </div>
       <Evidence sections={item.sections} format={format} />
+      {item.letter?.blocked ? (
+        <p className={`t-body ${styles.rule}`} data-no-letter="">
+          <MailX size={16} aria-hidden="true" />
+          {item.letter.blocked}
+        </p>
+      ) : null}
       {item.decisions.length > 0 ? (
-        <QueueFooter
+        <QueueDecisions
           key={item.id}
           id={item.id}
           title={item.title}
           decisions={item.decisions}
+          letter={item.letter}
           next={next}
         />
       ) : item.outcome ? null : (
@@ -167,7 +175,7 @@ function Detail({
  * open, its evidence and its decisions. A narrow screen shows one or the other; a wide one with
  * nothing picked shows the first item, which is the one to decide next.
  */
-export async function QueueView({ item }: { item?: QueueItemDetail }) {
+export async function QueueView({ founder, item }: { founder: Founder; item?: QueueItemDetail }) {
   const sql = webSql();
   const [{ items, total }, dates] = await Promise.all([
     openQueueItems(sql, { limit: LIST_LIMIT }),
@@ -204,7 +212,7 @@ export async function QueueView({ item }: { item?: QueueItemDetail }) {
         )}
         {shown ? (
           <Detail
-            item={await openedItemView(shown, format)}
+            item={await openedItemView(shown, format, { id: founder.userId })}
             format={format}
             next={nextInQueue(items, shown.id)}
             picked={item !== undefined}

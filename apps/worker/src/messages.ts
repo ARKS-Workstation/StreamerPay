@@ -47,6 +47,8 @@ export interface RenderContext {
   company: CompanyIdentity;
   /** PUBLIC_ORIGIN, for links back to the site. */
   origin: string;
+  /** The hosts that are ours (`ourHosts`): no link in an email leads anywhere else. */
+  ourHosts: readonly string[];
   /** The footer unsubscribe link, for commercial mail; null otherwise. */
   unsubscribeUrl: string | null;
   /** The sealing keyring, for tokens in links (the lead token on the sequence button). */
@@ -78,6 +80,8 @@ export interface RenderedMessage {
 export interface MessageTemplate {
   /** The kind of mail it renders: its switch, its sending stream and how the row records it. */
   kind: MessageKind;
+  /** For an answer: when the person wrote what it answers, which `sendPolicy` goes by. */
+  askedAt?: (message: QueuedMessage, sql: postgres.TransactionSql) => Promise<Date | null>;
   render(message: QueuedMessage, context: RenderContext): Promise<RenderedMessage>;
 }
 
@@ -89,6 +93,7 @@ export interface SendDeps {
   templates: MessageTemplates;
   company: CompanyIdentity;
   origin: string;
+  ourHosts: readonly string[];
   sealing: Keyring;
   alerter: Alerter;
   clock?: () => Date;
@@ -259,7 +264,9 @@ export async function sendQueuedMessage(
         }
       }
 
-      const decision = sendPolicy(template.kind, await recipientState(tx, message.recipient));
+      const askedAt = (await template.askedAt?.(message, tx)) ?? null;
+      const state = await recipientState(tx, message.recipient);
+      const decision = sendPolicy(template.kind, state, askedAt);
       if (!decision.send) {
         await cancelMessage(tx, message.id, decision.reason, now);
         return { status: 'cancelled', reason: decision.reason };
@@ -274,6 +281,7 @@ export async function sendQueuedMessage(
           sql: tx,
           company: deps.company,
           origin: deps.origin,
+          ourHosts: deps.ourHosts,
           unsubscribeUrl: links?.page ?? null,
           sealing: deps.sealing,
         });
@@ -298,6 +306,7 @@ export async function sendQueuedMessage(
               html: rendered.html,
               text: rendered.text,
               idempotencyKey: message.idempotencyKey,
+              askedAt,
               ...(links ? { unsubscribeUrl: links.page, oneClickUrl: links.oneClick } : {}),
               tags: { kind: template.kind },
             });

@@ -27,6 +27,17 @@ export const sorted = (said: SaidAboutReply = {}): string =>
     ...said,
   });
 
+/** The form of a draft (`answer-drafter.ts`), as the model fills it in for an ordinary question. */
+export const drafted = (said: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    answers_used: ['A1'],
+    not_covered: '',
+    draft: 'You get {{creator_share}} of each sale after sales tax and card fees.',
+    confidence: 'high',
+    needs_human: false,
+    ...said,
+  });
+
 /** A whole answer. The first one after a pause writes the cache, and the next ones read it. */
 export function claudeMessage(text: string, changes: Partial<ClaudeMessage> = {}): ClaudeMessage {
   return {

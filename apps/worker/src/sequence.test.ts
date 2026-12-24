@@ -126,6 +126,7 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     templates: MESSAGE_TEMPLATES,
     company,
     origin: ORIGIN,
+    ourHosts: ['streamerpay.example'],
     sealing,
     alerter,
     clock: () => now,

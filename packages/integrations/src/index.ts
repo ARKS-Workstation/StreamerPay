@@ -173,6 +173,12 @@ export {
 } from './claude';
 export { classifyReply, REPLY_TASK, type ReplyToSort } from './reply-classifier';
 export {
+  draftAnswer,
+  type BankEntry,
+  type DraftedAnswer,
+  type ReplyToAnswer,
+} from './answer-drafter';
+export {
   isOurSite,
   linkChecker,
   type LinkCheck,

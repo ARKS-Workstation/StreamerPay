@@ -1,0 +1,17 @@
+StreamerPay
+
+Hi Maya,
+
+You get 30% of each sale after sales tax and card fees. On our horror game that’s about $7.62 a copy. The code on the paid order decides who earns.
+
+By bank transfer, in US dollars. We pay our bank’s fee for sending it; your own bank may charge you for receiving it.
+
+Your dashboard asks for your bank details once you have a sale waiting. We never ask for them by email or chat.
+
+You can start here: https://streamerpay.example/join
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

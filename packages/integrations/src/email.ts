@@ -34,6 +34,8 @@ export interface EmailMessage {
   text: string;
   /** Stable across retries of the same message (for example `receipt:<order id>`). */
   idempotencyKey: string;
+  /** For an `answer`: when the person wrote what it answers (`sendPolicy`). */
+  askedAt?: Date | null;
   /** The footer's unsubscribe page (https); required for a commercial kind, and in both parts. */
   unsubscribeUrl?: string;
   /** The List-Unsubscribe header's one-click URL (https, RFC 8058); required with the above. */
@@ -173,7 +175,7 @@ export function createMailer(options: MailerOptions): Mailer {
         headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
       }
 
-      const decision = sendPolicy(message.kind, await options.recipient(to));
+      const decision = sendPolicy(message.kind, await options.recipient(to), message.askedAt);
       if (!decision.send) return { status: 'suppressed', reason: decision.reason };
 
       const { id } = await options.transport.send({

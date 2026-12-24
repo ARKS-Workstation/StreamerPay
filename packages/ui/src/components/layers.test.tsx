@@ -10,6 +10,7 @@ import {
   ConfirmDialog,
   Dialog,
   MAX_TOASTS,
+  TextArea,
   TextField,
   ToastProvider,
   useToast,
@@ -76,11 +77,13 @@ describe('Dialog (design 7.2)', () => {
       const [open, setOpen] = useState(false);
       return (
         <>
+          <Button>Another button</Button>
           <button type="button" onClick={() => setOpen(true)}>
             Pause the wave
           </button>
           <Dialog open={open} onOpenChange={setOpen} title="Pause this wave?">
-            <TextField label="Reason" autoFocus />
+            <TextField label="Name" />
+            <TextArea label="Reason" autoFocus />
           </Dialog>
         </>
       );

@@ -79,6 +79,35 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
     expect(switchIsOn('nudges', back)).toBe(true);
   });
 
+  it('sends a founder’s answer after an unsubscribe only to someone who wrote to us since', () => {
+    const at = (time: string) => new Date(`2027-01-10T${time}:00Z`);
+    const answer = (unsubscribedAt: Date | null, askedAt: Date | null) =>
+      sendPolicy(
+        'answer',
+        { suppression: 'unsubscribe', preferences: { lead_mail: false }, unsubscribedAt },
+        askedAt,
+      );
+    expect(answer(at('09:00'), at('10:00'))).toEqual({ send: true });
+    const stopped = { send: false, reason: 'unsubscribed' };
+    expect(answer(at('11:00'), at('10:00'))).toEqual(stopped);
+    // In the same moment, or with a time that nobody knows, the stop counts.
+    expect(answer(at('10:00'), at('10:00'))).toEqual(stopped);
+    expect(answer(null, at('10:00'))).toEqual(stopped);
+    expect(answer(at('09:00'), null)).toEqual(stopped);
+    // It is no way around a switch: nothing else goes for having been asked for.
+    for (const kind of KINDS.filter((other) => isCommercial(other))) {
+      const state = {
+        suppression: 'unsubscribe' as const,
+        preferences: {},
+        unsubscribedAt: at('09:00'),
+      };
+      expect({ kind, ...sendPolicy(kind, state, at('10:00')) }).toEqual({ kind, ...stopped });
+    }
+    // A pause and a switch are about what we start ourselves, not about an answer.
+    const quiet = { suppression: null, paused: true, preferences: { lead_mail: false } };
+    expect(sendPolicy('answer', quiet, at('10:00'))).toEqual({ send: true });
+  });
+
   it('stops everything after a bounce, a complaint or a manual suppression', () => {
     for (const suppression of ['bounce', 'complaint', 'manual'] as const) {
       expect({

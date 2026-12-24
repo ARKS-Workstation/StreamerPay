@@ -2,7 +2,7 @@ import { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from '@sp/config';
 import { emailColors } from '@sp/ui/tokens.email';
 import { describe, expect, it } from 'vitest';
 
-import { CodeEmail, ConfirmEmail, NoteEmail, renderEmail } from './index';
+import { AnswerEmail, CodeEmail, ConfirmEmail, NoteEmail, renderEmail } from './index';
 import { emailSamples, SAMPLE_COMPANY, SAMPLE_ORIGIN } from './samples';
 
 /** Every colour the tokens allow in email, either theme (design 10.1, 12.1). */
@@ -144,6 +144,60 @@ describe('Note (design 10.2)', () => {
     const lead = (await rendered).find((e) => e.name === 'note-link-fix');
     expect(lead?.html).toMatch(/JetBrains Mono[^"]*">Get the game: /);
     expect(lead?.text).toContain(`Get the game: ${SAMPLE_ORIGIN}/games/horror?code=MAYA`);
+  });
+});
+
+describe('A founder’s answer (plan 11.3, P22)', () => {
+  const answer = (text: string) =>
+    renderEmail(
+      <AnswerEmail
+        company={SAMPLE_COMPANY}
+        origin={SAMPLE_ORIGIN}
+        subject="Re: Payouts"
+        text={text}
+        signature="Alex"
+        ourHosts={['streamerpay.example']}
+        unsubscribeUrl={`${SAMPLE_ORIGIN}/unsubscribe?t=x`}
+      />,
+    );
+  /** The message's own part of the HTML, without the frame around it. */
+  const card = (html: string) =>
+    /class="sp-card"[\s\S]*?(?=<p class="sp-footer")/.exec(html)?.[0] ?? '';
+
+  it('is what they typed, paragraph by paragraph, signed, with a way out in the footer', async () => {
+    const { html, text } = await answer('Hi Maya,\n\nIt goes out:\n- by bank\n- in dollars');
+    expect(card(html).match(/<p\b/g)).toHaveLength(3);
+    expect(card(html)).toContain('It goes out:<br/>- by bank<br/>- in dollars</p>');
+    expect(text).toContain('\nHi Maya,\n\nIt goes out:\n- by bank\n- in dollars\n\nAlex\n');
+    expect(text).toContain(`${SAMPLE_ORIGIN}/unsubscribe?t=x`);
+    expect(html).not.toContain('class="sp-button"');
+  });
+
+  it('makes a link of ours one to click on, and of nothing else', async () => {
+    const { html } = await answer(
+      `Start at ${SAMPLE_ORIGIN}/join, or read ${SAMPLE_ORIGIN}/legal/creator?v=2. Not https://evil.example/join.`,
+    );
+    const links = [...card(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([^<]*)</g)];
+    expect(links.map(([, href, label]) => [href, label])).toEqual([
+      [`${SAMPLE_ORIGIN}/join`, `${SAMPLE_ORIGIN}/join`],
+      [`${SAMPLE_ORIGIN}/legal/creator?v=2`, `${SAMPLE_ORIGIN}/legal/creator?v=2`],
+    ]);
+    expect(card(html)).toContain('</a>, or read ');
+    expect(card(html)).toContain('</a>. Not https://evil.example/join.</p>');
+  });
+
+  it('is text, whatever is typed', async () => {
+    const { html, text } = await answer('<img src=x onerror=alert(1)> & "more"');
+    expect(html).not.toMatch(/<img/i);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt; &amp; &quot;more&quot;');
+    expect(text).toContain('<img src=x onerror=alert(1)> & "more"');
+  });
+
+  it('starts the inbox preview with its own first words, cut at a word', async () => {
+    const { html } = await answer(`${'Your first payout goes out soon. '.repeat(20)}`);
+    const preview = /data-skip-in-text="true"[^>]*>([^<]*)</.exec(html)?.[1] ?? '';
+    expect(preview).toMatch(/^Your first payout goes out soon\. .*\w…$/);
+    expect(preview.length).toBeLessThanOrEqual(121);
   });
 });
 

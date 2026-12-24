@@ -15,11 +15,13 @@ export const FOUNDER_REASONS = {
   low_confidence: 'Claude is not sure about it',
 } as const;
 export type FounderReason = keyof typeof FOUNDER_REASONS;
+/** Why there is nothing to read; the others are what a whole answer says about itself. */
+export type NoAnswerReason = Exclude<FounderReason, 'needs_human' | 'low_confidence'>;
 
 /** What came of asking the model. Only an answer without a founder's reason is code's to act on. */
 export type ModelAnswer<T> = { /** The model that answered. */ model: string } & (
   | { status: 'answered'; output: T; founder: FounderReason | null }
-  | { status: 'unanswered'; founder: FounderReason }
+  | { status: 'unanswered'; founder: NoAnswerReason }
 );
 
 /** Why a complete answer still needs a founder, or null when code may act on it. */

@@ -79,6 +79,23 @@ export const REPLY_TOPICS = [
 ] as const;
 export type ReplyTopic = (typeof REPLY_TOPICS)[number];
 
+/**
+ * What the answer bank has answers about (11.3): everything but a dispute about money, a legal
+ * matter and the press, which a founder answers without one.
+ */
+export const ANSWER_TOPICS = [
+  'earnings',
+  'payouts',
+  'joining',
+  'games',
+  'code_and_links',
+  'referrals',
+  'account',
+  'company',
+  'privacy',
+] as const satisfies readonly ReplyTopic[];
+export type AnswerTopic = (typeof ANSWER_TOPICS)[number];
+
 /** Where the person who wrote stands with us: all that the model is told about them (step 3). */
 export const REPLY_STAGES = ['invited', 'engaged', 'signed_up', 'closed', 'stranger'] as const;
 export type ReplyStage = (typeof REPLY_STAGES)[number];
@@ -237,4 +254,26 @@ export function replyActions(reply: SortedReply): ReplyActions {
     close: engaged && category === 'not_a_streamer' && founder === null,
     founder,
   };
+}
+
+/**
+ * Whether the model drafts an answer to a reply, from the answer bank, for a founder to send (P22):
+ * to a question from someone we may write to. One about money in dispute, a legal matter or the
+ * press gets none, unless the founder who read it says that it is a question.
+ */
+export function wantsDraft(reply: {
+  /** The model's category and topics; null when it sorted nothing. */
+  sorted: Pick<ReplyClassification, 'category' | 'question_topics'> | null;
+  /** A founder's category, which replaces the model's. */
+  label: ReplyCategory | null;
+  from: ReplySender;
+}): boolean {
+  const { sorted, label, from } = reply;
+  if (from === 'unknown') return false;
+  if (label) return label === 'question';
+  const answerable: ReadonlySet<ReplyTopic> = new Set(ANSWER_TOPICS);
+  return (
+    sorted?.category === 'question' &&
+    sorted.question_topics.every((topic) => answerable.has(topic))
+  );
 }

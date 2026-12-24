@@ -1,4 +1,3 @@
-import { ourHosts } from '@sp/config';
 import {
   approveVariant,
   getVariant,
@@ -19,7 +18,7 @@ import { createElement } from 'react';
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
-import { webCompany, webEnvironment } from './env';
+import { webCompany, webOurHosts } from './env';
 import { errorResponse } from './http';
 
 /**
@@ -37,7 +36,7 @@ export const variantText = (v: Variant) => ({
 
 /** What the validator finds in a variant; only links to our own hosts may be in it. */
 export function variantProblems(v: Variant): VariantProblem[] {
-  const problems = checkVariant(variantText(v), { ourHosts: ourHosts(webEnvironment()) });
+  const problems = checkVariant(variantText(v), { ourHosts: webOurHosts() });
   if (!v.preheader)
     problems.push({ field: 'preheader', kind: 'paragraphs', found: 'no preheader' });
   return problems;

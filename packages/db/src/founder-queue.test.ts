@@ -927,7 +927,8 @@ describe('the founder queue (plan 14.2, P36)', () => {
     it('counts what waits, what the rules decide next and what they decided', async () => {
       // Everything opened so far is decided, so the counts are this test's own.
       for (const item of (await openQueueItems(app, { limit: 1000 })).items) {
-        const [name = '', decision] = Object.entries(QUEUE_KINDS[item.kind].decisions)[0] ?? [];
+        const [name = '', decision] =
+          Object.entries(QUEUE_KINDS[item.kind].decisions).find(([, { letter }]) => !letter) ?? [];
         await decideQueueItem(app, item.id, {
           founderId: ada,
           decision: name,

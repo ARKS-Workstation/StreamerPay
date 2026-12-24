@@ -1,0 +1,111 @@
+/* The answer bank (plan 11.3): each topic's answers in one box, with their buttons under them. */
+.intro {
+  display: grid;
+  gap: var(--sp-space-16);
+  justify-items: start;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  list-style: none;
+}
+
+.entry {
+  display: grid;
+  gap: var(--sp-space-12);
+  min-width: 0;
+  padding: var(--sp-space-16);
+}
+
+.entry + .entry {
+  border-top: 1px solid var(--sp-border);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-16);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.head h3,
+.text,
+.problems li {
+  overflow-wrap: anywhere;
+}
+
+.head h3 {
+  margin: 0;
+}
+
+/* Focused from code after a change: not a control, so no ring (base.css). */
+.head h3:focus {
+  outline: none;
+}
+
+.text {
+  max-width: 640px;
+  white-space: pre-wrap;
+}
+
+/* What a slot fills with: it follows the terms, the words around it do not. */
+.slot {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.problems {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+.problems ul {
+  display: grid;
+  gap: var(--sp-space-4);
+  margin: 0;
+  padding-inline-start: var(--sp-space-16);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+}
+
+.more summary {
+  width: fit-content;
+  border-radius: var(--sp-radius-sm);
+  cursor: pointer;
+}
+
+.more[open] summary {
+  margin-block-end: var(--sp-space-16);
+}
+
+.more h2 {
+  display: inline;
+}
+
+.slots {
+  width: 100%;
+  max-width: 640px;
+  border-collapse: collapse;
+}
+
+.slots th,
+.slots td {
+  padding: var(--sp-space-4) 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+}
+
+.slots td {
+  padding-inline-start: var(--sp-space-16);
+}

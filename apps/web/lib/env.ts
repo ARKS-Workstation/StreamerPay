@@ -4,6 +4,7 @@ import {
   buildsEnvironmentSchema,
   googleEnvironmentSchema,
   loadEnvironment,
+  ourHosts,
   publicOrigin,
   serviceEnvironmentSchema,
   siteCompany,
@@ -35,6 +36,11 @@ export function webCompany(): SiteCompany {
 /** PUBLIC_ORIGIN: the one origin a state-changing request may come from (CSRF). */
 export function webPublicOrigin(): string {
   return publicOrigin(webEnvironment());
+}
+
+/** The hosts that are ours: the only ones that a link in an email of ours may lead to (11.5). */
+export function webOurHosts(): string[] {
+  return ourHosts(webEnvironment());
 }
 
 /**

@@ -28,6 +28,11 @@ export const MESSAGE_KINDS = {
   lead: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** The answer to a lead who wrote that they want in (plan 11.3). */
   lead_reply: { category: 'lead_mail', stream: 'lead', pausable: false },
+  /**
+   * A founder's own answer to what someone wrote to us (plan 11.3, P22): mail they asked for, so
+   * it has no switch. `sendPolicy` still stops it for whoever has asked us to stop since.
+   */
+  answer: { category: null, stream: 'transactional', pausable: false },
   /** The notify-me launch email (plan 9.5). */
   launch: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** Playtest builds for eligible creators (T36). */
@@ -66,6 +71,7 @@ export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'la
 export const STORED_MESSAGE_KIND: Readonly<Record<MessageKind, StoredMessageKind | null>> = {
   lead: 'sequence',
   lead_reply: 'reply',
+  answer: 'reply',
   launch: 'launch',
   playtest_invite: 'service',
   nudge: 'nudge',
@@ -88,6 +94,8 @@ export interface RecipientState {
   preferences: Partial<Record<PreferenceCategory, boolean | null>>;
   /** The address is a creator's who has paused their emails, and the pause is not over. */
   paused?: boolean;
+  /** When they last told us to stop, after an unsubscribe. */
+  unsubscribedAt?: Date | null;
 }
 
 /** What a switch shows: the choice made, else the default, which is off after an unsubscribe. */
@@ -119,13 +127,25 @@ export const isCommercial = (kind: MessageKind): boolean => MESSAGE_KINDS[kind].
  * - a switched-off kind stops;
  * - after an unsubscribe, a kind with a switch goes only if that switch was turned back on;
  * - while a creator's pause lasts, nothing goes that we start ourselves (`pausable`);
+ * - an answer to what someone wrote goes after an unsubscribe only when they wrote after it
+ *   (`askedAt`): a question is no wish for the rest of our mail, and a stop ends the talk;
  * - receipts, payout notices, requested codes and confirmations, security notices and founder
  *   alerts have no switch and go.
  */
-export function sendPolicy(kind: MessageKind, state: RecipientState): SendDecision {
+export function sendPolicy(
+  kind: MessageKind,
+  state: RecipientState,
+  /** For an `answer`: when they wrote what it answers. */
+  askedAt: Date | null = null,
+): SendDecision {
   const { suppression } = state;
   if (suppression === 'bounce' || suppression === 'complaint' || suppression === 'manual') {
     return { send: false, reason: suppression };
+  }
+  if (kind === 'answer' && suppression === 'unsubscribe') {
+    const { unsubscribedAt } = state;
+    const wroteAfter = askedAt && unsubscribedAt && unsubscribedAt < askedAt;
+    return wroteAfter ? { send: true } : { send: false, reason: 'unsubscribed' };
   }
   const { category } = MESSAGE_KINDS[kind];
   if (category === null) return { send: true };

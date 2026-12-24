@@ -192,7 +192,7 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
     expect(response.headers.get('location')).toBe(
       `/unsubscribe/preferences?t=${encodeURIComponent(token)}`,
     );
-    expect(await recipientState(db.sql, address)).toEqual({
+    expect(await recipientState(db.sql, address)).toMatchObject({
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: false },
       paused: false,

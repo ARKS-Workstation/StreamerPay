@@ -383,6 +383,7 @@ export {
   digestWeek,
   foundersAwaitingDigest,
   getQueueItem,
+  letterStart,
   liveEvidence,
   openQueueItem,
   openQueueItems,
@@ -411,6 +412,9 @@ export {
   type EvidenceSection,
   type EvidenceValue,
   type FounderQueueKind,
+  type Letter,
+  type LetterStart,
+  type LetterToSend,
   type QueueDecision,
   type QueueEvidence,
   type QueueKind,
@@ -435,6 +439,7 @@ export {
   type StoredReply,
 } from './reply-record';
 export {
+  questionToFounders,
   repliesDue,
   repliesForgotten,
   REPLY_CLASSIFY_JOB,
@@ -572,3 +577,34 @@ export {
   type DownloadResult,
   type WantedDownload,
 } from './downloads';
+export { DecisionRefused } from './decision-refused';
+export {
+  ANSWER_TEMPLATE_ID,
+  answerAskedAt,
+  answerMail,
+  askForDraft,
+  draftState,
+  finishDraft,
+  REPLY_DRAFT_JOB,
+  REPLY_DRAFT_POLICY,
+  REPLY_DRAFT_WINDOW_HOURS,
+  reviveDrafts,
+  whyNoAnswer,
+  type DraftFinding,
+  type DraftWords,
+} from './answers';
+export {
+  AnswerBankError,
+  approveBankAnswer,
+  approvedAnswers,
+  BANK_ANSWERS_MAX,
+  bankAnswers,
+  getBankAnswer,
+  retireBankAnswer,
+  saveBankDraft,
+  type AnswerBankErrorCode,
+  type BankAnswer,
+  type BankChange,
+  type BankStatus,
+} from './answer-bank';
+export type { ReplyDraftOutcome } from './schema/messages';

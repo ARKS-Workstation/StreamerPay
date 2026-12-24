@@ -3,10 +3,13 @@ import { randomInt } from 'node:crypto';
 import { expect, type Browser, type Page } from '@playwright/test';
 import {
   agreeToTerms,
+  approveBankAnswer,
+  bankAnswers,
   giveReviewCopy,
   issueConsoleInvite,
   issueCreatorCode,
   openQueueItem,
+  saveBankDraft,
   takeBackReviewCopy,
 } from '@sp/db';
 import type { Sql } from 'postgres';
@@ -15,7 +18,7 @@ import { creatorTermsVersion } from '../../lib/creator-terms';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
 import { signupLink } from './notify';
-import { openReplyItem, storeLeadReply } from './replies';
+import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import type { UnsubscribeAddress } from './state';
 
 /**
@@ -50,8 +53,11 @@ export interface PageState {
   after?: string;
   /** Screenshots: only this part of the page, one state of it, when the rest is in another. */
   only?: string;
-  /** With items in the founder queue; `item` opens the refund review among them, `reply` the reply. */
-  queue?: 'list' | 'item' | 'reply';
+  /**
+   * With items in the founder queue; `item` opens the refund review among them, `reply` a reply for
+   * a founder alone, `answer` a question with Claude's draft of an answer.
+   */
+  queue?: 'list' | 'item' | 'reply' | 'answer';
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -155,6 +161,7 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-queue-list', path: '/console/queue', founder: true, queue: 'list' },
   { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },
   { name: 'console-queue-reply', path: '/console/queue/', founder: true, queue: 'reply' },
+  { name: 'console-queue-answer', path: '/console/queue/', founder: true, queue: 'answer' },
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
@@ -163,6 +170,12 @@ export const PAGES: readonly PageState[] = [
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
   { name: 'console-messages', path: '/console/messages', founder: true, mask: '[data-when]' },
+  {
+    name: 'console-answers',
+    path: '/console/messages/answers',
+    founder: true,
+    mask: '[data-when]',
+  },
   {
     name: 'console-leads',
     path: '/console/leads',
@@ -308,12 +321,17 @@ async function activateUntil(page: Page, step: ActivateStep): Promise<void> {
   );
 }
 
-/** Puts three items in the founder queue, opened on a fixed day; returns the two that are opened. */
-async function fillQueue(replyId: string): Promise<Record<'item' | 'reply', string>> {
+/** Puts four items in the founder queue, opened on a fixed day; returns the three that are opened. */
+async function fillQueue(): Promise<Record<'item' | 'reply' | 'answer', string>> {
   const now = new Date('2026-11-02T09:00:00Z');
   const reply = await openReplyItem(
-    replyId,
+    replies.legal,
     { why: 'It is about a legal matter', category: 'question', topics: ['legal', 'joining'] },
+    now,
+  );
+  const answer = await openReplyItem(
+    replies.question,
+    { why: 'They ask a question', category: 'question', topics: ['earnings', 'payouts'] },
     now,
   );
   return withAdmin(async (sql) => {
@@ -343,7 +361,23 @@ async function fillQueue(replyId: string): Promise<Record<'item' | 'reply', stri
       },
       now,
     });
-    return { item: refund.id, reply };
+    return { item: refund.id, reply, answer };
+  });
+}
+
+/** The answer bank with one answer in use, and new wording for it that the check refuses. */
+async function approveOneAnswer(): Promise<void> {
+  const founder = { founderId: e2eState().founderUserId, reason: null };
+  await withAdmin(async (sql) => {
+    const first = (await bankAnswers(sql)).find(
+      ({ question }) => question === 'How much do I earn?',
+    );
+    // A server kept between local runs has it already.
+    if (first?.status !== 'draft') return;
+    await approveBankAnswer(sql, first.id, first, founder);
+    const { topic, question } = first;
+    const answer = 'You get 30% of each sale after sales tax and card fees.';
+    await saveBankDraft(sql, { replaces: first.id, topic, question, answer }, founder);
   });
 }
 
@@ -382,7 +416,7 @@ async function freeCopies(sql: Sql): Promise<void> {
 }
 
 let inviteToken = '';
-let replyId = '';
+const replies = { legal: '', question: '' };
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
@@ -395,7 +429,7 @@ const notifyLinks = new Map<NotifyLinkState, string>();
  */
 export async function preparePages(): Promise<void> {
   await emptyQueue();
-  replyId = await storeLeadReply({
+  replies.legal = await storeLeadReply({
     subject: 'Re: About the revenue from your streams',
     text: 'Hi Alex,\n\nSounds good, but my lawyer wants to see a contract before I sell anything on stream. Can you send me one?\n\nMy channel is twitch.tv/maya_plays.\n\nMaya',
     classification: {
@@ -407,6 +441,24 @@ export async function preparePages(): Promise<void> {
       needs_human: true,
     },
   });
+  replies.question = await storeLeadReply({
+    subject: 'About the revenue from your streams',
+    text: 'Hey Alex, how much would I get for a sale, and can you pay me in crypto?\n\nMaya',
+    classification: {
+      summary: 'Asks what they earn on a sale, and whether they can be paid in crypto.',
+      channel_urls: [],
+      question_topics: ['earnings', 'payouts'],
+      category: 'question',
+      confidence: 'high',
+      needs_human: false,
+    },
+  });
+  await askDraft(replies.question);
+  await endDraft(replies.question, 'drafted', {
+    text: 'You get {{creator_share}} of each sale after sales tax and card fees. On our horror game that’s about {{per_sale.horror}} a copy.\n\nWe pay by bank transfer, in US dollars.',
+    missing: 'Asks to be paid in crypto.',
+  });
+  await approveOneAnswer();
   for (const { step, id } of await withAdmin(
     (sql) =>
       sql<{ step: string; id: string }[]>`
@@ -506,9 +558,8 @@ export async function openPage(
   const token = state.invite ? inviteToken : null;
   const query = state.unsubscribe ? `?t=${e2eState().unsubscribeTokens[state.unsubscribe]}` : '';
   const variant = state.variantStep ? (variantIds.get(state.variantStep) ?? '') : '';
-  const items = state.queue ? await fillQueue(replyId) : null;
-  const item =
-    items && state.queue !== 'list' ? items[state.queue === 'reply' ? 'reply' : 'item'] : '';
+  const items = state.queue ? await fillQueue() : null;
+  const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
   const address = `${state.path}${variant}${item}`;
   await page.goto(

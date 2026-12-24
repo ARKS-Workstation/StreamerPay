@@ -1,4 +1,4 @@
-import { REPLY_CATEGORIES, SENDER_CHECKS } from '@sp/domain';
+import { ANSWER_TOPICS, REPLY_CATEGORIES, SENDER_CHECKS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -13,7 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
-import { notifySignups } from './monitoring';
+import { founderQueueItems, notifySignups } from './monitoring';
 import { creators, users } from './people';
 
 /** Typed views of the lead and message tables created by migrations/0009_leads_messages.sql. */
@@ -171,6 +171,81 @@ export const inboundReplies = pgTable('inbound_replies', {
   senderCheck: text('sender_check', { enum: SENDER_CHECKS }).notNull().default('none'),
   /** 0062: when nothing more was due on it; the lead's sequence waits until then. */
   settledAt: at('settled_at'),
+});
+
+/** 0063: what the model may draft an answer from (11.3, P22); approved wording is fixed. */
+export const answerBank = pgTable('answer_bank', {
+  id: id(),
+  topic: text('topic', { enum: ANSWER_TOPICS }).notNull(),
+  question: text('question').notNull(),
+  answer: text('answer').notNull(),
+  status: text('status', { enum: ['draft', 'approved', 'retired'] })
+    .notNull()
+    .default('draft'),
+  /** The approved answer whose place it takes. */
+  replaces: uuid('replaces'),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedAt: at('approved_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** How the model's draft of an answer came out. */
+export const REPLY_DRAFT_OUTCOMES = [
+  /** The job has not finished. */
+  'waiting',
+  'drafted',
+  /** No approved answer covers the question. */
+  'not_covered',
+  /** The draft check refused it (11.5, AT-48). */
+  'rejected',
+  'refused',
+  'cut_off',
+  'unreadable',
+  /** The founders had approved no answer yet; it is asked again once they have. */
+  'no_answers',
+  /** Claude could not be reached, or is not set up. */
+  'unavailable',
+  /** A founder had dealt with the reply by then. */
+  'not_needed',
+] as const;
+export type ReplyDraftOutcome = (typeof REPLY_DRAFT_OUTCOMES)[number];
+
+/** 0063: the model's draft of an answer to a question; one per reply. */
+export const replyDrafts = pgTable('reply_drafts', {
+  replyId: uuid('reply_id')
+    .primaryKey()
+    .references(() => inboundReplies.id, { onDelete: 'cascade' }),
+  outcome: text('outcome', { enum: REPLY_DRAFT_OUTCOMES }).notNull().default('waiting'),
+  /** Sealed by the application: it repeats what the person said. */
+  bodyEncrypted: bytea('body_encrypted'),
+  bodyKeyVersion: smallint('body_key_version'),
+  answerIds: uuid('answer_ids')
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  model: text('model'),
+  askedAt: at('asked_at').notNull(),
+  finishedAt: at('finished_at'),
+});
+
+/** 0063: the answer a founder sent, one per reply, never changed. */
+export const replyAnswers = pgTable('reply_answers', {
+  replyId: uuid('reply_id')
+    .primaryKey()
+    .references(() => inboundReplies.id, { onDelete: 'cascade' }),
+  queueItemId: uuid('queue_item_id')
+    .notNull()
+    .references(() => founderQueueItems.id),
+  messageId: uuid('message_id')
+    .notNull()
+    .references(() => messages.id),
+  bodyEncrypted: bytea('body_encrypted').notNull(),
+  bodyKeyVersion: smallint('body_key_version').notNull(),
+  signature: text('signature').notNull(),
+  sentBy: uuid('sent_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: at('created_at').notNull(),
 });
 
 /** Append-only. */

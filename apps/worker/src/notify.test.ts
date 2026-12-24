@@ -55,6 +55,7 @@ describe('the notify-me confirmation email (plan 9.5)', () => {
     templates: MESSAGE_TEMPLATES,
     company,
     origin: ORIGIN,
+    ourHosts: ['streamerpay.example'],
     sealing,
     alerter: {
       raise: async (alert: Alert) => {

@@ -284,6 +284,22 @@ function ourLinkPatterns(ours: readonly string[]): RegExp[] {
   ];
 }
 
+/**
+ * The links to our own pages in a text that passed the check: where each starts, and the link
+ * without the punctuation of its sentence.
+ */
+export function ownLinks(
+  text: string,
+  ourHosts: readonly string[],
+): { at: number; href: string }[] {
+  const [page] = ourLinkPatterns(ourHosts);
+  if (!page) return [];
+  return [...text.matchAll(page)].map((match) => ({
+    at: match.index,
+    href: match[0].replace(/[.?!…]+$/, ''),
+  }));
+}
+
 // What our removed links leave behind: not a space, so "javascript:" before one still reads as a
 // scheme, and a label of its own, so "https://streamerpay.com/evil dot com" still ends in a domain.
 const OURS_LEFT = '\u{2B1A}';

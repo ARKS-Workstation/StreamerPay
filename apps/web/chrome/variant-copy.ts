@@ -20,7 +20,8 @@ export const STATUS_LABEL: Readonly<Record<VariantStatus, string>> = {
   retired: 'Retired',
 };
 
-const PROBLEM_WORDS: Readonly<Record<VariantProblem['kind'], string>> = {
+/** What the draft check found, in words that follow "a slot name: " or start a line. */
+export const PROBLEM_WORDS: Readonly<Record<VariantProblem['kind'], string>> = {
   digit: 'a figure outside a slot',
   currency_sign: 'a currency sign',
   percent_sign: 'a percent sign',

@@ -246,6 +246,7 @@ export {
   type OwnWords,
 } from './reply-text';
 export {
+  ANSWER_TOPICS,
   keptClassification,
   quotedRecipients,
   REPLY_CATEGORIES,
@@ -253,7 +254,9 @@ export {
   REPLY_TOPICS,
   replyActions,
   SENDER_CHECKS,
+  wantsDraft,
   withoutLinkTokens,
+  type AnswerTopic,
   type AutomaticMail,
   type ReplyActions,
   type ReplyCategory,
@@ -272,6 +275,7 @@ export {
   type Confidence,
   type FounderReason,
   type ModelAnswer,
+  type NoAnswerReason,
 } from './model-answers';
 export {
   newNotifyTokenHash,
@@ -312,3 +316,12 @@ export {
   type LinkStatus,
   type VideoLinks,
 } from './video-links';
+export {
+  ANSWER_MAX,
+  ANSWER_SUBJECT_MAX,
+  answerSubject,
+  keptDraft,
+  letterLine,
+  letterText,
+  type AnswerDraft,
+} from './answers';

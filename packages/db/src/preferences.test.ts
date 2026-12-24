@@ -31,6 +31,7 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
       suppression: null,
       preferences: { lead_mail: null, nudges: null, recaps: null },
       paused: false,
+      unsubscribedAt: null,
     });
     expect((await recipientState(app, 'not an address')).suppression).toBe('manual');
   });
@@ -41,6 +42,7 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: false },
       paused: false,
+      unsubscribedAt: now,
     });
     const [lead] = await db.sql<{ status: string }[]>`
       SELECT status FROM leads WHERE email_normalized = 'mayaplays@gmail.com'
@@ -50,9 +52,16 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
       SELECT source FROM suppressions WHERE email_normalized = 'mayaplays@gmail.com'
     `;
     expect(row?.source).toBe('one_click');
-    // Twice changes nothing more.
-    await unsubscribeAddress(app, 'mayaplays@gmail.com', { source: 'unsubscribe_link', now });
-    expect((await recipientState(app, 'mayaplays@gmail.com')).suppression).toBe('unsubscribe');
+    // Twice changes nothing more, except when we were last told.
+    const later = new Date(now.getTime() + 3_600_000);
+    await unsubscribeAddress(app, 'mayaplays@gmail.com', {
+      source: 'unsubscribe_link',
+      now: later,
+    });
+    expect(await recipientState(app, 'mayaplays@gmail.com')).toMatchObject({
+      suppression: 'unsubscribe',
+      unsubscribedAt: later,
+    });
   });
 
   it('keeps a stricter suppression', async () => {
@@ -61,7 +70,10 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
       VALUES ('bounced@example.com', 'bounce', 'resend:evt_9')
     `;
     await unsubscribeAddress(app, 'bounced@example.com', { source: 'one_click', now });
-    expect((await recipientState(app, 'bounced@example.com')).suppression).toBe('bounce');
+    expect(await recipientState(app, 'bounced@example.com')).toMatchObject({
+      suppression: 'bounce',
+      unsubscribedAt: null,
+    });
   });
 
   it('saves the switches, and the suppression stays as the record', async () => {
@@ -75,6 +87,8 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: true },
       paused: false,
+      // They want some of it again, so the last thing they said is no stop.
+      unsubscribedAt: now,
     });
     // The application cannot delete a choice, nor lift a suppression.
     await expect(app`DELETE FROM email_preferences`).rejects.toThrow(/permission denied/);

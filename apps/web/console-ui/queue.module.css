@@ -223,6 +223,78 @@
   white-space: pre-wrap;
 }
 
+/* The email a founder writes, and the one the dialog shows before it goes. */
+.letter {
+  display: grid;
+  gap: var(--sp-space-16);
+  min-width: 0;
+}
+
+/* The footer floats over the end of the page: a field the keyboard reaches stays above it. */
+.letter input,
+.letter textarea,
+.letter button {
+  scroll-margin-block-end: var(--sp-space-96);
+}
+
+.letter h3,
+.letterNotes,
+.envelope dd,
+.doubts li {
+  overflow-wrap: anywhere;
+}
+
+.letterNotes {
+  display: grid;
+  gap: var(--sp-space-4);
+  color: var(--sp-text-2);
+}
+
+.envelope {
+  display: grid;
+  gap: var(--sp-space-4);
+  margin: 0;
+}
+
+.envelope > div {
+  display: grid;
+  grid-template-columns: var(--sp-space-64) minmax(0, 1fr);
+  gap: var(--sp-space-8);
+}
+
+.envelope dt {
+  color: var(--sp-text-2);
+}
+
+.envelope dd {
+  margin: 0;
+}
+
+.outgoing {
+  max-height: 40vh;
+  padding: var(--sp-space-16);
+  overflow: hidden auto;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-bg);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.doubts {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.doubts p,
+.doubts ul {
+  margin: 0;
+}
+
+.doubts ul {
+  padding-inline-start: var(--sp-space-16);
+}
+
 .footer {
   position: sticky;
   bottom: 0;

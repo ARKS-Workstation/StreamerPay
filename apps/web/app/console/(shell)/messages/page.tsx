@@ -1,4 +1,4 @@
-import { listVariants, type Variant } from '@sp/db';
+import { bankAnswers, listVariants, type Variant } from '@sp/db';
 import { StatusChip } from '@sp/ui/components';
 import { formatDate } from '@sp/ui/format';
 import { CircleCheck, CircleDashed, CircleSlash } from 'lucide-react';
@@ -28,7 +28,12 @@ const rate = (count: number, sends: number) => `${Math.round((count / sends) * 1
  */
 export default async function MessagesPage() {
   await requireConsoleViewer();
-  const [all, dates] = await Promise.all([listVariants(webSql()), readerDateContext()]);
+  const [all, bank, dates] = await Promise.all([
+    listVariants(webSql()),
+    bankAnswers(webSql()),
+    readerDateContext(),
+  ]);
+  const drafts = bank.filter(({ status }) => status === 'draft').length;
   const steps = new Map<string, Variant[]>();
   for (const v of all) steps.set(v.step, [...(steps.get(v.step) ?? []), v]);
   const ordered = [...steps.entries()].sort(
@@ -40,6 +45,14 @@ export default async function MessagesPage() {
       <p className={`t-body ${styles.muted}`}>
         Each step sends its approved variants in turn, at most three. Open one to see it as a lead
         does, check it, and approve or retire it.
+      </p>
+      <p className="t-body">
+        <Link href="/console/messages/answers">Answer bank</Link>
+        {drafts === 0
+          ? ''
+          : drafts === 1
+            ? ': 1 draft to read and approve'
+            : `: ${drafts} drafts to read and approve`}
       </p>
       <div className={variants.steps}>
         {ordered.map(([step, list]) => (

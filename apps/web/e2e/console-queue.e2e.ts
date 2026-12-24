@@ -6,16 +6,17 @@ import { decideQueueItem, issueConsoleInvite, openQueueItem, type QueueEvidence 
 import { expectNoAxeViolations } from './support/axe';
 import { withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
-import { openReplyItem, storeLeadReply } from './support/replies';
+import { askDraft, endDraft, openReplyItem, storeLeadReply } from './support/replies';
 import { JOIN_LEADS } from './support/state';
 
 /**
  * The founder queue in the console (plan 14.2, P36; design 7.2 Queue split view): a founder reads
  * what waits beside the open item, decides it from the keyboard alone and finds it in the audit
  * log; what strangers wrote stays text at any length; a phone shows the list or the item; a reply
- * is read as it was written and filed under another category; two founders at once have one winner;
- * and an empty queue says so. In one worker, in order: this file
- * alone opens items, so it knows what the queue holds.
+ * is read as it was written, filed under another category or answered, in an email that the founder
+ * reads as it goes out and that nothing but their own press sends (plan 11.3, P22); two founders at
+ * once have one winner; and an empty queue says so. In one worker, in order: this file alone opens
+ * items, so it knows what the queue holds.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -107,10 +108,18 @@ test('decides an item from the keyboard alone, and the audit log shows who and w
   await page.keyboard.press('Space');
   await expect(order.getByText('$26.99')).toBeVisible();
 
-  // Declining says what happens, and needs a reason.
-  await tabTo(page, page.getByRole('button', { name: 'Decline refund' }));
+  // Declining says what happens, and needs a reason. Leaving it gives the keyboard back.
+  const decline = page
+    .locator('[data-queue-footer]')
+    .getByRole('button', { name: 'Decline refund' });
+  await tabTo(page, decline);
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: `Decline refund: ${title('Second Night')}` });
+  await expect(dialog.getByLabel('Reason')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(decline).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(dialog.getByLabel('Reason')).toBeFocused();
   await expectNoAxeViolations(page);
   await tabTo(page, dialog.getByRole('button', { name: 'Decline refund' }));
@@ -264,7 +273,7 @@ test('shows what a lead wrote, and files it under the category a founder picks',
   await expect(category).toHaveValue('interested');
   await expect(dialog).toContainText('A lead gets the email with the sign-in button');
   await category.selectOption({ label: 'Question' });
-  await expect(dialog).toContainText('Nothing is sent: answer them from your own mailbox.');
+  await expect(dialog).toContainText('It comes back to the queue within a minute with a draft');
   await expectNoAxeViolations(page);
   await dialog.getByRole('button', { name: 'Save category' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Sorted.' })).toBeVisible();
@@ -280,6 +289,175 @@ test('shows what a lead wrote, and files it under the category a founder picks',
   await page.getByRole('link', { name: 'See that item' }).click();
   await expect(page.getByText(/^Sorted: Question by owner@example\.test on /)).toBeVisible();
   await expect(sections.first()).toContainText('<b>Count me in</b>');
+});
+
+/** A lead's question about what they earn, before the founders. */
+async function openQuestion(
+  text: string,
+  stranger?: string,
+): Promise<{ replyId: string; id: string }> {
+  const replyId = await storeLeadReply({
+    subject: 'Re: About the revenue',
+    text,
+    classification: {
+      summary: 'Asks what they earn.',
+      channel_urls: [],
+      question_topics: ['earnings'],
+      category: 'question',
+      confidence: 'high',
+      needs_human: false,
+    },
+    ...(stranger ? { stranger } : {}),
+  });
+  opened += 1;
+  const id = await openReplyItem(
+    replyId,
+    { why: 'They ask a question', category: 'question', topics: ['earnings'] },
+    new Date(Date.parse('2026-11-03T09:00:00Z') + opened * 60_000),
+  );
+  return { replyId, id };
+}
+
+const DRAFT = 'You get {{creator_share}} of each sale after sales tax and card fees.';
+const answerField = (page: Page) => page.getByRole('textbox', { name: 'Answer', exact: true });
+const sentFor = (replyId: string) =>
+  withAdmin(
+    (sql) => sql<{ recipient: string; signature: string; jobs: number }[]>`
+      SELECT m.recipient, a.signature, (
+        SELECT count(*)::int FROM pgboss.job j
+        WHERE j.name = 'message-send' AND j.data->'payload'->>'messageId' = m.id::text
+      ) AS jobs
+      FROM reply_answers a JOIN messages m ON m.id = a.message_id WHERE a.reply_id = ${replyId}
+    `,
+  );
+
+test('answers a question from the keyboard: from Claude’s draft, read as it goes out, sent once', async ({
+  page,
+}) => {
+  const { replyId, id } = await openQuestion('How much do I get? And can you pay in crypto?');
+  await askDraft(replyId);
+  await endDraft(replyId, 'drafted', { text: DRAFT, missing: 'Asks to be paid in crypto.' });
+  const other = await openRefund('Other Night');
+  await page.setViewportSize(PHONE);
+  await page.goto(`/console/queue/${id}`);
+
+  const form = page.getByRole('form', { name: `Your answer to ${JOIN_LEADS.scanner}` });
+  await expect(form.getByLabel('Subject')).toHaveValue('Re: About the revenue');
+  await expect(answerField(page)).toHaveValue(DRAFT);
+  await expect(form.getByRole('status')).toContainText(
+    'Claude’s draft comes from “How much do I earn?” in the answer bank.',
+  );
+  await expect(form.getByRole('status')).toContainText(
+    'Not in the answer bank: Asks to be paid in crypto.',
+  );
+  await expectNoAxeViolations(page);
+
+  // What cannot go out says so at its field, which takes the keyboard.
+  await tabTo(page, answerField(page));
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(' See evil.example.');
+  await tabTo(page, form.getByLabel('Signed by'));
+  await page.keyboard.type('Åsa');
+  const send = page.getByRole('button', { name: 'Send answer' });
+  await tabTo(page, send);
+  await page.keyboard.press('Enter');
+  await expect(answerField(page)).toBeFocused(OPENS);
+  await expect(form.getByText('A link that isn’t ours, “evil.example”')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectNoAxeViolations(page);
+
+  // A figure of the founder's own is asked about. The email stands there as it goes out.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(`${DRAFT} We pay by bank transfer, within 3 days.`);
+  await tabTo(page, send);
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Send answer?' });
+  await expect(dialog.getByRole('region', { name: 'The email' })).toContainText(
+    'You get 30% of each sale after sales tax and card fees. We pay by bank transfer, within 3 days.',
+  );
+  await expect(dialog.getByRole('region', { name: 'The email' })).toContainText('Åsa');
+  await expect(dialog).toContainText(JOIN_LEADS.scanner);
+  await expect(dialog).toContainText('A figure outside a slot, “3”');
+  await expectNoAxeViolations(page);
+  const confirm = dialog.getByRole('button', { name: 'Send answer' });
+  await expect(confirm).toHaveAttribute('aria-disabled', 'true');
+  await tabTo(page, confirm);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  expect(await sentFor(replyId)).toEqual([]);
+
+  // Leaving it sends nothing, and the words stay, also over another item.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(send).toBeFocused();
+  await page.getByRole('link', { name: 'All items' }).click();
+  await row(page, 'Other Night').click();
+  await expect(page).toHaveURL(`/console/queue/${other}`, OPENS);
+  await page.getByRole('link', { name: 'All items' }).click();
+  await row(page, 'They ask a question').click();
+  await expect(page).toHaveURL(`/console/queue/${id}`, OPENS);
+  await expect(answerField(page)).toHaveValue(/within 3 days\.$/);
+  await expect(form.getByLabel('Signed by')).toHaveValue('Åsa');
+  expect(await sentFor(replyId)).toEqual([]);
+
+  await tabTo(page, send);
+  await page.keyboard.press('Enter');
+  await tabTo(page, dialog.getByLabel('It’s right'));
+  await page.keyboard.press('Space');
+  await tabTo(page, confirm);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/console/queue/${other}`, OPENS);
+  await expect(page.getByRole('status').filter({ hasText: 'Answer sent.' })).toBeVisible();
+  expect(await sentFor(replyId)).toEqual([
+    { recipient: JOIN_LEADS.scanner, signature: 'Åsa', jobs: 1 },
+  ]);
+
+  // The item keeps what went out, and nothing there can send it again.
+  await page.getByRole('link', { name: 'See that item' }).click();
+  await expect(page.locator('main details').filter({ hasText: 'What we answered' })).toContainText(
+    'We pay by bank transfer, within 3 days.',
+  );
+  await expect(page.getByRole('button', { name: 'Send answer' })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+});
+
+test('puts Claude’s draft in when it comes, and never over what a founder has typed', async ({
+  page,
+}) => {
+  const untouched = await openQuestion('How much do I get?');
+  const typedIn = await openQuestion('How much is it?');
+  for (const { replyId } of [untouched, typedIn]) await askDraft(replyId);
+  await page.setViewportSize(DESKTOP);
+  const waits = page.getByText('Claude is writing a draft. It shows up here when it’s ready.');
+
+  await page.goto(`/console/queue/${untouched.id}`);
+  await expect(waits).toBeVisible();
+  await expect(answerField(page)).toHaveValue('');
+  await endDraft(untouched.replyId, 'drafted', { text: DRAFT });
+  await expect(answerField(page)).toHaveValue(DRAFT, OPENS);
+  await expect(waits).toHaveCount(0);
+
+  await page.goto(`/console/queue/${typedIn.id}`);
+  await expect(waits).toBeVisible();
+  await answerField(page).fill('My own words');
+  await endDraft(typedIn.replyId, 'drafted', { text: DRAFT });
+  const take = page.getByRole('button', { name: 'Use Claude’s draft' });
+  await expect(take).toBeVisible(OPENS);
+  await expect(answerField(page)).toHaveValue('My own words');
+  await take.click();
+  await expect(answerField(page)).toHaveValue(DRAFT);
+  await expect(take).toHaveCount(0);
+});
+
+test('offers no answer to someone who left us no address', async ({ page }) => {
+  const { id } = await openQuestion('<b>Do you buy ads?</b>', 'someone@stranger.example');
+  await page.setViewportSize(PHONE);
+  await page.goto(`/console/queue/${id}`);
+  await expect(page.locator('[data-no-letter]')).toContainText('We don’t know this address');
+  await expect(page.getByRole('button', { name: 'Send answer' })).toHaveCount(0);
+  await expect(page.getByRole('form')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save category' })).toBeVisible();
+  await expectNoAxeViolations(page);
 });
 
 test('two founders deciding at once: the second is told who was first', async ({ page }) => {

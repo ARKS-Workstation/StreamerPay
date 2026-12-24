@@ -470,15 +470,25 @@ Migrations `0061_reply_intake` and `0062_reply_actions` (plan 4.1, 11.3). What p
   | `unsubscribe`                     | Our mail to them stops, whatever the doubt, with source `reply_classifier`                                |
   | `auto_reply`                      | Nothing, and no engagement                                                                                |
   | `interested`, `sent_channel_link` | The channel is kept, and the sign-in email goes once per lead (`lead.reply_sign_in`, an approved variant) |
-  | `question`                        | The channel is kept, and a founder answers                                                                |
+  | `question`                        | The channel is kept, and a founder answers, from a draft of Claude's                                      |
   | `not_a_streamer`                  | The lead is closed                                                                                        |
   | `hostile`, `other`                | A founder looks                                                                                           |
 
   Every category but `auto_reply` records `lead.engaged` at the time the reply arrived, credited to the last email the lead had had by then, which ends their sequence. A reply about money, the law, the press or someone's own data goes to a founder whatever its category. When Claude is not sure, or the address fails its check, nothing but a stop happens until a founder decides; when it says a person should read the reply (`needs_human`), nothing is sent and no lead is closed until then. Creators and strangers are never answered from code.
 
 - **Settled.** `settled_at` says that nothing more is due. Until then the lead's sequence is held (`sequenceHold` gives `reply`), so nobody gets E2 while their reply waits. `reply-actions` runs every minute and does what is left: what goes with a founder's category, what became of a sign-in email (sent, refused, or its job lost), and replies that nothing sorted within four hours, which go to the founders.
-- **A founder's decision.** The `reply` item opens the sealed words as it is shown (`replyEvidence`) and offers two decisions. `sort` files the reply under a category (`human_label`, beside what Claude said), and the worker acts on it as if Claude had been sure; `done` says a founder dealt with it, settles it and records the engagement.
+- **A founder's decision.** The `reply` item opens the sealed words as it is shown (`replyEvidence`) and offers three decisions. `answer` sends the founder's answer (below). `sort` files the reply under a category (`human_label`, beside what Claude said), and the worker acts on it as if Claude had been sure; filed as a question, it comes back as a second item (`inbound_question:<id>`) with a draft. `done` says a founder dealt with it, settles it and records the engagement.
 - **Grants.** `sp_app` may insert and read replies and fill in `classification`, `model`, `human_label` and `settled_at`; the sender, the match and the sealed words never change.
+
+### Answers
+
+Migration `0063_answers` (plan 11.3, P22). The model drafts, a founder sends: nothing here sends anything by itself.
+
+- **The answer bank.** `answer_bank` holds what the model may draft from: a topic, the question and the answer, with a slot for every figure. The first 14 entries are `ANSWER_DRAFTS` (`@sp/emails`), and are drafts until a founder approves them at `/console/messages/answers`. An approved entry never changes (a trigger): new wording is a draft that `replaces` it, and approving that one retires the other. A founder approves the wording they read, or is told that someone changed it. At most 60 entries are in use or in draft at once.
+- **Drafts.** A lead's or creator's question that waits for a founder queues `reply-draft` with the reply's ID, and `reply_drafts` keeps what came of it. The job (`apps/worker/src/reply-draft.ts`) gives Claude the reply, its subject and the approved entries, and nothing else. What comes back is checked as every template is (`checkDraft`, AT-48): a figure outside a slot, an unknown slot or a link that is not ours, and it is `rejected`, shown to the founder with what is wrong and never put in the field. No approved entry means no request (`no_answers`), and the worker asks again within a minute of the first approval. A question that is also about disputed money, a legal matter or the press gets no draft unless a founder files it as a question; a stranger's never gets one.
+- **Sending.** `sendAnswer` runs inside the founder's decision: the message (kind `answer`, stored as `reply`), its job, the words in `reply_answers` and the settled reply are one transaction, once per reply. The trigger `messages_answer_by_founder` refuses, at COMMIT, any `reply` message without a variant that has no such row, or whose queue item that founder did not decide with "Send answer". It goes to the address the lead gave us, or where the creator wrote from.
+- **Who may get one.** Someone who asked something after they unsubscribed may be answered, once: `sendPolicy` compares the two times. A bounce, a complaint, a founder's stop and a reply that itself says "stop" are final. The send job asks again just before it sends.
+- **Sealed.** Drafts and answers repeat what people wrote, so both are kept only sealed (`reply_draft:<id>`, `reply_answer:<id>`), and go when the reply goes.
 
 ## Backups and the restore drill
 
