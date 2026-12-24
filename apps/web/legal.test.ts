@@ -20,6 +20,7 @@ import {
   type Block,
   type Inline,
 } from './lib/legal-document';
+import { notifyConsent } from './storefront/notify-me';
 
 const head = (over: Record<string, string> = {}) =>
   [
@@ -285,6 +286,15 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
         new RegExp(`^${starts.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
       );
     }
+  });
+
+  it('quote what the notify-me form says today', () => {
+    const [clause] = legalText('privacy')
+      .sections.flatMap((section) => section.blocks)
+      .filter((block) => block.kind === 'clause' && block.number === '5.2');
+    expect(clause?.kind === 'clause' && plain(clause.text)).toContain(
+      `“${notifyConsent('the Game')}”`,
+    );
   });
 
   it('never call the commission a share of the price, or promise an income', () => {
