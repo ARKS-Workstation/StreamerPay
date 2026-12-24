@@ -78,3 +78,10 @@ export const ROUTE_LIMITS = {
 } as const satisfies Record<string, RouteLimits>;
 
 export type RateLimitedRoute = keyof typeof ROUTE_LIMITS;
+
+/**
+ * How many downloads one licence can start, in the game and on the website together (plan 6.5). Not
+ * in the table: `giveDownload` in `@sp/db` counts the links it gave, not the requests, so what is
+ * refused or repeated uses nothing up. A game of 5 GB costs about 5 cents to send (3.6).
+ */
+export const DOWNLOADS_PER_LICENCE = { limit: 10, windowSeconds: 21_600 } as const satisfies Limit;

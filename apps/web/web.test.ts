@@ -190,6 +190,17 @@ describe('web start-up checks (instrumentation)', () => {
     ).toThrow(/ASSETS_ORIGIN/);
   });
 
+  it('starts without a key for the builds bucket, and stops on half of one', () => {
+    const builds = {
+      SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+      BUILDS_BUCKET: 'streamerpay-staging-builds',
+    };
+    expect(() => checkWebStartup({ ...complete, ...builds })).not.toThrow();
+    expect(() =>
+      checkWebStartup({ ...complete, ...builds, BUILDS_ACCESS_KEY_ID: 'NOTAREALKEYID' }),
+    ).toThrow(/BUILDS_SECRET_KEY/);
+  });
+
   it('stops the server on a malformed key, naming it but never its value', () => {
     const error = (() => {
       try {

@@ -27,7 +27,6 @@ export {
   type NewLicenceToken,
 } from './licence-tokens';
 export {
-  buildFileName,
   buildObjectKey,
   buildType,
   buildTypes,

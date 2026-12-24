@@ -5,7 +5,7 @@ import { bytea, int4multirange } from './columns';
 import { entitlements, games } from './commerce';
 import { users } from './people';
 
-/** Typed views of the game tables created by migrations/0011_payouts_game.sql, 0041, 0042 and 0071. */
+/** Typed views of the game tables of migrations/0011_payouts_game.sql, 0041, 0042, 0071 and 0074. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const id = () =>
@@ -110,6 +110,17 @@ export const releases = pgTable('releases', {
   hashCheckingAt: at('hash_checking_at'),
   hashFailure: text('hash_failure', { enum: BUILD_FAILURES }),
   hashFailedAt: at('hash_failed_at'),
+});
+
+export const downloads = pgTable('downloads', {
+  id: id(),
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  releaseId: uuid('release_id')
+    .notNull()
+    .references(() => releases.id),
+  createdAt: at('created_at').notNull().defaultNow(),
 });
 
 export const playSessions = pgTable('play_sessions', {

@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
 
 import {
   Channel,
@@ -58,9 +57,6 @@ export function isBuildObjectKey(build: Build, key: string): boolean {
   const type = buildType(build.platform, key);
   return type !== null && buildObjectKey(build, type) === key;
 }
-
-/** The name a player's download gets. */
-export const buildFileName = (objectKey: string): string => basename(objectKey);
 
 /**
  * Where the signed manifest is kept beside the builds, so that a lost database could be filled

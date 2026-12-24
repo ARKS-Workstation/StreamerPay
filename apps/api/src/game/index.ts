@@ -1,4 +1,5 @@
 import type { Eula } from '@sp/api-contract';
+import type { BuildStore } from '@sp/db';
 import type { Keyring } from '@sp/domain';
 import type { LicenceKeys } from '@sp/domain/game';
 import type postgres from 'postgres';
@@ -16,6 +17,8 @@ export interface GameApiOptions {
   publicOrigin: string;
   /** The licence agreement in force (`currentEula`). */
   eula: Eula;
+  /** The `builds` bucket, with a key that can only read; null until there is one. */
+  builds: BuildStore | null;
   keys: LicenceKeys;
   /** The current time; tests move it. */
   clock?: () => Date;
@@ -27,12 +30,13 @@ export function gameApi({
   sealing,
   publicOrigin,
   eula,
+  builds,
   ...licences
 }: GameApiOptions): GameScopeOptions {
   const operations = [
     activationOperations({ ...licences, publicOrigin, eula, issueTokens: firstTokens(licences) }),
     licenceOperations({ ...licences, eula }),
-    releaseOperations(),
+    releaseOperations({ ...licences, builds }),
   ];
   return {
     sql,

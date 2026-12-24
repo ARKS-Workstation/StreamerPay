@@ -431,6 +431,16 @@ Migration `0073_game_licence_accepted` (plan 8.1). A game shows the licence agre
 - **What is stored.** A row in `terms_acceptances` with the document `eula`, in the name of the licence's holder, with the licence and the install: once for each version, and never changed. What a person agrees to on the website is about the account alone, and has neither.
 - **A newer version.** A game that shows it after an update sends it with the next refresh, and it is stored too. A refresh never fails over it: a player who says no plays on under the version they accepted (Game Licence, clause 17.3).
 
+### Downloads
+
+Migration `0074_downloads` (plan 6.5, P7). The update prompt in a game asks `POST /v1/game/{game}/downloads`, and the library on the website asks `POST /library/downloads`. Both go through `giveDownload` (`packages/db/src/downloads.ts`), so a licence is held to the same rules in both places.
+
+- **Who gets what.** A live licence gets the build that is current on a channel it may follow, and no other: a build that players had to leave is given to nobody. The website also checks that the licence belongs to the person who is signed in.
+- **The link** is a presigned GET that works for 15 minutes (`DOWNLOAD_URL_MINUTES`). Whoever has it can download the build, so no log line holds it. The answer to it says `private, no-store`, so that no cache gives the file out afterwards.
+- **The log** has one row for each link that was given: the licence, the release and the time. The app adds rows and can neither change nor delete them. A row does not say that the file was fetched, since Spaces does not tell us.
+- **The limit** counts those rows: 10 in 6 hours for each licence (`DOWNLOADS_PER_LICENCE`). A refused request uses nothing up, and neither does a repeat with the same `Idempotency-Key`.
+- **Races.** The licence stays locked from the check to the log. A refund at the same moment comes either before, and there is no link, or after, and finds the row. Two requests at once cannot both be the last one allowed.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

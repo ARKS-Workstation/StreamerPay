@@ -1,6 +1,7 @@
 import {
   assetsEnvironmentSchema,
   baseEnvironmentSchema,
+  buildsEnvironmentSchema,
   googleEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
@@ -51,5 +52,6 @@ export function checkWebStartup(
   loadEnvironment(youTubeEnvironmentSchema, { ...env });
   loadEnvironment(assetsEnvironmentSchema, { ...env });
   loadEnvironment(turnstileEnvironmentSchema, { ...env });
+  loadEnvironment(buildsEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

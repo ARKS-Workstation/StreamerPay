@@ -1,7 +1,19 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 
-import { SignedManifest, type LicenceKind } from '@sp/api-contract';
-import { giveFirstLicence, migrate, publishRelease, registerRelease } from '@sp/db';
+import {
+  DownloadResponse,
+  SignedManifest,
+  type LicenceKind,
+  type ReleaseManifest,
+} from '@sp/api-contract';
+import { DOWNLOADS_PER_LICENCE } from '@sp/config';
+import {
+  giveFirstLicence,
+  migrate,
+  publishRelease,
+  registerRelease,
+  type BuildStore,
+} from '@sp/db';
 import { Keyring, SigningKey, signingKeyId, TrustedKeys } from '@sp/domain';
 import {
   acceptManifest,
@@ -12,10 +24,11 @@ import {
   type LicenceKeys,
   type ReleaseTarget,
 } from '@sp/domain/game';
-import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import { buildsStorage } from '@sp/integrations';
+import { answerPresignedGet, DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { Value } from 'typebox/value';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildServer, type ApiServer } from '../server';
 import { gameApi } from './index';
@@ -35,8 +48,32 @@ const keys: LicenceKeys = {
   issuer: 'streamerpay-test',
 };
 
+const BUCKET_SECRET = 'not-a-real-secret-key-for-the-tests-only';
+const builds = buildsStorage({
+  APP_ENV: 'staging',
+  SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+  BUILDS_BUCKET: 'sp-builds',
+  BUILDS_ACCESS_KEY_ID: 'NOTAREALKEYID',
+  BUILDS_SECRET_KEY: BUCKET_SECRET,
+});
+
 let sql: postgres.Sql;
 let app: ApiServer;
+const lines: string[] = [];
+const reported: unknown[] = [];
+const apiWith = (store: BuildStore | null) =>
+  buildServer({
+    logStream: { write: (line) => void lines.push(line) },
+    reportError: (error) => void reported.push(error),
+    game: gameApi({
+      sql,
+      sealing: new Keyring(new Map([[1, randomBytes(32)]])),
+      publicOrigin: 'https://streamerpay.example',
+      eula: { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' },
+      builds: store,
+      keys,
+    }),
+  });
 /** One licence of each kind for the horror game, and the token one of its devices holds. */
 const KINDS = ['purchase', 'creator', 'playtest', 'review'] as const;
 const licences = {} as Record<LicenceKind, { entitlementId: string; token: string }>;
@@ -48,16 +85,7 @@ beforeAll(async () => {
     connection: { options: '-c role=sp_app' },
     onnotice: () => undefined,
   });
-  app = buildServer({
-    logStream: { write: () => undefined },
-    game: gameApi({
-      sql,
-      sealing: new Keyring(new Map([[1, randomBytes(32)]])),
-      publicOrigin: 'https://streamerpay.example',
-      eula: { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' },
-      keys,
-    }),
-  });
+  app = apiWith(builds);
   await db.sql`
     UPDATE games SET status = 'playtest', playtest_ends_at = now() + interval '30 days'
     WHERE slug = 'horror'
@@ -70,8 +98,8 @@ afterAll(async () => {
 });
 
 /** Somebody with a licence of this kind, activated on one device. */
-async function licence(kind: LicenceKind) {
-  const email = `${kind}@player.test`;
+async function licence(kind: LicenceKind, name: string = kind) {
+  const email = `${name}@player.test`;
   const [user] = await db.sql<{ id: string }[]>`
     INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
   `;
@@ -283,5 +311,146 @@ describe('GET /v1/game/{game}/manifest (plan 8.2, 8.4)', () => {
     `;
     const ended = await manifest('review');
     expect([ended.statusCode, error(ended)]).toEqual([403, 'licence_ended']);
+  });
+});
+
+describe('POST /v1/game/{game}/downloads (plan 6.5, 8.2)', { timeout: 30_000 }, () => {
+  type Holder = Awaited<ReturnType<typeof licence>>;
+  const download = (
+    holder: Holder | null,
+    body: Record<string, string> = {},
+    { game = 'horror', key, api = app }: { game?: string; key?: string; api?: ApiServer } = {},
+  ) =>
+    api.inject({
+      method: 'POST',
+      url: `/v1/game/${game}/downloads`,
+      payload: { platform: 'windows', channel: 'stable', version: '3.0.0', ...body },
+      headers: {
+        ...(holder ? { authorization: `Bearer ${holder.token}` } : {}),
+        ...(key ? { 'idempotency-key': key } : {}),
+      },
+    });
+  const heard = async (...asked: Parameters<typeof download>) => {
+    const answer = await download(...asked);
+    return [answer.statusCode, error(answer)];
+  };
+  const downloads = async ({ entitlementId }: Holder) => {
+    const rows = await db.sql`SELECT 1 FROM downloads WHERE entitlement_id = ${entitlementId}`;
+    return rows.length;
+  };
+
+  let current: SignedManifest;
+  beforeAll(async () => {
+    current = await release({ game: 'horror', platform: 'windows', channel: 'stable' }, '3.0.0');
+  });
+
+  it('AT-35 gives a URL that stops working after 15 minutes', async () => {
+    const player = await licence('purchase', 'downloader');
+    lines.length = 0;
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const answer = await download(player);
+    expect(answer.statusCode).toBe(200);
+    const given = answer.json<DownloadResponse>();
+    expect(Value.Check(DownloadResponse, given)).toBe(true);
+    const { sha256, size } = JSON.parse(
+      Buffer.from(current.payload_b64, 'base64').toString(),
+    ) as ReleaseManifest;
+    const { url, expires_at, ...build } = given;
+    expect(build).toEqual({ file_name: 'horror-3.0.0-windows.zip', size, sha256 });
+    const { origin, pathname } = new URL(url);
+    expect(origin).toBe('https://sp-builds.ams3.cdn.digitaloceanspaces.com');
+    expect(pathname).toBe(`/builds/horror/windows/${sha256}/horror-3.0.0-windows.zip`);
+
+    const until = Date.parse(expires_at);
+    expect(until - second).toBeGreaterThanOrEqual(900_000);
+    expect(until - second).toBeLessThan(960_000);
+    const open = (time: number) =>
+      answerPresignedGet(url, { secretAccessKey: BUCKET_SECRET, now: new Date(time) });
+    expect([open(until - 900_000), open(until - 1000), open(until)]).toEqual([200, 200, 403]);
+    expect(await downloads(player)).toBe(1);
+    // Whoever has the URL can download the build.
+    expect(lines.join('')).toContain('/v1/game/horror/downloads');
+    expect(lines.join('')).not.toMatch(/X-Amz|digitaloceanspaces/);
+  });
+
+  it('AT-35 refuses with 403 whoever has no licence for it', async () => {
+    const player = await licence('purchase', 'refunded');
+    expect(await heard(null)).toEqual([401, 'licence_required']);
+    expect(await heard(player, {}, { game: 'cozy' })).toEqual([403, 'wrong_game']);
+    expect(await heard(player, { channel: 'playtest' })).toEqual([403, 'wrong_licence_kind']);
+    await db.sql`UPDATE entitlements SET status = 'suspended' WHERE id = ${player.entitlementId}`;
+    expect(await heard(player)).toEqual([403, 'licence_suspended']);
+    await db.sql`
+      UPDATE entitlements SET status = 'revoked', revoked_at = now()
+      WHERE id = ${player.entitlementId}
+    `;
+    expect(await heard(player)).toEqual([403, 'licence_ended']);
+    expect(await downloads(player)).toBe(0);
+  });
+
+  it.each([
+    ['suspended', 'licence_suspended'],
+    ['revoked', 'licence_ended'],
+  ] as const)('sees a licence that is %s while it answers', async (status, code) => {
+    const player = await licence('purchase', `late-${status}`);
+    // In an object: `begin` waits for a promise, and this one waits for the end of `begin`.
+    const { answer } = await db.sql.begin(async (tx) => {
+      await tx`
+        UPDATE entitlements
+        SET status = ${status}, revoked_at = ${status === 'revoked' ? new Date() : null}
+        WHERE id = ${player.entitlementId}
+      `;
+      const answer = heard(player);
+      // Its token has passed, and now it waits for the licence.
+      await vi.waitFor(
+        async () => {
+          const waiting = await db.sql`
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+          `;
+          expect(waiting).toHaveLength(1);
+        },
+        { timeout: 20_000 },
+      );
+      return { answer };
+    });
+    expect(await answer).toEqual([403, code]);
+    expect(await downloads(player)).toBe(0);
+  });
+
+  it('gives a repeated request the first answer, and a new one its own', async () => {
+    const player = await licence('purchase', 'again');
+    const key = randomUUID();
+    const first = await download(player, {}, { key });
+    expect(first.statusCode).toBe(200);
+    expect((await download(player, {}, { key })).body).toBe(first.body);
+    expect(await downloads(player)).toBe(1);
+    expect((await download(player, {}, { key: randomUUID() })).statusCode).toBe(200);
+    expect(await downloads(player)).toBe(2);
+  });
+
+  it('gives only the version of the manifest, and only so often in some hours', async () => {
+    const player = await licence('purchase', 'keen');
+    expect(await heard(player, { version: '1.1.0' })).toEqual([404, 'release_not_found']);
+    const { limit, windowSeconds } = DOWNLOADS_PER_LICENCE;
+    for (let i = 0; i < limit; i += 1) expect((await download(player)).statusCode).toBe(200);
+    const answer = await download(player);
+    expect([answer.statusCode, error(answer)]).toEqual([429, 'rate_limited']);
+    const wait = Number(answer.headers['retry-after']);
+    expect(wait).toBeGreaterThan(windowSeconds - 60);
+    expect(wait).toBeLessThanOrEqual(windowSeconds);
+    expect(await downloads(player)).toBe(limit);
+  });
+
+  it('takes the blame, and tells us, while the api has no key for the bucket', async () => {
+    const player = await licence('purchase', 'early');
+    const keyless = apiWith(null);
+    reported.length = 0;
+    expect(await heard(player, {}, { api: keyless })).toEqual([500, 'internal_error']);
+    expect(reported.map(String)).toEqual([
+      'Error: a build was asked for, and BUILDS_ACCESS_KEY_ID is not set',
+    ]);
+    expect(await downloads(player)).toBe(0);
+    await keyless.close();
   });
 });

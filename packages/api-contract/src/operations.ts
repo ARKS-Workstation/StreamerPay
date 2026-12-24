@@ -241,10 +241,18 @@ export const GAME_OPERATIONS = {
     path: '/v1/game/{game}/downloads',
     tag: 'Updates',
     summary: 'Get a download URL',
-    description:
+    description: [
       'Checks the licence, then gives a short-lived address for one build. Open it in the ' +
-      "player's browser. If it has expired, ask again or open the library page. The website " +
-      'gives a signed-in buyer the same file from their library.',
+        "player's browser. If it has expired, ask again or open the library page. The website " +
+        'gives a signed-in buyer the same file from their library.',
+      '',
+      '- Only the version in the current manifest can be downloaded. For any other the answer is ' +
+        '`release_not_found`.',
+      '- To ask again, use a new `Idempotency-Key`. With the same one, the first address comes ' +
+        'back, and it may have expired.',
+      '- A licence can start only so many downloads in a few hours, those from the website ' +
+        'included. After that the answer is `rate_limited`.',
+    ].join('\n'),
     auth: 'licence',
     params: Type.Object({ game: GameId }),
     body: DownloadRequest,

@@ -79,6 +79,7 @@ function apiProcess(eula = EULA) {
     sealing: keyring,
     publicOrigin: 'https://streamerpay.example',
     eula,
+    builds: null,
     keys,
     clock,
   });

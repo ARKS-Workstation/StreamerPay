@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import { buildManifest, signManifest } from './manifests';
 import {
-  buildFileName,
   buildObjectKey,
   buildType,
   isBuildObjectKey,
@@ -25,9 +24,9 @@ const newKey = () => {
 
 describe('where a build is stored (plan 8.4)', () => {
   it('names its game, platform, hash and version, in letters every bucket takes', () => {
-    const key = buildObjectKey(BUILD, 'zip');
-    expect(key).toBe(`builds/horror/windows/${SHA256}/horror-1.3.0-windows.zip`);
-    expect(buildFileName(key)).toBe('horror-1.3.0-windows.zip');
+    expect(buildObjectKey(BUILD, 'zip')).toBe(
+      `builds/horror/windows/${SHA256}/horror-1.3.0-windows.zip`,
+    );
     // `assertKey` of the storage client would refuse a plus.
     expect(buildObjectKey({ ...BUILD, version: '1.3.0+7' }, 'zip')).toMatch(/horror-1\.3\.0_7-win/);
   });

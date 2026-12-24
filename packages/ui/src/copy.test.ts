@@ -111,5 +111,6 @@ describe('the copy guardrail (design 9.4, 12.7)', () => {
       copyProblems(s.text).map((problem) => `${s.file}:${s.line} ${problem}`),
     );
     expect(problems).toEqual([]);
-  });
+    // It reads every file of the site: seconds on a busy machine.
+  }, 60_000);
 });

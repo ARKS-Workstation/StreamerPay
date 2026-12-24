@@ -449,6 +449,24 @@
       ],
       "triggers": []
     },
+    "downloads": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "entitlement_id uuid not null",
+        "release_id uuid not null",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "downloads_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
+        "downloads_pkey: PRIMARY KEY (id)",
+        "downloads_release_id_fkey: FOREIGN KEY (release_id) REFERENCES releases(id)"
+      ],
+      "indexes": [
+        "CREATE INDEX downloads_entitlement ON public.downloads USING btree (entitlement_id, created_at)",
+        "CREATE UNIQUE INDEX downloads_pkey ON public.downloads USING btree (id)"
+      ],
+      "triggers": []
+    },
     "email_preferences": {
       "columns": [
         "email_normalized text not null",
@@ -2337,6 +2355,7 @@
     "sp_app INSERT device_codes",
     "sp_app INSERT devices",
     "sp_app INSERT disputes",
+    "sp_app INSERT downloads",
     "sp_app INSERT email_preferences",
     "sp_app INSERT entitlements",
     "sp_app INSERT eventsub_subscriptions",
@@ -2423,6 +2442,7 @@
     "sp_app SELECT device_codes",
     "sp_app SELECT devices",
     "sp_app SELECT disputes",
+    "sp_app SELECT downloads",
     "sp_app SELECT email_preferences",
     "sp_app SELECT entitlements",
     "sp_app SELECT eventsub_subscriptions",

@@ -282,6 +282,8 @@ describe('the requests of /activate (plan 8.2)', () => {
     });
     expect(tooManyTries(90)).toBe('Too many tries. Wait a minute, then try again.');
     expect(tooManyTries(91)).toBe('Too many tries. Wait 2 minutes, then try again.');
+    expect(tooManyTries(5400)).toBe('Too many tries. Wait 90 minutes, then try again.');
+    expect(tooManyTries(5401)).toBe('Too many tries. Wait 2 hours, then try again.');
   });
 
   it('answers nobody who is not signed in, and nothing that is not a request of the page', async () => {

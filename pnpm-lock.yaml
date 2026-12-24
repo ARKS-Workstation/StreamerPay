@@ -368,6 +368,9 @@ importers:
       '@smithy/protocol-http':
         specifier: 5.6.2
         version: 5.6.2
+      '@sp/testing':
+        specifier: workspace:*
+        version: link:../testing
       '@types/html-to-text':
         specifier: 9.0.4
         version: 9.0.4

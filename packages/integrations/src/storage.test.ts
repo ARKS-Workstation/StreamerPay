@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { HttpResponse, type HttpRequest } from '@smithy/protocol-http';
+import { BUILDS_AT_CDN } from '@sp/config';
+import { answerPresignedGet } from '@sp/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -14,6 +16,7 @@ import {
   FileChangedError,
   localDirectoryStorage,
   spacesStorage,
+  type SpacesConfig,
 } from './storage';
 
 // Made-up credentials, assembled at run time so secret scanners do not take them for real ones.
@@ -118,6 +121,13 @@ describe('object storage (plan 3.1, 3.9)', () => {
     expect(storage.verifyPresigned(url.replace('horror', 'cozy'))).toBe(false);
     now = new Date('2027-12-01T10:15:01Z');
     expect(storage.verifyPresigned(url)).toBe(false);
+    const from = new Date('2027-12-01T10:15:00Z');
+    expect(
+      storage.verifyPresigned(await storage.presignGet('a', { from, expiresInSeconds: 1 })),
+    ).toBe(false);
+    expect(
+      storage.verifyPresigned(await storage.presignGet('a', { from, expiresInSeconds: 2 })),
+    ).toBe(true);
     await expect(storage.presignGet('a', { expiresInSeconds: 8 * 24 * 3600 })).rejects.toThrow(
       /between 1 second and 7 days/,
     );
@@ -157,7 +167,7 @@ describe('object storage (plan 3.1, 3.9)', () => {
         };
       },
     };
-    const spaces = () =>
+    const spaces = (options: Partial<SpacesConfig> = {}) =>
       spacesStorage({
         endpoint: 'https://ams3.digitaloceanspaces.com',
         region: 'us-east-1',
@@ -165,6 +175,7 @@ describe('object storage (plan 3.1, 3.9)', () => {
         accessKeyId: FAKE_KEY_ID,
         secretAccessKey: FAKE_SECRET,
         requestHandler,
+        ...options,
       });
 
     it('talks to the bucket over its S3 API', async () => {
@@ -216,10 +227,45 @@ describe('object storage (plan 3.1, 3.9)', () => {
       expect(url.searchParams.get('response-content-disposition')).toBe(
         `attachment; filename="Horror _Deluxe_.zip"; filename*=UTF-8''Horror%20%22Deluxe%22.zip`,
       );
+      // Not a proxy, nor the CDN, may give the file out again later.
+      expect(url.searchParams.get('response-cache-control')).toBe('private, no-store');
+    });
+
+    it('signs a URL that nobody can make last longer, or lead to another file', async () => {
+      const from = new Date('2027-12-01T10:00:00Z');
+      const url = await spaces().presignGet('builds/horror/game.zip', {
+        from,
+        expiresInSeconds: 900,
+        downloadName: 'horror (1.3.0).zip',
+      });
+      const answer = (address: string, seconds: number, secretAccessKey = FAKE_SECRET) =>
+        answerPresignedGet(address, {
+          secretAccessKey,
+          now: new Date(from.getTime() + seconds * 1000),
+        });
+      expect([0, 899, 900].map((seconds) => answer(url, seconds))).toEqual([200, 200, 403]);
+      expect(answer(url.replace('X-Amz-Expires=900', 'X-Amz-Expires=9000'), 0)).toBe(403);
+      expect(answer(url.replace('T100000Z', 'T110000Z'), 3600)).toBe(403);
+      expect(answer(url.replace('/horror/', '/cozy/'), 0)).toBe(403);
+      expect(answer(url.replace('1.3.0', '1.4.0'), 0)).toBe(403);
+      expect(answer(url, 0, `${FAKE_SECRET}2`)).toBe(403);
+    });
+
+    it('moves a URL to the CDN hostname, signed for the bucket’s own (P34)', async () => {
+      const from = new Date('2027-12-01T10:00:00Z');
+      const options = { from, expiresInSeconds: 900 };
+      const own = await spaces().presignGet('builds/horror/game.zip', options);
+      const cdn = await spaces({ cdn: true }).presignGet('builds/horror/game.zip', options);
+      expect(new URL(cdn).host).toBe('sp-backups.ams3.cdn.digitaloceanspaces.com');
+      expect(cdn.replace('.cdn.', '.')).toBe(own);
+      expect(answerPresignedGet(cdn, { secretAccessKey: FAKE_SECRET, now: from })).toBe(200);
+      // Another S3 service has no such hostname.
+      const other = spaces({ cdn: true, endpoint: 'https://s3.example.test' });
+      expect(new URL(await other.presignGet('a', options)).host).toBe('sp-backups.s3.example.test');
     });
   });
 
-  it('picks the builds bucket by environment', () => {
+  it('picks the builds bucket by environment', async () => {
     expect(buildsStorage({ APP_ENV: 'production' })).toBeNull();
     expect(buildsStorage({ APP_ENV: 'staging', LOCAL_STORAGE_DIR: '/tmp/x' })).toBeNull();
     expect(buildsStorage({ APP_ENV: 'development', LOCAL_STORAGE_DIR: '/tmp/x' })?.bucket).toBe(
@@ -234,15 +280,18 @@ describe('object storage (plan 3.1, 3.9)', () => {
         BUILDS_ACCESS_KEY_ID: FAKE_KEY_ID,
       }),
     ).toThrow(/needs SPACES_ENDPOINT/);
-    expect(
-      buildsStorage({
-        APP_ENV: 'staging',
-        BUILDS_BUCKET: 'sp-builds',
-        SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
-        BUILDS_ACCESS_KEY_ID: FAKE_KEY_ID,
-        BUILDS_SECRET_KEY: FAKE_SECRET,
-      })?.bucket,
-    ).toBe('sp-builds');
+    const builds = buildsStorage({
+      APP_ENV: 'staging',
+      BUILDS_BUCKET: 'sp-builds',
+      SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+      BUILDS_ACCESS_KEY_ID: FAKE_KEY_ID,
+      BUILDS_SECRET_KEY: FAKE_SECRET,
+    });
+    expect(builds?.bucket).toBe('sp-builds');
+    // Until the owners sign P34 off, players get the builds at the CDN hostname (plan 3.6).
+    expect(BUILDS_AT_CDN).toBe(true);
+    const url = await builds?.presignGet('builds/horror/game.zip', { expiresInSeconds: 900 });
+    expect(new URL(url ?? '').host).toBe('sp-builds.ams3.cdn.digitaloceanspaces.com');
   });
 
   it('picks the backups target by environment', () => {

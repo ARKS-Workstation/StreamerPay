@@ -414,6 +414,13 @@
       "when": 1797840000000,
       "tag": "0073_game_licence_accepted",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797850000000,
+      "tag": "0074_downloads",
+      "breakpoints": true
     }
   ]
 }

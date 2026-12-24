@@ -95,7 +95,7 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
       'value: postgres://admin:hunter2@db.example:25060/streamerpay',
     );
     expect(checkSpec(credential, 'staging')).toContain(
-      'worker: SPACES_ENDPOINT holds a credential inline',
+      'web: SPACES_ENDPOINT holds a credential inline',
     );
     const unknown = edited(
       '      - key: LOG_LEVEL\n        value: info\n',

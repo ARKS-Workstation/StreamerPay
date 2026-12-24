@@ -14,6 +14,7 @@ import {
   type S3ClientConfig,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { BUILDS_AT_CDN } from '@sp/config/game-api';
 
 import { FileChangedError, objectSize, uploadInParts, type LargeFileOptions } from './multipart';
 
@@ -31,6 +32,8 @@ export interface StoredObject {
 
 export interface PresignOptions {
   expiresInSeconds: number;
+  /** When it starts to work, in whole seconds; now if not given. */
+  from?: Date;
   /** Sets Content-Disposition so the browser saves the file under this name. */
   downloadName?: string;
 }
@@ -55,7 +58,10 @@ export interface ObjectStorage {
   /** Every object whose key starts with `prefix`, in key order. */
   list(prefix: string): Promise<StoredObject[]>;
   delete(key: string): Promise<void>;
-  /** A GET URL that works for `expiresInSeconds` (at most 7 days). */
+  /**
+   * A GET URL that works for `expiresInSeconds` (at most 7 days). No cache may keep what it gives,
+   * or the file could still be had there afterwards.
+   */
   presignGet(key: string, options: PresignOptions): Promise<string>;
 }
 
@@ -103,9 +109,19 @@ export interface SpacesConfig {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
+  /** Presigned URLs name the bucket's CDN hostname instead of its own. */
+  cdn?: boolean;
   /** Tests replace the HTTP layer. */
   requestHandler?: S3ClientConfig['requestHandler'];
 }
+
+/**
+ * A presigned URL on the CDN hostname of its bucket. It is signed for the bucket's own hostname
+ * first: the CDN passes the request on to the bucket, which refuses a signature made for the CDN
+ * (https://docs.digitalocean.com/products/spaces/how-to/enable-cdn/).
+ */
+const atCdn = (url: string): string =>
+  url.replace(/^(https:\/\/[^/]+)(\.digitaloceanspaces\.com\/)/, '$1.cdn$2');
 
 /** A Spaces bucket through the S3 API. */
 export function spacesStorage(config: SpacesConfig): ObjectStorage {
@@ -208,17 +224,22 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
     async presignGet(key, options) {
       assertKey(key);
       assertExpiry(options.expiresInSeconds);
-      return getSignedUrl(
+      const url = await getSignedUrl(
         client,
         new GetObjectCommand({
           Bucket,
           Key: key,
+          ResponseCacheControl: 'private, no-store',
           ...(options.downloadName
             ? { ResponseContentDisposition: attachment(options.downloadName) }
             : {}),
         }),
-        { expiresIn: options.expiresInSeconds },
+        {
+          expiresIn: options.expiresInSeconds,
+          ...(options.from ? { signingDate: options.from } : {}),
+        },
       );
+      return config.cdn ? atCdn(url) : url;
     },
   };
 }
@@ -337,7 +358,8 @@ export function localDirectoryStorage(
     async presignGet(key, presign) {
       assertKey(key);
       assertExpiry(presign.expiresInSeconds);
-      const expires = Math.floor(clock().getTime() / 1000) + presign.expiresInSeconds;
+      const from = presign.from ?? clock();
+      const expires = Math.floor(from.getTime() / 1000) + presign.expiresInSeconds;
       const url = new URL(`${baseUrl}/${key}`);
       url.searchParams.set('expires', String(expires));
       if (presign.downloadName) url.searchParams.set('download', presign.downloadName);
@@ -367,6 +389,7 @@ export function localDirectoryStorage(
  * The `builds` bucket for this environment (plan 3.1, 8.4), or, in development and tests only,
  * LOCAL_STORAGE_DIR/builds. Null when there is no key for the one and no directory. The credentials
  * decide what a caller may do: the services' can only read, and only the release tool's can write.
+ * Players get its files at the CDN hostname for now (P34).
  */
 export function buildsStorage(env: {
   APP_ENV: 'development' | 'test' | 'staging' | 'production';
@@ -394,6 +417,7 @@ export function buildsStorage(env: {
       bucket: env.BUILDS_BUCKET,
       accessKeyId: env.BUILDS_ACCESS_KEY_ID,
       secretAccessKey: env.BUILDS_SECRET_KEY,
+      cdn: BUILDS_AT_CDN,
     });
   }
   if (env.LOCAL_STORAGE_DIR && (env.APP_ENV === 'development' || env.APP_ENV === 'test')) {

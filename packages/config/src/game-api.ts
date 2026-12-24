@@ -60,6 +60,13 @@ export const HEARTBEAT_SECONDS = 60;
 export const DOWNLOAD_URL_MINUTES = 15;
 
 /**
+ * Whether players fetch a build at the CDN hostname of its bucket, or at the bucket itself.
+ * PROPOSED P34 is the bucket itself. Until the owners sign that off, it is the CDN hostname (plan
+ * 3.6).
+ */
+export const BUILDS_AT_CDN: boolean = true;
+
+/**
  * How long a signed manifest is good for (plan 8.4 asks for an end and names none). A game refuses
  * it afterwards, so a release that is still the newest after this long is signed again.
  */

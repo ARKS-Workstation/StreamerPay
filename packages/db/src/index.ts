@@ -565,3 +565,10 @@ export {
 } from './youtube-storage';
 export { dueLinkChecks, recordLinkLook, type DueLinkCheck } from './video-links';
 export { agreeToGameLicence } from './terms';
+export {
+  giveDownload,
+  type BuildStore,
+  type Download,
+  type DownloadResult,
+  type WantedDownload,
+} from './downloads';

@@ -114,6 +114,19 @@ services:
       - key: YOUTUBE_API_KEY
         type: SECRET
         scope: RUN_TIME
+      # Download links in the library (plan 6.5). The key can only read.
+      - key: SPACES_ENDPOINT
+        value: https://ams3.digitaloceanspaces.com
+        scope: RUN_TIME
+      - key: BUILDS_BUCKET
+        value: streamerpay-production-builds
+        scope: RUN_TIME
+      - key: BUILDS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: BUILDS_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
       # Who runs the site (docs/secrets.md "Company settings"): the footer, About, Contact and the
       # legal texts. The first three are needed to start; the rest once the texts are final.
       # The public assets bucket's CDN address (docs/secrets.md); not a secret, set with the bucket.
@@ -212,6 +225,19 @@ services:
         scope: RUN_TIME
       # YouTube's hub signs its notices with it (plan 10.2); the worker has the same value.
       - key: YOUTUBE_WEBSUB_SECRET
+        type: SECRET
+        scope: RUN_TIME
+      # Download URLs for the games (plan 6.5, 8.2). The key can only read.
+      - key: SPACES_ENDPOINT
+        value: https://ams3.digitaloceanspaces.com
+        scope: RUN_TIME
+      - key: BUILDS_BUCKET
+        value: streamerpay-production-builds
+        scope: RUN_TIME
+      - key: BUILDS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: BUILDS_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
 workers:
