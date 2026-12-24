@@ -193,7 +193,13 @@ export {
   type OpaqueToken,
   type OpaqueTokenKind,
 } from './opaque-tokens';
-export { ACTIVATE_PATH, cleanDeviceName, newUserCode, readUserCode } from './activation';
+export {
+  ACTIVATE_PATH,
+  cleanDeviceName,
+  GAME_LICENCE_PATH,
+  newUserCode,
+  readUserCode,
+} from './activation';
 export {
   gamesNamed,
   isStreamName,

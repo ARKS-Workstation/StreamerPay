@@ -422,6 +422,14 @@ Migration `0072_free_copies` (plan 4.1, 9.2, T36, P14). A licence without an ord
 - **Review copies** are given on that page by email address (`review_copy.give`; the log names the account, not the address). One that no device has used can be taken back (`review_copy.take_back`). One in use ends only as section 14 of the Game Licence says.
 - **Which copy a device plays under.** The playtest copy first, then the creator's, a bought one, and a review copy (`LICENCE_ORDER` in `activation.ts`). A playtester has a creator copy too, and only a playtest copy gets playtest builds.
 
+### The licence agreement, accepted in the game
+
+Migration `0073_game_licence_accepted` (plan 8.1). A game shows the licence agreement (EULA, `content/legal/eula.md`) at its first launch, and sends the version the player accepted with every request for its first licence.
+
+- **The version in force** is the one at the head of the text, which the api reads once when it starts. The answer to a new activation names it, so that a game installed long ago can show the current text. Without that version nothing is given, and the game hears so on its first poll, before anybody approves the device.
+- **What is stored.** A row in `terms_acceptances` with the document `eula`, in the name of the licence's holder, with the licence and the install: once for each version, and never changed. What a person agrees to on the website is about the account alone, and has neither.
+- **A newer version.** A game that shows it after an update sends it with the next refresh, and it is stored too. A refresh never fails over it: a player who says no plays on under the version they accepted (Game Licence, clause 17.3).
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

@@ -561,3 +561,4 @@ export {
   type ChannelFace,
 } from './youtube-storage';
 export { dueLinkChecks, recordLinkLook, type DueLinkCheck } from './video-links';
+export { agreeToGameLicence } from './terms';

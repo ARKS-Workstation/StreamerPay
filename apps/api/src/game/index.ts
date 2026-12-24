@@ -1,3 +1,4 @@
+import type { Eula } from '@sp/api-contract';
 import type { Keyring } from '@sp/domain';
 import type { LicenceKeys } from '@sp/domain/game';
 import type postgres from 'postgres';
@@ -12,6 +13,8 @@ export interface GameApiOptions {
   sealing: Keyring;
   /** PUBLIC_ORIGIN, where the activation page is. */
   publicOrigin: string;
+  /** The licence agreement in force (`currentEula`). */
+  eula: Eula;
   keys: LicenceKeys;
   /** The current time; tests move it. */
   clock?: () => Date;
@@ -22,11 +25,12 @@ export function gameApi({
   sql,
   sealing,
   publicOrigin,
+  eula,
   ...licences
 }: GameApiOptions): GameScopeOptions {
   const operations = [
-    activationOperations({ ...licences, publicOrigin, issueTokens: firstTokens(licences) }),
-    licenceOperations(licences),
+    activationOperations({ ...licences, publicOrigin, eula, issueTokens: firstTokens(licences) }),
+    licenceOperations({ ...licences, eula }),
   ];
   return {
     sql,

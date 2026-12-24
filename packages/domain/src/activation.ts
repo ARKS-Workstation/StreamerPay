@@ -7,6 +7,9 @@ import { USER_CODE_ALPHABET, USER_CODE_LENGTH } from '@sp/config/game-api';
 /** The page on which a person approves a device. A game shows its address (`verification_uri`). */
 export const ACTIVATE_PATH = '/activate';
 
+/** Where the website shows the licence agreement (EULA) that a game has the player accept. */
+export const GAME_LICENCE_PATH = '/terms/game-licence';
+
 /** A new user code (plan 8.2, design Appendix B 6): each letter is as likely as any other. */
 export const newUserCode = (): string =>
   Array.from({ length: USER_CODE_LENGTH }, () =>

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { SiteCompany } from '@sp/config';
+import { GAME_LICENCE_PATH } from '@sp/domain';
 
 import { webCompany, webPublicOrigin } from './env';
 import {
@@ -19,7 +20,7 @@ import {
 export const LEGAL_PLACES = {
   creator: { path: '/terms/creator', title: 'Creator Terms' },
   buyer: { path: '/terms/buyer', title: 'Buyer Terms' },
-  eula: { path: '/terms/game-licence', title: 'Game Licence' },
+  eula: { path: GAME_LICENCE_PATH, title: 'Game Licence' },
   'refund-policy': { path: '/refund-policy', title: 'Refund Policy' },
   withdrawal: { path: '/terms/withdrawal', title: 'Withdrawal Wording' },
   privacy: { path: '/privacy', title: 'Privacy Policy' },

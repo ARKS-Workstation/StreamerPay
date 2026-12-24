@@ -9,7 +9,7 @@ import { Type, type Static } from 'typebox';
 
 import { described, GameId, InstallId, KeyId, LicenceKind, opaque, Platform, Uuid } from './schema';
 
-/** Activation (RFC 8628 with JSON bodies) and licence tokens (plan 8.2, 8.3; design Appendix B 6). */
+/** Activation (RFC 8628 with JSON bodies) and licence tokens (plan 8.1 to 8.3; design Appendix B 6). */
 
 export const UserCode = Type.String({
   title: 'UserCode',
@@ -102,6 +102,21 @@ export const DeviceCodeRequest = Type.Object(
 );
 export type DeviceCodeRequest = Static<typeof DeviceCodeRequest>;
 
+export const EulaVersion = Type.String({
+  title: 'EulaVersion',
+  description: 'The version of a licence agreement (EULA), such as `1.2.0`.',
+  pattern: '^[A-Za-z0-9_.-]{1,64}$',
+});
+
+export const Eula = Type.Object(
+  {
+    version: EulaVersion,
+    url: Type.String({ format: 'uri', description: 'The page to read it on.' }),
+  },
+  { title: 'Eula', description: 'The licence agreement (EULA) in force. Every game has the same.' },
+);
+export type Eula = Static<typeof Eula>;
+
 export const DeviceCodeResponse = Type.Object(
   {
     device_code: DeviceCode,
@@ -117,22 +132,30 @@ export const DeviceCodeResponse = Type.Object(
       minimum: 1,
       description: `Seconds to wait between two polls (now ${DEVICE_CODE_POLL_SECONDS}).`,
     }),
+    eula: described(
+      Eula,
+      'The licence agreement (EULA) in force. Unless the player has accepted this version on this ' +
+        'install, show it and ask, before you show the user code.',
+    ),
   },
-  { title: 'DeviceCodeResponse', description: 'The device authorization response of RFC 8628.' },
+  {
+    title: 'DeviceCodeResponse',
+    description: 'The device authorization response of RFC 8628, and the EULA to accept.',
+  },
 );
 export type DeviceCodeResponse = Static<typeof DeviceCodeResponse>;
-
-export const EulaVersion = Type.String({
-  title: 'EulaVersion',
-  description: 'The version of the licence agreement (EULA) the player accepted in the game.',
-  pattern: '^[A-Za-z0-9_.-]{1,64}$',
-});
 
 export const TokenRequest = Type.Object(
   {
     device_code: DeviceCode,
     install_id: described(InstallId, 'The install that asked for the device code.'),
-    eula_version: Type.Optional(EulaVersion),
+    eula_version: Type.Optional(
+      described(
+        EulaVersion,
+        'The version of the EULA the player accepted in the game: the one that `eula` named when ' +
+          'the activation started.',
+      ),
+    ),
   },
   { title: 'TokenRequest' },
 );
@@ -145,7 +168,8 @@ export const TokenRefreshRequest = Type.Object(
     eula_version: Type.Optional(
       described(
         EulaVersion,
-        'Sent when the player has accepted a newer EULA since the last token.',
+        'Sent once when the player has accepted a newer EULA since the last token, such as after ' +
+          'an update. It is recorded if it is the one in force.',
       ),
     ),
   },

@@ -1963,18 +1963,22 @@
         "user_id uuid not null",
         "document text not null",
         "version text not null",
-        "accepted_at timestamptz not null default now()"
+        "accepted_at timestamptz not null default now()",
+        "entitlement_id uuid",
+        "install_id uuid"
       ],
       "constraints": [
         "terms_acceptances_document_check: CHECK ((document = ANY (ARRAY['creator'::text, 'buyer'::text, 'privacy'::text, 'eula'::text])))",
+        "terms_acceptances_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
+        "terms_acceptances_licence: CHECK ((((entitlement_id IS NULL) = (install_id IS NULL)) AND ((entitlement_id IS NULL) OR (document = 'eula'::text))))",
+        "terms_acceptances_once: UNIQUE NULLS NOT DISTINCT (user_id, document, version, entitlement_id, install_id)",
         "terms_acceptances_pkey: PRIMARY KEY (id)",
-        "terms_acceptances_user_id_document_version_key: UNIQUE (user_id, document, version)",
         "terms_acceptances_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)",
         "terms_acceptances_version_check: CHECK ((version <> ''::text))"
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX terms_acceptances_pkey ON public.terms_acceptances USING btree (id)",
-        "CREATE UNIQUE INDEX terms_acceptances_user_id_document_version_key ON public.terms_acceptances USING btree (user_id, document, version)"
+        "CREATE UNIQUE INDEX terms_acceptances_once ON public.terms_acceptances USING btree (user_id, document, version, entitlement_id, install_id) NULLS NOT DISTINCT",
+        "CREATE UNIQUE INDEX terms_acceptances_pkey ON public.terms_acceptances USING btree (id)"
       ],
       "triggers": []
     },

@@ -227,6 +227,7 @@ describe('two requests with one key at the same time', () => {
         verification_uri: 'https://streamerpay.example/activate',
         expires_in: 900,
         interval: 5,
+        eula: { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' },
       };
     });
     const key = randomUUID();

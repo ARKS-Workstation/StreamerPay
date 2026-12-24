@@ -1,6 +1,7 @@
-import type { DeviceCodeRequest, TokenRequest, TokenResponse } from '@sp/api-contract';
+import type { DeviceCodeRequest, Eula, TokenRequest, TokenResponse } from '@sp/api-contract';
 import { DEVICE_CODE_POLL_SECONDS, DEVICE_CODE_SECONDS } from '@sp/config';
 import {
+  agreeToGameLicence,
   consumeActivation,
   pollActivation,
   startActivation,
@@ -13,11 +14,14 @@ import type postgres from 'postgres';
 import { ApiError } from '../errors';
 import { rateLimited } from '../rate-limit';
 import { gameError } from './errors';
+import { notAgreed } from './eula';
 import type { GameApi } from './scope';
 
 export interface ActivationOptions {
   /** PUBLIC_ORIGIN, where the activation page is. */
   publicOrigin: string;
+  /** The licence agreement in force: a game gets its first licence only once it was accepted. */
+  eula: Eula;
   /**
    * Makes the first tokens of an approved activation, or says why its licence gives none (plan
    * 8.3). In the poll's own transaction, so the code is used up exactly when the tokens are made.
@@ -34,6 +38,7 @@ export interface ActivationOptions {
 /** The operations that activate a game on a device (RFC 8628, plan 8.2). */
 export function activationOperations({
   publicOrigin,
+  eula,
   issueTokens,
   clock = () => new Date(),
 }: ActivationOptions) {
@@ -58,6 +63,7 @@ export function activationOperations({
           verification_uri: new URL(ACTIVATE_PATH, publicOrigin).href,
           expires_in: DEVICE_CODE_SECONDS,
           interval: DEVICE_CODE_POLL_SECONDS,
+          eula,
         };
       },
     });
@@ -73,7 +79,7 @@ export function activationOperations({
         );
         switch (poll.status) {
           case 'pending':
-            return gameError('authorization_pending');
+            return notAgreed(body.eula_version, eula) ?? gameError('authorization_pending');
           case 'slow_down':
             return gameError('slow_down', { retryAfterSeconds: poll.retryAfterSeconds });
           case 'expired':
@@ -83,9 +89,17 @@ export function activationOperations({
           case 'unknown':
             return gameError('invalid_grant');
           case 'approved': {
+            const refusal = notAgreed(body.eula_version, eula);
+            if (refusal) return refusal;
             const tokens = await issueTokens(db, poll.activation, body);
             // A licence on hold may come back, so its code is not used up.
-            if (!(tokens instanceof ApiError)) await consumeActivation(db, poll.activation.id);
+            if (tokens instanceof ApiError) return tokens;
+            await consumeActivation(db, poll.activation.id);
+            await agreeToGameLicence(db, {
+              ...poll.activation,
+              version: eula.version,
+              now: clock(),
+            });
             return tokens;
           }
         }

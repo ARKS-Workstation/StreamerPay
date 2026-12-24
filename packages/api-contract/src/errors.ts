@@ -96,13 +96,15 @@ export const GAME_ERRORS = {
     status: 403,
     message: 'Accept the licence agreement first.',
     meaning:
-      'The request names no accepted EULA. Show the EULA, and send the version the player accepted ' +
-      'as `eula_version`.',
+      'The request names no accepted EULA. Show the one that `eula` named when the activation ' +
+      'started, and send its version as `eula_version` once the player accepts it.',
   },
   eula_outdated: {
     status: 403,
-    message: 'The licence agreement has changed. Accept the new version.',
-    meaning: 'The player accepted an older EULA. Show the current one, and send its version.',
+    message: 'That is not the licence agreement in force. Accept the current one.',
+    meaning:
+      'The player accepted another version of the EULA than the one in force. Start a new ' +
+      'activation: `eula` names the current one. Show it, and send its version.',
   },
   game_not_found: {
     status: 404,

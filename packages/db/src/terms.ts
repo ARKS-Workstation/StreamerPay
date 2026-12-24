@@ -15,7 +15,27 @@ export async function agreeToTerms(
   const made = await sql`
     INSERT INTO terms_acceptances (user_id, document, version, accepted_at)
     VALUES (${agreed.userId}, ${agreed.document}, ${agreed.version}, ${agreed.now})
-    ON CONFLICT (user_id, document, version) DO NOTHING
+    ON CONFLICT (user_id, document, version, entitlement_id, install_id) DO NOTHING
+    RETURNING id
+  `;
+  return made.length === 1;
+}
+
+/**
+ * Records that the player accepted `version` of the licence agreement (EULA) in a game, with the
+ * licence that install plays under and in the holder's name (plan 8.1). Each install asks for
+ * itself. As above, the record stays as it was first made.
+ */
+export async function agreeToGameLicence(
+  tx: postgres.TransactionSql,
+  agreed: { entitlementId: string; installId: string; version: string; now: Date },
+): Promise<boolean> {
+  const made = await tx`
+    INSERT INTO terms_acceptances (user_id, document, version, accepted_at, entitlement_id,
+                                   install_id)
+    SELECT user_id, 'eula', ${agreed.version}, ${agreed.now}, id, ${agreed.installId}
+    FROM entitlements WHERE id = ${agreed.entitlementId}
+    ON CONFLICT (user_id, document, version, entitlement_id, install_id) DO NOTHING
     RETURNING id
   `;
   return made.length === 1;

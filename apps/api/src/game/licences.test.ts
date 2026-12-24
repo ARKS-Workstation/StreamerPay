@@ -61,10 +61,12 @@ beforeEach(() => {
 const clock = () => new Date(Date.now() + ahead);
 const DAY = 86_400_000;
 
+const EULA = { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' };
+
 const lines: string[] = [];
 
 /** One api process, as main.ts builds it, with two operations that take a licence beside it. */
-function apiProcess() {
+function apiProcess(eula = EULA) {
   const sql = postgres(db.url, {
     prepare: false,
     max: 5,
@@ -76,6 +78,7 @@ function apiProcess() {
     sql,
     sealing: keyring,
     publicOrigin: 'https://streamerpay.example',
+    eula,
     keys,
     clock,
   });
@@ -174,13 +177,15 @@ async function start(install_id: string = randomUUID()) {
 type Started = Awaited<ReturnType<typeof start>>;
 /** The player types it on `/activate` and approves. */
 async function approve({ user_code }: Started, { userId }: Player): Promise<ApprovalResult> {
-  const found = await findActivation(two.sql, two.limiter, { typed: user_code, userId, ip: null });
+  addresses += 1;
+  const ip = `203.0.${Math.floor(addresses / 250)}.${addresses % 250}`;
+  const found = await findActivation(two.sql, two.limiter, { typed: user_code, userId, ip });
   if (found.status !== 'found') throw new Error(found.status);
   return approveActivation(two.sql, { activationId: found.activation.id, userId });
 }
 /** The game polls. */
 const poll = ({ device_code, install_id }: Started, options?: Options) =>
-  post('/token', { device_code, install_id }, options);
+  post('/token', { device_code, install_id, eula_version: EULA.version }, options);
 
 interface Tokens extends TokenResponse {
   install_id: string;
@@ -194,8 +199,22 @@ async function activate(who: Player, installId?: string): Promise<Tokens> {
 }
 const refresh = (
   { refresh_token, install_id }: { refresh_token: string; install_id: string },
-  options?: Options,
-) => post('/token/refresh', { refresh_token, install_id }, options);
+  { eula_version, ...options }: Options & { eula_version?: string } = {},
+) =>
+  post(
+    '/token/refresh',
+    { refresh_token, install_id, ...(eula_version ? { eula_version } : {}) },
+    options,
+  );
+
+/** What this player accepted, in the order they did. */
+const accepted = async ({ userId }: Player) => {
+  const rows = await db.sql<{ version: string; install_id: string; accepted_at: Date }[]>`
+    SELECT user_id, document, version, entitlement_id, install_id, accepted_at
+    FROM terms_acceptances WHERE user_id = ${userId} ORDER BY accepted_at, id
+  `;
+  return [...rows];
+};
 
 /** A request that needs a licence, with whatever this says it has. */
 const events = (authorization?: string, app = one.app) =>
@@ -299,6 +318,36 @@ describe('the first licence token (plan 8.3)', () => {
     expect(given).toHaveLength(1);
   });
 
+  it('keeps which licence agreement was accepted for it, on each device (plan 8.1)', async () => {
+    const who = await player();
+    const first = await activate(who);
+    const second = await activate(who);
+    const [{ accepted_at: at } = {}] = await accepted(who);
+    const of = (install_id: string) => ({
+      user_id: who.userId,
+      document: 'eula',
+      version: '1.2.0',
+      entitlement_id: who.entitlementId,
+      install_id,
+      accepted_at: expect.any(Date) as Date,
+    });
+    expect(await accepted(who)).toEqual([of(first.install_id), of(second.install_id)]);
+    expect(Math.abs(Number(at) - Date.now())).toBeLessThan(60_000);
+    // Installed again under the same ID, a day later: the first time stays.
+    ahead += DAY;
+    await activate(who, first.install_id);
+    expect(await accepted(who)).toEqual([
+      { ...of(first.install_id), accepted_at: at },
+      of(second.install_id),
+    ]);
+    // A poll that gives no licence keeps nothing.
+    const [held, started] = [await player(), await start()];
+    await approve(started, held);
+    await setStatus(held, 'suspended');
+    expect(code(await poll(started))).toBe('licence_suspended');
+    expect(await accepted(held)).toEqual([]);
+  });
+
   it('is refused to a fourth device, until one of the three is removed (P11)', async () => {
     const who = await player();
     const three = [await activate(who), await activate(who), await activate(who)];
@@ -372,6 +421,44 @@ describe('POST /v1/game/token/refresh (plan 8.3)', () => {
       expect(kept?.everything).not.toContain(secret);
       expect(kept?.everything).not.toContain(Buffer.from(secret ?? '').toString('hex'));
     }
+  });
+
+  it('goes on whatever became of the licence agreement, and keeps a new one accepted', async () => {
+    const who = await player();
+    let tokens = await activate(who);
+    const newer = apiProcess({ ...EULA, version: '2.0.0' });
+    const next = async (eula_version?: string) => {
+      const answer = await refresh(tokens, {
+        app: newer.app,
+        ...(eula_version ? { eula_version } : {}),
+      });
+      expect(answer.statusCode).toBe(200);
+      tokens = { ...tokens, ...answer.json<TokenResponse>() };
+      return (await accepted(who)).map(({ version, install_id }) => [version, install_id]);
+    };
+    // Someone who says no to the new one plays on under the one they accepted.
+    const before = [['1.2.0', tokens.install_id]];
+    expect(await next()).toEqual(before);
+    expect(await next('1.2.0')).toEqual(before);
+    // No version that the game made up.
+    expect(await next('3.0.0')).toEqual(before);
+    const after = [...before, ['2.0.0', tokens.install_id]];
+    expect(await next('2.0.0')).toEqual(after);
+    expect(await next('2.0.0')).toEqual(after);
+    // A refresh that gives nothing keeps nothing either.
+    const other = await activate(await player());
+    const wrong = await refresh(
+      { ...other, install_id: randomUUID() },
+      { app: newer.app, eula_version: '2.0.0' },
+    );
+    expect(code(wrong)).toBe('invalid_grant');
+    const [kept] = await db.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM terms_acceptances
+      WHERE install_id = ${other.install_id} AND version = '2.0.0'
+    `;
+    expect(kept?.n).toBe(0);
+    await newer.app.close();
+    await newer.sql.end();
   });
 
   it('gives a revoked licence no new token, and one on hold none for now', async () => {

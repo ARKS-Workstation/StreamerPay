@@ -46,7 +46,7 @@
           "Activation"
         ],
         "summary": "Start an activation",
-        "description": "Starts the device flow of RFC 8628. Show the player the user code and the address, then poll `POST /v1/game/token` with the device code.\n\nBoth codes work for 15 minutes. The player signs in on the activation page, types the user code, sees the game, platform and device name, and approves or turns down the request.",
+        "description": "Starts the device flow of RFC 8628. Show the player the user code and the address, then poll `POST /v1/game/token` with the device code.\n\nBoth codes work for 15 minutes. The player signs in on the activation page, types the user code, sees the game, platform and device name, and approves or turns down the request.\n\nFirst let the player accept the licence agreement that `eula` names, unless they have accepted that version on this install already: without it, no poll gives tokens.",
         "security": [],
         "parameters": [
           {
@@ -87,7 +87,11 @@
                   "user_code": "WDJBMJHT",
                   "verification_uri": "https://streamerpay.example/activate",
                   "expires_in": 900,
-                  "interval": 5
+                  "interval": 5,
+                  "eula": {
+                    "version": "1.2.0",
+                    "url": "https://streamerpay.example/terms/game-licence"
+                  }
                 }
               }
             }
@@ -126,7 +130,7 @@
           "Activation"
         ],
         "summary": "Poll for the approval",
-        "description": "Answers `authorization_pending` until a person decides, then gives the first licence token and refresh token, once.\n\n- Wait `interval` seconds between two polls. On `slow_down`, add 5 seconds to the interval and keep the longer one.\n- Send the same `Idempotency-Key` with every poll of one device code. If the answer with the tokens is lost on the way, the next poll gets it again.\n- `eula_version` is the version of the EULA the player accepted in the game. Without it, the answer is `eula_required`.\n- A licence covers at most 3 devices at a time. The activation page handles that: the player removes a device there, and the poll goes on.",
+        "description": "Answers `authorization_pending` until a person decides, then gives the first licence token and refresh token, once.\n\n- Wait `interval` seconds between two polls. On `slow_down`, add 5 seconds to the interval and keep the longer one.\n- Send the same `Idempotency-Key` with every poll of one device code. If the answer with the tokens is lost on the way, the next poll gets it again.\n- `eula_version` is the version of the EULA the player accepted in the game. Without it the answer is `eula_required`, and with one that is not in force `eula_outdated`: on the first poll, so that nobody approves a device that then gets no licence. Neither uses the code up.\n- A licence covers at most 3 devices at a time. The activation page handles that: the player removes a device there, and the poll goes on.",
         "security": [],
         "parameters": [
           {
@@ -143,7 +147,7 @@
               "example": {
                 "device_code": "example.device.code",
                 "install_id": "7f9c24e8-3b1a-4c7d-9e52-0a6b8c4d1f30",
-                "eula_version": "2027-01-15"
+                "eula_version": "1.2.0"
               }
             }
           }
@@ -197,7 +201,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `eula_required`: The request names no accepted EULA. Show the EULA, and send the version the player accepted as `eula_version`.\n- `eula_outdated`: The player accepted an older EULA. Show the current one, and send its version.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `eula_required`: The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it.\n- `eula_outdated`: The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -245,7 +249,7 @@
           "Activation"
         ],
         "summary": "Get the next licence token",
-        "description": "Do this in the background whenever the game is online and its licence token is more than 24 hours old. Never make the player wait for it.\n\n- Each refresh gives a new refresh token. Store it, then forget the old one. The old one still works until the new one is used, so a lost answer costs nothing.\n- An old refresh token used after that means someone has a copy. The server then ends every token of this device, and the game has to be activated again.\n- So read the refresh token from where it is stored right before you send it: another window of the game on the same device may have replaced it.\n- A refresh token that nobody uses for 365 days expires.\n- Any failure leaves the licence token the game already holds as it is: the player can play until it expires.",
+        "description": "Do this in the background whenever the game is online and its licence token is more than 24 hours old. Never make the player wait for it.\n\n- Each refresh gives a new refresh token. Store it, then forget the old one. The old one still works until the new one is used, so a lost answer costs nothing.\n- An old refresh token used after that means someone has a copy. The server then ends every token of this device, and the game has to be activated again.\n- So read the refresh token from where it is stored right before you send it: another window of the game on the same device may have replaced it.\n- A refresh token that nobody uses for 365 days expires.\n- Any failure leaves the licence token the game already holds as it is: the player can play until it expires.\n- A newer EULA never stops a refresh. A player who does not accept it goes on under the one they accepted.",
         "security": [],
         "parameters": [
           {
@@ -308,7 +312,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `eula_required`: The request names no accepted EULA. Show the EULA, and send the version the player accepted as `eula_version`.\n- `eula_outdated`: The player accepted an older EULA. Show the current one, and send its version.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -323,9 +327,7 @@
             },
             "x-error-codes": [
               "licence_suspended",
-              "licence_ended",
-              "eula_required",
-              "eula_outdated"
+              "licence_ended"
             ]
           },
           "409": {
@@ -2169,7 +2171,8 @@
           "user_code",
           "verification_uri",
           "expires_in",
-          "interval"
+          "interval",
+          "eula"
         ],
         "properties": {
           "device_code": {
@@ -2192,9 +2195,13 @@
             "type": "integer",
             "minimum": 1,
             "description": "Seconds to wait between two polls (now 5)."
+          },
+          "eula": {
+            "$ref": "#/components/schemas/Eula",
+            "description": "The licence agreement (EULA) in force. Unless the player has accepted this version on this install, show it and ask, before you show the user code."
           }
         },
-        "description": "The device authorization response of RFC 8628."
+        "description": "The device authorization response of RFC 8628, and the EULA to accept."
       },
       "DownloadRequest": {
         "type": "object",
@@ -2281,7 +2288,7 @@
           "internal_error"
         ],
         "type": "string",
-        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. There are no new tokens for it. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the EULA, and send the version the player accepted as `eula_version`. |\n| `eula_outdated` | 403 | The player accepted an older EULA. Show the current one, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or the version was withdrawn. Keep the current version, and ask for the manifest again later. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
+        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. There are no new tokens for it. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` and `early` channels need their own. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it. |\n| `eula_outdated` | 403 | The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or the version was withdrawn. Keep the current version, and ask for the manifest again later. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
       },
       "ErrorResponse": {
         "type": "object",
@@ -2312,9 +2319,27 @@
           }
         }
       },
+      "Eula": {
+        "type": "object",
+        "required": [
+          "version",
+          "url"
+        ],
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/EulaVersion"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The page to read it on."
+          }
+        },
+        "description": "The licence agreement (EULA) in force. Every game has the same."
+      },
       "EulaVersion": {
         "type": "string",
-        "description": "The version of the licence agreement (EULA) the player accepted in the game.",
+        "description": "The version of a licence agreement (EULA), such as `1.2.0`.",
         "pattern": "^[A-Za-z0-9_.-]{1,64}$"
       },
       "EventBatchRequest": {
@@ -2885,7 +2910,7 @@
           },
           "eula_version": {
             "$ref": "#/components/schemas/EulaVersion",
-            "description": "Sent when the player has accepted a newer EULA since the last token."
+            "description": "Sent once when the player has accepted a newer EULA since the last token, such as after an update. It is recorded if it is the one in force."
           }
         }
       },
@@ -2904,7 +2929,8 @@
             "description": "The install that asked for the device code."
           },
           "eula_version": {
-            "$ref": "#/components/schemas/EulaVersion"
+            "$ref": "#/components/schemas/EulaVersion",
+            "description": "The version of the EULA the player accepted in the game: the one that `eula` named when the activation started."
           }
         }
       },

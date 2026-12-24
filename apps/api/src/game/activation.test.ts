@@ -23,6 +23,8 @@ import { gameError } from './errors';
 const db = useTestDatabase();
 const keyring = new Keyring(new Map([[1, randomBytes(32)]]));
 
+const EULA = { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' };
+
 /** What stands in for the tokens of M3a.9 here, and what they were asked for. */
 let issue: (activation: ApprovedActivation) => Promise<TokenResponse | ApiError>;
 let issued = 0;
@@ -67,6 +69,7 @@ function apiProcess() {
       sealing: keyring,
       operations: activationOperations({
         publicOrigin: 'https://streamerpay.example',
+        eula: EULA,
         issueTokens: (_tx, activation) => issue(activation),
         clock,
       }),
@@ -113,10 +116,14 @@ const start = async (body: object = {}, options?: Options) => {
   const answer = await post('/device-codes', { ...REQUEST, install_id, ...body }, options);
   return { answer, install_id, codes: answer.json<DeviceCodeResponse>() };
 };
+/** One poll, in which the player has accepted `eula_version`. */
 const poll = (
   { codes, install_id }: { codes: DeviceCodeResponse; install_id: string },
-  options?: Options,
-) => post('/token', { device_code: codes.device_code, install_id }, options);
+  { eula_version = EULA.version, ...options }: Options & { eula_version?: string | null } = {},
+) => {
+  const body = { device_code: codes.device_code, install_id };
+  return post('/token', eula_version === null ? body : { ...body, eula_version }, options);
+};
 
 /** Someone with a copy of the horror game. */
 async function player(): Promise<string> {
@@ -171,6 +178,7 @@ describe('POST /v1/game/device-codes (plan 8.2)', () => {
       verification_uri: 'https://streamerpay.example/activate',
       expires_in: 900,
       interval: 5,
+      eula: EULA,
     });
     const rows = await db.sql`
       SELECT user_code, status, platform FROM device_codes WHERE install_id = ${install_id}
@@ -242,6 +250,28 @@ describe('POST /v1/game/token (plan 8.2, RFC 8628)', () => {
     const again = await poll(activation);
     expect([again.statusCode, code(again)]).toEqual([400, 'invalid_grant']);
     expect(issued).toBe(1);
+  });
+
+  it('asks for the licence agreement in force, before anybody approves (plan 8.1)', async () => {
+    const activation = await start();
+    const said = async (eula_version: string | null, key?: string) => {
+      ahead += 5_000;
+      const answer = await poll(activation, { eula_version, ...(key ? { key } : {}) });
+      return [answer.statusCode, code(answer)];
+    };
+    expect(await said(null)).toEqual([403, 'eula_required']);
+    for (const other of ['1.1.0', '1.3.0', '1.2.0-draft']) {
+      expect(await said(other)).toEqual([403, 'eula_outdated']);
+    }
+    expect(await said(EULA.version)).toEqual([400, 'authorization_pending']);
+    // Nor does an approval change that. The code is not used up, and the key not taken.
+    await decide(activation.codes.user_code, 'approve');
+    expect(await said(null, 'one-key')).toEqual([403, 'eula_required']);
+    expect(await said('1.1.0', 'one-key')).toEqual([403, 'eula_outdated']);
+    expect(issued).toBe(0);
+    expect(await said(EULA.version, 'one-key')).toEqual([200, undefined]);
+    // What is wrong with the code itself comes first: another version would not help.
+    expect(await said(null)).toEqual([400, 'invalid_grant']);
   });
 
   it('answers slow_down to a poll sooner than the interval, on any api process', async () => {

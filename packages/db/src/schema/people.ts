@@ -54,6 +54,10 @@ export const termsAcceptances = pgTable('terms_acceptances', {
   document: text('document', { enum: ['creator', 'buyer', 'privacy', 'eula'] }).notNull(),
   version: text('version').notNull(),
   acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
+  // The licence (`entitlements`, whose file needs this one) and the install a player accepted the
+  // game licence on; null for what a person agreed to on the website.
+  entitlementId: uuid('entitlement_id'),
+  installId: uuid('install_id'),
 });
 
 export const creators = pgTable('creators', {

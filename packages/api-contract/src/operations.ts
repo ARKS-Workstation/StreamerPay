@@ -78,6 +78,7 @@ const EXAMPLE = {
   deviceCode: 'example.device.code',
   refresh: 'example.refresh.refresh',
   licence: 'header.payload.signature',
+  eula: '1.2.0',
   hash: 'ab'.repeat(32),
 } as const;
 
@@ -95,6 +96,9 @@ export const GAME_OPERATIONS = {
       `Both codes work for ${DEVICE_CODE_SECONDS / 60} minutes. The player signs in on the ` +
         'activation page, types the user code, sees the game, platform and device name, and ' +
         'approves or turns down the request.',
+      '',
+      'First let the player accept the licence agreement that `eula` names, unless they have ' +
+        'accepted that version on this install already: without it, no poll gives tokens.',
     ].join('\n'),
     auth: 'none',
     body: DeviceCodeRequest,
@@ -113,6 +117,7 @@ export const GAME_OPERATIONS = {
         verification_uri: 'https://streamerpay.example/activate',
         expires_in: DEVICE_CODE_SECONDS,
         interval: DEVICE_CODE_POLL_SECONDS,
+        eula: { version: EXAMPLE.eula, url: 'https://streamerpay.example/terms/game-licence' },
       },
     },
   }),
@@ -130,8 +135,10 @@ export const GAME_OPERATIONS = {
         'and keep the longer one.',
       '- Send the same `Idempotency-Key` with every poll of one device code. If the answer with ' +
         'the tokens is lost on the way, the next poll gets it again.',
-      '- `eula_version` is the version of the EULA the player accepted in the game. Without it, ' +
-        'the answer is `eula_required`.',
+      '- `eula_version` is the version of the EULA the player accepted in the game. Without it the ' +
+        'answer is `eula_required`, and with one that is not in force `eula_outdated`: on the ' +
+        'first poll, so that nobody approves a device that then gets no licence. Neither uses the ' +
+        'code up.',
       `- A licence covers at most ${MAX_ACTIVE_DEVICES} devices at a time. The activation page ` +
         'handles that: the player removes a device there, and the poll goes on.',
     ].join('\n'),
@@ -153,7 +160,7 @@ export const GAME_OPERATIONS = {
       body: {
         device_code: EXAMPLE.deviceCode,
         install_id: EXAMPLE.install,
-        eula_version: '2027-01-15',
+        eula_version: EXAMPLE.eula,
       },
       response: {
         token_type: 'Bearer',
@@ -182,17 +189,13 @@ export const GAME_OPERATIONS = {
       `- A refresh token that nobody uses for ${REFRESH_TOKEN_DAYS} days expires.`,
       '- Any failure leaves the licence token the game already holds as it is: the player can ' +
         'play until it expires.',
+      '- A newer EULA never stops a refresh. A player who does not accept it goes on under the ' +
+        'one they accepted.',
     ].join('\n'),
     auth: 'none',
     body: TokenRefreshRequest,
     response: TokenResponse,
-    errors: [
-      'invalid_grant',
-      'licence_suspended',
-      'licence_ended',
-      'eula_required',
-      'eula_outdated',
-    ],
+    errors: ['invalid_grant', 'licence_suspended', 'licence_ended'],
     example: {
       body: { refresh_token: EXAMPLE.refresh, install_id: EXAMPLE.install },
       response: {

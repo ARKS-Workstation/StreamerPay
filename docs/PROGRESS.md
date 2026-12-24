@@ -749,8 +749,15 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **Tests:** `apps/web/activate.test.ts` (8, the four routes against the database), `apps/web/e2e/activate.e2e.ts` (11: a creator signs in, types the code and approves; paste; wrong and expired; the device limit by keyboard; reduced motion; no scripts), and new ones in `sign-in`, `sign-in-state`, `join` and `forms.test.tsx`. I broke 34 lines one at a time. One went unnoticed at first, and the tests now catch it too.
     - **UI checks:** 24 pictures `activate-*` (375 and 1440, both themes, six states), axe on every step, all of it by keyboard alone.
     - **The code field** (`CodeInput` in `packages/ui`) has a second kind, `activation`. Both kinds now show the code in `mono-xl`, as design 7.2 says: the field's own style had set it back to the size of the text around it. Four `design-*` pictures changed for that.
-- [ ] **M3a.12** EULA acceptance at first launch (§8.1)
+- [x] **M3a.12** EULA acceptance at first launch (§8.1)
   - Done when: the token request carries the accepted EULA version and install ID, stored as a `terms_acceptances` row (`eula`) linked to the licence; a missing or outdated version is refused with a clear error; the EULA text lives in `content/legal/eula.md` marked DRAFT; tests.
+  - Verified:
+    - **No first licence without the licence agreement (EULA) in force.** `POST /v1/game/token` answers `eula_required` without `eula_version`, and `eula_outdated` with any version but the one in force. The game hears it on its first poll, before anybody approves the device, and the code is not used up (`apps/api/src/game/eula.ts`, `activation.ts`).
+    - **The game knows which version that is.** The answer to `POST /v1/game/device-codes` now has `eula: { version, url }`. Without it, a game that was installed long ago could not know that its built-in text is out of date.
+    - **What is kept.** One row in `terms_acceptances` with the document `eula`, in the name of the licence's holder, with the licence and the install, once for each version (migration `0073_game_licence_accepted`, `agreeToGameLicence` in `packages/db/src/terms.ts`). It is written in the same transaction as the tokens. A refused or held licence leaves no row.
+    - **The text** is `content/legal/eula.md`, which was there already as a draft (`0.1.0-draft`). The api reads the version at its head when it starts, and logs it. Its clauses 2.3, 17.2 and 17.3 say what is built here.
+    - **Tests:** `apps/api/src/game/eula.test.ts` (2), three new ones in `activation.test.ts` and `licences.test.ts`, two in `packages/db/src/terms.test.ts`. The 12 files this touches: 189 tests passed. I broke 19 lines one at a time, and the tests caught all of them.
+    - **Docs:** `docs/db.md`, "The licence agreement, accepted in the game"; `packages/api-contract/openapi.v1.json` is regenerated.
 - [ ] **M3a.13** Manifest endpoint and release channels (§8.2, §8.4, §9.11)
   - Done when: `GET /v1/game/{game}/manifest?platform=&channel=&version=` returns the latest verified, published signed manifest; `stable` needs any licence, `playtest` a playtest licence, `early` a proven-seller opt-in (the flag arrives in M4.14); tests for each channel and licence kind.
 - [ ] **M3a.14** Downloads (§6.5, P7, P34, AT-35)
@@ -1472,3 +1479,9 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **The page is named in the sign-in's sealed state, never an address,** so no link can send somebody who has just signed in to another site.
   - **The code is never read from the page's address.** Such a link would let a stranger get their own device approved by one press. For the same reason the page says "Only approve a code from a screen in front of you."
   - **More states than design 7.2 has:** no copy of this game on the account (with "Finish signing up" when that is why), a copy that is on hold, "Turned down", and "Use another account".
+- EULA acceptance at first launch (M3a.12):
+  - **`eula` in the device-codes answer is not in plan 8.2,** for the reason above. It is an added field, so nothing breaks.
+  - **A refresh never fails over the agreement.** `eula_required` and `eula_outdated` are gone from `POST /v1/game/token/refresh`: Game Licence 17.3 promises that a player who says no to a new version plays on under the old one. A refresh that sends the version in force is recorded.
+  - **Every install asks for itself,** also under one licence, since the licence is accepted at "first launch".
+  - **The api does not start without the text.** It is part of the repository the api runs from, so this can only happen when a deployment is broken.
+  - The line "`eula_version` is accepted and not looked at until M3a.12" in `docs/PROGRESS.md` can go.

@@ -26,6 +26,7 @@ import postgres from 'postgres';
 import { z } from 'zod';
 
 import { gameApi } from './game';
+import { currentEula } from './game/eula';
 import { startJobQueue } from './queue';
 import { resendWebhook } from './resend-webhook';
 import { buildServer } from './server';
@@ -58,6 +59,7 @@ const { YOUTUBE_WEBSUB_SECRET: youTubeSecret } = loadEnvironment(youTubeWebhookE
 
 const keyrings = loadKeyrings();
 const licenceKeys = loadLicenceKeys(loadEnvironment(licenceEnvironmentSchema));
+const eula = currentEula(publicOrigin(env));
 // Through App Platform's connection pool (PgBouncer, transaction mode): no prepared statements (3.6).
 // TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
 const sql = postgres(env.DATABASE_URL, {
@@ -109,14 +111,18 @@ const app = buildServer({
           sql,
           sealing: keyrings.sealing,
           publicOrigin: publicOrigin(env),
+          eula,
           keys: licenceKeys,
         }),
       }
     : {}),
   ...(sentry ? { reportError } : {}),
 });
-if (licenceKeys) app.log.info({ licenceKey: licenceKeys.key.kid }, 'serving the game API');
-else app.log.warn('LICENCE_SIGNING_KEY is not set: the game API is off (docs/key-ceremony.md)');
+if (licenceKeys) {
+  app.log.info({ licenceKey: licenceKeys.key.kid, eula: eula.version }, 'serving the game API');
+} else {
+  app.log.warn('LICENCE_SIGNING_KEY is not set: the game API is off (docs/key-ceremony.md)');
+}
 
 const shutdown = async () => {
   await app.close();

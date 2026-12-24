@@ -1,6 +1,7 @@
-import type { TokenRefreshRequest, TokenResponse } from '@sp/api-contract';
+import type { Eula, TokenRefreshRequest, TokenResponse } from '@sp/api-contract';
 import { LICENCE_TOKEN_DAYS } from '@sp/config';
 import {
+  agreeToGameLicence,
   giveFirstLicence,
   readTokenLicence,
   refreshLicence,
@@ -36,7 +37,7 @@ export const firstTokens =
   };
 
 /** The operation that exchanges a refresh token for the next tokens. */
-export function licenceOperations({ keys, clock = now }: LicenceOptions) {
+export function licenceOperations({ keys, clock = now, eula }: LicenceOptions & { eula: Eula }) {
   return (api: GameApi): void => {
     api.on('refreshLicence', {
       before: [rateLimited('token.refresh', installOf)],
@@ -53,6 +54,11 @@ export function licenceOperations({ keys, clock = now }: LicenceOptions) {
             { deviceId: result.deviceId },
             'a replaced refresh token was used: every token of the device has ended',
           );
+        }
+        // A player who has not accepted a newer version plays on under the older one (Game Licence
+        // 17.3), so this only takes note of one who has.
+        if (result.status === 'given' && body.eula_version === eula.version) {
+          await agreeToGameLicence(db, { ...result.licence, version: eula.version, now: clock() });
         }
         return answer(result, keys);
       },
