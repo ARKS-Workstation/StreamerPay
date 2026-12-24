@@ -316,8 +316,9 @@ export async function touchTargets(page: Page): Promise<string[]> {
 }
 
 /**
- * In forced colours (Windows High Contrast) buttons, fields, switches and chips keep an edge. Tabs
- * and a table's sort buttons have none in any colours: they are words with a mark beside them.
+ * In forced colours (Windows High Contrast) buttons, fields, switches and chips keep an edge.
+ * Tabs, a table's sort buttons and "Sign out" among the links of a navigation have none in any
+ * colours: they are words with a mark beside them.
  */
 export async function forcedColours(page: Page): Promise<string[]> {
   await page.emulateMedia({ forcedColors: 'active' });
@@ -328,7 +329,7 @@ export async function forcedColours(page: Page): Promise<string[]> {
     for (const el of document.querySelectorAll('body *')) {
       const drawn =
         el.matches(
-          'button:not([role="tab"], th button), input:not([type="hidden"], [type="radio"]), select, textarea, kbd',
+          'button:not([role="tab"], th button, nav button), input:not([type="hidden"], [type="radio"]), select, textarea, kbd',
         ) || isChip(el);
       if (!drawn || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
         continue;
