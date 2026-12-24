@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { issueCreatorCode, usableCodes } from './codes';
+import { creatorPageCode, issueCreatorCode, usableCodes } from './codes';
 import { useMigratedDatabase } from './test-helpers';
 
 /** Issuing creator codes (plan 9.1 P13, T8) on a real database, as the app role. */
@@ -250,6 +250,29 @@ describe('issuing creator codes', () => {
       for (const still of ['paused', 'closed', 'active']) {
         await status(still);
         expect(await found('UMA', 'UMA_PLAYS'), still).toEqual(['UMA', 'UMA_PLAYS']);
+      }
+    });
+
+    it('is their primary one on a streamer’s own page, while they have a page (9.9)', async () => {
+      const id = await creator();
+      await issue(id, 'Vera', 'twitch');
+      await db.sql`
+        INSERT INTO creator_codes (code, creator_id, is_primary) VALUES ('VERA_OLD', ${id}, false)
+      `;
+      const [row] = await db.sql<
+        { handle: string }[]
+      >`SELECT handle FROM creators WHERE id = ${id}`;
+      const handle = row?.handle ?? '';
+      const theirs = { id: expect.any(String), code: 'VERA', creatorId: id };
+      expect(await creatorPageCode(app, handle)).toEqual(theirs);
+      expect(await creatorPageCode(app, 'nobody')).toBeNull();
+      for (const [status, code] of [
+        ['paused', theirs],
+        ['suspended', null],
+        ['closed', null],
+      ] as const) {
+        await db.sql`UPDATE creators SET status = ${status} WHERE id = ${id}`;
+        expect(await creatorPageCode(app, handle), status).toEqual(code);
       }
     });
   });

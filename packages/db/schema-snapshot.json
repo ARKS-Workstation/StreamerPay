@@ -1962,7 +1962,9 @@
         "visits_tracking_tag_check: CHECK ((tracking_tag ~ '^[A-Za-z0-9_-]{1,64}$'::text))"
       ],
       "indexes": [
+        "CREATE INDEX visits_address ON public.visits USING btree (ip_hmac, code_id, occurred_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE INDEX visits_code ON public.visits USING btree (code_id, occurred_at)",
+        "CREATE INDEX visits_device ON public.visits USING btree (device_hash, code_id, occurred_at) WHERE (device_hash IS NOT NULL)",
         "CREATE UNIQUE INDEX visits_pkey ON public.visits USING btree (id)"
       ],
       "triggers": []
@@ -2355,7 +2357,6 @@
     "sp_app UPDATE suppressions(source)",
     "sp_app UPDATE users",
     "sp_app UPDATE videos",
-    "sp_app UPDATE visits",
     "sp_app UPDATE webauthn_challenges(used_at)",
     "sp_app UPDATE worker_heartbeats",
     "sp_definer INSERT audit_log",

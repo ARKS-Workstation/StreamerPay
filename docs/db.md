@@ -135,7 +135,7 @@ Migration `0011_payouts_game` (plan 4.1 Payouts and Game, 4.2, 7, 8).
 Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.7; 10; 13; 14). Only our games' streams and videos are stored; for every other stream only `live_status` (10.6). IP addresses only as keyed hashes with their key version.
 
 - **`live_status`** per creator and platform, with YouTube's "maybe live until" (10.2); **`streams`** (Twitch) and **`videos`** (YouTube, with the Short flag), each with the evidence that it is ours, its link status and `refreshed_at`.
-- **`visits`** through a code link (an IP hash with its key version, a hashed device ID, a browser family) and **`command_hits`** per code, command and whole minute.
+- **`visits`** through a streamer's link, per code, tag, game and whole minute (an IP hash with its key version, a browser family, and a hashed device ID while `DEVICE_ID_ON_VISITS` is on; it is off until the cookie decision, M1a.44), written once and never changed, and **`command_hits`** per code, command and whole minute.
 - **`notify_signups`** (9.5): double opt-in with a hashed confirmation token; one confirmed sign-up per game and normalized email (partial unique index), and a confirmed sign-up keeps its game, address, credit and confirmation time.
 - **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
 - **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default.

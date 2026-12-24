@@ -16,17 +16,15 @@ export interface CodeLink {
 export const CODE_PARAM = 'code';
 export const TAG_PARAM = 's';
 
+/** `creators.handle`, as the database checks it. */
+const HANDLE = /^[a-z0-9_]{3,20}$/;
+
 /** A game's page; with a streamer's code, the link that applies it (T10). */
 export function gamePath(slug: string, link?: CodeLink): string {
   const path = `/games/${slug}`;
   if (!link) return path;
   const tag = link.tag ? `&${TAG_PARAM}=${encodeURIComponent(link.tag)}` : '';
   return `${path}?${CODE_PARAM}=${encodeURIComponent(link.code)}${tag}`;
-}
-
-/** A streamer's own page: every game with their code applied (plan 9.9, T41). */
-export function creatorPagePath(handle: string): string {
-  return `/c/${handle}`;
 }
 
 /** The picture a link to a game's page previews with. */
@@ -47,6 +45,22 @@ export function readGameSlug(raw: string): string | null {
 export function gameSlugOf(pathname: string): string | null {
   const [, slug] = /^\/games\/([^/]+)\/?$/.exec(pathname) ?? [];
   return slug ? readGameSlug(slug) : null;
+}
+
+/**
+ * A streamer's own page: every game with their code applied (plan 9.9, T41). With a tag,
+ * `/c/maya?s=profile` (T10).
+ */
+export function creatorPagePath(handle: string, tag?: string | null): string {
+  const path = `/c/${handle}`;
+  return tag ? `${path}?${TAG_PARAM}=${encodeURIComponent(tag)}` : path;
+}
+
+/** The handle a streamer's page is for, in any case it was typed; null for every other path. */
+export function creatorHandleOf(pathname: string): string | null {
+  const [, written] = /^\/c\/([^/]+)\/?$/.exec(pathname) ?? [];
+  const handle = written?.toLowerCase() ?? '';
+  return HANDLE.test(handle) ? handle : null;
 }
 
 /**

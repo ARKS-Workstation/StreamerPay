@@ -25,6 +25,7 @@ import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google'
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
 import { MOCK_YOUTUBE_KEY, startMockYouTube } from '../e2e/support/mock-youtube';
 import {
+  E2E_IP_HEADER,
   E2E_LOGIN,
   e2eStatePath,
   JOIN_LEADS,
@@ -210,6 +211,7 @@ const next = spawn(
       YOUTUBE_API_ORIGIN: youtube.origin,
       ASSETS_ORIGIN: assets.origin,
       E2E_NO_DEV_BADGE: '1',
+      TRUSTED_PROXY_HEADER: E2E_IP_HEADER,
     },
   },
 );

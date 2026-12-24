@@ -147,6 +147,7 @@ export {
 export { channelAvatarUrl } from './avatars';
 export {
   CODE_PARAM,
+  creatorHandleOf,
   creatorPagePath,
   gamePath,
   gamePreviewPath,
@@ -205,3 +206,18 @@ export {
   type AppliedCode,
   type CodeOwner,
 } from './applied-code';
+export {
+  DEVICE_COOKIE_NAME,
+  deviceHash,
+  newDeviceId,
+  readDeviceCookie,
+  serializeDeviceCookie,
+} from './device';
+export {
+  BROWSER_FAMILIES,
+  browserFamily,
+  isPrefetch,
+  isProgram,
+  isReload,
+  type BrowserFamily,
+} from './visits';

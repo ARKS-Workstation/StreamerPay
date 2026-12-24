@@ -239,7 +239,13 @@ export {
   type EngagementSource,
   type LeadEventOutcome,
 } from './engagement';
-export { issueCreatorCode, usableCodes, type IssuedCode, type UsableCode } from './codes';
+export {
+  creatorPageCode,
+  issueCreatorCode,
+  usableCodes,
+  type IssuedCode,
+  type UsableCode,
+} from './codes';
 export {
   ChannelTakenError,
   ClosedAccountError,
@@ -361,3 +367,4 @@ export {
   type GameDetectionProblem,
   type GameDetectionSettings,
 } from './game-detection';
+export { recordVisit, type Visit, type VisitOptions } from './visits';

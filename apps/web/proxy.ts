@@ -10,7 +10,7 @@ import {
   serializeCodeCookie,
   withCodeCookie,
 } from '@sp/domain';
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 
 import { assetsOrigin } from './lib/assets';
 import { followCodeLink } from './lib/creator-code';
@@ -21,6 +21,7 @@ import {
   FRAMEABLE_PREFIX,
   type PolicyOpening,
 } from './lib/security-headers';
+import { logVisit } from './lib/visits';
 
 /**
  * Paths a POST may reach from anywhere. The one-click unsubscribe (RFC 8058) is posted by mail
@@ -39,9 +40,13 @@ function policyOpening(pathname: string): PolicyOpening {
  * logs and queued jobs carry (plan 3.8) and a fresh CSP nonce, and refuses any state-changing
  * request that did not come from our own origin (CSRF, plan 3.4 Auth), Server Actions included.
  * A streamer's link applies its code here (plan 6.1 step 1), because a page cannot set a cookie
- * while it renders: the answer sets it, and the page reads it as if the browser had sent it.
+ * while it renders: the answer sets it, and the page reads it as if the browser had sent it. The
+ * visit is logged beside the page (9.3), which never waits for it.
  */
-export async function proxy(request: NextRequest): Promise<NextResponse> {
+export async function proxy(
+  request: NextRequest,
+  event?: Pick<NextFetchEvent, 'waitUntil'>,
+): Promise<NextResponse> {
   const requestId = acceptRequestId(request.headers.get(REQUEST_ID_HEADER));
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = contentSecurityPolicy(
@@ -71,11 +76,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   headers.set('x-nonce', nonce);
   headers.set('Content-Security-Policy', csp);
 
-  const applied = await followCodeLink(request).catch((error: unknown) => {
+  const link = await followCodeLink(request).catch((error: unknown) => {
     // The page still opens, at the full price, and offers the link's code by hand.
     requestLogger(headers).error({ event: 'code.follow_failed', err: error }, 'code not applied');
     return null;
   });
+  const visit = link && logVisit({ headers }, link);
+  if (visit) event?.waitUntil(visit.done);
+  const applied = link?.applied;
   if (applied) headers.set('cookie', withCodeCookie(headers.get('cookie'), applied));
 
   const response = NextResponse.next({ request: { headers } });
@@ -83,6 +91,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (applied) {
     response.headers.append('Set-Cookie', serializeCodeCookie(applied, CODE_COOKIE_SECONDS));
   }
+  if (visit?.setCookie) response.headers.append('Set-Cookie', visit.setCookie);
   // An email preview sets its own, stricter policy, which our console may frame (lib/variants.ts).
   if (!request.nextUrl.pathname.startsWith(FRAMEABLE_PREFIX)) {
     response.headers.set('Content-Security-Policy', csp);

@@ -85,7 +85,7 @@ describe('creator codes in the store', () => {
   });
 
   describe('a streamer’s link (T10, T11)', () => {
-    const open = (
+    const follow = (
       path: string,
       held: AppliedCode | null = null,
       headers: Record<string, string> = OPENING,
@@ -95,6 +95,9 @@ describe('creator codes in the store', () => {
         new Request(`${ORIGIN}${path}`, { method, headers: { ...headers, ...holding(held) } }),
         () => app,
       );
+    /** What following the link applies: null when the browser goes on as it was. */
+    const open = async (...args: Parameters<typeof follow>) =>
+      (await follow(...args))?.applied ?? null;
 
     it('applies its code, however it is written, with its tag', async () => {
       expect(await open('/games/horror?code=MAYA')).toEqual(link('MAYA'));
@@ -112,33 +115,48 @@ describe('creator codes in the store', () => {
         'code=%3Cb%3E',
         'code=MAYA&code=ALEX',
       ]) {
-        expect(await open(`/games/horror?${query}`), query).toBeNull();
+        expect(await follow(`/games/horror?${query}`), query).toBeNull();
         // And it never takes away a code that can.
-        expect(await open(`/games/horror?${query}`, link('MAYA')), query).toBeNull();
+        expect(await follow(`/games/horror?${query}`, link('MAYA')), query).toBeNull();
       }
     });
 
-    it('works on a game’s page and nowhere else', async () => {
+    it('works on a game’s page and the streamer’s own, and nowhere else', async () => {
       for (const path of ['/', '/games', '/games/horror/preview', '/join', '/games/horror']) {
-        expect(await open(path === '/games/horror' ? path : `${path}?code=MAYA`), path).toBeNull();
+        expect(
+          await follow(path === '/games/horror' ? path : `${path}?code=MAYA`),
+          path,
+        ).toBeNull();
+      }
+      // Theirs applies their primary code, and only that (9.9).
+      expect(await open('/c/maya?s=profile&code=ALEX')).toEqual(link('MAYA', 'profile'));
+      expect(await open('/c/maya', link('ALEX'))).toBeNull();
+      for (const path of ['/c/sam', '/c/nobody', '/c/maya/card']) {
+        expect(await follow(path), path).toBeNull();
       }
     });
 
     it('needs somebody opening the page: no script, frame, picture, router or post', async () => {
       const path = '/games/horror?code=MAYA';
       for (const destination of ['empty', 'iframe', 'image', 'script']) {
-        expect(await open(path, null, { ...OPENING, 'sec-fetch-dest': destination })).toBeNull();
+        expect(await follow(path, null, { ...OPENING, 'sec-fetch-dest': destination })).toBeNull();
       }
-      expect(await open(path, null, OPENING, 'HEAD')).toBeNull();
-      expect(await open(path, null, OPENING, 'POST')).toBeNull();
+      expect(await follow(path, null, OPENING, 'HEAD')).toBeNull();
+      expect(await follow(path, null, OPENING, 'POST')).toBeNull();
       // Browsers from before Fetch Metadata say only that they want a page.
       expect(await open(path, null, { accept: 'text/html,*/*' })).toEqual(link('MAYA'));
-      expect(await open(path, null, { accept: '*/*' })).toBeNull();
+      expect(await follow(path, null, { accept: '*/*' })).toBeNull();
       expect(opensPage(new Request(ORIGIN))).toBe(false);
     });
 
     it('T11 keeps a code from a link when another streamer’s link is opened', async () => {
-      expect(await open('/games/horror?code=ALEX&s=x', link('MAYA', 'intro'))).toBeNull();
+      // The visit is still Alex's (9.3); the browser goes on with Maya's code.
+      expect(await follow('/games/horror?code=ALEX&s=x', link('MAYA', 'intro'))).toEqual({
+        code: { id: expect.any(String), code: 'ALEX', creatorId: expect.any(String) },
+        tag: 'x',
+        gameSlug: 'horror',
+        applied: null,
+      });
     });
 
     it('takes the place of a typed code, and of one that can no longer be used', async () => {
@@ -191,7 +209,7 @@ describe('creator codes in the store', () => {
 
     it('still opens the page when the code can’t be looked up', async () => {
       vi.stubEnv('APP_ENV', 'test');
-      vi.stubEnv('LOG_LEVEL', 'silent');
+      vi.stubEnv('LOG_LEVEL', 'fatal');
       vi.stubEnv('DATABASE_URL', 'postgres://nobody@127.0.0.1:1/none');
       const { proxy } = await import('./proxy');
       const response = await proxy(

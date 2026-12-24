@@ -14,3 +14,23 @@ export const PRICE_TAX_BEHAVIOR: PriceTaxBehavior = 'exclusive';
  * lawyer's cookie decision (M1a.44).
  */
 export const CODE_COOKIE_SECONDS: number | null = null;
+
+/**
+ * How long one browser opening one link again and again is still the same visit (plan 9.3): half
+ * an hour, the length web statistics usually give a visit.
+ */
+export const VISIT_WINDOW_SECONDS = 30 * 60;
+
+/**
+ * Whether opening a streamer's link gives the browser a device ID, whose hash the visit keeps.
+ * Plan 10.6 asks for it, and `true` is the plan as written. It is off until the owners and their
+ * lawyer have decided on cookies (M1a.44, `docs/legal/cookie-and-device-id-decision.md`), whose
+ * draft recommends none on link visits: until then a visit neither sets the cookie nor reads it.
+ */
+export const DEVICE_ID_ON_VISITS: boolean = false;
+
+/**
+ * How long a browser keeps its device ID (plan 10.6, 13), in seconds, from when it was given: the
+ * 90 days raw visits are kept (P20). Nothing extends it. It belongs to the same decision.
+ */
+export const DEVICE_COOKIE_SECONDS = 90 * 24 * 3600;

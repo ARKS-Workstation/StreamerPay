@@ -67,6 +67,12 @@ export const STORE_CREATORS = {
   sam: { codes: ['SAM'], status: 'suspended' },
 } as const;
 
+/**
+ * Where the dev server reads a visitor's address, as App Platform's proxy names it in production.
+ * A check that plays people at different addresses sends it; without it the address is unknown.
+ */
+export const E2E_IP_HEADER = 'x-e2e-client-ip';
+
 /** The dev server's database login: throwaway, on a throwaway database. */
 export const E2E_LOGIN = { user: 'sp_e2e_web', password: 'e2e' };
 

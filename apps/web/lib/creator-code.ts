@@ -1,8 +1,9 @@
 import { CODE_COOKIE_SECONDS } from '@sp/config';
-import { usableCodes } from '@sp/db';
+import { creatorPageCode, usableCodes, type UsableCode } from '@sp/db';
 import {
   clearCodeCookie,
   CODE_PARAM,
+  creatorHandleOf,
   gameSlugOf,
   keepsItsPlace,
   readCodeCookie,
@@ -53,30 +54,54 @@ export function opensPage(request: Pick<Request, 'method' | 'headers'>): boolean
   return destination === 'document';
 }
 
+/** A streamer's link that somebody opened. */
+export interface FollowedLink {
+  /** The link's own code, whichever one the buyer goes on with: a visit counts for it (9.3). */
+  code: UsableCode;
+  /** Its `&s=` tag. */
+  tag: string | null;
+  /** The game whose page it leads to; null for the streamer's own page. */
+  gameSlug: string | null;
+  /**
+   * What the browser carries from now on. Null when it keeps another streamer's code, which came
+   * from a link and so holds its place (T11).
+   */
+  applied: AppliedCode | null;
+}
+
 /**
- * The code a streamer's link applies (T10): the one in `?code=`, once somebody opens a game's
- * page with it. Null when nothing changes: no code, one that can't be used, or another
- * streamer's while a code from a link holds its place (T11). The page says which of these it was.
+ * The streamer's link a request follows (T10), once somebody opens the page it leads to: a game's
+ * page with `?code=`, or the streamer's own, `/c/<handle>`, whose code is their primary one. Null
+ * for every other request, and for a link whose code can't be used; the page says so.
  */
 export async function followCodeLink(
   request: Request,
   sql: () => postgres.Sql = webSql,
-): Promise<AppliedCode | null> {
+): Promise<FollowedLink | null> {
   const { pathname, searchParams } = new URL(request.url);
-  if (!gameSlugOf(pathname) || !searchParams.has(CODE_PARAM) || !opensPage(request)) return null;
+  const gameSlug = gameSlugOf(pathname);
+  const handle = creatorHandleOf(pathname);
+  if (!opensPage(request)) return null;
   const only = (name: string) => {
     const values = searchParams.getAll(name);
     return values.length === 1 ? values[0] : null;
   };
-  const code = readCreatorCode(only(CODE_PARAM));
-  if (!code) return null;
+  const written = gameSlug ? readCreatorCode(only(CODE_PARAM)) : null;
+  if (!written && !handle) return null;
   const carried = readCodeCookie(request.headers.get('cookie'));
-  const usable = await usableCodes(sql(), carried ? [code, carried.code] : [code]);
-  const linked = usable.find((one) => one.code === code);
-  if (!linked) return null;
+  const [usable, own] = await Promise.all([
+    usableCodes(
+      sql(),
+      [written, carried?.code].filter((code) => typeof code === 'string'),
+    ),
+    handle ? creatorPageCode(sql(), handle) : null,
+  ]);
+  const code = own ?? usable.find((one) => one.code === written);
+  if (!code) return null;
   const held = carried && usable.find((one) => one.code === carried.code);
-  if (keepsItsPlace(held ? { ...held, source: carried.source } : null, linked)) return null;
-  return { code, source: 'link', tag: readTrackingTag(only(TAG_PARAM)) };
+  const tag = readTrackingTag(only(TAG_PARAM));
+  const stays = keepsItsPlace(held ? { ...held, source: carried.source } : null, code);
+  return { code, tag, gameSlug, applied: stays ? null : { code: code.code, source: 'link', tag } };
 }
 
 /** Everything a game's page shows about codes (design 7.2 Price block). */

@@ -127,3 +127,20 @@ export async function usableCodes(
       AND creators.status <> 'suspended'
   `;
 }
+
+/**
+ * The code a streamer's own page applies (`/c/<handle>`, plan 9.9): their primary one. Null when
+ * nobody has the handle, for a suspended streamer, whose code never applies (6.2), and for a
+ * closed account, which has no page.
+ */
+export async function creatorPageCode(
+  sql: postgres.Sql | postgres.TransactionSql,
+  handle: string,
+): Promise<UsableCode | null> {
+  const [row] = await sql<UsableCode[]>`
+    SELECT c.id, c.code, c.creator_id AS "creatorId"
+    FROM creators JOIN creator_codes c ON c.creator_id = creators.id AND c.is_primary
+    WHERE creators.handle = ${handle} AND creators.status IN ('active', 'paused')
+  `;
+  return row ?? null;
+}

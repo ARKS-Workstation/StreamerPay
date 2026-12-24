@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { gamePath, gamePreviewPath, gameSlugOf, readGameSlug } from './game-links';
+import {
+  creatorHandleOf,
+  creatorPagePath,
+  gamePath,
+  gamePreviewPath,
+  gameSlugOf,
+  readGameSlug,
+} from './game-links';
 
 describe('game page addresses (T10, P13)', () => {
   it('puts a game at /games/<slug>', () => {
@@ -20,6 +27,16 @@ describe('game page addresses (T10, P13)', () => {
     expect(readGameSlug('Horror')).toBe('horror');
     for (const bad of ['', 'a', '-horror', '1st', 'hor ror', 'horror/', 'spök', 'x'.repeat(41)]) {
       expect(readGameSlug(bad), bad).toBeNull();
+    }
+  });
+
+  it('puts a streamer at /c/<handle>, with a tag, and reads it in either case (T10)', () => {
+    expect(creatorPagePath('maya')).toBe('/c/maya');
+    expect(creatorPagePath('maya', 'profile')).toBe('/c/maya?s=profile');
+    expect(creatorHandleOf('/c/maya')).toBe('maya');
+    expect(creatorHandleOf('/c/Maya_99/')).toBe('maya_99');
+    for (const other of ['/', '/c', '/c/', '/c/ab', '/c/maya/card', '/c/ma%20ya', '/games/maya']) {
+      expect(creatorHandleOf(other), other).toBeNull();
     }
   });
 
