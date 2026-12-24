@@ -6,6 +6,7 @@ import {
   claudeEnvironmentSchema,
   companyIdentity,
   DEV_PUBLIC_ORIGIN,
+  ourHosts,
   emailEnvironmentSchema,
   EnvironmentError,
   SESSION_POLICIES,
@@ -221,6 +222,41 @@ describe('environment', () => {
     expect(() =>
       loadEnvironment(baseEnvironmentSchema, { ...valid, APP_ENV: 'production' }),
     ).toThrow(/PUBLIC_ORIGIN is missing/);
+  });
+
+  it('knows our hosts: PUBLIC_ORIGIN’s, and any others we name (plan 10.2)', () => {
+    const hosts = (source: Record<string, string>) =>
+      ourHosts(loadEnvironment(serviceEnvironmentSchema, { APP_ENV: 'staging', ...source }));
+    const PUBLIC_ORIGIN = 'https://www.shop.example';
+    expect(hosts({ PUBLIC_ORIGIN })).toEqual(['shop.example']);
+    expect(hosts({ PUBLIC_ORIGIN, OUR_HOSTS: '' })).toEqual(['shop.example']);
+    const OUR_HOSTS = 'shop.gg, Play.Example,shop.example,xn--e1afmkfd.xn--p1ai';
+    expect(hosts({ PUBLIC_ORIGIN, OUR_HOSTS })).toEqual([
+      'shop.example',
+      'shop.gg',
+      'play.example',
+      'xn--e1afmkfd.xn--p1ai',
+    ]);
+    // The dev server's, with its port.
+    expect(hosts({ APP_ENV: 'development' })).toEqual(['localhost:3000']);
+    for (const wrong of [
+      'https://shop.gg',
+      'shop.gg/',
+      'shop.gg:443',
+      'shop.gg,',
+      'shop.gg play.example',
+      // A whole top level, everything, and an address are nobody's own.
+      'com',
+      '*',
+      '*.shop.gg',
+      '.shop.gg',
+      '127.0.0.1',
+      `${'a.'.repeat(126)}gg`,
+    ]) {
+      expect(() => hosts({ PUBLIC_ORIGIN, OUR_HOSTS: wrong }), wrong).toThrow(
+        /OUR_HOSTS is malformed: host names separated by commas/,
+      );
+    }
   });
 });
 

@@ -107,6 +107,12 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     expect(checkSpec(unknown.replace('whsec_abc', 'sk-ant-api03-abc'), 'staging')).toEqual(
       expect.arrayContaining(['web: STRIPE_SIGNING_THING holds a credential inline']),
     );
+    // What is no secret is written as it is.
+    const hosts = edited(
+      '      - key: LOG_LEVEL\n        value: info\n',
+      '      - key: LOG_LEVEL\n        value: info\n      - key: OUR_HOSTS\n        value: streamerpay.gg\n',
+    );
+    expect(checkSpec(hosts, 'staging')).toEqual([]);
   });
 
   it('declare the optional Claude key for the worker alone, to be filled in as a secret', () => {

@@ -165,3 +165,10 @@ export {
   type ClaudeUsage,
 } from './claude';
 export { classifyReply, REPLY_TASK, type ReplyToSort } from './reply-classifier';
+export {
+  linkChecker,
+  type LinkCheck,
+  type LinkChecker,
+  type LinkCheckSettings,
+  type LinkRefusal,
+} from './link-check';

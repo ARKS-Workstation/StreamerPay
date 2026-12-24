@@ -101,6 +101,7 @@ export {
 export { SIGNING_PUBLIC_KEYS } from './signing-keys';
 export { licenceEnvironmentSchema, type LicenceEnvironment } from './environment';
 export {
+  ourHosts,
   twitchMonitoringEnvironmentSchema,
   twitchWebhookEnvironmentSchema,
   type TwitchMonitoringEnvironment,

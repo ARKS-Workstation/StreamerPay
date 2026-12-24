@@ -1,5 +1,15 @@
 import { z } from 'zod';
 
+const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$/;
+
+/** Host names separated by commas, in lower case. */
+const hostNames = z
+  .string()
+  .transform((list) => list.split(',').map((host) => host.trim().toLowerCase()))
+  .refine((hosts) => hosts.every((host) => host.length <= 253 && HOST_NAME.test(host)), {
+    message: 'host names separated by commas, with no scheme, port or path',
+  });
+
 /** Settings every service reads, database or not (plan 3.6, 3.8). */
 export const serviceEnvironmentSchema = z
   .object({
@@ -28,6 +38,11 @@ export const serviceEnvironmentSchema = z
         when: (payload) => payload.issues.length === 0,
       })
       .optional(),
+    /**
+     * More hosts of ours, such as `streamerpay.gg,play.example`, once there are any: `ourHosts`
+     * takes them with PUBLIC_ORIGIN's.
+     */
+    OUR_HOSTS: hostNames.optional(),
   })
   .superRefine(
     (env, context) => {
@@ -273,6 +288,15 @@ export const DEV_PUBLIC_ORIGIN = 'http://localhost:3000';
 /** The site's origin: PUBLIC_ORIGIN, or the dev server's outside staging and production. */
 export function publicOrigin(env: Pick<ServiceEnvironment, 'PUBLIC_ORIGIN'>): string {
   return env.PUBLIC_ORIGIN ?? DEV_PUBLIC_ORIGIN;
+}
+
+/**
+ * The hosts that are ours, for telling whether a link leads to us (plan 10.2): PUBLIC_ORIGIN's,
+ * without a `www.`, and those of OUR_HOSTS. The subdomains of each are ours too.
+ */
+export function ourHosts(env: Pick<ServiceEnvironment, 'PUBLIC_ORIGIN' | 'OUR_HOSTS'>): string[] {
+  const { host } = new URL(publicOrigin(env));
+  return [...new Set([host.replace(/^www\./, ''), ...(env.OUR_HOSTS ?? [])])];
 }
 
 /** Settings every service with a database reads. Each app extends this with its own. */
