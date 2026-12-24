@@ -80,6 +80,9 @@ Run from the repository root:
 | `pnpm format` / `pnpm format:check`  | Write or check Prettier formatting                                               |
 | `pnpm --filter @sp/ui tokens`        | Regenerate the token outputs from `packages/ui/tokens.ts` (`--check`: stale?)    |
 | `pnpm db:migrate`                    | Apply database migrations (added by task M0.8)                                   |
+| `pnpm api:contract`                  | Write the game API's OpenAPI file (`pnpm api:contract:check`: stale?)            |
+| `pnpm conformance:vectors`           | Rewrite the signed test vectors the engine SDKs share                            |
+| `pnpm release-cli keys generate`     | Make the signing keys, in the key ceremony (`docs/key-ceremony.md`)              |
 | `pnpm console:invite <email>`        | Make an account a founder and print its one-time passkey link (M0.24b)           |
 | `pnpm leads:import <file> --dry-run` | Check a lead CSV and report every row; `--commit` imports the new leads (M1a.11) |
 
