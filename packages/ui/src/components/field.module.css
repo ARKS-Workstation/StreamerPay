@@ -143,8 +143,12 @@ select.input {
 .code {
   height: auto;
   padding: var(--sp-space-8) var(--sp-space-16);
-  font-family: var(--sp-font-mono);
   letter-spacing: 0.3em;
+}
+
+/* Nine characters with the hyphen: closer together, so that they fit a narrow phone. */
+.code[data-code='activation'] {
+  letter-spacing: 0.15em;
 }
 
 /* A finger needs 44px (design 5.2). */

@@ -5,6 +5,7 @@ import {
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
+  signInKnown,
   SignupsClosedError,
   type PlatformSignIn,
 } from './sign-in';
@@ -132,6 +133,45 @@ describe('signing a creator in from a platform', () => {
              (SELECT count(*)::int FROM funnel_events WHERE subject_id = ${fromButton.leadId}) AS events
     `;
     expect(left).toEqual({ users: 0, identities: 0, creators: 0, lead: 'in_sequence', events: 0 });
+  });
+
+  it('signs in only who has an account, for a page that gives nobody one', async () => {
+    const creator = twitch();
+    const first = await signInCreator(app, creator);
+    expect(await signInKnown(app, creator)).toEqual({ userId: first.userId });
+
+    // Nothing is kept of a stranger.
+    const stranger = twitch();
+    expect(await signInKnown(app, stranger)).toBeNull();
+    const kept = async (person: PlatformSignIn) =>
+      db.sql<{ user_id: string; creators: number; scopes: string[] }[]>`
+        SELECT u.id AS user_id, i.scopes,
+               (SELECT count(*)::int FROM creators c WHERE c.user_id = u.id) AS creators
+        FROM users u LEFT JOIN oauth_identities i
+          ON i.user_id = u.id AND i.provider_subject = ${person.subject}
+        WHERE u.email_normalized = ${person.email.toLowerCase()}
+      `;
+    expect(await kept(stranger)).toEqual([]);
+
+    // Someone with a review copy has an account and is no creator: they are in, and stay that way.
+    const reviewer = twitch({ provider: 'google', channel: null, scopes: ['openid', 'email'] });
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized)
+      VALUES (${reviewer.email.toLowerCase()}, ${reviewer.email.toLowerCase()}) RETURNING id
+    `;
+    expect(await signInKnown(app, reviewer)).toEqual({ userId: user?.id });
+    expect(await kept(reviewer)).toEqual([
+      { user_id: user?.id, scopes: ['openid', 'email'], creators: 0 },
+    ]);
+    // The account is theirs from now on, whatever address Google gives next, and what they allow
+    // us is what they said last.
+    const moved = { ...reviewer, email: `moved.${reviewer.email}`, scopes: ['openid'] };
+    expect(await signInKnown(app, moved)).toEqual({ userId: user?.id });
+    expect(await kept(moved)).toEqual([]);
+    expect(await kept(reviewer)).toMatchObject([{ user_id: user?.id, scopes: ['openid'] }]);
+
+    await db.sql`UPDATE users SET deleted_at = ${NOW} WHERE id = ${user?.id ?? ''}`;
+    await expect(signInKnown(app, reviewer)).rejects.toBeInstanceOf(ClosedAccountError);
   });
 
   it('puts a Twitch channel on the list to watch, in the same transaction (10.1)', async () => {

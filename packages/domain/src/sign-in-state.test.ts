@@ -11,6 +11,7 @@ import {
   sameBrowser,
   sealSignInState,
   serializeSignInCookie,
+  signInReturn,
   SIGN_IN_COOKIE_NAME,
   SIGN_IN_STATE_SECONDS,
 } from './sign-in-state';
@@ -29,6 +30,7 @@ describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
     nonce,
     leadToken: '1.abc',
     ref: 'MAYA',
+    returnTo: null,
     expiresAt: later(SIGN_IN_STATE_SECONDS),
   };
 
@@ -43,6 +45,19 @@ describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
       leadToken: null,
       ref: null,
     });
+  });
+
+  it('names the page that gets the person back, and only one of ours', () => {
+    const opened = (returnTo: unknown) =>
+      openSignInState(ring, sealSignInState(ring, { ...state, returnTo: returnTo as null }), {
+        provider: 'twitch',
+        now: NOW,
+      })?.returnTo;
+    expect(opened('activate')).toBe('activate');
+    for (const other of ['https://evil.example', '/activate', '//evil.example', 7, undefined]) {
+      expect(opened(other)).toBeNull();
+      expect(signInReturn(other)).toBeNull();
+    }
   });
 
   it('is refused once expired, for another platform, under another key, or changed', () => {

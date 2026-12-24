@@ -23,6 +23,11 @@ export function twitchPerson(login?: string): TwitchPerson {
 /** From `/join`, through Twitch's consent. It ends wherever the site takes them next. */
 export async function signInWithTwitch(page: Page, who: TwitchPerson): Promise<void> {
   await page.goto('/join');
+  await throughTwitch(page, who);
+}
+
+/** From any page with the button, through Twitch's consent. */
+export async function throughTwitch(page: Page, who: TwitchPerson): Promise<void> {
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
   await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`);
   await page.getByLabel('Twitch ID').fill(who.id);
@@ -46,6 +51,11 @@ export function googlePerson(): GooglePerson {
 /** From `/join`, through Google's consent. */
 export async function signInWithGoogle(page: Page, who: GooglePerson): Promise<void> {
   await page.goto('/join');
+  await throughGoogle(page, who);
+}
+
+/** From any page with the button, through Google's consent. */
+export async function throughGoogle(page: Page, who: GooglePerson): Promise<void> {
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.waitForURL(`${e2eState().googleOrigin}/o/oauth2/v2/auth?**`);
   await page.getByLabel('Google ID').fill(who.sub);

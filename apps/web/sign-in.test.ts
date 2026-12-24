@@ -4,11 +4,13 @@ import {
   generateKeyEntry,
   leadToken,
   newSignInNonce,
+  openSignInState,
   parseKeyring,
   sealSignInState,
   SIGN_IN_COOKIE_NAME,
   signInCodeVerifier,
   type SignInProvider,
+  type SignInState,
 } from '@sp/domain';
 import type { GoogleAccount, GoogleSignIn, TwitchSignIn, TwitchUser } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
@@ -134,7 +136,7 @@ describe('sign-in routes (plan 9.1)', () => {
   }
 
   function started(
-    carried: { leadToken?: string | null; ref?: string | null } = {},
+    carried: Partial<Pick<SignInState, 'leadToken' | 'ref' | 'returnTo'>> = {},
     provider: SignInProvider = 'twitch',
   ) {
     const nonce = newSignInNonce();
@@ -143,6 +145,7 @@ describe('sign-in routes (plan 9.1)', () => {
       nonce,
       leadToken: carried.leadToken ?? null,
       ref: carried.ref ?? null,
+      returnTo: carried.returnTo ?? null,
       expiresAt: new Date(NOW.getTime() + 600_000),
     });
     return { nonce, state };
@@ -279,6 +282,44 @@ describe('sign-in routes (plan 9.1)', () => {
     expect(await signIn('t3')).toBe('/join/terms');
     await agree(creatorTermsVersion());
     expect(await signIn('t4')).toBe('/dashboard');
+  });
+
+  it('gives the page that asked for the sign-in its person back, and signs nobody up for it', async () => {
+    const start = twitchRoutes(fakeTwitch({})).start(
+      new Request(`${ORIGIN}/auth/twitch?back=activate`),
+    );
+    const sealed = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    expect(openSignInState(sealing, sealed, { provider: 'twitch', now: NOW })?.returnTo).toBe(
+      'activate',
+    );
+    expect(
+      twitchRoutes(null)
+        .start(new Request(`${ORIGIN}/auth/twitch?back=activate`))
+        .headers.get('location'),
+    ).toBe('/activate?signin=unavailable&with=twitch');
+
+    const back = async (who: TwitchUser, query: Record<string, string> = { code: 'b1' }) => {
+      const begun = started({ returnTo: 'activate' });
+      const response = await twitchRoutes(fakeTwitch({ user: who })).callback(
+        callback({ ...query, state: begun.state }, begun.nonce),
+      );
+      const cookies = response.headers.getSetCookie().join();
+      return [response.headers.get('location'), cookies.includes('__Host-sp_session=')];
+    };
+    // Nobody we know: they hear it, and there is no account of theirs now.
+    const who = account();
+    expect(await back(who)).toEqual(['/activate?signin=no_account&with=twitch', false]);
+    expect(await app`SELECT 1 FROM users WHERE email_normalized = ${who.email ?? ''}`).toEqual([]);
+    expect(await back(who, { error: 'access_denied' })).toEqual([
+      '/activate?signin=cancelled&with=twitch',
+      false,
+    ]);
+    // A creator goes back to it, not on with a sign-up that is not finished yet.
+    const first = started();
+    await twitchRoutes(fakeTwitch({ user: who })).callback(
+      callback({ code: 'b2', state: first.state }, first.nonce),
+    );
+    expect(await back(who)).toEqual(['/activate', true]);
   });
 
   it('while sign-ups are closed, signs a creator in and sends anyone new back', async () => {

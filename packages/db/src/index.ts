@@ -259,6 +259,7 @@ export {
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
+  signInKnown,
   SignupsClosedError,
   type PlatformSignIn,
   type ProvedChannel,

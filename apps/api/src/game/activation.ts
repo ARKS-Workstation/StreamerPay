@@ -6,6 +6,7 @@ import {
   startActivation,
   type ApprovedActivation,
 } from '@sp/db';
+import { ACTIVATE_PATH } from '@sp/domain';
 import type { FastifyRequest } from 'fastify';
 import type postgres from 'postgres';
 
@@ -54,7 +55,7 @@ export function activationOperations({
         return {
           device_code: codes.deviceCode,
           user_code: codes.userCode,
-          verification_uri: new URL('/activate', publicOrigin).href,
+          verification_uri: new URL(ACTIVATE_PATH, publicOrigin).href,
           expires_in: DEVICE_CODE_SECONDS,
           interval: DEVICE_CODE_POLL_SECONDS,
         };

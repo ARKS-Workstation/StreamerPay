@@ -9,10 +9,10 @@ import {
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
+  signInKnown,
   SignupsClosedError,
   type PlatformSignIn,
   type SessionStore,
-  type SignedInCreator,
 } from '@sp/db';
 import {
   channelAvatarUrl,
@@ -28,7 +28,10 @@ import {
   serializeSignInCookie,
   SIGN_IN_STATE_SECONDS,
   signInCodeVerifier,
+  signInReturn,
   type Keyring,
+  type SignInReturn,
+  type SignInState,
 } from '@sp/domain';
 import { googleSignIn, twitchSignIn, type GoogleSignIn, type TwitchSignIn } from '@sp/integrations';
 import type postgres from 'postgres';
@@ -36,7 +39,13 @@ import type postgres from 'postgres';
 import { nextStep } from './creator-terms';
 import { webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
-import { PROVIDER_NAME, referralCode, SIGN_IN_START_PATH, type JoinProvider } from './join';
+import {
+  PROVIDER_NAME,
+  referralCode,
+  RETURN_PATH,
+  SIGN_IN_START_PATH,
+  type JoinProvider,
+} from './join';
 import { requestLogger } from './log';
 import { startSession } from './session';
 import { signupsOpen } from './signups';
@@ -50,6 +59,10 @@ import { signupsOpen } from './signups';
  * account once and lets the token go, then makes or finds the account (`signInCreator`) and starts
  * the session. Every way it can fail returns to `/join` with what happened and the token and code
  * kept, so "try again" is one press.
+ *
+ * Another page can ask for a sign-in too (`RETURN_PATH`: `/activate`). It gets the person back
+ * either way, and it gives nobody a new account: someone who picks the wrong platform there should
+ * hear that, not find themselves signed up.
  */
 
 /** Where the platform sends the browser back; registered with it exactly as it is here. */
@@ -65,6 +78,7 @@ export const SIGN_IN_PROBLEMS = [
   'channel_taken',
   'closed',
   'not_open',
+  'no_account',
 ] as const;
 export type SignInProblem = (typeof SIGN_IN_PROBLEMS)[number];
 
@@ -91,6 +105,8 @@ export function signInProblemText(problem: SignInProblem, provider: JoinProvider
       return `This ${name} account belonged to a closed StreamerPay account. Contact support to reopen it.`;
     case 'not_open':
       return `No StreamerPay account uses this ${name} account, and sign-ups aren’t open right now, so nothing was set up.`;
+    case 'no_account':
+      return `No StreamerPay account uses this ${name} account. Sign in with the one that has your game.`;
   }
 }
 
@@ -203,16 +219,20 @@ const webSignInDeps = (provider: JoinProvider) => (): SignInDeps => {
   return { sql: webSql(), sealing, platform, signupsOpen, sessions: webSessionStore() };
 };
 
-/** `/join`, with a platform's problem to show and the token and referral code to carry on. */
+/**
+ * `/join`, or the page that asked for the sign-in, with a platform's problem to show and the token
+ * and referral code to carry on.
+ */
 export function joinWith(
   provider: JoinProvider,
   problem: SignInProblem,
-  carried: { leadToken: string | null; ref: string | null },
+  carried: { leadToken: string | null; ref: string | null; returnTo?: SignInReturn | null },
 ): string {
   const query = new URLSearchParams({ signin: problem, with: provider });
   if (carried.leadToken) query.set('t', carried.leadToken);
   if (carried.ref) query.set('ref', carried.ref);
-  return `${JOIN_PATH}?${query.toString()}`;
+  const page = carried.returnTo ? RETURN_PATH[carried.returnTo] : JOIN_PATH;
+  return `${page}?${query.toString()}`;
 }
 
 const redirect = (location: string, cookies: string[] = []): Response => {
@@ -221,6 +241,36 @@ const redirect = (location: string, cookies: string[] = []): Response => {
   return new Response(null, { status: 303, headers });
 };
 
+interface SignedInPerson {
+  userId: string;
+  newCreator: boolean;
+  /** Where they go now. */
+  next: string;
+}
+
+/**
+ * Finds the person's account, or on `/join` makes it, and says where they go now: back to the page
+ * that asked for the sign-in, or on to the step of their sign-up. Null when that page needs an
+ * account they do not have.
+ */
+async function signIn(
+  { sql, sealing: keys, signupsOpen: open }: SignInDeps,
+  { returnTo, leadToken }: SignInState,
+  person: Omit<PlatformSignIn, 'lead' | 'signupsOpen'>,
+): Promise<SignedInPerson | null> {
+  if (returnTo) {
+    const known = await signInKnown(sql, person);
+    return known && { ...known, newCreator: false, next: RETURN_PATH[returnTo] };
+  }
+  const { userId, newCreator, code } = await signInCreator(sql, {
+    ...person,
+    lead: readLeadToken(keys, leadToken),
+    signupsOpen: await open(),
+  });
+  const agreedTerms = await agreedVersions(sql, userId, 'creator');
+  return { userId, newCreator, next: nextStep({ code, agreedTerms }) };
+}
+
 export function signInRoutes(
   provider: JoinProvider,
   getDeps: () => SignInDeps = webSignInDeps(provider),
@@ -228,8 +278,9 @@ export function signInRoutes(
   const event = `signin.${provider}`;
   return {
     /**
-     * GET, with `t` and `ref` when `/join` had them: off to the platform. A token that does not
-     * read is dropped, as on `/join`, so the state never carries anything but our own token.
+     * GET, with `t` and `ref` when `/join` had them, and `back` from another page: off to the
+     * platform. A token that does not read is dropped, as on `/join`, so the state never carries
+     * anything but our own token.
      */
     start: (request: Request): Response => {
       const deps = getDeps();
@@ -238,6 +289,7 @@ export function signInRoutes(
       const carried = {
         leadToken: token && readLeadToken(deps.sealing, token) ? token : null,
         ref: referralCode(url.searchParams.get('ref')),
+        returnTo: signInReturn(url.searchParams.get('back')),
       };
       if (!deps.platform) return redirect(joinWith(provider, 'unavailable', carried));
       const now = (deps.clock ?? (() => new Date()))();
@@ -295,35 +347,24 @@ export function signInRoutes(
       }
       if (!account.email) return back('no_email');
 
-      let signedIn: SignedInCreator;
+      let signedIn: SignedInPerson | null;
       try {
-        signedIn = await signInCreator(deps.sql, {
-          provider,
-          subject: account.subject,
-          email: account.email,
-          scopes: account.scopes,
-          channel: account.channel,
-          lead: readLeadToken(deps.sealing, state.leadToken),
-          signupsOpen: await deps.signupsOpen(),
-          now,
-        });
+        signedIn = await signIn(deps, state, { ...account, email: account.email, provider, now });
       } catch (error) {
         if (error instanceof ChannelTakenError) return back('channel_taken');
         if (error instanceof ClosedAccountError) return back('closed');
         if (error instanceof SignupsClosedError) return back('not_open');
         throw error;
       }
+      if (!signedIn) return back('no_account');
+      const { userId, newCreator, next } = signedIn;
       const { setCookie } = await startSession(
         request,
-        { userId: signedIn.userId, method: provider },
+        { userId, method: provider },
         deps.sessions,
       );
-      log.info(
-        { event, outcome: 'signed_in', newCreator: signedIn.newCreator },
-        'creator signed in',
-      );
-      const agreedTerms = await agreedVersions(deps.sql, signedIn.userId, 'creator');
-      return redirect(nextStep({ code: signedIn.code, agreedTerms }), [setCookie, clear]);
+      log.info({ event, outcome: 'signed_in', newCreator }, 'signed in');
+      return redirect(next, [setCookie, clear]);
     },
   };
 }

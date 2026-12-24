@@ -55,6 +55,8 @@ test('submits the code at the sixth digit, shakes and counts tries when wrong', 
 }) => {
   await page.goto('/dev/design');
   const code = sample(page, 'code');
+  // Set in mono-xl (design 7.2), as large as the code it is copied from.
+  await expect(code).toHaveCSS('font-size', '32px');
   await code.click();
   await page.keyboard.type('111111');
   await expect(code).toHaveAccessibleDescription("That code didn't match. 2 tries left.");

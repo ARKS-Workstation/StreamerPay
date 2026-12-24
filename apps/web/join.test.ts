@@ -83,6 +83,16 @@ describe('/join/start (plan 11.2)', () => {
     expect(await pressed()).toHaveLength(1);
   });
 
+  it('names the page that asked for the sign-in, when it is one of ours', async () => {
+    const response = await press({ provider: 'google', back: 'activate' });
+    expect(response.headers.get('location')).toBe('/join/go?provider=google&back=activate');
+    const elsewhere = await press({ provider: 'google', back: 'https://evil.example' });
+    expect(elsewhere.headers.get('location')).toBe('/join/go?provider=google');
+    expect(signInStart('google', { token: null, ref: null, returnTo: 'activate' })).toBe(
+      '/auth/google?back=activate',
+    );
+  });
+
   it('signs in without a lead for a plain, forged or foreign token, recording nothing', async () => {
     const [before] = await db.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM funnel_events`;
     for (const t of [

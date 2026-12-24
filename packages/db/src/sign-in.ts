@@ -102,10 +102,7 @@ export async function signInCreator(
   const emailNormalized = normalizeEmail(email);
   const made = await sql.begin(async (tx) => {
     const userId = await findOrMakeUser(tx, input, email, emailNormalized);
-    await tx`
-      UPDATE oauth_identities SET scopes = ${[...input.scopes]}, updated_at = ${input.now}
-      WHERE provider = ${input.provider} AND provider_subject = ${input.subject}
-    `;
+    await keepScopes(tx, input);
     const { creatorId, newCreator } = await findOrMakeCreator(tx, userId, input);
     if (input.channel) {
       if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
@@ -138,6 +135,50 @@ export async function signInCreator(
     : await primaryCode(sql, made.creatorId);
   return { ...made, code };
 }
+
+/**
+ * Signs in whoever has an account already, for a page that gives nobody a new one (`/activate`): a
+ * creator as `signInCreator` does, and anybody else, such as a reviewer with a free copy, by the
+ * platform identity or the verified address. Null when nobody has an account with either, and then
+ * nothing is kept of them.
+ */
+export async function signInKnown(
+  sql: postgres.Sql,
+  input: Omit<PlatformSignIn, 'lead' | 'signupsOpen'>,
+): Promise<{ userId: string } | null> {
+  const person = { ...input, lead: null, signupsOpen: false };
+  try {
+    const { userId } = await signInCreator(sql, person);
+    return { userId };
+  } catch (error) {
+    if (!(error instanceof SignupsClosedError)) throw error;
+  }
+  const email = canonicalEmail(input.email);
+  const emailNormalized = normalizeEmail(email);
+  return sql.begin(async (tx) => {
+    const [known] = await tx`
+      SELECT 1 FROM users
+      WHERE deleted_at IS NULL AND id IN (
+        SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
+        UNION ALL
+        SELECT user_id FROM oauth_identities
+        WHERE provider = ${input.provider} AND provider_subject = ${input.subject})
+      FOR UPDATE
+    `;
+    if (!known) return null;
+    const userId = await findOrMakeUser(tx, person, email, emailNormalized);
+    await keepScopes(tx, input);
+    return { userId };
+  });
+}
+
+const keepScopes = (
+  tx: postgres.TransactionSql,
+  input: Pick<PlatformSignIn, 'provider' | 'subject' | 'scopes' | 'now'>,
+) => tx`
+  UPDATE oauth_identities SET scopes = ${[...input.scopes]}, updated_at = ${input.now}
+  WHERE provider = ${input.provider} AND provider_subject = ${input.subject}
+`;
 
 async function primaryCode(sql: postgres.Sql, creatorId: string): Promise<string | null> {
   const [primary] = await sql<{ code: string }[]>`

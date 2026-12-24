@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Mail } from 'lucide-react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -192,6 +193,124 @@ describe('the 6-digit code (design 7.2)', () => {
       <CodeInput label="Sign-in code" error="That code didn't match." triesLeft={1} errorKey={2} />,
     );
     expect(describedBy(input)).toBe("That code didn't match. 1 try left.");
+  });
+});
+
+describe('the code of a game’s screen (design 7.2, 7.3)', () => {
+  const field = (props: Partial<Parameters<typeof CodeInput>[0]> = {}) => {
+    const onComplete = vi.fn();
+    const onSubmit = vi.fn((event: Event) => event.preventDefault());
+    render(
+      <form onSubmit={(e) => onSubmit(e.nativeEvent)}>
+        <CodeInput kind="activation" label="Code" onComplete={onComplete} {...props} />
+      </form>,
+    );
+    return { input: screen.getByLabelText('Code') as HTMLInputElement, onComplete, onSubmit };
+  };
+
+  it('writes capitals and the hyphen by itself, and submits with the eighth letter', async () => {
+    const user = userEvent.setup();
+    const { input, onComplete, onSubmit } = field();
+    expect(input.getAttribute('autocomplete')).toBe('off');
+    expect(input.getAttribute('inputmode')).toBe('text');
+    await user.type(input, 'wdjb');
+    expect(input.value).toBe('WDJB');
+    await user.type(input, 'mjh');
+    expect(input.value).toBe('WDJB-MJH');
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.type(input, 't');
+    expect(input.value).toBe('WDJB-MJHT');
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith('WDJBMJHT');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    // One letter more is one too many.
+    await user.type(input, 'x');
+    expect(input.value).toBe('WDJB-MJHT');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a typed hyphen, spaces and a digit someone misread', async () => {
+    const user = userEvent.setup();
+    const { input } = field();
+    await user.type(input, 'WDJB - mj7');
+    expect(input.value).toBe('WDJB-MJ7');
+  });
+
+  it('takes a whole code that is pasted, whatever was there', async () => {
+    const user = userEvent.setup();
+    const { input, onSubmit } = field();
+    await user.type(input, 'wdx');
+    await user.paste(' wdjb–mjht\n');
+    expect(input.value).toBe('WDJB-MJHT');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    // A part of one goes where the caret is.
+    await user.clear(input);
+    await user.type(input, 'wd');
+    await user.paste('jbmj');
+    expect(input.value).toBe('WDJB-MJ');
+  });
+
+  it('keeps the caret where the person is, on either side of the hyphen', async () => {
+    const user = userEvent.setup();
+    const { input } = field();
+    await user.type(input, 'wdjbmjh');
+    // A letter that was left out goes in the middle.
+    input.setSelectionRange(2, 2);
+    await user.keyboard('t');
+    expect(input.value).toBe('WDTJ-BMJH');
+    expect(input.selectionStart).toBe(3);
+    // Backwards over the hyphen: first past it, then the letter before it.
+    input.setSelectionRange(5, 5);
+    await user.keyboard('{Backspace}');
+    expect(input.value).toBe('WDTJ-BMJH');
+    expect(input.selectionStart).toBe(4);
+    await user.keyboard('{Backspace}');
+    expect(input.value).toBe('WDTB-MJH');
+    expect(input.selectionStart).toBe(3);
+    // And forwards.
+    input.setSelectionRange(4, 4);
+    await user.keyboard('{Delete}');
+    expect(input.value).toBe('WDTB-MJH');
+    expect(input.selectionStart).toBe(5);
+    await user.keyboard('{Delete}');
+    expect(input.value).toBe('WDTB-JH');
+    expect(input.selectionStart).toBe(4);
+  });
+
+  it('selects a wrong code, so that the next one replaces it', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<CodeInput kind="activation" label="Code" />);
+    const input = screen.getByLabelText('Code') as HTMLInputElement;
+    await user.type(input, 'wdjbmjht');
+    // They pressed a button to send it.
+    input.blur();
+    rerender(<CodeInput kind="activation" label="Code" error="That didn’t match." errorKey={1} />);
+    expect(input.classList.contains('sp-shake')).toBe(true);
+    await user.keyboard('b');
+    expect(input.value).toBe('B');
+  });
+
+  it('keeps what was typed before the page’s scripts ran', async () => {
+    const onSubmit = vi.fn((event: Event) => event.preventDefault());
+    const page = (
+      <form onSubmit={(e) => onSubmit(e.nativeEvent)}>
+        <CodeInput kind="activation" label="Code" />
+      </form>
+    );
+    const typedEarly = (typed: string) => {
+      const container = document.body.appendChild(document.createElement('div'));
+      container.innerHTML = renderToString(page);
+      const input = container.querySelector('input') as HTMLInputElement;
+      input.value = typed;
+      render(page, { container, hydrate: true });
+      return input;
+    };
+    const input = typedEarly('wdjbm');
+    expect(input.value).toBe('WDJB-M');
+    await userEvent.setup().type(input, 'j');
+    expect(input.value).toBe('WDJB-MJ');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(typedEarly('wdjb-mjht').value).toBe('WDJB-MJHT');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,3 +1,4 @@
+import { signInReturn } from '@sp/domain';
 import { ButtonLink } from '@sp/ui/components';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -40,6 +41,7 @@ export default async function JoinGoPage({
   const target = signInStart(provider, {
     token: token && joinLead(token) ? token : null,
     ref: referralCode(oneParam(query.ref)),
+    returnTo: signInReturn(query.back),
   });
   const nonce = (await headers()).get('x-nonce') ?? undefined;
   // The target is our own path with an encoded query; `<` is escaped all the same.

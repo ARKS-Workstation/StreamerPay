@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { ChannelAnswer, ChannelCheckView } from '../lib/channel-check';
+import { tooManyTries } from '../lib/too-many';
 import styles from './channel-check.module.css';
 
 /** Where a creator edits their channel's description. */
@@ -18,12 +19,6 @@ type Step =
 
 const UNREACHABLE = 'We can’t reach YouTube right now. Try again in a minute.';
 const NETWORK = 'Can’t reach StreamerPay. Check your connection, then try again.';
-
-/** Design 9.3's words, with the minutes when it is more than one. */
-const tooMany = (seconds: number) =>
-  seconds <= 90
-    ? 'Too many tries. Wait a minute, then try again.'
-    : `Too many tries. Wait ${Math.ceil(seconds / 60)} minutes, then try again.`;
 
 type Reply = ChannelAnswer | { status: 'signed_out' } | { status: 'network' };
 
@@ -91,7 +86,7 @@ export function ChannelCheck({ initial }: { initial: ChannelCheckView | null }) 
         onStay('We don’t see it yet. YouTube can take a minute to update. Try again.', 'info');
         return;
       case 'rate_limited':
-        onStay(tooMany(reply.retryAfterSeconds), 'error');
+        onStay(tooManyTries(reply.retryAfterSeconds), 'error');
         return;
       case 'unavailable':
         onStay(UNREACHABLE, 'error');

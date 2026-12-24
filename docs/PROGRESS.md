@@ -738,8 +738,17 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **UI checks:** `apps/web/e2e/console-copies.e2e.ts` (3: opening, moving and ending a playtest; giving and taking back a copy; a phone, the keyboard and axe), four pictures `console-copies-*`, and new `console-games-*` pictures for the link to the page.
     - **A fault found on the way:** a dialog that no trigger opened lost the keyboard when it closed. `Dialog` in `packages/ui` now gives focus back to where it was, which every console dialog opened by state gets (`layers.test.tsx`).
     - **Docs:** `docs/db.md`, "Free copies".
-- [ ] **M3a.11** `/activate` page (§8.2, §3.10, design 7.2 device approval card, 7.3)
+- [x] **M3a.11** `/activate` page (§8.2, §3.10, design 7.2 device approval card, 7.3)
   - Done when: a single centred card takes the 8-character code (auto-uppercase, auto-hyphen, paste-friendly), then shows game, platform and device name with "Approve this device" and "That's not me", with every design 7.2 state (wrong code shakes, expired, approved, device limit with Remove); approval needs a signed-in user with an active entitlement for that game; guesses are rate-limited; e2e with a creator licence; UI checks pass.
+  - Verified:
+    - **`/activate`** (`apps/web/app/activate`, `activate-ui`, `lib/activate.ts`): one centred card takes the code, in capitals and with its hyphen however it is typed or pasted. It then shows the game, the platform and the device's name, with "Approve this device" and "That's not me". The eighth letter submits it.
+    - **Every state of design 7.2:** a wrong code shakes, stays in the field and keeps the keyboard; an expired code says that the game will show a new one; approved; and at the device limit the three devices, each with Remove. Removing one gives its place to the waiting device in one go.
+    - **Who may approve.** A signed-in person with an active copy of that game. Anyone else signs in first with Twitch or Google and comes back to the page. The rules are those of M3a.3 (`@sp/db`); the page only finds words for them.
+    - **Guesses are limited** to 20 tries in 15 minutes, by account and by address (`activate.user_code`). A right code counts as a try too.
+    - **A code is in no address,** no log and no browser history, also when the page is used before its scripts run.
+    - **Tests:** `apps/web/activate.test.ts` (8, the four routes against the database), `apps/web/e2e/activate.e2e.ts` (11: a creator signs in, types the code and approves; paste; wrong and expired; the device limit by keyboard; reduced motion; no scripts), and new ones in `sign-in`, `sign-in-state`, `join` and `forms.test.tsx`. I broke 34 lines one at a time. One went unnoticed at first, and the tests now catch it too.
+    - **UI checks:** 24 pictures `activate-*` (375 and 1440, both themes, six states), axe on every step, all of it by keyboard alone.
+    - **The code field** (`CodeInput` in `packages/ui`) has a second kind, `activation`. Both kinds now show the code in `mono-xl`, as design 7.2 says: the field's own style had set it back to the size of the text around it. Four `design-*` pictures changed for that.
 - [ ] **M3a.12** EULA acceptance at first launch (§8.1)
   - Done when: the token request carries the accepted EULA version and install ID, stored as a `terms_acceptances` row (`eula`) linked to the licence; a missing or outdated version is refused with a clear error; the EULA text lives in `content/legal/eula.md` marked DRAFT; tests.
 - [ ] **M3a.13** Manifest endpoint and release channels (§8.2, §8.4, §9.11)
@@ -1458,3 +1467,8 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - Of a description with more than fifty links to other sites, only the first fifty are followed.
   - For a Short, a link counts for nothing, so a Short alone never proves a working link (M1b.29).
   - For M1b.29, M1b.33, M1b.34 and M1b.41: read `link_status`, `is_short` and `code_in_text`; `links_due_at <= now()` means that a look is on its way ("Checking"). The first `missing` comes within minutes, well inside the hour of 10.4.
+- `/activate` page (M3a.11):
+  - **Nobody gets an account from this page.** Someone who picks a Twitch or Google account we do not know hears so and can pick another (`signInKnown` in `@sp/db`). On `/join` the same press still makes an account.
+  - **The page is named in the sign-in's sealed state, never an address,** so no link can send somebody who has just signed in to another site.
+  - **The code is never read from the page's address.** Such a link would let a stranger get their own device approved by one press. For the same reason the page says "Only approve a code from a screen in front of you."
+  - **More states than design 7.2 has:** no copy of this game on the account (with "Finish signing up" when that is why), a copy that is on hold, "Turned down", and "Use another account".

@@ -13,6 +13,7 @@ import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../../lib/creator-terms';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
+import { codeField, giveCopy, startGame, typeCode } from './game';
 import { signupLink } from './notify';
 import { openReplyItem, storeLeadReply } from './replies';
 import type { UnsubscribeAddress } from './state';
@@ -37,6 +38,8 @@ export interface PageState {
   mask?: string;
   /** Opened through this address's unsubscribe link (`?t=`). */
   unsubscribe?: UnsubscribeAddress;
+  /** `/activate`, taken as far as this step. */
+  activate?: ActivateStep;
   /** The review page of this step's seeded draft (`/console/messages/<id>`). */
   variantStep?: string;
   /** Screenshots: only what shows without scrolling. */
@@ -104,6 +107,12 @@ export const PAGES: readonly PageState[] = [
     creator: 'agreed before',
     mask: '[data-version]',
   },
+  { name: 'activate-sign-in', path: '/activate' },
+  { name: 'activate-code', path: '/activate', activate: 'code' },
+  { name: 'activate-wrong-code', path: '/activate', activate: 'wrong code' },
+  { name: 'activate-approve', path: '/activate', activate: 'approve' },
+  { name: 'activate-approved', path: '/activate', activate: 'approved' },
+  { name: 'activate-devices', path: '/activate', activate: 'devices' },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
@@ -182,6 +191,8 @@ export const PAGES: readonly PageState[] = [
 
 type ChannelCheckStep = 'link' | 'code';
 
+type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
+
 /** Where a notify-me sign-up's link stands: its button to press, pressed, or too old. */
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
@@ -255,6 +266,46 @@ async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string>
     `;
   }
   return userId;
+}
+
+/** Someone with a copy of the horror game, played on `devices`. */
+async function player(name: string, devices: readonly string[]): Promise<string> {
+  const email = `visual.${name}@example.test`;
+  const [made] = await withAdmin(
+    (sql) => sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})
+      ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING RETURNING id
+    `,
+  );
+  if (made) {
+    await giveCopy(made.id, { devices, lastSeen: new Date('2025-09-03T12:00:00Z') });
+    return made.id;
+  }
+  const [user] = await withAdmin(
+    (sql) => sql<{ id: string }[]>`SELECT id FROM users WHERE email_normalized = ${email}`,
+  );
+  return user?.id ?? '';
+}
+
+/** Types a code on `/activate` and presses on, as far as `step`. */
+async function activateUntil(page: Page, step: ActivateStep): Promise<void> {
+  await expect(codeField(page)).toBeFocused();
+  if (step === 'code') return;
+  if (step === 'wrong code') {
+    await typeCode(page, 'WDJBMJHT');
+    await expect(codeField(page)).toHaveAttribute('aria-invalid', 'true');
+    return;
+  }
+  // One installation, so that it takes one of the places however often this runs.
+  const installId = '5d1ff5bc-27e8-4e33-9d49-1d5a4f0f8a11';
+  await typeCode(page, (await startGame('Maya’s PC', { installId })).code);
+  const approve = page.getByRole('button', { name: 'Approve this device' });
+  await expect(approve).toBeVisible();
+  if (step === 'approve') return;
+  await approve.click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    step === 'approved' ? 'Approved' : 'You’re on 3 devices already',
+  );
 }
 
 /** Puts three items in the founder queue, opened on a fixed day; returns the two that are opened. */
@@ -334,6 +385,7 @@ let inviteToken = '';
 let replyId = '';
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
+const players = { free: '', full: '' };
 const creators = new Map<Agreed, string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 
@@ -369,6 +421,8 @@ export async function preparePages(): Promise<void> {
   for (const agreed of ['new', 'agreed before', 'agreed', 'live'] as const) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
+  players.free = await player('player', []);
+  players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   // The counters on the dashboard: two games with sign-ups, and one with none.
   const mine = await withAdmin(async (sql) => {
     const [row] = await sql<{ code: string }[]>`
@@ -427,7 +481,12 @@ export async function openPage(
   // The console is for a signed-in founder (the seeded one, who has no passkey yet).
   const person = state.channelCheck
     ? { userId: checkers.get(state.channelCheck), method: 'google' as const }
-    : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
+    : state.activate
+      ? {
+          userId: players[state.activate === 'devices' ? 'full' : 'free'],
+          method: 'google' as const,
+        }
+      : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
   const context = state.founder
     ? await asFounder(browser, { ...options, cookies })
     : person.userId
@@ -471,6 +530,7 @@ export async function openPage(
   }
   if (state.invite)
     await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
+  if (state.activate) await activateUntil(page, state.activate);
   const { press } = state;
   if (press) {
     await expect(async () => {

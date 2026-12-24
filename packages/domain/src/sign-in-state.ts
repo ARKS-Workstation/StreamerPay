@@ -19,6 +19,17 @@ export const SIGN_IN_STATE_SECONDS = 600;
 /** The platforms a creator signs in with (plan 9.1): Twitch, or Google for YouTube creators. */
 export type SignInProvider = 'twitch' | 'google';
 
+/**
+ * The pages that ask for a sign-in of their own and get the person back afterwards, by name. A name
+ * and never an address, so that no link can send someone who has just signed in to another site.
+ */
+export const SIGN_IN_RETURNS = ['activate'] as const;
+export type SignInReturn = (typeof SIGN_IN_RETURNS)[number];
+
+/** The page that is named, or null for anything else. */
+export const signInReturn = (value: unknown): SignInReturn | null =>
+  SIGN_IN_RETURNS.find((page) => page === value) ?? null;
+
 export interface SignInState {
   provider: SignInProvider;
   /** Matches the sign-in cookie of the browser that started it. */
@@ -27,6 +38,8 @@ export interface SignInState {
   leadToken: string | null;
   /** The `/join?ref=` referral code (M1b.12). */
   ref: string | null;
+  /** The page that asked for the sign-in, or null for a sign-up's next step. */
+  returnTo: SignInReturn | null;
   expiresAt: Date;
 }
 
@@ -57,6 +70,7 @@ export function sealSignInState(keyring: Keyring, state: SignInState): string {
       n: state.nonce,
       t: state.leadToken,
       r: state.ref,
+      b: state.returnTo,
       x: state.expiresAt.getTime(),
     }),
     CONTEXT,
@@ -78,7 +92,7 @@ export function openSignInState(
       { keyVersion: Number(match[1]), ciphertext: Buffer.from(match[2] ?? '', 'base64url') },
       CONTEXT,
     );
-    const { p, n, t, r, x } = JSON.parse(plain.toString('utf8')) as Record<string, unknown>;
+    const { p, n, t, r, b, x } = JSON.parse(plain.toString('utf8')) as Record<string, unknown>;
     const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
     if (p !== expected.provider || !isNonce(n) || typeof x !== 'number') return null;
     if (x <= expected.now.getTime()) return null;
@@ -87,6 +101,7 @@ export function openSignInState(
       nonce: n,
       leadToken: text(t),
       ref: text(r),
+      returnTo: signInReturn(b),
       expiresAt: new Date(x),
     };
   } catch {

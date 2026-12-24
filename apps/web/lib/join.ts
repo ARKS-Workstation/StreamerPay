@@ -1,5 +1,13 @@
 import { recordJoinClick } from '@sp/db';
-import { JOIN_PATH, loadKeyrings, readLeadToken, type Keyring } from '@sp/domain';
+import {
+  ACTIVATE_PATH,
+  JOIN_PATH,
+  loadKeyrings,
+  readLeadToken,
+  signInReturn,
+  type Keyring,
+  type SignInReturn,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { webSql } from './db';
@@ -33,15 +41,27 @@ export const TERMS_PATH = `${JOIN_PATH}/terms`;
 /** The creator dashboard, where every finished sign-in ends. */
 export const DASHBOARD_PATH = '/dashboard';
 
+/** The pages that ask for a sign-in of their own, and where each of them is. */
+export const RETURN_PATH: Record<SignInReturn, string> = { activate: ACTIVATE_PATH };
+
+/** What a press of a sign-in button carries to the platform and back. */
+export interface Carried {
+  token: string | null;
+  ref: string | null;
+  /** The page that gets the person back, when it was not `/join` that asked. */
+  returnTo?: SignInReturn | null;
+}
+
+function carry(query: URLSearchParams, { token, ref, returnTo }: Carried): string {
+  if (token) query.set('t', token);
+  if (ref) query.set('ref', ref);
+  if (returnTo) query.set('back', returnTo);
+  return query.toString();
+}
+
 /** The hand-over page for a press: the platform, and the token and code to carry on. */
-export function joinGo(
-  provider: JoinProvider,
-  carried: { token: string | null; ref: string | null },
-): string {
-  const query = new URLSearchParams({ provider });
-  if (carried.token) query.set('t', carried.token);
-  if (carried.ref) query.set('ref', carried.ref);
-  return `${JOIN_GO_PATH}?${query.toString()}`;
+export function joinGo(provider: JoinProvider, carried: Carried): string {
+  return `${JOIN_GO_PATH}?${carry(new URLSearchParams({ provider }), carried)}`;
 }
 
 /** The platforms one signs in with: Twitch, or Google for YouTube creators (plan 9.1). */
@@ -75,15 +95,9 @@ export function referralCode(value: string | null | undefined): string | null {
 export const oneParam = (value: string | string[] | undefined): string | null =>
   typeof value === 'string' ? value : null;
 
-/** The sign-in start for a platform, with the lead token and the referral code it carries on. */
-export function signInStart(
-  provider: JoinProvider,
-  carried: { token: string | null; ref: string | null },
-): string {
-  const query = new URLSearchParams();
-  if (carried.token) query.set('t', carried.token);
-  if (carried.ref) query.set('ref', carried.ref);
-  const search = query.toString();
+/** The sign-in start for a platform, with what it carries on. */
+export function signInStart(provider: JoinProvider, carried: Carried): string {
+  const search = carry(new URLSearchParams(), carried);
   return `${SIGN_IN_START_PATH[provider]}${search ? `?${search}` : ''}`;
 }
 
@@ -110,9 +124,9 @@ export function joinRoutes(getDeps: () => JoinDeps = webJoinDeps) {
     /**
      * POST `provider`, and `t` and `ref` when the page had them: a person pressed a sign-in
      * button. A lead token that reads records the lead's press (once); one that does not is
-     * ignored, so a forwarded or mangled link still signs in. The proxy has already refused a post
-     * from another origin (CSRF). Answers a 303 to `/join/go`, which starts the platform's
-     * sign-in.
+     * ignored, so a forwarded or mangled link still signs in. Another page than `/join` names
+     * itself in `back`, to get the person back. The proxy has already refused a post from another
+     * origin (CSRF). Answers a 303 to `/join/go`, which starts the platform's sign-in.
      */
     start: async (request: Request): Promise<Response> => {
       const form = await readFormBody(request, 2048);
@@ -140,6 +154,7 @@ export function joinRoutes(getDeps: () => JoinDeps = webJoinDeps) {
           Location: joinGo(provider, {
             token: lead ? token : null,
             ref: referralCode(form.value.get('ref')),
+            returnTo: signInReturn(form.value.get('back')),
           }),
           'Cache-Control': 'no-store',
         },

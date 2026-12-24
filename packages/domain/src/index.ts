@@ -136,9 +136,11 @@ export {
   sealSignInState,
   serializeSignInCookie,
   signInCodeVerifier,
+  signInReturn,
   SIGN_IN_COOKIE_NAME,
   SIGN_IN_STATE_SECONDS,
   type SignInProvider,
+  type SignInReturn,
   type SignInState,
 } from './sign-in-state';
 export {
@@ -191,7 +193,7 @@ export {
   type OpaqueToken,
   type OpaqueTokenKind,
 } from './opaque-tokens';
-export { cleanDeviceName, newUserCode, readUserCode } from './activation';
+export { ACTIVATE_PATH, cleanDeviceName, newUserCode, readUserCode } from './activation';
 export {
   gamesNamed,
   isStreamName,

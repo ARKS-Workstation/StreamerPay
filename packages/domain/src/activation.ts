@@ -4,6 +4,9 @@ import { USER_CODE_ALPHABET, USER_CODE_LENGTH } from '@sp/config/game-api';
 
 /** Activating a game on a device: what the player types, and what the person approving sees. */
 
+/** The page on which a person approves a device. A game shows its address (`verification_uri`). */
+export const ACTIVATE_PATH = '/activate';
+
 /** A new user code (plan 8.2, design Appendix B 6): each letter is as likely as any other. */
 export const newUserCode = (): string =>
   Array.from({ length: USER_CODE_LENGTH }, () =>

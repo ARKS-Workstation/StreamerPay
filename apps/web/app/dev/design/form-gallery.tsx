@@ -117,6 +117,14 @@ export function FormGallery({ theme }: { theme: string }) {
           data-sample={id('code')}
         />
       </form>
+      <div className={styles.codeForm}>
+        <CodeInput
+          kind="activation"
+          label="Code on your game’s screen"
+          help="Eight letters, in two groups of four."
+          data-sample={id('code:activation')}
+        />
+      </div>
 
       <div className={styles.formGrid}>
         <div className={styles.choices}>

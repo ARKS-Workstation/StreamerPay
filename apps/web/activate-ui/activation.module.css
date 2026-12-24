@@ -1,0 +1,147 @@
+/* `/activate` (design 7.3): one centred card, 480px, and nothing else. Tokens only (2.5). */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-space-32) var(--sp-space-16);
+}
+
+.main:focus {
+  outline: none;
+}
+
+.card {
+  display: grid;
+  gap: var(--sp-space-24);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  padding: var(--sp-space-24) var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+@media (min-width: 480px) {
+  .card {
+    padding: var(--sp-space-32);
+  }
+}
+
+.step {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.step p,
+.step h1 {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* The focus moves here with each step: its ring goes round the words, not across the card. */
+.step h1 {
+  justify-self: start;
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+.form {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-top: var(--sp-space-8);
+}
+
+.buttons {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-top: var(--sp-space-8);
+}
+
+/* Side by side where both fit, one under the other where not. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  margin-top: var(--sp-space-8);
+}
+
+.actions button,
+.actions a {
+  flex: 1 1 auto;
+}
+
+/* What is asking: the game, the platform and the device. */
+.facts {
+  display: grid;
+  margin: 0;
+  border-block: 1px solid var(--sp-border);
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--sp-space-16);
+  align-items: baseline;
+  padding-block: var(--sp-space-12);
+}
+
+.fact + .fact {
+  border-top: 1px solid var(--sp-border);
+}
+
+.fact dt {
+  color: var(--sp-text-2);
+}
+
+/* The device wrote its own name: it can be one long word. */
+.fact dd,
+.device {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.devices {
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--sp-border);
+  list-style: none;
+}
+
+.devices li {
+  display: flex;
+  gap: var(--sp-space-16);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--sp-space-12);
+}
+
+.devices li + li {
+  border-top: 1px solid var(--sp-border);
+}
+
+.problem {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: flex-start;
+  color: var(--sp-danger);
+}
+
+.problem svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.approved {
+  color: var(--sp-success);
+}
