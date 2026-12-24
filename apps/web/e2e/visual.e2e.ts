@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
+import { E2E_PORT } from './support/db';
 import { emptyQueue, openPage, PAGES, preparePages } from './support/pages';
 
 /**
@@ -17,11 +18,22 @@ import { emptyQueue, openPage, PAGES, preparePages } from './support/pages';
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(preparePages);
 
+/** Each checkout serves the site on a port of its own (`E2E_PORT`); the images all show CI's. */
+const showOnePort = (page: Page) =>
+  page.evaluate((ours) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue ?? '';
+      if (text.includes(ours)) node.nodeValue = text.replaceAll(ours, 'localhost:3100');
+    }
+  }, `localhost:${E2E_PORT}`);
+
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [375, 1440] as const) {
     for (const state of PAGES) {
       test(`${state.name} at ${width}px, ${theme}`, async ({ browser }) => {
         const page = await openPage(browser, state, { width, theme });
+        await showOnePort(page);
         const file = `${state.name}-${width}-${theme}.png`;
         const compared = {
           animations: 'disabled',
