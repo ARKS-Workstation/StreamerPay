@@ -52,6 +52,8 @@ export const games = pgTable('games', {
   status: text('status', { enum: ['announced', 'playtest', 'on_sale', 'retired'] })
     .notNull()
     .default('announced'),
+  /** When its playtest ends, or ended (0072). */
+  playtestEndsAt: at('playtest_ends_at'),
   /** Where it runs (T6): `windows`, and `mac` for the Unity and Godot games. */
   platforms: text('platforms', { enum: ['windows', 'mac'] })
     .array()

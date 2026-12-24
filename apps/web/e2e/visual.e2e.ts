@@ -2,7 +2,14 @@ import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-import { agreeToTerms, issueConsoleInvite, issueCreatorCode, openQueueItem } from '@sp/db';
+import {
+  agreeToTerms,
+  giveReviewCopy,
+  issueConsoleInvite,
+  issueCreatorCode,
+  openQueueItem,
+  takeBackReviewCopy,
+} from '@sp/db';
 import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../lib/creator-terms';
@@ -145,6 +152,7 @@ const PAGES: readonly {
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
+  { name: 'console-copies', path: '/console/games/copies', founder: true },
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
@@ -290,6 +298,36 @@ async function fillQueue(replyId: string): Promise<Record<'item' | 'reply', stri
 const emptyQueue = () =>
   withAdmin((sql) => sql`DELETE FROM founder_queue_items WHERE status = 'open'`);
 
+/** A playtest that runs, one that is over, and a review copy in each state (plan 9.2, T36). */
+async function freeCopies(sql: Sql): Promise<void> {
+  await sql`
+    UPDATE games SET
+      status = CASE slug WHEN 'cozy' THEN 'playtest' ELSE status END,
+      playtest_ends_at = CASE slug WHEN 'cozy' THEN timestamptz '2035-03-19 18:00Z'
+                                   WHEN 'szr' THEN timestamptz '2025-10-03 18:00Z' END
+  `;
+  const [earlier] = await sql`SELECT 1 FROM entitlements WHERE kind = 'review' LIMIT 1`;
+  if (earlier) return;
+  const by = (reason: string, day: string) => ({
+    founderId: e2eState().founderUserId,
+    reason,
+    now: new Date(`${day}T10:00:00Z`),
+  });
+  const wrong = { email: 'crtic@paper.test', game: 'horror' };
+  const { id } = await giveReviewCopy(sql, wrong, by('Launch review', '2025-09-01'));
+  await takeBackReviewCopy(sql, id, by('Mistyped', '2025-09-01'));
+  const used = { email: 'desk@magazine.test', game: 'szr' };
+  const played = await giveReviewCopy(sql, used, by('Cover story in October', '2025-09-02'));
+  await sql`
+    INSERT INTO devices (entitlement_id, user_id, game_id, install_id, platform, device_name)
+    SELECT e.id, e.user_id, e.game_id, gen_random_uuid(), 'windows', name
+    FROM entitlements e, (VALUES ('Office PC'), ('Laptop')) AS device (name)
+    WHERE e.id = ${played.id}
+  `;
+  const waiting = { email: 'critic@paper.test', game: 'horror' };
+  await giveReviewCopy(sql, waiting, by('Launch review', '2025-09-03'));
+}
+
 // In this order, in one worker, after one invite made up front: the console's owners list (and
 // so the account page) is the same on every run.
 test.describe.configure({ mode: 'serial' });
@@ -357,6 +395,7 @@ test.beforeAll(async () => {
   notifyLinks.set('waiting', await signupLink(viewer()));
   notifyLinks.set('listed', await signupLink(viewer(), { confirmed: true }));
   notifyLinks.set('expired', await signupLink(viewer(), { hoursAgo: 25 }));
+  await withAdmin(freeCopies);
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),

@@ -29,6 +29,7 @@ import postgres from 'postgres';
 
 import { weeklyDumpJob } from './backup';
 import { founderDigestJob, queueRulesJob, urgentQueueJob } from './founder-queue';
+import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
 import {
@@ -155,6 +156,7 @@ await registerJobs(
     idempotencyPruneJob(sql),
     deviceCodePruneJob(sql),
     refreshTokenPruneJob(sql),
+    freeCopiesJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,

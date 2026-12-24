@@ -386,6 +386,13 @@
       "when": 1797820000000,
       "tag": "0071_release_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797830000000,
+      "tag": "0072_free_copies",
+      "breakpoints": true
     }
   ]
 }

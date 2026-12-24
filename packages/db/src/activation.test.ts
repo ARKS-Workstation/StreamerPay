@@ -401,7 +401,7 @@ describe('activating a game on a device (plan 8.2, 8.3, P11)', () => {
 
     it('refuses what does not wait for it', async () => {
       const userId = await person();
-      await licence(userId);
+      const entitlementId = await licence(userId);
       for (const id of [randomUUID(), 'not-an-id', '']) {
         expect(await approve(id, userId)).toEqual({ status: 'not_found' });
         expect(await denyActivation(sql, { activationId: id, userId })).toEqual({
@@ -414,7 +414,7 @@ describe('activating a game on a device (plan 8.2, 8.3, P11)', () => {
       const denied = await waiting();
       await denyActivation(sql, { activationId: denied.id, userId });
       expect(await approve(denied.id, userId)).toEqual({ status: 'expired' });
-      expect(await activeDevices((await licence(userId)) ?? '')).toEqual([]);
+      expect(await activeDevices(entitlementId)).toEqual([]);
     });
 
     it('needs a copy of that game that still counts', async () => {
@@ -424,19 +424,28 @@ describe('activating a game on a device (plan 8.2, 8.3, P11)', () => {
       await licence(userId, { game: 'cozy' });
       await licence(userId, { status: 'revoked' });
       expect(await approve(code.id, userId)).toEqual({ status: 'no_licence' });
-      await licence(userId, { status: 'suspended' });
+      const suspended = await licence(userId, { status: 'suspended' });
       expect(await approve(code.id, userId)).toEqual({ status: 'licence_suspended' });
-      // The code still waits, and works once there is a copy.
-      await licence(userId);
+      // The code still waits, and works once the copy counts again.
+      await db.sql`UPDATE entitlements SET status = 'active' WHERE id = ${suspended}`;
       expect(await approve(code.id, userId)).toEqual({ status: 'approved' });
     });
 
-    it("picks a creator's copy first, then a bought one, then a lent one", async () => {
+    it("picks a playtest copy first, then a creator's, then a bought one, then a review copy", async () => {
       const f = await seedPaidOrder(db.sql, 'activation_kinds', { referred: false });
       const [buyer] = await db.sql<{ id: string }[]>`
         SELECT buyer_user_id AS id FROM orders WHERE id = ${f.orderId}
       `;
       const userId = buyer?.id ?? '';
+      // Playtest copies are for full-tier creators with a verified channel (0072).
+      const [creator] = await db.sql<{ id: string }[]>`
+        INSERT INTO creators (user_id, handle, tier) VALUES (${userId}, 'activation_kinds', 'full')
+        RETURNING id
+      `;
+      await db.sql`
+        INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+        VALUES (${creator?.id ?? ''}, 'twitch', 'activation-kinds', 'oauth')
+      `;
       const approvedUnder = async () => {
         const code = await activate(userId);
         const [row] = await db.sql<{ kind: string }[]>`
@@ -445,8 +454,6 @@ describe('activating a game on a device (plan 8.2, 8.3, P11)', () => {
         `;
         return row?.kind;
       };
-      await licence(userId, { kind: 'playtest' });
-      expect(await approvedUnder()).toBe('playtest');
       await licence(userId, { kind: 'review' });
       expect(await approvedUnder()).toBe('review');
       await db.sql`
@@ -455,6 +462,13 @@ describe('activating a game on a device (plan 8.2, 8.3, P11)', () => {
       `;
       expect(await approvedUnder()).toBe('purchase');
       await licence(userId, { kind: 'creator' });
+      expect(await approvedUnder()).toBe('creator');
+      const playtest = await licence(userId, { kind: 'playtest' });
+      expect(await approvedUnder()).toBe('playtest');
+      // When the playtest is over, their own copy is what they play.
+      await db.sql`
+        UPDATE entitlements SET status = 'revoked', revoked_at = now() WHERE id = ${playtest}
+      `;
       expect(await approvedUnder()).toBe('creator');
     });
   });
@@ -593,7 +607,7 @@ describe('activating a game on a device (plan 8.2, 8.3, P11)', () => {
 
   it('keeps the licence of an approval, and deletes codes a day after they expire', async () => {
     const userId = await person();
-    const [first, second] = [await licence(userId), await licence(userId)];
+    const [first, second] = [await licence(userId), await licence(userId, { kind: 'creator' })];
     const code = await activate(userId);
     const [row] = await db.sql<{ entitlement_id: string }[]>`
       SELECT entitlement_id FROM device_codes WHERE id = ${code.id}

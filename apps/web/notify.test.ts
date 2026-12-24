@@ -391,10 +391,15 @@ describe('notify-me sign-ups (plan 9.5)', () => {
         expect((await send('viewer@example.com')).body, status).toEqual({ status: 'stale' });
       }
       expect(await rows()).toEqual([]);
-      await db.sql`UPDATE games SET status = 'playtest' WHERE slug = 'horror'`;
+      await db.sql`
+        UPDATE games SET status = 'playtest', playtest_ends_at = now() + interval '7 days'
+        WHERE slug = 'horror'
+      `;
       expect((await send('viewer@example.com')).body).toEqual({ status: 'sent' });
     } finally {
-      await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+      await db.sql`
+        UPDATE games SET status = 'announced', playtest_ends_at = NULL WHERE slug = 'horror'
+      `;
     }
   });
 

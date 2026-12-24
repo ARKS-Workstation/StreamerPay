@@ -2,7 +2,7 @@
 
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useInsertionEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { useAnimated } from '../motion/animated';
 import { Button } from './button';
@@ -70,6 +70,17 @@ function Layer({
   );
 }
 
+/**
+ * Notes where the keyboard was before the dialog that it is in took it. That is ahead of every
+ * other effect: a field with `autoFocus` has the keyboard by the time those run.
+ */
+function KeyboardWas({ hereRef }: { hereRef: RefObject<HTMLElement | null> }) {
+  useInsertionEffect(() => {
+    hereRef.current = document.activeElement as HTMLElement | null;
+  }, [hereRef]);
+  return null;
+}
+
 /** Puts the keyboard on the open dialog itself. */
 function startOnPanel(event: Event): void {
   event.preventDefault();
@@ -96,7 +107,10 @@ export function Dialog({
   footer?: ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Where focus goes when it closes, for a dialog that no trigger opened. */
+  /**
+   * Where focus goes when it closes, for a dialog that no trigger opened: without this, back to
+   * where it was.
+   */
   returnFocus?: RefObject<HTMLElement | null>;
   /**
    * A dialog to read rather than to act in: the keyboard starts on the panel, at the top, not on
@@ -105,6 +119,7 @@ export function Dialog({
   toRead?: boolean;
   closeLabel?: string;
 }) {
+  const before = useRef<HTMLElement>(null);
   return (
     <RadixDialog.Root
       {...(open !== undefined ? { open } : {})}
@@ -115,9 +130,10 @@ export function Dialog({
         title={title}
         description={description}
         closeLabel={closeLabel}
-        {...(returnFocus ? { returnFocus } : {})}
+        {...(trigger && !returnFocus ? {} : { returnFocus: returnFocus ?? before })}
         {...(toRead ? { onOpenAutoFocus: startOnPanel } : {})}
       >
+        <KeyboardWas hereRef={before} />
         {children}
         {footer ? <div className={styles.footer}>{footer}</div> : null}
       </Layer>

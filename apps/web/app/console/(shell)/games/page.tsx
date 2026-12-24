@@ -1,5 +1,6 @@
 import { listGameDetection } from '@sp/db';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import styles from '../../../../console-ui/console.module.css';
 import { GameList } from '../../../../console-ui/games';
@@ -20,6 +21,9 @@ export default async function GamesPage() {
         the streamer’s own code in its title. Nothing is kept about any other stream.
       </p>
       <GameList rows={rows} />
+      <p className="t-body-sm">
+        <Link href="/console/games/copies">Playtests and free copies</Link>
+      </p>
     </div>
   );
 }

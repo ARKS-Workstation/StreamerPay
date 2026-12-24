@@ -6,6 +6,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
 import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
 import {
@@ -161,7 +162,7 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
         VALUES ('refresh@example.test', 'refresh@example.test') RETURNING id
       ), licence AS (
         INSERT INTO entitlements (user_id, game_id, kind)
-        SELECT person.id, games.id, 'playtest' FROM person, games WHERE slug = 'horror'
+        SELECT person.id, games.id, 'review' FROM person, games WHERE slug = 'horror'
         RETURNING id, user_id, game_id
       )
       INSERT INTO devices (entitlement_id, user_id, game_id, install_id, platform, device_name)
@@ -178,6 +179,33 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     await prune.handler({}, { log } as unknown as JobContext);
     const left = await db.sql<{ token_hash: string }[]>`SELECT token_hash FROM refresh_tokens`;
     expect(left.map((row) => row.token_hash)).toEqual(['b'.repeat(64)]);
+  });
+
+  it('gives creators their copies of the games, and says how many (plan 4.1)', async () => {
+    await db.sql`
+      WITH person AS (
+        INSERT INTO users (email, email_normalized)
+        VALUES ('copies@example.test', 'copies@example.test') RETURNING id
+      ), agreed AS (
+        INSERT INTO terms_acceptances (user_id, document, version)
+        SELECT id, 'creator', '1.0' FROM person
+      ), creator AS (
+        INSERT INTO creators (user_id, handle) SELECT id, 'copies' FROM person RETURNING id
+      )
+      INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+      SELECT id, 'twitch', '4417', 'oauth' FROM creator
+    `;
+    const job = freeCopiesJob(db.sql);
+    expect(job.cron).toBe('2-59/5 * * * *');
+    const said: unknown[] = [];
+    const context = { log: { info: (line: unknown) => said.push(line) } } as unknown as JobContext;
+    await job.handler({}, context);
+    await job.handler({}, context);
+    const none = { creator: 0, playtest: 0 };
+    expect(said).toEqual([
+      { playtestsEnded: [], given: { creator: 3, playtest: 0 }, ended: none },
+      { playtestsEnded: [], given: none, ended: none },
+    ]);
   });
 
   it('prunes sessions that ended more than 30 days ago, daily', async () => {

@@ -193,9 +193,11 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
     const NOW = new Date('2026-12-24T18:00:00Z');
     const run = async (now = NOW) => {
       const result = await runWatchdog(app, alerter, { maxConnections: 1000, clock: () => now });
+      // The tests before this one leave failed jobs and a release without its file.
+      const ofOthers = /^(job_failed|release_mismatch):/;
       return {
-        raised: result.raised.filter((key) => !key.startsWith('job_failed:')),
-        cleared: result.cleared.filter((key) => !key.startsWith('job_failed:')),
+        raised: result.raised.filter((key) => !ofOthers.test(key)),
+        cleared: result.cleared.filter((key) => !ofOthers.test(key)),
       };
     };
     const use = (units: number, refusedAt: Date | null = null) => app`

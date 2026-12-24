@@ -4,6 +4,7 @@ import {
   creatorMail,
   issueCreatorCode,
   migrate,
+  syncFreeCopies,
   unsubscribeAddress,
 } from '@sp/db';
 import { SESSION_COOKIE_NAME, switchIsOn } from '@sp/domain';
@@ -71,7 +72,7 @@ describe('“I agree” (plan 9.1, T52)', () => {
     })).agree(request);
 
   /** A creator, with a code unless they have not proved a channel yet, and their cookie. */
-  async function creator(options: { code: boolean } = { code: true }) {
+  async function creator(options: { code: boolean; channel?: boolean } = { code: true }) {
     n += 1;
     const email = `agrees.${n}@example.test`;
     const [user] = await db.sql<{ id: string }[]>`
@@ -88,6 +89,12 @@ describe('“I agree” (plan 9.1, T52)', () => {
         platform: 'twitch',
         now: NOW,
       });
+    }
+    if (options.channel) {
+      await db.sql`
+        INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+        VALUES (${made?.id ?? ''}, 'twitch', ${`agrees${n}`}, 'oauth')
+      `;
     }
     const { token } = await createSessionStore(app).signIn({ userId, method: 'twitch' });
     return { userId, creatorId: made?.id ?? '', email, cookie: `${SESSION_COOKIE_NAME}=${token}` };
@@ -113,6 +120,36 @@ describe('“I agree” (plan 9.1, T52)', () => {
       SELECT document, version, accepted_at FROM terms_acceptances WHERE user_id = ${userId}
     `;
     expect([...rows]).toEqual([{ document: 'creator', version: '1.0', accepted_at: NOW }]);
+  });
+
+  it('gives them our three games, and lets nothing about that stop the sign-up', async () => {
+    const copies = async (userId: string) => {
+      const rows = await db.sql<{ copy: string }[]>`
+        SELECT e.kind || ' ' || g.slug AS copy FROM entitlements e JOIN games g ON g.id = e.game_id
+        WHERE e.user_id = ${userId} ORDER BY 1
+      `;
+      return rows.map(({ copy }) => copy);
+    };
+    const { userId, cookie } = await creator({ code: true, channel: true });
+    expect(goesTo(await agree(press(cookie, { version })))).toEqual([303, '/dashboard']);
+    expect(await copies(userId)).toEqual(['creator cozy', 'creator horror', 'creator szr']);
+
+    // Something else holds their account: they are in all the same, and the worker sees to it.
+    const other = await creator({ code: true, channel: true });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const holding = db.sql.begin(async (tx) => {
+      await tx`SELECT FROM creators WHERE user_id = ${other.userId} FOR UPDATE`;
+      await held;
+    });
+    const started = Date.now();
+    expect(goesTo(await agree(press(other.cookie, { version })))).toEqual([303, '/dashboard']);
+    expect(Date.now() - started).toBeLessThan(4000);
+    release();
+    await holding;
+    expect(await agreedVersions(app, other.userId, 'creator')).toEqual([version]);
+    expect(await copies(other.userId)).toEqual([]);
+    expect((await syncFreeCopies(app, NOW)).given.creator).toBe(3);
   });
 
   it('stores nothing when the terms changed after the page was opened, and shows them again', async () => {

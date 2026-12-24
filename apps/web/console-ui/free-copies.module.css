@@ -1,0 +1,53 @@
+/* The console's free copies (plan 4.1, T36): a card for each game, and the review copies. */
+
+.list {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The section's title, or a game's with its state, and what can be done with it. */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-12);
+  align-items: center;
+  min-width: 0;
+}
+
+.heading h3 {
+  margin: 0;
+}
+
+/* Two lines in a table cell, such as a day and who did it. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-space-4);
+  align-items: flex-start;
+  max-width: 280px;
+  padding-block: var(--sp-space-8);
+}
+
+/* On a phone the table scrolls sideways, rather than break an address into bits. */
+.address {
+  display: block;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+
+.submit {
+  display: flex;
+  gap: var(--sp-space-8);
+  justify-content: flex-end;
+}

@@ -488,11 +488,15 @@
         "entitlements_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
       ],
       "indexes": [
+        "CREATE UNIQUE INDEX entitlements_one_live_free_copy ON public.entitlements USING btree (user_id, game_id, kind) WHERE ((kind <> 'purchase'::text) AND (status <> 'revoked'::text))",
         "CREATE UNIQUE INDEX entitlements_one_live_purchase ON public.entitlements USING btree (user_id, game_id) WHERE ((kind = 'purchase'::text) AND (status = ANY (ARRAY['active'::text, 'suspended'::text])))",
         "CREATE UNIQUE INDEX entitlements_one_per_order ON public.entitlements USING btree (order_id) WHERE (order_id IS NOT NULL)",
+        "CREATE INDEX entitlements_person ON public.entitlements USING btree (user_id, game_id)",
         "CREATE UNIQUE INDEX entitlements_pkey ON public.entitlements USING btree (id)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER entitlements_playtest_gate BEFORE INSERT OR UPDATE OF status ON public.entitlements FOR EACH ROW WHEN (((new.kind = 'playtest'::text) AND (new.status = 'active'::text))) EXECUTE FUNCTION playtest_copy_gate()"
+      ]
     },
     "eventsub_subscriptions": {
       "columns": [
@@ -734,7 +738,8 @@
         "features _text not null default '{}'::text[]",
         "content_descriptors _text not null default '{}'::text[]",
         "credit text not null default 'Made and sold by one small studio.'::text",
-        "stream_names _text not null default '{}'::text[]"
+        "stream_names _text not null default '{}'::text[]",
+        "playtest_ends_at timestamptz"
       ],
       "constraints": [
         "games_content_descriptors_check: CHECK (((cardinality(content_descriptors) <= 8) AND (array_position(content_descriptors, NULL::text) IS NULL) AND (array_position(content_descriptors, ''::text) IS NULL)))",
@@ -747,6 +752,7 @@
         "games_pitch_check: CHECK (((length(pitch) <= 160) AND (pitch !~ '[\\r\\n]'::text)))",
         "games_pkey: PRIMARY KEY (id)",
         "games_platforms_check: CHECK ((((platforms = ARRAY['windows'::text]) OR (platforms = ARRAY['mac'::text])) OR (platforms = ARRAY['windows'::text, 'mac'::text])))",
+        "games_playtest_ends: CHECK (((status <> 'playtest'::text) OR (playtest_ends_at IS NOT NULL)))",
         "games_publisher_id_fkey: FOREIGN KEY (publisher_id) REFERENCES publishers(id)",
         "games_refund_max_play_minutes_check: CHECK ((refund_max_play_minutes > 0))",
         "games_refund_window_days_check: CHECK ((refund_window_days > 0))",
@@ -2226,6 +2232,7 @@
     "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f25b1559a3baa8ebde9ecf63ca0b0c91",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
     "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f99c645d6cd055bff9ff767c7074423c",
+    "playtest_copy_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=46a294c3fa3d2bec3e948c6277a28d47",
     "provider_events_payload_only_emptied() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=414a341d27017250ae528483ecc5fb2c",
     "provider_events_processed_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=95a276da12b937cda207ac0912506386",
     "reassign_code(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d537a07b4599859b8e436ffa09bdbc51",
@@ -2471,6 +2478,7 @@
     "sp_app UPDATE founder_queue_items(status)",
     "sp_app UPDATE games(igdb_id)",
     "sp_app UPDATE games(platforms)",
+    "sp_app UPDATE games(playtest_ends_at)",
     "sp_app UPDATE games(status)",
     "sp_app UPDATE games(stream_names)",
     "sp_app UPDATE games(title)",

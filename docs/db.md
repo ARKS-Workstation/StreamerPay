@@ -389,6 +389,17 @@ Migration `0071_release_checks` (plan 8.4, AT-34). The worker's `release-check` 
 - **What was wrong.** `hash_failure` is `missing` or `different`. A missing file is looked for again every 10 minutes while its release is the newest of its channel. A different one waits for a new upload, and `release-cli publish` sends that by itself. A connection that breaks is neither: the next run reads the file again.
 - **Publishing.** `publishRelease` lets one of two builds have a version, and never puts out a release behind one that players have. It writes `release.publish` in the audit log.
 
+### Free copies
+
+Migration `0072_free_copies` (plan 4.1, 9.2, T36, P14). A licence without an order is a free copy: `creator`, `playtest` or `review`. A person has one of each kind for a game at a time, which a partial unique index keeps true. Only `packages/db/src/free-copies.ts` gives and ends them.
+
+- **Creator copies.** Every creator has one of each game from the moment their account works: a channel is proved and the Creator Terms are agreed to. It stays through a suspension and ends when the account closes. One that a founder ended does not come back by itself.
+- **Playtest copies.** While a game's `status` is `playtest`, until `playtest_ends_at`, every full-tier creator with a verified channel has one. The `entitlements_playtest_gate` trigger refuses one to anybody else, whatever asks for it. It ends with the playtest, with the tier, or with a suspension.
+- **Nobody hands those two out.** `syncFreeCopies`, the worker's `free-copies` job, brings them all in line every five minutes; with 20,000 creators that takes under a second. "I agree" gives new creators theirs at once, and a failure there is only logged, so that it never stops a sign-up.
+- **A playtest** is opened, moved and ended on the console's Free copies page, 90 days ahead at most (audit actions `game.open_playtest` and `game.end_playtest`). Its copies are given or ended in the same transaction. When its time comes, the job ends it.
+- **Review copies** are given on that page by email address (`review_copy.give`; the log names the account, not the address). One that no device has used can be taken back (`review_copy.take_back`). One in use ends only as section 14 of the Game Licence says.
+- **Which copy a device plays under.** The playtest copy first, then the creator's, a bought one, and a review copy (`LICENCE_ORDER` in `activation.ts`). A playtester has a creator copy too, and only a playtest copy gets playtest builds.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

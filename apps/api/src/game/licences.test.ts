@@ -150,7 +150,7 @@ async function player(): Promise<Player> {
   `;
   const [licence] = await db.sql<{ id: string }[]>`
     INSERT INTO entitlements (user_id, game_id, kind)
-    SELECT ${user?.id ?? ''}, id, 'playtest' FROM games WHERE slug = 'horror'
+    SELECT ${user?.id ?? ''}, id, 'review' FROM games WHERE slug = 'horror'
     RETURNING id
   `;
   return { userId: user?.id ?? '', entitlementId: licence?.id ?? '' };
@@ -237,7 +237,7 @@ describe('the first licence token (plan 8.3)', () => {
       aud: 'streamerpay-game',
       entitlement_id: who.entitlementId,
       game: 'horror',
-      kind: 'playtest',
+      kind: 'review',
       install_id,
     });
     expect(claims.iat).toBeGreaterThanOrEqual(before);
@@ -458,7 +458,7 @@ describe('the licence token on every other operation (plan 8.2 Auth)', () => {
       tokenId: read(tokens.licence_token, 1).jti,
       entitlementId: who.entitlementId,
       game: 'horror',
-      kind: 'playtest',
+      kind: 'review',
       installId: tokens.install_id,
     };
     expect(holders).toEqual([holder, holder]);

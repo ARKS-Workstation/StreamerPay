@@ -60,7 +60,7 @@ describe('store games', () => {
     `;
     expect(await freeCopies(db.sql, maya.creatorId)).toEqual(new Set());
     await copy(maya.userId, 'horror', 'creator');
-    await copy(maya.userId, 'horror', 'playtest');
+    await copy(maya.userId, 'horror', 'review');
     await copy(maya.userId, 'cozy', 'creator', 'revoked');
     await db.sql`
       WITH bought AS (

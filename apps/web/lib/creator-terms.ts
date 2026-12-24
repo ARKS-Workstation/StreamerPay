@@ -8,6 +8,7 @@ import { readFormBody } from './http';
 import { CHANNEL_CHECK_PATH, DASHBOARD_PATH, TERMS_PATH } from './join';
 import { legalText } from './legal';
 import { requestLogger } from './log';
+import { giveTheirGames } from './their-games';
 
 /** The version of the Creator Terms a creator is asked to agree to (`content/legal/creator.md`). */
 export const creatorTermsVersion = (): string => legalText('creator').version;
@@ -79,6 +80,7 @@ export function creatorTermsRoutes(getDeps: () => CreatorTermsDeps = webDeps) {
         { event: 'terms.agreed', version, added, again: creator.agreedTerms.length > 0 },
         'creator terms agreed to',
       );
+      await giveTheirGames(deps.sql, request.headers, creator.userId, deps.clock?.());
       return to(DASHBOARD_PATH);
     },
   };

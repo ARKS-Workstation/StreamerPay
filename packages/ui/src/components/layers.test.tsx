@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, act, render, screen, within } from '@testing-library/react';
+import { cleanup, act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,6 +68,57 @@ describe('Dialog (design 7.2)', () => {
     if (screen.queryByRole('dialog')) await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('gives the keyboard back to where it was when no trigger opened it', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Pause the wave
+          </button>
+          <Dialog open={open} onOpenChange={setOpen} title="Pause this wave?">
+            <TextField label="Reason" autoFocus />
+          </Dialog>
+        </>
+      );
+    }
+    render(<Page />);
+    const button = screen.getByRole('button', { name: 'Pause the wave' });
+    for (let time = 0; time < 2; time += 1) {
+      await user.click(button);
+      expect(document.activeElement).toBe(screen.getByLabelText('Reason'));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    }
+  });
+
+  it('gives it back too when the page takes the dialog away', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Give a copy
+          </button>
+          {open ? (
+            <Dialog open title="Give a copy">
+              <Button onClick={() => setOpen(false)}>Done</Button>
+            </Dialog>
+          ) : null}
+        </>
+      );
+    }
+    render(<Page />);
+    const button = screen.getByRole('button', { name: 'Give a copy' });
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   it('is marked for no motion inside the console, even in its portal', async () => {
