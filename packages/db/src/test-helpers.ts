@@ -34,7 +34,7 @@ export async function asApp<T>(
   return result as T;
 }
 
-/** Inserts a user and creator, returning their IDs. */
+/** Inserts a user and a creator who has agreed to the terms, returning their IDs. */
 export async function seedCreator(
   sql: postgres.Sql | postgres.TransactionSql,
   handle: string,
@@ -46,6 +46,10 @@ export async function seedCreator(
   `;
   const [creator] = await sql<{ id: string }[]>`
     INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, ${handle}) RETURNING id
+  `;
+  await sql`
+    INSERT INTO terms_acceptances (user_id, document, version)
+    VALUES (${user?.id ?? ''}, 'creator', '1.0')
   `;
   return { userId: user?.id ?? '', creatorId: creator?.id ?? '' };
 }

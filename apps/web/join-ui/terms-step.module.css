@@ -53,6 +53,7 @@
   gap: var(--sp-space-16);
 }
 
-.agree button {
-  width: 100%;
+.answers {
+  display: grid;
+  gap: var(--sp-space-8);
 }

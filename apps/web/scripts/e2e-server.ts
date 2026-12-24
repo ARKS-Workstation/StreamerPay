@@ -30,12 +30,13 @@ import {
   E2E_LOGIN,
   e2eStatePath,
   JOIN_LEADS,
-  STORE_CREATORS,
   UNSUBSCRIBE_ADDRESSES,
   type E2eState,
   type JoinLead,
   type UnsubscribeAddress,
 } from '../e2e/support/state';
+import { seedStoreCreators } from '../e2e/support/store-creators';
+import { creatorTermsVersion } from '../lib/creator-terms';
 
 const port = Number(process.env.PORT ?? 3100);
 const statePath = e2eStatePath(port);
@@ -110,24 +111,7 @@ async function prepare(): Promise<string> {
       ALTER ROLE ${E2E_LOGIN.user} SET role = 'sp_app';
     `);
     const founder = await issueConsoleInvite(sql, { email: 'owner@example.test', now: new Date() });
-    const userIds = new Map<string, string>();
-    for (const [handle, { codes, status }] of Object.entries(STORE_CREATORS)) {
-      const [user] = await sql<{ id: string }[]>`
-        INSERT INTO users (email, email_normalized)
-        VALUES (${`${handle}@example.test`}, ${`${handle}@example.test`}) RETURNING id
-      `;
-      const [creator] = await sql<{ id: string }[]>`
-        INSERT INTO creators (user_id, handle, status)
-        VALUES (${user?.id ?? ''}, ${handle}, ${status}) RETURNING id
-      `;
-      for (const [index, code] of codes.entries()) {
-        await sql`
-          INSERT INTO creator_codes (code, creator_id, is_primary)
-          VALUES (${code}, ${creator?.id ?? ''}, ${index === 0})
-        `;
-      }
-      userIds.set(handle, user?.id ?? '');
-    }
+    const { maya } = await seedStoreCreators(sql, creatorTermsVersion());
     for (const media of HORROR_MEDIA) {
       await sql`
         INSERT INTO game_media ${sql({ ...media, game_id: sql`(SELECT id FROM games WHERE slug = 'horror')` as never })}
@@ -171,7 +155,7 @@ async function prepare(): Promise<string> {
     state = {
       adminUrl,
       founderUserId: founder.userId,
-      creatorUserId: userIds.get('maya') ?? '',
+      creatorUserId: maya.userId,
       unsubscribeTokens,
       joinLinks: joinLinks as E2eState['joinLinks'],
       sealingKeys: process.env.SEALING_KEYS ?? '',

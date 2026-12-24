@@ -15,6 +15,7 @@ import { NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { seedStoreCreators } from './e2e/support/store-creators';
 import type { followCodeLink, FollowedLink } from './lib/creator-code';
 import type { webSql } from './lib/db';
 import type { logVisit } from './lib/visits';
@@ -49,27 +50,7 @@ describe('the visit log (plan 9.3, 10.6)', () => {
 
   beforeAll(async () => {
     await migrate(db.url);
-    for (const [handle, codes] of [
-      ['maya', ['MAYA', 'MAYA_OLD']],
-      ['alex', ['ALEX']],
-      ['sam', ['SAM']],
-    ] as const) {
-      const [user] = await db.sql<{ id: string }[]>`
-        INSERT INTO users (email, email_normalized)
-        VALUES (${`${handle}@example.com`}, ${`${handle}@example.com`}) RETURNING id
-      `;
-      const [creator] = await db.sql<{ id: string }[]>`
-        INSERT INTO creators (user_id, handle, status)
-        VALUES (${user?.id ?? ''}, ${handle}, ${handle === 'sam' ? 'suspended' : 'active'})
-        RETURNING id
-      `;
-      for (const [index, code] of codes.entries()) {
-        await db.sql`
-          INSERT INTO creator_codes (code, creator_id, is_primary)
-          VALUES (${code}, ${creator?.id ?? ''}, ${index === 0})
-        `;
-      }
-    }
+    await seedStoreCreators(db.sql);
     vi.stubEnv('APP_ENV', 'test');
     vi.stubEnv('LOG_LEVEL', 'fatal');
     vi.stubEnv('TRUSTED_PROXY_HEADER', IP_HEADER);

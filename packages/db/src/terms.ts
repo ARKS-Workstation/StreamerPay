@@ -21,6 +21,17 @@ export async function agreeToTerms(
   return made.length === 1;
 }
 
+/**
+ * SQL that is true for a creator (a row of `creators`, under that name) who has pressed "I agree"
+ * to the Creator Terms, in whatever version. Until then no sale, sign-up or referral is theirs and
+ * their page is not online (Creator Terms 1.7); a new version changes nothing until they agree
+ * to it as well (29.9).
+ */
+export const creatorHasAgreed = (sql: postgres.Sql | postgres.TransactionSql) => sql`EXISTS (
+  SELECT 1 FROM terms_acceptances t
+  WHERE t.user_id = creators.user_id AND t.document = 'creator'
+)`;
+
 /** The version of `document` this person agreed to last, and when; null if they never did. */
 export async function lastAgreed(
   sql: postgres.Sql,

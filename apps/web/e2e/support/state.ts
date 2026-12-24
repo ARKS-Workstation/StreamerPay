@@ -62,16 +62,6 @@ export const UNSUBSCRIBE_ADDRESSES = {
 export type UnsubscribeAddress = keyof typeof UNSUBSCRIBE_ADDRESSES;
 
 /**
- * Streamers whose codes the store's checks use, by handle, their primary code first (T8, 6.2).
- * `maya` is `E2eState.creatorUserId`.
- */
-export const STORE_CREATORS = {
-  maya: { codes: ['MAYA', 'MAYA_OLD'], status: 'active' },
-  alex: { codes: ['ALEX'], status: 'active' },
-  sam: { codes: ['SAM'], status: 'suspended' },
-} as const;
-
-/**
  * Where the dev server reads a visitor's address, as App Platform's proxy names it in production.
  * A check that plays people at different addresses sends it; without it the address is unknown.
  */

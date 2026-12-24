@@ -174,6 +174,14 @@ test('a new version of the terms asks again at the next sign-in, and only then',
   await expect(chip(page)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'ask us to close your account' })).toBeVisible();
   await expectNoAxeViolations(page);
+
+  // They need not agree to go on: the code works, and the next sign-in asks again.
+  await page.getByRole('link', { name: 'Not now' }).click();
+  await page.waitForURL(onPath('/dashboard'));
+  await expectDashboard(page, who.login.toUpperCase());
+  expect(await agreements(who.id)).toEqual([{ document: 'creator', version: '0.0.1' }]);
+  await signInWithTwitch(page, who);
+  await page.waitForURL(onPath('/join/terms'));
   await agree(page).click();
   await page.waitForURL(onPath('/dashboard'));
   expect(await agreements(who.id)).toEqual([

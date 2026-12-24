@@ -15,6 +15,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { seedStoreCreators } from './e2e/support/store-creators';
 import {
   codeRoutes,
   currentCode,
@@ -54,27 +55,7 @@ describe('creator codes in the store', () => {
       connection: { options: '-c role=sp_app' },
       onnotice: () => undefined,
     });
-    const people = [
-      ['maya', 'active', ['MAYA', 'MAYA_OLD']],
-      ['alex', 'active', ['ALEX']],
-      ['sam', 'suspended', ['SAM']],
-    ] as const;
-    for (const [handle, status, codes] of people) {
-      const [user] = await db.sql<{ id: string }[]>`
-        INSERT INTO users (email, email_normalized)
-        VALUES (${`${handle}@example.com`}, ${`${handle}@example.com`}) RETURNING id
-      `;
-      const [creator] = await db.sql<{ id: string }[]>`
-        INSERT INTO creators (user_id, handle, status)
-        VALUES (${user?.id ?? ''}, ${handle}, ${status}) RETURNING id
-      `;
-      for (const [at, code] of codes.entries()) {
-        await db.sql`
-          INSERT INTO creator_codes (code, creator_id, is_primary)
-          VALUES (${code}, ${creator?.id ?? ''}, ${at === 0})
-        `;
-      }
-    }
+    await seedStoreCreators(db.sql);
   }, DATABASE_HOOK_TIMEOUT_MS);
   afterAll(async () => {
     await app.end({ timeout: 5 });

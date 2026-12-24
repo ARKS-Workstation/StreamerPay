@@ -1,7 +1,8 @@
-import { Banner, Button, Checkbox, CodeChip } from '@sp/ui/components';
+import { Banner, Button, ButtonLink, Checkbox, CodeChip } from '@sp/ui/components';
 import Link from 'next/link';
 
 import { EMAIL_SWITCHES } from '../lib/email-switches';
+import { DASHBOARD_PATH } from '../lib/join';
 import { LEGAL_PLACES, writtenDay } from '../lib/legal';
 import type { LegalDocument } from '../lib/legal-document';
 import styles from './terms-step.module.css';
@@ -14,7 +15,8 @@ export const AGREE_PATH = '/join/terms/agree';
  * The last step of signing up (plan 9.1, design 7.3): the creator's new code, the terms in five
  * lines, whether we may send tips (Creator Terms 26.3), "I agree". A creator who agreed to an
  * earlier version is told the terms changed instead; their code is nothing new, so it is not
- * revealed again, and what they chose about tips stands.
+ * revealed again, and what they chose about tips stands. They can also carry on without agreeing
+ * (29.9), and are asked again at the next sign-in.
  */
 export function TermsStep({
   code,
@@ -35,8 +37,8 @@ export function TermsStep({
         <header className={styles.head}>
           <h1 className="t-h1">The Creator Terms have changed.</h1>
           <p className={`t-body-lg ${styles.quiet}`}>
-            This version is from <span data-version="">{writtenDay(terms.updated)}</span>. Agree to
-            it to go on to your dashboard.
+            This version is from <span data-version="">{writtenDay(terms.updated)}</span>. Your code
+            and your dashboard keep working while you decide.
           </p>
         </header>
       ) : (
@@ -87,16 +89,23 @@ export function TermsStep({
             />
           </>
         )}
-        <Button type="submit" variant="primary" size="lg">
-          I agree
-        </Button>
+        <div className={styles.answers}>
+          <Button type="submit" variant="primary" size="lg">
+            I agree
+          </Button>
+          {again ? (
+            <ButtonLink href={DASHBOARD_PATH} variant="ghost" size="lg">
+              Not now
+            </ButtonLink>
+          ) : null}
+        </div>
         <p className={`t-body-sm ${styles.quiet}`}>
           You agree to the Creator Terms, version <span data-version="">{terms.version}</span>. The{' '}
           <Link href={LEGAL_PLACES.privacy.path}>Privacy Policy</Link> says what we keep about you.
           {again ? (
             <>
               {' '}
-              If you don’t want to agree, you can{' '}
+              If you don’t want to agree at all, you can{' '}
               <Link href={LEGAL_PLACES.contact.path}>ask us to close your account</Link>. What
               you’ve earned stays under the terms you agreed to.
             </>

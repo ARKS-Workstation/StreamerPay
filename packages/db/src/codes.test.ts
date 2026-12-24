@@ -25,7 +25,8 @@ describe('issuing creator codes', () => {
     await app.end({ timeout: 5 });
   });
 
-  async function creator(): Promise<string> {
+  /** A creator, who has agreed to the terms unless `terms` is null. */
+  async function creator(terms: string | null = '1.0'): Promise<string> {
     made += 1;
     const email = `creator${made}@example.com`;
     const [user] = await db.sql<{ id: string }[]>`
@@ -34,7 +35,15 @@ describe('issuing creator codes', () => {
     const [row] = await db.sql<{ id: string }[]>`
       INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, ${`creator_${made}`}) RETURNING id
     `;
+    if (terms) await agree(row?.id ?? '', terms);
     return row?.id ?? '';
+  }
+
+  async function agree(creatorId: string, version: string): Promise<void> {
+    await db.sql`
+      INSERT INTO terms_acceptances (user_id, document, version)
+      SELECT user_id, 'creator', ${version} FROM creators WHERE id = ${creatorId}
+    `;
   }
 
   async function makeFounder(): Promise<string> {
@@ -224,6 +233,27 @@ describe('issuing creator codes', () => {
       }
       expect(await found('ROBI', 'ROBINN', '', "robin' OR true --")).toEqual([]);
       expect(await found()).toEqual([]);
+    });
+
+    it('waits for “I agree” to the Creator Terms, whichever version it was (1.7, 29.9)', async () => {
+      const id = await creator(null);
+      const { code } = await issue(id, 'Wilma', 'twitch');
+      const [row] = await db.sql<
+        { handle: string }[]
+      >`SELECT handle FROM creators WHERE id = ${id}`;
+      const page = async () => (await creatorPageCode(app, row?.handle ?? ''))?.code ?? null;
+      expect([await found(code), await page()]).toEqual([[], null]);
+
+      // Someone else's agreement, or theirs to other terms, is not theirs to these.
+      await agree(await creator(null), '1.0');
+      await db.sql`
+        INSERT INTO terms_acceptances (user_id, document, version)
+        SELECT user_id, 'buyer', '1.0' FROM creators WHERE id = ${id}
+      `;
+      expect([await found(code), await page()]).toEqual([[], null]);
+
+      await agree(id, '0.9');
+      expect([await found(code), await page()]).toEqual([['WILMA'], 'WILMA']);
     });
 
     it('includes a streamer’s old code for ever (T8), and several at once', async () => {

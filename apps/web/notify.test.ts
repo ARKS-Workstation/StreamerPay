@@ -25,6 +25,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { seedStoreCreators } from './e2e/support/store-creators';
 import { notifyRoutes, type NotifyDeps } from './lib/notify';
 import { startMessageQueue, type MessageQueue } from './lib/message-queue';
 import { NOTIFY_CONSENT_VERSION, NOTIFY_CONSENTS, notifyConsent } from './storefront/notify-me';
@@ -62,27 +63,8 @@ describe('notify-me sign-ups (plan 9.5)', () => {
       connection: { options: '-c role=sp_app' },
       onnotice: () => undefined,
     });
-    for (const [handle, codes, status] of [
-      ['maya', ['MAYA', 'MAYA_OLD'], 'active'],
-      ['alex', ['ALEX'], 'active'],
-      ['sam', ['SAM'], 'suspended'],
-    ] as const) {
-      const [user] = await db.sql<{ id: string }[]>`
-        INSERT INTO users (email, email_normalized)
-        VALUES (${`${handle}@example.com`}, ${`${handle}@example.com`}) RETURNING id
-      `;
-      const [creator] = await db.sql<{ id: string }[]>`
-        INSERT INTO creators (user_id, handle, status)
-        VALUES (${user?.id ?? ''}, ${handle}, ${status}) RETURNING id
-      `;
-      creatorIds[handle] = creator?.id ?? '';
-      for (const [index, code] of codes.entries()) {
-        await db.sql`
-          INSERT INTO creator_codes (code, creator_id, is_primary)
-          VALUES (${code}, ${creator?.id ?? ''}, ${index === 0})
-        `;
-      }
-    }
+    const creators = await seedStoreCreators(db.sql);
+    for (const [handle, { creatorId }] of Object.entries(creators)) creatorIds[handle] = creatorId;
     queue = await startMessageQueue(app, (error) => queueErrors.push(error));
   }, DATABASE_HOOK_TIMEOUT_MS);
   afterAll(async () => {
@@ -243,6 +225,18 @@ describe('notify-me sign-ups (plan 9.5)', () => {
     await send('viewer.six@example.com', { headers: from('MAYA') });
     expect([await counted('maya'), await counted('alex'), await counted('sam')]).toEqual([2, 1, 0]);
     expect((await rows()).find((row) => row.email === 'viewer.five@example.com')?.code).toBeNull();
+
+    // Nor does one who has a code but has not agreed to the Creator Terms (their 1.7).
+    await db.sql`
+      DELETE FROM terms_acceptances
+      WHERE user_id = (SELECT user_id FROM creators WHERE handle = 'alex')
+    `;
+    await signUpAndConfirm('viewer.seven@example.com', from('ALEX'));
+    expect((await rows()).find((row) => row.email === 'viewer.seven@example.com')?.code).toBeNull();
+    await db.sql`
+      INSERT INTO terms_acceptances (user_id, document, version)
+      SELECT user_id, 'creator', '1.0' FROM creators WHERE handle = 'alex'
+    `;
   });
 
   it('AT-39 Notify-me emails are never visible to streamers', async () => {

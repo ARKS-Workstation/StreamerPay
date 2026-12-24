@@ -1,6 +1,8 @@
 import { codeCandidates, neutralDigits, type CodePlatform } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { creatorHasAgreed } from './terms';
+
 /** What issuing a creator's code gave: their primary code, and whether it was made just now. */
 export interface IssuedCode {
   code: string;
@@ -111,9 +113,10 @@ export interface UsableCode {
 
 /**
  * Those of `codes` a buyer can use now, however they are written (`lower(code)` is unique): they
- * exist and their streamer is not suspended. A code never expires (T8), so an old one counts, and
- * so does one of a streamer who paused their emails or closed their account. Buying with one's
- * own code is refused where the buyer is known, at checkout (6.2).
+ * exist, their streamer has agreed to the terms (`creatorHasAgreed`) and is not suspended. A code
+ * never expires (T8), so an old one counts, and so does one of a streamer who paused their emails
+ * or closed their account. Buying with one's own code is refused where the buyer is known, at
+ * checkout (6.2).
  */
 export async function usableCodes(
   sql: postgres.Sql | postgres.TransactionSql,
@@ -124,14 +127,14 @@ export async function usableCodes(
     SELECT c.id, c.code, c.creator_id AS "creatorId"
     FROM creator_codes c JOIN creators ON creators.id = c.creator_id
     WHERE lower(c.code) = ANY(${codes.map((code) => code.toLowerCase())}::text[])
-      AND creators.status <> 'suspended'
+      AND creators.status <> 'suspended' AND ${creatorHasAgreed(sql)}
   `;
 }
 
 /**
  * The code a streamer's own page applies (`/c/<handle>`, plan 9.9): their primary one. Null when
- * nobody has the handle, for a suspended streamer, whose code never applies (6.2), and for a
- * closed account, which has no page.
+ * nobody has the handle, for a streamer who has not agreed to the terms or is suspended, whose
+ * code never applies (6.2), and for a closed account, which has no page.
  */
 export async function creatorPageCode(
   sql: postgres.Sql | postgres.TransactionSql,
@@ -141,6 +144,7 @@ export async function creatorPageCode(
     SELECT c.id, c.code, c.creator_id AS "creatorId"
     FROM creators JOIN creator_codes c ON c.creator_id = creators.id AND c.is_primary
     WHERE creators.handle = ${handle} AND creators.status IN ('active', 'paused')
+      AND ${creatorHasAgreed(sql)}
   `;
   return row ?? null;
 }
