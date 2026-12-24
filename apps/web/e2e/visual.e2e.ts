@@ -2,8 +2,9 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 import { issueConsoleInvite } from '@sp/db';
+import type { Sql } from 'postgres';
 
-import { asFounder, e2eState, withAdmin } from './support/db';
+import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
 import type { UnsubscribeAddress } from './support/state';
 
 /**
@@ -20,6 +21,8 @@ const PAGES: readonly {
   path: string;
   /** Signed in as the seeded founder (the console). */
   founder?: boolean;
+  /** Signed in as a creator who is at this step of the YouTube channel check. */
+  channelCheck?: ChannelCheckStep;
   /** Arrives through a fresh invite link (registration). */
   invite?: boolean;
   /** Cells that hold today's date, hidden from the comparison. */
@@ -32,6 +35,8 @@ const PAGES: readonly {
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
   { name: 'join', path: '/join' },
+  { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
+  { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
   { name: 'public', path: '/dev/public' },
   { name: 'dashboard', path: '/dashboard/dev' },
   { name: 'console', path: '/console/dev', founder: true },
@@ -66,11 +71,40 @@ const PAGES: readonly {
   },
 ];
 
+type ChannelCheckStep = 'link' | 'code';
+
+/** A creator who signed in with Google, with no channel yet, or with a check of one open. */
+async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string> {
+  const email = `visual.${step}@example.test`;
+  const [user] = await sql<{ id: string }[]>`
+    INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})
+    ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO UPDATE SET email = EXCLUDED.email
+    RETURNING id
+  `;
+  const userId = user?.id ?? '';
+  await sql`
+    INSERT INTO creators (user_id, handle) VALUES (${userId}, ${`visual_${step}`})
+    ON CONFLICT DO NOTHING
+  `;
+  if (step === 'code') {
+    await sql`
+      INSERT INTO channel_checks (creator_id, platform_channel_id, name, display_name, code,
+                                  expires_at)
+      SELECT id, 'UCvisualvisualvisualvisu', 'mayaontuesdays', 'Maya on Tuesdays', 'SP-7K2Q',
+             now() + interval '7 days'
+      FROM creators WHERE user_id = ${userId}
+      ON CONFLICT DO NOTHING
+    `;
+  }
+  return userId;
+}
+
 // In this order, in one worker, after one invite made up front: the console's owners list (and
 // so the account page) is the same on every run.
 test.describe.configure({ mode: 'serial' });
 let inviteToken = '';
 const variantIds = new Map<string, string>();
+const checkers = new Map<ChannelCheckStep, string>();
 test.beforeAll(async () => {
   for (const { step, id } of await withAdmin(
     (sql) =>
@@ -79,6 +113,9 @@ test.beforeAll(async () => {
     `,
   )) {
     variantIds.set(step, id);
+  }
+  for (const step of ['link', 'code'] as const) {
+    checkers.set(step, await withAdmin((sql) => channelChecker(sql, step)));
   }
   inviteToken = (
     await withAdmin((sql) =>
@@ -89,7 +126,16 @@ test.beforeAll(async () => {
 
 for (const theme of ['dark', 'light'] as const) {
   for (const width of [375, 1440] as const) {
-    for (const { name, path, founder, invite, mask, unsubscribe, variantStep } of PAGES) {
+    for (const {
+      name,
+      path,
+      founder,
+      channelCheck,
+      invite,
+      mask,
+      unsubscribe,
+      variantStep,
+    } of PAGES) {
       test(`${name} at ${width}px, ${theme}`, async ({ browser }) => {
         const options = {
           viewport: { width, height: 900 },
@@ -99,10 +145,13 @@ for (const theme of ['dark', 'light'] as const) {
         };
         const cookies = { sp_theme: theme, tz: 'UTC' };
         // The console is for a signed-in founder (the seeded one, who has no passkey yet).
+        const checker = channelCheck && checkers.get(channelCheck);
         const context = founder
           ? await asFounder(browser, { ...options, cookies })
-          : await browser.newContext(options);
-        if (!founder) {
+          : checker
+            ? await signedIn(browser, checker, 'google', { ...options, cookies })
+            : await browser.newContext(options);
+        if (!founder && !checker) {
           await context.addCookies(
             Object.entries(cookies).map(([name, value]) => ({
               name,

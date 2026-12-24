@@ -314,3 +314,27 @@ export const googleEnvironmentSchema = z
   );
 
 export type GoogleEnvironment = z.infer<typeof googleEnvironmentSchema>;
+
+/**
+ * The YouTube Data API key (plan 9.1, 10.2), from the owners' Google Cloud project: public data
+ * only. Required in production; elsewhere, unset makes the YouTube channel check say it is not
+ * switched on. `YOUTUBE_API_ORIGIN` points it at the UI checks' stand-in; never in production.
+ */
+export const youTubeEnvironmentSchema = z
+  .object({
+    APP_ENV: appEnv,
+    YOUTUBE_API_KEY: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{20,100}$/, 'a Google API key')
+      .optional(),
+    YOUTUBE_API_ORIGIN: standInOrigin,
+  })
+  .superRefine(
+    platformRules({
+      id: 'YOUTUBE_API_KEY',
+      secret: 'YOUTUBE_API_KEY',
+      origins: ['YOUTUBE_API_ORIGIN'],
+    }),
+  );
+
+export type YouTubeEnvironment = z.infer<typeof youTubeEnvironmentSchema>;

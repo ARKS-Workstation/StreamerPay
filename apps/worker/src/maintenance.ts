@@ -1,4 +1,5 @@
 import {
+  pruneChannelChecks,
   pruneProviderEvents,
   pruneRateLimitHits,
   pruneSessions,
@@ -35,6 +36,19 @@ export const sessionPruneJob = (sql: postgres.Sql) =>
       const deleted = await pruneSessions(sql);
       const challenges = await pruneWebauthnChallenges(sql);
       context.log.info({ deleted, challenges }, 'pruned ended sessions and old challenges');
+    },
+  });
+
+/** Deletes YouTube channel checks that ended unproved (plan 9.1, 10.2), daily at 03:58 UTC. */
+export const channelCheckPruneJob = (sql: postgres.Sql) =>
+  defineJob<Record<string, never>>({
+    name: 'channel-check-prune',
+    cron: '58 3 * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 300,
+    handler: async (_payload, context) => {
+      const deleted = await pruneChannelChecks(sql);
+      context.log.info({ deleted }, 'pruned ended channel checks');
     },
   });
 

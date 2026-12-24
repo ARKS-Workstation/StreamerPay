@@ -91,6 +91,7 @@ describe('Twitch sign-in client (plan 9.1, 10.6)', () => {
             login: 'TwitchDev',
             display_name: 'TwitchDev',
             email: 'dev@example.com',
+            profile_image_url: 'https://static-cdn.jtvnw.net/jtv_user_pictures/dev.png',
           },
         ],
       }),
@@ -101,6 +102,7 @@ describe('Twitch sign-in client (plan 9.1, 10.6)', () => {
       login: 'twitchdev',
       displayName: 'TwitchDev',
       email: 'dev@example.com',
+      avatarUrl: 'https://static-cdn.jtvnw.net/jtv_user_pictures/dev.png',
     });
     expect(calls[0]?.url).toBe('https://api.twitch.tv/helix/users');
     const headers = new Headers(calls[0]?.init.headers);
@@ -117,6 +119,7 @@ describe('Twitch sign-in client (plan 9.1, 10.6)', () => {
       login: 'nomail',
       displayName: 'nomail',
       email: null,
+      avatarUrl: null,
     });
     for (const body of [
       { data: [] },

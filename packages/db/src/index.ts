@@ -238,3 +238,15 @@ export {
   type ProvedChannel,
   type SignedInCreator,
 } from './sign-in';
+export {
+  CHANNEL_CHECK_DAYS,
+  dropChannelCheck,
+  openChannelCheck,
+  proveCheckedChannel,
+  pruneChannelChecks,
+  startChannelCheck,
+  type ChannelCheck,
+  type CheckedChannel,
+  type ProvedCheck,
+  type StartedCheck,
+} from './channel-checks';

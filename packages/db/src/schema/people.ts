@@ -86,6 +86,22 @@ export const channels = pgTable('channels', {
   verifiedVia: text('verified_via', { enum: ['oauth', 'description_code'] }).notNull(),
   verifiedAt: timestamp('verified_at', { withTimezone: true }).notNull().defaultNow(),
   refreshedAt: timestamp('refreshed_at', { withTimezone: true }),
+  avatarUrl: text('avatar_url'),
+});
+
+/** The YouTube channel check (migrations/0031_channel_checks.sql). */
+export const channelChecks = pgTable('channel_checks', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  platformChannelId: text('platform_channel_id').notNull(),
+  name: text('name').notNull(),
+  displayName: text('display_name').notNull(),
+  avatarUrl: text('avatar_url'),
+  code: text('code').notNull(),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 });
 
 export const creatorCodes = pgTable('creator_codes', {

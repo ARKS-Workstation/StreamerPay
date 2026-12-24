@@ -10,8 +10,8 @@ import type { MockGoogleRecord } from './support/mock-google';
  * Google sign-in for YouTube creators (plan 9.1, 10.6, M1a.25) end to end, against the local
  * stand-in for Google the UI checks' server runs: from `/join`'s button through Google's consent
  * and back, signed in, with the user, identity and creator made and the lead moved on. Google
- * proves the person and not a channel, so there is no channel or code yet (M1a.26), and the
- * public handle says nothing of the address. No token is stored. Cancelling, a state from another
+ * proves the person and not a channel, so there is no channel or code yet: the channel check comes
+ * next (`channel-check.e2e.ts`), and the public handle says nothing of the address. No token is stored. Cancelling, a state from another
  * browser and an unverified address come back to `/join` saying what happened.
  */
 
@@ -83,7 +83,8 @@ test('signs a YouTube creator in: account made, no channel or code yet, no token
   expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
   expect(authorize.searchParams.get('state')).toMatch(/^\d+\.[A-Za-z0-9_-]{40,}$/);
   await consent(page, who);
-  await page.waitForURL((url) => url.pathname === '/');
+  // The next step is showing which channel is theirs (M1a.26, `channel-check.e2e.ts`).
+  await page.waitForURL((url) => url.pathname === '/join/channel');
   await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dashboard' }),
   ).toBeVisible();
@@ -118,7 +119,7 @@ test('signing in again finds the same account, and E1’s button moves its lead 
   const who = account('signed.up.tuber@example.test');
   await toConsent(page, `?t=${encodeURIComponent(token)}`);
   await consent(page, who);
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/join/channel');
   const first = await madeFor(who.sub);
   const lead = await withAdmin(async (sql) => {
     const [row] = await sql<{ status: string; creator_id: string | null }[]>`
@@ -139,7 +140,7 @@ test('signing in again finds the same account, and E1’s button moves its lead 
   const again = await other.newPage();
   await toConsent(again);
   await consent(again, who);
-  await again.waitForURL((url) => url.pathname === '/');
+  await again.waitForURL((url) => url.pathname === '/join/channel');
   expect(await madeFor(who.sub)).toEqual({ ...first, sessions: (first?.sessions ?? 0) + 1 });
   await other.close();
 });

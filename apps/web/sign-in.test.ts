@@ -151,6 +151,7 @@ describe('sign-in routes (plan 9.1)', () => {
       login: `route_streamer${n}`,
       displayName: `Route${n}`,
       email: `route${n}@example.com`,
+      avatarUrl: 'https://static-cdn.jtvnw.net/jtv_user_pictures/route.png',
     };
   };
 
@@ -264,7 +265,8 @@ describe('sign-in routes (plan 9.1)', () => {
     const response = await googleRoutes(google).callback(
       callback({ code: 'g-code', state }, nonce, 'google'),
     );
-    expect(response.headers.get('location')).toBe('/');
+    // They show which channel is theirs next (M1a.26).
+    expect(response.headers.get('location')).toBe('/join/channel');
     // The verifier the code is exchanged with is the one whose hash went to Google; neither it
     // nor the nonce it is made from was in an address.
     const verifier = signInCodeVerifier(nonce);

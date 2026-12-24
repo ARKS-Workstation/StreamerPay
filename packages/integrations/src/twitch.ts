@@ -41,6 +41,8 @@ export interface TwitchUser {
   displayName: string;
   /** The account's verified address; Twitch leaves it out when there is none. */
   email: string | null;
+  /** Its picture's address as Twitch gave it, not yet checked (`channelAvatarUrl`). */
+  avatarUrl: string | null;
 }
 
 /** What the code exchange gave: the user token, held only while signing in. */
@@ -140,7 +142,7 @@ export function twitchSignIn(settings: TwitchSettings): TwitchSignIn {
         throw new TwitchApiError('Twitch did not give the account', response.status);
       }
       const body = (await response.json().catch(() => null)) as {
-        data?: { id?: unknown; login?: unknown; display_name?: unknown; email?: unknown }[];
+        data?: Record<string, unknown>[];
       } | null;
       const user = body?.data?.[0];
       if (
@@ -158,6 +160,10 @@ export function twitchSignIn(settings: TwitchSettings): TwitchSignIn {
         login: user.login.toLowerCase(),
         displayName: typeof user.display_name === 'string' ? user.display_name : user.login,
         email,
+        avatarUrl:
+          typeof user.profile_image_url === 'string' && user.profile_image_url !== ''
+            ? user.profile_image_url
+            : null,
       };
     },
 

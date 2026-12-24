@@ -13,6 +13,7 @@ import {
   type SignedInCreator,
 } from '@sp/db';
 import {
+  channelAvatarUrl,
   clearSignInCookie,
   JOIN_PATH,
   loadKeyrings,
@@ -32,7 +33,13 @@ import type postgres from 'postgres';
 
 import { webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
-import { PROVIDER_NAME, referralCode, SIGN_IN_START_PATH, type JoinProvider } from './join';
+import {
+  CHANNEL_CHECK_PATH,
+  PROVIDER_NAME,
+  referralCode,
+  SIGN_IN_START_PATH,
+  type JoinProvider,
+} from './join';
 import { requestLogger } from './log';
 import { startSession } from './session';
 
@@ -50,8 +57,12 @@ import { startSession } from './session';
 /** Where the platform sends the browser back; registered with it exactly as it is here. */
 export const callbackPath = (provider: JoinProvider) => `${SIGN_IN_START_PATH[provider]}/callback`;
 
-/** Where a creator lands once signed in. M1a.27 puts the terms screen here. */
+/** Where a creator with a code lands once signed in. M1a.27 puts the terms screen here. */
 export const AFTER_SIGN_IN_PATH = '/';
+
+/** The next step of the sign-up: a creator without a code has a channel to prove first. */
+export const afterSignIn = (code: string | null): string =>
+  code === null ? CHANNEL_CHECK_PATH : AFTER_SIGN_IN_PATH;
 
 /** Why a sign-in came back to `/join`; the page says what happened and what to do. */
 export const SIGN_IN_PROBLEMS = [
@@ -107,7 +118,10 @@ export interface SignInPlatform {
 }
 
 /** Twitch: its account is its channel, so signing in proves the channel too. */
-export const twitchPlatform = (twitch: TwitchSignIn): SignInPlatform => ({
+export const twitchPlatform = (
+  twitch: TwitchSignIn,
+  standIns: readonly string[] = [],
+): SignInPlatform => ({
   authorizationUrl: (state) => twitch.authorizationUrl(state),
   account: async (code, _nonce, log) => {
     const grant = await twitch.exchange(code);
@@ -122,6 +136,7 @@ export const twitchPlatform = (twitch: TwitchSignIn): SignInPlatform => ({
           platformChannelId: user.id,
           displayName: user.displayName,
           name: user.login,
+          avatarUrl: channelAvatarUrl(user.avatarUrl, standIns),
         },
       };
     } finally {
@@ -164,6 +179,7 @@ const makePlatform: Record<JoinProvider, () => SignInPlatform | null> = {
         ...(env.TWITCH_ID_ORIGIN ? { idOrigin: env.TWITCH_ID_ORIGIN } : {}),
         ...(env.TWITCH_API_ORIGIN ? { apiOrigin: env.TWITCH_API_ORIGIN } : {}),
       }),
+      env.TWITCH_API_ORIGIN ? [new URL(env.TWITCH_API_ORIGIN).origin] : [],
     );
   },
   google: () => {
@@ -308,7 +324,7 @@ export function signInRoutes(
         { event, outcome: 'signed_in', newCreator: signedIn.newCreator },
         'creator signed in',
       );
-      return redirect(AFTER_SIGN_IN_PATH, [setCookie, clear]);
+      return redirect(afterSignIn(signedIn.code), [setCookie, clear]);
     },
   };
 }

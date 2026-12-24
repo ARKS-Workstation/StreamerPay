@@ -90,3 +90,11 @@ export {
   type GoogleSettings,
   type GoogleSignIn,
 } from './google';
+export {
+  YOUTUBE_API_ORIGIN,
+  youTubeApi,
+  YouTubeApiError,
+  type YouTubeApi,
+  type YouTubeChannel,
+  type YouTubeSettings,
+} from './youtube';

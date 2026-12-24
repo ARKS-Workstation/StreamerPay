@@ -22,7 +22,12 @@ import postgres from 'postgres';
 import { weeklyDumpJob } from './backup';
 import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
-import { providerEventPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
+import {
+  channelCheckPruneJob,
+  providerEventPruneJob,
+  rateLimitPruneJob,
+  sessionPruneJob,
+} from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
 import { resendEventJob } from './resend';
@@ -103,6 +108,7 @@ await registerJobs(
     heartbeatJob(sql),
     rateLimitPruneJob(sql),
     sessionPruneJob(sql),
+    channelCheckPruneJob(sql),
     providerEventPruneJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),

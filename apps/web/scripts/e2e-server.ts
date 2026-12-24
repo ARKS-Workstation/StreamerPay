@@ -3,7 +3,8 @@
  * login a deploy uses (a member of `sp_app` that runs as `sp_app`, docs/db.md), seeds a founder
  * and a creator, then runs `next dev` on that database. The checks read the admin URL and the
  * seeded IDs from a state file, to change what a test needs (the status banner) and to sign in.
- * Creators sign in with Twitch and Google against local stand-ins (`e2e/support/mock-*.ts`).
+ * Creators sign in with Twitch and Google, and prove their YouTube channel, against local
+ * stand-ins (`e2e/support/mock-*.ts`).
  *
  * The database server is `E2E_PG_ADMIN_URL` when set (CI's postgres service, through its admin
  * login), otherwise a throwaway PostgreSQL 16 cluster. Everything is removed on SIGTERM or SIGINT
@@ -21,6 +22,7 @@ import postgres from 'postgres';
 
 import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google';
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
+import { MOCK_YOUTUBE_KEY, startMockYouTube } from '../e2e/support/mock-youtube';
 import {
   E2E_LOGIN,
   e2eStatePath,
@@ -36,6 +38,8 @@ const statePath = e2eStatePath(port);
 // Twitch's and Google's stand-ins (M1a.24, M1a.25): the dev server signs creators in with them.
 const twitch = await startMockTwitch(port + 50);
 const google = await startMockGoogle(port + 51);
+// The YouTube Data API's (M1a.26): the channel check looks channels up in it.
+const youtube = await startMockYouTube(port + 52);
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -57,6 +61,7 @@ async function cleanUp(): Promise<void> {
   await rm(statePath, { force: true });
   twitch.server.close();
   google.server.close();
+  youtube.server.close();
   if (cluster) {
     await cluster.stop();
     return;
@@ -143,6 +148,7 @@ async function prepare(): Promise<string> {
       joinLinks: joinLinks as E2eState['joinLinks'],
       twitchOrigin: twitch.origin,
       googleOrigin: google.origin,
+      youtubeOrigin: youtube.origin,
     };
   } finally {
     await sql.end();
@@ -175,6 +181,8 @@ const next = spawn(
       GOOGLE_CLIENT_SECRET: MOCK_GOOGLE_CLIENT.secret,
       GOOGLE_AUTH_ORIGIN: google.origin,
       GOOGLE_TOKEN_ORIGIN: google.origin,
+      YOUTUBE_API_KEY: MOCK_YOUTUBE_KEY,
+      YOUTUBE_API_ORIGIN: youtube.origin,
     },
   },
 );

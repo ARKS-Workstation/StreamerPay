@@ -34,6 +34,11 @@ export const ROUTE_LIMITS = {
     ip: { limit: 600, windowSeconds: 60 },
     account: { limit: 1, windowSeconds: 5 },
   },
+  // Each lookup spends YouTube quota (10.2), one or two units.
+  'channel_link.find': {
+    ip: { limit: 60, windowSeconds: 3600 },
+    account: { limit: 20, windowSeconds: 3600 },
+  },
   'description_code.check': {
     ip: { limit: 30, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 3600 },

@@ -17,6 +17,8 @@ export interface E2eState {
   twitchOrigin: string;
   /** The stand-in for Google (`support/mock-google.ts`). */
   googleOrigin: string;
+  /** The stand-in for the YouTube Data API (`support/mock-youtube.ts`). */
+  youtubeOrigin: string;
 }
 
 /**

@@ -26,6 +26,7 @@ export {
   loadEnvironment,
   serviceEnvironmentSchema,
   twitchEnvironmentSchema,
+  youTubeEnvironmentSchema,
   type BackupEnvironment,
   type BaseEnvironment,
   type CompanyEnvironment,
@@ -34,6 +35,7 @@ export {
   type GoogleEnvironment,
   type ServiceEnvironment,
   type TwitchEnvironment,
+  type YouTubeEnvironment,
 } from './environment';
 export { ROUTE_LIMITS, type Limit, type RateLimitedRoute, type RouteLimits } from './rate-limits';
 export {

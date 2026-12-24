@@ -98,6 +98,37 @@
         "CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()"
       ]
     },
+    "channel_checks": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "platform_channel_id text not null",
+        "name text not null",
+        "display_name text not null",
+        "avatar_url text",
+        "code text not null",
+        "created_at timestamptz not null default now()",
+        "expires_at timestamptz not null"
+      ],
+      "constraints": [
+        "channel_checks_avatar_url_check: CHECK ((avatar_url ~ '^https?://'::text))",
+        "channel_checks_check: CHECK ((expires_at > created_at))",
+        "channel_checks_code_check: CHECK ((code ~ '^SP-[ABCDEFGHJKMNPQRSTVWXYZ2-9]{4}$'::text))",
+        "channel_checks_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "channel_checks_creator_id_key: UNIQUE (creator_id)",
+        "channel_checks_name_check: CHECK ((name <> ''::text))",
+        "channel_checks_pkey: PRIMARY KEY (id)",
+        "channel_checks_platform_channel_id_check: CHECK ((platform_channel_id ~ '^UC[A-Za-z0-9_-]{22}$'::text))",
+        "channel_checks_platform_channel_id_code_key: UNIQUE (platform_channel_id, code)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX channel_checks_creator_id_key ON public.channel_checks USING btree (creator_id)",
+        "CREATE INDEX channel_checks_expiry ON public.channel_checks USING btree (expires_at)",
+        "CREATE UNIQUE INDEX channel_checks_pkey ON public.channel_checks USING btree (id)",
+        "CREATE UNIQUE INDEX channel_checks_platform_channel_id_code_key ON public.channel_checks USING btree (platform_channel_id, code)"
+      ],
+      "triggers": []
+    },
     "channels": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -107,9 +138,11 @@
         "display_name text",
         "verified_via text not null",
         "verified_at timestamptz not null default now()",
-        "refreshed_at timestamptz"
+        "refreshed_at timestamptz",
+        "avatar_url text"
       ],
       "constraints": [
+        "channels_avatar_url_check: CHECK ((avatar_url ~ '^https?://'::text))",
         "channels_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "channels_pkey: PRIMARY KEY (id)",
         "channels_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
@@ -1831,6 +1864,7 @@
   ],
   "grants": [
     "sp_app DELETE account_sightings",
+    "sp_app DELETE channel_checks",
     "sp_app DELETE channels",
     "sp_app DELETE command_hits",
     "sp_app DELETE creators",
@@ -1855,6 +1889,7 @@
     "sp_app INSERT alert_incidents",
     "sp_app INSERT api_idempotency",
     "sp_app INSERT audit_log",
+    "sp_app INSERT channel_checks",
     "sp_app INSERT channels",
     "sp_app INSERT command_hits",
     "sp_app INSERT console_registration_links",
@@ -1913,6 +1948,7 @@
     "sp_app SELECT alert_incidents",
     "sp_app SELECT api_idempotency",
     "sp_app SELECT audit_log",
+    "sp_app SELECT channel_checks",
     "sp_app SELECT channels",
     "sp_app SELECT command_hits",
     "sp_app SELECT console_registration_links",
@@ -1977,6 +2013,7 @@
     "sp_app UPDATE alert_incidents(notified_at)",
     "sp_app UPDATE api_idempotency(response)",
     "sp_app UPDATE api_idempotency(status_code)",
+    "sp_app UPDATE channel_checks",
     "sp_app UPDATE channels",
     "sp_app UPDATE command_hits",
     "sp_app UPDATE console_registration_links(used_at)",

@@ -20,78 +20,83 @@ export interface IssuedCode {
  * creators asking for one name at once get it and its next variant. When every variant is taken,
  * neutral codes are tried with new digits.
  */
-export async function issueCreatorCode(
-  sql: postgres.Sql,
-  input: {
-    creatorId: string;
-    channelName: string;
-    platform: CodePlatform;
-    now: Date;
-    /** Digits for a neutral code (a name with nothing to write in a code); random by default. */
-    neutral?: string;
-  },
+export function issueCreatorCode(sql: postgres.Sql, input: IssueCodeInput): Promise<IssuedCode> {
+  return sql.begin((tx) => issueCodeIn(tx, input));
+}
+
+export interface IssueCodeInput {
+  creatorId: string;
+  channelName: string;
+  platform: CodePlatform;
+  now: Date;
+  /** Digits for a neutral code (a name with nothing to write in a code); random by default. */
+  neutral?: string;
+}
+
+/** `issueCreatorCode` inside a transaction that also makes what the code is for. */
+export async function issueCodeIn(
+  tx: postgres.TransactionSql,
+  input: IssueCodeInput,
 ): Promise<IssuedCode> {
-  return sql.begin(async (tx) => {
-    const [creator] = await tx<{ id: string }[]>`
-      SELECT id FROM creators WHERE id = ${input.creatorId} FOR UPDATE
+  const [creator] = await tx<{ id: string }[]>`
+    SELECT id FROM creators WHERE id = ${input.creatorId} FOR UPDATE
+  `;
+  if (!creator) throw new Error(`no creator ${input.creatorId}`);
+  // Locked, so a founder's reassignment of one of them (`reassign_code`) finishes first and a
+  // code it moved away is no longer read as this creator's.
+  const held = await tx<{ id: string; code: string; is_primary: boolean }[]>`
+    SELECT id, code, is_primary FROM creator_codes
+    WHERE creator_id = ${input.creatorId}
+    ORDER BY is_primary DESC, created_at DESC, id DESC
+    FOR UPDATE
+  `;
+  const [before] = await tx`
+    SELECT 1 FROM funnel_events
+    WHERE subject_id = ${input.creatorId} AND event = 'creator.code_issued'
+    LIMIT 1
+  `;
+  // A creator whose first code came from a founder's reassignment signed up all the same.
+  const signedUp = async () => {
+    if (before) return;
+    await tx`
+      INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+      VALUES (${input.creatorId}, 'creator.code_issued', ${input.now}, 'sign_up')
     `;
-    if (!creator) throw new Error(`no creator ${input.creatorId}`);
-    // Locked, so a founder's reassignment of one of them (`reassign_code`) finishes first and a
-    // code it moved away is no longer read as this creator's.
-    const held = await tx<{ id: string; code: string; is_primary: boolean }[]>`
-      SELECT id, code, is_primary FROM creator_codes
-      WHERE creator_id = ${input.creatorId}
-      ORDER BY is_primary DESC, created_at DESC, id DESC
-      FOR UPDATE
+  };
+  const primary = held.find((c) => c.is_primary);
+  if (primary) {
+    await signedUp();
+    return { code: primary.code, issued: false };
+  }
+  const kept = held[0];
+  if (kept) {
+    await tx`
+      UPDATE creator_codes SET is_primary = true
+      WHERE id = ${kept.id} AND creator_id = ${input.creatorId}
     `;
-    const [before] = await tx`
-      SELECT 1 FROM funnel_events
-      WHERE subject_id = ${input.creatorId} AND event = 'creator.code_issued'
-      LIMIT 1
+    await signedUp();
+    return { code: kept.code, issued: false };
+  }
+  const claim = async (code: string) => {
+    const [row] = await tx<{ code: string }[]>`
+      INSERT INTO creator_codes (code, creator_id, is_primary)
+      VALUES (${code}, ${input.creatorId}, true)
+      ON CONFLICT ((lower(code))) DO NOTHING
+      RETURNING code
     `;
-    // A creator whose first code came from a founder's reassignment signed up all the same.
-    const signedUp = async () => {
-      if (before) return;
-      await tx`
-        INSERT INTO funnel_events (subject_id, event, occurred_at, source)
-        VALUES (${input.creatorId}, 'creator.code_issued', ${input.now}, 'sign_up')
-      `;
-    };
-    const primary = held.find((c) => c.is_primary);
-    if (primary) {
+    return row?.code ?? null;
+  };
+  // A creator whose code was taken back gets a neutral one: its name stays with the founder's
+  // choice.
+  const name = before ? '' : input.channelName;
+  for (let round = 0; round < 20; round += 1) {
+    const neutral = round === 0 && input.neutral ? input.neutral : neutralDigits();
+    for (const candidate of codeCandidates(name, input.platform, neutral)) {
+      const code = await claim(candidate);
+      if (!code) continue;
       await signedUp();
-      return { code: primary.code, issued: false };
+      return { code, issued: true };
     }
-    const kept = held[0];
-    if (kept) {
-      await tx`
-        UPDATE creator_codes SET is_primary = true
-        WHERE id = ${kept.id} AND creator_id = ${input.creatorId}
-      `;
-      await signedUp();
-      return { code: kept.code, issued: false };
-    }
-    const claim = async (code: string) => {
-      const [row] = await tx<{ code: string }[]>`
-        INSERT INTO creator_codes (code, creator_id, is_primary)
-        VALUES (${code}, ${input.creatorId}, true)
-        ON CONFLICT ((lower(code))) DO NOTHING
-        RETURNING code
-      `;
-      return row?.code ?? null;
-    };
-    // A creator whose code was taken back gets a neutral one: its name stays with the founder's
-    // choice.
-    const name = before ? '' : input.channelName;
-    for (let round = 0; round < 20; round += 1) {
-      const neutral = round === 0 && input.neutral ? input.neutral : neutralDigits();
-      for (const candidate of codeCandidates(name, input.platform, neutral)) {
-        const code = await claim(candidate);
-        if (!code) continue;
-        await signedUp();
-        return { code, issued: true };
-      }
-    }
-    throw new Error('no free code: every candidate is taken');
-  });
+  }
+  throw new Error('no free code: every candidate is taken');
 }

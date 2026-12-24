@@ -108,6 +108,7 @@ describe('web start-up checks (instrumentation)', () => {
     TWITCH_CLIENT_SECRET: 'twitch-client-secret-0000',
     GOOGLE_CLIENT_ID: '123456789012-abcdef0123.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'google-client-secret-0000',
+    YOUTUBE_API_KEY: 'youtube-key-000000000000',
   };
   const without = (name: keyof typeof complete) =>
     Object.fromEntries(Object.entries(complete).filter(([key]) => key !== name));
@@ -127,6 +128,7 @@ describe('web start-up checks (instrumentation)', () => {
     ['COMPANY_POSTAL_ADDRESS', /COMPANY_POSTAL_ADDRESS/],
     ['TWITCH_CLIENT_ID', /TWITCH_CLIENT_ID/],
     ['GOOGLE_CLIENT_ID', /GOOGLE_CLIENT_ID/],
+    ['YOUTUBE_API_KEY', /YOUTUBE_API_KEY/],
   ] as const)('stops the server without %s', (name, message) => {
     expect(() => checkWebStartup(without(name))).toThrow(message);
   });

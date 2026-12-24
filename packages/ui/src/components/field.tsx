@@ -5,6 +5,7 @@ import {
   useId,
   type InputHTMLAttributes,
   type ReactNode,
+  type Ref,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
@@ -98,6 +99,7 @@ export function TextField({
   prefixIcon?: LucideIcon;
   /** An action inside the field's end, such as a small Copy button. */
   suffix?: ReactNode;
+  ref?: Ref<HTMLInputElement>;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'id'>) {
   return (
     <FieldShell

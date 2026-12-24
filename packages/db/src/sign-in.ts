@@ -12,6 +12,8 @@ export interface ProvedChannel {
   displayName: string;
   /** The channel's name as its URL writes it (a Twitch login): the code is made from it. */
   name: string;
+  /** Where the platform keeps its picture, already checked (`channelAvatarUrl`). */
+  avatarUrl?: string | null;
 }
 
 /** A person back from a platform's sign-in, with what the platform proved about them. */
@@ -86,7 +88,7 @@ export async function signInCreator(
     const { creatorId, newCreator } = await findOrMakeCreator(tx, userId, input);
     if (input.channel) {
       if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
-      await proveChannel(tx, creatorId, input.channel, input.now);
+      await proveChannel(tx, creatorId, input.channel, 'oauth', input.now);
     }
     await linkLead(tx, creatorId, input.lead?.leadId ?? null, emailNormalized);
     return { userId, creatorId, newCreator };
@@ -229,19 +231,26 @@ export async function nameFromChannel(
   }
 }
 
-async function proveChannel(
+/**
+ * Records a channel as the creator's, however they proved it, or refreshes its public name and
+ * picture. Throws `ChannelTakenError` when it is another creator's.
+ */
+export async function proveChannel(
   tx: postgres.TransactionSql,
   creatorId: string,
   channel: ProvedChannel,
+  verifiedVia: 'oauth' | 'description_code',
   now: Date,
 ): Promise<void> {
+  const avatarUrl = channel.avatarUrl ?? null;
   const [row] = await tx<{ id: string }[]>`
-    INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via,
-                          verified_at)
+    INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, avatar_url,
+                          verified_via, verified_at)
     VALUES (${creatorId}, ${channel.platform}, ${channel.platformChannelId},
-            ${channel.displayName}, 'oauth', ${now})
+            ${channel.displayName}, ${avatarUrl}, ${verifiedVia}, ${now})
     ON CONFLICT (platform, platform_channel_id) DO UPDATE
-      SET display_name = EXCLUDED.display_name, refreshed_at = ${now}
+      SET display_name = EXCLUDED.display_name, avatar_url = EXCLUDED.avatar_url,
+          refreshed_at = ${now}
       WHERE channels.creator_id = EXCLUDED.creator_id
     RETURNING id
   `;

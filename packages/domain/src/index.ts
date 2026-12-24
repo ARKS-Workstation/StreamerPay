@@ -136,3 +136,11 @@ export {
   type SignInProvider,
   type SignInState,
 } from './sign-in-state';
+export {
+  DESCRIPTION_CODE_PATTERN,
+  descriptionHasCode,
+  newDescriptionCode,
+  readChannelLink,
+  type YouTubeChannelRef,
+} from './youtube-channel';
+export { channelAvatarUrl } from './avatars';

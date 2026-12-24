@@ -106,6 +106,9 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         type: SECRET
         scope: RUN_TIME
+      - key: YOUTUBE_API_KEY
+        type: SECRET
+        scope: RUN_TIME
       # The public footer carries them (design 7.3), as every email does.
       - key: COMPANY_LEGAL_NAME
         type: SECRET

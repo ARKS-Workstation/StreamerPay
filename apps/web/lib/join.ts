@@ -24,6 +24,9 @@ export const JOIN_START_PATH = `${JOIN_PATH}/start`;
  */
 export const JOIN_GO_PATH = `${JOIN_PATH}/go`;
 
+/** The YouTube channel check, after a Google sign-in (plan 9.1, design 7.3). */
+export const CHANNEL_CHECK_PATH = `${JOIN_PATH}/channel`;
+
 /** The hand-over page for a press: the platform, and the token and code to carry on. */
 export function joinGo(
   provider: JoinProvider,

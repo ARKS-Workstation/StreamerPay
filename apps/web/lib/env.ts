@@ -7,6 +7,7 @@ import {
   publicOrigin,
   serviceEnvironmentSchema,
   twitchEnvironmentSchema,
+  youTubeEnvironmentSchema,
   type CompanyIdentity,
   type ServiceEnvironment,
 } from '@sp/config';
@@ -45,5 +46,6 @@ export function checkWebStartup(
   loadEnvironment(companyEnvironmentSchema, { ...env });
   loadEnvironment(twitchEnvironmentSchema, { ...env });
   loadEnvironment(googleEnvironmentSchema, { ...env });
+  loadEnvironment(youTubeEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }
