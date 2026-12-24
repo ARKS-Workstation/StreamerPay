@@ -98,6 +98,13 @@
   }
 }
 
+/* A line for the chat bot, and what the bot answers with it. */
+.chatLine {
+  display: grid;
+  gap: var(--sp-space-8);
+  overflow-wrap: anywhere;
+}
+
 /* The notify-me counters: a figure a game, on a ruled line. */
 .counts {
   display: grid;

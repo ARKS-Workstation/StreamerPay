@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 
 import { ROUTE_LIMITS } from '@sp/config';
 import { createRateLimiter, migrate } from '@sp/db';
+import { CHAT_COMMANDS, chatPath } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +11,9 @@ import { chatCommands } from './chat';
 import { buildServer, type ApiServer } from './server';
 
 const ORIGIN = 'https://streamerpay.example';
+const NOON = new Date('2027-01-10T12:00:10.500Z');
+/** How long a count may take on a busy machine. */
+const IN_TIME = { timeout: 10_000 };
 
 describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
   const db = useTestDatabase();
@@ -18,6 +22,8 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
   /** Seconds since the first question. */
   let passed = 0;
   const elapsed = () => passed * 1000;
+  let now = NOON;
+  const clock = () => now;
   const lines: string[] = [];
   const logStream = new Writable({
     write(chunk: Buffer, _encoding, done) {
@@ -53,7 +59,7 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
     await db.sql`UPDATE games SET status = 'on_sale'`;
   }, DATABASE_HOOK_TIMEOUT_MS);
 
-  const serve = (chat = chatCommands({ sql, publicOrigin: ORIGIN, elapsed })) => {
+  const serve = (chat = chatCommands({ sql, publicOrigin: ORIGIN, elapsed, clock })) => {
     app = buildServer({
       logStream,
       chat,
@@ -63,7 +69,9 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
   beforeEach(async () => {
     lines.length = 0;
     passed = 0;
+    now = NOON;
     await db.sql`DELETE FROM rate_limit_hits`;
+    await db.sql`DELETE FROM command_hits`;
     await db.sql`UPDATE creators SET status = 'active', invite_unlocked_at = NULL`;
     serve();
   });
@@ -71,11 +79,11 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
     await sql.end({ timeout: 5 });
   });
 
-  const ask = (path: string) =>
+  const ask = (path: string, headers: Record<string, string> = {}) =>
     app.inject({
       method: 'GET',
       url: path,
-      headers: { 'user-agent': 'Nightbot-URL-Fetcher/0.0.3' },
+      headers: { 'user-agent': 'Nightbot-URL-Fetcher/0.0.3', ...headers },
     });
 
   it('answers each command with one line of plain text', async () => {
@@ -84,10 +92,11 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
       game: "Maya's games, code applied: streamerpay.example/c/maya (Maya earns a commission)",
       earn: 'Stream our games, get 30% of each sale after sales tax and card fees. Free to join: streamerpay.example/join',
     };
-    for (const [command, body] of Object.entries(replies)) {
-      const response = await ask(`/chat/MAYA/${command}`);
+    for (const command of CHAT_COMMANDS) {
+      // The address in the lines that streamers paste.
+      const response = await ask(chatPath('MAYA', command));
       expect(response.statusCode).toBe(200);
-      expect(response.body).toBe(body);
+      expect(response.body).toBe(replies[command]);
       expect(response.headers).toMatchObject({
         'content-type': 'text/plain; charset=utf-8',
         // A copy kept on the way would hide a use of the command from us.
@@ -154,5 +163,124 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
     expect(failed.body).not.toContain('password');
     broken = false;
     expect((await ask('/chat/MAYA/code')).statusCode).toBe(200);
+  });
+
+  describe('every use is counted (plan 9.8)', { timeout: 20_000 }, () => {
+    /** What Nightbot says of the channel it asks from. */
+    const from = (providerId: string, provider = 'twitch') => ({
+      'nightbot-channel': `name=maya&displayName=Maya&provider=${provider}&providerId=${providerId}`,
+    });
+    const hits = () => db.sql<
+      { code: string; command: string; at: string; count: number; verified: boolean }[]
+    >`
+      SELECT c.code, h.command, to_char(h.minute AT TIME ZONE 'UTC', 'HH24:MI:SS.MS') AS at,
+             h.count, h.verified
+      FROM command_hits h JOIN creator_codes c ON c.id = h.code_id
+      ORDER BY h.minute, c.code, h.command
+    `;
+    /** All uses that are counted: a reply goes out before its use is. */
+    const counted = async (uses: number) => {
+      await expect
+        .poll(async () => (await hits()).reduce((sum, { count }) => sum + count, 0), IN_TIME)
+        .toBe(uses);
+      return hits();
+    };
+
+    it('per code, command and minute, a reply from the cache as well', async () => {
+      await db.sql`
+        INSERT INTO creator_codes (creator_id, code, is_primary)
+        SELECT id, 'MAYA_OLD', false FROM creators ON CONFLICT DO NOTHING
+      `;
+      await Promise.all([ask('/chat/MAYA/code'), ask('/chat/maya/code'), ask('/chat/MAYA/code')]);
+      await ask('/chat/MAYA/game');
+      await ask('/chat/MAYA_OLD/code');
+      now = new Date(NOON.getTime() + 60_000);
+      await ask('/chat/MAYA/code');
+      const minute = { verified: false, at: '12:00:00.000' };
+      expect(await counted(6)).toEqual([
+        { ...minute, code: 'MAYA', command: 'code', count: 3 },
+        { ...minute, code: 'MAYA', command: 'game', count: 1 },
+        { ...minute, code: 'MAYA_OLD', command: 'code', count: 1 },
+        { ...minute, code: 'MAYA', command: 'code', count: 1, at: '12:01:00.000' },
+      ]);
+    });
+
+    it('AT-40 a chat hit without a matching channel header does not count as evidence', async () => {
+      await ask('/chat/MAYA/code');
+      for (const headers of [
+        // Another channel, another platform with the same ID, a name alone, and nonsense.
+        from('7002'),
+        from('7001', 'youtube'),
+        { 'nightbot-channel': 'name=maya&displayName=Maya&provider=twitch' },
+        { 'nightbot-channel': '7001' },
+        // What StreamElements and anybody else may send.
+        { 'x-streamelements-channel': '7001', 'nightbot-user': 'providerId=7001&provider=twitch' },
+      ]) {
+        await ask('/chat/MAYA/code', headers);
+      }
+      expect(await counted(6)).toMatchObject([{ command: 'code', count: 6, verified: false }]);
+
+      // From the streamer's own channel it does, for that command and minute alone.
+      await ask('/chat/MAYA/code', from('7001'));
+      await ask('/chat/MAYA/earn');
+      expect(await counted(8)).toMatchObject([
+        { command: 'code', count: 7, verified: true },
+        { command: 'earn', count: 1, verified: false },
+      ]);
+      // A use that cannot be checked takes nothing back.
+      await ask('/chat/MAYA/code');
+      expect(await counted(9)).toMatchObject([
+        { command: 'code', count: 8, verified: true },
+        { command: 'earn', count: 1, verified: false },
+      ]);
+    });
+
+    it('is not a use when nobody can use the code, or only the headers are asked for', async () => {
+      await ask('/chat/NOBODY/code', from('7001'));
+      await app.inject({ method: 'HEAD', url: '/chat/MAYA/code', headers: from('7001') });
+      await db.sql`UPDATE creators SET status = 'suspended'`;
+      serve();
+      await ask('/chat/MAYA/code', from('7001'));
+      await db.sql`UPDATE creators SET status = 'active'`;
+      serve();
+      await ask('/chat/MAYA/game');
+      expect(await counted(1)).toMatchObject([{ command: 'game' }]);
+    });
+
+    it('keeps nothing of who typed the command, in the count or in the log', async () => {
+      const user = {
+        'nightbot-user': 'name=some_viewer&provider=twitch&providerId=90417735&userLevel=everyone',
+      };
+      await ask('/chat/MAYA/code', { ...from('7001'), ...user });
+      await counted(1);
+      expect(lines.join('\n')).toContain('/chat/MAYA/code');
+      expect(lines.join('\n')).not.toMatch(/some_viewer|90417735/);
+    });
+
+    it('never holds up a reply: a count that fails is only a line in the log', async () => {
+      await db.sql`REVOKE INSERT ON command_hits FROM sp_app`;
+      try {
+        const response = await ask('/chat/MAYA/code', from('7001'));
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toMatch(/^Use code MAYA /);
+        await expect
+          .poll(() => lines.join('\n'), IN_TIME)
+          .toContain('a chat command was not counted');
+      } finally {
+        await db.sql`GRANT INSERT ON command_hits TO sp_app`;
+      }
+    });
+
+    it('leaves a count that the application cannot take back, or move', async () => {
+      await ask('/chat/MAYA/code', from('7001'));
+      await counted(1);
+      for (const change of [
+        sql`DELETE FROM command_hits`,
+        sql`UPDATE command_hits SET minute = minute - interval '1 day'`,
+        sql`UPDATE command_hits SET command = 'game'`,
+      ]) {
+        await expect(change).rejects.toThrow(/permission denied/);
+      }
+    });
   });
 });

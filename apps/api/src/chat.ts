@@ -1,6 +1,12 @@
 import { CHAT_REPLY_SECONDS, terms } from '@sp/config';
-import { chatReply, type ChatReply } from '@sp/db';
-import { CHAT_COMMANDS, chatReplies, readCreatorCode } from '@sp/domain';
+import { chatReply, countCommand, type ChatReply } from '@sp/db';
+import {
+  CHAT_COMMANDS,
+  chatReplies,
+  readCreatorCode,
+  readNightbotChannel,
+  type PlatformChannel,
+} from '@sp/domain';
 import type postgres from 'postgres';
 import { Type } from 'typebox';
 
@@ -14,7 +20,17 @@ export interface ChatDeps {
   publicOrigin: string;
   /** Counts the milliseconds a reply is kept for; `performance.now` unless a test sets it. */
   elapsed?: () => number;
+  clock?: () => Date;
 }
+
+/** Whether the bot asks from a channel of the streamer's (AT-40): what it says of itself. */
+const fromOwnChannel = (header: string | string[] | undefined, own: PlatformChannel[]): boolean => {
+  const asks = readNightbotChannel(typeof header === 'string' ? header : undefined);
+  return own.some(
+    (channel) =>
+      channel.platform === asks?.platform && channel.platformChannelId === asks.platformChannelId,
+  );
+};
 
 /** The scope for `/chat`: plain text that is nobody's page, and asked for anew every time. */
 export function chatScope(register: (scope: ApiServer) => void) {
@@ -38,8 +54,12 @@ export function chatScope(register: (scope: ApiServer) => void) {
  *
  * A code that nobody can use gets a sentence too, and with status 200: for any other status the
  * bots write no more than its number in the chat.
+ *
+ * Every use is counted, once its reply has gone, so that the count never holds up a chat. Who typed
+ * the command is in Nightbot's headers as well: that is neither read nor logged (Privacy Policy
+ * 11.5).
  */
-export function chatCommands({ sql, publicOrigin, elapsed }: ChatDeps) {
+export function chatCommands({ sql, publicOrigin, elapsed, clock = () => new Date() }: ChatDeps) {
   const replies = chatReplies(publicOrigin, terms);
   const kept = keepAnswers<ChatReply>(CHAT_REPLY_SECONDS, elapsed ? { clock: elapsed } : {});
   return (scope: ApiServer) => {
@@ -52,10 +72,20 @@ export function chatCommands({ sql, publicOrigin, elapsed }: ChatDeps) {
         },
         async (request, reply) => {
           const code = readCreatorCode(request.params.code);
-          const { text } = await kept(`${command} ${code ?? ''}`, () =>
+          const { text, creator } = await kept(`${command} ${code ?? ''}`, () =>
             chatReply(sql, replies, command, code),
           );
-          return reply.type('text/plain; charset=utf-8').send(text);
+          const now = clock();
+          await reply.type('text/plain; charset=utf-8').send(text);
+          if (!creator || request.method !== 'GET') return reply;
+          const { codeId, channels } = creator;
+          const verified = fromOwnChannel(request.headers['nightbot-channel'], channels);
+          try {
+            await countCommand(sql, { codeId, command, verified, now });
+          } catch (error) {
+            request.log.error({ err: error, command }, 'a chat command was not counted');
+          }
+          return reply;
         },
       );
     }

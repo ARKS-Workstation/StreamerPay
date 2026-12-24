@@ -159,6 +159,60 @@ test('the text kit is ready to paste, with the code, the link and the commission
   await page.context().close();
 });
 
+test('the chat-bot lines have each bot ask us, and show what it will answer (plan 9.8)', async ({
+  browser,
+}) => {
+  const creator = await newCreator();
+  const { code, creatorId } = creator;
+  const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+  await page.goto('/dashboard/tools');
+  const lines = page.getByRole('region', { name: 'Chat-bot lines' });
+  const copy = async (name: string) => {
+    await lines.getByRole('button', { name: `Copy ${name}`, exact: true }).click();
+    return copied(page);
+  };
+  const answer = (command: string) =>
+    lines.locator(`[data-chat-line=${command}]`).getByText('Your bot answers:');
+
+  for (const command of ['code', 'game', 'earn']) {
+    expect(await copy(`Nightbot line for !${command}`)).toBe(
+      `!commands add !${command} $(urlfetch ${ORIGIN}/chat/${code}/${command})`,
+    );
+  }
+  await expect(answer('code')).toContainText(`Use code ${code} for 10% off`);
+  await expect(answer('earn')).toContainText(`Free to join: localhost:${E2E_PORT}/join`);
+  await expect(answer('earn')).not.toContainText('ref=');
+  await expectNoAxeViolations(page);
+
+  // The other bot, from the keyboard.
+  await lines.getByRole('tab', { name: 'Nightbot' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(lines.getByRole('tab', { name: 'StreamElements' })).toBeFocused();
+  await expect(lines.getByText('don’t count towards unlocking your invites')).toBeVisible();
+  for (const command of ['code', 'game', 'earn']) {
+    expect(await copy(`StreamElements line for !${command}`)).toBe(
+      `!command add !${command} \${customapi.${ORIGIN}/chat/${code}/${command}}`,
+    );
+  }
+  await expectNoAxeViolations(page);
+  for (const width of [PHONE.width, 320]) {
+    await page.setViewportSize({ ...PHONE, width });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      `${width}px`,
+    ).toBeLessThanOrEqual(0);
+  }
+
+  // Once their invites are unlocked, `!earn` has their link, and says what they earn by it.
+  await withAdmin(
+    (sql) => sql`UPDATE creators SET invite_unlocked_at = now() WHERE id = ${creatorId}`,
+  );
+  await page.reload();
+  await expect(answer('earn')).toContainText(`/join?ref=${code} `);
+  await expect(answer('earn')).toContainText('earns a referral share, paid by us');
+  await page.context().close();
+});
+
 test('a section with nothing in it yet says what will be there', async ({ browser }) => {
   const { page, code } = await open(browser, '/dashboard/money');
   await page.getByRole('button', { name: 'Copy your link' }).click();

@@ -5,6 +5,7 @@ import {
   type ChatGame,
   type ChatReplies,
   type ChatStreamer,
+  type PlatformChannel,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -21,6 +22,8 @@ export interface ChatCreator extends ChatStreamer {
   codeId: string;
   /** Whether their invite link works. */
   canInvite: boolean;
+  /** Their channels, by which a bot that asks from one of them is known. */
+  channels: PlatformChannel[];
 }
 
 /**
@@ -29,10 +32,13 @@ export interface ChatCreator extends ChatStreamer {
  * their account (Creator Terms 30.3).
  */
 export async function chatCreator(sql: postgres.Sql, code: string): Promise<ChatCreator | null> {
-  const [found] = await sql<(Omit<ChatCreator, 'name'> & { channels: ChatChannel[] })[]>`
+  const [found] = await sql<
+    (Omit<ChatCreator, 'name' | 'channels'> & { channels: (PlatformChannel & ChatChannel)[] })[]
+  >`
     SELECT asked.id AS "codeId", creators.id AS "creatorId", own.code, creators.handle,
            ${hasPage(sql)} AS "hasPage", ${canInvite(sql)} AS "canInvite",
-           (SELECT coalesce(jsonb_agg(jsonb_build_object('displayName', ch.display_name,
+           (SELECT coalesce(jsonb_agg(jsonb_build_object('platform', ch.platform,
+              'platformChannelId', ch.platform_channel_id, 'displayName', ch.display_name,
               'login', ch.login) ORDER BY ch.verified_at, ch.id), '[]')
             FROM channels ch WHERE ch.creator_id = creators.id) AS channels
     FROM creator_codes asked
@@ -41,9 +47,7 @@ export async function chatCreator(sql: postgres.Sql, code: string): Promise<Chat
     WHERE lower(asked.code) = lower(${code}) AND creators.status IN ('active', 'paused')
       AND ${creatorHasAgreed(sql)}
   `;
-  if (!found) return null;
-  const { channels, ...creator } = found;
-  return { ...creator, name: chatName(channels, creator.handle) };
+  return found ? { ...found, name: chatName(found.channels, found.handle) } : null;
 }
 
 /**
@@ -81,7 +85,7 @@ export async function chatGame(sql: postgres.Sql, creatorId: string): Promise<Ch
 /** A reply, and whose code it was made for: null when nobody's works. */
 export interface ChatReply {
   text: string;
-  creator: Pick<ChatCreator, 'creatorId' | 'codeId'> | null;
+  creator: Pick<ChatCreator, 'creatorId' | 'codeId' | 'channels'> | null;
 }
 
 /** What a chat bot gets for `command` with `code` now; `code` is null for what can be none. */
@@ -102,4 +106,32 @@ export async function chatReply(
     text: replies.game(creator, await chatGame(sql, creator.creatorId), preLaunch),
     creator,
   };
+}
+
+/** Somebody used a chat command. */
+export interface CommandHit {
+  codeId: string;
+  command: ChatCommand;
+  /**
+   * Whether the bot asked from the streamer's own channel. Only then is it evidence, for their
+   * activation and for unlocking invites (plan 9.8, AT-40): anybody can ask our address.
+   */
+  verified: boolean;
+  now: Date;
+}
+
+/**
+ * Counts one use of a command, per code, command and minute. A minute is verified once one of its
+ * uses is; its count has all of them, which is only good for statistics.
+ */
+export async function countCommand(
+  sql: postgres.Sql,
+  { codeId, command, verified, now }: CommandHit,
+): Promise<void> {
+  await sql`
+    INSERT INTO command_hits (code_id, command, minute, count, verified)
+    VALUES (${codeId}, ${command}, date_trunc('minute', ${now}::timestamptz), 1, ${verified})
+    ON CONFLICT (code_id, command, minute) DO UPDATE
+    SET count = command_hits.count + 1, verified = command_hits.verified OR EXCLUDED.verified
+  `;
 }

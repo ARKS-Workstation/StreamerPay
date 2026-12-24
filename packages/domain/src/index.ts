@@ -365,3 +365,10 @@ export {
   type ChatReplies,
   type ChatStreamer,
 } from './chat-replies';
+export {
+  CHAT_BOTS,
+  chatPath,
+  readNightbotChannel,
+  type ChatBot,
+  type PlatformChannel,
+} from './chat-bots';

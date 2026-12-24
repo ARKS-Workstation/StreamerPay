@@ -277,6 +277,7 @@ Migration `0037_notify_lists` (plan 9.5, 13; T36, T57; `packages/db/src/notify.t
 - **`!earn`** has the invite link of a streamer whose invites are unlocked. `canInvite` (`packages/db/src/invites.ts`) is the one place that says whose invite link works.
 - **Kept for 30 seconds** in the api's memory and nowhere else (`Cache-Control: no-store`), so that every use of a command reaches us.
 - **The limit** (`chat.reply`) is per address alone: with one per code, anybody could silence a streamer's commands.
+- **Every use is counted** in `command_hits`, per code, command and minute, once its reply has gone (`countCommand`); a use of a code that nobody can use is none. The row is `verified` once a bot asked from a channel of the streamer's, which only Nightbot tells us (`Nightbot-Channel`, read by `readNightbotChannel`): that alone is evidence, for the activation and for unlocking invites (AT-40). Nightbot does not sign the header, so somebody who knows a streamer's channel ID could forge it. Who typed a command is neither read nor kept. The application can count up and mark a row verified; it can't delete one, or move it to another minute (migration 0085).
 
 ## The job queue
 

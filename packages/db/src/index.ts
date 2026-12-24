@@ -682,4 +682,4 @@ export {
   type PageTakedown,
 } from './page-takedowns';
 export { refreshTwitchChannels, type TwitchChannelFacts } from './twitch-channels';
-export { chatReply, type ChatReply } from './chat';
+export { chatReply, countCommand, type ChatReply, type CommandHit } from './chat';
