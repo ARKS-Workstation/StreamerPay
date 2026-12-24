@@ -83,8 +83,10 @@ export function secretScrubber(
       .replace(/\b\d{1,5}:[A-Za-z0-9+/_-]{40,}={0,2}/g, '[redacted]')
       // Unsubscribe and lead tokens in links (`?t=<version>.<sealed claims>`).
       .replace(/([?&]t=)\d{1,4}\.[A-Za-z0-9_-]{40,}/g, '$1[redacted]')
-      // The device codes and refresh tokens that games hold (plan 8.2, 8.3).
+      // The device codes and refresh tokens that games hold (plan 8.2, 8.3), and any signed token:
+      // a licence token is one.
       .replace(OPAQUE_TOKEN_PATTERN, '[redacted]')
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[redacted]')
       .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@"]+@/gi, '$1[redacted]@')
       .replace(
         /"((?:[A-Za-z0-9_]*(?:_KEY|_KEYS|SECRET|Secret|secret|PASSWORD|Password|password|TOKEN|Token|token))|key|keys)":"(?:[^"\\]|\\.)*"/g,

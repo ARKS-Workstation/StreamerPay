@@ -87,7 +87,9 @@ export {
   LICENCE_TOKEN_DAYS,
   MAX_ACTIVE_DEVICES,
   OFFLINE_QUEUE_DAYS,
+  REFRESH_TOKEN_DAYS,
   USER_CODE_ALPHABET,
   USER_CODE_LENGTH,
 } from './game-api';
 export { SIGNING_PUBLIC_KEYS } from './signing-keys';
+export { licenceEnvironmentSchema, type LicenceEnvironment } from './environment';

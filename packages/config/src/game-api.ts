@@ -41,6 +41,12 @@ export const LICENCE_TOKEN_DAYS = 30;
 /** A game that is online refreshes its licence token once it is older than this (P11: a day). */
 export const LICENCE_REFRESH_AFTER_HOURS = 24;
 
+/**
+ * How long a refresh token waits to be used. Each use gives a new one, so only a game that nobody
+ * has opened online for a year has to be activated again.
+ */
+export const REFRESH_TOKEN_DAYS = 365;
+
 /** Active devices per entitlement (PROPOSED P11). The database enforces it too. */
 export const MAX_ACTIVE_DEVICES = 3;
 

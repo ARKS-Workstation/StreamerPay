@@ -5,7 +5,7 @@ import { bytea, int4multirange } from './columns';
 import { entitlements, games } from './commerce';
 import { users } from './people';
 
-/** Typed views of the game tables created by migrations/0011_payouts_game.sql and 0041. */
+/** Typed views of the game tables created by migrations/0011_payouts_game.sql, 0041 and 0042. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const id = () =>
@@ -67,6 +67,20 @@ export const licenceTokens = pgTable('licence_tokens', {
   installId: uuid('install_id').notNull(),
   issuedAt: at('issued_at').notNull().defaultNow(),
   expiresAt: at('expires_at').notNull(),
+  revokedAt: at('revoked_at'),
+});
+
+export const refreshTokens = pgTable('refresh_tokens', {
+  id: uuid('id').primaryKey(),
+  /** SHA-256 in hex: the token itself is never stored. */
+  tokenHash: text('token_hash').notNull(),
+  deviceId: uuid('device_id')
+    .notNull()
+    .references(() => devices.id),
+  issuedAt: at('issued_at').notNull(),
+  expiresAt: at('expires_at').notNull(),
+  usedAt: at('used_at'),
+  supersededAt: at('superseded_at'),
   revokedAt: at('revoked_at'),
 });
 

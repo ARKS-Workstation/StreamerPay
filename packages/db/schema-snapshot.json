@@ -413,6 +413,7 @@
         "CREATE INDEX devices_user ON public.devices USING btree (user_id, game_id)"
       ],
       "triggers": [
+        "CREATE TRIGGER devices_end_tokens AFTER UPDATE ON public.devices FOR EACH ROW WHEN (((old.removed_at IS NULL) AND ((new.removed_at IS NOT NULL) OR (new.entitlement_id IS DISTINCT FROM old.entitlement_id)))) EXECUTE FUNCTION devices_end_tokens()",
         "CREATE TRIGGER devices_limit BEFORE INSERT OR UPDATE ON public.devices FOR EACH ROW EXECUTE FUNCTION devices_limit()"
       ]
     },
@@ -1544,6 +1545,32 @@
         "CREATE TRIGGER referrals_no_truncate BEFORE TRUNCATE ON public.referrals FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()"
       ]
     },
+    "refresh_tokens": {
+      "columns": [
+        "id uuid not null",
+        "token_hash text not null",
+        "device_id uuid not null",
+        "issued_at timestamptz not null",
+        "expires_at timestamptz not null",
+        "used_at timestamptz",
+        "superseded_at timestamptz",
+        "revoked_at timestamptz"
+      ],
+      "constraints": [
+        "refresh_tokens_check: CHECK ((expires_at > issued_at))",
+        "refresh_tokens_device_id_fkey: FOREIGN KEY (device_id) REFERENCES devices(id)",
+        "refresh_tokens_pkey: PRIMARY KEY (id)",
+        "refresh_tokens_token_hash_check: CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))"
+      ],
+      "indexes": [
+        "CREATE INDEX refresh_tokens_device ON public.refresh_tokens USING btree (device_id)",
+        "CREATE INDEX refresh_tokens_expires ON public.refresh_tokens USING btree (expires_at)",
+        "CREATE UNIQUE INDEX refresh_tokens_pkey ON public.refresh_tokens USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER refresh_tokens_forward BEFORE UPDATE ON public.refresh_tokens FOR EACH ROW EXECUTE FUNCTION refresh_tokens_forward()"
+      ]
+    },
     "refunds": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1927,6 +1954,7 @@
     "definer_preconditions(text,uuid) owner=sp_definer config=search_path=public, pg_temp acl=sp_definer=X/sp_definer body=4276886584c29418906df905c7f4c761",
     "device_codes_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2328fa7f02cbf8ac11057ff8fb3970ff",
     "device_codes_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1596f06b2f23f10f75ab36d9b2f794ef",
+    "devices_end_tokens() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e7fa6f2bbe6e7d5e4787273510fa6216",
     "devices_limit() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d65cc6df257fea040489197ddb60782",
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
@@ -1943,7 +1971,7 @@
     "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=4e6de071851488adacff98b29f977bdb",
     "ledger_referral_reversal_follows_payout() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cac6f64d5a5aa222cf99f3eefb6f5c1c",
     "ledger_referrals_followed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=565e111a32f4618de62ff92e44f2074f",
-    "licence_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7044bf356060bb98207949e9e3a66216",
+    "licence_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b7b5b41bf1a989a2832b943fe990d0",
     "message_variants_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7f4c84030cb78c25fdbe6637d3f73b1d",
     "messages_nudge_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bbf0699cb3725a04d5c851d3902cde8d",
     "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=914f4c9a91eeaf4042cb765c98122a3d",
@@ -1966,6 +1994,7 @@
     "record_referral_void(uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=38953b5b6ad6a36755162e32d85938ef",
     "referral_correction_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=594448e8f3246a188d86298da8860b75",
     "referrals_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bcf05018cd6ebe592b24f5e13972c82c",
+    "refresh_tokens_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=4f1b393d5bbb9304cf979fd0a83868d3",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
@@ -1992,6 +2021,7 @@
     "sp_app DELETE overlay_tokens",
     "sp_app DELETE provider_events",
     "sp_app DELETE rate_limit_hits",
+    "sp_app DELETE refresh_tokens",
     "sp_app DELETE sessions",
     "sp_app DELETE streams",
     "sp_app DELETE support_threads",
@@ -2046,6 +2076,7 @@
     "sp_app INSERT publishers",
     "sp_app INSERT rate_limit_hits",
     "sp_app INSERT referrals",
+    "sp_app INSERT refresh_tokens",
     "sp_app INSERT refunds",
     "sp_app INSERT releases",
     "sp_app INSERT sessions",
@@ -2110,6 +2141,7 @@
     "sp_app SELECT rate_limit_hits",
     "sp_app SELECT referral_voids",
     "sp_app SELECT referrals",
+    "sp_app SELECT refresh_tokens",
     "sp_app SELECT refunds",
     "sp_app SELECT releases",
     "sp_app SELECT runtime_switches",
@@ -2216,6 +2248,9 @@
     "sp_app UPDATE provider_events(processed_at)",
     "sp_app UPDATE publishers(name)",
     "sp_app UPDATE rate_limit_hits",
+    "sp_app UPDATE refresh_tokens(revoked_at)",
+    "sp_app UPDATE refresh_tokens(superseded_at)",
+    "sp_app UPDATE refresh_tokens(used_at)",
     "sp_app UPDATE refunds",
     "sp_app UPDATE releases",
     "sp_app UPDATE runtime_switches(changed_at)",

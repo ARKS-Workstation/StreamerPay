@@ -197,6 +197,10 @@ services:
       - key: RESEND_WEBHOOK_SECRET
         type: SECRET
         scope: RUN_TIME
+      # Signs licence tokens (plan 8.3). Empty until the key ceremony: the game API is off until then.
+      - key: LICENCE_SIGNING_KEY
+        type: SECRET
+        scope: RUN_TIME
 workers:
   - name: worker
     github:

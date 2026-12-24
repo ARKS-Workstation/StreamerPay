@@ -28,6 +28,7 @@ import {
   idempotencyPruneJob,
   providerEventPruneJob,
   rateLimitPruneJob,
+  refreshTokenPruneJob,
   sessionPruneJob,
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
@@ -114,6 +115,7 @@ await registerJobs(
     providerEventPruneJob(sql),
     idempotencyPruneJob(sql),
     deviceCodePruneJob(sql),
+    refreshTokenPruneJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,

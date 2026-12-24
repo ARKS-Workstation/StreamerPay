@@ -11,6 +11,7 @@ import {
   TERMS_VERSION,
   baseEnvironmentSchema,
   gameTerms,
+  licenceEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
@@ -217,6 +218,38 @@ describe('environment', () => {
     expect(() =>
       loadEnvironment(baseEnvironmentSchema, { ...valid, APP_ENV: 'production' }),
     ).toThrow(/PUBLIC_ORIGIN is missing/);
+  });
+});
+
+describe('the licence signing key (plan 8.3)', () => {
+  const problems = (source: Record<string, string>) => {
+    try {
+      loadEnvironment(licenceEnvironmentSchema, source);
+      return [];
+    } catch (error) {
+      return (error as EnvironmentError).problems;
+    }
+  };
+
+  it('may be missing, or empty as App Platform sends it before the key ceremony', () => {
+    for (const APP_ENV of ['development', 'test', 'staging', 'production']) {
+      expect(problems({ APP_ENV })).toEqual([]);
+      expect(problems({ APP_ENV, LICENCE_SIGNING_KEY: '' })).toEqual([]);
+    }
+  });
+
+  it('has the form the key tool prints, and is never echoed', () => {
+    // The start of a key, as someone could cut it short while copying.
+    const body = Buffer.from('not a real key, only its shape').toString('base64');
+    expect(
+      problems({ APP_ENV: 'production', LICENCE_SIGNING_KEY: `licence-1a2b3c4d5e6f:${body}` }),
+    ).toEqual([]);
+    for (const value of [body, `licence-1a2b3c4d5e6f:${body}\n`, `licence key:${body}`, 'x:']) {
+      const [problem, ...rest] = problems({ APP_ENV: 'production', LICENCE_SIGNING_KEY: value });
+      expect(rest).toEqual([]);
+      expect(problem).toMatch(/^LICENCE_SIGNING_KEY is malformed: a licence key as/);
+      expect(problem).not.toContain(body);
+    }
   });
 });
 

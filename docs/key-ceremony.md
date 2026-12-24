@@ -52,7 +52,7 @@ Two founders make the company's signing keys together, once before the first gam
    pnpm --silent release-cli keys licence-secret --key /media/a-current/keys/licence-1a2b3c4d5e6f.private.pem | pbcopy
    ```
 
-   Paste it into `LICENCE_SIGNING_KEY` in App Platform, marked as encrypted. Then copy something else, so it does not stay on the clipboard.
+   Paste it into `LICENCE_SIGNING_KEY` in App Platform, marked as encrypted. Then copy something else, so it does not stay on the clipboard. The `api` refuses to start with a key that is not in the list of step 7, so deploy that commit first. Its log then says `serving the game API` and names the key's ID.
 
 9. Each founder takes their two sticks to a different building, and keeps the current and the next one apart. Note the date, who was there, the four key IDs and where each stick is, in the company's records.
 

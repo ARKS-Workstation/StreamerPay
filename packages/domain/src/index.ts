@@ -195,3 +195,14 @@ export {
   type OpaqueTokenKind,
 } from './opaque-tokens';
 export { cleanDeviceName, newUserCode, readUserCode } from './activation';
+export {
+  LicenceTokenError,
+  loadLicenceKeys,
+  signLicenceToken,
+  verifyLicenceToken,
+  type LicenceKeys,
+  type LicenceTokenCheck,
+  type LicenceTokenRefusal,
+  type LicenceTokenVerdict,
+  type NewLicenceToken,
+} from './licence-tokens';

@@ -373,6 +373,24 @@ export const twitchEnvironmentSchema = z
 
 export type TwitchEnvironment = z.infer<typeof twitchEnvironmentSchema>;
 
+/**
+ * What the game API signs licence tokens with (plan 8.3). The key comes from the key ceremony
+ * (docs/key-ceremony.md). Until it is set, the api runs without the game API. `loadLicenceKeys` in
+ * `@sp/domain` reads the key itself.
+ */
+export const licenceEnvironmentSchema = z.object({
+  APP_ENV: appEnv,
+  LICENCE_SIGNING_KEY: z
+    .string()
+    .regex(
+      /^[A-Za-z0-9_.-]{1,64}:[A-Za-z0-9+/]+={0,2}$/,
+      'a licence key as `release-cli keys licence-secret` prints it',
+    )
+    .optional(),
+});
+
+export type LicenceEnvironment = z.infer<typeof licenceEnvironmentSchema>;
+
 /** Google sign-in; its redirect URL is `${PUBLIC_ORIGIN}/auth/google/callback`. */
 export const googleEnvironmentSchema = z
   .object({

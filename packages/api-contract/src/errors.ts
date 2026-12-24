@@ -40,9 +40,9 @@ export const GAME_ERRORS = {
     status: 400,
     message: 'This code or token no longer works. Activate the game again.',
     meaning:
-      'RFC 6749. The device code or refresh token is unknown, already used, revoked, or belongs to ' +
-      'another install. Start a new activation. A licence token the game holds still lets the ' +
-      'player play until it expires.',
+      'RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or ' +
+      'belongs to another install. Start a new activation. A licence token the game holds still ' +
+      'lets the player play until it expires.',
   },
   licence_required: {
     status: 401,

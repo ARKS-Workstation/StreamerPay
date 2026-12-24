@@ -1,4 +1,9 @@
-import { baseEnvironmentSchema, loadEnvironment, publicOrigin } from '@sp/config';
+import {
+  baseEnvironmentSchema,
+  licenceEnvironmentSchema,
+  loadEnvironment,
+  publicOrigin,
+} from '@sp/config';
 import {
   createRateLimiter,
   createSessionStore,
@@ -8,11 +13,12 @@ import {
   RESEND_EVENT_JOB,
   RESEND_EVENT_POLICY,
 } from '@sp/db';
-import { createLogger, loadKeyrings, rateLimitHash } from '@sp/domain';
+import { createLogger, loadKeyrings, loadLicenceKeys, rateLimitHash } from '@sp/domain';
 import { isSvixSecret, reportError, startSentry } from '@sp/integrations';
 import postgres from 'postgres';
 import { z } from 'zod';
 
+import { gameApi } from './game';
 import { startJobQueue } from './queue';
 import { resendWebhook } from './resend-webhook';
 import { buildServer } from './server';
@@ -38,6 +44,7 @@ if (env.RESEND_WEBHOOK_SECRET && !isSvixSecret(env.RESEND_WEBHOOK_SECRET)) {
 }
 
 const keyrings = loadKeyrings();
+const licenceKeys = loadLicenceKeys(loadEnvironment(licenceEnvironmentSchema));
 // Through App Platform's connection pool (PgBouncer, transaction mode): no prepared statements (3.6).
 // TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
 const sql = postgres(env.DATABASE_URL, {
@@ -77,8 +84,20 @@ const app = buildServer({
     if (resendSecret) resendWebhook({ sql, queue, secret: resendSecret })(scope);
   },
   publicOrigin: publicOrigin(env),
+  ...(licenceKeys
+    ? {
+        game: gameApi({
+          sql,
+          sealing: keyrings.sealing,
+          publicOrigin: publicOrigin(env),
+          keys: licenceKeys,
+        }),
+      }
+    : {}),
   ...(sentry ? { reportError } : {}),
 });
+if (licenceKeys) app.log.info({ licenceKey: licenceKeys.key.kid }, 'serving the game API');
+else app.log.warn('LICENCE_SIGNING_KEY is not set: the game API is off (docs/key-ceremony.md)');
 
 const shutdown = async () => {
   await app.close();

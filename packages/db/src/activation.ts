@@ -17,6 +17,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import type { LicenceKind } from './licences';
 import type { RateLimiter } from './rate-limit';
 import type { GAME_PLATFORMS } from './schema/game';
 
@@ -352,8 +353,6 @@ export async function approveActivation(
   });
 }
 
-type LicenceKind = 'purchase' | 'creator' | 'playtest' | 'review';
-
 /**
  * Which copy a person activates who has more than one: a creator's shows the badge, a bought one
  * counts playtime for a refund, and the others are lent.
@@ -387,8 +386,8 @@ async function lockCode(tx: postgres.TransactionSql, id: string): Promise<CodeRo
 }
 
 /**
- * Removes one of a person's devices and frees its place. It has to activate again. Returns false
- * when they have no such device, or it was removed already.
+ * Removes one of a person's devices and frees its place. Its tokens end with it, so it has to
+ * activate again. Returns false when they have no such device, or it was removed already.
  */
 export async function removeDevice(
   sql: postgres.Sql,

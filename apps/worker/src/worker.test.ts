@@ -12,6 +12,7 @@ import {
   deviceCodePruneJob,
   idempotencyPruneJob,
   rateLimitPruneJob,
+  refreshTokenPruneJob,
   sessionPruneJob,
 } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
@@ -151,6 +152,32 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     await prune.handler({}, { log } as unknown as JobContext);
     const left = await db.sql<{ user_code: string }[]>`SELECT user_code FROM device_codes`;
     expect(left.map((row) => row.user_code)).toEqual(['CCCCCCCC']);
+  });
+
+  it('prunes refresh tokens once they have expired (plan 8.3), daily', async () => {
+    const [device] = await db.sql<{ id: string }[]>`
+      WITH person AS (
+        INSERT INTO users (email, email_normalized)
+        VALUES ('refresh@example.test', 'refresh@example.test') RETURNING id
+      ), licence AS (
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT person.id, games.id, 'playtest' FROM person, games WHERE slug = 'horror'
+        RETURNING id, user_id, game_id
+      )
+      INSERT INTO devices (entitlement_id, user_id, game_id, install_id, platform, device_name)
+      SELECT id, user_id, game_id, gen_random_uuid(), 'windows', 'PC' FROM licence RETURNING id
+    `;
+    await db.sql`
+      INSERT INTO refresh_tokens (id, token_hash, device_id, issued_at, expires_at)
+      SELECT gen_random_uuid(), repeat(letter, 64), ${device?.id ?? ''},
+             now() + ends - interval '365 days', now() + ends
+      FROM (VALUES ('a', interval '-1 minute'), ('b', interval '1 minute')) AS token (letter, ends)
+    `;
+    const prune = refreshTokenPruneJob(db.sql);
+    expect(prune.cron).toBe('33 4 * * *');
+    await prune.handler({}, { log } as unknown as JobContext);
+    const left = await db.sql<{ token_hash: string }[]>`SELECT token_hash FROM refresh_tokens`;
+    expect(left.map((row) => row.token_hash)).toEqual(['b'.repeat(64)]);
   });
 
   it('prunes sessions that ended more than 30 days ago, daily', async () => {

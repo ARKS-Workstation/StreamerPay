@@ -37,6 +37,11 @@ export const ROUTE_LIMITS = {
   // Over it, a poll gets slow_down, not rate_limited. How fast one device code may be polled
   // (RFC 8628) is kept on its own row, `device_codes.last_polled_at`, to the second.
   'device_code.poll': { ip: { limit: 600, windowSeconds: 60 } },
+  // A game refreshes about once a day. The account is its install.
+  'token.refresh': {
+    ip: { limit: 300, windowSeconds: 60 },
+    account: { limit: 20, windowSeconds: 3600 },
+  },
   // Each lookup spends YouTube quota (10.2), one or two units.
   'channel_link.find': {
     ip: { limit: 60, windowSeconds: 3600 },

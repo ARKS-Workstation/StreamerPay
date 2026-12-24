@@ -4,6 +4,7 @@ import {
   pruneIdempotency,
   pruneProviderEvents,
   pruneRateLimitHits,
+  pruneRefreshTokens,
   pruneSessions,
   pruneWebauthnChallenges,
 } from '@sp/db';
@@ -96,5 +97,18 @@ export const deviceCodePruneJob = (sql: postgres.Sql) =>
     handler: async (_payload, context) => {
       const deleted = await pruneDeviceCodes(sql);
       context.log.info({ deleted }, 'pruned expired activation codes');
+    },
+  });
+
+/** Deletes refresh tokens once they have expired (plan 8.3), daily at 04:33 UTC. */
+export const refreshTokenPruneJob = (sql: postgres.Sql) =>
+  defineJob<Record<string, never>>({
+    name: 'refresh-token-prune',
+    cron: '33 4 * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 300,
+    handler: async (_payload, context) => {
+      const deleted = await pruneRefreshTokens(sql);
+      context.log.info({ deleted }, 'pruned expired refresh tokens');
     },
   });

@@ -44,11 +44,11 @@ export interface LicenceHolder {
   installId: string;
 }
 
-/** Checks the licence token of a request, or throws the contract's error for what is wrong. */
-export type LicenceReader = (
-  request: FastifyRequest,
-  operation: GameOperation,
-) => Promise<LicenceHolder | null>;
+/**
+ * Reads the licence token of a request: whose it is, null when there is none, or the contract's
+ * error for one that does not hold. What an operation then asks of it is the scope's work.
+ */
+export type LicenceReader = (request: FastifyRequest) => Promise<LicenceHolder | null>;
 
 type Operation<Id extends GameOperationId> = (typeof GAME_OPERATIONS)[Id];
 
@@ -102,7 +102,8 @@ export const GAME_BODY_LIMIT = 1_048_576;
  * every one of them:
  *
  * - strict JSON: the types in a body are never converted, and the contract's error codes;
- * - the licence token check, before the body is read;
+ * - the licence token check, before the body is read, and that the licence is of the kind and for
+ *   the game the request is about;
  * - for a POST, the `Idempotency-Key` (plan 8.1, 4.2): one transaction holds the key, the answer
  *   and all the handler wrote, and a repeat gets the first answer byte for byte;
  * - `Cache-Control: no-store`, since answers hold tokens.
@@ -149,11 +150,11 @@ export function gameScope({ sql, sealing, readLicence, operations }: GameScopeOp
             response: { 200: response },
           },
           onRequest: async (request) => {
-            if (operation.auth !== 'none' && readLicence) {
-              request.licence = await readLicence(request, operation);
-            }
+            if (operation.auth === 'none' || !readLicence) return;
+            request.licence = await readLicence(request);
+            requireLicence(operation, request.licence);
           },
-          preHandler: [...(route.before ?? [])],
+          preHandler: [requireOwnGame, ...(route.before ?? [])],
           handler: async (request, reply) => {
             if (method === 'GET') {
               const result = await call(request, sql);
@@ -178,6 +179,22 @@ export function gameScope({ sql, sealing, readLicence, operations }: GameScopeOp
       },
     });
   };
+}
+
+function requireLicence({ auth }: GameOperation, licence: LicenceHolder | null): void {
+  if (!licence && auth !== 'licence_optional') throw gameError('licence_required');
+  if (auth === 'creator_licence' && licence?.kind !== 'creator') {
+    throw gameError('wrong_licence_kind');
+  }
+}
+
+/** A licence is for one game, wherever the request names it: in its path or in its body. */
+async function requireOwnGame(request: FastifyRequest): Promise<void> {
+  const { licence } = request;
+  if (!licence) return;
+  for (const named of [request.params, request.body] as ({ game?: string } | undefined)[]) {
+    if (named?.game !== undefined && named.game !== licence.game) throw gameError('wrong_game');
+  }
 }
 
 const IdempotencyHeaders = Type.Object({

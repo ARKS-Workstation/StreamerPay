@@ -298,3 +298,13 @@ export {
   type UserCodeResult,
   type WaitingActivation,
 } from './activation';
+export {
+  giveFirstLicence,
+  pruneRefreshTokens,
+  readTokenLicence,
+  refreshLicence,
+  type GivenLicence,
+  type LicenceKind,
+  type LicenceResult,
+  type TokenLicence,
+} from './licences';

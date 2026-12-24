@@ -258,8 +258,19 @@ Migration `0041_device_activation` (plan 8.2, 8.3, P11). A player activates a ga
 - **Approval.** `approveActivation` (`@sp/db`) picks the licence, writes it on the code, and gives the install one of the licence's places in `devices`, all in one transaction. The code's licence and approver never change after that.
 - **At most 3 devices.** The `devices_limit` trigger locks the licence, then counts, so two approvals at once cannot both take the last place. The number is `MAX_ACTIVE_DEVICES` in `@sp/config`; changing it takes a migration too, and a test compares the two.
 - **One row per install and game.** A removed device keeps its row (`removed_at`). An install that is activated again, by anyone, gets the same row back, under the new licence.
-- **Lock order.** The code, then the licence, then the device. Keep to it in new code, and requests wait for each other instead of deadlocking.
+- **Lock order.** The code, then the licence, then the device, then its tokens. Keep to it in new code, and requests wait for each other instead of deadlocking.
 - The worker's `device-code-prune` job deletes codes a day after they expired, hourly.
+
+Migration `0042_refresh_tokens` (plan 8.3, P11). An approved device gets a licence token (a signed JWT, good for 30 days without a connection) and a refresh token, which it exchanges for the next pair. `giveFirstLicence`, `refreshLicence` and `readTokenLicence` are in `packages/db/src/licences.ts`; the api signs and checks (`apps/api/src/game/licences.ts`).
+
+- **What is stored.** `licence_tokens` has the ID, key ID and dates of each licence token, never the token. `refresh_tokens` has a SHA-256 of each refresh token, and when it was first used, superseded or revoked. A trigger lets each of those be set once.
+- **Rotation.** Each refresh gives a new refresh token. The one before goes on working until another token of the device is used for the first time, which then supersedes the rest. So a game that never got its answer asks again, and two refreshes at once both succeed.
+- **Theft.** A superseded token that is used means that two copies are about, and nobody can tell whose is whose. Every refresh and licence token of the device ends, the api logs a warning with the device's ID, and the player activates the game again. The device keeps its place.
+- **A device that is removed**, or that someone else activates, loses its tokens in the same statement: the `devices_end_tokens` trigger does it, whichever code changed the row.
+- **A licence that ends or is on hold** has its tokens refused, not revoked. `entitlements.status` is read at every request, so a failed refund or a won dispute (plan 5.5, 6.7) that makes it `active` again gives the player everything back.
+- **Races.** Whoever gives a token holds the licence `FOR SHARE`, and so does the trigger on `licence_tokens`. A refund at the same moment comes either before, and there is no token, or after, and the token is refused.
+- **Last seen.** Every request with a good licence token moves `devices.last_seen` on, at most once a minute.
+- The worker's `refresh-token-prune` job deletes refresh tokens once they have expired, a year after they were given, daily. Rows of `licence_tokens` stay: offline play and refunds are checked against them.
 
 ## Backups and the restore drill
 

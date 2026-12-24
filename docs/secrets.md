@@ -28,6 +28,24 @@ Each is read only from the environment by the integration that needs it, and red
 - `RESEND_WEBHOOK_SECRET`: the Svix signing secret (`whsec_...`) of Resend's webhook, which `POST /webhooks/resend` checks (`verifySvix`). The api serves that route only when it is set, and staging and production refuse to start without it.
 - `RESEND_API_KEY`: sending email through Resend (`resendTransport`). Without it, development and tests use the in-memory transport, and staging and production refuse to start (`emailTransportFor`).
 
+## Licence signing key
+
+`LICENCE_SIGNING_KEY` (api only): the private key that signs licence tokens (plan 8.3, `loadLicenceKeys` in `@sp/domain`), as `<key ID>:<base64 of the PKCS#8 key>`. It comes from the key ceremony (docs/key-ceremony.md), which also has the steps to rotate it. Redacted from logs by name and by value.
+
+- Without it the api starts, and serves everything but the game API (`/v1/game`), with a warning in its log.
+- Staging and production refuse to start with a key that is not the current or the next licence key of `packages/config/signing-keys.json`, since no game would accept its tokens, or with a published test key.
+- Both use the same key. Their tokens differ in `iss` (`streamerpay` on production, `streamerpay-staging` on staging), so neither accepts the other's.
+- Development can use the test key that `sdks/conformance` publishes. Everyone has it, so its tokens are good for nothing else:
+
+  ```bash
+  export LICENCE_SIGNING_KEY="$(node -e '
+    const { keys } = require("./sdks/conformance/vectors/TEST-keys.json");
+    const { kid, jwk } = keys.find((key) => key.kid === "TEST-licence-current");
+    const key = require("node:crypto").createPrivateKey({ key: jwk, format: "jwk" });
+    console.log(kid + ":" + key.export({ type: "pkcs8", format: "der" }).toString("base64"));
+  ')"
+  ```
+
 ## Email settings
 
 Every service that sends email reads these (`emailEnvironmentSchema` in `@sp/config`, plan 3.7), the worker included (founder alerts are email). The owners provide them with the email domain (M0.37).
@@ -83,7 +101,7 @@ The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp
 Each value is a comma-separated list of `<version>:<base64 key>` entries. The highest version is current: new hashes and sealed values use it, and each row stores its key version next to the hash or ciphertext.
 
 - **Hashes.** `hashIp()` and `hashAccount()` canonicalize first and separate the two purposes, so they never share a hash. An IPv4-mapped IPv6 address hashes as IPv4. A bank account is an IBAN (electronic form, the paper "IBAN " prefix dropped, the mod-97 check required) or a domestic number with its country and bank identifier, since a domestic number is unique only within its bank. Keys must be random: an all-zero or repeating key is refused. `ipHashCandidates()` gives the hash under every kept version, for matching rows written under last month's key.
-- **Sealing.** `seal()` writes `nonce (12 bytes) || ciphertext || tag (16 bytes)` and binds a context string (for example `bank_details:<creator id>:<version>` or `reply:<id>`) as associated data, so a ciphertext copied to another row does not open. `open()` fails on any tampering.
+- **Sealing.** `seal()` writes `nonce (12 bytes) || ciphertext || tag (16 bytes)` and binds a context string (for example `bank_details:<creator id>:<version>` or `reply:<id>`) as associated data, so a ciphertext copied to another row does not open. `open()` fails on any tampering. The answers that the game API keeps for repeated requests are sealed the same way and deleted after a day, so they never hold a version back for longer.
 
 To rotate, generate a key and put the new entry first:
 

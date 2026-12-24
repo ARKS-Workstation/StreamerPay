@@ -43,10 +43,10 @@ const LICENCE: LicenceHolder = {
 };
 const OTHER: LicenceHolder = { ...LICENCE, entitlementId: randomUUID() };
 
-/** Stands in for the token check of M3a.9: `Bearer other` is another licence. */
+/** Stands in for the token check, which has its own tests: `Bearer other` is another licence. */
 const readLicence: LicenceReader = async (request) => {
   const { authorization } = request.headers;
-  if (!authorization) return Promise.reject(gameError('licence_required'));
+  if (!authorization) return null;
   return authorization === 'Bearer other' ? OTHER : LICENCE;
 };
 
@@ -430,6 +430,57 @@ describe('the scope (plan 8.1)', () => {
     await send(app, 'sendEvents');
     expect(seen).toEqual([LICENCE.entitlementId, 1]);
     await app.close();
+  });
+
+  it('asks of each operation the licence that the contract says (plan 8.2 Auth)', async () => {
+    let holder: LicenceHolder | null = null;
+    const codes: Partial<Record<GameOperationId, (string | undefined)[]>> = {};
+    for (const id of GAME_OPERATION_IDS) {
+      const app = buildServer({
+        logLevel: 'silent',
+        game: {
+          sql,
+          sealing,
+          readLicence: async () => holder,
+          operations: (api) =>
+            api.on(id, { handle: async () => gameError('release_not_found') as never }),
+        },
+      });
+      const { method, url, body } = example(id);
+      codes[id] = [];
+      // None at all; one of the wrong kind; one for another game; the right one.
+      for (holder of [
+        null,
+        { ...LICENCE, kind: 'playtest' as const },
+        { ...LICENCE, game: 'cozy' },
+        LICENCE,
+      ]) {
+        const answer = await app.inject({ method, url, ...(body ? { payload: body } : {}) });
+        const { error } = answer.json<{ error?: { code: string } }>();
+        codes[id].push(error?.code === 'release_not_found' ? 'reached' : error?.code);
+      }
+      await app.close();
+    }
+    const anyone = ['reached', 'reached', 'reached', 'reached'];
+    const owner = ['licence_required', 'reached', 'reached', 'reached'];
+    const ownerOfThatGame = ['licence_required', 'reached', 'wrong_game', 'reached'];
+    const creator = ['licence_required', 'wrong_licence_kind', 'reached', 'reached'];
+    expect(codes).toEqual({
+      createDeviceCode: anyone,
+      exchangeDeviceCode: anyone,
+      refreshLicence: anyone,
+      getManifest: ownerOfThatGame,
+      createDownload: ownerOfThatGame,
+      startSession: owner,
+      sendHeartbeat: owner,
+      endSession: owner,
+      uploadOfflineSessions: owner,
+      sendEvents: owner,
+      // Works without a licence, and never with that of another game.
+      reportCrash: ['reached', 'reached', 'wrong_game', 'reached'],
+      getCreatorBadge: creator,
+      getCreatorBadgeEvents: creator,
+    });
   });
 
   it('runs the limits first, for a repeat too', async () => {

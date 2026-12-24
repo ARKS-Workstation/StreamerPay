@@ -8,6 +8,7 @@ import {
   LICENCE_TOKEN_DAYS,
   MAX_ACTIVE_DEVICES,
   OFFLINE_QUEUE_DAYS,
+  REFRESH_TOKEN_DAYS,
 } from '@sp/config';
 import { Type, type Static, type TObject, type TSchema } from 'typebox';
 
@@ -176,6 +177,9 @@ export const GAME_OPERATIONS = {
         'still works until the new one is used, so a lost answer costs nothing.',
       '- An old refresh token used after that means someone has a copy. The server then ends ' +
         'every token of this device, and the game has to be activated again.',
+      '- So read the refresh token from where it is stored right before you send it: another ' +
+        'window of the game on the same device may have replaced it.',
+      `- A refresh token that nobody uses for ${REFRESH_TOKEN_DAYS} days expires.`,
       '- Any failure leaves the licence token the game already holds as it is: the player can ' +
         'play until it expires.',
     ].join('\n'),

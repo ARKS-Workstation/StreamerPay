@@ -70,6 +70,7 @@ delete or re-sign an old manifest.
   between are retried by Resend.
 - **Database logins**: reset the password with `doctl databases user reset`, set the new URL as the
   secret, deploy.
+- **Signing keys** (`LICENCE_SIGNING_KEY`, releases): docs/key-ceremony.md, "Rotation".
 - **A leaked session or a lost or stolen founder passkey**: from the console, any owner can
   - revoke the passkey (`POST /console/api/founders/<id>/passkeys/<passkey>/revoke` with a reason;
     `GET /console/api/founders/<id>/passkeys` lists them by name). This also ends every session of
