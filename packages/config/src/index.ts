@@ -132,3 +132,4 @@ export {
 } from './environment';
 export { YOUTUBE_ALERT_UNITS, YOUTUBE_DAILY_UNITS, YOUTUBE_MONITORING_UNITS } from './youtube';
 export { RETENTION_DAYS, YOUTUBE_REFRESH_DAYS } from './retention';
+export { SHORT_MAX_SECONDS } from './youtube';

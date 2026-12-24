@@ -1,12 +1,13 @@
 import { YOUTUBE_MONITORING_UNITS, type YouTubeMonitoringEnvironment } from '@sp/config';
 import { youTubeMeter, type Alerter } from '@sp/db';
 import type { Logger } from '@sp/domain';
-import { webSubCallbacks, webSubHub, youTubeApi } from '@sp/integrations';
+import { linkChecker, shortsPage, webSubCallbacks, webSubHub, youTubeApi } from '@sp/integrations';
 import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 
 import { enqueue, type JobDefinition } from './jobs';
 import { webSubSyncJob } from './websub';
+import { linkCheckJob } from './youtube-links';
 import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob, youTubeNoticePruneJob } from './youtube-notices';
 import { youTubeRefreshJob } from './youtube-refresh';
@@ -16,6 +17,8 @@ export interface YouTubeMonitoringDeps {
   env: YouTubeMonitoringEnvironment;
   /** PUBLIC_ORIGIN, whose `/webhooks/youtube` the hub delivers to. */
   origin: string;
+  /** `ourHosts` in @sp/config: a link to one of them is a link to us. */
+  ourHosts: readonly string[];
   sql: postgres.Sql;
   boss: PgBoss;
   alerter: Alerter;
@@ -30,6 +33,7 @@ export interface YouTubeMonitoringDeps {
 export function youTubeJobs({
   env,
   origin,
+  ourHosts,
   sql,
   boss,
   alerter,
@@ -62,6 +66,11 @@ export function youTubeJobs({
     webSubSyncJob({ sql, hub: webSubHub(), alerter, callbacks, secret }),
     youTubeLiveJob({ sql, youTube }),
     uploadPollJob({ sql, youTube }),
+    linkCheckJob({
+      ...{ sql, youTube, ourHosts },
+      opensAsShort: shortsPage(),
+      follow: linkChecker({ ourHosts }),
+    }),
     youTubeRefreshJob({ sql, youTube, alerter }),
     youTubeNoticePruneJob(sql),
   ];

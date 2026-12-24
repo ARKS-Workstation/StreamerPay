@@ -155,6 +155,24 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     expect(waits).toEqual([]);
   });
 
+  it('has the links under a video looked at again after an edit', async () => {
+    const links = async () => {
+      const [row] = await db.sql`
+        SELECT links_due_at AS due, links_looks AS looks FROM videos
+        WHERE platform_video_id = ${VIDEO}
+      `;
+      return row;
+    };
+    host();
+    await run(await store(VIDEO));
+    expect(await links()).toEqual({ due: NOW, looks: 0 });
+    await db.sql`UPDATE videos SET links_due_at = now() + interval '20 days', links_looks = 4`;
+    host({ description: 'Get it: https://streamerpay.example/c/mossyrook' });
+    later(30);
+    await run(await store(VIDEO));
+    expect(await links()).toEqual({ due: now, looks: 0 });
+  });
+
   it('asks nothing about a video that is gone and never was ours', async () => {
     const eventId = await store({ videoId: VIDEO, gone: true });
     await run(eventId);

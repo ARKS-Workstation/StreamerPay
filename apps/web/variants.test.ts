@@ -59,6 +59,7 @@ describe('variant review routes (plan 11.6)', () => {
   beforeAll(async () => {
     vi.stubEnv('APP_ENV', 'test');
     vi.stubEnv('PUBLIC_ORIGIN', ORIGIN);
+    vi.stubEnv('OUR_HOSTS', 'play.example');
     vi.stubEnv('COMPANY_LEGAL_NAME', 'StreamerPay Games AB');
     vi.stubEnv('COMPANY_POSTAL_ADDRESS', 'Storgatan 1, 111 22 Stockholm, Sweden');
     vi.stubEnv('COMPANY_CONTACT_EMAIL', 'hello@streamerpay.example');
@@ -129,6 +130,17 @@ describe('variant review routes (plan 11.6)', () => {
       );
       expect({ signature, status: response.status }).toEqual({ signature, status: 400 });
     }
+  });
+
+  it('lets a draft link to any host of ours, and to no other', async () => {
+    const approve = async (step: string, host: string) => {
+      const id = await draft(step, `See https://${host}/join first.\n\nSecond paragraph.`);
+      const body = { signature: 'Alex', reason: 'Go' };
+      return (await routes().approve(post(`/console/api/variants/${id}/approve`, body), id)).status;
+    };
+    expect(await approve('linked_site', 'streamerpay.example')).toBe(200);
+    expect(await approve('linked_second', 'play.example')).toBe(200);
+    expect(await approve('linked_other', 'another.example')).toBe(422);
   });
 
   it('caps a step at three approved, and retiring one frees its slot', async () => {

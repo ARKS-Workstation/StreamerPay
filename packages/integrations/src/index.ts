@@ -173,6 +173,7 @@ export {
 } from './claude';
 export { classifyReply, REPLY_TASK, type ReplyToSort } from './reply-classifier';
 export {
+  isOurSite,
   linkChecker,
   type LinkCheck,
   type LinkChecker,
@@ -204,3 +205,4 @@ export {
   type NoticedVideo,
   type YouTubeNotice,
 } from './youtube-notice';
+export { shortsPage, type ShortsPage, type ShortsPageSettings } from './youtube-shorts';

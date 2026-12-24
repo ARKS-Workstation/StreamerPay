@@ -19,6 +19,7 @@ const jobsWith = (env: Parameters<typeof youTubeJobs>[0]['env'], origin: string)
   const jobs = youTubeJobs({
     env,
     origin,
+    ourHosts: ['staging.example'],
     // None is used until a job runs.
     sql: undefined as unknown as postgres.Sql,
     boss: undefined as unknown as PgBoss,
@@ -40,8 +41,8 @@ describe('switching YouTube monitoring on (plan 10.2)', () => {
   it('runs with the API key, the hub’s secret and an address it can reach', () => {
     const { names, lines } = jobsWith(FULL, 'https://staging.example');
     expect(names).toEqual([
-      ...['websub-sync', 'youtube-live-check', 'youtube-notice', 'youtube-notice-prune'],
-      ...['youtube-refresh', 'youtube-upload-poll'],
+      ...['websub-sync', 'youtube-link-check', 'youtube-live-check', 'youtube-notice'],
+      ...['youtube-notice-prune', 'youtube-refresh', 'youtube-upload-poll'],
     ]);
     expect(lines).toBe('');
   });

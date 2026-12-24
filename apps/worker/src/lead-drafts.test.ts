@@ -1,9 +1,9 @@
+import { ourHosts } from '@sp/config';
 import { migrate } from '@sp/db';
 import {
   checkVariant,
   LEAD_DRAFTS,
   LeadNote,
-  ourHostsFor,
   recipientSlotValues,
   renderEmail,
   SIGN_IN_BUTTON,
@@ -70,7 +70,7 @@ describe('the lead drafts (M1a.15, M1b.6)', () => {
       };
       expect({
         step: row.step,
-        problems: checkVariant(variant, { ourHosts: ourHostsFor(ORIGIN) }),
+        problems: checkVariant(variant, { ourHosts: ourHosts({ PUBLIC_ORIGIN: ORIGIN }) }),
       }).toEqual({ step: row.step, problems: [] });
     }
   });

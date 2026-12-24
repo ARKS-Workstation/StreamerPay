@@ -2011,7 +2011,10 @@
         "evidence jsonb not null",
         "link_status text not null default 'unknown'::text",
         "refreshed_at timestamptz not null default now()",
-        "platform_channel_id text not null"
+        "platform_channel_id text not null",
+        "links_due_at timestamptz not null default now()",
+        "links_looks int2 not null default 0",
+        "code_in_text bool"
       ],
       "constraints": [
         "videos_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
@@ -2019,15 +2022,18 @@
         "videos_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
         "videos_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "videos_link_status_check: CHECK ((link_status = ANY (ARRAY['unknown'::text, 'ok'::text, 'missing'::text, 'fixed'::text])))",
+        "videos_links_looks_check: CHECK ((links_looks >= 0))",
         "videos_pkey: PRIMARY KEY (id)",
         "videos_platform_channel_id_check: CHECK ((platform_channel_id ~ '^UC[A-Za-z0-9_-]{22}$'::text))",
         "videos_platform_check: CHECK ((platform = 'youtube'::text))",
         "videos_platform_platform_video_id_key: UNIQUE (platform, platform_video_id)",
-        "videos_platform_video_id_check: CHECK ((platform_video_id <> ''::text))"
+        "videos_platform_video_id_check: CHECK ((platform_video_id <> ''::text))",
+        "videos_short_links: CHECK (\nCASE\n    WHEN is_short THEN (link_status = 'unknown'::text)\n    ELSE (code_in_text IS NULL)\nEND)"
       ],
       "indexes": [
         "CREATE INDEX videos_channel ON public.videos USING btree (platform_channel_id)",
         "CREATE INDEX videos_creator ON public.videos USING btree (creator_id, published_at)",
+        "CREATE INDEX videos_links_due ON public.videos USING btree (links_due_at)",
         "CREATE UNIQUE INDEX videos_pkey ON public.videos USING btree (id)",
         "CREATE UNIQUE INDEX videos_platform_platform_video_id_key ON public.videos USING btree (platform, platform_video_id)"
       ],
@@ -2607,12 +2613,15 @@
     "sp_app UPDATE suppressions(reason)",
     "sp_app UPDATE suppressions(source)",
     "sp_app UPDATE users",
+    "sp_app UPDATE videos(code_in_text)",
     "sp_app UPDATE videos(creator_id)",
     "sp_app UPDATE videos(duration_seconds)",
     "sp_app UPDATE videos(evidence)",
     "sp_app UPDATE videos(game_id)",
     "sp_app UPDATE videos(is_short)",
     "sp_app UPDATE videos(link_status)",
+    "sp_app UPDATE videos(links_due_at)",
+    "sp_app UPDATE videos(links_looks)",
     "sp_app UPDATE videos(published_at)",
     "sp_app UPDATE videos(refreshed_at)",
     "sp_app UPDATE videos(title)",

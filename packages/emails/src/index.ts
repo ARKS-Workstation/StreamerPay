@@ -29,7 +29,6 @@ export {
 } from './slots';
 export {
   checkDraft,
-  ourHostsFor,
   type DraftCheckOptions,
   type DraftProblem,
   type DraftProblemKind,

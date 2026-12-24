@@ -12,3 +12,6 @@ export const YOUTUBE_ALERT_UNITS = YOUTUBE_DAILY_UNITS * 0.8;
  * people who are signing up, which nothing may stop.
  */
 export const YOUTUBE_MONITORING_UNITS = YOUTUBE_DAILY_UNITS * 0.9;
+
+/** A Short is this long at most (plan 10.5, P19). */
+export const SHORT_MAX_SECONDS = 180;

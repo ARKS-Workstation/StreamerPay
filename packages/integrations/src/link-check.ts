@@ -5,12 +5,14 @@ import net, { type Socket } from 'node:net';
 import { Duplex } from 'node:stream';
 import tls from 'node:tls';
 
+import { readStreamerLink, type StreamerLink } from '@sp/domain';
+
 import { pageRefresh, refreshTarget } from './page-refresh';
 import { isPublicAddress } from './public-address';
 
 /**
- * Follows a link that a stranger wrote, to see whether it comes out on our site and with which code
- * (plan 10.2, AT-41). Whoever wrote it chooses where the worker goes and what it hears there, so:
+ * Follows a link that a stranger wrote, to see whether it comes out on our site and for whom (plan
+ * 10.2, AT-41). Whoever wrote it chooses where the worker goes and what it hears there, so:
  *
  * - Only http and https, on their own ports, and no URL with a name or password in it.
  * - Only public addresses. At every hop the host is looked up once, all that DNS says must be
@@ -67,8 +69,8 @@ export type LinkRefusal =
   | 'size';
 
 export type LinkCheck =
-  /** It comes out on our site, at this URL, with this creator code if it has one. */
-  | { outcome: 'ours'; url: string; code: string | null }
+  /** It comes out on our site, at this URL. `link` says for whom, if it is a streamer's. */
+  | { outcome: 'ours'; url: string; link: StreamerLink | null }
   /** It comes out on a page of somebody else's. */
   | { outcome: 'elsewhere'; status: number }
   /** It leads where we do not go. */
@@ -93,11 +95,11 @@ const readUrl = (link: string, base?: URL): URL | null =>
 /** The host, without the brackets that a URL puts around an IPv6 address. */
 const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '');
 
-/** The code a link of ours applies (plan 6.2), in capitals; null when it has none, or two. */
-function codeIn(url: URL): string | null {
-  const [code = '', ...more] = url.searchParams.getAll('code');
-  const written = code.trim();
-  return more.length === 0 && /^[A-Za-z0-9_]{3,20}$/.test(written) ? written.toUpperCase() : null;
+/** Whether a URL is on our site: on one of `ourHosts`, or on a subdomain of one. */
+export function isOurSite({ host: written }: URL, ourHosts: readonly string[]): boolean {
+  // A full domain name may end in a dot.
+  const host = written.replace(/\.(?=:|$)/, '');
+  return ourHosts.some((ours) => host === ours || host.endsWith(`.${ours}`));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -250,12 +252,6 @@ export function linkChecker({
   connect = dial,
   ca,
 }: LinkCheckSettings): LinkChecker {
-  const isOurs = ({ host: written }: URL) => {
-    // A full domain name may end in a dot.
-    const host = written.replace(/\.(?=:|$)/, '');
-    return ourHosts.some((ours) => host === ours || host.endsWith(`.${ours}`));
-  };
-
   /** One hop, to an address that was checked: where it leads on to, or how the check ends here. */
   const visit = async (
     url: URL,
@@ -320,7 +316,9 @@ export function linkChecker({
       if (!url) return { outcome: 'refused', why: 'link' };
       if (!PORTS.has(url.protocol)) return { outcome: 'refused', why: 'scheme' };
       if (url.username || url.password) return { outcome: 'refused', why: 'credentials' };
-      if (isOurs(url)) return { outcome: 'ours', url: url.href, code: codeIn(url) };
+      if (isOurSite(url, ourHosts)) {
+        return { outcome: 'ours', url: url.href, link: readStreamerLink(url) };
+      }
       // A URL names its port only when that is not the one its scheme has.
       if (url.port) return { outcome: 'refused', why: 'port' };
       if (budget.bytes === 0) return { outcome: 'refused', why: 'size' };

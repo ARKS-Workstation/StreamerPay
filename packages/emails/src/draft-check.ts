@@ -48,16 +48,10 @@ export interface DraftProblem {
 }
 
 export interface DraftCheckOptions {
-  /** Hosts whose links a message may carry; their subdomains are ours too (`ourHostsFor`). */
+  /** Hosts whose links a message may carry, their subdomains included: `ourHosts` in @sp/config. */
   ourHosts: readonly string[];
   /** The terms whose games the per-game slots may name. */
   terms?: Readonly<Terms>;
-}
-
-/** The hosts of our own links: PUBLIC_ORIGIN's host, without a leading `www.`. */
-export function ourHostsFor(origin: string): string[] {
-  const host = new URL(origin).hostname.toLowerCase().replace(/^www\./, '');
-  return [host];
 }
 
 const BRACED = /\{\{([^{}]*)\}\}/g;

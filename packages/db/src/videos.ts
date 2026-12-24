@@ -83,15 +83,17 @@ export async function videosOnRecord(
 }
 
 /**
- * Puts down what YouTube said of a video at `at`. Null when we do not watch its channel.
+ * Puts down what YouTube said of a video at `at`. Null when we do not watch its channel. Once it
+ * was `edited`, its links are looked at anew (`dueLinkChecks`).
  */
 export function recordVideo(
   sql: postgres.Sql,
   video: VideoFacts,
   at: Date,
+  { edited = false }: { edited?: boolean } = {},
 ): Promise<'ours' | 'other' | null> {
   return holdingYouTube(sql, video.channelId, (tx, creatorId) =>
-    write(tx, { creatorId, video, at }),
+    write(tx, { creatorId, video, at, edited }),
   );
 }
 
@@ -107,7 +109,7 @@ export async function registerVideo(
   const { video, at, game } = registered;
   const written = await holdingYouTube(sql, video.channelId, async (tx, creatorId) =>
     creatorId === registered.creatorId
-      ? write(tx, { creatorId, video, at, registered: { by: 'registered', game } })
+      ? write(tx, { creatorId, video, at, edited: false, registered: { by: 'registered', game } })
       : null,
   );
   return written === 'ours';
@@ -119,17 +121,27 @@ async function write(
     creatorId: string;
     video: VideoFacts;
     at: Date;
+    edited: boolean;
     registered?: Pick<Reason, 'by' | 'game'>;
   },
 ): Promise<'ours' | 'other'> {
-  const { creatorId, video, at, registered } = given;
+  const { creatorId, video, at, edited, registered } = given;
   const [row] = await tx<{ game: string | null; evidence: VideoEvidence; at: Date }[]>`
     SELECT g.slug AS game, v.evidence, v.refreshed_at AS at
     FROM videos v LEFT JOIN games g ON g.id = v.game_id
     WHERE v.platform_video_id = ${video.id}
     FOR UPDATE OF v
   `;
-  if (row && row.at > at && !registered) return 'ours';
+  if (row && row.at > at && !registered) {
+    // Whoever looked it up since may not have looked at its links.
+    if (edited) {
+      await tx`
+        UPDATE videos SET links_due_at = ${at}, links_looks = 0
+        WHERE platform_video_id = ${video.id}
+      `;
+    }
+    return 'ours';
+  }
   await followBroadcast(tx, { creatorId, video, at });
 
   const games = await tx<{ slug: string; streamNames: string[] }[]>`
@@ -154,17 +166,22 @@ async function write(
   // Its words say best which game it is. What only its streamer said may leave that open.
   const said = seen.find((one) => one.game !== null)?.game;
   const game = match?.game ?? said ?? row?.game ?? null;
+  // Its length says whether it can be a Short, so its links are looked at once that is known, too.
+  const anew = tx`(${edited} OR v.duration_seconds IS DISTINCT FROM EXCLUDED.duration_seconds)`;
   await tx`
-    INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, game_id, title,
-                        published_at, duration_seconds, evidence, refreshed_at)
+    INSERT INTO videos AS v (creator_id, platform, platform_channel_id, platform_video_id, game_id,
+                             title, published_at, duration_seconds, evidence, refreshed_at,
+                             links_due_at)
     VALUES (${creatorId}, 'youtube', ${video.channelId}, ${video.id},
             (SELECT id FROM games WHERE slug = ${game}), ${jsonbSafe(video.title) as string},
             ${video.publishedAt}, ${video.durationSeconds},
-            ${tx.json({ ...row?.evidence, seen } as postgres.JSONValue)}, ${at})
+            ${tx.json({ ...row?.evidence, seen } as postgres.JSONValue)}, ${at}, ${at})
     ON CONFLICT (platform, platform_video_id) DO UPDATE
       SET creator_id = EXCLUDED.creator_id, game_id = EXCLUDED.game_id, title = EXCLUDED.title,
           published_at = EXCLUDED.published_at, duration_seconds = EXCLUDED.duration_seconds,
-          evidence = EXCLUDED.evidence, refreshed_at = EXCLUDED.refreshed_at
+          evidence = EXCLUDED.evidence, refreshed_at = EXCLUDED.refreshed_at,
+          links_due_at = CASE WHEN ${anew} THEN EXCLUDED.links_due_at ELSE v.links_due_at END,
+          links_looks = CASE WHEN ${anew} THEN 0 ELSE v.links_looks END
   `;
   return 'ours';
 }

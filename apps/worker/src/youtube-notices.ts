@@ -89,7 +89,7 @@ export async function handleNotice(
   for (const { videoId } of asked) {
     const video = shown.get(videoId);
     if (video) {
-      const written = await recordVideo(sql, video, at);
+      const written = await recordVideo(sql, video, at, { edited: true });
       outcome[written === 'ours' ? 'ours' : 'other'] += 1;
     } else {
       await videoGone(sql, { channelId, videoId, at });

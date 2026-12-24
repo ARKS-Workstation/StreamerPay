@@ -30,6 +30,7 @@ import { youTubeWebhook } from '../../api/src/youtube-webhook';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
 import { seeded, tablesByWord, tablesHolding } from './replay';
+import { linkCheckJob } from './youtube-links';
 import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob } from './youtube-notices';
 import { uploadPollJob } from './youtube-uploads';
@@ -37,10 +38,11 @@ import { uploadPollJob } from './youtube-uploads';
 /**
  * An evening of uploads and streams, replayed through what runs in production (M1b exit, AT-38):
  * the hub's signed notices go to the api's webhook, the jobs it queues to the worker's handler, the
- * check of who is live runs every minute and the look at the uploads some time in between. All of
- * them ask a YouTube that does not always answer, and is a little late to know a new video. Notices
- * come late, twice and out of order, or not at all when a stream begins. However it went, the same
- * must be on record at the end: our videos as they are now, who is live, and not one word about any
+ * check of who is live runs every minute, the one of the links under our videos every other, and
+ * the look at the uploads some time in between. All of them ask a YouTube that does not always
+ * answer, and is a little late to know a new video. Notices come late, twice and out of order, or
+ * not at all when a stream begins. However it went, the same must be on record at the end: our
+ * videos as they are now and whether their links work, who is live, and not one word about any
  * other video.
  */
 
@@ -57,9 +59,10 @@ type Change = {
   from: number;
   /** No notice says so. */
   silent?: true;
-} & (Omit<HostedVideo, 'channelId' | 'description' | 'tags'> | { deleted: true });
+} & (Omit<HostedVideo, 'channelId' | 'tags'> | { deleted: true });
 interface Video {
   id: string;
+  /** Unless a change gives it another. */
   description?: string;
   tags?: string[];
   changes: Change[];
@@ -72,16 +75,26 @@ interface Channel {
   videos: Video[];
 }
 
+const SITE = 'https://streamerpay.example';
+/** A short link: out of order at first, and then it leads to mossyrook's own page. */
+const SHORT_LINK = 'https://go.example/m0ss';
+const LINK_WORKS_FROM = 50;
+
 const CHANNELS: Channel[] = [
   {
     creator: 'mossyrook',
     id: 'UCm0ssyR00kPlaysH0rr0r_a',
     videos: [
       {
+        // Its link is forgotten, and comes with an edit once nobody looks for it every few minutes.
         id: 'mR1xNq7ZtLw',
+        description: 'Socials: https://social.example/mossyrook',
         changes: [
           { from: 0, title: 'NightShift, part 1' },
-          { from: 30, title: 'NightShift, part 1 (all endings)' },
+          {
+            ...{ from: 75, title: 'NightShift, part 1 (all endings)' },
+            description: `Get it: ${SITE}/games/horror?code=MOSSYROOK`,
+          },
         ],
       },
       {
@@ -96,6 +109,7 @@ const CHANNELS: Channel[] = [
       {
         // Published before it had a name.
         id: 'mR3dYb8GuJa',
+        description: `Mine: ${SHORT_LINK}`,
         changes: [
           { from: 20, title: 'Untitled 7' },
           { from: 25, title: 'SZR, a first look' },
@@ -136,7 +150,9 @@ const CHANNELS: Channel[] = [
       },
       {
         // Private for ten minutes: the notices of the two changes may well come the wrong way round.
+        // Its link sells for somebody else.
         id: 'cD3kAp6ShBm',
+        description: `Buy it: ${SITE}/games/horror?code=MOSSYROOK`,
         changes: [
           { from: 20, title: 'NightShift: the last door' },
           { from: 35, title: 'NightShift: the last door', privacy: 'private' },
@@ -176,9 +192,11 @@ const CHANNELS: Channel[] = [
         ],
       },
       {
+        // A Short.
         id: 'rR2nCd7LiEq',
+        description: 'Tell them code: RiverRat',
         tags: ['horror', 'szr'],
-        changes: [{ from: 12, title: 'Sand everywhere' }],
+        changes: [{ from: 12, title: 'Sand everywhere', duration: 'PT58S', shape: [1080, 1920] }],
       },
       {
         // For friends first.
@@ -248,15 +266,21 @@ const CHANNELS: Channel[] = [
   },
 ];
 
-/** What is ours when the evening is over. */
+/** What is ours when the evening is over, and how it sells for its streamer. */
 const OURS = [
-  { id: 'cD3kAp6ShBm', game: 'horror', title: 'NightShift: the last door (fixed)' },
-  { id: 'mR1xNq7ZtLw', game: 'horror', title: 'NightShift, part 1 (all endings)' },
-  { id: 'mR3dYb8GuJa', game: 'szr', title: 'SZR, a first look' },
-  { id: 'mR4eTw6KxSv', game: 'horror', title: 'NightShift: the attic' },
-  { id: 'rR2nCd7LiEq', game: 'szr', title: 'Sand everywhere' },
-  { id: 'rR3bWs4OgPz', game: 'horror', title: 'NightShift final cut' },
-  { id: 'rR4gFk9HtUp', game: 'horror', title: 'NightShift, the movie' },
+  {
+    ...{ id: 'cD3kAp6ShBm', game: 'horror', title: 'NightShift: the last door (fixed)' },
+    sells: 'missing',
+  },
+  {
+    ...{ id: 'mR1xNq7ZtLw', game: 'horror', title: 'NightShift, part 1 (all endings)' },
+    sells: 'link',
+  },
+  { id: 'mR3dYb8GuJa', game: 'szr', title: 'SZR, a first look', sells: 'link' },
+  { id: 'mR4eTw6KxSv', game: 'horror', title: 'NightShift: the attic', sells: 'missing' },
+  { id: 'rR2nCd7LiEq', game: 'szr', title: 'Sand everywhere', sells: 'code' },
+  { id: 'rR3bWs4OgPz', game: 'horror', title: 'NightShift final cut', sells: 'missing' },
+  { id: 'rR4gFk9HtUp', game: 'horror', title: 'NightShift, the movie', sells: 'missing' },
 ];
 
 /** Who is live by then, and since when, or since when no longer. */
@@ -269,6 +293,8 @@ const LIVE = [
 /** The stream that is on. */
 const ON = 'nO1vPj3DqZf';
 
+const MOSSYROOKS_PAGE = { gameSlug: null, code: null, handle: 'mossyrook', tag: null };
+
 const VIDEOS = CHANNELS.flatMap(({ videos }) => videos);
 const OTHER_IDS = VIDEOS.map(({ id }) => id).filter((id) => !OURS.some((ours) => ours.id === id));
 /** The words of videos that are about something else, at one time or for good. */
@@ -276,6 +302,8 @@ const OTHER_WORDS = [
   ...['Malenia', 'my bio', 'Untitled 7', 'Oak door', 'Pine door'],
   ...['Radahn', 'Rennala', 'Morgott', 'Radagon'],
 ];
+/** Of what a description says, and where its links lead, nothing stays either, ours included. */
+const DESCRIBED = [SITE, SHORT_LINK, 'social.example', 'Tell them', 'Socials'];
 
 // A whole evening, over and over: seconds each, and more on a busy machine.
 describe('an evening on YouTube', { timeout: 60_000 }, () => {
@@ -288,6 +316,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
   let noticeJob: JobDefinition<{ eventId: string }>;
   let liveJob: JobDefinition<Record<string, never>>;
   let uploadJob: JobDefinition<Record<string, never>>;
+  let linkJob: JobDefinition<Record<string, never>>;
   const creators = new Map<string, string>();
   /** Minutes into the evening. */
   let minute = 0;
@@ -331,6 +360,10 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
         INSERT INTO creators (user_id, handle) SELECT id, ${creator} FROM u RETURNING id
       `;
       creators.set(creator, row?.id ?? '');
+      await db.sql`
+        INSERT INTO creator_codes (creator_id, code, is_primary)
+        VALUES (${row?.id ?? ''}, ${creator.toUpperCase()}, true)
+      `;
     }
   }, DATABASE_HOOK_TIMEOUT_MS);
 
@@ -348,6 +381,20 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     const deps = { sql, youTube: youTubeApi({ ...youTube.settings, meter }), clock };
     liveJob = youTubeLiveJob(deps);
     uploadJob = uploadPollJob(deps);
+    linkJob = linkCheckJob({
+      ...deps,
+      ourHosts: ['streamerpay.example'],
+      // Its page does not say, as for visitors from Europe: the shape of the video does.
+      opensAsShort: () => Promise.resolve(null),
+      follow: (link) =>
+        Promise.resolve(
+          link !== SHORT_LINK
+            ? { outcome: 'elsewhere', status: 200 }
+            : minute < LINK_WORKS_FROM
+              ? { outcome: 'unreachable', why: 'answer' }
+              : { outcome: 'ours', url: `${SITE}/c/mossyrook`, link: MOSSYROOKS_PAGE },
+        ),
+    });
     noticeJob = youTubeNoticeJob({
       ...deps,
       again: async (payload, requestId, startAfterSeconds) => {
@@ -508,6 +555,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
       const runs = due.length > 0 ? [runJobs] : [];
       if (tick <= next + 0.1) {
         runs.push(() => runCron(liveJob));
+        if (tick % 2 === 0) runs.push(() => runCron(linkJob));
         if (tick % 10 === 8) runs.push(() => runCron(uploadJob));
         tick += tick >= OVER && tick < QUOTA_DAY - 30 ? 30 : 1;
       }
@@ -522,7 +570,9 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     async (seed) => {
       const unseen = await replay(seed);
       const videos = await db.sql`
-        SELECT v.platform_video_id AS id, g.slug AS game, v.title
+        SELECT v.platform_video_id AS id, g.slug AS game, v.title,
+               CASE WHEN v.link_status IN ('ok', 'fixed') THEN 'link'
+                    WHEN v.code_in_text THEN 'code' ELSE v.link_status END AS sells
         FROM videos v LEFT JOIN games g ON g.id = v.game_id ORDER BY v.platform_video_id
       `;
       expect([...videos]).toEqual(OURS);
@@ -537,7 +587,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
       // AT-38: of the other videos nothing is left in any table, the queue's among them, but which
       // one is on.
       const over = OTHER_IDS.filter((id) => id !== ON);
-      expect(await holding([...OTHER_WORDS, ...over])).toEqual([]);
+      expect(await holding([...OTHER_WORDS, ...over, ...DESCRIBED])).toEqual([]);
       expect(await holding([ON])).toEqual(['public.youtube_broadcasts']);
       const [followed] = await db.sql`SELECT count(*)::int AS n FROM youtube_broadcasts`;
       expect(followed).toEqual({ n: 1 });
@@ -556,7 +606,8 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     const seen: Record<string, Set<string>> = {};
     await replay(1_001, async () => {
       steps += 1;
-      const found = await tablesByWord(db.sql, [...OTHER_WORDS, video, stream, ours]);
+      const words = [...OTHER_WORDS, ...DESCRIBED, video, stream, ours];
+      const found = await tablesByWord(db.sql, words);
       for (const [word, tables] of found) {
         for (const table of tables) (seen[word] ??= new Set()).add(table);
       }
@@ -575,11 +626,12 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
 
     const logged = lines.join('');
     expect(logged).toContain('handled a YouTube notice');
+    expect(logged).toContain('looked at the links under videos');
     const titles = VIDEOS.flatMap(({ changes }) =>
       changes.flatMap((change) => ('title' in change && change.title ? [change.title] : [])),
     );
     const everyone = [...VIDEOS, ...CHANNELS].map(({ id }) => id);
-    for (const word of [...OTHER_WORDS, ...titles, ...everyone, 'NightShift']) {
+    for (const word of [...OTHER_WORDS, ...DESCRIBED, ...titles, ...everyone, 'NightShift']) {
       expect(logged).not.toContain(word);
     }
   });

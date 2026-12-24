@@ -64,6 +64,11 @@ export interface YouTubeVideo {
   publishedAt: Date | null;
   /** Null while there is none to tell: before an upload is processed, and until a stream is over. */
   durationSeconds: number | null;
+  /**
+   * Whether it is at least as high as it is wide, as every Short is; null while YouTube does not
+   * know its shape.
+   */
+  tall: boolean | null;
   /** False when it is unlisted: only those who are given its address are meant to find it. */
   isPublic: boolean;
   /** `upcoming` and `live` for a stream or a premiere; `none` for anything else, or once it is over. */
@@ -169,8 +174,18 @@ function seconds(value: unknown): number | null {
   return total > 0 && total <= 0x7fff_ffff ? total : null;
 }
 
+/** The player YouTube would embed it with, fitted into a square: it has the shape of the video. */
+const PLAYER_BOX = '720';
+
+/** Whether that player is at least as high as it is wide. YouTube writes its numbers as text. */
+function isTall(player: unknown): boolean | null {
+  const { embedWidth, embedHeight } = fields(player);
+  const [width, height] = [Number(embedWidth), Number(embedHeight)];
+  return width > 0 && height > 0 ? height >= width : null;
+}
+
 function toVideo(item: unknown): YouTubeVideo | null {
-  const { id: rawId, snippet, contentDetails, liveStreamingDetails, status } = fields(item);
+  const { id: rawId, snippet, contentDetails, liveStreamingDetails, player, status } = fields(item);
   const about = fields(snippet);
   const live = fields(liveStreamingDetails);
   const id = text(rawId);
@@ -185,6 +200,7 @@ function toVideo(item: unknown): YouTubeVideo | null {
     tags: Array.isArray(tags) ? tags.filter((tag) => text(tag) !== null) : [],
     publishedAt: time(about.publishedAt),
     durationSeconds: seconds(fields(contentDetails).duration),
+    tall: isTall(player),
     isPublic: fields(status).privacyStatus === 'public',
     broadcast: broadcast === 'live' || broadcast === 'upcoming' ? broadcast : 'none',
     scheduledStartAt: time(live.scheduledStartTime),
@@ -288,12 +304,14 @@ export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
       const found: YouTubeVideo[] = [];
       for (const lot of lots(ids)) {
         const query = {
-          part: 'snippet,contentDetails,liveStreamingDetails,status',
+          part: 'snippet,contentDetails,liveStreamingDetails,player,status',
           fields:
             'items(id,snippet(channelId,title,description,tags,publishedAt,liveBroadcastContent),' +
-            'contentDetails/duration,status/privacyStatus,' +
+            'contentDetails/duration,status/privacyStatus,player(embedWidth,embedHeight),' +
             'liveStreamingDetails(scheduledStartTime,actualStartTime,actualEndTime))',
           id: lot.join(','),
+          maxWidth: PLAYER_BOX,
+          maxHeight: PLAYER_BOX,
         };
         for (const item of await list('videos', query, 'video', options)) {
           const video = toVideo(item);

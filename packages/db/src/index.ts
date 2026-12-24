@@ -559,3 +559,4 @@ export {
   type AgedVideo,
   type ChannelFace,
 } from './youtube-storage';
+export { dueLinkChecks, recordLinkLook, type DueLinkCheck } from './video-links';

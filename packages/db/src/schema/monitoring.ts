@@ -76,6 +76,11 @@ export const videos = pgTable('videos', {
   isShort: boolean('is_short').notNull().default(false),
   evidence: jsonb('evidence').notNull(),
   linkStatus: linkStatus(),
+  /** The next look at its description, and the looks in a row without a working link (0058). */
+  linksDueAt: at('links_due_at').notNull().defaultNow(),
+  linksLooks: smallint('links_looks').notNull().default(0),
+  /** For a Short alone: whether its text gives the code. */
+  codeInText: boolean('code_in_text'),
   refreshedAt: at('refreshed_at').notNull().defaultNow(),
 });
 

@@ -1,0 +1,69 @@
+import { afterLook, type LinkedStreamer, type LinkLook, type VideoLinks } from '@sp/domain';
+import type postgres from 'postgres';
+
+/**
+ * Whether the links under our videos sell for their streamers (plan 10.2, 10.4, 10.5, migration
+ * 0058). `videos.link_status` has the answer: `ok` or `fixed` when one does, `missing` when none
+ * does, `unknown` until that is known, and always for a Short (`is_short`), which has
+ * `code_in_text` instead. Of the links themselves nothing is stored.
+ */
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+/** A video whose description is to be looked at. */
+export interface DueLinkCheck {
+  videoId: string;
+  channelId: string;
+  /** For whom a link under it is to sell. */
+  streamer: LinkedStreamer;
+}
+
+/** The videos on channels we watch whose descriptions are due by now, the longest due first. */
+export async function dueLinkChecks(
+  sql: Sql,
+  { now, limit }: { now: Date; limit: number },
+): Promise<DueLinkCheck[]> {
+  const due = await sql<{ videoId: string; channelId: string; handle: string; codes: string[] }[]>`
+    SELECT v.platform_video_id AS "videoId", v.platform_channel_id AS "channelId", c.handle,
+           ARRAY(SELECT code FROM creator_codes WHERE creator_id = c.id ORDER BY code) AS codes
+    FROM videos v
+    JOIN websub_subscriptions s ON s.channel_id = v.platform_channel_id AND s.wanted
+    JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
+    WHERE v.links_due_at <= ${now}
+    ORDER BY v.links_due_at, v.id
+    LIMIT ${limit}
+  `;
+  return due.map(({ videoId, channelId, codes, handle }) => ({
+    videoId,
+    channelId,
+    streamer: { codes, handle },
+  }));
+}
+
+/**
+ * Puts down what a look at a video's description found, as YouTube gave it at `at`, and gives what
+ * is known of its links now. Null, with nothing written, when a later edit made it due again, when
+ * another look was quicker, or when the video is gone.
+ */
+export function recordLinkLook(
+  sql: postgres.Sql,
+  { videoId, look, at }: { videoId: string; look: LinkLook; at: Date },
+): Promise<VideoLinks | null> {
+  return sql.begin(async (tx) => {
+    const [before] = await tx<VideoLinks[]>`
+      SELECT is_short AS "isShort", link_status AS status, code_in_text AS "codeInText",
+             links_looks AS looks
+      FROM videos WHERE platform_video_id = ${videoId} AND links_due_at <= ${at}
+      FOR UPDATE
+    `;
+    if (!before) return null;
+    const { dueAt, ...after } = afterLook(before, look, at);
+    await tx`
+      UPDATE videos
+      SET is_short = ${after.isShort}, link_status = ${after.status},
+          code_in_text = ${after.codeInText}, links_looks = ${after.looks}, links_due_at = ${dueAt}
+      WHERE platform_video_id = ${videoId}
+    `;
+    return after;
+  });
+}

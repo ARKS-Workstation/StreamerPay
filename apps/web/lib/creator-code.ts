@@ -3,11 +3,10 @@ import { creatorPageCode, usableCodes, type UsableCode } from '@sp/db';
 import {
   clearCodeCookie,
   CODE_PARAM,
-  creatorHandleOf,
-  gameSlugOf,
   keepsItsPlace,
   readCodeCookie,
   readCreatorCode,
+  readStreamerLink,
   readTrackingTag,
   serializeCodeCookie,
   TAG_PARAM,
@@ -78,16 +77,9 @@ export async function followCodeLink(
   request: Request,
   sql: () => postgres.Sql = webSql,
 ): Promise<FollowedLink | null> {
-  const { pathname, searchParams } = new URL(request.url);
-  const gameSlug = gameSlugOf(pathname);
-  const handle = creatorHandleOf(pathname);
-  if (!opensPage(request)) return null;
-  const only = (name: string) => {
-    const values = searchParams.getAll(name);
-    return values.length === 1 ? values[0] : null;
-  };
-  const written = gameSlug ? readCreatorCode(only(CODE_PARAM)) : null;
-  if (!written && !handle) return null;
+  const link = opensPage(request) ? readStreamerLink(new URL(request.url)) : null;
+  if (!link) return null;
+  const { gameSlug, code: written, handle, tag } = link;
   const carried = readCodeCookie(request.headers.get('cookie'));
   const [usable, own] = await Promise.all([
     usableCodes(
@@ -99,7 +91,6 @@ export async function followCodeLink(
   const code = own ?? usable.find((one) => one.code === written);
   if (!code) return null;
   const held = carried && usable.find((one) => one.code === carried.code);
-  const tag = readTrackingTag(only(TAG_PARAM));
   const stays = keepsItsPlace(held ? { ...held, source: carried.source } : null, code);
   return { code, tag, gameSlug, applied: stays ? null : { code: code.code, source: 'link', tag } };
 }

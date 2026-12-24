@@ -289,3 +289,18 @@ export {
   type BroadcastFacts,
   type BroadcastState,
 } from './youtube-live';
+export {
+  isLinkOf,
+  readStreamerLink,
+  type LinkedStreamer,
+  type StreamerLink,
+} from './streamer-link';
+export { givesCode } from './stream-match';
+export {
+  afterLook,
+  linksIn,
+  mayBeShort,
+  type LinkLook,
+  type LinkStatus,
+  type VideoLinks,
+} from './video-links';

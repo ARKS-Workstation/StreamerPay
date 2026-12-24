@@ -17,7 +17,8 @@ import { linkChecker, type LinkCheck } from './link-check';
 
 const OUR_HOSTS = ['streamerpay.example', 'localhost:3000'];
 const OURS = 'https://streamerpay.example/games/horror?code=MAYA';
-const ours: LinkCheck = { outcome: 'ours', url: OURS, code: 'MAYA' };
+const MAYA = { gameSlug: 'horror', code: 'MAYA', handle: null, tag: null };
+const ours: LinkCheck = { outcome: 'ours', url: OURS, link: MAYA };
 
 /** Addresses out on the internet, though nothing here ever goes to them. */
 const PUBLIC = '93.184.215.14';
@@ -190,14 +191,14 @@ describe('where a link comes out (plan 10.2)', () => {
     const net = await internet();
     expect(await net.check(OURS)).toEqual(ours);
     for (const [link, url] of [
-      ['  https://STREAMERPAY.example:443/c/maya ', 'https://streamerpay.example/c/maya'],
+      ['  https://STREAMERPAY.example:443/games ', 'https://streamerpay.example/games'],
       ['http://streamerpay.example', 'http://streamerpay.example/'],
       ['https://www.streamerpay.example/', 'https://www.streamerpay.example/'],
       // A full domain name ends in a dot.
       ['https://streamerpay.example./', 'https://streamerpay.example./'],
       ['http://localhost:3000/games', 'http://localhost:3000/games'],
     ] as const) {
-      expect(await net.check(link), link).toEqual({ outcome: 'ours', url, code: null });
+      expect(await net.check(link), link).toEqual({ outcome: 'ours', url, link: null });
     }
     expect([net.lookedUp, net.dialled]).toEqual([[], []]);
   });
@@ -227,21 +228,15 @@ describe('where a link comes out (plan 10.2)', () => {
   });
 
   it.each([
-    ['?code=MAYA', 'MAYA'],
-    ['?s=video-12&code=maya_99', 'MAYA_99'],
-    ['?code=%20maya+', 'MAYA'],
-    ['', null],
-    ['?code=', null],
-    ['?code=ab', null],
-    ['?code=%C3%9F99', null],
-    ['?code=ma-ya', null],
-    ['?code=MAYA&code=ALEX', null],
-    ['?Code=MAYA', null],
-    ['#code=MAYA', null],
-  ])('gives the code in %s as %s', async (query, code) => {
+    ['/games/horror?code=maya&s=video-12', { ...MAYA, tag: 'video-12' }],
+    ['/c/maya', { ...MAYA, gameSlug: null, code: null, handle: 'maya' }],
+    // Neither applies a code when somebody opens it (`readStreamerLink`).
+    ['/games/horror?code=MAYA&code=ALEX', null],
+    ['/?code=MAYA', null],
+  ])('says for whom %s is', async (path, link) => {
     const net = await internet();
-    const url = `https://streamerpay.example/games/horror${query}`;
-    expect(await net.check(url)).toEqual({ outcome: 'ours', url, code });
+    const url = `https://streamerpay.example${path}`;
+    expect(await net.check(url)).toEqual({ outcome: 'ours', url, link });
   });
 
   it('follows redirects of every kind, relative and between http and https', async () => {
@@ -308,7 +303,7 @@ describe('where a link comes out (plan 10.2)', () => {
     expect(await net.check('http://short.example/')).toEqual({
       outcome: 'ours',
       url: `https://streamerpay.example/games/${encodeURIComponent('ナイト')}?code=MAYA`,
-      code: 'MAYA',
+      link: null,
     });
     expect(await net.check('http://short.example/')).toEqual({ outcome: 'elsewhere', status: 302 });
   });

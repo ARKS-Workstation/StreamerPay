@@ -20,7 +20,6 @@ import { VariantEditor, VariantFooter } from '../../../../../console-ui/variant-
 import variants from '../../../../../console-ui/variants.module.css';
 import { requireConsoleViewer } from '../../../../../lib/console-viewer';
 import { webSql } from '../../../../../lib/db';
-import { webPublicOrigin } from '../../../../../lib/env';
 import { readerDateContext } from '../../../../../lib/reader';
 import { previewValues, variantProblems } from '../../../../../lib/variants';
 
@@ -41,8 +40,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
   const variant = await getVariant(sql, id);
   if (!variant) notFound();
   const [all, dates] = await Promise.all([listVariants(sql), readerDateContext()]);
-  const origin = webPublicOrigin();
-  const problems = variantProblems(variant, origin);
+  const problems = variantProblems(variant);
   const approvedInStep = all.filter((v) => v.step === variant.step && v.status === 'approved');
   const values = previewValues();
   const slots = slotsIn(`${variant.subject}\n${variant.preheader ?? ''}\n${variant.body}`);

@@ -54,12 +54,15 @@ const any = (words: readonly string[]): string => `(?:${words.map(fold).join('|'
 /** Between the word and the code: a space, a colon, an arrow. Not a "|", which starts afresh. */
 const GAP = String.raw`(?: ?(?:[:=>→➡]|[-=]>)? ?|-)["'“”„«»‘’「『【(\[{#*]*`;
 
-/** Whether the title gives this code (`creator_codes.code`) as a code. */
-function givesCode(title: string, code: string): boolean {
-  const itself = `(?<![a-z0-9_])${code.toLowerCase()}(?![a-z0-9_])`;
-  const before = `${any(CODE_WORDS)}${GAP}${itself}`;
-  const after = String.raw`${itself}["'”’»」』】)\]}*]*[ -]?${any(CODE_WORDS_AFTER)}`;
-  return new RegExp(`${before}|${after}`, 'u').test(title);
+/** Whether a text gives one of these codes (`creator_codes.code`) as a code. */
+export function givesCode(text: string, codes: readonly string[]): boolean {
+  const written = fold(text);
+  return codes.some((code) => {
+    const itself = `(?<![a-z0-9_])${code.toLowerCase()}(?![a-z0-9_])`;
+    const before = `${any(CODE_WORDS)}${GAP}${itself}`;
+    const after = String.raw`${itself}["'”’»」』】)\]}*]*[ -]?${any(CODE_WORDS_AFTER)}`;
+    return new RegExp(`${before}|${after}`, 'u').test(written);
+  });
 }
 
 /** Letters and digits only: punctuation and emoji are where one word ends and the next begins. */
@@ -106,8 +109,7 @@ export function matchStream(
   const category = stream.categoryId || null;
   const played = known.games.find(({ twitchCategoryId: id }) => id !== null && id === category);
   if (played) reasons.push({ by: 'category', game: played.slug });
-  const title = fold(stream.title);
-  if (known.codes.some((code) => givesCode(title, code))) reasons.push({ by: 'code', game: null });
+  if (givesCode(stream.title, known.codes)) reasons.push({ by: 'code', game: null });
   const named = gamesNamed(stream.title, known.games);
   reasons.push(...named.map((game): StreamReason => ({ by: 'name', game })));
   return reasons.length > 0 ? { game: played?.slug ?? named[0] ?? null, reasons } : null;

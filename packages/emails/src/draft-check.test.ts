@@ -1,9 +1,9 @@
 import { terms } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
-import { checkDraft, ourHostsFor, type DraftProblemKind } from './draft-check';
+import { checkDraft, type DraftProblemKind } from './draft-check';
 
-const OURS = ourHostsFor('https://streamerpay.com');
+const OURS = ['streamerpay.com'];
 const problems = (draft: string) => checkDraft(draft, { ourHosts: OURS });
 /** The kinds of problem in a draft, each once. */
 const kinds = (draft: string) => [...new Set(problems(draft).map((p) => p.kind))];
@@ -343,7 +343,13 @@ describe('the draft validator (plan 11.5, T32)', () => {
         'See [the guide](https://streamerpay.com/help).',
         'Write to help@streamerpay.com or mailto:help@streamerpay.com,support@streamerpay.com today.',
       ]);
-      expect(ourHostsFor('https://www.streamerpay.com')).toEqual(['streamerpay.com']);
+    });
+
+    it('allows links to every host of ours, once there is more than one', () => {
+      const link = 'See https://play.example/horror and https://www.streamerpay.com/join.';
+      const ourHosts = ['streamerpay.com', 'play.example'];
+      expect(checkDraft(link, { ourHosts })).toEqual([]);
+      expect(checkDraft(link, { ourHosts: OURS }).map(({ kind }) => kind)).toContain('link');
     });
 
     it('rejects every other link, however it is written', () => {

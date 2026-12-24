@@ -1,3 +1,4 @@
+import { ourHosts } from '@sp/config';
 import {
   approveVariant,
   getVariant,
@@ -9,7 +10,6 @@ import {
 import {
   checkVariant,
   LeadNote,
-  ourHostsFor,
   recipientSlotValues,
   renderEmail,
   termSlotValues,
@@ -19,7 +19,7 @@ import { createElement } from 'react';
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
-import { webCompany } from './env';
+import { webCompany, webEnvironment } from './env';
 import { errorResponse } from './http';
 
 /**
@@ -35,9 +35,9 @@ export const variantText = (v: Variant) => ({
   body: v.body,
 });
 
-/** What the validator finds in a variant, on this site's own hosts. */
-export function variantProblems(v: Variant, origin: string): VariantProblem[] {
-  const problems = checkVariant(variantText(v), { ourHosts: ourHostsFor(origin) });
+/** What the validator finds in a variant; only links to our own hosts may be in it. */
+export function variantProblems(v: Variant): VariantProblem[] {
+  const problems = checkVariant(variantText(v), { ourHosts: ourHosts(webEnvironment()) });
   if (!v.preheader)
     problems.push({ field: 'preheader', kind: 'paragraphs', found: 'no preheader' });
   return problems;
@@ -124,7 +124,7 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         if (!body.ok) return body.response;
         const variant = await getVariant(deps.sql, id);
         if (!variant) return errorResponse(request, 404, 'not_found', 'There is no such variant.');
-        const problems = variantProblems(variant, deps.origin);
+        const problems = variantProblems(variant);
         if (problems.length > 0) {
           return Response.json(
             {

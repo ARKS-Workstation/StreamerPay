@@ -25,6 +25,8 @@ export interface HostedVideo {
   publishedAt?: Date;
   /** ISO 8601, such as `PT12M4S`; `P0D` while there is none. */
   duration?: string;
+  /** Its width and height, 16:9 unless the test says otherwise; null while YouTube has none. */
+  shape?: readonly [number, number] | null;
   broadcast?: 'none' | 'upcoming' | 'live';
   scheduledStartAt?: Date;
   startedAt?: Date;
@@ -104,7 +106,7 @@ export class YouTubeStandIn {
     const parts = new Set((asked.get('part') ?? '').split(','));
     const items = [...new Set(ids)].flatMap((id) => {
       const video = this.videos.get(id);
-      return video && video.privacy !== 'private' ? [listed(id, video, parts)] : [];
+      return video && video.privacy !== 'private' ? [listed(id, video, parts, asked)] : [];
     });
     return json(200, { kind: 'youtube#videoListResponse', items });
   }
@@ -162,8 +164,26 @@ export class YouTubeStandIn {
   }
 }
 
+/** The size of the embedded player: only when it was asked to fit in, and the shape is known. */
+function player({ shape = [1920, 1080] }: HostedVideo, asked: URLSearchParams): object {
+  const [boxWidth, boxHeight] = [Number(asked.get('maxWidth')), Number(asked.get('maxHeight'))];
+  if (!shape || !boxWidth || !boxHeight) return { embedHtml: '<iframe></iframe>' };
+  const [width, height] = shape;
+  const scale = Math.min(boxWidth / width, boxHeight / height);
+  return {
+    embedHtml: '<iframe></iframe>',
+    embedWidth: String(Math.round(width * scale)),
+    embedHeight: String(Math.round(height * scale)),
+  };
+}
+
 /** A video as `videos.list` gives it, with the parts that were asked for. */
-function listed(id: string, video: HostedVideo, parts: ReadonlySet<string>): object {
+function listed(
+  id: string,
+  video: HostedVideo,
+  parts: ReadonlySet<string>,
+  asked: URLSearchParams,
+): object {
   const { broadcast = 'none', scheduledStartAt, startedAt, endedAt } = video;
   const stream = broadcast !== 'none' || startedAt || scheduledStartAt;
   const all: Record<string, object> = {
@@ -177,6 +197,7 @@ function listed(id: string, video: HostedVideo, parts: ReadonlySet<string>): obj
       liveBroadcastContent: broadcast,
     },
     contentDetails: { duration: video.duration ?? 'PT12M4S', dimension: '2d' },
+    player: player(video, asked),
     status: { uploadStatus: 'processed', privacyStatus: video.privacy ?? 'public' },
     ...(stream
       ? {

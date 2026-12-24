@@ -191,6 +191,16 @@ Migration `0055_youtube_videos` (plan 10.2, 10.6, T43) gives `videos` the channe
 - **When the day's quota is used up**, a notice is tried again every hour until the next day has begun. Any other failure is tried again for two hours.
 - **Once a day, a look at the uploads** (`youtube-upload-poll`, worker, every ten minutes for the channels that are due) finds what no notice told us of: one `playlistItems.list` call per channel, and one `channels.list` call per fifty for where their uploads are listed. Of the latest fifty, it looks up those published since the last time, and those that name a game and are not on record: their notice was lost, or the founders have named the game since. `websub_subscriptions.polled_at` and `next_poll_at` say when. A channel is due again a day later only once what was found is on record, and in an hour when YouTube did not answer.
 
+### Links under our videos
+
+Migration `0058_link_checks` (plan 10.2, 10.4, 10.5, P19). The **`youtube-link-check`** job (worker, every two minutes, `apps/worker/src/youtube-links.ts`) fetches the descriptions that are due, fifty for one unit of the quota, and looks in each for a link that sells for its streamer: to a game's page with one of their codes, or to their own `/c/<handle>`. `readStreamerLink` in `@sp/domain` says what such a link is, for the store too. Links to other sites are followed by the safe link checker. Only the answer is stored, never a link or a word of the description.
+
+- **`link_status`** is `ok` (one works), `missing` (none does), `fixed` (one works after none did) or `unknown` (nobody can say yet, and always for a Short). While `links_due_at` is in the past, a look is on its way.
+- **Shorts** (`is_short`) are three minutes long at most, and `youtube.com/shorts/<id>` opens without a redirect. When that page does not say, as for visitors from Europe who are led to a page about cookies first, YouTube's own rule does: every upright or square video of that length is one. Their links cannot be pressed. `code_in_text` says whether their title or description gives the code instead, and a check constraint keeps them from ever being `missing`.
+- **When it looks.** At once under a new video, after a notice, and when YouTube gives the video another length. After a look that found no working link: 5, 10 and 20 minutes later, then once a day for two weeks. Otherwise every twenty days.
+- **A link that gives no answer** counts as missing at the fourth look, 35 minutes after the first. One that had worked before gets two days more, so that no outage makes it look forgotten.
+- **An edit wins.** When a notice came in while a description was looked at, `recordLinkLook` writes nothing, and the next run looks at it as it is now.
+
 ### Live on YouTube
 
 Migration `0056_youtube_live` (plan 10.2, 10.6). YouTube tells nobody when a stream begins or ends, so `live_status` has two answers for its streamers, and `packages/db/src/youtube-live.ts` is the only code that writes them:

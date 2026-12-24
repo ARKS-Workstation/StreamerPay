@@ -6,6 +6,7 @@ import {
   companyIdentity,
   emailEnvironmentSchema,
   loadEnvironment,
+  ourHosts,
   publicOrigin,
   serviceEnvironmentSchema,
   terms,
@@ -165,7 +166,10 @@ await registerJobs(
     // After the send job, whose queue its messages go to.
     sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
-    ...youTubeJobs({ env: youTubeEnv, origin, sql, boss, alerter, log }),
+    ...youTubeJobs({
+      ...{ env: youTubeEnv, origin, sql, boss, alerter, log },
+      ourHosts: ourHosts(backupEnv),
+    }),
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     queueRulesJob(sql),

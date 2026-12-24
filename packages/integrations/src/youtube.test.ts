@@ -122,6 +122,7 @@ describe('YouTube video lookup (plan 10.2)', () => {
         tags: ['horror', 'night shift dubai'],
         publishedAt: new Date('2026-12-24T18:00:11Z'),
         durationSeconds: 3723,
+        tall: false,
         isPublic: true,
         broadcast: 'none',
         scheduledStartAt: null,
@@ -175,6 +176,18 @@ describe('YouTube video lookup (plan 10.2)', () => {
     expect((await api.videos([VIDEO]))[0]?.durationSeconds).toBe(expected);
   });
 
+  it.each([
+    ['upright', [1080, 1920], true],
+    ['square', [1080, 1080], true],
+    ['almost square', [1080, 1079], false],
+    ['wide', [1920, 1080], false],
+    ['of no known shape', null, null],
+  ] as const)('says of a video that is %s', async (_shape, shape, tall) => {
+    const { youTube, api } = world();
+    youTube.videos.set(VIDEO, { channelId: ID, shape });
+    expect((await api.videos([VIDEO]))[0]?.tall).toBe(tall);
+  });
+
   it('gives an unlisted video as one that is not public, and a private one not at all', async () => {
     const { youTube, api } = world();
     youTube.videos.set(VIDEO, { channelId: ID, privacy: 'unlisted' });
@@ -206,8 +219,8 @@ describe('YouTube video lookup (plan 10.2)', () => {
     expect(await api.videos([VIDEO, 'b0rkedB0rke'])).toEqual([
       {
         ...{ id: 'b0rkedB0rke', channelId: ID, title: '', description: '', tags: [] },
-        ...{ publishedAt: null, durationSeconds: null, isPublic: false, broadcast: 'none' },
-        ...{ scheduledStartAt: null, startedAt: null, endedAt: null },
+        ...{ publishedAt: null, durationSeconds: null, tall: null, isPublic: false },
+        ...{ broadcast: 'none', scheduledStartAt: null, startedAt: null, endedAt: null },
       },
     ]);
   });
