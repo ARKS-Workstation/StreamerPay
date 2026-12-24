@@ -98,12 +98,24 @@ test('each kind of email has a switch, and one that cannot be saved goes back', 
   await expect(toast(page)).toContainText('We didn’t save that.');
   await expect(theSwitch(page, 'Recaps')).toBeChecked();
   await page.unroute('**/dashboard/settings/save');
-  // The last press is the one that stays, however fast they come.
-  for (let press = 0; press < 3; press += 1) await theSwitch(page, 'Recaps').click();
-  await expect.poll(async () => (await mailChoices(creator))?.recaps).toBe(false);
-  await expect(theSwitch(page, 'Recaps')).not.toBeChecked();
+  // While one press is being saved, only the last of those that follow is saved after it.
+  const sent: boolean[] = [];
+  let answer = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/dashboard/settings/save', async (route) => {
+    sent.push((route.request().postDataJSON() as { on: boolean }).on);
+    await held;
+    await route.continue();
+  });
+  for (let press = 0; press < 4; press += 1) await theSwitch(page, 'Recaps').click();
+  answer();
+  await expect.poll(async () => (await mailChoices(creator))?.recaps).toBe(true);
+  expect(sent).toEqual([false, true]);
+  await expect(theSwitch(page, 'Recaps')).toBeChecked();
   await page.reload();
-  await expect(theSwitch(page, 'Recaps')).not.toBeChecked();
+  await expect(theSwitch(page, 'Recaps')).toBeChecked();
   await page.context().close();
 });
 
@@ -142,6 +154,8 @@ test('theme and motion change the page at once and are kept in their cookies', a
   await choice(page, 'Theme', 'Light').check({ force: true });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect.poll(() => cookie('sp_theme')).toBe('light');
+  // While the page cross-fades to its new colours, a press lands on the fade.
+  await page.waitForFunction(() => !document.activeViewTransition);
   await choice(page, 'Motion', 'Reduce').check({ force: true });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
   await expect.poll(() => cookie('sp_motion')).toBe('reduce');

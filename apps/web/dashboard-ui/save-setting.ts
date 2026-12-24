@@ -20,14 +20,16 @@ async function refusal(response: Response): Promise<Saved> {
   };
 }
 
+/** A save goes through when they leave the page right after it. */
+const POST = { method: 'POST', credentials: 'same-origin', keepalive: true } as const;
+
 /** Saves one of the creator's settings; says what went wrong when it did not. */
 export async function saveSetting(change: SettingChange): Promise<Saved> {
   try {
     const response = await fetch('/dashboard/settings/save', {
-      method: 'POST',
+      ...POST,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(change),
-      credentials: 'same-origin',
     });
     return response.ok ? { ok: true } : await refusal(response);
   } catch {
@@ -39,9 +41,8 @@ export async function saveSetting(change: SettingChange): Promise<Saved> {
 export async function saveCookieSetting(name: 'theme' | 'motion', value: string): Promise<Saved> {
   try {
     const response = await fetch(`/settings/${name}`, {
-      method: 'POST',
+      ...POST,
       body: new URLSearchParams({ [name]: value }),
-      credentials: 'same-origin',
       // The answer sends a form back to its page. We are still on ours: the cookie is enough.
       redirect: 'manual',
     });
