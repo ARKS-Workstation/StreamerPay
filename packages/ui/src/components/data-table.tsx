@@ -22,6 +22,8 @@ export interface Column<Row> {
   render: (row: Row) => ReactNode;
   /** Right-aligned mono (amounts, counts). */
   numeric?: boolean;
+  /** A date or a time: stays on one line, however narrow the table. */
+  when?: boolean;
   sortable?: boolean;
 }
 
@@ -211,7 +213,7 @@ export function DataTable<Row>({
                       {columns.map((column) => (
                         <td
                           key={column.key}
-                          className={`t-body-sm ${column.numeric ? `${styles.end} ${styles.numeric}` : ''}`}
+                          className={`t-body-sm ${column.numeric ? `${styles.end} ${styles.numeric}` : ''} ${column.when ? styles.when : ''}`}
                         >
                           {column.render(row)}
                         </td>

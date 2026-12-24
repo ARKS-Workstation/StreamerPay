@@ -60,6 +60,7 @@
   height: var(--sp-space-8);
   border-radius: var(--sp-radius-pill);
   background-color: var(--sp-game, var(--sp-text-3));
+  forced-color-adjust: none;
 }
 
 @media (min-width: 768px) {
@@ -138,6 +139,12 @@
   display: grid;
   align-items: center;
   min-height: var(--sp-control-md);
+}
+
+@media (pointer: coarse) {
+  .made {
+    min-height: 44px;
+  }
 }
 
 /* A card: a surface and a line, with an icon in a tile beside its text. */

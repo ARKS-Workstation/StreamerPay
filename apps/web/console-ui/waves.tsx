@@ -112,7 +112,12 @@ export function WaveTable({ rows, switchOn }: { rows: readonly WaveRow[]; switch
   const router = useRouter();
   const [acting, setActing] = useState<{ row: WaveRow; action: WaveAction } | null>(null);
   const columns: readonly Column<WaveRow>[] = [
-    { key: 'starts', header: 'Starts', render: (row) => <span data-when="">{row.starts}</span> },
+    {
+      key: 'starts',
+      header: 'Starts',
+      when: true,
+      render: (row) => <span data-when="">{row.starts}</span>,
+    },
     { key: 'leads', header: 'Leads', numeric: true, render: (row) => row.leads },
     { key: 'e1', header: 'E1 sent', numeric: true, render: (row) => row.e1Sent },
     { key: 'e2', header: 'E2 sent', numeric: true, render: (row) => row.e2Sent },

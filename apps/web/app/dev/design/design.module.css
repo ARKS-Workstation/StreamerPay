@@ -1,9 +1,20 @@
 /* The /dev/design gallery. Tokens only (design 2.5). */
 
 .page {
-  padding: var(--sp-space-48);
+  padding: var(--sp-space-48) var(--sp-space-16);
   display: grid;
   gap: var(--sp-space-64);
+}
+
+@media (min-width: 768px) {
+  .page {
+    padding-inline: var(--sp-space-48);
+  }
+}
+
+/* Focused by the skip link; it is not a control. */
+.page:focus {
+  outline: none;
 }
 
 .header {
@@ -49,6 +60,14 @@
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .input,
+  .themeButton {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .themeButton[aria-pressed='true'] {
   border-color: var(--sp-accent-edge);
   background-color: var(--sp-surface-3);
@@ -71,11 +90,17 @@
 }
 
 .panel {
-  padding: var(--sp-space-32);
+  padding: var(--sp-space-32) var(--sp-space-16);
   border: 1px solid var(--sp-border);
   border-radius: var(--sp-radius-lg);
   background-color: var(--sp-bg);
   color: var(--sp-text);
+}
+
+@media (min-width: 768px) {
+  .panel {
+    padding-inline: var(--sp-space-32);
+  }
 }
 
 .panelTitle,

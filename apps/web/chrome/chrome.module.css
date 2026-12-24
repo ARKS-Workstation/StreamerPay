@@ -159,7 +159,6 @@
   display: flex;
   gap: var(--sp-space-8);
   align-items: flex-end;
-  min-width: 200px;
 }
 
 .themeApply {
@@ -210,10 +209,25 @@
   }
 }
 
+/* A finger needs 44px (design 5.2). A short link reaches past its word, which stays in its place. */
 @media (pointer: coarse) {
+  .brand,
+  .themeApply,
   .navLink,
   .footerNav a {
     min-height: 44px;
+  }
+
+  .footerNav a {
+    margin-inline: calc(-1 * var(--sp-space-8));
+    padding-inline: var(--sp-space-8);
+  }
+}
+
+/* Forced colours drop backgrounds: the line at the current link takes the system's own colour. */
+@media (forced-colors: active) {
+  .navLink::after {
+    background-color: Highlight;
   }
 }
 
@@ -413,6 +427,20 @@
     background-color: var(--sp-bg);
   }
 
+  /* Help, the last, stands at the sidebar's foot, apart from the sections. */
+  .dashboardNav {
+    display: flex;
+    flex: 1;
+  }
+
+  .dashboardNav > ul {
+    flex: 1;
+  }
+
+  .dashboardNav li:last-child {
+    margin-top: auto;
+  }
+
   .topBarMenu,
   .topBarBrand {
     display: none;
@@ -444,6 +472,13 @@
   background-color: var(--sp-surface-1);
 }
 
+/* What has the focus is scrolled clear of the tab bar (design 11). */
+@media (max-width: 1023.98px) {
+  :global(html):has(.tabBar) {
+    scroll-padding-block-end: calc(56px + var(--sp-space-24) + env(safe-area-inset-bottom));
+  }
+}
+
 @media (min-width: 1024px) {
   .dashboardMain {
     padding-bottom: 0;
@@ -467,6 +502,13 @@
 
 .consoleName {
   color: var(--sp-text-2);
+}
+
+/* Room for the bar's buttons on the narrowest phones; the link's name still says console. */
+@media (max-width: 399.98px) {
+  .consoleName {
+    display: none;
+  }
 }
 
 .consoleSidebar {
@@ -497,11 +539,16 @@
   color: var(--sp-text);
 }
 
-/* The 404 and 500 pages: the empty state, centred (7.3). */
+/* The 404 and 500 pages: the empty state in the 480px column of the other short pages (7.3). */
 .systemState {
   display: flex;
   justify-content: center;
   padding: var(--sp-space-96) var(--sp-space-16);
+}
+
+.systemState > * {
+  flex: 1;
+  max-width: 480px;
 }
 
 .systemActions {

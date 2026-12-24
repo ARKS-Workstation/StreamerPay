@@ -12,6 +12,15 @@ body {
   font-family: var(--sp-font-sans);
 }
 
+/* Line breaks (design 4.2): a heading's lines come out even, and no text ends on one lone word. */
+:where(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+:where(p, li, dd, figcaption) {
+  text-wrap: pretty;
+}
+
 /*
  * Form controls take the page's font, not the system's: a control's text then measures the same
  * on every machine. Components set their own type on top (`:where` keeps this below them).
@@ -53,4 +62,17 @@ a {
   box-shadow:
     0 0 0 2px var(--sp-bg),
     0 0 0 4px var(--sp-focus);
+}
+
+/*
+ * A link that stands by itself, not in a text ("Read the full terms", "Decided items"): on touch a
+ * finger needs 44px (design 5.2).
+ */
+@media (pointer: coarse) {
+  .sp-tap {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

@@ -159,3 +159,14 @@
 .end > bdi {
   direction: ltr;
 }
+
+/* On touch as tall as the Copy button beside them (design 5.2). */
+@media (pointer: coarse) {
+  .lines {
+    min-height: 44px;
+  }
+
+  .text {
+    height: 44px;
+  }
+}

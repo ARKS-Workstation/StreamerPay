@@ -146,3 +146,10 @@ select.input {
   font-family: var(--sp-font-mono);
   letter-spacing: 0.3em;
 }
+
+/* A finger needs 44px (design 5.2). */
+@media (pointer: coarse) {
+  .input {
+    min-height: 44px;
+  }
+}

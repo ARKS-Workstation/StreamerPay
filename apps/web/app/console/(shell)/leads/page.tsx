@@ -153,7 +153,7 @@ export default async function LeadsPage({
         />
       )}
       <section className={styles.section} aria-labelledby="waves">
-        <div className={waves.header}>
+        <div className={waves.header} data-waiting={waiting}>
           <h2 className="t-h3" id="waves">
             Waves
           </h2>
@@ -166,9 +166,11 @@ export default async function LeadsPage({
             aheadDays={WAVE_AHEAD_DAYS}
           />
         </div>
-        <p className={`t-body-sm ${styles.muted} ${waves.waiting}`} data-waiting={waiting}>
-          {waiting === 1 ? '1 lead is' : `${waiting} leads are`} waiting for a wave.
-        </p>
+        {waiting > 0 ? (
+          <p className={`t-body-sm ${styles.muted} ${waves.waiting}`}>
+            {waiting === 1 ? '1 lead is' : `${waiting} leads are`} waiting for a wave.
+          </p>
+        ) : null}
         <WaveTable rows={rows} switchOn={switchOn} />
       </section>
       <section className={styles.section} aria-labelledby="import">
@@ -209,7 +211,7 @@ export default async function LeadsPage({
         </ul>
         <LeadList rows={leadRows} filtered={Boolean(status)} older={Boolean(before)} />
         {older ? (
-          <a className="t-body-sm" href={older}>
+          <a className="t-body-sm sp-tap" href={older}>
             Older leads
           </a>
         ) : null}

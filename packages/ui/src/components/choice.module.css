@@ -176,9 +176,42 @@
     margin-block: calc((44px - 20px) / 2);
   }
 
+  /* Measured from inside its 1px border. */
   .switch::before {
     content: '';
     position: absolute;
-    inset: calc((20px - 44px) / 2) calc((36px - 44px) / 2);
+    inset: calc((18px - 44px) / 2) calc((34px - 44px) / 2);
+  }
+}
+
+/* Forced colours drop backgrounds, and with them the knob, the dot and "on": the system's own. */
+@media (forced-colors: active) {
+  .box:checked,
+  .switch[data-state='checked'] {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
+  .box:not(.radio):checked::after {
+    border-color: HighlightText;
+  }
+
+  .radio:checked::after,
+  .switch[data-state='checked'] .knob {
+    background-color: HighlightText;
+  }
+
+  .knob {
+    background-color: ButtonText;
+  }
+
+  .box[aria-disabled='true'],
+  .switch[aria-disabled='true'] {
+    border-color: GrayText;
+    background-color: Canvas;
+  }
+
+  .switch[aria-disabled='true'] .knob {
+    background-color: GrayText;
   }
 }

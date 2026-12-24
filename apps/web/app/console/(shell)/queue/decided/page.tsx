@@ -36,7 +36,10 @@ export default async function DecidedItemsPage({
   return (
     <div className={styles.page}>
       <p className="t-body-sm">
-        <Link href="/console/queue">Queue</Link> / Decided
+        <Link href="/console/queue" className="sp-tap">
+          Queue
+        </Link>{' '}
+        / Decided
       </p>
       <h1 className="t-h2">Decided items</h1>
       {shown.length > 0 ? (
@@ -52,9 +55,15 @@ export default async function DecidedItemsPage({
         </p>
       )}
       <nav className={queue.pager} aria-label="Pages">
-        {before ? <Link href="/console/queue/decided">Latest</Link> : null}
+        {before ? (
+          <Link href="/console/queue/decided" className="sp-tap">
+            Latest
+          </Link>
+        ) : null}
         {items.length > PAGE && last ? (
-          <Link href={`/console/queue/decided?before=${last.id}`}>Older</Link>
+          <Link href={`/console/queue/decided?before=${last.id}`} className="sp-tap">
+            Older
+          </Link>
         ) : null}
       </nav>
     </div>

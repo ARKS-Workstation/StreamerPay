@@ -148,6 +148,13 @@
   transition: color var(--sp-dur-s) var(--sp-ease-standard);
 }
 
+/* A finger needs 44px (design 5.2), and the ellipsis a line of text. */
+@media (pointer: coarse) {
+  .founder {
+    line-height: 44px;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .founder:hover {
     color: var(--sp-text);

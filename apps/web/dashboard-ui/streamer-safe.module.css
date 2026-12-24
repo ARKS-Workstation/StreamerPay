@@ -57,3 +57,11 @@
   height: 100%;
   background-color: var(--sp-accent-edge);
 }
+
+/* Forced colours drop backgrounds: the line and the hold bar take the system's own colour. */
+@media (forced-colors: active) {
+  .line,
+  .fill {
+    background-color: Highlight;
+  }
+}

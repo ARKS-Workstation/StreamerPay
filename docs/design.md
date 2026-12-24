@@ -260,6 +260,7 @@ rem values assume a 16px root. Mobile sizes apply below 768px.
 - Dates always show the month as a word, formatted with `Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })` (the year is dropped when it is the current year). Never numeric-only dates like `03/04`. On the web, `locale` is the first `Accept-Language` entry read on the server (fallback `en-US`) and passed to the client, so server and client render the same string; examples in this brief show the `en-GB` form `12 Jan 2027` (`en-US` gives `Jan 12, 2027`). Emails use `en-US`.
 - Time zone: the browser writes its IANA zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`) to a `tz` cookie on the first dashboard or console page a signed-in person opens (visitors get none); the server formats dates in that zone, and in UTC until the cookie exists. Emails use the zone last saved for the account, else UTC. The overlay's "today" counter uses the streamer's saved zone.
 - Body text measure: at most 72 characters (680px at `body`).
+- Line breaks: a heading's lines come out even, and no text ends on one lone word (`text-wrap: balance` and `pretty`).
 - Minimum text size: 14px for anything a user must read; 12px only for uppercase eyebrows and keycaps.
 
 ---
@@ -293,7 +294,7 @@ All component dimensions are multiples of 4. Vertical rhythm follows the line he
 | `xl` | ≥ 1280px | 12 | 24px | auto (content max 1200px, centred) |
 
 - Storefront, game pages, `/c` and help pages: max content width 1200px; long text at most 680px wide.
-- Dashboard: a 240px sidebar from `lg` up, content on the 12-column grid beside it. Below `lg`: a top bar and a bottom tab bar (Home, Money, Content, Tools; Invite and Settings live in the top-bar menu).
+- Dashboard: a 240px sidebar from `lg` up, content on the 12-column grid beside it. Below `lg`: a top bar and a bottom tab bar (Home, Money, Content, Tools; Invite, Settings and Help live in the top-bar menu). In the sidebar Help stands at the foot, apart from the sections.
 - Ops console: a 220px sidebar, fluid content with no max width (tables need the room).
 - Control heights: 32px (compact, console), 40px (default), 48px (primary actions on game pages and checkout). On touch devices (`pointer: coarse`) every target is at least 44×44px.
 
@@ -317,7 +318,7 @@ All component dimensions are multiples of 4. Vertical rhythm follows the line he
 - Sizes 16, 20 and 24px. Stroke 1.5 at 20 and 24px, 2 at 16px (thin strokes break up at small sizes). Icons take `currentColor`.
 - Icons sit on the 4px grid, vertically centred on the label's line box, 8px from the label.
 - An icon-only button always has an `aria-label` and a tooltip.
-- Core mapping: copy `Copy`, copied `Check`, link `Link`, external `ExternalLink`, download `Download`, game `Gamepad2`, stream `Radio`, video `MonitorPlay`, chat `MessageSquare`, overlay `Tv`, money `Banknote`, invite `UserPlus`, streamer-safe `EyeOff` / `Eye`, shortcuts `Keyboard`, info `Info`, warning `TriangleAlert`, error `CircleAlert`, settings `Settings`, search `Search`, regenerate `RefreshCw`, unlock `LockOpen`, plus the money-state icons in 2.3. Lucide renames icons now and then; pin the package version and check names on lucide.dev when upgrading.
+- Core mapping: copy `Copy`, copied `Check`, link `Link`, external `ExternalLink`, download `Download`, game `Gamepad2`, stream `Radio`, video `MonitorPlay`, chat `MessageSquare`, overlay `Tv`, money `Banknote`, invite `UserPlus`, streamer-safe `EyeOff` / `Eye`, shortcuts `Keyboard`, help `CircleQuestionMark`, info `Info`, warning `TriangleAlert`, error `CircleAlert`, settings `Settings`, search `Search`, regenerate `RefreshCw`, unlock `LockOpen`, plus the money-state icons in 2.3. Lucide renames icons now and then; pin the package version and check names on lucide.dev when upgrading.
 - Brand logos (Twitch, Google, YouTube, Windows, Apple) are not Lucide icons. Use each company's official asset, unmodified, at the size its guidelines require.
 
 ### 5.6 Imagery

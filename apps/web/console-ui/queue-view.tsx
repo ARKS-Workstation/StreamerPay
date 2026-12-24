@@ -109,7 +109,9 @@ function Detail({
     <article className={styles.detail} data-queue-item={item.id} data-picked={picked}>
       <div className={styles.header}>
         <p className={`t-body-sm ${styles.back}`}>
-          <Link href="/console/queue">All items</Link>
+          <Link href="/console/queue" className="sp-tap">
+            All items
+          </Link>
         </p>
         <p className={`t-body-sm ${styles.meta}`}>
           {item.kind}
@@ -135,7 +137,9 @@ function Detail({
               </p>
             ) : null}
             <p className="t-body-sm">
-              <Link href={`/console/audit-log?q=${item.id}`}>See it in the audit log</Link>
+              <Link href={`/console/audit-log?q=${item.id}`} className="sp-tap">
+                See it in the audit log
+              </Link>
             </p>
           </div>
         ) : null}
@@ -182,7 +186,9 @@ export async function QueueView({ item }: { item?: QueueItemDetail }) {
           </p>
         ) : null}
         <p className="t-body-sm">
-          <Link href="/console/queue/decided">Decided items</Link>
+          <Link href="/console/queue/decided" className="sp-tap">
+            Decided items
+          </Link>
         </p>
       </div>
       <div className={styles.split} data-picked={item !== undefined}>

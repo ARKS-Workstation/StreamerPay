@@ -36,9 +36,14 @@ export default defineConfig({
     {
       name: 'chromium',
       use: shared,
-      testIgnore: ['**/banner.e2e.ts', '**/signups.e2e.ts', '**/visual.e2e.ts'],
+      testIgnore: [
+        '**/banner.e2e.ts',
+        '**/checklist.e2e.ts',
+        '**/signups.e2e.ts',
+        '**/visual.e2e.ts',
+      ],
       grepInvert: changesGames,
-      dependencies: ['visual'],
+      dependencies: ['checklist'],
     },
     // One at a time: two of them may change the same game.
     {
@@ -64,6 +69,15 @@ export default defineConfig({
           ],
         },
       },
+    },
+    // The accessibility checklist on the same pages in the same states, one after the other: they
+    // share what `preparePages` makes, and the founder queue.
+    {
+      name: 'checklist',
+      use: shared,
+      testMatch: '**/checklist.e2e.ts',
+      fullyParallel: false,
+      dependencies: ['visual'],
     },
     {
       name: 'banner',

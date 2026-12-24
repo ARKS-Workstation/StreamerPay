@@ -6,6 +6,7 @@ export type NavIcon =
   | 'tools'
   | 'invite'
   | 'settings'
+  | 'help'
   | 'queue'
   | 'leads'
   | 'creators'
@@ -29,8 +30,8 @@ export interface NavItem {
 
 /**
  * The public header (design 7.3): "Games", "For streamers" (or "Dashboard" for a signed-in
- * creator), "Help" and "Library" (which asks for the email code when signed out). Help stays in
- * the same place on every page (WCAG 3.2.6).
+ * creator) and "Help", which stays in the same place on every page (WCAG 3.2.6). "Library" joins
+ * them with the page it leads to (M2.17): no link here leads nowhere.
  */
 export function publicNav(viewer: { creator: boolean }): NavItem[] {
   return [
@@ -39,7 +40,6 @@ export function publicNav(viewer: { creator: boolean }): NavItem[] {
       ? { href: '/dashboard', label: 'Dashboard' }
       : { href: '/join', label: 'For streamers' },
     { href: '/help', label: 'Help' },
-    { href: '/library', label: 'Library' },
   ];
 }
 
@@ -66,6 +66,9 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: '/dashboard/invite', label: 'Invite', icon: 'invite', goKey: 'i' },
   { href: '/dashboard/settings', label: 'Settings', icon: 'settings', goKey: 's' },
 ];
+
+/** The dashboard's way to help: at the sidebar's foot, and last in the top-bar menu below `lg`. */
+export const DASHBOARD_HELP: NavItem = { href: '/help', label: 'Help', icon: 'help' };
 
 /** How many dashboard sections the bottom tab bar holds below `lg` (design 5.2). */
 export const DASHBOARD_TABS = 4;

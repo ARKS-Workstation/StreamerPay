@@ -18,7 +18,7 @@ export interface AuditRow {
 }
 
 const COLUMNS: readonly Column<AuditRow>[] = [
-  { key: 'when', header: 'When', render: (row) => row.when },
+  { key: 'when', header: 'When', when: true, render: (row) => row.when },
   { key: 'who', header: 'Who', render: (row) => row.who },
   {
     key: 'action',

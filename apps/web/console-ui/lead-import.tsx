@@ -610,7 +610,7 @@ const STATUS_ICON: Readonly<Record<string, LucideIcon>> = {
 const LEAD_COLUMNS: readonly Column<LeadListRow>[] = [
   { key: 'email', header: 'Email', render: (row) => row.email },
   { key: 'name', header: 'Name', render: (row) => row.name || '—' },
-  { key: 'formDate', header: 'Form date', render: (row) => row.formDate || '—' },
+  { key: 'formDate', header: 'Form date', when: true, render: (row) => row.formDate || '—' },
   {
     key: 'status',
     header: 'Status',
@@ -622,10 +622,16 @@ const LEAD_COLUMNS: readonly Column<LeadListRow>[] = [
       />
     ),
   },
-  { key: 'wave', header: 'Wave', render: (row) => <span data-when="">{row.wave}</span> },
+  {
+    key: 'wave',
+    header: 'Wave',
+    when: true,
+    render: (row) => <span data-when="">{row.wave}</span>,
+  },
   {
     key: 'imported',
     header: 'Imported',
+    when: true,
     render: (row) => <span data-when="">{row.imported}</span>,
   },
 ];

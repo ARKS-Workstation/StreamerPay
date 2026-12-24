@@ -74,7 +74,7 @@ test('reaches the banner by keyboard right after the header, and dismisses a war
   await reloadUntil(page, '/dev/public', async () => {
     await expect(page.locator('[data-status-banner]')).toContainText(MESSAGE, { timeout: 1000 });
   });
-  await page.getByRole('link', { name: 'Library' }).focus();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link').last().focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Details' })).toBeFocused();
   await page.keyboard.press('Tab');

@@ -30,7 +30,6 @@ describe('layout navigation (design 5.2, 7.3, plan 14.2)', () => {
       ['Games', '/#games'],
       ['For streamers', '/join'],
       ['Help', '/help'],
-      ['Library', '/library'],
     ]);
     expect(publicNav({ creator: true })[1]).toEqual({ href: '/dashboard', label: 'Dashboard' });
   });

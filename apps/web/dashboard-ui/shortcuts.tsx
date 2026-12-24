@@ -152,7 +152,11 @@ export function DashboardShortcuts({
         title="Controls"
         description="Keyboard shortcuts for your dashboard. They’re off while you type."
         footer={
-          <Link href={`/dashboard/settings#${SHORTCUTS_ID}`} onClick={() => setOpen(false)}>
+          <Link
+            href={`/dashboard/settings#${SHORTCUTS_ID}`}
+            className="sp-tap"
+            onClick={() => setOpen(false)}
+          >
             Turn them off in Settings
           </Link>
         }

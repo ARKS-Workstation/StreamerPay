@@ -65,13 +65,12 @@ test.describe('public layout', () => {
     await expectSkipLink(page);
 
     await page.goto('/dev/public');
-    expect(await tabThrough(page, 13)).toEqual([
+    expect(await tabThrough(page, 12)).toEqual([
       'a:Skip to content',
       'a:StreamerPay home',
       'a:Games',
       'a:For streamers',
       'a:Help',
-      'a:Library',
       'a:A link in the page',
       'a:Help',
       'a:Terms',
@@ -120,12 +119,7 @@ test.describe('public layout', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const menu = page.getByRole('navigation', { name: 'Menu' });
     await expect(menu).toBeVisible();
-    expect(await tabThrough(page, 4)).toEqual([
-      'a:Games',
-      'a:For streamers',
-      'a:Help',
-      'a:Library',
-    ]);
+    expect(await tabThrough(page, 3)).toEqual(['a:Games', 'a:For streamers', 'a:Help']);
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expect(button).toBeFocused();
@@ -199,7 +193,7 @@ test.describe('dashboard layout', () => {
     await expectSkipLink(page);
 
     await page.goto('/dashboard/dev');
-    expect(await tabThrough(page, 11)).toEqual([
+    expect(await tabThrough(page, 12)).toEqual([
       'a:Skip to content',
       'a:StreamerPay dashboard',
       'a:Home',
@@ -208,6 +202,7 @@ test.describe('dashboard layout', () => {
       'a:Tools',
       'a:Invite',
       'a:Settings',
+      'a:Help',
       'button:Keyboard shortcuts',
       'button:Streamer-safe',
       'a:A link in the page',
@@ -216,9 +211,7 @@ test.describe('dashboard layout', () => {
     expect((await sidebar.boundingBox())?.width).toBe(240);
   });
 
-  test('has a top bar with Invite and Settings in its menu and a bottom tab bar below lg', async ({
-    page,
-  }) => {
+  test('has a top bar with a menu and a bottom tab bar below lg', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/dashboard/dev');
     await expect(page.locator('[data-layout="dashboard"] aside')).toBeHidden();
@@ -238,7 +231,7 @@ test.describe('dashboard layout', () => {
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBe(PHONE.height);
     await page.getByRole('button', { name: 'Menu' }).focus();
     await page.keyboard.press('Enter');
-    expect(await tabThrough(page, 2)).toEqual(['a:Invite', 'a:Settings']);
+    expect(await tabThrough(page, 3)).toEqual(['a:Invite', 'a:Settings', 'a:Help']);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
   });
@@ -315,6 +308,25 @@ founderTest.describe('console layout', () => {
     await page.goto('/console/dev');
     await expectNoAxeViolations(page);
   });
+});
+
+test('has no link in the public or the dashboard layout that leads nowhere', async ({ page }) => {
+  test.slow();
+  // The disclosure guidelines come with M1b.43, which takes this out.
+  const toCome = ['/disclosure'];
+  const links = new Set<string>();
+  for (const path of ['/dev/public', '/dashboard/dev']) {
+    await page.goto(path);
+    const found = await page
+      .locator('header a, footer a, nav a')
+      .evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).pathname));
+    found.forEach((href) => links.add(href));
+  }
+  expect([...links]).toEqual(expect.arrayContaining(['/', '/join', '/help', '/dashboard/tools']));
+  for (const href of links) {
+    if (toCome.includes(href)) continue;
+    expect((await page.request.get(href)).status(), href).toBe(200);
+  }
 });
 
 test.describe('system pages', () => {

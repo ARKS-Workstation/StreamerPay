@@ -22,7 +22,9 @@ export default async function GamesPage() {
       </p>
       <GameList rows={rows} />
       <p className="t-body-sm">
-        <Link href="/console/games/copies">Playtests and free copies</Link>
+        <Link href="/console/games/copies" className="sp-tap">
+          Playtests and free copies
+        </Link>
       </p>
     </div>
   );

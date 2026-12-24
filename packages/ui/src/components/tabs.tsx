@@ -32,13 +32,23 @@ export function Tabs({
   const line = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
-    const current = list.current?.querySelector<HTMLElement>('[data-state="active"]');
-    if (!current || !line.current) return;
-    // Set through the CSSOM: the CSP allows no inline style attributes.
-    line.current.style.setProperty(
-      'transform',
-      `translateX(${current.offsetLeft}px) scaleX(${current.offsetWidth})`,
-    );
+    const tabs = list.current;
+    if (!tabs) return;
+    const place = () => {
+      const current = tabs.querySelector<HTMLElement>('[data-state="active"]');
+      if (!current) return;
+      // The bottom of its own row, where the tabs took more than one.
+      const up = current.offsetTop + current.offsetHeight - tabs.clientHeight;
+      // Set through the CSSOM: the CSP allows no inline style attributes.
+      line.current?.style.setProperty(
+        'transform',
+        `translate(${current.offsetLeft}px, ${up}px) scaleX(${current.offsetWidth})`,
+      );
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(tabs);
+    return () => resized.disconnect();
   }, [value]);
 
   return (

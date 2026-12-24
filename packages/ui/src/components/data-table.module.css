@@ -49,9 +49,10 @@
   white-space: nowrap;
 }
 
+/* The space above and below shows once a cell holds more than one line; a row of one stays 40px. */
 .table td {
   height: var(--sp-control-md);
-  padding: 0 var(--sp-space-12);
+  padding: var(--sp-space-4) var(--sp-space-12);
   border-bottom: 1px solid var(--sp-border);
 }
 
@@ -78,6 +79,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.when {
+  white-space: nowrap;
+}
+
 .sort {
   display: inline-flex;
   gap: var(--sp-space-4);
@@ -91,8 +96,12 @@
 }
 
 .row {
-  outline: none;
   cursor: default;
+}
+
+/* The scrolling box would cut off an outline drawn round the row. */
+.row:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -112,6 +121,25 @@
 /* A selected row: a 2px accent bar on its left (7.2). */
 .row[aria-selected='true'] td:first-child {
   box-shadow: inset 2px 0 0 var(--sp-accent);
+}
+
+/* Forced colours drop shadows. */
+@media (forced-colors: active) {
+  .row[aria-selected='true'] td:first-child {
+    border-left: 2px solid Highlight;
+  }
+}
+
+/* A finger needs 44px (design 5.2). */
+@media (pointer: coarse) {
+  .sort {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .filter {
+    height: auto;
+  }
 }
 
 .state {

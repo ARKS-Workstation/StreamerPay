@@ -1,5 +1,6 @@
 'use client';
 
+import { Checkbox } from '@sp/ui/components';
 import { hold } from '@sp/ui/tokens';
 import {
   Animated,
@@ -26,7 +27,9 @@ import styles from './design.module.css';
 function Demo({ name, title, children }: { name: string; title: string; children: ReactNode }) {
   return (
     <li className={styles.demo} data-demo-card={name}>
-      <span className={`t-label ${styles.demoTitle}`}>{title}</span>
+      <span id={`demo-${name}`} className={`t-label ${styles.demoTitle}`}>
+        {title}
+      </span>
       {children}
     </li>
   );
@@ -147,10 +150,11 @@ export function MotionDemos() {
         <button type="button" className={`${styles.themeButton} sp-press`} onClick={playAll}>
           Play all
         </button>
-        <label className={styles.inline}>
-          <input type="checkbox" checked={calm} onChange={(e) => setCalm(e.target.checked)} /> Calm
-          alerts (overlay)
-        </label>
+        <Checkbox
+          label="Calm alerts (overlay)"
+          checked={calm}
+          onChange={(e) => setCalm(e.target.checked)}
+        />
       </div>
 
       <ul className={styles.demos}>
@@ -218,7 +222,7 @@ export function MotionDemos() {
             ref={code}
             className={styles.input}
             defaultValue="WDJB-MJHX"
-            aria-label="Code"
+            aria-labelledby="demo-shake"
             data-demo="shake"
           />
         </Demo>

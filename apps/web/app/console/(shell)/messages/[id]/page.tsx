@@ -15,6 +15,7 @@ import {
   stepName,
 } from '../../../../../chrome/variant-copy';
 import styles from '../../../../../console-ui/console.module.css';
+import { EmailFrame } from '../../../../../console-ui/email-frame';
 import { VariantEditor, VariantFooter } from '../../../../../console-ui/variant-actions';
 import variants from '../../../../../console-ui/variants.module.css';
 import { requireConsoleViewer } from '../../../../../lib/console-viewer';
@@ -56,11 +57,10 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
     <div className={variants.frames}>
       {([600, 375] as const).map((width) => (
         <figure key={width} className={variants.frame}>
-          <iframe
+          <EmailFrame
             src={`/console/preview/variants/${variant.id}?scheme=${scheme}`}
             width={width}
             title={`The email at ${width}px, ${scheme}`}
-            sandbox="allow-same-origin"
           />
           <figcaption className={`t-body-sm ${styles.muted}`}>
             {width}px, {scheme}
@@ -74,7 +74,10 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
   return (
     <div className={`${styles.page} ${variants.wide}`} data-variant-review={variant.status}>
       <p className="t-body-sm">
-        <Link href="/console/messages">Messages</Link> / {stepName(variant.step)}
+        <Link href="/console/messages" className="sp-tap">
+          Messages
+        </Link>{' '}
+        / {stepName(variant.step)}
       </p>
       <div className={styles.section}>
         <h1 className="t-h2">{variant.subject}</h1>

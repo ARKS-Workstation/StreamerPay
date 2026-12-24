@@ -23,14 +23,14 @@ export interface OwnerRow {
 
 const PASSKEY_COLUMNS: readonly Column<PasskeyRow>[] = [
   { key: 'name', header: 'Name', render: (row) => row.name },
-  { key: 'added', header: 'Added', render: (row) => row.added },
-  { key: 'lastUsed', header: 'Last used', render: (row) => row.lastUsed },
+  { key: 'added', header: 'Added', when: true, render: (row) => row.added },
+  { key: 'lastUsed', header: 'Last used', when: true, render: (row) => row.lastUsed },
 ];
 
 const OWNER_COLUMNS: readonly Column<OwnerRow>[] = [
   { key: 'email', header: 'Owner', render: (row) => (row.you ? `${row.email} (you)` : row.email) },
   { key: 'passkeys', header: 'Passkeys', numeric: true, render: (row) => String(row.passkeys) },
-  { key: 'added', header: 'Added', render: (row) => row.added },
+  { key: 'added', header: 'Added', when: true, render: (row) => row.added },
   {
     key: 'recovery',
     header: 'Recovery',

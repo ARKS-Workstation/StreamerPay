@@ -336,6 +336,20 @@ describe('DataTable (design 7.2, 8.2)', () => {
     },
   ];
 
+  it('never breaks a date over lines', () => {
+    const sold = 'Dec 24, 2026, 8:44 PM';
+    render(
+      <DataTable
+        label="Sales"
+        columns={[...columns, { key: 'sold', header: 'Sold', render: () => sold, when: true }]}
+        rows={rows.slice(0, 1)}
+        rowId={(r) => r.id}
+      />,
+    );
+    expect(screen.getByText(sold).closest('td')?.className).toMatch(/when/);
+    expect(screen.getByText('Horror').closest('td')?.className).not.toMatch(/when/);
+  });
+
   it('can be scrolled by keyboard whether or not it has a row to focus', () => {
     const table = (props: Partial<Parameters<typeof DataTable<Sale>>[0]>) => (
       <DataTable label="Sales" columns={columns} rows={rows} rowId={(r) => r.id} {...props} />

@@ -21,7 +21,9 @@ export default function TermsPage() {
         {POLICIES.map((name) => (
           <li key={name}>
             <h2 className="t-h3">
-              <Link href={LEGAL_PLACES[name].path}>{documents[name].title}</Link>
+              <Link href={LEGAL_PLACES[name].path} className="sp-tap">
+                {documents[name].title}
+              </Link>
             </h2>
             <p className="t-body">{documents[name].summary}</p>
             <p className={`t-body-sm ${styles.muted}`}>

@@ -37,6 +37,8 @@ export function versionLine(document: ReturnType<typeof legalText>): string {
 }
 
 function Text({ parts, fill }: { parts: readonly Inline[]; fill: Fill }) {
+  // Not in a sentence but all there is, as the address in a table: as tall as a finger needs.
+  const tap = parts.length === 1 ? 'sp-tap' : undefined;
   return parts.map((part, at) => {
     const key = at;
     if (part.kind === 'text') {
@@ -44,11 +46,11 @@ function Text({ parts, fill }: { parts: readonly Inline[]; fill: Fill }) {
     }
     if (part.kind === 'link') {
       return part.href.startsWith('/') ? (
-        <Link key={key} href={part.href}>
+        <Link key={key} href={part.href} className={tap}>
           {part.text}
         </Link>
       ) : (
-        <a key={key} href={part.href}>
+        <a key={key} href={part.href} className={tap}>
           {part.text}
         </a>
       );
@@ -61,7 +63,14 @@ function Text({ parts, fill }: { parts: readonly Inline[]; fill: Fill }) {
         </mark>
       );
     }
-    const value = slot.kind === 'link' ? <a href={slot.href}>{slot.value}</a> : slot.value;
+    const value =
+      slot.kind === 'link' ? (
+        <a href={slot.href} className={tap}>
+          {slot.value}
+        </a>
+      ) : (
+        slot.value
+      );
     return part.strong ? (
       <strong key={key}>{value}</strong>
     ) : (

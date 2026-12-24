@@ -271,6 +271,13 @@
     box-shadow: inset 2px 0 0 var(--sp-accent-edge);
   }
 
+  /* Forced colours drop shadows and backgrounds. */
+  @media (forced-colors: active) {
+    .row[data-shown] {
+      border-inline-start: 2px solid Highlight;
+    }
+  }
+
   .back {
     display: none;
   }

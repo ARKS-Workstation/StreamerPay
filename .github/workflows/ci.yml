@@ -84,7 +84,7 @@ jobs:
       matrix:
         include:
           - part: screenshots
-            projects: visual
+            projects: visual checklist
           - part: behaviour
             projects: chromium games banner
     services:

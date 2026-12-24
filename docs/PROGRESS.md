@@ -405,8 +405,13 @@ Mutation checks: the new tests fail with each fix removed (the CA option, pgConn
     - **Results** (speed, accessibility, when the largest part shows): `/` 96, 100, 0.97 s; `/games/horror` 95, 100, 0.92 s; `/c/maya` 100, 100, 0.97 s; `/join` 100, 100, 0.92 s. Three font files on each.
     - **What it took:** the stand-in servers and settings of the browser tests run the production build too (`e2e/support/server-env.ts`); the component library is marked free of side effects, so a page loads only the components it shows.
     - **R11.** `e2e/visitor-cookies.e2e.ts` opens the home page, the three games, `/join` and `/cookies` as a new visitor and finds nothing kept in the browser, no cookie and no storage; then it opens a streamer's page through their link, a game and the home page, and finds the code cookie and nothing else, which goes when the browser closes (`docs/legal/cookie-and-device-id-decision.md`, R11 "Built").
-- [ ] **M1a.39** Design consistency pass, creator side (design 11)
+- [x] **M1a.39** Design consistency pass, creator side (design 11)
   - Done when: every M1a page is reviewed against the design 11 checklist and the relevant design 7.3 blueprint, with the result per page in `docs/screenshots/m1a/README.md`; deviations are fixed; screenshots of each page at both widths and in both themes are committed under `docs/screenshots/m1a/`; the full Playwright suite passes against the updated baselines.
+  - Verified:
+    - **The review.** All of M1a's 57 page states are checked against design 11 and their blueprint in design 7.3, with the result per page and 228 pictures (each at 1440 and 375px, dark and light) in `docs/screenshots/m1a/README.md`.
+    - **The checklist is a test now.** `e2e/checklist.e2e.ts` opens every page of `e2e/support/pages.ts` on a computer in the dark theme and on a touch phone in the light one, in CI too: contrast and names (axe), one `main` and one `h1`, headings in order, labelled fields, "Skip to content" first, a focus ring at every stop that nothing covers, nothing sideways at any width from 320px, the reader's own text spacing, targets of 44px, edges in high-contrast colours, and nothing that moves without end. A page added to the list is checked and photographed.
+    - **What it found and what changed** is listed in the README: "Help" on the dashboard, no link that leads nowhere (a test opens every link of the header, the footer and the dashboard's navigation), larger touch targets, marks that survive high contrast, the console at 320px, focus hidden under a phone's bottom bar, even line breaks, dates on one line, and pages that stand where their neighbours stand. `docs/design.md` has the new rules (4.3 line breaks, 5.2 Help, 5.5 its icon).
+    - **The suites** pass against the updated baselines: `visual` (232 pictures), `checklist` (58 pages, with one that belongs to M3a.10; it found the links between the console's two Games pages too small for a finger), `chromium` (316 tests), `games` (6) and `banner` (8). Four of the 316 failed in the whole run, when the machine ran out of memory, and passed on their own.
 - [ ] **M1a.40** Real game names, art and store text (§17.2, O1, design 3.6) — BLOCKED: working names, key art at the design 3.6 sizes, trailers and store text for the three games (final names are O1)
   - Done when: the assets are in the `assets` bucket and the `games` rows, and the game pages, cards and kit show them.
 - [ ] **M1a.41** Real company identity (§3.7, §15 M1a scope) — BLOCKED: the company's legal name, postal address, contact email, privacy email, country, registration number and VAT ID (if it has one) for the email footer and the legal, about and contact pages, and a founder's booking-page link for the optional call (§9.1). The governing law and the courts the terms name come with the lawyer (M1a.44)
@@ -572,7 +577,7 @@ Exit criteria (§15 M1a): real CSV report, M1a.42 (M1a.11 is the tool); at most 
 - [ ] **M1b.42** `/c` page v1 (§9.9, design 7.3)
   - Done when: the page adds the Twitch live embed while live (16:9, our domain as `parent`), after a press on "Play stream" (R8 of docs/legal/cookie-and-device-id-decision.md), and the latest detected videos; the address of a renamed Twitch channel follows its new name (`channels.login`, M1a.32); UI checks pass.
 - [ ] **M1b.43** Disclosure guidelines page (§9.9, §12.8)
-  - Done when: `/disclosure` explains how to disclose commission, free copies and referral earnings, and the kit and terms link to it; UI checks pass.
+  - Done when: `/disclosure` explains how to disclose commission, free copies and referral earnings, and the kit and terms link to it; the layouts check follows the footer's link to it like every other; UI checks pass.
 - [ ] **M1b.44** Creator data export and account deletion (§9.4, §10.6)
   - Done when: Settings offers an export (JSON of profile, codes, channels, content and messages) and, in the danger zone, deletion (monitoring data deleted, EventSub and WebSub subscriptions removed, ledger kept); tests; UI checks pass.
 - [ ] **M1b.45** Live detection smoke test (§15 M1b exit) — BLOCKED: the Twitch developer application, a company Twitch test channel, and staging on DigitalOcean with HTTPS on port 443 (M0.33)
@@ -822,7 +827,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.16** Webhook replay safety (§6.4, AT-09)
   - Done when: a fast-check property delivers every handled event three times in random order and always gets one allocation and one reversal; replaying all webhooks three times changes nothing (M2 exit); AT-09 passes.
 - [ ] **M2.17** Library page (§6.5, §14.1, design 7.2 library item, 7.3)
-  - Done when: the buyer library lists owned games with download (M3a.14), platform select, activation steps, "Devices: 2 of 3" and refund, with every design 7.2 library-item state; the Manage devices view of design 7.3 removes a device (its licence tokens revoked); receipt links land here; the empty state links to the store; UI checks pass.
+  - Done when: the buyer library lists owned games with download (M3a.14), platform select, activation steps, "Devices: 2 of 3" and refund, with every design 7.2 library-item state; the Manage devices view of design 7.3 removes a device (its licence tokens revoked); receipt links land here; the empty state links to the store; the header's Library link (design 7.3) is back; UI checks pass.
 - [ ] **M2.18** Self-serve refunds and the review path (§6.6, P29, P36 part 1, T66, design 7.2 refund flow)
   - Done when: "Request refund" opens the refund dialog driven by `refundEligibility()`: refund at once (Stripe refund, entitlement and tokens revoked, the webhook posts the reversal), ask the buyer to sync first, or decline and offer the "The game doesn't work" and "Legal rights" paths; review requests (with crash logs and system details) go to the founder queue and are approved automatically after 3 days unless the buyer had a refund before or the order is flagged; tests; UI checks pass.
 - [ ] **M2.19** Clearing job and launch boost (§5.3, T18, T24, P3, P14, P30, AT-04, AT-05)
@@ -844,7 +849,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.26** Privacy boundary sweep (§12.6, AT-23, AT-36, AT-39)
   - Done when: a test seeds buyers, referrers and recruits, calls every streamer-facing route and API response, and fails on any buyer email, name, country, per-sale price, per-recruit amount or sale, or notify-me email; AT-23, AT-36 and AT-39 pass.
 - [ ] **M2.27** Help pages and the horror content notice (§14.1, design 7.3)
-  - Done when: help pages cover download, activation, device limits, refunds and system requirements (MDX in a 680 px column, searchable, "On this page" on wide screens); a test proves the horror content notice from M1a.29a shows before the trailer can play; UI checks pass.
+  - Done when: help pages cover download, activation, device limits, refunds and system requirements (MDX in a 680 px column, searchable, "On this page" on wide screens) at `/help`, which until then leads to the contact page; a test proves the horror content notice from M1a.29a shows before the trailer can play; UI checks pass.
 - [ ] **M2.28** Support inbox and "the game doesn't work" (§14.1)
   - Done when: the Contact support form of design 7.3, and the "doesn't work" flow with crash logs and system details attached, create `support_threads` in the founder queue, and a founder replies by email; tests; UI checks pass.
 - [ ] **M2.29** AI support assistant (§14.1, T66, P23, design 7.3 help pages)
@@ -1420,3 +1425,7 @@ Implementation choices this tracker makes that the plan does not spell out. None
 - Performance and accessibility budget (design 12.7, 11) (M1a.38):
   - The scores are Lighthouse's own simulation of a phone over 4G, not a real phone. Speed on real phones is measured once the site is online.
   - In CI each page has test art, because the real art is still to come (M1a.40). Its sizes are the ones design 3.6 sets.
+- Design consistency pass, creator side (design 11) (M1a.39):
+  - **"Library" is out of the header until its page exists** (M2.17 puts it back): it led to a 404.
+  - **`/help` opens the contact page until the help pages exist** (M2.27).
+  - The pictures in `docs/screenshots/m1a` are compressed copies, the wide ones at half size: the full-size ones are the browser tests' own baselines, and two sets of them would double what the repository carries.

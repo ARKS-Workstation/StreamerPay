@@ -325,6 +325,13 @@
   color: var(--sp-text);
 }
 
+/* A finger needs 44px (design 5.2). */
+@media (pointer: coarse) {
+  .contents a {
+    padding-block: var(--sp-space-12);
+  }
+}
+
 .contentsNumber {
   color: var(--sp-text-3);
   font-variant-numeric: tabular-nums;

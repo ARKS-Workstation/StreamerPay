@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import styles from './chrome.module.css';
-import { DASHBOARD_NAV, DASHBOARD_TABS } from './nav';
+import { DASHBOARD_HELP, DASHBOARD_NAV, DASHBOARD_TABS } from './nav';
 import { NavList } from './nav-list';
 import { SiteMenu } from './site-menu';
 import { MAIN_ID, SkipLink } from './skip-link';
@@ -13,8 +13,9 @@ const HOME = '/dashboard';
 
 /**
  * The creator dashboard layout (design 5.2, 7.3): a 240px sidebar with Home, Money, Content,
- * Tools, Invite and Settings from `lg` up, the page on the grid beside it. Below `lg`, a top bar
- * (the wordmark and a menu holding Invite and Settings) and a bottom tab bar with the other four.
+ * Tools, Invite and Settings, and Help at its foot, from `lg` up, the page on the grid beside it.
+ * Below `lg`, a top bar (the wordmark and a menu holding Invite, Settings and Help) and a bottom tab
+ * bar with the other four.
  * `actions` (the streamer-safe toggle) go to the right of the top bar at every size. `live`, while
  * we see them live, goes before those; a phone's top bar is full, so there it has a strip of its
  * own under it. Then comes the status banner.
@@ -36,8 +37,8 @@ export function DashboardChrome({
         <Link href={HOME} className={styles.brand} aria-label="StreamerPay dashboard">
           <Wordmark />
         </Link>
-        <nav aria-label="Dashboard">
-          <NavList items={DASHBOARD_NAV} variant="sidebar" root={HOME} />
+        <nav aria-label="Dashboard" className={styles.dashboardNav}>
+          <NavList items={[...DASHBOARD_NAV, DASHBOARD_HELP]} variant="sidebar" root={HOME} />
         </nav>
       </aside>
       <div className={styles.column}>
@@ -54,7 +55,11 @@ export function DashboardChrome({
             {actions}
           </div>
           <div className={styles.topBarMenu}>
-            <SiteMenu items={DASHBOARD_NAV.slice(DASHBOARD_TABS)} label="Menu" root={HOME} />
+            <SiteMenu
+              items={[...DASHBOARD_NAV.slice(DASHBOARD_TABS), DASHBOARD_HELP]}
+              label="Menu"
+              root={HOME}
+            />
           </div>
         </header>
         <div className={styles.liveStrip}>{live}</div>

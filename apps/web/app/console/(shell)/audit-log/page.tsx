@@ -73,11 +73,16 @@ export default async function AuditLogPage({
                 ? `/console/audit-log?${new URLSearchParams({ q }).toString()}`
                 : '/console/audit-log'
             }
+            className="sp-tap"
           >
             Newest
           </a>
         ) : null}
-        {older ? <a href={older}>Older entries</a> : null}
+        {older ? (
+          <a href={older} className="sp-tap">
+            Older entries
+          </a>
+        ) : null}
       </nav>
     </div>
   );

@@ -8,6 +8,12 @@
   justify-content: space-between;
 }
 
+/* The button, and why it can't be used, at the right edge like every other row's action. */
+.header > :last-child {
+  justify-items: end;
+  text-align: end;
+}
+
 .waiting {
   margin: 0;
 }

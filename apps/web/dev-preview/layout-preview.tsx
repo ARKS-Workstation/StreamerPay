@@ -23,6 +23,7 @@ export async function LayoutPreview({
         A preview of the {name.toLowerCase()} layout around a page. Not part of production builds.
       </p>
       <p className="t-body">
+        For the keyboard:{' '}
         <a href="#preview-end" id="preview-link">
           A link in the page
         </a>

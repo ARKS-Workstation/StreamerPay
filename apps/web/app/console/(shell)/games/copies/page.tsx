@@ -71,7 +71,10 @@ export default async function FreeCopiesPage() {
   return (
     <div className={styles.page}>
       <p className="t-body-sm">
-        <Link href="/console/games">Games</Link> / Free copies
+        <Link href="/console/games" className="sp-tap">
+          Games
+        </Link>{' '}
+        / Free copies
       </p>
       <h1 className="t-h2">Free copies</h1>
       <p className={`t-body ${styles.muted}`}>

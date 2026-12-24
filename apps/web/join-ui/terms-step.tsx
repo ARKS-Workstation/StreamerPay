@@ -71,7 +71,9 @@ export function TermsStep({
           ))}
         </ol>
         <p className="t-body">
-          <Link href={LEGAL_PLACES.creator.path}>Read the full terms</Link>
+          <Link href={LEGAL_PLACES.creator.path} className="sp-tap">
+            Read the full terms
+          </Link>
         </p>
       </section>
       <form method="post" action={AGREE_PATH} className={styles.agree}>

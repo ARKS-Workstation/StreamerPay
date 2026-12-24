@@ -160,4 +160,5 @@
   height: 8px;
   border-radius: var(--sp-radius-pill);
   background-color: var(--sp-live);
+  forced-color-adjust: none;
 }
