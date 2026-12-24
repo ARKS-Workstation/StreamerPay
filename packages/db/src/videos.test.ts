@@ -1,7 +1,7 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
+import { asApp, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 import { recordVideo, registerVideo, videoGone, videosOnRecord, type VideoFacts } from './videos';
 import { forgetYouTubeChannel, watchYouTubeChannel } from './websub';
 
@@ -209,6 +209,19 @@ describe('videos on YouTube', () => {
       title: 'NightShift 11',
       refreshed_at: minutes(11),
     });
+  });
+
+  it('never hold up a sign-in of their streamer that comes at the same moment', async () => {
+    const one = video();
+    let writing: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      // As a sign-in does: first the streamer, and later the channel they proved.
+      await tx`SELECT 1 FROM creators WHERE id = ${creatorId} FOR UPDATE`;
+      writing = recordVideo(sql, one, NOW);
+      await someoneWaits(db.sql);
+      await watchYouTubeChannel(tx, { creatorId, channelId, now: NOW });
+    });
+    expect(await writing).toBe('ours');
   });
 
   it('take any title YouTube may give', async () => {

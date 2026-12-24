@@ -36,11 +36,12 @@ export async function channelNoticed(
   tx: postgres.TransactionSql,
   { channelId, at }: { channelId: string; at: Date },
 ): Promise<void> {
-  // Held, so that it cannot stop being watched in between.
+  // Held, so that it cannot stop being watched in between; its streamer first (`holdingYouTube`).
   const [channel] = await tx<{ creatorId: string }[]>`
-    SELECT creator_id AS "creatorId" FROM websub_subscriptions
-    WHERE channel_id = ${channelId} AND wanted
-    FOR SHARE
+    SELECT s.creator_id AS "creatorId"
+    FROM websub_subscriptions s JOIN creators c ON c.id = s.creator_id
+    WHERE s.channel_id = ${channelId} AND s.wanted
+    FOR KEY SHARE OF c FOR SHARE OF s
   `;
   if (!channel) return;
   const until = new Date(at.getTime() + MAYBE_LIVE_HOURS * HOUR);

@@ -3,7 +3,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { isCreatorLive } from './dashboard-settings';
-import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
+import { asApp, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 import { recordVideo, videoGone, videosOnRecord, type VideoFacts } from './videos';
 import { forgetYouTubeChannel, watchYouTubeChannel } from './websub';
 import { broadcastMissed, channelNoticed, dueBroadcasts } from './youtube-live';
@@ -274,6 +274,19 @@ describe('live on YouTube', () => {
       await forgetYouTubeChannel(tx, { channelId, now: NOW });
     });
     expect(await word).toBeNull();
+  });
+
+  it('never holds up a sign-in of the streamer that comes with their first notice', async () => {
+    let noticed: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      // As in a sign-in: first the streamer, and later the channel they proved.
+      await tx`SELECT 1 FROM creators WHERE id = ${creatorId} FOR UPDATE`;
+      noticed = notice(NOW);
+      await someoneWaits(db.sql);
+      await watchYouTubeChannel(tx, { creatorId, channelId, now: NOW });
+    });
+    await noticed;
+    expect(await status()).toMatchObject({ is_live: false, maybe_live_until: minutes(180) });
   });
 
   it('is read and written with the narrowest rights', async () => {

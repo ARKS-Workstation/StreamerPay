@@ -63,6 +63,15 @@ export async function atOnce<T>(
   return Promise.all(results);
 }
 
+/** Resolves once something in this test's database waits for a lock that somebody else holds. */
+export async function someoneWaits(sql: postgres.Sql): Promise<void> {
+  const waiting = () => sql`
+    SELECT 1 FROM pg_stat_activity
+    WHERE datname = current_database() AND wait_event_type = 'Lock'
+  `;
+  while ((await waiting()).length === 0) await new Promise((next) => setTimeout(next, 5));
+}
+
 /** Inserts a user and a creator who has agreed to the terms, returning their IDs. */
 export async function seedCreator(
   sql: postgres.Sql | postgres.TransactionSql,

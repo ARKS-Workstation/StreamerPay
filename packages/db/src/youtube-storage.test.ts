@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { proveChannel } from './sign-in';
-import { seedCreator, useMigratedDatabase } from './test-helpers';
+import { seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 import { recordVideo, type VideoFacts } from './videos';
 import { forgetYouTubeChannel } from './websub';
 import {
@@ -224,11 +224,7 @@ describe('what YouTube told us', () => {
         await tell(tx);
         // It finds the row as old as it was, and then has to wait for this transaction.
         dropping = drop(sql, old);
-        const waits = () => db.sql`
-          SELECT 1 FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'
-        `;
-        while ((await waits()).length === 0) await new Promise((next) => setTimeout(next, 5));
+        await someoneWaits(db.sql);
       });
       expect(await dropping).toBe(0);
       expect(await count(table)).toBe(1);

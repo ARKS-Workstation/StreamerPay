@@ -142,7 +142,9 @@ export async function twitchLiveStatus(
 
 /**
  * Runs `body` with the channel's streamer held for the transaction: their messages are applied
- * one at a time, and none once the channel is no longer watched. Null when it is not.
+ * one at a time, and none once the channel is no longer watched. Null when it is not. The streamer
+ * comes before their channels, as in a sign-in, so that the two never wait for each other: whatever
+ * is written about a streamer needs their row to stay (its foreign key).
  */
 async function holding<T>(
   sql: postgres.Sql,
@@ -158,7 +160,7 @@ async function holding<T>(
         WHERE type = 'stream.online' AND twitch_user_id = ${twitchUserId}
       )
       ORDER BY s.id
-      FOR NO KEY UPDATE OF s
+      FOR KEY SHARE OF c FOR NO KEY UPDATE OF s
     `;
     const own = held.find((one) => one.twitchUserId === twitchUserId);
     return own ? body(tx, own.creatorId, held.length) : null;

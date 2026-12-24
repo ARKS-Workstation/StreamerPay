@@ -38,7 +38,8 @@ export async function watchYouTubeChannel(
 /**
  * Runs `body` with every YouTube channel of this one's streamer held for the transaction, so that
  * what is written about them is written one after the other, and nothing once the channel is no
- * longer watched. Null when it is not.
+ * longer watched. Null when it is not. The streamer comes before their channels, as in a sign-in,
+ * so that the two never wait for each other (as in `streams.ts`).
  */
 export async function holdingYouTube<T>(
   sql: postgres.Sql,
@@ -53,7 +54,7 @@ export async function holdingYouTube<T>(
         SELECT creator_id FROM websub_subscriptions WHERE channel_id = ${channelId}
       )
       ORDER BY s.id
-      FOR NO KEY UPDATE OF s
+      FOR KEY SHARE OF c FOR NO KEY UPDATE OF s
     `;
     const own = held.find((one) => one.channelId === channelId);
     return own ? body(tx, own.creatorId) : null;

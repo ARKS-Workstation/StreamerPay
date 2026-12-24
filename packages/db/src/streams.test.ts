@@ -12,7 +12,7 @@ import {
   twitchLiveStatus,
   type SeenStream,
 } from './streams';
-import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
+import { asApp, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
 const EVENING = new Date('2026-12-24T18:00:00.000Z');
 /** Minutes into the evening. */
@@ -249,6 +249,19 @@ describe('streams on Twitch', () => {
         await forgetTwitchChannel(tx, { twitchUserId, now: at(0) });
       });
       expect(await message).toBeNull();
+    });
+
+    it('never locks up when a streamer signs in as they go live', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      let message: Promise<unknown> | undefined;
+      await sql.begin(async (tx) => {
+        // As `signInCreator` does: first the streamer, and later the channel they signed in with.
+        await tx`SELECT 1 FROM creators WHERE id = ${creatorId} FOR UPDATE`;
+        message = started(twitchUserId, 0);
+        await someoneWaits(db.sql);
+        await watchTwitchChannel(tx, { creatorId, twitchUserId, now: at(0) });
+      });
+      expect(await message).toBe('live');
     });
 
     it('is not written once a channel is being forgotten', async () => {
