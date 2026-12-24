@@ -295,7 +295,8 @@ founderTest.describe('console layout', () => {
     expect(await tabThrough(page, 5)).toEqual([
       'a:Skip to content',
       'a:StreamerPay console',
-      'a:owner@example.test',
+      // An icon on a phone, so its name says what it opens as well as who is signed in.
+      'a:Account, owner@example.test',
       'button:Sign out',
       'button:Sections',
     ]);
