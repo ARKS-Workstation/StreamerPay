@@ -22,6 +22,8 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
   fullyParallel: true,
+  // `next dev` compiles a page or a route the first time a check asks for it.
+  expect: { timeout: 15_000 },
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: { baseURL: `http://localhost:${port}`, trace: 'off' },

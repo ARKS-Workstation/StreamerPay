@@ -307,7 +307,8 @@ Mutation checks: the new tests fail with each fix removed (the CA option, pgConn
     - Also tested by keyboard alone, at 320px, in both themes, with axe, and with committed screenshots of the terms, the changed terms and Home.
   - Found and fixed on the way:
     - A copy field's long link ran out of its box on a phone. It now drops `https://` and gives way from the middle, so the end with the code always shows; Copy still copies all of it.
-    - The accessibility checks could read a page while it was still fading in. They now wait for entrances to end.
+    - The accessibility checks could read a page while it was still fading in, or in the instant Next.js swaps its title. They now wait for both.
+    - The first time a check opens a page, the test server compiles it, which could take longer than a check waited. It now waits up to 15 seconds.
 - [x] **M1a.28** Legal and company pages, draft text (§15 M1a scope, §17.2)
   - Done when: `/terms/creator`, `/privacy`, `/about` (company identity) and `/contact` render versioned text from `content/legal/` marked DRAFT; company name, postal address and contact email come from config, and production start-up fails while they are placeholders; a `signups_open` setting, off in production by default, hides the sign-in buttons; UI checks pass.
   - Verified:

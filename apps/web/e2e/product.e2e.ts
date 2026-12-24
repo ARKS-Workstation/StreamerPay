@@ -69,12 +69,25 @@ test('copies the code with one button and shows Copied', async ({ browser }) => 
 });
 
 test('keeps the domain and the code visible when a link is cut', async ({ page }) => {
-  await page.setViewportSize({ width: 420, height: 900 });
+  await page.setViewportSize({ width: 520, height: 900 });
   await page.goto('/dev/design');
   const field = panel(page).getByRole('group', { name: 'Link for Horror' });
-  await expect(field).toContainText('streamerpay');
-  await expect(field.locator('span').nth(1)).toHaveText('/horror?code=MAYA');
-  await expect(field.locator('span').nth(1)).toBeVisible();
+  const start = field.getByText('streamerpay.example/games/horror', { exact: true });
+  const end = field.locator('bdi');
+  await expect(end).toHaveText('?code=MAYA');
+  // The link gives way in the middle: its first letters and all of the code are in the field.
+  expect(await start.evaluate((part) => part.scrollWidth > part.clientWidth)).toBe(true);
+  const [box, first, code] = await Promise.all(
+    [field, start, end].map(async (part) => {
+      const { x, y, width } = (await part.boundingBox()) ?? { x: 0, y: 0, width: 0 };
+      return { left: x, right: x + width, top: y, width };
+    }),
+  );
+  // On one line, give or take a pixel of rounding.
+  expect(Math.abs((first?.top ?? 0) - (code?.top ?? 99))).toBeLessThan(4);
+  expect(first?.width).toBeGreaterThan(48);
+  expect(first?.left).toBeGreaterThanOrEqual(box?.left ?? 0);
+  expect(code?.right).toBeLessThanOrEqual(box?.right ?? 0);
 });
 
 test('navigates the table with j, k, Enter and x, with a sticky header and sorting', async ({

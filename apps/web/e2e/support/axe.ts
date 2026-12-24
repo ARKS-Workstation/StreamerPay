@@ -1,8 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
-/** Entrances are over: axe reads only what can be seen, and a fading letter cannot yet. */
+/**
+ * The page is as it will stay. Entrances are over: axe reads only what can be seen, and a fading
+ * letter cannot yet. And its title is there: Next.js takes it away for an instant on a refresh.
+ */
 async function settled(page: Page): Promise<void> {
+  await expect(page).toHaveTitle(/\S/);
   await page.evaluate(async () => {
     const entrances = document
       .getAnimations()
