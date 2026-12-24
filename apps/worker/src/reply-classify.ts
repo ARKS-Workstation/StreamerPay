@@ -9,6 +9,7 @@ import {
   queueMessage,
   recipientState,
   recordReplyEngaged,
+  reopenLead,
   repliesDue,
   repliesForgotten,
   REPLY_CLASSIFY_JOB,
@@ -120,6 +121,9 @@ export async function actOnReply(
       await recordReplyEngaged(tx, { leadId, receivedAt: reply.receivedAt }, now);
     }
     if (leadId && actions.close) await closeLead(tx, leadId);
+    else if (leadId && label && classification?.category === 'not_a_streamer') {
+      await reopenLead(tx, leadId);
+    }
     if (leadId && actions.channel) {
       const channel =
         classification?.channel_urls[0] ??

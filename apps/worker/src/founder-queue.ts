@@ -2,6 +2,7 @@ import {
   applyQueueRules,
   digestWeek,
   foundersAwaitingDigest,
+  openReplyChecks,
   queueDigest,
   queueItemTitle,
   recordFounderDigest,
@@ -15,7 +16,8 @@ import { defineJob } from './jobs';
 
 /**
  * What the founder queue does by itself (plan 14.2, P36): the rules decide what is past its
- * deadline, the founders hear at once about what cannot wait, and once a week they get a digest.
+ * deadline, the founders hear at once about what cannot wait, and once a week they get a digest,
+ * with a few of the replies that Claude sorted to check.
  */
 
 /** The prefix of the incidents that tell the founders about an urgent item. */
@@ -149,5 +151,22 @@ export const founderDigestJob = (deps: FounderDigestDeps) =>
       const result = await runFounderDigest(deps);
       if (result.unreachable > 0) context.log.warn(result, 'a founder cannot be emailed');
       else if (result.sent > 0) context.log.info(result, 'founder digest sent');
+    },
+  });
+
+/**
+ * Every day: puts what is missing of this week's checks on Claude's sorting in the queue (P23). On
+ * a Monday that is before the digest.
+ */
+export const replyChecksJob = (sql: postgres.Sql, clock: () => Date = () => new Date()) =>
+  defineJob<Record<string, never>>({
+    name: 'reply-checks',
+    cron: '23 5 * * *',
+    retryLimit: 3,
+    retryDelaySeconds: 60,
+    expireInSeconds: 60,
+    handler: async (_payload, context) => {
+      const opened = await openReplyChecks(sql, clock());
+      if (opened > 0) context.log.info({ opened }, 'replies to check are in the queue');
     },
   });

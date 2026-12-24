@@ -427,6 +427,8 @@ export {
   lockReply,
   openReplyWords,
   recordReplyEngaged,
+  reopenLead,
+  REPLY_CATEGORY_NAMES,
   REPLY_SIGN_IN_STEP,
   REPLY_SIGN_IN_TEMPLATE_ID,
   replySignInKey,
@@ -608,3 +610,10 @@ export {
   type BankStatus,
 } from './answer-bank';
 export type { ReplyDraftOutcome } from './schema/messages';
+export {
+  filedReplies,
+  openReplyChecks,
+  type FiledReplies,
+  type FiledReply,
+  type LabelledReply,
+} from './reply-checks';

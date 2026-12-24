@@ -26,6 +26,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   founderDigestJob,
   queueRulesJob,
+  replyChecksJob,
   runFounderDigest,
   runUrgentQueue,
   urgentQueueJob,
@@ -300,5 +301,25 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
         await app`SELECT outcome FROM founder_digests WHERE week = '2027-04-26' ORDER BY outcome`,
       ).toEqual([{ outcome: 'sent' }, { outcome: 'unreachable' }]);
     });
+  });
+
+  it('puts a reply that Claude sorted in the queue to be checked, every day at most once (P23)', async () => {
+    now = new Date('2027-05-03T05:23:00Z');
+    const [reply] = await db.sql<{ id: string }[]>`
+      INSERT INTO inbound_replies (sender, provider_message_id, body_encrypted, body_key_version,
+        model, classification, received_at, settled_at)
+      VALUES ('sam@streams.example', 'test:checked', ${Buffer.alloc(29)}, 1, 'a-model',
+        '{"category": "auto_reply"}', ${now}, ${now}) RETURNING id
+    `;
+    const job = replyChecksJob(app, clock);
+    expect(job).toMatchObject({ name: 'reply-checks', cron: '23 5 * * *' });
+    await job.handler({} as never, context);
+    await job.handler({} as never, context);
+    expect(
+      await db.sql`SELECT subject FROM founder_queue_items WHERE kind = 'reply_check'`,
+    ).toEqual([{ subject: `inbound_reply:${reply?.id ?? ''}` }]);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ level: 30, opened: 1 });
+    expect(lines.join('')).not.toContain('sam@');
   });
 });

@@ -25,6 +25,7 @@
     "db:restore-drill": "pnpm --filter @sp/worker restore-drill",
     "infra:check": "tsx tools/infra-check/src/cli.ts",
     "leads:import": "tsx tools/leads-import/src/cli.ts",
+    "eval:replies": "tsx tools/eval-replies/src/cli.ts",
     "release-cli": "tsx tools/release-cli/src/cli.ts",
     "conformance:vectors": "tsx sdks/conformance/src/cli.ts"
   },

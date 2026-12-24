@@ -29,7 +29,7 @@ import {
 import postgres from 'postgres';
 
 import { weeklyDumpJob } from './backup';
-import { founderDigestJob, queueRulesJob, urgentQueueJob } from './founder-queue';
+import { founderDigestJob, queueRulesJob, replyChecksJob, urgentQueueJob } from './founder-queue';
 import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
@@ -182,6 +182,7 @@ await registerJobs(
     replyActionsJob(replyDeps),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
+    replyChecksJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget

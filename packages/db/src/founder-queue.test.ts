@@ -68,6 +68,10 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: `inbound_reply:${ORDER}`,
     evidence: { why: 'A question we have no answer for', category: 'question', topics: ['tax'] },
   },
+  reply_check: {
+    subject: `inbound_reply:${ORDER}`,
+    evidence: { category: 'not_a_streamer' },
+  },
   reconciliation: {
     subject: 'stripe:txn_1',
     evidence: { side: 'stripe', summary: 'A charge with no order', facts: FACTS },

@@ -197,6 +197,7 @@ export const FOUNDER_QUEUE_KINDS = [
   'identity_check',
   'invariant',
   'alert',
+  'reply_check',
 ] as const;
 
 export const founderQueueItems = pgTable('founder_queue_items', {

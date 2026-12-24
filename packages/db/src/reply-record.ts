@@ -112,7 +112,7 @@ export async function getReply(sql: Sql, id: string): Promise<StoredReply | null
              (array_agg(q.resolved_by ORDER BY q.resolved_at DESC, q.id DESC)
                 FILTER (WHERE q.resolved_by IS NOT NULL))[1] AS founder
       FROM founder_queue_items q
-      WHERE q.kind = 'reply'
+      WHERE q.kind IN ('reply', 'reply_check')
         AND q.subject IN ('inbound_reply:' || r.id::text, 'inbound_question:' || r.id::text)
     ) items
     WHERE r.id = ${id}
@@ -157,13 +157,23 @@ export async function settleReply(sql: Sql, id: string, now: Date): Promise<void
   await sql`UPDATE inbound_replies SET settled_at = ${now} WHERE id = ${id} AND settled_at IS NULL`;
 }
 
-/** Files a reply under a founder's category; the worker then does what goes with it. */
+/**
+ * Files a reply under a founder's category; the worker then does what goes with it, unless it did so
+ * before.
+ */
 export async function labelReply(
   tx: postgres.TransactionSql,
   id: string,
   label: string,
 ): Promise<void> {
-  await tx`UPDATE inbound_replies SET human_label = ${label}, settled_at = NULL WHERE id = ${id}`;
+  await tx`
+    UPDATE inbound_replies
+    SET human_label = ${label},
+        settled_at = CASE
+          WHEN coalesce(human_label, classification->>'category') = ${label} THEN settled_at
+        END
+    WHERE id = ${id}
+  `;
 }
 
 /**
@@ -211,6 +221,11 @@ export async function closeLead(tx: postgres.TransactionSql, leadId: string): Pr
     UPDATE leads SET status = 'not_a_streamer'
     WHERE id = ${leadId} AND status IN ('imported', 'in_sequence', 'engaged')
   `;
+}
+
+/** Opens a lead again who was closed for not streaming: they wrote to us, and a founder says so. */
+export async function reopenLead(tx: postgres.TransactionSql, leadId: string): Promise<void> {
+  await tx`UPDATE leads SET status = 'engaged' WHERE id = ${leadId} AND status = 'not_a_streamer'`;
 }
 
 /** Keeps the channel a lead told us about, in place of any we guessed before. */

@@ -372,6 +372,16 @@ const SORTED_AS: Readonly<Record<ReplyCategory, string>> = {
   other: "Nothing is sent. A lead's sequence ends.",
 };
 
+/** What a founder can file a reply under. */
+const CATEGORY_CHOICE = {
+  label: 'What they want',
+  options: REPLY_CATEGORIES.map((category) => ({
+    value: category,
+    label: REPLY_CATEGORY_NAMES[category],
+    says: SORTED_AS[category],
+  })),
+};
+
 /** Every kind of item, by the names `founder_queue_items.kind` accepts. */
 export const QUEUE_KINDS = {
   /** A fraud rule fired (plan 13). What it holds stays held until a founder decides (P36). */
@@ -562,15 +572,7 @@ export const QUEUE_KINDS = {
         says: () =>
           'The reply is filed under the category you pick, and we act on it within a minute.',
         reason: 'optional',
-        choice: {
-          label: 'What they want',
-          options: REPLY_CATEGORIES.map((category) => ({
-            value: category,
-            label: REPLY_CATEGORY_NAMES[category],
-            says: SORTED_AS[category],
-          })),
-          initial: ({ category }) => category,
-        },
+        choice: { ...CATEGORY_CHOICE, initial: ({ category }) => category },
         apply: async ({ tx, subjectId, choice }) => {
           // Filing it again would close the item with the question still open.
           if (choice === 'question' && (await draftState(tx, subjectId))) {
@@ -592,6 +594,60 @@ export const QUEUE_KINDS = {
           await closeReply(tx, subjectId, now);
           return undefined;
         },
+      },
+    },
+  }),
+
+  /**
+   * A reply that Claude sorted and code dealt with, for a founder to say whether that was right
+   * (P23): a few a week, picked at random (`openReplyChecks`).
+   */
+  reply_check: queueKind({
+    label: 'Sorting check',
+    subjects: ['inbound_reply'],
+    once: true,
+    evidence: z.strictObject({
+      /** What Claude filed it under. */
+      category: z.enum(REPLY_CATEGORIES),
+    }),
+    title: ({ category }) => `Claude filed a reply under “${REPLY_CATEGORY_NAMES[category]}”`,
+    detail: ({ sql, sealing }, replyId) => replyEvidence(sql, sealing, replyId),
+    show: ({ category }) => [
+      {
+        heading: 'Why it is here',
+        text: 'Claude was sure of this one, so we acted on it without you. A few of those come here every week, picked at random, so that a mistake shows.',
+        rows: [{ label: 'Category', value: { text: REPLY_CATEGORY_NAMES[category] } }],
+      },
+    ],
+    decisions: {
+      confirm: {
+        label: 'Confirm category',
+        done: 'Category confirmed',
+        says: ({ category }) =>
+          `It stays under “${REPLY_CATEGORY_NAMES[category]}”, and nothing else happens. It counts when we test how well Claude sorts.`,
+        reason: 'optional',
+        apply: async ({ tx, subjectId, evidence }) => {
+          await labelReply(tx, subjectId, evidence.category);
+          return undefined;
+        },
+      },
+      sort: {
+        label: 'Change category',
+        done: 'Category changed',
+        says: () =>
+          'The reply is filed under the category you pick, and we act on it within a minute. An email that went out, or a stop on our emails to them, stays.',
+        reason: 'optional',
+        choice: { ...CATEGORY_CHOICE, initial: () => null },
+        apply: async ({ tx, subjectId, choice }) => {
+          if (choice) await labelReply(tx, subjectId, choice);
+          return undefined;
+        },
+      },
+      skip: {
+        label: 'Leave as it is',
+        done: 'Left as it was',
+        says: () => 'Nothing changes, and it does not count when we test how well Claude sorts.',
+        reason: 'optional',
       },
     },
   }),

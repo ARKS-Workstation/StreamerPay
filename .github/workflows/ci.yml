@@ -66,6 +66,8 @@ jobs:
       # The committed OpenAPI file is what the TypeBox schemas of the game API generate (plan 8.1).
       - run: pnpm api:contract:check
       - run: pnpm test
+      # Sorting replies still works from the request to the score, on recorded answers (plan 11.3, 15).
+      - run: pnpm eval:replies --mock
       - run: pnpm build
       # The worker's bundle must render email (founder alerts, receipts) as deployed.
       - run: pnpm --filter @sp/worker render-check

@@ -490,6 +490,14 @@ Migration `0063_answers` (plan 11.3, P22). The model drafts, a founder sends: no
 - **Who may get one.** Someone who asked something after they unsubscribed may be answered, once: `sendPolicy` compares the two times. A bounce, a complaint, a founder's stop and a reply that itself says "stop" are final. The send job asks again just before it sends.
 - **Sealed.** Drafts and answers repeat what people wrote, so both are kept only sealed (`reply_draft:<id>`, `reply_answer:<id>`), and go when the reply goes.
 
+### How well replies are sorted
+
+Migration `0064_reply_checks` and `tools/eval-replies` (plan 11.3, 15 M1b, P23). A founder sees what Claude doubted, never what it was wrongly sure of, so both parts ask for a founder's category (`human_label`) and measure against it.
+
+- **Weekly checks.** The worker's `reply-checks` job (daily at 05:23 UTC, so before Monday's digest) picks replies of the last seven days at random that Claude sorted and code dealt with, and opens a `reply_check` item for each: at most five a week, and at most five open (`REPLY_CHECKS_A_WEEK`). `confirm` files the reply where Claude did and changes nothing else. `sort` files it elsewhere, and the worker does what goes with that within a minute: it opens a lead again that was closed as `not_a_streamer`, but never lifts a stop and cannot take back an email. `skip` files nothing.
+- **The eval.** `pnpm eval:replies` has the model sort the labelled set in `tools/eval-replies/fixtures/replies.jsonl` (invented replies, no person's) as the worker would, and prints the agreement per category and overall. It exits with 1 under 90% (the M1b exit). It also names the mistakes that no founder would see. `--mock` replays `answers.jsonl` and needs no key: CI runs it, which proves the way from the request to the score, not the model. `--record` writes the model's own answers there in place of those written by hand. Do it once with a key, and again after every change to the instructions or the model.
+- **With founders' categories.** `--from-db` adds every reply that a founder filed, read live and kept nowhere else; the report names them by ID only. The model reads them again, told the stage the person was at when they wrote. With `--mock`, what it said when they came is compared instead. Founders file what Claude doubted, so expect less agreement here than on the set.
+
 ## Backups and the restore drill
 
 Besides the managed backups and point-in-time restore (plan 3.9), the worker's `weekly-dump` job (Sundays 02:23 UTC) writes a logical dump to the backups target: `dumps/<time>.dump` (`pg_dump --format=custom`) and, last, its manifest `dumps/<time>.json`. The dump runs inside one repeatable-read transaction that exports its snapshot, counts every table of `public` and `pgboss` in that snapshot, and has `pg_dump --snapshot` read the same one, so the manifest's counts are exactly what the dump holds however busy the database is.

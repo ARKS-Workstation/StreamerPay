@@ -6,6 +6,7 @@ import {
   decideQueueItem,
   issueConsoleInvite,
   migrate,
+  openReplyChecks,
   recipientState,
   REPLY_CLASSIFY_POLICY,
   REPLY_DRAFT_JOB,
@@ -294,11 +295,11 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
     `;
     return item?.id ?? '';
   };
-  const decide = async (id: string, category: ReplyCategory) =>
+  const decide = async (id: string, category: ReplyCategory, decision = 'sort') =>
     decideQueueItem(app, await itemOf(id), {
       founderId,
-      decision: 'sort',
-      choice: category,
+      decision,
+      ...(decision === 'sort' ? { choice: category } : {}),
       now,
     });
 
@@ -1007,6 +1008,76 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       await decide(over, 'question');
       expect((await act()).founder).toBe(1);
       expect(await standing(over)).toMatchObject({ lead: 'engaged', settled: true });
+    });
+  });
+
+  describe('the category a founder corrects (P23)', () => {
+    /** A reply that Claude was sure about and code dealt with, before a founder to check. */
+    const dealtWith = async (said: SaidAboutReply, words: Partial<ReplyWords> = {}) => {
+      await db.sql`UPDATE inbound_replies SET human_label = 'other' WHERE human_label IS NULL`;
+      await db.sql`
+        DELETE FROM founder_queue_items WHERE kind = 'reply_check' AND status = 'open'
+      `;
+      const { id: leadId, email } = await lead();
+      const id = await store(email, words);
+      await classifyStoredReply(says(said), id, first);
+      await sendAll();
+      await act();
+      now = new Date(now.getTime() + 24 * HOUR);
+      expect(await openReplyChecks(app, now)).toBe(1);
+      return { id, leadId, email };
+    };
+
+    it('opens a lead again who streams after all, and does what they asked for', async () => {
+      const { id, email } = await dealtWith({ category: 'not_a_streamer' });
+      expect(await standing(id)).toMatchObject({ lead: 'not_a_streamer', settled: true });
+      await decide(id, 'interested');
+      expect(await act()).toEqual({ answering: 1 });
+      await sendAll();
+      expect(sentTo(email)).toHaveLength(1);
+      expect(await act()).toEqual({ settled: 1 });
+      expect(await standing(id)).toMatchObject({ lead: 'engaged', settled: true });
+    });
+
+    it('brings a question back that Claude took for an automatic reply', async () => {
+      const { id } = await dealtWith({ category: 'auto_reply' });
+      expect(await standing(id)).toMatchObject({ lead: 'in_sequence', engaged: false });
+      await decide(id, 'question');
+      expect(await act()).toEqual({ founder: 1 });
+      expect(await standing(id)).toMatchObject({ lead: 'engaged', engaged: true });
+      expect(drafts).toEqual([id]);
+    });
+
+    it('stops writing to someone whom Claude did not understand, in the founder’s name', async () => {
+      const { id, email } = await dealtWith({ category: 'interested' }, { text: LEAVE_ME });
+      expect(sentTo(email)).toHaveLength(1);
+      await decide(id, 'unsubscribe');
+      expect(await act()).toEqual({ settled: 1 });
+      expect(await standing(id)).toMatchObject({
+        lead: 'unsubscribed',
+        stopped: `founder:${founderId}`,
+      });
+    });
+
+    it('never lifts a stop, even one that was a mistake', async () => {
+      const { id, email } = await dealtWith({ category: 'unsubscribe' });
+      await decide(id, 'interested');
+      expect(await act()).toEqual({ settled: 1 });
+      expect(sends).toEqual([]);
+      expect((await recipientState(app, email)).suppression).toBe('unsubscribe');
+      expect(await standing(id)).toMatchObject({
+        lead: 'unsubscribed',
+        stopped: 'reply_classifier',
+      });
+    });
+
+    it('does nothing again when a founder says that Claude was right', async () => {
+      const { id, email } = await dealtWith({ category: 'interested' });
+      const before = await standing(id);
+      await decide(id, 'interested', 'confirm');
+      expect(await act()).toEqual({});
+      expect(sentTo(email)).toHaveLength(1);
+      expect(await standing(id)).toEqual(before);
     });
   });
 

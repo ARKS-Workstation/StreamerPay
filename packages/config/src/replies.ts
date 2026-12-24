@@ -16,3 +16,9 @@ export const REPLIES_READ_PER_SENDER = 20;
  * much nor bury what the founders have to read. Later ones are stored, unread.
  */
 export const REPLIES_READ_FROM_STRANGERS = 50;
+
+/**
+ * The replies a week that Claude sorted and code dealt with, which come before a founder all the
+ * same: a mistake that Claude is sure of shows nowhere else. No more than these are open at once.
+ */
+export const REPLY_CHECKS_A_WEEK = 5;
