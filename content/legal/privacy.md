@@ -466,7 +466,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **17.3** The unsubscribe link and the button in your email app take effect within 1 minute. If you reply instead, it takes effect when we have handled your reply, at the latest 3 days after it reaches us. An email that is already on its way can still arrive.
 
-**17.4** After you unsubscribe you still get the emails in the table that have no switch: receipts, payout messages, security notices, notices about our terms, and emails you ask for, such as a sign-in code. You can turn one kind of email back on later without the others.
+**17.4** After you unsubscribe you still get the emails in the table that have no switch: receipts, payout messages, security notices, notices about our terms, and emails you ask for, such as a sign-in code. If you sign up for a launch email after you unsubscribed, you get that one too. You can turn one kind of email back on later without the others.
 
 **17.5** If your email provider tells us that your address does not exist, or if you mark an email from us as spam, we stop all email to that address. This includes receipts and sign-in codes. Write to us from any address if you want them back. Once we know that the address is yours, we send them again within 3 days.
 

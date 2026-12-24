@@ -80,6 +80,7 @@ const TEMPLATES: MessageTemplates = {
   'test.payout': template('payout_notice'),
   'test.confirm': template('confirm'),
   'test.nudge': template('nudge'),
+  'test.launch': template('launch'),
   'test.no_footer': template('launch', { withFooterLink: false }),
   // Says it renders a recap; queued as a payout notice below.
   'test.recap': template('recap'),
@@ -182,6 +183,19 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
       templateId: 'test.payout',
       idempotencyKey: `payout:${key}`,
     });
+
+  /** Puts an address on a game's notify-me list, as a confirmed sign-up. */
+  let signups = 0;
+  const onList = async (email: string, gameSlug: string): Promise<string> => {
+    const [signup] = await db.sql<{ id: string }[]>`
+      INSERT INTO notify_signups (game_id, email, email_normalized, confirm_token_hash,
+                                  consent_version, confirmed_at)
+      SELECT id, ${email}, ${email}, ${(signups += 1).toString().padStart(64, '0')}, 1, now()
+      FROM games WHERE slug = ${gameSlug}
+      RETURNING id
+    `;
+    return signup?.id ?? '';
+  };
 
   beforeAll(async () => {
     await migrate(db.url);
@@ -397,6 +411,39 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await row(second.id)).toMatchObject({ sent_at: null, cancel_reason: 'nudge_gap' });
   });
 
+  it('sends the launch email by the list as it stands when its turn comes', async () => {
+    const email = 'viewer.list@example.test';
+    const leave = () =>
+      unsubscribeAddress(app, email, { source: 'unsubscribe_link', now: new Date() });
+    const launch = async (signupId: string) =>
+      (
+        await queue({
+          kind: 'launch',
+          recipient: email,
+          notifySignupId: signupId,
+          templateId: 'test.launch',
+          idempotencyKey: `launch:${signupId}`,
+        })
+      ).id;
+    // They unsubscribed from everything once, and have signed up for a launch since.
+    await leave();
+    const first = await launch(await onList(email, 'horror'));
+    expect((await sendQueuedMessage(deps(), first)).status).toBe('sent');
+    expect(transport.sent[0]?.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+
+    // Off the list between the queue and the send: a sign-up for another game brings back that
+    // game's email, not this one.
+    const second = await launch(await onList(email, 'cozy'));
+    await leave();
+    const third = await launch(await onList(email, 'szr'));
+    expect(await sendQueuedMessage(deps(), second)).toEqual({
+      status: 'cancelled',
+      reason: 'unsubscribed',
+    });
+    expect((await sendQueuedMessage(deps(), third)).status).toBe('sent');
+    expect(transport.sent).toHaveLength(2);
+  });
+
   it('refuses what can never go, cancels it and alerts once per template', async () => {
     const unknown = await queue({
       kind: 'payout_notice',
@@ -415,6 +462,7 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     const noFooter = await queue({
       kind: 'launch',
       recipient: 'viewer@example.test',
+      notifySignupId: await onList('viewer@example.test', 'horror'),
       templateId: 'test.no_footer',
       idempotencyKey: 'launch:no-footer',
     });

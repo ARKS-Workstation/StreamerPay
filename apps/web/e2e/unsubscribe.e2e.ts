@@ -34,6 +34,7 @@ async function reset(name: UnsubscribeAddress): Promise<void> {
   await withAdmin(async (sql) => {
     await sql`DELETE FROM suppressions WHERE email_normalized = ${email}`;
     await sql`DELETE FROM email_preferences WHERE email_normalized = ${email}`;
+    await sql`DELETE FROM notify_signups WHERE email_normalized = ${email}`;
   });
 }
 
@@ -86,6 +87,53 @@ test('opening the link changes nothing; the button unsubscribes and the preferen
   // The unsubscribe page now goes straight to the preferences.
   await page.goto(`/unsubscribe?t=${t}`);
   await expect(page).toHaveURL(`/unsubscribe/preferences?t=${t}`);
+});
+
+test('somebody who signed up for a launch after unsubscribing still gets that email, and can stop it', async ({
+  page,
+}) => {
+  await reset('listed');
+  const t = token('listed');
+  const email = UNSUBSCRIBE_ADDRESSES.listed;
+  await page.request.post(`/unsubscribe/one-click?t=${t}`);
+  await withAdmin(
+    (sql) => sql`
+      INSERT INTO notify_signups (game_id, email, email_normalized, confirm_token_hash,
+                                  consent_version, confirmed_at)
+      SELECT id, ${email}, ${email}, ${'e'.repeat(64)}, 1, now() FROM games WHERE slug = 'horror'
+    `,
+  );
+  const onList = async () => {
+    const [row] = await withAdmin(
+      (sql) => sql`
+        SELECT unsubscribed_at IS NULL AS on FROM notify_signups WHERE email_normalized = ${email}
+      `,
+    );
+    return row?.on as boolean | undefined;
+  };
+
+  // Every switch is off, and the page says what comes all the same.
+  await page.goto(`/unsubscribe/preferences?t=${t}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Email preferences' })).toBeVisible();
+  await expect(page.getByText('So does any launch email you signed up for.')).toBeVisible();
+  for (const name of ['News and invitations', 'Tips', 'Recaps']) {
+    await expect(switchNamed(page, name)).not.toBeChecked();
+  }
+  await expectNoAxeViolations(page);
+
+  // Turning on another kind changes nothing about it.
+  await switchNamed(page, 'Recaps').click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  expect(await onList()).toBe(true);
+
+  // The unsubscribe link offers its button again, and that stops it too.
+  await page.getByRole('link', { name: 'unsubscribe', exact: true }).click();
+  await expect(page).toHaveURL(`/unsubscribe?t=${t}`);
+  await page.getByRole('button', { name: 'Unsubscribe' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'You’re unsubscribed.' })).toBeVisible();
+  await expect(page.getByText('any launch email')).toHaveCount(0);
+  expect(await onList()).toBe(false);
 });
 
 test("takes the mail provider's one-click POST without an origin; the page's own posts still need ours", async ({

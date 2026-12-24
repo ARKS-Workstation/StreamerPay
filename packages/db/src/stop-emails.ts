@@ -3,6 +3,7 @@ import {
   isEmailSyntaxOk,
   normalizeEmail,
   PREFERENCE_CATEGORIES,
+  sendPolicy,
   switchIsOn,
 } from '@sp/domain';
 import type postgres from 'postgres';
@@ -86,7 +87,9 @@ export async function stopEmails(
   return sql.begin(async (tx) => {
     const mail = async () => {
       const state = await recipientState(tx, email, now);
-      const on = PREFERENCE_CATEGORIES.filter((name) => switchIsOn(name, state));
+      const on: string[] = PREFERENCE_CATEGORIES.filter((name) => switchIsOn(name, state));
+      // The launch email goes by its own list, whatever the switches say.
+      if (sendPolicy('launch', state).send) on.push('launch');
       return { stopped: state.suppression, on };
     };
     const before = await mail();

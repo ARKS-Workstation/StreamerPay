@@ -1,4 +1,4 @@
-import { normalizeEmail } from '@sp/domain';
+import { normalizeEmail, type PreferenceCategory } from '@sp/domain';
 import type postgres from 'postgres';
 
 /** Why an address gets no mail (0010): set by bounces, complaints, unsubscribes and founders. */
@@ -39,6 +39,8 @@ export async function recipientState(
   sql: postgres.Sql | postgres.TransactionSql,
   email: string,
   now: Date = new Date(),
+  /** The notify-me sign-up a message is about: `onLaunchList` then asks about this one only. */
+  signupId: string | null = null,
 ): Promise<{
   suppression: SuppressionReason | null;
   preferences: EmailPreferences;
@@ -49,6 +51,8 @@ export async function recipientState(
    * the switches off again.
    */
   unsubscribedAt: Date | null;
+  /** The address has a notify-me sign-up that is confirmed and not unsubscribed (9.5). */
+  onLaunchList: boolean;
 }> {
   let normalized: string;
   try {
@@ -59,6 +63,7 @@ export async function recipientState(
       preferences: NO_CHOICES,
       paused: false,
       unsubscribedAt: null,
+      onLaunchList: false,
     };
   }
   const [row] = await sql<
@@ -69,6 +74,7 @@ export async function recipientState(
       recaps: boolean | null;
       paused: boolean;
       unsubscribed_at: Date | null;
+      onLaunchList: boolean;
     }[]
   >`
     SELECT s.reason, p.lead_mail, p.nudges, p.recaps,
@@ -80,7 +86,12 @@ export async function recipientState(
              SELECT 1 FROM users u JOIN creators c ON c.user_id = u.id
              WHERE u.email_normalized = a.email_normalized AND u.deleted_at IS NULL
                AND c.paused_until > ${now}
-           ) AS paused
+           ) AS paused,
+           EXISTS (
+             SELECT 1 FROM notify_signups n
+             WHERE n.email_normalized = a.email_normalized AND n.confirmed_at IS NOT NULL
+               AND n.unsubscribed_at IS NULL AND n.id = coalesce(${signupId}::uuid, n.id)
+           ) AS "onLaunchList"
     FROM (SELECT ${normalized}::text AS email_normalized) a
     LEFT JOIN suppressions s USING (email_normalized)
     LEFT JOIN email_preferences p USING (email_normalized)
@@ -94,6 +105,7 @@ export async function recipientState(
     },
     paused: row?.paused ?? false,
     unsubscribedAt: row?.unsubscribed_at ?? null,
+    onLaunchList: row?.onLaunchList ?? false,
   };
 }
 
@@ -178,24 +190,25 @@ export async function unsubscribeWithin(
 }
 
 /**
- * Saves an address's switches from the preferences page; true turns a kind back on. "News and
- * invitations" covers the notify-me lists too.
+ * Saves the switches somebody changed, on the preferences page or in their dashboard; true turns a
+ * kind back on, and the switches not named stay as they are. "News and invitations" takes the
+ * address off its notify-me lists or puts it back; the other switches leave those alone.
  */
 export async function saveEmailPreferences(
   sql: postgres.Sql,
   email: string,
-  choices: { lead_mail: boolean; nudges: boolean; recaps: boolean },
+  changed: Partial<Record<PreferenceCategory, boolean>>,
   now: Date,
 ): Promise<void> {
   const normalized = normalizeEmail(email);
+  const columns = { ...changed, updated_at: now };
   await sql.begin(async (tx) => {
     await tx`
-      INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
-      VALUES (${normalized}, ${choices.lead_mail}, ${choices.nudges}, ${choices.recaps}, ${now})
-      ON CONFLICT (email_normalized) DO UPDATE
-      SET lead_mail = excluded.lead_mail, nudges = excluded.nudges, recaps = excluded.recaps,
-          updated_at = excluded.updated_at
+      INSERT INTO email_preferences ${tx({ email_normalized: normalized, ...columns })}
+      ON CONFLICT (email_normalized) DO UPDATE SET ${tx(columns)}
     `;
-    await markNotifySignups(tx, normalized, choices.lead_mail, now);
+    if (changed.lead_mail !== undefined) {
+      await markNotifySignups(tx, normalized, changed.lead_mail, now);
+    }
   });
 }

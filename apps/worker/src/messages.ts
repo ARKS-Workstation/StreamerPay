@@ -265,7 +265,8 @@ export async function sendQueuedMessage(
       }
 
       const askedAt = (await template.askedAt?.(message, tx)) ?? null;
-      const state = await recipientState(tx, message.recipient);
+      // The launch email goes by the very sign-up it is about, as it stands now.
+      const state = await recipientState(tx, message.recipient, now, message.notifySignupId);
       const decision = sendPolicy(template.kind, state, askedAt);
       if (!decision.send) {
         await cancelMessage(tx, message.id, decision.reason, now);

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { issueConsoleInvite } from './console';
 import { stopEmails } from './stop-emails';
-import { recipientState, saveEmailPreferences } from './suppressions';
+import { recipientState, saveEmailPreferences, unsubscribeAddress } from './suppressions';
 import { atOnce, seedCreator, useMigratedDatabase } from './test-helpers';
 
 /**
@@ -68,7 +68,7 @@ describe('emails a founder stops', () => {
     SELECT actor, action, before, after, reason, at FROM audit_log
     WHERE entity = ${entity} ORDER BY at, id
   `;
-  const goes = async (kind: 'lead' | 'recap' | 'receipt', email: string) =>
+  const goes = async (kind: 'lead' | 'launch' | 'recap' | 'receipt', email: string) =>
     sendPolicy(kind, await recipientState(app, email, NOW)).send;
 
   it('do what an unsubscribe does for a lead, and the log names the lead, not the address', async () => {
@@ -120,7 +120,9 @@ describe('emails a founder stops', () => {
     expect(await stop('viewer@example.com')).toMatchObject({ who: 'notify_signup', changed: true });
     const [row] = await db.sql`SELECT unsubscribed_at AS at FROM notify_signups WHERE id = ${id}`;
     expect(row?.at).toEqual(NOW);
-    expect(await logged(`notify_signup:${id}`)).toHaveLength(1);
+    expect(await logged(`notify_signup:${id}`)).toMatchObject([
+      { before: { on: ['lead_mail', 'nudges', 'recaps', 'launch'] }, after: { on: [] } },
+    ]);
 
     const [buyer] = await db.sql`
       INSERT INTO users (email, email_normalized) VALUES ('buyer@example.com', 'buyer@example.com')
@@ -128,6 +130,20 @@ describe('emails a founder stops', () => {
     `;
     expect(await stop('buyer@example.com')).toMatchObject({ who: 'user', changed: true });
     expect(await logged(`user:${String(buyer?.id)}`)).toHaveLength(1);
+  });
+
+  it('stop a launch email that was asked for after an earlier unsubscribe', async () => {
+    await unsubscribeAddress(app, 'back@example.com', { source: 'one_click', now: NOW });
+    const id = await signup('back@example.com');
+    expect(await goes('launch', 'back@example.com')).toBe(true);
+    expect(await stop('back@example.com', later(1))).toMatchObject({ changed: true });
+    expect(await goes('launch', 'back@example.com')).toBe(false);
+    expect(await logged(`notify_signup:${id}`)).toMatchObject([
+      {
+        before: { stopped: 'unsubscribe', on: ['launch'] },
+        after: { stopped: 'unsubscribe', on: [] },
+      },
+    ]);
   });
 
   it('work for an address nobody here has, and then nothing starts for it', async () => {

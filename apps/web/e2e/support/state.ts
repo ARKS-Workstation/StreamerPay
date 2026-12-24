@@ -55,6 +55,8 @@ export const UNSUBSCRIBE_ADDRESSES = {
   button: 'button.press@example.test',
   /** Takes a one-click POST. */
   oneClick: 'one.click@example.test',
+  /** Unsubscribes, then signs up for a launch email. */
+  listed: 'wants.one.launch@example.test',
   unsubscribed: 'already.gone@example.test',
   bounced: 'bounced.away@example.test',
 } as const;

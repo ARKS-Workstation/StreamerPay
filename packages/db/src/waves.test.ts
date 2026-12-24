@@ -418,14 +418,14 @@ describe('lead waves (plan 11.2, P21)', () => {
     const now = new Date('2027-08-16T12:00:00Z');
     const { id, leads } = await emailedWave(100, new Date('2027-08-16T09:00:00Z'));
     const [lead = ''] = leads;
-    // They wrote to us and got the sign-in email, which is no part of the wave (11.3).
+    // The playtest's email goes out later and is no part of the wave (E3, 11.2).
     await db.sql`
-      INSERT INTO messages (recipient, lead_id, kind, template_id, idempotency_key, sent_at,
-                            provider_id)
-      SELECT email, id, 'reply', 'lead.reply', 'reply:' || id, ${now}, 're_reply_' || id
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            sent_at, provider_id)
+      SELECT email, id, 'sequence', 3, 'lead.e3', 'sequence:e3:' || id, ${now}, 're_e3_' || id
       FROM leads WHERE id = ${lead}
     `;
-    await resendEvent(lead, 'complaint', `re_reply_${lead}`);
+    await resendEvent(lead, 'complaint', `re_e3_${lead}`);
     await resendEvent(lead, 'bounce', `re_receipt_${lead}`);
     const [row] = await db.sql<{ status: string }[]>`SELECT status FROM leads WHERE id = ${lead}`;
     expect(row?.status).toBe('complained');

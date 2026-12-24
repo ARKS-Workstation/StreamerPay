@@ -112,6 +112,15 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
     VALUES (${email}, ${normalizeEmail(email)}, '01900000-0000-7000-8000-0000000000b1', true,
             ${status})
   `;
+  /** Puts an address on a game's notify-me list, as a confirmed sign-up. */
+  let signups = 0;
+  const joinLaunchList = (email: string) => db.sql`
+    INSERT INTO notify_signups (game_id, email, email_normalized, confirm_token_hash,
+                                consent_version, confirmed_at)
+    SELECT id, ${email.toLowerCase()}, ${normalizeEmail(email)},
+           ${(signups += 1).toString().padStart(64, '0')}, 1, now()
+    FROM games WHERE slug = 'horror'
+  `;
   const leadStatus = async (email: string) =>
     (
       await db.sql<{ status: string }[]>`
@@ -137,6 +146,7 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
     // A lead in the sequence; the mail goes to the address as they typed it on the form.
     await addLead('maya.streams@gmail.com');
     const address = 'Maya.Streams+news@gmail.com';
+    await joinLaunchList(address);
     expect(await sendEveryKind(address, 'before')).toEqual(ALL_KINDS);
 
     // The mail provider's one-click POST to the List-Unsubscribe URL.
@@ -196,6 +206,7 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: false },
       paused: false,
+      onLaunchList: false,
     });
     const [row] = await db.sql<{ source: string }[]>`
       SELECT source FROM suppressions WHERE email_normalized = ${normalizeEmail(address)}
@@ -221,6 +232,42 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
     }
     // The suppression stays: the app never lifts one.
     expect(await suppressionReason(db.sql, address)).toBe('unsubscribe');
+  });
+
+  it('saves only the switches that were changed on the page', async () => {
+    // The page as it was opened: `was` says which switches were on.
+    const save = (token: string, was: string, on: string[]) =>
+      routes().savePreferences(
+        formPost('/unsubscribe/preferences/save', {
+          t: token,
+          was,
+          ...Object.fromEntries(on.map((name) => [name, 'on'])),
+        }),
+      );
+
+    // Unsubscribed, and signed up for a launch since. The page shows every switch off; turning
+    // Recaps on leaves the launch email they asked for alone.
+    const viewer = 'viewer.again@example.test';
+    const viewerToken = unsubscribeToken(sealing, viewer);
+    await routes().confirm(formPost('/unsubscribe/confirm', { t: viewerToken }));
+    await joinLaunchList(viewer);
+    await save(viewerToken, '', ['recaps']);
+    const sent = await sendEveryKind(viewer, 'recaps-on');
+    expect(sent.filter((kind) => MESSAGE_KINDS[kind].category !== null)).toEqual([
+      'launch',
+      'recap',
+    ]);
+
+    // A page left open in another tab does not turn back on what one click has stopped since.
+    const other = 'two.tabs@example.test';
+    const otherToken = unsubscribeToken(sealing, other);
+    await routes().oneClick(oneClickPost(unsubscribeLinks(ORIGIN, otherToken).oneClick));
+    await save(otherToken, 'lead_mail nudges recaps', ['lead_mail', 'nudges']);
+    expect((await recipientState(db.sql, other)).preferences).toEqual({
+      lead_mail: false,
+      nudges: false,
+      recaps: false,
+    });
   });
 
   it('keeps a stricter suppression: after a bounce, nothing goes, receipts included', async () => {

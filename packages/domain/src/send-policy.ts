@@ -1,7 +1,8 @@
 /**
  * Who gets which email (plan 3.7, 11.2, AT-42; design 7.3 email preferences). Every message has a
  * kind; a kind with a preference category is commercial and stops when the person turns it off
- * or unsubscribes, while receipts and payout notices always go. A bounce, a complaint or a
+ * or unsubscribes, while receipts and payout notices always go. The launch email goes to the
+ * notify-me lists as they stand, whatever came before the sign-up. A bounce, a complaint or a
  * founder's manual suppression stops everything.
  */
 
@@ -69,6 +70,7 @@ const AWAITED: ReadonlySet<MessageKind> = new Set([
   'sign_in_code',
   'receipt',
   'lead_reply',
+  'answer',
   'security_notice',
 ]);
 export const isAwaited = (kind: MessageKind): boolean => AWAITED.has(kind);
@@ -110,6 +112,11 @@ export interface RecipientState {
   paused?: boolean;
   /** When they last told us to stop, after an unsubscribe. */
   unsubscribedAt?: Date | null;
+  /**
+   * On a notify-me list (9.5): the sign-up is confirmed, and no unsubscribe or switch turned off
+   * has come since. Missing: on none.
+   */
+  onLaunchList?: boolean;
 }
 
 /** What a switch shows: the choice made, else the default, which is off after an unsubscribe. */
@@ -138,6 +145,8 @@ export const isCommercial = (kind: MessageKind): boolean => MESSAGE_KINDS[kind].
 /**
  * Whether to send `kind` to an address in `state`:
  * - a bounce, complaint or manual suppression stops every kind;
+ * - the launch email goes to everybody on its list and nobody else: who confirmed a sign-up asked
+ *   for it after whatever they had turned off before;
  * - a switched-off kind stops;
  * - after an unsubscribe, a kind with a switch goes only if that switch was turned back on;
  * - while a creator's pause lasts, nothing goes that we start ourselves (`pausable`);
@@ -160,6 +169,9 @@ export function sendPolicy(
     const { unsubscribedAt } = state;
     const wroteAfter = askedAt && unsubscribedAt && unsubscribedAt < askedAt;
     return wroteAfter ? { send: true } : { send: false, reason: 'unsubscribed' };
+  }
+  if (kind === 'launch') {
+    return state.onLaunchList ? { send: true } : { send: false, reason: 'unsubscribed' };
   }
   const { category } = MESSAGE_KINDS[kind];
   if (category === null) return { send: true };

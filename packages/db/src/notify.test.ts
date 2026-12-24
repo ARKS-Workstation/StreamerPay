@@ -1,8 +1,18 @@
 import { CONFIRM_LINK_SECONDS } from '@sp/config';
-import { generateKeyEntry, hashIp, parseKeyring, uuidv7 } from '@sp/domain';
+import {
+  generateKeyEntry,
+  hashIp,
+  MESSAGE_KINDS,
+  parseKeyring,
+  sendPolicy,
+  uuidv7,
+  type MessageKind,
+  type PreferenceCategory,
+} from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { saveCreatorMailChoice } from './creator-mail';
 import type { TransactionalQueue } from './messages';
 import {
   addNotifySignup,
@@ -14,13 +24,17 @@ import {
   notifyMail,
   type NewNotifySignup,
 } from './notify';
-import { saveEmailPreferences, unsubscribeAddress } from './suppressions';
+import { recipientState, saveEmailPreferences, unsubscribeAddress } from './suppressions';
 import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
 
 /** The notify-me lists (plan 9.5, T36, T57) on a real database, as the app role. */
 
 const START = new Date('2027-03-01T18:00:00.000Z');
 const later = (seconds: number) => new Date(START.getTime() + seconds * 1000);
+/** The mail "News and invitations" is about. */
+const ALL_NEWS = (Object.keys(MESSAGE_KINDS) as MessageKind[]).filter(
+  (kind) => MESSAGE_KINDS[kind].category === 'lead_mail',
+);
 
 describe('notify-me lists (plan 9.5)', () => {
   const db = useMigratedDatabase();
@@ -83,6 +97,13 @@ describe('notify-me lists (plan 9.5)', () => {
     expect(outcome).toBe('added');
     return confirmTokenHash;
   }
+
+  const complain = (normalized: string) => app`
+    INSERT INTO suppressions (email_normalized, reason, source)
+    VALUES (${normalized}, 'complaint', 'resend:evt')
+    ON CONFLICT (email_normalized) DO UPDATE
+    SET reason = excluded.reason, source = excluded.source
+  `;
 
   const counted = async (handle: 'maya' | 'alex') =>
     Object.fromEntries(
@@ -353,6 +374,43 @@ describe('notify-me lists (plan 9.5)', () => {
     expect(await confirmed('onoff@gmail.com')).toMatchObject({ unsubscribedAt: later(120) });
     await saveEmailPreferences(app, 'onoff@gmail.com', { ...choices, lead_mail: true }, later(130));
     expect(await confirmed('onoff@gmail.com')).toMatchObject({ unsubscribedAt: null });
+  });
+
+  it('sends the launch email by what somebody last chose, wherever they chose it', async () => {
+    // A creator who is a viewer too, so the switches are on two pages and the address is one.
+    const { creatorId } = await seedCreator(db.sql, 'viewer_too');
+    const email = 'viewer_too@example.com';
+    let at = 0;
+    const now = () => later((at += 1));
+    const unsubscribe = () => unsubscribeAddress(app, email, { source: 'one_click', now: now() });
+    const confirm = async (gameSlug: string) =>
+      confirmNotifySignup(app, await signUp(email, { gameSlug }), now());
+    const onPage = (changed: Parameters<typeof saveEmailPreferences>[2]) =>
+      saveEmailPreferences(app, email, changed, now());
+    const inDashboard = (category: PreferenceCategory, on: boolean) =>
+      saveCreatorMailChoice(app, creatorId, category, on, now());
+
+    /** What they do, one after the other, and which mail with this switch goes to them then. */
+    const steps: [string, () => Promise<unknown>, MessageKind[]][] = [
+      ['unsubscribes', unsubscribe, []],
+      ['confirms a sign-up after that', () => confirm('horror'), ['launch']],
+      ['turns Recaps on, on the preferences page', () => onPage({ recaps: true }), ['launch']],
+      ['turns Tips off in the dashboard', () => inDashboard('nudges', false), ['launch']],
+      ['unsubscribes once more', unsubscribe, []],
+      ['confirms another sign-up', () => confirm('cozy'), ['launch']],
+      ['turns the news on, on the page', () => onPage({ lead_mail: true }), ALL_NEWS],
+      ['and off', () => onPage({ lead_mail: false }), []],
+      ['turns it on in the dashboard', () => inDashboard('lead_mail', true), ALL_NEWS],
+      ['and off', () => inDashboard('lead_mail', false), []],
+      ['confirms again', () => confirm('horror'), ['launch']],
+      ['reports us as spam', () => complain(email), []],
+      ['turns the news on after that', () => onPage({ lead_mail: true }), []],
+    ];
+    for (const [step, act, goes] of steps) {
+      await act();
+      const state = await recipientState(app, email, now());
+      expect([step, ALL_NEWS.filter((kind) => sendPolicy(kind, state).send)]).toEqual([step, goes]);
+    }
   });
 
   it('gives the application no way to confirm, rewrite or delete a sign-up beyond these', async () => {

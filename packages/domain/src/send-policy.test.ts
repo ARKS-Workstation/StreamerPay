@@ -18,7 +18,22 @@ const sent = (state: Parameters<typeof sendPolicy>[1]) =>
 
 describe('who gets which email (plan 3.7, 11.2)', () => {
   it('sends everything to an address with no suppression and default preferences', () => {
-    expect(sent({ suppression: null, preferences: {} })).toEqual(KINDS);
+    expect(sent({ suppression: null, preferences: {}, onLaunchList: true })).toEqual(KINDS);
+  });
+
+  it('sends the launch email to its list and nobody else, whatever the switches say', () => {
+    for (const suppression of [null, 'unsubscribe'] as const) {
+      for (const lead_mail of [null, true, false]) {
+        const state = { suppression, preferences: { lead_mail } };
+        expect(sendPolicy('launch', { ...state, onLaunchList: true })).toEqual({ send: true });
+        for (const off of [state, { ...state, onLaunchList: false }]) {
+          expect(sendPolicy('launch', off)).toEqual({ send: false, reason: 'unsubscribed' });
+        }
+      }
+    }
+    // Being on it brings back no other mail, and it keeps its unsubscribe link and headers.
+    const unsubscribed = { suppression: 'unsubscribe' as const, preferences: { lead_mail: false } };
+    expect(sent({ ...unsubscribed, onLaunchList: true }).filter(isCommercial)).toEqual(['launch']);
   });
 
   it('after an unsubscribe, sends no kind with a switch: receipts and payout notices still go', () => {
@@ -58,7 +73,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
   });
 
   it('holds back what we start ourselves while a creator has paused their emails (T32)', () => {
-    const paused = { suppression: null, preferences: {}, paused: true };
+    const paused = { suppression: null, preferences: {}, paused: true, onLaunchList: true };
     const held = KINDS.filter((kind) => !sendPolicy(kind, paused).send);
     expect(held).toEqual(['playtest_invite', 'nudge', 'invite_ask', 'recap']);
     expect(sendPolicy('nudge', paused)).toEqual({ send: false, reason: 'paused' });
@@ -113,7 +128,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
     for (const suppression of ['bounce', 'complaint', 'manual'] as const) {
       expect({
         suppression,
-        sent: sent({ suppression, preferences: { lead_mail: true } }),
+        sent: sent({ suppression, preferences: { lead_mail: true }, onLaunchList: true }),
       }).toEqual({
         suppression,
         sent: [],
@@ -124,6 +139,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
   it('puts mail somebody waits for before the rest of the queue', () => {
     expect(KINDS.filter(isAwaited)).toEqual([
       'lead_reply',
+      'answer',
       'receipt',
       'sign_in_code',
       'confirm',

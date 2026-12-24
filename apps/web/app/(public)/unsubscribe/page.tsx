@@ -1,5 +1,5 @@
 import { recipientState } from '@sp/db';
-import { maskEmail, PREFERENCES_PATH } from '@sp/domain';
+import { maskEmail, PREFERENCES_PATH, sendPolicy } from '@sp/domain';
 import { Button } from '@sp/ui/components';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -17,7 +17,8 @@ export const metadata: Metadata = {
 /**
  * The footer link's page (plan 3.7, design 7.3): one sentence and one "Unsubscribe" button. Opening
  * it changes nothing, so a link scanner can't unsubscribe anyone; the button posts. An address
- * that is already unsubscribed goes straight to its preferences.
+ * that is already unsubscribed goes straight to its preferences, unless it has signed up for a
+ * launch email since, which the button stops too.
  */
 export default async function UnsubscribePage({
   searchParams,
@@ -27,8 +28,10 @@ export default async function UnsubscribePage({
   const token = tokenParam((await searchParams).t);
   const email = unsubscribeEmail(token);
   if (!token || !email) return <InvalidLink />;
-  const { suppression } = await recipientState(webSql(), email);
-  if (suppression) redirect(`${PREFERENCES_PATH}${tokenQuery(token)}`);
+  const state = await recipientState(webSql(), email);
+  if (state.suppression && !sendPolicy('launch', state).send) {
+    redirect(`${PREFERENCES_PATH}${tokenQuery(token)}`);
+  }
 
   return (
     <div className={styles.column} data-unsubscribe="confirm">

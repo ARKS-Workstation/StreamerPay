@@ -1,7 +1,12 @@
 import { pauseEnd, type PreferenceCategory } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { recipientState, type EmailPreferences, type SuppressionReason } from './suppressions';
+import {
+  recipientState,
+  saveEmailPreferences,
+  type EmailPreferences,
+  type SuppressionReason,
+} from './suppressions';
 
 /** What a creator's Settings show about our emails to them (plan 9.4, T32; design 7.3). */
 export interface CreatorMail {
@@ -28,7 +33,10 @@ export async function creatorMail(
   return { email: row.email, suppression, preferences, pausedUntil };
 }
 
-/** Turns one kind of email to a creator on or off; the other kinds stay as they are. */
+/**
+ * Turns one kind of email to a creator on or off, as the page behind the unsubscribe link does;
+ * the other kinds stay as they are.
+ */
 export async function saveCreatorMailChoice(
   sql: postgres.Sql,
   creatorId: string,
@@ -36,15 +44,11 @@ export async function saveCreatorMailChoice(
   on: boolean,
   now: Date,
 ): Promise<void> {
-  const column = sql(category);
-  await sql`
-    INSERT INTO email_preferences (email_normalized, ${column}, updated_at)
-    SELECT u.email_normalized, ${on}, ${now}::timestamptz
-    FROM creators c JOIN users u ON u.id = c.user_id
-    WHERE c.id = ${creatorId}
-    ON CONFLICT (email_normalized) DO UPDATE
-    SET ${column} = excluded.${column}, updated_at = excluded.updated_at
+  const [creator] = await sql<{ email: string }[]>`
+    SELECT u.email FROM creators c JOIN users u ON u.id = c.user_id WHERE c.id = ${creatorId}
   `;
+  if (!creator) throw new Error('no such creator');
+  await saveEmailPreferences(sql, creator.email, { [category]: on }, now);
 }
 
 /**

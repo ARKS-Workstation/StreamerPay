@@ -1,6 +1,7 @@
 import { saveEmailPreferences, unsubscribeAddress } from '@sp/db';
 import {
   loadKeyrings,
+  PREFERENCE_CATEGORIES,
   PREFERENCES_PATH,
   readUnsubscribeToken,
   UNSUBSCRIBE_PAGE_PATH,
@@ -99,9 +100,10 @@ export function unsubscribeRoutes(getDeps: () => UnsubscribeDeps = webUnsubscrib
     },
 
     /**
-     * POST `t` and the switches from the preferences page: a switch that is on is in the form,
-     * one that is off is not. Saving turns a kind of mail back on or off; it never lifts a
-     * suppression for a bounce, a complaint or a founder's stop.
+     * POST `t` and the switches from the preferences page: a switch that is on is in the form, one
+     * that is off is not, and `was` names those that were on when the page was opened. Only what
+     * the person changed is saved, so a page left open never undoes what they chose elsewhere
+     * since. It never lifts a suppression for a bounce, a complaint or a founder's stop.
      */
     savePreferences: async (request: Request): Promise<Response> => {
       const deps = getDeps();
@@ -110,13 +112,11 @@ export function unsubscribeRoutes(getDeps: () => UnsubscribeDeps = webUnsubscrib
       const token = form.value.get('t');
       const email = unsubscribeEmail(token, deps);
       if (!email) return seeOther(UNSUBSCRIBE_PAGE_PATH);
-      const on = (name: string) => form.value.has(name);
-      await saveEmailPreferences(
-        deps.sql,
-        email,
-        { lead_mail: on('lead_mail'), nudges: on('nudges'), recaps: on('recaps') },
-        now(deps),
-      );
+      const was = form.value.get('was')?.split(' ');
+      const changed = PREFERENCE_CATEGORIES.map((name) => [name, form.value.has(name)] as const)
+        // Without `was`, every switch is saved as it was sent.
+        .filter(([name, on]) => was?.includes(name) !== on);
+      await saveEmailPreferences(deps.sql, email, Object.fromEntries(changed), now(deps));
       return seeOther(`${PREFERENCES_PATH}${tokenQuery(token)}&saved=1`);
     },
   };
