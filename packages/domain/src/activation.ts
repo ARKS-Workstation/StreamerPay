@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 
-import { USER_CODE_ALPHABET, USER_CODE_LENGTH } from '@sp/config';
+import { USER_CODE_ALPHABET, USER_CODE_LENGTH } from '@sp/config/game-api';
 
 /** Activating a game on a device: what the player types, and what the person approving sees. */
 
