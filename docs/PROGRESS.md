@@ -1272,7 +1272,6 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - M1a.44 Open sign-ups: creator terms with the referral program, privacy policy, cookie and device-ID decision (visits store no device ID until it is made; `DEVICE_ID_ON_VISITS` turns it on, M1a.30); the owners also answer the 172 questions in the review document of the drafts, where a default stands until they do (also production and M1a.43)
 - LG.6 Buyer terms, refund policy, withdrawal-consent wording and the game EULA. A new version number of the EULA makes every new activation ask again, so it changes only when the meaning does (M3a.12)
 - M1b.43 The disclosure guidelines, with two questions: must every line start with "Ad", as the ASA asks of affiliate links in the United Kingdom, and is "(I earn a commission)" enough in a title, also from somebody who plays a free copy? The badge's small "affiliate" tag (P15) waits for the same answer
-- M1b.10 Privacy Policy 6.7 says that old replies are read "only to find the channel link you gave us"; a request to stop in one is followed too, and the text has to say so
 - For M1b.23, and Google may answer it as well: may a channel's ID, as the proof of whose it is, be kept for more than 30 days without asking YouTube again? If so, only the name and the picture have to go, and a creator whose channel YouTube stops answering for need not prove it again
 
 **Accountant**

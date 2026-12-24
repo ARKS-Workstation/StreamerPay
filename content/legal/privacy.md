@@ -138,7 +138,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **6.6** If you join StreamerPay, we link this record to your new account. This happens when you sign in from our email, or when your account has the same address.
 
-**6.7** We keep the text of your reply encrypted in our database. Your address, how the reply was sorted and the one-line summary are stored next to it without that extra encryption. A person can read them in our own console. We also bring in replies that people sent to the form's automatic email, if we still have them, only to find the channel link you gave us. Resend can also keep its own copy of an email for a time that it sets.
+**6.7** We keep the text of your reply encrypted in our database. Your address, how the reply was sorted and the one-line summary are stored next to it without that extra encryption. A person can read them in our own console. We also bring in replies that people sent to the form's automatic email, if we still have them. We read those only to find the channel link you gave us, and to stop writing to you if you asked us to. Resend can also keep its own copy of an email for a time that it sets.
 
 **6.8** Our form's file can have a notes column. We read it only to look for a channel link. We do not keep the notes.
 

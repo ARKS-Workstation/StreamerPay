@@ -18,14 +18,26 @@ import { emptyQueue, openPage, PAGES, preparePages } from './support/pages';
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(preparePages);
 
-/** Each checkout serves the site on a port of its own (`E2E_PORT`); the images all show CI's. */
+/**
+ * Each checkout serves the site on a port of its own (`E2E_PORT`); the images all show CI's.
+ * React puts text back that it finds changed while it takes over the server's page, so this
+ * waits for its mark on every element that shows the port.
+ */
 const showOnePort = (page: Page) =>
-  page.evaluate((ours) => {
+  page.waitForFunction((ours) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.nodeValue ?? '';
-      if (text.includes(ours)) node.nodeValue = text.replaceAll(ours, 'localhost:3100');
+    const shown: { text: Node; element: Element }[] = [];
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const element = text.parentElement;
+      if (element && element.tagName !== 'SCRIPT' && text.nodeValue?.includes(ours))
+        shown.push({ text, element });
     }
+    const taken = (element: Element) =>
+      Object.keys(element).some((key) => key.startsWith('__reactFiber$'));
+    if (!shown.every(({ element }) => taken(element))) return false;
+    for (const { text } of shown)
+      text.nodeValue = (text.nodeValue ?? '').replaceAll(ours, 'localhost:3100');
+    return true;
   }, `localhost:${E2E_PORT}`);
 
 for (const theme of ['dark', 'light'] as const) {
