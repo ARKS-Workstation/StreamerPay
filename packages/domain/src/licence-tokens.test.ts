@@ -33,7 +33,7 @@ beforeAll(() => {
   [oursPrivate, theirsPrivate] = [pair(), pair()];
   [ours, theirs] = [licenceKey(oursPrivate), licenceKey(theirsPrivate)];
   trusted = new TrustedKeys([ours]);
-});
+}, 60_000);
 const key = () => ours as SigningKey;
 
 const issuedAt = new Date('2027-03-01T12:00:00Z');

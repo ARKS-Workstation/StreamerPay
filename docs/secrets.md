@@ -30,7 +30,7 @@ Each is read only from the environment by the integration that needs it, and red
 
 ## Licence signing key
 
-`LICENCE_SIGNING_KEY` (api only): the private key that signs licence tokens (plan 8.3, `loadLicenceKeys` in `@sp/domain`), as `<key ID>:<base64 of the PKCS#8 key>`. It comes from the key ceremony (docs/key-ceremony.md), which also has the steps to rotate it. Redacted from logs by name and by value.
+`LICENCE_SIGNING_KEY` (api only): the private key that signs licence tokens (plan 8.3, `loadLicenceKeys` in `@sp/domain/game`), as `<key ID>:<base64 of the PKCS#8 key>`. It comes from the key ceremony (docs/key-ceremony.md), which also has the steps to rotate it. Redacted from logs by name and by value.
 
 - Without it the api starts, and serves everything but the game API (`/v1/game`), with a warning in its log.
 - Staging and production refuse to start with a key that is not the current or the next licence key of `packages/config/signing-keys.json`, since no game would accept its tokens, or with a published test key.

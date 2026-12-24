@@ -1,4 +1,5 @@
-import keys from '../signing-keys.json';
+// `with` is for Node's own loader, which Playwright uses. The other tools need no such hint.
+import keys from '../signing-keys.json' with { type: 'json' };
 
 /**
  * The public halves of the company's release and licence keys (plan 8.3, 8.4), each with its key ID:

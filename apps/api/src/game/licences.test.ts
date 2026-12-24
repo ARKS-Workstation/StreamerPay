@@ -29,8 +29,8 @@ import {
   SigningKey,
   signingKeyId,
   TrustedKeys,
-  type LicenceKeys,
 } from '@sp/domain';
+import type { LicenceKeys } from '@sp/domain/game';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { Value } from 'typebox/value';

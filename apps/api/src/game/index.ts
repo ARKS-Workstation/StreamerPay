@@ -1,4 +1,5 @@
-import type { Keyring, LicenceKeys } from '@sp/domain';
+import type { Keyring } from '@sp/domain';
+import type { LicenceKeys } from '@sp/domain/game';
 import type postgres from 'postgres';
 
 import { activationOperations } from './activation';

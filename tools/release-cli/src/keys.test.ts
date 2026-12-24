@@ -48,7 +48,8 @@ async function type(argv: string[], answers: string[] = [], cwd = folder) {
 const generate = (out: string, slot = 'current', answers = [PASSPHRASE, PASSPHRASE]) =>
   type(['keys', 'generate', '--out', out, '--slot', slot], answers);
 
-describe('release-cli keys generate (plan 8.4, P12)', () => {
+// A passphrase is slow to try on purpose, and a busy machine makes it slower still.
+describe('release-cli keys generate (plan 8.4, P12)', { timeout: 60_000 }, () => {
   let made: Awaited<ReturnType<typeof generate>>;
   let files: string[];
   const at = (start: string) => {

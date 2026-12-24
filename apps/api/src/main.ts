@@ -13,7 +13,8 @@ import {
   RESEND_EVENT_JOB,
   RESEND_EVENT_POLICY,
 } from '@sp/db';
-import { createLogger, loadKeyrings, loadLicenceKeys, rateLimitHash } from '@sp/domain';
+import { createLogger, loadKeyrings, rateLimitHash } from '@sp/domain';
+import { loadLicenceKeys } from '@sp/domain/game';
 import { isSvixSecret, reportError, startSentry } from '@sp/integrations';
 import postgres from 'postgres';
 import { z } from 'zod';

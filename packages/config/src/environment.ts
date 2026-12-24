@@ -376,7 +376,7 @@ export type TwitchEnvironment = z.infer<typeof twitchEnvironmentSchema>;
 /**
  * What the game API signs licence tokens with (plan 8.3). The key comes from the key ceremony
  * (docs/key-ceremony.md). Until it is set, the api runs without the game API. `loadLicenceKeys` in
- * `@sp/domain` reads the key itself.
+ * `@sp/domain/game` reads the key itself.
  */
 export const licenceEnvironmentSchema = z.object({
   APP_ENV: appEnv,

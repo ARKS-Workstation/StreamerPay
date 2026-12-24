@@ -7,7 +7,7 @@ import {
   type GivenLicence,
   type LicenceResult,
 } from '@sp/db';
-import { signLicenceToken, verifyLicenceToken, type LicenceKeys } from '@sp/domain';
+import { signLicenceToken, verifyLicenceToken, type LicenceKeys } from '@sp/domain/game';
 import type { FastifyRequest } from 'fastify';
 import type postgres from 'postgres';
 

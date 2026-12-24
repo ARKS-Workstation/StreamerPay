@@ -2,7 +2,8 @@ import { createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { TrustedKeys, verifyLicenceToken } from '@sp/domain';
+import { TrustedKeys } from '@sp/domain';
+import { verifyLicenceToken } from '@sp/domain/game';
 import { describe, expect, it } from 'vitest';
 
 import { VECTORS_DIR } from './cli';

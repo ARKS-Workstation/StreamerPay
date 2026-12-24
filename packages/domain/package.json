@@ -6,6 +6,7 @@
   "description": "Business rules: attribution, refund eligibility and the message gate (plan 6, 11).",
   "exports": {
     ".": "./src/index.ts",
+    "./game": "./src/game.ts",
     "./links": "./src/links.ts"
   },
   "scripts": {
