@@ -38,6 +38,16 @@ export const drafted = (said: Record<string, unknown> = {}): string =>
     ...said,
   });
 
+/** The form of `channel-reader.ts`, as the model fills it in for a reply that names a channel. */
+export const named = (said: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    platform: 'twitch',
+    name: 'maya_plays',
+    confidence: 'high',
+    needs_human: false,
+    ...said,
+  });
+
 /** A whole answer. The first one after a pause writes the cache, and the next ones read it. */
 export function claudeMessage(text: string, changes: Partial<ClaudeMessage> = {}): ClaudeMessage {
   return {

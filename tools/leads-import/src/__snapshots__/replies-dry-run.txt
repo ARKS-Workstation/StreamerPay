@@ -1,0 +1,27 @@
+Old replies: replies.mbox (dry run, nothing written)
+Messages: 15
+  New channel link                                5
+  Asks us to stop writing                         1
+  Names no channel                                1
+  No link found, and not read by Claude           0
+  We have a link for them already                 1
+  Another reply of theirs counts                  1
+  Already a creator                               1
+  Unsubscribed, bounced or complained before      1
+  Not a lead                                      1
+  An automatic message                            2
+  No sender to be read                            1
+
+Channel links:
+  message 2: maya.plays@example.com: https://www.twitch.tv/maya_plays
+  message 3: bo@example.com: https://youtube.com/@BoBuilds
+  message 4: cy@example.com: https://www.twitch.tv/cy_after_dark (Claude read the name)
+  message 12: ivy@example.com: https://twitch.tv/ivy_streams
+
+Claude is not sure of these, so they are not imported. The console lets you say yes to one:
+  message 14: jo@example.com: https://www.twitch.tv/jo_jo (Claude read the name)
+
+They asked us to stop writing:
+  message 5: ada@example.com
+
+Run again with --commit to import 4 channel links and 1 request to stop.

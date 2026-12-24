@@ -208,6 +208,17 @@ describe('lead rows (plan 11.1)', () => {
       'https://www.youtube.com/channel/UC1234567890abcdefghijkl',
     );
     expect(channelUrlHint('https://example.com/maya')).toBeNull();
+    // A video, a category and a team page are no channel.
+    for (const page of [
+      'videos/2281234567',
+      'videos',
+      'Directory/category/just-chatting',
+      'team/x',
+    ])
+      expect(channelUrlHint(`https://www.twitch.tv/${page}`), page).toBeNull();
+    expect(
+      channelUrlsInText('my vod twitch.tv/videos/2281, me: twitch.tv/maya_plays/clips'),
+    ).toEqual(['https://twitch.tv/maya_plays']);
     expect(channelUrlHint('https://www.youtube.com/watch?v=abc')).toBeNull();
     expect(channelUrlInText('I stream at twitch.tv/maya_plays most nights')).toBe(
       'https://twitch.tv/maya_plays',

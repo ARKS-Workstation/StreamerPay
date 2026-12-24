@@ -326,3 +326,21 @@ export {
   type AnswerDraft,
 } from './answers';
 export { tierVerdict, type TierFacts, type TierVerdict } from './creator-tier';
+export {
+  asksToStop,
+  csvReplies,
+  linkInReply,
+  namedChannelUrl,
+  REPLY_COLUMNS,
+  REPLY_OUTCOME_TEXT,
+  ReplyImportError,
+  replySorter,
+  sentAtOf,
+  type NamedChannel,
+  type OldReply,
+  type ReplyColumn,
+  type ReplyImportOutcome,
+  type ReplyImportRow,
+  type ReplyingLead,
+  type ReplyToRead,
+} from './reply-import';

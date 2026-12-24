@@ -201,6 +201,14 @@ describe('web start-up checks (instrumentation)', () => {
     ).toThrow(/BUILDS_SECRET_KEY/);
   });
 
+  it('starts without a Claude key, and stops on one that is not, never showing it', () => {
+    const key = `sk-ant-api03-${'x'.repeat(24)}`;
+    expect(() => checkWebStartup({ ...complete, ANTHROPIC_API_KEY: key })).not.toThrow();
+    expect(() => checkWebStartup({ ...complete, ANTHROPIC_API_KEY: 'not-a-key' })).toThrow(
+      /^(?!.*not-a-key).*ANTHROPIC_API_KEY is malformed: a Claude API key/s,
+    );
+  });
+
   it('stops the server on a malformed key, naming it but never its value', () => {
     const error = (() => {
       try {

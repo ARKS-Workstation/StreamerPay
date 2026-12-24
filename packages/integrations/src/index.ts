@@ -212,3 +212,12 @@ export {
   type YouTubeNotice,
 } from './youtube-notice';
 export { shortsPage, type ShortsPage, type ShortsPageSettings } from './youtube-shorts';
+export { CHANNEL_TASK, readChannel } from './channel-reader';
+export {
+  csvFileReplies,
+  mboxReplies,
+  previewReplyImport,
+  startsLikeMbox,
+  type ReadingBudget,
+  type ReplyImportPreview,
+} from './reply-import';

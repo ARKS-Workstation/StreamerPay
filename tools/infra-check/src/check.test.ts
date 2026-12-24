@@ -115,12 +115,13 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     expect(checkSpec(hosts, 'staging')).toEqual([]);
   });
 
-  it('declare the optional Claude key for the worker alone, to be filled in as a secret', () => {
+  it('declare the optional Claude key for web and worker, to be filled in as a secret', () => {
     const declared = '      - key: ANTHROPIC_API_KEY\n        type: SECRET\n';
     for (const spec of [staging, production]) {
-      expect(spec.split(declared)).toHaveLength(2);
-      expect(spec.indexOf(declared)).toBeGreaterThan(spec.indexOf('\nworkers:'));
-      expect(spec.indexOf(declared)).toBeLessThan(spec.indexOf('\njobs:'));
+      const parts = spec.split(/^ {2}- name: |^workers:|^jobs:/m);
+      const holders = parts.filter((part) => part.includes(declared));
+      expect(holders.map((part) => part.split('\n')[0])).toEqual(['web', 'worker']);
+      expect(spec.split(declared)).toHaveLength(3);
     }
   });
 

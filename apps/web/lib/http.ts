@@ -17,15 +17,16 @@ export function errorResponse(
 export type JsonBody = { ok: true; value: unknown } | { ok: false; response: Response };
 
 /**
- * Reads a request body of at most `maxBytes` as UTF-8 text, refusing another content type (415),
- * a larger body, whether declared or streamed (413), or invalid UTF-8 (400).
+ * Reads a request body of at most `maxBytes`, refusing another content type (415) or a larger
+ * body, whether declared or streamed (413). Next hands a route at most 10 MiB of a body and drops
+ * the rest without a word, so `maxBytes` stays under that.
  */
-async function readLimitedText(
+export async function readBytes(
   request: Request,
   maxBytes: number,
   type: RegExp,
   expected: string,
-): Promise<{ ok: true; text: string } | { ok: false; response: Response }> {
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; response: Response }> {
   if (!type.test(request.headers.get('content-type') ?? '')) {
     return {
       ok: false,
@@ -60,8 +61,20 @@ async function readLimitedText(
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return { ok: true, bytes };
+}
+
+/** Reads a request body as UTF-8 text, with the refusals of `readBytes` and, for others, a 400. */
+async function readLimitedText(
+  request: Request,
+  maxBytes: number,
+  type: RegExp,
+  expected: string,
+): Promise<{ ok: true; text: string } | { ok: false; response: Response }> {
+  const body = await readBytes(request, maxBytes, type, expected);
+  if (!body.ok) return body;
   try {
-    return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+    return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(body.bytes) };
   } catch {
     return {
       ok: false,

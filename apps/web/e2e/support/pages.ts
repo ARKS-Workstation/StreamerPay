@@ -19,6 +19,7 @@ import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
 import { signupLink } from './notify';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
+import { REPLIES_READ } from './replies-read';
 import type { UnsubscribeAddress } from './state';
 
 /**
@@ -45,6 +46,8 @@ export interface PageState {
   activate?: ActivateStep;
   /** The review page of this step's seeded draft (`/console/messages/<id>`). */
   variantStep?: string;
+  /** With a mailbox export uploaded on the Leads page, as Claude has read it. */
+  repliesRead?: boolean;
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
@@ -183,6 +186,13 @@ export const PAGES: readonly PageState[] = [
     mask: '[data-when], tbody, [aria-label="Lead status"] span',
   },
   {
+    name: 'console-leads-replies',
+    path: '/console/leads',
+    founder: true,
+    repliesRead: true,
+    only: 'section[aria-labelledby="replies"]',
+  },
+  {
     name: 'console-variant',
     path: '/console/messages/',
     founder: true,
@@ -319,6 +329,20 @@ async function activateUntil(page: Page, step: ActivateStep): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     step === 'approved' ? 'Approved' : 'You’re on 3 devices already',
   );
+}
+
+/** Uploads a mailbox export on the Leads page. No check asks Claude: its answer stands in. */
+async function readOldReplies(page: Page): Promise<void> {
+  const answer = {
+    ...REPLIES_READ,
+    tiles: REPLIES_READ.tiles.map((t) => (t.key === 'stop' ? { ...t, count: 1 } : t)),
+    stops: [{ at: 5, leadId: crypto.randomUUID(), email: 'ada@example.test' }],
+    stopsTotal: 1,
+  };
+  await page.route('**/console/api/leads/replies', (route) => route.fulfill({ json: answer }));
+  const file = { name: 'replies.mbox', mimeType: 'application/mbox', buffer: Buffer.from('x') };
+  await page.getByLabel('The mailbox export').setInputFiles(file);
+  await expect(page.getByRole('button', { name: /^Import 2 links/ })).toBeVisible();
 }
 
 /** Puts four items in the founder queue, opened on a fixed day; returns the three that are opened. */
@@ -582,6 +606,7 @@ export async function openPage(
   if (state.invite)
     await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
   if (state.activate) await activateUntil(page, state.activate);
+  if (state.repliesRead) await readOldReplies(page);
   const { press } = state;
   if (press) {
     await expect(async () => {

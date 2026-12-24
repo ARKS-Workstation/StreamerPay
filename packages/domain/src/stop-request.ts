@@ -61,7 +61,8 @@ function clausesOf(text: string): string[] {
     .replace(/[§¤]/g, ' ')
     // `Unsubscribe <https://…>` and `Unsubscribe (https://…)`.
     .replace(/[<([]\s*(?:https?:\/\/|www\.)[^\s<>()[\]"]*\s*[>)\]]/gi, ` ${FOOTER_LINK} `)
-    .replace(/(?:https?:\/\/|www\.)[^\s<>()[\]"]*/gi, (link) =>
+    // Channels are what people send us, often without the `https://`: one may be called "stop_it".
+    .replace(/(?:https?:\/\/|www\.|\b(?:twitch\.tv|youtube\.com)\/)[^\s<>()[\]"]*/gi, (link) =>
       /unsub|opt-?out|preferenc/i.test(link) ? ` ${FOOTER_LINK} ` : ' ',
     )
     .replace(/[^\s<>()[\]"',;:@]{1,64}@[^\s<>()[\]"',;:@]{1,255}/g, ` ${ADDRESS} `);

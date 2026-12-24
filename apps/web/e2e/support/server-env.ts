@@ -22,4 +22,6 @@ export const serverEnvironment = (port: number): Record<string, string> => ({
   COMPANY_COUNTRY: 'Sweden',
   // The lead import's mail check answers as the fixture CSV expects, without DNS.
   LEAD_MAIL_CHECK: 'fixture',
+  // No check asks the Claude API, whatever this machine's own environment holds.
+  ANTHROPIC_API_KEY: '',
 });

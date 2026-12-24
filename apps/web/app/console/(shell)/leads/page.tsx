@@ -18,6 +18,7 @@ import type { Metadata } from 'next';
 import styles from '../../../../console-ui/console.module.css';
 import { LeadImport, LeadList, type LeadListRow } from '../../../../console-ui/lead-import';
 import imports from '../../../../console-ui/lead-import.module.css';
+import { ReplyImport } from '../../../../console-ui/reply-import';
 import { ScheduleWave, WaveTable, type WaveRow } from '../../../../console-ui/waves';
 import waves from '../../../../console-ui/waves.module.css';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
@@ -48,9 +49,9 @@ const STATUS: Record<LeadStatus, { label: string; tone: LeadListRow['statusTone'
 const PAGE = 50;
 
 /**
- * Leads (plan 11.1, 11.2, 14.2): the CSV import with its preview, the waves (weekly, 100 to 300,
- * pausing themselves on a bounce or complaint spike), and the leads with their status. The
- * auto-reply import and each lead's detail join this page with M1b.37.
+ * Leads (plan 11.1, 11.2, 14.2): the CSV import with its preview, the import of old replies, the
+ * waves (weekly, 100 to 300, pausing themselves on a bounce or complaint spike), and the leads
+ * with their status. Each lead's detail joins this page with M1b.37.
  */
 export default async function LeadsPage({
   searchParams,
@@ -182,6 +183,17 @@ export default async function LeadsPage({
           lead, a creator or unsubscribed. Nothing is written until you import.
         </p>
         <LeadImport />
+      </section>
+      <section className={styles.section} aria-labelledby="replies">
+        <h2 className="t-h3" id="replies">
+          Import old replies
+        </h2>
+        <p className={`t-body-sm ${styles.muted}`}>
+          If people answered the form&rsquo;s automatic email, export those replies from the
+          mailbox. A lead without a channel link gets the one they sent. No reply makes a new lead,
+          and what they wrote isn&rsquo;t kept.
+        </p>
+        <ReplyImport />
       </section>
       <section className={styles.section} aria-labelledby="leads">
         <h2 className="t-h3" id="leads">

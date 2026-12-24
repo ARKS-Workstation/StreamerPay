@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The lead CSV import script (plan 11.1): pnpm leads:import <file> --dry-run | --commit.",
+  "description": "The lead imports (plan 11.1): pnpm leads:import <file> and pnpm leads:import-replies <file>, --dry-run | --commit.",
   "exports": {
     ".": "./src/run.ts"
   },

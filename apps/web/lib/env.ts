@@ -2,6 +2,7 @@ import {
   assetsEnvironmentSchema,
   baseEnvironmentSchema,
   buildsEnvironmentSchema,
+  claudeEnvironmentSchema,
   googleEnvironmentSchema,
   loadEnvironment,
   ourHosts,
@@ -59,5 +60,6 @@ export function checkWebStartup(
   loadEnvironment(assetsEnvironmentSchema, { ...env });
   loadEnvironment(turnstileEnvironmentSchema, { ...env });
   loadEnvironment(buildsEnvironmentSchema, { ...env });
+  loadEnvironment(claudeEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

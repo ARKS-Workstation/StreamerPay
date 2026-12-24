@@ -227,6 +227,14 @@ const CHANNEL_HOSTS = new Set([
   'm.youtube.com',
 ]);
 
+/** Twitch's own pages, where a channel's name would stand: `/videos/123` is a video. */
+const TWITCH_PAGES = new Set(
+  (
+    'videos directory settings subscriptions drops inventory wallet search team friends popout ' +
+    'moderator login signup downloads turbo products store event events'
+  ).split(' '),
+);
+
 /**
  * A Twitch or YouTube channel link as `https://…`, or null: scheme added or upgraded, the host
  * one of theirs, and a path that names a channel (a Twitch name; a YouTube @handle, /channel/,
@@ -244,7 +252,10 @@ export function channelUrlHint(value: string): string | null {
   const host = url.hostname.toLowerCase();
   if (!CHANNEL_HOSTS.has(host)) return null;
   const path = url.pathname.replace(/\/+$/, '');
-  const twitch = host.endsWith('twitch.tv') && /^\/[A-Za-z0-9_]{3,25}$/.test(path);
+  const twitch =
+    host.endsWith('twitch.tv') &&
+    /^\/[A-Za-z0-9_]{3,25}$/.test(path) &&
+    !TWITCH_PAGES.has(path.slice(1).toLowerCase());
   const youtube =
     host.endsWith('youtube.com') &&
     /^\/(@[A-Za-z0-9._-]{3,30}|channel\/UC[A-Za-z0-9_-]{22}|c\/[^/]+|user\/[^/]+)$/.test(path);

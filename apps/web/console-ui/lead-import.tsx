@@ -10,14 +10,14 @@ import {
   CircleX,
   MailCheck,
   Send,
-  Upload,
   UserCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import styles from './console.module.css';
+import { FileDrop } from './file-drop';
 import imports from './lead-import.module.css';
 
 /** The fields of a lead and how the console names them (plan 11.1). */
@@ -148,10 +148,7 @@ const summary = (preview: Preview) =>
  */
 export function LeadImport() {
   const router = useRouter();
-  const inputId = useId();
   const rowsId = useId();
-  const chosenId = useId();
-  const hintId = useId();
   const mappingProblemId = useId();
   const input = useRef<HTMLInputElement>(null);
   /** The latest request: an answer to any earlier one is dropped. */
@@ -193,7 +190,6 @@ export function LeadImport() {
   const [status, setStatus] = useState('');
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState<'preview' | 'import' | null>(null);
-  const [dragging, setDragging] = useState(false);
 
   /**
    * Checks the file as chosen; true when it answered. `first`: a newly chosen file. `retry`: from
@@ -281,8 +277,8 @@ export function LeadImport() {
     await read(file, { columns, dateOrder, mail }, 'retry');
   };
 
-  const take = async (chosen: File | undefined) => {
-    if (!chosen || pending === 'import') return;
+  const take = async (chosen: File) => {
+    if (pending === 'import') return;
     setDone(false);
     if (chosen.size > MAX_BYTES) {
       latest.current += 1;
@@ -371,12 +367,6 @@ export function LeadImport() {
     router.refresh();
   };
 
-  const onDrop = (event: DragEvent<HTMLLabelElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    void take(event.dataTransfer.files[0]);
-  };
-
   const importing = pending === 'import';
   /** The status line shows while the first check runs and once imported; else it only speaks. */
   const showStatus = done || (pending === 'preview' && !preview);
@@ -395,43 +385,16 @@ export function LeadImport() {
 
   return (
     <div className={imports.import} aria-busy={pending ? 'true' : undefined}>
-      <label
-        htmlFor={inputId}
-        className={imports.dropzone}
-        data-dragging={dragging || undefined}
-        data-disabled={importing || undefined}
-        onDragOver={(event) => {
-          event.preventDefault();
-          if (!importing) setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
-        <Upload size={20} aria-hidden="true" />
-        <span className="t-body" id={chosenId}>
-          {file ? file.name : 'Drop the form’s CSV here, or choose a file'}
-        </span>
-        <span className={`t-body-sm ${styles.muted}`} id={hintId}>
-          A header row, then one lead per row. Up to 2 MB.
-        </span>
-        <input
-          ref={input}
-          id={inputId}
-          type="file"
-          accept=".csv,text/csv"
-          className={imports.fileInput}
-          // One name whatever file is chosen; the file and the hint describe it.
-          aria-label="The form’s CSV file"
-          aria-describedby={`${chosenId} ${hintId}`}
-          disabled={importing}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            const chosen = event.target.files?.[0];
-            // Cleared at once, so choosing the same file again (once fixed) reads it again.
-            event.target.value = '';
-            void take(chosen);
-          }}
-        />
-      </label>
+      <FileDrop
+        label="The form’s CSV file"
+        prompt="Drop the form’s CSV here, or choose a file"
+        hint="A header row, then one lead per row. Up to 2 MB."
+        chosen={file?.name ?? null}
+        accept=".csv,text/csv"
+        disabled={importing}
+        onFile={(chosen) => void take(chosen)}
+        inputRef={input}
+      />
 
       {/* One live region, always there: what is being checked, the outcome, what was imported. */}
       <p

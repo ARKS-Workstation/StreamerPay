@@ -6,13 +6,14 @@ import { setSwitch } from '@sp/db';
 import { expectNoAxeViolations } from './support/axe';
 import { e2eState, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
+import { REPLIES_READ } from './support/replies-read';
 
 /**
  * The console's Leads page (plan 11.1, 11.2, P21, 14.2): a founder imports the form's CSV after
- * checking its columns and outcomes; schedules a wave of the leads waiting, pauses it with a
- * reason and resumes it; the page says when the kill switch holds every wave. Each run takes the
- * start the page offers, a week after the latest wave, and tags the fixture's addresses, so a
- * server kept between local runs changes nothing.
+ * checking its columns and outcomes, and the channel links from old replies; schedules a wave of
+ * the leads waiting, pauses it with a reason and resumes it; the page says when the kill switch
+ * holds every wave. Each run takes the start the page offers, a week after the latest wave, and
+ * tags the fixture's addresses, so a server kept between local runs changes nothing.
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -234,6 +235,122 @@ test('imports the form’s CSV: columns, outcomes with reasons, an audited impor
     page.getByRole('list', { name: 'Lead status' }).getByRole('link', { name: /^Imported/ }),
   ).toHaveAttribute('aria-current', 'true');
   await expectNoAxeViolations(page);
+});
+
+test('imports the channel links from old replies: found, ticked, audited', async ({ page }) => {
+  const tag = `r${process.pid}${test.info().workerIndex}${Date.now()}`;
+  const mailbox = readFileSync(
+    new URL('../../../tools/leads-import/fixtures/replies.mbox', import.meta.url),
+    'utf8',
+  ).replace(/([A-Za-z0-9.]+)@example\.com/g, `$1${tag}@example.com`);
+  await withAdmin(async (sql) => {
+    for (const name of ['maya.plays', 'bo', 'cy', 'ada', 'hal']) {
+      const email = `${name}${tag}@example.com`;
+      await sql`
+        INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+        VALUES (${email}, ${email}, '01900000-0000-7000-8000-0000000000e3', true)
+      `;
+    }
+  });
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/leads#replies');
+  const section = page.getByRole('region', { name: 'Import old replies' });
+  const input = section.getByLabel('The mailbox export');
+  const upload = (name: string, buffer: Buffer) =>
+    input.setInputFiles({ name, mimeType: 'application/mbox', buffer });
+  await upload('replies.mbox', Buffer.from(mailbox));
+
+  const tile = (key: string) => section.locator(`[data-tile="${key}"] .t-mono-lg`);
+  await expect(tile('link')).toHaveText('2');
+  await expect(tile('stop')).toHaveText('1');
+  await expect(tile('no_link')).toHaveText('2');
+  await expect(tile('not_a_lead')).toHaveText('7');
+  await expect(
+    section.getByText(
+      '2 replies without a link were not read by Claude. Claude is not set up here',
+    ),
+  ).toBeVisible();
+  const found = section.getByRole('group', { name: 'Channel links' });
+  const maya = found.getByRole('checkbox', { name: `maya.plays${tag}@example.com` });
+  const bo = found.getByRole('checkbox', { name: `bo${tag}@example.com` });
+  await expect(maya).toBeChecked();
+  await expect(maya).toHaveAccessibleDescription('twitch.tv/maya_plays');
+  await expect(found.getByRole('link', { name: 'youtube.com/@BoBuilds' })).toHaveAttribute(
+    'href',
+    'https://youtube.com/@BoBuilds',
+  );
+  await expect(section.getByRole('region', { name: 'Asked to stop' })).toContainText(
+    `ada${tag}@example.com`,
+  );
+  await expect(section.getByRole('row').filter({ hasText: `hal${tag}@` })).toContainText(
+    'No link found, and not read by Claude',
+  );
+  // Of people who are no leads of ours, only the number.
+  await expect(section).not.toContainText('sam@shop.example');
+  await expectNoAxeViolations(page);
+
+  // By keyboard: one link less, then the import, whose line keeps the focus.
+  await bo.focus();
+  await page.keyboard.press('Space');
+  await expect(bo).not.toBeChecked();
+  const commit = section.getByRole('button', { name: 'Import 1 link and 1 request to stop' });
+  await commit.focus();
+  await page.keyboard.press('Enter');
+  const status = section.getByRole('status');
+  await expect(status).toHaveText('Imported 1 link and 1 request to stop from replies.mbox.');
+  await expect(status).toBeFocused();
+  await expect(section.getByRole('button', { name: /^Import/ })).toHaveCount(0);
+  const leads = await withAdmin(
+    (sql) => sql<{ name: string; url: string | null; status: string }[]>`
+      SELECT split_part(email, ${tag}, 1) AS name, channel_url_hint AS url, status FROM leads
+      WHERE email LIKE ${`%${tag}@example.com`} ORDER BY email
+    `,
+  );
+  expect(leads).toEqual([
+    { name: 'ada', url: null, status: 'unsubscribed' },
+    { name: 'bo', url: null, status: 'imported' },
+    { name: 'cy', url: null, status: 'imported' },
+    { name: 'hal', url: null, status: 'imported' },
+    { name: 'maya.plays', url: 'https://www.twitch.tv/maya_plays', status: 'imported' },
+  ]);
+
+  // What it cannot take, it says: too large without sending it, or no columns it knows.
+  await upload('all-mail.mbox', Buffer.alloc(10_000_001, 'x'));
+  await expect(section.getByRole('alert')).toContainText('That file is over 10 MB.');
+  await upload('replies.csv', Buffer.from('Name,Address\nMaya,maya@example.com'));
+  await expect(section.getByRole('alert')).toContainText('Name its columns From, Body');
+  await expectNoAxeViolations(page);
+});
+
+test('leaves what Claude is not sure of to the founder, on a phone too', async ({ page }) => {
+  await page.route('**/console/api/leads/replies', (route) =>
+    route.fulfill({ json: REPLIES_READ }),
+  );
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/console/leads#replies');
+  const section = page.getByRole('region', { name: 'Import old replies' });
+  await section.getByLabel('The mailbox export').setInputFiles({
+    name: 'replies.mbox',
+    mimeType: 'application/mbox',
+    buffer: Buffer.from('x'),
+  });
+  const sure = section.getByRole('group', { name: 'Channel links' }).getByRole('checkbox');
+  const unsure = section.getByRole('group', { name: 'Not sure' }).getByRole('checkbox');
+  await expect(sure).toHaveCount(2);
+  await expect(sure.last()).toHaveAccessibleDescription(
+    'twitch.tv/cy_after_dark, from a name in their words',
+  );
+  await expect(unsure).not.toBeChecked();
+  await expect(section.getByRole('button', { name: 'Import 2 links' })).toBeVisible();
+  await unsure.check();
+  await expect(section.getByRole('button', { name: 'Import 3 links' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await expectNoAxeViolations(page);
+  // With nothing ticked there is nothing to import, and the button says so.
+  for (const box of [sure.first(), sure.last(), unsure]) await box.uncheck();
+  await expect(section.getByRole('button', { name: 'Import links' })).toHaveAccessibleDescription(
+    'Nothing to import from this file.',
+  );
 });
 
 test('schedules a wave of the leads waiting, pauses, resumes and unschedules it', async ({

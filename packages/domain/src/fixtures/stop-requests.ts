@@ -193,6 +193,7 @@ export const STOP_AND_MORE: readonly string[] = [
   "I don't want email, can we talk on Discord instead?",
   "omg stop it 😂 thirty percent?? I'm so in, where do I sign up",
   'The mail says 30% but of what? Also please remove my work address and use this one from now on.',
+  'twitch.tv/stop_it is mine, but please stop emailing me',
 ];
 
 /** The request in more words. Whether anything else in it is worth reading does not matter. */
@@ -354,6 +355,10 @@ export const STOP_ELSEWHERE_FIXTURES: Readonly<Record<string, readonly string[]>
 /** What only sounds like a request: people who want in, and people who stop something else. */
 export const NO_STOP: readonly string[] = [
   "I can't stop watching this trailer, sign me up!",
+  // A channel's name is no request.
+  'twitch.tv/stop_it',
+  'Here you go: youtube.com/@stop, thanks!',
+  'https://www.twitch.tv/unsubscribe',
   "can't stop playing the demo lol",
   'Please don’t remove me!',
   "please don't remove me, I was on holiday and just saw this",
