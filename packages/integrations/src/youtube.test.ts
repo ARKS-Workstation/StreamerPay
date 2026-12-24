@@ -233,3 +233,112 @@ describe('YouTube video lookup (plan 10.2)', () => {
     await expect(api.videos([VIDEO], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
   });
 });
+
+describe('YouTube uploads (plan 10.2)', () => {
+  const OTHER = 'UCs0me0nesE1sesChanne1_b';
+  const world = () => {
+    const youTube = new YouTubeStandIn();
+    youTube.channels.set(ID, { title: 'Maya Plays', handle: '@mayaplays' });
+    return { youTube, api: youTubeApi(youTube.settings) };
+  };
+
+  it('names the playlist of a channel’s uploads, for fifty channels a call', async () => {
+    const { youTube, api } = world();
+    expect(await api.channels([ID, OTHER, ID])).toEqual([
+      {
+        ...{ id: ID, title: 'Maya Plays', handle: 'mayaplays', description: '' },
+        ...{ avatarUrl: 'https://yt3.ggpht.com/fixture=s240', uploads: 'UU_x5XG1OV2P6uZZ5FSM9Ttw' },
+      },
+    ]);
+    expect(youTube.calls).toEqual([`channels.list ${ID},${OTHER}`]);
+    const ids = Array.from({ length: 60 }, (_, i) => `UC${String(i).padStart(22, 'x')}`);
+    for (const id of ids) youTube.channels.set(id, {});
+    expect((await api.channels(ids)).map(({ id }) => id)).toEqual(ids);
+    expect(youTube.calls).toHaveLength(3);
+    expect(await api.channels([])).toEqual([]);
+  });
+
+  it('lists the latest uploads that everyone can see, newest first, in one call', async () => {
+    const { youTube, api } = world();
+    const at = (minute: number) => new Date(Date.UTC(2026, 11, 24, 18, minute));
+    for (let i = 0; i < 55; i += 1) {
+      youTube.videos.set(`v${String(i).padStart(10, 'x')}`, { channelId: ID, publishedAt: at(i) });
+    }
+    youTube.videos.set('an0therV1de', { channelId: OTHER, publishedAt: at(58) });
+    youTube.videos.set('un1istedV1d', { channelId: ID, privacy: 'unlisted', publishedAt: at(57) });
+    youTube.videos.set('newestV1deo', {
+      ...{ channelId: ID, title: 'SZR', description: 'A first look', publishedAt: at(56) },
+    });
+    const uploads = await api.uploads('UU_x5XG1OV2P6uZZ5FSM9Ttw');
+    expect(uploads).toHaveLength(50);
+    expect(uploads[0]).toEqual({
+      ...{ videoId: 'newestV1deo', title: 'SZR', description: 'A first look' },
+      publishedAt: at(56),
+    });
+    expect(uploads[1]).toMatchObject({ videoId: 'vxxxxxxxx54' });
+    expect(youTube.calls).toEqual(['playlistItems.list UU_x5XG1OV2P6uZZ5FSM9Ttw']);
+  });
+
+  it('takes a channel that has published nothing for one without uploads', async () => {
+    const { youTube, api } = world();
+    expect(await api.uploads('UU_x5XG1OV2P6uZZ5FSM9Ttw')).toEqual([]);
+    youTube.fail(503);
+    await expect(api.uploads('UU_x5XG1OV2P6uZZ5FSM9Ttw')).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe('YouTube’s quota (plan 10.2)', () => {
+  const world = (allowed = Number.POSITIVE_INFINITY) => {
+    const youTube = new YouTubeStandIn();
+    const spent: string[] = [];
+    let refusals = 0;
+    const api = youTubeApi({
+      ...youTube.settings,
+      meter: {
+        spend: async (call, units) => {
+          if (spent.length >= allowed) return false;
+          spent.push(`${call} ${units}`);
+          return true;
+        },
+        refused: async () => {
+          refusals += 1;
+        },
+      },
+    });
+    return { youTube, api, spent, refusals: () => refusals };
+  };
+
+  it('is counted for every call, answered or not, before it is made', async () => {
+    const { youTube, api, spent, refusals } = world();
+    youTube.channels.set(ID, {});
+    await api.videos(Array.from({ length: 51 }, (_, i) => `v${String(i).padStart(10, 'x')}`));
+    await api.channels([ID]);
+    await api.uploads('UU_x5XG1OV2P6uZZ5FSM9Ttw');
+    youTube.fail(new TypeError('fetch failed'));
+    await expect(api.channel({ by: 'id', id: ID })).rejects.toBeInstanceOf(YouTubeApiError);
+    expect(spent).toEqual([
+      ...['videos.list 1', 'videos.list 1', 'channels.list 1', 'playlistItems.list 1'],
+      'channels.list 1',
+    ]);
+    expect(youTube.calls).toHaveLength(spent.length);
+    expect(refusals()).toBe(0);
+  });
+
+  it('is not touched once there is none to spend, which reads like YouTube’s own refusal', async () => {
+    const { youTube, api } = world(1);
+    await api.videos(['k3Vq9ZtLw2M']);
+    await expect(api.videos(['k3Vq9ZtLw2M'])).rejects.toMatchObject({
+      ...{ name: 'YouTubeApiError', status: null, quotaUsedUp: true },
+    });
+    expect(youTube.calls).toHaveLength(1);
+  });
+
+  it('is said to be used up when YouTube says so, and only then', async () => {
+    const { youTube, api, refusals } = world();
+    for (const how of [503, 'rateLimitExceeded', 'quotaExceeded']) {
+      youTube.fail(how);
+      await expect(api.videos(['k3Vq9ZtLw2M'])).rejects.toBeInstanceOf(YouTubeApiError);
+    }
+    expect(refusals()).toBe(1);
+  });
+});

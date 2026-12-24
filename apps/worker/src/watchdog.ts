@@ -1,4 +1,6 @@
-import type { Alert, Alerter } from '@sp/db';
+import { YOUTUBE_ALERT_UNITS, YOUTUBE_DAILY_UNITS, YOUTUBE_MONITORING_UNITS } from '@sp/config';
+import { youTubeUsage, type Alert, type Alerter } from '@sp/db';
+import { nextQuotaDay } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
@@ -7,9 +9,9 @@ import { defineJob } from './jobs';
  * The founder alerts watchdog (plan 3.8, defaults): every minute it looks for a job that failed in
  * the last 15 minutes, a queue whose oldest due job has waited over 15 minutes, a Stripe or
  * provider webhook event unprocessed for over 15 minutes, database connections above 80% of the
- * limit, and a newest release whose stored file is not the one its manifest names, or has not been
- * checked for half an hour (8.4). Each condition is one incident: raised while it holds, cleared
- * once it is gone.
+ * limit, a newest release whose stored file is not the one its manifest names, or has not been
+ * checked for half an hour (8.4), and 80% of the day's YouTube quota used (10.2). Each condition is
+ * one incident: raised while it holds, cleared once it is gone.
  */
 
 export const WATCHDOG_WINDOW_MINUTES = 15;
@@ -25,14 +27,17 @@ export const WATCHDOG_PREFIXES = [
   'db_connections',
   'release_mismatch:',
   'release_unchecked:',
+  'youtube_quota',
 ] as const;
 
 export interface WatchdogOptions {
   /** Overrides the server's connection limit (tests). */
   maxConnections?: number;
+  /** For the day of YouTube's quota; every other time is the database's own clock. */
+  clock?: () => Date;
 }
 
-/** Every condition that holds now, as alerts. Times are the database's own clock. */
+/** Every condition that holds now, as alerts. */
 export async function watchdogAlerts(
   sql: postgres.Sql,
   options: WatchdogOptions = {},
@@ -72,6 +77,25 @@ export async function watchdogAlerts(
     });
   }
 
+  const now = (options.clock ?? (() => new Date()))();
+  const quota = await youTubeUsage(sql, now);
+  if (quota.refused || quota.units >= YOUTUBE_ALERT_UNITS) {
+    alerts.push({
+      key: 'youtube_quota',
+      title: quota.refused
+        ? 'YouTube says that today’s quota is used up'
+        : `${Math.round((quota.units / YOUTUBE_DAILY_UNITS) * 100)}% of today’s YouTube quota is used`,
+      detail: {
+        units: quota.units,
+        limit: YOUTUBE_DAILY_UNITS,
+        monitoringStopsAt: YOUTUBE_MONITORING_UNITS,
+        startsAgainAt: nextQuotaDay(now).toISOString(),
+      },
+    });
+  }
+  // Without quota, YouTube's notices wait for the next day: that is one alert, not two.
+  const waitsForQuota = quota.refused || quota.units >= YOUTUBE_MONITORING_UNITS;
+
   const events = await sql<{ source: string; waiting: number; oldest_at: Date }[]>`
     SELECT 'stripe' AS source, count(*)::int AS waiting, min(received_at) AS oldest_at
     FROM stripe_events
@@ -85,6 +109,7 @@ export async function watchdogAlerts(
     ORDER BY 1
   `;
   for (const row of events) {
+    if (row.source === 'youtube' && waitsForQuota) continue;
     alerts.push({
       key: `events_unprocessed:${row.source}`,
       title: `${row.source} events unprocessed for over ${WATCHDOG_WINDOW_MINUTES} minutes`,

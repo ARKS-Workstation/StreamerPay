@@ -1,5 +1,5 @@
-import type { YouTubeMonitoringEnvironment } from '@sp/config';
-import type { Alerter } from '@sp/db';
+import { YOUTUBE_MONITORING_UNITS, type YouTubeMonitoringEnvironment } from '@sp/config';
+import { youTubeMeter, type Alerter } from '@sp/db';
 import type { Logger } from '@sp/domain';
 import { webSubCallbacks, webSubHub, youTubeApi } from '@sp/integrations';
 import type { PgBoss } from 'pg-boss';
@@ -7,7 +7,9 @@ import type postgres from 'postgres';
 
 import { enqueue, type JobDefinition } from './jobs';
 import { webSubSyncJob } from './websub';
+import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob, youTubeNoticePruneJob } from './youtube-notices';
+import { uploadPollJob } from './youtube-uploads';
 
 export interface YouTubeMonitoringDeps {
   env: YouTubeMonitoringEnvironment;
@@ -45,6 +47,7 @@ export function youTubeJobs({
   }
   const youTube = youTubeApi({
     apiKey,
+    meter: youTubeMeter(sql, { log, most: YOUTUBE_MONITORING_UNITS }),
     ...(env.YOUTUBE_API_ORIGIN ? { apiOrigin: env.YOUTUBE_API_ORIGIN } : {}),
   });
   const noticeJob = youTubeNoticeJob({
@@ -56,6 +59,8 @@ export function youTubeJobs({
   return [
     noticeJob,
     webSubSyncJob({ sql, hub: webSubHub(), alerter, callbacks, secret }),
+    youTubeLiveJob({ sql, youTube }),
+    uploadPollJob({ sql, youTube }),
     youTubeNoticePruneJob(sql),
   ];
 }

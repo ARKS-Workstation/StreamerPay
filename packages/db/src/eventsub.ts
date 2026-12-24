@@ -82,6 +82,17 @@ export async function forgetTwitchChannel(
   tx: postgres.TransactionSql,
   { twitchUserId, now }: { twitchUserId: string; now: Date },
 ): Promise<boolean> {
+  // First all of their channels, in the order that handling a message takes them (`streams.ts`), so
+  // that leaving with two and a message about one never wait for each other.
+  await tx`
+    SELECT 1 FROM eventsub_subscriptions
+    WHERE type = 'stream.online' AND creator_id = (
+      SELECT creator_id FROM eventsub_subscriptions
+      WHERE type = 'stream.online' AND twitch_user_id = ${twitchUserId}
+    )
+    ORDER BY id
+    FOR NO KEY UPDATE
+  `;
   const [row] = await tx<{ creatorId: string }[]>`
     UPDATE eventsub_subscriptions SET wanted = false, attempts = 0, next_attempt_at = ${now}
     WHERE twitch_user_id = ${twitchUserId} AND wanted

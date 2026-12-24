@@ -34,6 +34,7 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
   let app: ApiServer;
   let creatorId: string;
   let callbackId: string;
+  let now: Date;
   const lines: string[] = [];
 
   beforeAll(async () => {
@@ -56,7 +57,7 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
           done();
         },
       }),
-      webhooks: youTubeWebhook({ sql, queue, secret: SECRET, clock: () => NOW }),
+      webhooks: youTubeWebhook({ sql, queue, secret: SECRET, clock: () => now }),
     });
     const [creator] = await db.sql<{ id: string }[]>`
       WITH u AS (
@@ -69,7 +70,9 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
   }, DATABASE_HOOK_TIMEOUT_MS);
 
   beforeEach(async () => {
+    now = NOW;
     lines.length = 0;
+    await db.sql`DELETE FROM live_status`;
     await db.sql`DELETE FROM websub_subscriptions`;
     await db.sql`DELETE FROM provider_events`;
     await db.sql`DELETE FROM pgboss.job`;
@@ -222,6 +225,21 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
     expect((await post(signedNotice(YOUTUBE_NOTICE.changed(later)))).json().stored).toBe(true);
   });
 
+  const live = () => db.sql`SELECT is_live, maybe_live_until FROM live_status`;
+  const hours = (n: number) => new Date(NOW.getTime() + n * 3_600_000);
+
+  it('makes the streamer maybe live for three hours, from the first time it comes', async () => {
+    const notice = signedNotice(YOUTUBE_NOTICE.changed({ id: 'k3Vq9ZtLw2M' }));
+    await post(notice);
+    expect(await live()).toEqual([{ is_live: false, maybe_live_until: hours(3) }]);
+    // Sent again an hour later, it is no news; one about another change is.
+    now = hours(1);
+    await post(notice);
+    expect(await live()).toEqual([{ is_live: false, maybe_live_until: hours(3) }]);
+    await post(signedNotice(YOUTUBE_NOTICE.deleted({ id: 'k3Vq9ZtLw2M' })));
+    expect(await live()).toEqual([{ is_live: false, maybe_live_until: hours(4) }]);
+  });
+
   it('stores nothing when the job cannot be queued, so that the hub sends it again', async () => {
     const down = buildServer({
       logLevel: 'silent',
@@ -238,6 +256,7 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
     expect(refused.statusCode).toBe(500);
     await down.close();
     expect(await events()).toEqual([]);
+    expect(await live()).toEqual([]);
     expect((await post({ headers, body })).json().stored).toBe(true);
   });
 
@@ -262,6 +281,7 @@ describe('/webhooks/youtube (plan 3.3, 10.2)', () => {
     await dropped(changed);
     expect(await events()).toEqual([]);
     expect(await jobs()).toEqual([]);
+    expect(await live()).toEqual([]);
   });
 
   it('stores nothing once the account is closed', async () => {

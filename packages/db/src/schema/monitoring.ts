@@ -320,4 +320,26 @@ export const websubSubscriptions = pgTable('websub_subscriptions', {
   nextAttemptAt: at('next_attempt_at').notNull().defaultNow(),
   lastError: text('last_error'),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** When the channel's latest uploads were last looked through, and when that is due (0056). */
+  polledAt: at('polled_at'),
+  nextPollAt: at('next_poll_at').notNull().defaultNow(),
+});
+
+/** The YouTube streams and premieres that are on or announced, until they are over (0056). */
+export const youtubeBroadcasts = pgTable('youtube_broadcasts', {
+  platformVideoId: text('platform_video_id').primaryKey(),
+  channelId: text('channel_id')
+    .notNull()
+    .references(() => websubSubscriptions.channelId, { onDelete: 'cascade' }),
+  startedAt: at('started_at'),
+  checkedAt: at('checked_at').notNull(),
+  missedAt: at('missed_at'),
+  nextCheckAt: at('next_check_at').notNull(),
+});
+
+/** What we have used of YouTube's quota, by its days (0056). */
+export const youtubeQuota = pgTable('youtube_quota', {
+  day: date('day', { mode: 'string' }).primaryKey(),
+  units: integer('units').notNull(),
+  refusedAt: at('refused_at'),
 });

@@ -281,3 +281,11 @@ export {
   type VideoWords,
 } from './video-match';
 export { nextQuotaDay, quotaDay } from './youtube-quota';
+export {
+  broadcastState,
+  MAYBE_LIVE_HOURS,
+  maybeLiveUntil,
+  nextBroadcastCheck,
+  type BroadcastFacts,
+  type BroadcastState,
+} from './youtube-live';

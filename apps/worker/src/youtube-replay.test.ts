@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream';
 
+import { YOUTUBE_MONITORING_UNITS } from '@sp/config';
 import {
   forgetYouTubeChannel,
   migrate,
@@ -7,6 +8,7 @@ import {
   watchYouTubeChannel,
   YOUTUBE_NOTICE_JOB,
   YOUTUBE_NOTICE_POLICY,
+  youTubeMeter,
 } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import { youTubeApi } from '@sp/integrations';
@@ -27,24 +29,35 @@ import { buildServer, type ApiServer } from '../../api/src/server';
 import { youTubeWebhook } from '../../api/src/youtube-webhook';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
-import { seeded, tablesHolding } from './replay';
+import { seeded, tablesByWord, tablesHolding } from './replay';
+import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob } from './youtube-notices';
+import { uploadPollJob } from './youtube-uploads';
 
 /**
- * An evening of uploads, replayed through what runs in production (M1b exit, AT-38): the hub's
- * signed notices go to the api's webhook, the jobs it queues to the worker's handler, and the
- * handler asks a YouTube that does not always answer, and is a little late to know a new video.
- * Notices come late, twice and out of order. However it went, the same must be on record at the
- * end: our videos as they are now, and not one word about any other.
+ * An evening of uploads and streams, replayed through what runs in production (M1b exit, AT-38):
+ * the hub's signed notices go to the api's webhook, the jobs it queues to the worker's handler, the
+ * check of who is live runs every minute and the look at the uploads some time in between. All of
+ * them ask a YouTube that does not always answer, and is a little late to know a new video. Notices
+ * come late, twice and out of order, or not at all when a stream begins. However it went, the same
+ * must be on record at the end: our videos as they are now, who is live, and not one word about any
+ * other video.
  */
 
 const EVENING = Date.parse('2026-12-24T18:00:00.000Z');
 const MINUTE = 60_000;
+const at = (minutes: number) => new Date(EVENING + minutes * MINUTE);
+/** The minute by which everything has happened, and has been looked at once more. */
+const OVER = 150;
 /** Midnight in California, when the quota starts again. */
 const QUOTA_DAY = 14 * 60;
 
-/** What becomes of a video, from this minute on; null when it is deleted. */
-type Change = { from: number } & (Pick<HostedVideo, 'title' | 'privacy'> | { deleted: true });
+/** What a video is from this minute on. */
+type Change = {
+  from: number;
+  /** No notice says so. */
+  silent?: true;
+} & (Omit<HostedVideo, 'channelId' | 'description' | 'tags'> | { deleted: true });
 interface Video {
   id: string;
   description?: string;
@@ -88,6 +101,18 @@ const CHANNELS: Channel[] = [
           { from: 25, title: 'SZR, a first look' },
         ],
       },
+      {
+        // Live, and YouTube does not say so before its title is changed.
+        id: 'mR4eTw6KxSv',
+        changes: [
+          {
+            ...{ from: 35, silent: true, title: 'NightShift, live' },
+            ...{ broadcast: 'live', startedAt: at(35) },
+          },
+          { from: 44, title: 'NightShift: the attic', broadcast: 'live', startedAt: at(35) },
+          { from: 75, title: 'NightShift: the attic', startedAt: at(35), endedAt: at(75) },
+        ],
+      },
     ],
   },
   {
@@ -125,6 +150,17 @@ const CHANNELS: Channel[] = [
           { from: 70, deleted: true },
         ],
       },
+      {
+        // Live with another game; that it has ended comes to light by looking.
+        id: 'cD5xQb7NrYh',
+        changes: [
+          { from: 12, title: 'Radahn with a spoon', broadcast: 'live', startedAt: at(12) },
+          {
+            ...{ from: 65, silent: true, title: 'Radahn with a spoon' },
+            ...{ startedAt: at(12), endedAt: at(65) },
+          },
+        ],
+      },
     ],
   },
   {
@@ -152,6 +188,35 @@ const CHANNELS: Channel[] = [
           { from: 55, title: 'NightShift final cut' },
         ],
       },
+      {
+        // A premiere. Its first notice is the last word of it.
+        id: 'rR4gFk9HtUp',
+        changes: [
+          {
+            ...{ from: 16, title: 'NightShift, the movie' },
+            ...{ broadcast: 'upcoming', scheduledStartAt: at(60) },
+          },
+          {
+            ...{ from: 60, silent: true, title: 'NightShift, the movie' },
+            ...{ broadcast: 'live', scheduledStartAt: at(60), startedAt: at(60) },
+          },
+          {
+            ...{ from: 72, silent: true, title: 'NightShift, the movie' },
+            ...{ scheduledStartAt: at(60), startedAt: at(60), endedAt: at(72) },
+          },
+        ],
+      },
+      {
+        // Announced, never begun, and taken down without a word.
+        id: 'rR5jLc1MzWe',
+        changes: [
+          {
+            ...{ from: 18, title: 'Rennala for charity' },
+            ...{ broadcast: 'upcoming', scheduledStartAt: at(50) },
+          },
+          { from: 110, silent: true, deleted: true },
+        ],
+      },
     ],
   },
   {
@@ -162,6 +227,23 @@ const CHANNELS: Channel[] = [
     videos: [
       { id: 'pB1aZx5CvNt', changes: [{ from: 5, title: 'NightShift on my way out' }] },
       { id: 'pB2sQj8FkMd', changes: [{ from: 60, title: 'NightShift without you' }] },
+      {
+        id: 'pB3uGn5RkXa',
+        changes: [{ from: 25, title: 'Morgott, a goodbye', broadcast: 'live', startedAt: at(25) }],
+      },
+    ],
+  },
+  {
+    // Still live, with another game, when the evening is over.
+    creator: 'nightowl',
+    id: 'UCn1ghtOwlStaysUp_eeee00',
+    videos: [
+      {
+        id: 'nO1vPj3DqZf',
+        changes: [
+          { from: 95, title: 'Radagon until sunrise', broadcast: 'live', startedAt: at(95) },
+        ],
+      },
     ],
   },
 ];
@@ -171,17 +253,32 @@ const OURS = [
   { id: 'cD3kAp6ShBm', game: 'horror', title: 'NightShift: the last door (fixed)' },
   { id: 'mR1xNq7ZtLw', game: 'horror', title: 'NightShift, part 1 (all endings)' },
   { id: 'mR3dYb8GuJa', game: 'szr', title: 'SZR, a first look' },
+  { id: 'mR4eTw6KxSv', game: 'horror', title: 'NightShift: the attic' },
   { id: 'rR2nCd7LiEq', game: 'szr', title: 'Sand everywhere' },
   { id: 'rR3bWs4OgPz', game: 'horror', title: 'NightShift final cut' },
+  { id: 'rR4gFk9HtUp', game: 'horror', title: 'NightShift, the movie' },
 ];
+
+/** Who is live by then, and since when, or since when no longer. */
+const LIVE = [
+  { creator: 'creakydoor', live: false, since: at(65) },
+  { creator: 'mossyrook', live: false, since: at(75) },
+  { creator: 'nightowl', live: true, since: at(95) },
+  { creator: 'riverrat', live: false, since: at(72) },
+];
+/** The stream that is on. */
+const ON = 'nO1vPj3DqZf';
 
 const VIDEOS = CHANNELS.flatMap(({ videos }) => videos);
 const OTHER_IDS = VIDEOS.map(({ id }) => id).filter((id) => !OURS.some((ours) => ours.id === id));
 /** The words of videos that are about something else, at one time or for good. */
-const OTHER_WORDS = ['Malenia', 'my bio', 'Untitled 7', 'Oak door', 'Pine door'];
+const OTHER_WORDS = [
+  ...['Malenia', 'my bio', 'Untitled 7', 'Oak door', 'Pine door'],
+  ...['Radahn', 'Rennala', 'Morgott', 'Radagon'],
+];
 
 // A whole evening, over and over: seconds each, and more on a busy machine.
-describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
+describe('an evening on YouTube', { timeout: 60_000 }, () => {
   const db = useTestDatabase();
   let sql: postgres.Sql;
   let queue: JobQueue;
@@ -189,10 +286,12 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
   let app: ApiServer;
   let youTube: YouTubeStandIn;
   let noticeJob: JobDefinition<{ eventId: string }>;
+  let liveJob: JobDefinition<Record<string, never>>;
+  let uploadJob: JobDefinition<Record<string, never>>;
   const creators = new Map<string, string>();
   /** Minutes into the evening. */
   let minute = 0;
-  const clock = () => new Date(EVENING + minute * MINUTE);
+  const clock = () => at(minute);
   const lines: string[] = [];
   const logStream = new Writable({
     write(chunk: Buffer, _encoding, done) {
@@ -244,10 +343,13 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
 
   beforeEach(() => {
     youTube = new YouTubeStandIn();
+    for (const { id } of CHANNELS) youTube.channels.set(id, {});
+    const meter = youTubeMeter(sql, { log, most: YOUTUBE_MONITORING_UNITS, clock });
+    const deps = { sql, youTube: youTubeApi({ ...youTube.settings, meter }), clock };
+    liveJob = youTubeLiveJob(deps);
+    uploadJob = uploadPollJob(deps);
     noticeJob = youTubeNoticeJob({
-      sql,
-      youTube: youTubeApi(youTube.settings),
-      clock,
+      ...deps,
       again: async (payload, requestId, startAfterSeconds) => {
         const id = await enqueue(boss, noticeJob, payload, requestId, { startAfterSeconds });
         waiting.push({ id: id ?? '', at: minute + startAfterSeconds / 60 });
@@ -257,8 +359,11 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
 
   const holding = (words: readonly string[]) => tablesHolding(db.sql, words);
 
-  /** Plays the evening in an order that the seed decides. */
-  async function replay(seed: number, afterEach?: () => Promise<void>) {
+  /**
+   * Plays the evening in an order that the seed decides. True when the quota was used up in the
+   * middle of it, so that we may never have seen a stream while it was on.
+   */
+  async function replay(seed: number, afterEach?: () => Promise<void>): Promise<boolean> {
     const random = seeded(seed);
     const upTo = (minutes: number) => random() * minutes;
     const actions: { at: number; run: () => Promise<unknown> }[] = [];
@@ -268,9 +373,15 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
     await db.sql`DELETE FROM provider_events`;
     await db.sql`DELETE FROM videos`;
     await db.sql`DELETE FROM websub_subscriptions`;
+    await db.sql`DELETE FROM live_status`;
+    await db.sql`DELETE FROM youtube_quota`;
     for (const { creator, id: channelId } of CHANNELS) {
-      const watched = { creatorId: creators.get(creator) ?? '', channelId, now: clock() };
+      const watched = { creatorId: creators.get(creator) ?? '', channelId, now: at(0) };
       await sql.begin((tx) => watchYouTubeChannel(tx, watched));
+      const poll = at(upTo(120));
+      await db.sql`
+        UPDATE websub_subscriptions SET next_poll_at = ${poll} WHERE channel_id = ${channelId}
+      `;
     }
     const addresses = new Map(
       (
@@ -302,6 +413,13 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
       );
       return runJobs();
     };
+    /** What runs by the clock. A run that fails is not tried again: the next one is near. */
+    const runCron = async (job: typeof liveJob) => {
+      const context = { requestId: 'cron', log } as unknown as JobContext;
+      await job.handler({}, context).catch((error: unknown) => {
+        log.error({ err: error }, 'job failed');
+      });
+    };
     const send = (sent: number, channel: Channel, body: string) => {
       const { headers } = signedNotice(body);
       const deliver = async () => {
@@ -329,7 +447,7 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
           const updated = new Date(EVENING + change.from * MINUTE).toISOString();
           const hidden = 'deleted' in change || change.privacy === 'private';
           // Of an unlisted video the feed says nothing.
-          if (!hidden && change.privacy === 'unlisted') continue;
+          if (change.silent || (!hidden && change.privacy === 'unlisted')) continue;
           const title = 'title' in change ? { title: change.title } : {};
           const video = { id, channelId, updated, ...title };
           send(change.from, channel, YOUTUBE_NOTICE[hidden ? 'deleted' : 'changed'](video));
@@ -354,7 +472,7 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
     /** The day's quota is used up for a while in some evenings. */
     const spent = random() < 0.4 ? 20 + upTo(60) : Number.POSITIVE_INFINITY;
     let outage = 0;
-    const step = async (at: number, run: (() => Promise<unknown>)[]) => {
+    const step = async (at: number, told: boolean, run: (() => Promise<unknown>)[]) => {
       minute = Math.max(minute, at);
       show();
       if (minute > spent && minute < QUOTA_DAY) {
@@ -367,14 +485,20 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
           outage = minute;
         }
       }
+      const calls = youTube.calls.length;
       await Promise.all(run.map((one) => one()));
-      await afterEach?.();
+      // When nobody has told us anything, nothing new can be stored.
+      if (told || youTube.calls.length > calls) await afterEach?.();
     };
 
     minute = 0;
-    while (actions.length > 0 || waiting.length > 0) {
-      const next = Math.min(...actions.map(({ at }) => at), ...waiting.map(({ at }) => at));
-      if (next > QUOTA_DAY + 60) throw new Error('the evening does not end');
+    /** The next minute the clock's jobs run at: hardly ever while everyone waits for the quota. */
+    let tick = 0;
+    const end = Number.isFinite(spent) ? QUOTA_DAY + 10 : OVER;
+    while (actions.length > 0 || waiting.length > 0 || tick <= end) {
+      const next = Math.min(tick, ...actions.map(({ at }) => at), ...waiting.map(({ at }) => at));
+      // A notice waits for up to an hour, and longer if YouTube is out just then.
+      if (next > QUOTA_DAY + 90) throw new Error('the evening does not end');
       // What falls within the same few seconds happens at once.
       const now = actions.filter(({ at }) => at <= next + 0.1);
       actions.splice(0, actions.length, ...actions.filter(({ at }) => at > next + 0.1));
@@ -382,22 +506,41 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
       waiting = waiting.filter(({ at }) => at > next + 0.1);
       await db.sql`UPDATE pgboss.job SET start_after = now() WHERE id = ANY (${due}::uuid[])`;
       const runs = due.length > 0 ? [runJobs] : [];
-      await step(next, [...now.map(({ run }) => run), ...runs]);
+      if (tick <= next + 0.1) {
+        runs.push(() => runCron(liveJob));
+        if (tick % 10 === 8) runs.push(() => runCron(uploadJob));
+        tick += tick >= OVER && tick < QUOTA_DAY - 30 ? 30 : 1;
+      }
+      const told = now.length + due.length > 0;
+      await step(next, told, [...now.map(({ run }) => run), ...runs]);
     }
+    return Number.isFinite(spent);
   }
 
   it.each(Array.from({ length: 16 }, (_, seed) => seed))(
     'is detected right in any order, late or twice, and AT-38 holds (order %i)',
     async (seed) => {
-      await replay(seed);
+      const unseen = await replay(seed);
       const videos = await db.sql`
         SELECT v.platform_video_id AS id, g.slug AS game, v.title
         FROM videos v LEFT JOIN games g ON g.id = v.game_id ORDER BY v.platform_video_id
       `;
       expect([...videos]).toEqual(OURS);
+      const live = await db.sql<typeof LIVE>`
+        SELECT c.handle AS creator, l.is_live AS live, l.since
+        FROM live_status l JOIN creators c ON c.id = l.creator_id ORDER BY c.handle
+      `;
+      expect(live.map((one) => (unseen ? { ...one, since: null } : one))).toEqual(
+        LIVE.map((one) => (unseen ? { ...one, since: null } : one)),
+      );
 
-      // AT-38: of the other videos nothing is left in any table, the queue's among them.
-      expect(await holding([...OTHER_WORDS, ...OTHER_IDS])).toEqual([]);
+      // AT-38: of the other videos nothing is left in any table, the queue's among them, but which
+      // one is on.
+      const over = OTHER_IDS.filter((id) => id !== ON);
+      expect(await holding([...OTHER_WORDS, ...over])).toEqual([]);
+      expect(await holding([ON])).toEqual(['public.youtube_broadcasts']);
+      const [followed] = await db.sql`SELECT count(*)::int AS n FROM youtube_broadcasts`;
+      expect(followed).toEqual({ n: 1 });
       const [left] = await db.sql<{ jobs: number; open: number; payloads: object[] }[]>`
         SELECT (SELECT count(*)::int FROM pgboss.job WHERE state <> 'completed') AS jobs,
                (SELECT count(*)::int FROM provider_events WHERE processed_at IS NULL) AS open,
@@ -409,21 +552,26 @@ describe('an evening of WebSub notices', { timeout: 60_000 }, () => {
 
   it('AT-38: videos about other games are not stored, at any moment, nor logged', async () => {
     let steps = 0;
-    const ids = new Set<string>();
-    const words = new Set<string>();
+    const [video, stream, ours] = ['mR2vHk4PsQe', 'cD5xQb7NrYh', 'NightShift, part 1'];
+    const seen: Record<string, Set<string>> = {};
     await replay(1_001, async () => {
       steps += 1;
-      expect(await holding(OTHER_WORDS)).toEqual([]);
-      for (const name of await holding(['mR2vHk4PsQe'])) ids.add(name);
-      for (const name of await holding(['NightShift, part 1'])) words.add(name);
+      const found = await tablesByWord(db.sql, [...OTHER_WORDS, video, stream, ours]);
+      for (const [word, tables] of found) {
+        for (const table of tables) (seen[word] ??= new Set()).add(table);
+      }
     });
-    expect(steps).toBeGreaterThan(30);
-    // Until it has been looked up, which video a notice is about is known, and nowhere else.
-    expect([...ids]).toEqual(['public.provider_events']);
-    // The same search does find what is ours.
-    expect([...words]).toEqual(['public.videos']);
-    // One look-up for each notice, a second for a video not shown yet, and never a search.
-    expect(youTube.calls.every((call) => call.startsWith('videos.list '))).toBe(true);
+    expect(steps).toBeGreaterThan(100);
+    // Not one of the words of the others, though the same search does find what is ours. Until it
+    // has been looked up, which video a notice is about is known, and which one is on, while it is.
+    expect(seen).toEqual({
+      [video]: new Set(['public.provider_events']),
+      [stream]: new Set(['public.provider_events', 'public.youtube_broadcasts']),
+      [ours]: new Set(['public.videos']),
+    });
+    // Never a search, which costs a hundred times as much.
+    const resources = new Set(youTube.calls.map((call) => call.split('.')[0]));
+    expect([...resources].sort()).toEqual(['channels', 'playlistItems', 'videos']);
 
     const logged = lines.join('');
     expect(logged).toContain('handled a YouTube notice');

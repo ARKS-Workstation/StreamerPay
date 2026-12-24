@@ -1,16 +1,19 @@
-import { matchVideo, type VideoSignal, type VideoWords } from '@sp/domain';
+import { matchVideo, type BroadcastFacts, type VideoSignal, type VideoWords } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { jsonbSafe } from './provider-events';
+import { holdingYouTube } from './websub';
+import { broadcastOver, followBroadcast } from './youtube-live';
 
 /**
  * The videos about our games on our streamers' YouTube channels (plan 10.2, 10.6). What YouTube
- * says of a video when it is looked up decides. One that names a game of ours, or that its streamer
- * registered, gets a row; any other loses the row it had, and leaves nothing behind.
+ * says of a video when it is looked up decides. A public one that names a game of ours, or that its
+ * streamer registered, gets a row; any other loses the row it had, and leaves nothing behind once
+ * it is not live (`followBroadcast`).
  *
  * Two look-ups of one video may be written in either order, so a row keeps the time of its own
  * (`refreshed_at`), and an earlier one changes nothing. Whatever is written about a channel is
- * written with its subscription held, and never after `forgetYouTubeChannel`.
+ * written with its streamer's channels held, and never after `forgetYouTubeChannel`.
  */
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -30,9 +33,11 @@ export const YOUTUBE_NOTICE_POLICY = {
 } as const;
 
 /** What YouTube says of a video. */
-export interface VideoFacts extends VideoWords {
+export interface VideoFacts extends VideoWords, BroadcastFacts {
   id: string;
   channelId: string;
+  /** False when it is unlisted: its streamer does not show it to everyone, so neither do we. */
+  isPublic: boolean;
   publishedAt: Date | null;
   /** Null for a stream that is not over. */
   durationSeconds: number | null;
@@ -55,26 +60,9 @@ const fromWords = ({ by }: Reason): boolean =>
   by === 'title' || by === 'description' || by === 'tags';
 
 /**
- * Runs `body` with the channel held for the transaction, so that nothing is written about it once
- * it is no longer watched. Null when it is not.
+ * Which of these videos of a channel we have on record, as ours or because they are live or
+ * announced; null when we do not watch it.
  */
-async function holding<T>(
-  sql: postgres.Sql,
-  channelId: string,
-  body: (tx: postgres.TransactionSql, creatorId: string) => Promise<T>,
-): Promise<T | null> {
-  return sql.begin(async (tx) => {
-    const [held] = await tx<{ creatorId: string }[]>`
-      SELECT s.creator_id AS "creatorId"
-      FROM websub_subscriptions s JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
-      WHERE s.channel_id = ${channelId} AND s.wanted
-      FOR NO KEY UPDATE OF s
-    `;
-    return held ? body(tx, held.creatorId) : null;
-  }) as Promise<T | null>;
-}
-
-/** Which of these videos of a channel are on record as ours; null when we do not watch it. */
 export async function videosOnRecord(
   sql: Sql,
   { channelId, videoIds }: { channelId: string; videoIds: readonly string[] },
@@ -84,6 +72,9 @@ export async function videosOnRecord(
       SELECT v.platform_video_id FROM videos v
       WHERE v.platform_channel_id = s.channel_id
         AND v.platform_video_id = ANY (${[...videoIds]}::text[])
+      UNION
+      SELECT b.platform_video_id FROM youtube_broadcasts b
+      WHERE b.channel_id = s.channel_id AND b.platform_video_id = ANY (${[...videoIds]}::text[])
     ) AS known
     FROM websub_subscriptions s JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
     WHERE s.channel_id = ${channelId} AND s.wanted
@@ -99,25 +90,27 @@ export function recordVideo(
   video: VideoFacts,
   at: Date,
 ): Promise<'ours' | 'other' | null> {
-  return holding(sql, video.channelId, (tx, creatorId) => write(tx, { creatorId, video, at }));
+  return holdingYouTube(sql, video.channelId, (tx, creatorId) =>
+    write(tx, { creatorId, video, at }),
+  );
 }
 
 /**
  * The streamer says that this video of theirs is about one of our games, whatever its words are
  * (plan 10.2), and which one, if they do. False, and nothing is written, when it is not on a channel
- * of theirs that we watch.
+ * of theirs that we watch, or not public.
  */
 export async function registerVideo(
   sql: postgres.Sql,
   registered: { creatorId: string; video: VideoFacts; game: string | null; at: Date },
 ): Promise<boolean> {
   const { video, at, game } = registered;
-  const written = await holding(sql, video.channelId, async (tx, creatorId) =>
+  const written = await holdingYouTube(sql, video.channelId, async (tx, creatorId) =>
     creatorId === registered.creatorId
       ? write(tx, { creatorId, video, at, registered: { by: 'registered', game } })
       : null,
   );
-  return written !== null;
+  return written === 'ours';
 }
 
 async function write(
@@ -137,6 +130,7 @@ async function write(
     FOR UPDATE OF v
   `;
   if (row && row.at > at && !registered) return 'ours';
+  await followBroadcast(tx, { creatorId, video, at });
 
   const games = await tx<{ slug: string; streamNames: string[] }[]>`
     SELECT slug, stream_names AS "streamNames" FROM games ORDER BY slug
@@ -152,7 +146,7 @@ async function write(
   const seen = [...others, ...(registered ? [registered] : []), ...(match?.reasons ?? [])].map(
     since,
   );
-  if (seen.length === 0) {
+  if (!video.isPublic || seen.length === 0) {
     if (row) await tx`DELETE FROM videos WHERE platform_video_id = ${video.id}`;
     return 'other';
   }
@@ -175,15 +169,17 @@ async function write(
   return 'ours';
 }
 
-/** YouTube no longer shows a video, as of `at`: its row goes. False when there was none to go. */
+/** YouTube no longer shows a video, as of `at`: its row goes, and it is not live. */
 export async function videoGone(
-  sql: Sql,
+  sql: postgres.Sql,
   { channelId, videoId, at }: { channelId: string; videoId: string; at: Date },
-): Promise<boolean> {
-  const deleted = await sql`
-    DELETE FROM videos
-    WHERE platform_channel_id = ${channelId} AND platform_video_id = ${videoId}
-      AND refreshed_at <= ${at}
-  `;
-  return deleted.count > 0;
+): Promise<void> {
+  await holdingYouTube(sql, channelId, async (tx, creatorId) => {
+    await tx`
+      DELETE FROM videos
+      WHERE platform_channel_id = ${channelId} AND platform_video_id = ${videoId}
+        AND refreshed_at <= ${at}
+    `;
+    await broadcastOver(tx, { creatorId, videoId, endedAt: null, at });
+  });
 }

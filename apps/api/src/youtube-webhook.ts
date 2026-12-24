@@ -1,4 +1,5 @@
 import {
+  channelNoticed,
   confirmWebSub,
   denyWebSub,
   endWebSub,
@@ -40,11 +41,11 @@ const header = (value: string | string[] | undefined): string | undefined =>
  *   then the answer is its challenge as plain text, and the lease it gives is written down. For
  *   anything else it is 404, and the hub leaves things as they were.
  * - `POST`: a notice that videos of the channel were published, changed or deleted. Its signature is
- *   checked on the exact bytes received; what fails gets 400. Which videos they are is stored once
- *   and the job that looks them up is queued, in one transaction. Nobody can know yet what they are
- *   about, so nothing the notice says of them is kept or logged, and the worker forgets their IDs
- *   too once they have been looked up (10.6). Whatever else was really signed is acknowledged and
- *   dropped: the hub would only send it again.
+ *   checked on the exact bytes received; what fails gets 400. Which videos they are is stored once,
+ *   its streamer is maybe live from now on, and the job that looks the videos up is queued, in one
+ *   transaction. Nobody can know yet what they are about, so nothing the notice says of them is
+ *   kept or logged, and the worker forgets their IDs too once they have been looked up (10.6).
+ *   Whatever else was really signed is acknowledged and dropped: the hub would only send it again.
  */
 export function youTubeWebhook(deps: YouTubeWebhookDeps) {
   const clock = deps.clock ?? (() => new Date());
@@ -106,12 +107,13 @@ export function youTubeWebhook(deps: YouTubeWebhookDeps) {
       }
       const eventId = youTubeNoticeKey(deps.secret, body);
       const notice: YouTubeNotice = { channelId, videos };
+      const now = clock();
       const stored = await deps.sql.begin(async (tx) => {
         const first = await storeProviderEvent(tx, {
-          ...{ provider: 'youtube', eventId, type: 'notice', payload: notice },
-          now: clock(),
+          ...{ provider: 'youtube', eventId, type: 'notice', payload: notice, now },
         });
         if (first) {
+          await channelNoticed(tx, { channelId, at: now });
           const envelope = { requestId: request.id, payload: { eventId } };
           await deps.queue.send(YOUTUBE_NOTICE_JOB, envelope, tx);
         }

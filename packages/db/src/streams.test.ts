@@ -237,6 +237,20 @@ describe('streams on Twitch', () => {
       expect(await streamFacts(sql, closed.twitchUserId)).toBeNull();
     });
 
+    it('never locks up when a streamer leaves with both channels as a message comes in', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      const second = await channelOf(creatorId);
+      let message: Promise<unknown> | undefined;
+      await sql.begin(async (tx) => {
+        // The one that is locked last by whoever handles a message.
+        await forgetTwitchChannel(tx, { twitchUserId: second, now: at(0) });
+        message = streamStarted(sql, { twitchUserId, startedAt: at(0), sentAt: at(0) });
+        await db.sql`SELECT pg_sleep(0.1)`;
+        await forgetTwitchChannel(tx, { twitchUserId, now: at(0) });
+      });
+      expect(await message).toBeNull();
+    });
+
     it('is not written once a channel is being forgotten', async () => {
       const { creatorId, twitchUserId } = await streamer();
       let writing: Promise<unknown> | undefined;

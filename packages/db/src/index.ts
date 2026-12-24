@@ -519,3 +519,11 @@ export {
   YOUTUBE_NOTICE_POLICY,
   type VideoFacts,
 } from './videos';
+export { broadcastMissed, channelNoticed, dueBroadcasts, type DueBroadcast } from './youtube-live';
+export { delayUploadPolls, dueUploadPolls, recordUploadPolls, type DuePoll } from './youtube-polls';
+export {
+  youTubeMeter,
+  youTubeUsage,
+  type YouTubeQuotaMeter,
+  type YouTubeUsage,
+} from './youtube-quota';

@@ -39,7 +39,10 @@ const jobsWith = (env: Parameters<typeof youTubeJobs>[0]['env'], origin: string)
 describe('switching YouTube monitoring on (plan 10.2)', () => {
   it('runs with the API key, the hub’s secret and an address it can reach', () => {
     const { names, lines } = jobsWith(FULL, 'https://staging.example');
-    expect(names).toEqual(['websub-sync', 'youtube-notice', 'youtube-notice-prune']);
+    expect(names).toEqual([
+      ...['websub-sync', 'youtube-live-check', 'youtube-notice', 'youtube-notice-prune'],
+      'youtube-upload-poll',
+    ]);
     expect(lines).toBe('');
   });
 

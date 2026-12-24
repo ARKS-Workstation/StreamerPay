@@ -9,10 +9,22 @@ import { fields, type CallOptions } from './twitch-app';
  */
 export const YOUTUBE_API_ORIGIN = 'https://www.googleapis.com';
 
+/** What each of these calls costs. */
+const UNITS_A_CALL = 1;
+
+/** Keeps count of the quota: `youTubeMeter` in @sp/db. */
+export interface YouTubeMeter {
+  /** Before each call, such as `videos.list`. One it answers false to is not made. */
+  spend: (call: string, units: number) => Promise<boolean>;
+  /** YouTube has answered that the day's quota is used up. */
+  refused: () => Promise<void>;
+}
+
 export interface YouTubeSettings {
   apiKey: string;
   /** Default `YOUTUBE_API_ORIGIN`; the UI checks point it at their stand-in. */
   apiOrigin?: string;
+  meter?: YouTubeMeter;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
 }
@@ -27,6 +39,19 @@ export interface YouTubeChannel {
   description: string;
   /** Its picture's address as YouTube gave it, not yet checked (`channelAvatarUrl`). */
   avatarUrl: string | null;
+}
+
+/** A channel with the playlist that holds its uploads; null when YouTube names none. */
+export interface YouTubeChannelUploads extends YouTubeChannel {
+  uploads: string | null;
+}
+
+/** An entry of a channel's uploads: enough to tell whether the video is worth a look. */
+export interface YouTubeUpload {
+  videoId: string;
+  title: string;
+  description: string;
+  publishedAt: Date | null;
 }
 
 /** A video, as anyone sees it who has its address. */
@@ -60,7 +85,7 @@ export class YouTubeApiError extends Error {
     this.name = 'YouTubeApiError';
   }
 
-  /** The day's quota is used up: no call will be answered before it starts again. */
+  /** The day's quota is used up, or our share of it: calls are of no use for now. */
   get quotaUsedUp(): boolean {
     return this.reason === 'quotaExceeded' || this.reason === 'dailyLimitExceeded';
   }
@@ -74,10 +99,25 @@ export interface YouTubeApi {
    * private, or not there yet. One call, and so one unit, for each 50.
    */
   videos(ids: readonly string[], options?: CallOptions): Promise<YouTubeVideo[]>;
+  /** `channels.list`: those of these channels that YouTube shows. One call for each 50. */
+  channels(ids: readonly string[], options?: CallOptions): Promise<YouTubeChannelUploads[]>;
+  /**
+   * `playlistItems.list`: the latest 50 of a channel's uploads, in one call. None when there is no
+   * such playlist, as for a channel that has published nothing.
+   */
+  uploads(playlistId: string, options?: CallOptions): Promise<YouTubeUpload[]>;
 }
 
-/** What one `videos.list` call takes. */
-const IDS_A_CALL = 50;
+/** What one `list` call takes, and gives. */
+const ITEMS_A_CALL = 50;
+
+/** `ids`, each once, in lots that one call takes. */
+function* lots(ids: readonly string[]): Generator<string[]> {
+  const each = [...new Set(ids)];
+  for (let from = 0; from < each.length; from += ITEMS_A_CALL) {
+    yield each.slice(from, from + ITEMS_A_CALL);
+  }
+}
 
 interface ChannelItem {
   id?: unknown;
@@ -88,6 +128,9 @@ interface ChannelItem {
     thumbnails?: Record<string, { url?: unknown } | undefined>;
   };
 }
+
+/** The fields of a channel's snippet that say what it is called and looks like. */
+const CHANNEL_FACE = 'title,customUrl,thumbnails(default/url,medium/url,high/url)';
 
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null;
@@ -150,17 +193,37 @@ function toVideo(item: unknown): YouTubeVideo | null {
   };
 }
 
+function toUpload(item: unknown): YouTubeUpload | null {
+  const { snippet, contentDetails } = fields(item);
+  const { videoId, videoPublishedAt } = fields(contentDetails);
+  const about = fields(snippet);
+  const id = text(videoId);
+  if (!id) return null;
+  return {
+    videoId: id,
+    title: text(about.title) ?? '',
+    description: text(about.description) ?? '',
+    publishedAt: time(videoPublishedAt),
+  };
+}
+
 export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
   const origin = (settings.apiOrigin ?? YOUTUBE_API_ORIGIN).replace(/\/+$/, '');
   const fetcher = settings.fetch ?? globalThis.fetch;
+  const { meter } = settings;
 
   /** The items of one `list` call; `what` is what an error says was asked for. */
   const list = async (
-    resource: 'channels' | 'videos',
+    resource: 'channels' | 'playlistItems' | 'videos',
     query: Record<string, string>,
     what: string,
     { signal }: CallOptions = {},
   ): Promise<unknown[]> => {
+    signal?.throwIfAborted();
+    if (meter && !(await meter.spend(`${resource}.list`, UNITS_A_CALL))) {
+      const why = 'our share of the day’s YouTube quota is used up';
+      throw new YouTubeApiError(why, null, 'dailyLimitExceeded');
+    }
     const url = new URL(`${origin}/youtube/v3/${resource}`);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const timeout = AbortSignal.timeout(settings.timeoutMs ?? 10_000);
@@ -182,11 +245,13 @@ export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
     } | null;
     if (response.status !== 200 || !body) {
       signal?.throwIfAborted();
-      throw new YouTubeApiError(
+      const error = new YouTubeApiError(
         `YouTube did not answer the ${what} lookup`,
         response.status,
         text(body?.error?.errors?.[0]?.reason),
       );
+      if (error.quotaUsedUp) await meter?.refused();
+      throw error;
     }
     // With nothing found, `items` is left out altogether.
     return Array.isArray(body.items) ? body.items : [];
@@ -198,8 +263,7 @@ export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
   ): Promise<YouTubeChannel | null> => {
     const query = {
       part: 'snippet',
-      fields:
-        'items(id,snippet(title,description,customUrl,thumbnails(default/url,medium/url,high/url)))',
+      fields: `items(id,snippet(description,${CHANNEL_FACE}))`,
       [by]: value,
     };
     const [item] = await list('channels', query, 'channel');
@@ -221,24 +285,57 @@ export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
     },
 
     async videos(ids, options) {
-      const wanted = [...new Set(ids)];
       const found: YouTubeVideo[] = [];
-      for (let from = 0; from < wanted.length; from += IDS_A_CALL) {
+      for (const lot of lots(ids)) {
         const query = {
           part: 'snippet,contentDetails,liveStreamingDetails,status',
           fields:
             'items(id,snippet(channelId,title,description,tags,publishedAt,liveBroadcastContent),' +
             'contentDetails/duration,status/privacyStatus,' +
             'liveStreamingDetails(scheduledStartTime,actualStartTime,actualEndTime))',
-          id: wanted.slice(from, from + IDS_A_CALL).join(','),
+          id: lot.join(','),
         };
-        const items = await list('videos', query, 'video', options);
-        for (const item of items) {
+        for (const item of await list('videos', query, 'video', options)) {
           const video = toVideo(item);
-          if (video && wanted.includes(video.id)) found.push(video);
+          if (video && lot.includes(video.id)) found.push(video);
         }
       }
       return found;
+    },
+
+    async channels(ids, options) {
+      const found: YouTubeChannelUploads[] = [];
+      for (const lot of lots(ids)) {
+        const query = {
+          part: 'snippet,contentDetails',
+          fields: `items(id,snippet(${CHANNEL_FACE}),contentDetails/relatedPlaylists/uploads)`,
+          id: lot.join(','),
+          maxResults: String(ITEMS_A_CALL),
+        };
+        for (const item of await list('channels', query, 'channel', options)) {
+          const channel = toChannel(fields(item));
+          const { relatedPlaylists } = fields(fields(item).contentDetails);
+          const uploads = text(fields(relatedPlaylists).uploads);
+          if (channel && lot.includes(channel.id)) found.push({ ...channel, uploads });
+        }
+      }
+      return found;
+    },
+
+    async uploads(playlistId, options) {
+      const query = {
+        part: 'snippet,contentDetails',
+        fields: 'items(snippet(title,description),contentDetails(videoId,videoPublishedAt))',
+        playlistId,
+        maxResults: String(ITEMS_A_CALL),
+      };
+      try {
+        const items = await list('playlistItems', query, 'uploads', options);
+        return items.map(toUpload).filter((upload) => upload !== null);
+      } catch (error) {
+        if (error instanceof YouTubeApiError && error.reason === 'playlistNotFound') return [];
+        throw error;
+      }
     },
   };
 }

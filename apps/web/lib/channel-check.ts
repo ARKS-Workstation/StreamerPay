@@ -4,6 +4,7 @@ import {
   openChannelCheck,
   proveCheckedChannel,
   startChannelCheck,
+  youTubeMeter,
   type ChannelCheck,
   type CheckedChannel,
   type RateLimiter,
@@ -25,7 +26,7 @@ import { webRateLimiter, webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
 import { errorResponse, readJsonBody } from './http';
 import { CHANNEL_CHECK_PATH } from './join';
-import { requestLogger } from './log';
+import { requestLogger, webLogger } from './log';
 
 /**
  * The YouTube channel check (plan 9.1, T35, design 7.3) at `/join/channel`: a creator who signed
@@ -77,14 +78,22 @@ export interface ChannelCheckDeps {
 
 let youtube: { api: YouTubeApi | null; standIns: string[] } | undefined;
 
-/** YouTube's public API with the site's key, and the stand-in when the checks set one. */
+/**
+ * YouTube's public API with the site's key, and the stand-in when the checks set one. Its calls
+ * count toward the day's quota, and none is held back: some of it is kept for sign-ups
+ * (`YOUTUBE_MONITORING_UNITS`).
+ */
 export function webYouTube(): { api: YouTubeApi | null; standIns: string[] } {
   if (!youtube) {
     const env = loadEnvironment(youTubeEnvironmentSchema);
     const origin = env.YOUTUBE_API_ORIGIN;
     youtube = {
       api: env.YOUTUBE_API_KEY
-        ? youTubeApi({ apiKey: env.YOUTUBE_API_KEY, ...(origin ? { apiOrigin: origin } : {}) })
+        ? youTubeApi({
+            apiKey: env.YOUTUBE_API_KEY,
+            meter: youTubeMeter(webSql(), { log: webLogger() }),
+            ...(origin ? { apiOrigin: origin } : {}),
+          })
         : null,
       standIns: origin ? [new URL(origin).origin] : [],
     };

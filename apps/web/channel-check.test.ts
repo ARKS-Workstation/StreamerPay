@@ -7,14 +7,20 @@ import {
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
-import { hashSessionToken, SESSION_COOKIE_NAME, type YouTubeChannelRef } from '@sp/domain';
+import {
+  hashSessionToken,
+  quotaDay,
+  SESSION_COOKIE_NAME,
+  type YouTubeChannelRef,
+} from '@sp/domain';
 import { YouTubeApiError, type YouTubeApi, type YouTubeChannel } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { avatarResponse } from './lib/avatar';
-import { channelCheckRoutes, type ChannelAnswer } from './lib/channel-check';
+import { channelCheckRoutes, webYouTube, type ChannelAnswer } from './lib/channel-check';
+import { webSql } from './lib/db';
 
 /** The YouTube channel check's routes (plan 9.1, T35) against a real database. */
 describe('the channel check’s routes', () => {
@@ -273,6 +279,33 @@ describe('the channel check’s routes', () => {
       expect(fetched).toHaveBeenCalledTimes(1);
     } finally {
       fetched.mockRestore();
+    }
+  });
+
+  it('counts its calls toward YouTube’s quota, and makes them though monitoring has stopped', async () => {
+    vi.stubEnv('APP_ENV', 'test');
+    vi.stubEnv('LOG_LEVEL', 'fatal');
+    vi.stubEnv('DATABASE_URL', db.url);
+    vi.stubEnv('YOUTUBE_API_KEY', 'fixture-youtube-key-000000');
+    // Where nobody answers.
+    vi.stubEnv('YOUTUBE_API_ORIGIN', 'http://127.0.0.1:1');
+    const today = quotaDay(new Date());
+    await db.sql`
+      INSERT INTO youtube_quota (day, units, refused_at) VALUES (${today}, 9500, now())
+    `;
+    try {
+      const { api: real } = webYouTube();
+      await expect(
+        real?.channel({ by: 'id', id: 'UCm0ssyR00kPlaysH0rr0r_a' }),
+      ).rejects.toMatchObject({
+        name: 'YouTubeApiError',
+        quotaUsedUp: false,
+      });
+      const [used] = await db.sql`SELECT units FROM youtube_quota WHERE day = ${today}`;
+      expect(used).toEqual({ units: 9501 });
+    } finally {
+      await webSql().end({ timeout: 5 });
+      vi.unstubAllEnvs();
     }
   });
 });

@@ -99,7 +99,10 @@ export {
   YouTubeApiError,
   type YouTubeApi,
   type YouTubeChannel,
+  type YouTubeChannelUploads,
+  type YouTubeMeter,
   type YouTubeSettings,
+  type YouTubeUpload,
   type YouTubeVideo,
 } from './youtube';
 export {

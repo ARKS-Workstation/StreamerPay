@@ -47,7 +47,8 @@ describe('videos on YouTube', () => {
 
   const video = (given: Partial<VideoFacts> = {}): VideoFacts => ({
     ...{ id: newId(11), channelId, title: 'Night Shift: Dubai, part 1', description: '', tags: [] },
-    ...{ publishedAt: minutes(-60), durationSeconds: 724 },
+    ...{ publishedAt: minutes(-60), durationSeconds: 724, isPublic: true },
+    ...{ broadcast: 'none', scheduledStartAt: null, startedAt: null, endedAt: null },
     ...given,
   });
   const rowOf = async (id: string) => {
@@ -121,11 +122,21 @@ describe('videos on YouTube', () => {
     await recordVideo(sql, one, minutes(10));
     // Looked up before the edit, and slow to be written: neither its title nor its absence counts.
     expect(await recordVideo(sql, { ...one, title: 'Untitled' }, NOW)).toBe('ours');
-    expect(await videoGone(sql, { channelId, videoId: one.id, at: NOW })).toBe(false);
+    await videoGone(sql, { channelId, videoId: one.id, at: NOW });
     expect(await rowOf(one.id)).toMatchObject({ title: 'SZR, final cut' });
-    expect(await videoGone(sql, { channelId, videoId: one.id, at: minutes(10) })).toBe(true);
+    await videoGone(sql, { channelId, videoId: one.id, at: minutes(10) });
     expect(await rowOf(one.id)).toBeUndefined();
-    expect(await videoGone(sql, { channelId, videoId: one.id, at: minutes(11) })).toBe(false);
+  });
+
+  it('are not kept once they are unlisted, whoever says that they are ours', async () => {
+    const one = video();
+    await recordVideo(sql, one, NOW);
+    expect(await recordVideo(sql, { ...one, isPublic: false }, minutes(1))).toBe('other');
+    expect(await rowOf(one.id)).toBeUndefined();
+    const hidden = { ...one, isPublic: false };
+    const registered = { creatorId, video: hidden, game: 'horror', at: minutes(2) };
+    expect(await registerVideo(sql, registered)).toBe(false);
+    expect(await rowOf(one.id)).toBeUndefined();
   });
 
   it('are ours when their streamer says so, whatever their words are, and stay it', async () => {
@@ -157,7 +168,8 @@ describe('videos on YouTube', () => {
       evidence: { seen: [reason('registered', 'horror', minutes(20))] },
     });
     // It goes when YouTube no longer shows it, like any other.
-    expect(await videoGone(sql, { channelId, videoId: one.id, at: minutes(30) })).toBe(true);
+    await videoGone(sql, { channelId, videoId: one.id, at: minutes(30) });
+    expect(await rowOf(one.id)).toBeUndefined();
   });
 
   it('cannot be registered by anyone but the streamer whose channel they are on', async () => {

@@ -1,10 +1,19 @@
 import type { YouTubeSettings } from '../youtube';
 
 /**
- * YouTube's Data API as a small world in memory, for tests only: it knows the videos the test puts
- * there and answers as the API documents, so a test drives the real client (`youTubeApi`) against
- * it. A call it does not know, `search.list` first of all, is an error. No real video is in it.
+ * YouTube's Data API as a small world in memory, for tests only: it knows the channels and videos
+ * the test puts there and answers as the API documents, so a test drives the real client
+ * (`youTubeApi`) against it. A call it does not know, `search.list` first of all, is an error. No
+ * real channel or video is in it.
  */
+
+/** A channel as YouTube has it. */
+export interface HostedChannel {
+  title?: string;
+  /** With its `@`. */
+  handle?: string;
+  avatarUrl?: string;
+}
 
 /** A video as YouTube has it. */
 export interface HostedVideo {
@@ -24,6 +33,10 @@ export interface HostedVideo {
 
 const API_KEY = 'fixture-youtube-key-000000';
 
+/** What a video is called, and when it was published, unless the test says otherwise. */
+const TITLE = 'Night one, lights off';
+const PUBLISHED = new Date('2026-12-24T18:00:11Z');
+
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
     status,
@@ -33,7 +46,12 @@ const json = (status: number, body: unknown): Response =>
 const refused = (code: number, reason: string, message: string): Response =>
   json(code, { error: { code, message, errors: [{ message, domain: 'youtube', reason }] } });
 
+/** The playlist a channel's uploads are in. */
+const uploadsOf = (channelId: string) => channelId.replace(/^UC/, 'UU');
+
 export class YouTubeStandIn {
+  /** The channels whose uploads can be listed, by their ID. */
+  readonly channels = new Map<string, HostedChannel>();
   /** Every video there is, by its ID. */
   readonly videos = new Map<string, HostedVideo>();
   /** Every call in order, such as `videos.list a1B2c3D4e5F,b1B2c3D4e5F`, whatever the answer. */
@@ -63,7 +81,7 @@ export class YouTubeStandIn {
   private async respond(url: URL, init: RequestInit = {}): Promise<Response> {
     const resource = url.pathname.replace('/youtube/v3/', '');
     const asked = url.searchParams;
-    this.calls.push(`${resource}.list ${asked.get('id') ?? ''}`);
+    this.calls.push(`${resource}.list ${asked.get('id') ?? asked.get('playlistId') ?? ''}`);
     init.signal?.throwIfAborted();
     const failure = this.failures.shift();
     if (failure instanceof Error) throw failure;
@@ -73,6 +91,8 @@ export class YouTubeStandIn {
       return refused(400, 'badRequest', 'API key not valid. Please pass a valid API key.');
     }
     if (resource === 'videos') return this.listVideos(asked);
+    if (resource === 'channels') return this.listChannels(asked);
+    if (resource === 'playlistItems') return this.listUploads(asked);
     return refused(404, 'notFound', `the stand-in does not answer ${resource}.list`);
   }
 
@@ -88,6 +108,58 @@ export class YouTubeStandIn {
     });
     return json(200, { kind: 'youtube#videoListResponse', items });
   }
+
+  private listChannels(asked: URLSearchParams): Response {
+    const ids = [...new Set((asked.get('id') ?? '').split(','))];
+    if (ids.length > 50) return refused(400, 'invalidFilters', 'Too many channels.');
+    const items = ids.flatMap((id) => {
+      const channel = this.channels.get(id);
+      if (!channel) return [];
+      const { title = 'MossyRook', handle = '@mossyrook' } = channel;
+      const avatar = channel.avatarUrl ?? 'https://yt3.ggpht.com/fixture=s240';
+      return [
+        {
+          kind: 'youtube#channel',
+          id,
+          snippet: { title, customUrl: handle, thumbnails: { medium: { url: avatar } } },
+          contentDetails: { relatedPlaylists: { likes: '', uploads: uploadsOf(id) } },
+        },
+      ];
+    });
+    // Five at most, unless more are asked for.
+    const page = items.slice(0, Number(asked.get('maxResults') ?? 5));
+    return json(200, {
+      kind: 'youtube#channelListResponse',
+      ...(page.length ? { items: page } : {}),
+    });
+  }
+
+  private listUploads(asked: URLSearchParams): Response {
+    const playlistId = asked.get('playlistId') ?? '';
+    const uploads = [...this.videos]
+      .filter(
+        ([, { channelId, privacy = 'public' }]) =>
+          this.channels.has(channelId) &&
+          uploadsOf(channelId) === playlistId &&
+          privacy === 'public',
+      )
+      .map(([id, video]) => ({ id, video, at: video.publishedAt ?? PUBLISHED }))
+      .sort((a, b) => +b.at - +a.at)
+      .slice(0, Number(asked.get('maxResults') ?? 5));
+    // A channel that has published nothing has no such playlist.
+    if (uploads.length === 0) {
+      return refused(404, 'playlistNotFound', 'The playlist cannot be found.');
+    }
+    const items = uploads.map(({ id, video, at }) => ({
+      kind: 'youtube#playlistItem',
+      snippet: {
+        ...{ title: video.title ?? TITLE, description: video.description ?? '' },
+        ...{ playlistId, publishedAt: at.toISOString() },
+      },
+      contentDetails: { videoId: id, videoPublishedAt: at.toISOString() },
+    }));
+    return json(200, { kind: 'youtube#playlistItemListResponse', items });
+  }
 }
 
 /** A video as `videos.list` gives it, with the parts that were asked for. */
@@ -96,9 +168,9 @@ function listed(id: string, video: HostedVideo, parts: ReadonlySet<string>): obj
   const stream = broadcast !== 'none' || startedAt || scheduledStartAt;
   const all: Record<string, object> = {
     snippet: {
-      publishedAt: (video.publishedAt ?? new Date('2026-12-24T18:00:11Z')).toISOString(),
+      publishedAt: (video.publishedAt ?? PUBLISHED).toISOString(),
       channelId: video.channelId,
-      title: video.title ?? 'Night one, lights off',
+      title: video.title ?? TITLE,
       description: video.description ?? '',
       channelTitle: 'MossyRook',
       ...(video.tags ? { tags: video.tags } : {}),

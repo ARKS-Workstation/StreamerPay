@@ -206,19 +206,36 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     expect((await videos()).map(([id]) => id)).toEqual([ids[0], ids[2]]);
   });
 
-  it('keeps a notice until the quota day is over when the quota is used up', async () => {
+  it('asks again every hour while the day’s quota is used up', async () => {
     host();
     const eventId = await store(VIDEO);
-    youTube.fail('quotaExceeded');
+    youTube.fail('quotaExceeded', 2);
     await run(eventId);
-    // 10:05 in California: thirteen hours and fifty-five minutes, and one more for our clock.
-    expect(waits).toEqual([
-      { eventId, requestId: 'req-youtube-1', seconds: (13 * 60 + 55 + 1) * 60 },
-    ]);
+    later(60);
+    await run(eventId);
+    const waited = { eventId, requestId: 'req-youtube-1', seconds: 3600 };
+    expect(waits).toEqual([waited, waited]);
     expect(await eventOf(eventId)).toMatchObject({ done: false });
-    later(13 * 60 + 56);
+    later(60);
     await run(eventId);
     expect(await videos()).toHaveLength(1);
+    expect(await eventOf(eventId)).toEqual(HANDLED);
+  });
+
+  it('says that a streamer is live, of whatever game, and when a deletion ends that', async () => {
+    const live = async () => {
+      const [row] = await db.sql<{ is_live: boolean }[]>`SELECT is_live FROM live_status`;
+      return row?.is_live;
+    };
+    host({ title: 'Malenia, attempt 41', broadcast: 'live', startedAt: NOW });
+    await run(await store(VIDEO));
+    expect(await live()).toBe(true);
+    expect(await videos()).toEqual([]);
+    // The stream is deleted while it is on: it was not ours, but we do know of it.
+    youTube.videos.delete(VIDEO);
+    await run(await store({ videoId: VIDEO, gone: true }));
+    expect(await live()).toBe(false);
+    expect(youTube.calls).toHaveLength(2);
   });
 
   it('fails, to be tried again, when YouTube does not answer, and names no video in doing so', async () => {

@@ -28,4 +28,4 @@ export {
   type HubRequest,
   type SignedNotice,
 } from './youtube-websub';
-export { YouTubeStandIn, type HostedVideo } from './youtube-stand-in';
+export { YouTubeStandIn, type HostedChannel, type HostedVideo } from './youtube-stand-in';

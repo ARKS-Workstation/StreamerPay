@@ -187,4 +187,55 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
     ]);
     expect(subjects()).toContain('Alert: Release horror 1.4.0 (windows, stable) has no file');
   });
+
+  it('tells of YouTube’s quota once a day, and not of the notices that wait for it', async () => {
+    // Ten in the morning in California.
+    const NOW = new Date('2026-12-24T18:00:00Z');
+    const run = async (now = NOW) => {
+      const result = await runWatchdog(app, alerter, { maxConnections: 1000, clock: () => now });
+      return {
+        raised: result.raised.filter((key) => !key.startsWith('job_failed:')),
+        cleared: result.cleared.filter((key) => !key.startsWith('job_failed:')),
+      };
+    };
+    const use = (units: number, refusedAt: Date | null = null) => app`
+      INSERT INTO youtube_quota (day, units, refused_at) VALUES ('2026-12-24', ${units}, ${refusedAt})
+      ON CONFLICT (day) DO UPDATE SET units = EXCLUDED.units, refused_at = EXCLUDED.refused_at
+    `;
+    const told = () => transport.sent.filter(({ subject }) => /YouTube.*quota/.test(subject));
+    await storeProviderEvent(app, {
+      ...{ provider: 'youtube', eventId: 'youtube_wd_1', type: 'notice', payload: {} },
+      now: new Date(Date.now() - 20 * 60_000),
+    });
+
+    await use(7_999);
+    expect((await run()).raised).toEqual(['events_unprocessed:youtube']);
+    await use(8_000);
+    expect((await run()).raised).toEqual(['youtube_quota', 'events_unprocessed:youtube']);
+    expect(told().map(({ to, subject }) => `${to} ${subject}`)).toEqual([
+      'ada@example.test Alert: 80% of today’s YouTube quota is used',
+      'bo@example.test Alert: 80% of today’s YouTube quota is used',
+    ]);
+    expect(told()[0]?.text).toContain('units: 8000');
+    expect(told()[0]?.text).toContain('startsAgainAt: 2026-12-25T08:00:00.000Z');
+
+    // Monitoring stops here, and its notices are left waiting on purpose.
+    await use(9_000);
+    expect(await run()).toEqual({
+      raised: ['youtube_quota'],
+      cleared: ['events_unprocessed:youtube'],
+    });
+    await use(9_000, NOW);
+    expect((await run()).raised).toEqual(['youtube_quota']);
+    expect(told()).toHaveLength(2);
+
+    // The next day.
+    const tomorrow = new Date('2026-12-25T08:00:00Z');
+    expect((await run(tomorrow)).cleared).toEqual(['youtube_quota']);
+
+    // YouTube's own count is the one that counts.
+    await use(12, NOW);
+    expect((await run()).raised).toEqual(['youtube_quota']);
+    expect(told().at(-1)?.subject).toBe('Alert: YouTube says that today’s quota is used up');
+  });
 });

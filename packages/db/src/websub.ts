@@ -1,5 +1,7 @@
 import type postgres from 'postgres';
 
+import { writeLiveStatus } from './youtube-live';
+
 /**
  * YouTube's WebSub (plan 10.2, migration 0054): our list of the channels whose uploads the hub tells
  * us about. As with Twitch's EventSub, the list is changed first and the worker then asks the hub,
@@ -19,16 +21,43 @@ export async function watchYouTubeChannel(
   channel: { creatorId: string; channelId: string; now: Date },
 ): Promise<void> {
   await tx`
-    INSERT INTO websub_subscriptions AS s (creator_id, channel_id, waiting_since, next_attempt_at)
-    SELECT c.id, ${channel.channelId}, ${channel.now}, ${channel.now}
+    INSERT INTO websub_subscriptions AS s (creator_id, channel_id, waiting_since, next_attempt_at,
+                                           next_poll_at)
+    SELECT c.id, ${channel.channelId}, ${channel.now}, ${channel.now}, ${channel.now}
     FROM creators c
     WHERE c.id = ${channel.creatorId} AND c.status <> 'closed'
       AND ${channel.channelId} ~ '^UC[A-Za-z0-9_-]{22}$'
     ON CONFLICT (channel_id) DO UPDATE
       SET creator_id = EXCLUDED.creator_id, wanted = true, attempts = 0,
-          waiting_since = EXCLUDED.waiting_since, next_attempt_at = EXCLUDED.next_attempt_at
+          waiting_since = EXCLUDED.waiting_since, next_attempt_at = EXCLUDED.next_attempt_at,
+          polled_at = NULL, next_poll_at = EXCLUDED.next_poll_at
       WHERE NOT s.wanted OR s.creator_id <> EXCLUDED.creator_id
   `;
+}
+
+/**
+ * Runs `body` with every YouTube channel of this one's streamer held for the transaction, so that
+ * what is written about them is written one after the other, and nothing once the channel is no
+ * longer watched. Null when it is not.
+ */
+export async function holdingYouTube<T>(
+  sql: postgres.Sql,
+  channelId: string,
+  body: (tx: postgres.TransactionSql, creatorId: string) => Promise<T>,
+): Promise<T | null> {
+  return sql.begin(async (tx) => {
+    const held = await tx<{ creatorId: string; channelId: string }[]>`
+      SELECT s.creator_id AS "creatorId", s.channel_id AS "channelId"
+      FROM websub_subscriptions s JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
+      WHERE s.wanted AND s.creator_id = (
+        SELECT creator_id FROM websub_subscriptions WHERE channel_id = ${channelId}
+      )
+      ORDER BY s.id
+      FOR NO KEY UPDATE OF s
+    `;
+    const own = held.find((one) => one.channelId === channelId);
+    return own ? body(tx, own.creatorId) : null;
+  }) as Promise<T | null>;
 }
 
 /**
@@ -39,14 +68,31 @@ export async function forgetYouTubeChannel(
   tx: postgres.TransactionSql,
   { channelId, now }: { channelId: string; now: Date },
 ): Promise<boolean> {
+  // First all of their channels, in the order `holdingYouTube` takes them, so that leaving with two
+  // and handling a notice never wait for each other.
+  await tx`
+    SELECT 1 FROM websub_subscriptions
+    WHERE creator_id = (
+      SELECT creator_id FROM websub_subscriptions WHERE channel_id = ${channelId}
+    )
+    ORDER BY id
+    FOR NO KEY UPDATE
+  `;
   const [row] = await tx<{ creatorId: string }[]>`
     UPDATE websub_subscriptions SET wanted = false, attempts = 0, next_attempt_at = ${now}
     WHERE channel_id = ${channelId} AND wanted
     RETURNING creator_id AS "creatorId"
   `;
   if (!row) return false;
-  await tx`DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'youtube'`;
+  const { creatorId } = row;
+  await tx`DELETE FROM youtube_broadcasts WHERE channel_id = ${channelId}`;
   await tx`DELETE FROM videos WHERE platform_channel_id = ${channelId}`;
+  // They may have another channel, and be live there.
+  const [other] = await tx`
+    SELECT 1 FROM websub_subscriptions WHERE creator_id = ${creatorId} AND wanted LIMIT 1
+  `;
+  if (other) await writeLiveStatus(tx, { creatorId, endedAt: null, at: now });
+  else await tx`DELETE FROM live_status WHERE creator_id = ${creatorId} AND platform = 'youtube'`;
   return true;
 }
 

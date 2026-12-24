@@ -8,7 +8,6 @@ import {
   YOUTUBE_NOTICE_JOB,
   YOUTUBE_NOTICE_POLICY,
 } from '@sp/db';
-import { nextQuotaDay } from '@sp/domain';
 import {
   readStoredNotice,
   YouTubeApiError,
@@ -27,9 +26,12 @@ const MINUTE = 60_000;
  */
 export const SECOND_LOOK_MINUTES = 3;
 
+/** While no quota is left, a notice asks again this often: a new day's begins at some hour. */
+const QUOTA_WAIT_MINUTES = 60;
+
 export interface YouTubeNoticeDeps {
   sql: postgres.Sql;
-  youTube: YouTubeApi;
+  youTube: Pick<YouTubeApi, 'videos'>;
   clock?: () => Date;
 }
 
@@ -49,8 +51,8 @@ export interface NoticeWaits {
 /**
  * Looks up the videos a notice names, in one `videos.list` call (plan 10.2), and puts down what
  * YouTube says of them now. So notices may come late, twice or in any order: each leaves what is
- * true when it is handled. A video that is not about our games leaves nothing (10.6). Null when
- * the channel is no longer watched.
+ * true when it is handled. A video that is not about our games leaves nothing (10.6), but that its
+ * streamer is live, while it is. Null when the channel is no longer watched.
  */
 export async function handleNotice(
   deps: YouTubeNoticeDeps,
@@ -76,8 +78,7 @@ export async function handleNotice(
     );
   } catch (error) {
     if (!(error instanceof YouTubeApiError) || !error.quotaUsedUp) throw error;
-    const seconds = Math.ceil((nextQuotaDay(at).getTime() - at.getTime()) / 1000);
-    return { again: seconds + 60, why: 'the day’s quota is used up' };
+    return { again: QUOTA_WAIT_MINUTES * 60, why: 'the day’s quota is used up' };
   }
   const shown = new Map(found.map((video) => [video.id, video]));
   const early = at.getTime() - receivedAt.getTime() < SECOND_LOOK_MINUTES * MINUTE;
@@ -87,8 +88,7 @@ export async function handleNotice(
 
   for (const { videoId } of asked) {
     const video = shown.get(videoId);
-    // An unlisted video is one its streamer does not show to everyone, so neither do we.
-    if (video?.isPublic) {
+    if (video) {
       const written = await recordVideo(sql, video, at);
       outcome[written === 'ours' ? 'ours' : 'other'] += 1;
     } else {
