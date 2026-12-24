@@ -1,7 +1,7 @@
 /**
- * How a streamer says what they earn (plan 9.9, 12.8; Creator Terms 19 and 36.32). The text kit
- * and the guidelines at `/disclosure` take their words from here, so a streamer finds the same
- * line everywhere; a test holds the terms to them as well.
+ * How a streamer says what they earn (plan 9.9, 12.8; Creator Terms 19 and 36.32). The text kit,
+ * the guidelines at `/disclosure` and the chat replies take their words from here, so a streamer
+ * finds the same line everywhere; a test holds the terms to them as well.
  */
 
 /** The disclosure line that is true for this creator and game (Creator Terms 19.2). */
@@ -23,6 +23,14 @@ export interface WrittenShares {
 export const inviteDisclosure = ({ commission, referral }: WrittenShares): string =>
   `If you join with my link and people buy with your code, StreamerPay pays me ${referral} of each sale after sales tax and card fees. ` +
   `That does not reduce what you get, which is ${commission} of each sale after sales tax and card fees.`;
+
+/**
+ * What our own replies in a chat end with, where the streamer's bot speaks and not the streamer
+ * (design 8.5, Creator Terms 21.5): behind their code, and behind their invite link.
+ */
+export const chatDisclosure = (name: string): string => `(${name} earns a commission)`;
+export const chatInviteDisclosure = (name: string): string =>
+  `(${name} earns a referral share, paid by us)`;
 
 /** A line to paste for each thing there is to say, and for each place to write it. */
 export type DisclosureLines = Record<

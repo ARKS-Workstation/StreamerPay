@@ -69,6 +69,14 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     ).toContain('api: run_command starts the server itself (node, or exec), not through pnpm');
   });
 
+  it('send what games, services and chat bots ask for to the api (plan 3.1, 9.8)', () => {
+    for (const prefix of ['/v1', '/webhooks', '/chat']) {
+      expect(checkSpec(edited(`prefix: ${prefix}\n`, 'prefix: /elsewhere\n'), 'staging')).toContain(
+        `${prefix} goes to api with its path kept (preserve_path_prefix: true)`,
+      );
+    }
+  });
+
   it('refuse a secret written into the file', () => {
     const inline = edited(
       '      - key: IP_HASH_KEYS\n        type: SECRET\n',

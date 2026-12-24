@@ -12,7 +12,6 @@ export { NoteEmail, type NoteEmailProps } from './templates/note';
 export {
   fillSlots,
   formatPlaytime,
-  formatShare,
   joinedSlots,
   ledgerSlotValues,
   recipientSlotValues,
@@ -59,3 +58,4 @@ export {
 export { notifyConfirmation, type NotifyConfirmation } from './notify';
 export { ANSWER_DRAFTS, type AnswerText } from './answer-drafts';
 export { AnswerEmail, type AnswerEmailProps } from './templates/answer';
+export { formatShare } from '@sp/config';

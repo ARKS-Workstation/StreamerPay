@@ -19,6 +19,7 @@ import Fastify, {
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Type } from 'typebox';
 
+import { chatScope } from './chat';
 import { installErrorHandling, type ErrorReporter } from './errors';
 import { gameScope, type GameScopeOptions } from './game/scope';
 import { installSessions } from './sessions';
@@ -63,6 +64,8 @@ export interface ServerOptions {
   webhooks?: (scope: ApiServer) => void;
   /** The game API, under /v1/game (plan 8). */
   game?: GameScopeOptions;
+  /** What streamers' chat bots ask for, under /chat (plan 9.8). */
+  chat?: (scope: ApiServer) => void;
   /** Extra routes (tests). */
   routes?: (app: ApiServer) => void;
 }
@@ -110,7 +113,7 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
 
   // Liveness (plan 3.8): /healthz for App Platform's health check, which reaches the component
   // directly, and /v1/healthz for the uptime monitor, which comes through the ingress and so only
-  // reaches the api under /v1 and /webhooks.
+  // reaches the api under /v1, /webhooks and /chat.
   for (const path of ['/healthz', '/v1/healthz']) {
     app.get(
       path,
@@ -124,6 +127,7 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
 
   if (options.webhooks) app.register(webhookScope(options.webhooks), { prefix: '/webhooks' });
   if (options.game) app.register(gameScope(options.game), { prefix: '/v1/game' });
+  if (options.chat) app.register(chatScope(options.chat), { prefix: '/chat' });
   options.routes?.(app);
   return app;
 }

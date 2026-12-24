@@ -78,6 +78,10 @@ export const ROUTE_LIMITS = {
   // The preview picture of a streamer's page. Drawing one keeps the server busy for a tenth of a
   // second, and there are as many as streamers. An app that shows one asks once and keeps it.
   'creator.preview': { ip: { limit: 60, windowSeconds: 60 } },
+  // The replies to chat commands (9.8). A bot's few servers ask for every streamer who uses it, so
+  // this only stops a flood; and it is per address alone, because a limit per code would let
+  // anybody silence a streamer's commands.
+  'chat.reply': { ip: { limit: 1200, windowSeconds: 60 } },
   // Console passkey ceremonies (options and verification, sign-in and registration).
   'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
   // What `release-cli` asks the console: a few requests for each build.

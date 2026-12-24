@@ -268,6 +268,16 @@ Migration `0037_notify_lists` (plan 9.5, 13; T36, T57; `packages/db/src/notify.t
 - `sp_app` may insert a sign-up without a confirmation and update only `confirmed_at` and `unsubscribed_at`; it deletes none.
 - **The blocklist** is a public list (CC0) copied in at one commit, which its header names. `pnpm --filter @sp/domain disposable:update <commit>` takes a newer one that somebody has looked at.
 
+## The chat commands
+
+`GET /chat/<code>/game`, `/chat/<code>/code` and `/chat/<code>/earn` (api; plan 9.8, T40) answer with the line that a streamer's own chat bot writes for `!game`, `!code` and `!earn`, as plain text. The words are in `@sp/domain` (`chatReplies`), which keeps every line under 200 characters; `chatReply` in `@sp/db` finds what they are about.
+
+- **Whose code it is.** Any code of theirs, however it is written; the reply has the one they have now. The commands stop when the streamer has not agreed to the terms, is suspended or has closed their account. A code that nobody can use gets one sentence, the same whatever the reason, and status 200: of any other status the bots write only the number.
+- **`!game`** says which of our games they play now: on Twitch for as long as its list has their stream under that game (`showsItsGame`), on YouTube while the video is live. Else it names the game of the latest stream or video that we found, and without one it leads to their page.
+- **`!earn`** has the invite link of a streamer whose invites are unlocked. `canInvite` (`packages/db/src/invites.ts`) is the one place that says whose invite link works.
+- **Kept for 30 seconds** in the api's memory and nowhere else (`Cache-Control: no-store`), so that every use of a command reaches us.
+- **The limit** (`chat.reply`) is per address alone: with one per code, anybody could silence a streamer's commands.
+
 ## The job queue
 
 The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss`). The schema is created by a privileged migration, owned by `sp_migrator`, from pg-boss's own construction plan with its BEGIN and COMMIT removed; `sp_app` can read and write it and create nothing, and the worker starts pg-boss with `migrate: false`. To upgrade pg-boss, add a migration from `getMigrationPlans('pgboss', <installed version>)` the same way; never let the worker migrate its own schema.

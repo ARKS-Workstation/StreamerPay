@@ -143,3 +143,5 @@ export { FULL_TIER } from './creator-tiers';
 export { LINK_EVIDENCE } from './link-evidence';
 export { TWITCH_PLAYER_ORIGIN } from './environment';
 export { CREATOR_PAGE_VIDEOS } from './storefront';
+export { CHAT_REPLY_LIMIT, CHAT_REPLY_SECONDS } from './chat';
+export { formatShare } from './shares';

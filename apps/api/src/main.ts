@@ -26,6 +26,7 @@ import { buildsStorage, isSvixSecret, reportError, startSentry } from '@sp/integ
 import postgres from 'postgres';
 import { z } from 'zod';
 
+import { chatCommands } from './chat';
 import { gameApi } from './game';
 import { currentEula } from './game/eula';
 import { startJobQueue } from './queue';
@@ -107,6 +108,7 @@ const app = buildServer({
     if (youTubeSecret) youTubeWebhook({ sql, queue, secret: youTubeSecret })(scope);
   },
   publicOrigin: publicOrigin(env),
+  chat: chatCommands({ sql, publicOrigin: publicOrigin(env) }),
   ...(licenceKeys
     ? {
         game: gameApi({

@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   fillSlots,
   formatPlaytime,
-  formatShare,
   joinedSlots,
   ledgerSlotValues,
   recipientSlotValues,
@@ -160,14 +159,5 @@ describe('ledger slots (plan 11.5, T20, T32)', () => {
     expect(
       slotsIn('{{per_sale.horror}} and {{ pending_total }}, {{per_sale.horror}}, {{x y}}'),
     ).toEqual(['per_sale.horror', 'pending_total']);
-  });
-
-  it('writes shares as percentages', () => {
-    expect(formatShare(3000)).toBe('30%');
-    expect(formatShare(250)).toBe('2.5%');
-    expect(formatShare(1005)).toBe('10.05%');
-    expect(formatShare(0)).toBe('0%');
-    expect(() => formatShare(-1)).toThrow(RangeError);
-    expect(() => formatShare(1.5)).toThrow(RangeError);
   });
 });

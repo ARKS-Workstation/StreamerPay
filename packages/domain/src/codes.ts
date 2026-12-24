@@ -64,27 +64,31 @@ const TRANSLITERATION: Record<string, string> = {
 const SPELLED_OUT = new RegExp(`[${Object.keys(TRANSLITERATION).join('')}]`, 'g');
 
 /**
- * A channel name as a code: accents dropped (ø, æ, ł and the like spelled out), capitals,
- * anything but letters and digits made an underscore (a YouTube handle's dots and dashes),
- * underscores not doubled or at the ends, cut to 20. Empty when nothing of the name is left. Too
- * short a name is kept as it is: `codeBase` lengthens it. Decomposed first, so a letter with an
- * accent on a spelled-out one (Ǿ, ǽ) and Catalan ŀ (l·) are read like the rest.
+ * Latin letters without their accents, and those that have no plain form (ø, æ, ł and the like)
+ * spelled out. Decomposed first, so a letter with an accent on a spelled-out one (Ǿ, ǽ) and Catalan
+ * ŀ (l·) are read like the rest. Every other script stays as it is.
+ */
+export const plainLetters = (text: string): string =>
+  text
+    .normalize('NFKD')
+    .replace(SPELLED_OUT, (letter) => TRANSLITERATION[letter] ?? letter)
+    // Catalan l·l is one letter pair, not two words.
+    .replace(/·/g, '')
+    .replace(/[\u0300-\u036f]/g, '');
+
+/**
+ * A channel name as a code: in plain letters, capitals, anything but letters and digits made an
+ * underscore (a YouTube handle's dots and dashes), underscores not doubled or at the ends, cut to
+ * 20. Empty when nothing of the name is left. Too short a name is kept as it is: `codeBase`
+ * lengthens it.
  */
 export function codeFromName(name: string): string {
-  return (
-    name
-      .replace(/^@/, '')
-      .normalize('NFKD')
-      .replace(SPELLED_OUT, (letter) => TRANSLITERATION[letter] ?? letter)
-      // Catalan l·l is one letter pair, not two words.
-      .replace(/·/g, '')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, CODE_MAX)
-      .replace(/_+$/g, '')
-  );
+  return plainLetters(name.replace(/^@/, ''))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, CODE_MAX)
+    .replace(/_+$/g, '');
 }
 
 /**

@@ -268,7 +268,7 @@ export function checkSpec(raw: string, environment: Environment): string[] {
 
   const rules = spec.ingress?.rules ?? [];
   const routed = (prefix: string) => rules.find((rule) => rule.match?.path?.prefix === prefix);
-  for (const prefix of ['/v1', '/webhooks']) {
+  for (const prefix of ['/v1', '/webhooks', '/chat']) {
     const rule = routed(prefix);
     if (rule?.component?.name !== 'api' || rule.component.preserve_path_prefix !== true) {
       problems.push(`${prefix} goes to api with its path kept (preserve_path_prefix: true)`);
