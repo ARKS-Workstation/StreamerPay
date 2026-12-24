@@ -105,10 +105,12 @@ describe('a page that sends its visitor on (plan 10.2)', () => {
       ' '.repeat(n) + meta(' '.repeat(n)),
     ];
     for (const html of hostile) {
-      const started = performance.now();
+      // Processor time: a busy machine makes everything take long by the clock.
+      const before = process.cpuUsage();
       pageRefresh(html);
       refreshTarget(html);
-      expect(performance.now() - started, html.slice(0, 30)).toBeLessThan(150);
+      const { user, system } = process.cpuUsage(before);
+      expect((user + system) / 1000, html.slice(0, 30)).toBeLessThan(150);
     }
   });
 });

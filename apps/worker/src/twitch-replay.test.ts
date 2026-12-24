@@ -57,9 +57,12 @@ interface Channel {
   streams: { id: string; from: number; to: number }[];
 }
 
-/** IDs long enough not to turn up in a time or a UUID by chance. */
+/**
+ * The IDs in this file are long enough not to turn up in a time or a UUID by chance. None is a row
+ * of zeros either: the log's response times (4.445990000000165) would seem to name one.
+ */
 const CATEGORIES = {
-  horror: { id: '1900000001', name: 'Horror game' },
+  horror: { id: '1384592617', name: 'Horror game' },
   elden: { id: '1745202732', name: 'Elden Ring' },
   chatting: { id: '1509658110', name: 'Just Chatting' },
 };
