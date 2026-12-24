@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto';
-
 import type { CompanyIdentity } from '@sp/config';
 import { BaseLayout, Paragraph, renderEmail } from '@sp/emails';
 
-import { EmailTransportError, type Mailer } from './email';
+import type { Mailer } from './email';
+import { mailFounder } from './founder-mail';
 import { reportAlert } from './sentry';
 
 /** What the notifier needs to know about an incident (`Incident` in @sp/db). */
@@ -56,32 +55,22 @@ export function alertEmailNotifier(options: AlertEmailOptions) {
         </Paragraph>
       </BaseLayout>,
     );
-    // Every founder is tried, whatever happens to the others. Each email's key names the incident
-    // and a hash of the address (keys are ASCII), and its body is fixed for the incident, so a
-    // retry re-sends nothing a founder already has.
+    // Every founder is tried, whatever happens to the others. The body is fixed for the incident, so
+    // a retry re-sends nothing a founder already has.
     let delivered = 0;
     const retryable: unknown[] = [];
     for (const to of recipients) {
-      const recipient = createHash('sha256').update(to.toLowerCase()).digest('hex').slice(0, 16);
       try {
-        const result = await options.mailer.send({
-          kind: 'founder_alert',
-          to,
+        const outcome = await mailFounder(options.mailer, to, {
           subject: `Alert: ${incident.title}`,
           html,
           text,
-          idempotencyKey: `alert:${incident.id}:${recipient}`,
-          tags: { kind: 'alert' },
+          key: `alert:${incident.id}`,
+          tag: 'alert',
         });
-        if (result.status === 'sent') delivered += 1;
+        if (outcome === 'delivered') delivered += 1;
       } catch (error) {
-        // The key was already used for this founder: they have it (an older render of it).
-        if (error instanceof EmailTransportError && error.status === 409 && !error.retryable) {
-          delivered += 1;
-        } else if (error instanceof EmailTransportError && error.retryable) {
-          retryable.push(error);
-        }
-        // Anything else (an address the mailer refuses) is that founder's alone, and permanent.
+        retryable.push(error);
       }
     }
     // Tried again later while any founder might still be reached, or if nobody was.

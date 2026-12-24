@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  date,
   integer,
   jsonb,
   pgTable,
@@ -181,7 +182,24 @@ export const founderQueueItems = pgTable('founder_queue_items', {
   resolvedBy: uuid('resolved_by').references(() => users.id),
   resolvedAt: at('resolved_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** 0060: founders are told at once, not in the weekly digest. */
+  urgent: boolean('urgent').notNull().default(false),
 });
+
+/** Who has had which week's founder digest (migrations/0060_founder_queue.sql). */
+export const founderDigests = pgTable(
+  'founder_digests',
+  {
+    /** The Monday the digest belongs to. */
+    week: date('week', { mode: 'string' }).notNull(),
+    founderId: uuid('founder_id')
+      .notNull()
+      .references(() => users.id),
+    outcome: text('outcome', { enum: ['sent', 'unreachable'] }).notNull(),
+    recordedAt: at('recorded_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.week, t.founderId] })],
+);
 
 export const accountSightings = pgTable('account_sightings', {
   id: id(),

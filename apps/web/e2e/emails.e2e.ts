@@ -19,6 +19,8 @@ const SAMPLES = [
   'confirm-opt-in',
   'confirm-bank-change',
   'confirm-security',
+  'founder-digest',
+  'founder-digest-clear',
 ] as const;
 const WITH_BUTTON = new Set([
   'lead-e1',
@@ -27,6 +29,7 @@ const WITH_BUTTON = new Set([
   'note-link-fix',
   'confirm-opt-in',
   'confirm-bank-change',
+  'founder-digest',
 ]);
 
 const rgb = (hex: string) => {

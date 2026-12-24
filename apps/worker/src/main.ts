@@ -15,12 +15,14 @@ import {
   backupStorage,
   createMailer,
   emailTransportFor,
+  founderDigestSender,
   reportError,
   startSentry,
 } from '@sp/integrations';
 import postgres from 'postgres';
 
 import { weeklyDumpJob } from './backup';
+import { founderDigestJob, queueRulesJob, urgentQueueJob } from './founder-queue';
 import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
 import {
@@ -93,13 +95,15 @@ boss.on('error', (error) => {
   if (sentry) reportError(error, { component: 'pg-boss' });
 });
 
+const origin = publicOrigin(backupEnv);
+
 // Every queued message is rendered and sent by this one job (plan 3.7).
 const sendJob = messageSendJob({
   sql,
   mailer,
   templates: MESSAGE_TEMPLATES,
   company,
-  origin: publicOrigin(backupEnv),
+  origin,
   sealing: keyrings.sealing,
   alerter,
   // A held message that may have reached Resend is checked again later by a new job.
@@ -124,7 +128,10 @@ await registerJobs(
     sendJob,
     // After the send job, whose queue its messages go to.
     sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
-    ...twitchJobs({ env: twitchEnv, origin: publicOrigin(backupEnv), sql, boss, alerter, log }),
+    ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
+    queueRulesJob(sql),
+    urgentQueueJob({ sql, alerter, origin }),
+    founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

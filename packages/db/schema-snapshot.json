@@ -531,6 +531,24 @@
       ],
       "triggers": []
     },
+    "founder_digests": {
+      "columns": [
+        "week date not null",
+        "founder_id uuid not null",
+        "outcome text not null",
+        "recorded_at timestamptz not null"
+      ],
+      "constraints": [
+        "founder_digests_founder_id_fkey: FOREIGN KEY (founder_id) REFERENCES users(id)",
+        "founder_digests_outcome_check: CHECK ((outcome = ANY (ARRAY['sent'::text, 'unreachable'::text])))",
+        "founder_digests_pkey: PRIMARY KEY (week, founder_id)",
+        "founder_digests_week_check: CHECK ((EXTRACT(isodow FROM week) = (1)::numeric))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX founder_digests_pkey ON public.founder_digests USING btree (week, founder_id)"
+      ],
+      "triggers": []
+    },
     "founder_queue_items": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -543,9 +561,11 @@
         "resolution text",
         "resolved_by uuid",
         "resolved_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "urgent bool not null default false"
       ],
       "constraints": [
+        "founder_queue_items_audited: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "founder_queue_items_check: CHECK (((default_action IS NULL) = (default_at IS NULL)))",
         "founder_queue_items_check1: CHECK (((status = 'open'::text) = (resolved_at IS NULL)))",
         "founder_queue_items_check2: CHECK (((status = 'resolved'::text) = (resolved_by IS NOT NULL)))",
@@ -560,11 +580,17 @@
         "founder_queue_items_subject_check: CHECK ((subject ~ '^[a-z_]+:.+$'::text))"
       ],
       "indexes": [
+        "CREATE INDEX founder_queue_items_decided ON public.founder_queue_items USING btree (resolved_at DESC, id DESC) WHERE (status <> 'open'::text)",
+        "CREATE INDEX founder_queue_items_due ON public.founder_queue_items USING btree (default_at) WHERE ((status = 'open'::text) AND (default_at IS NOT NULL))",
+        "CREATE UNIQUE INDEX founder_queue_items_one_open ON public.founder_queue_items USING btree (kind, subject) WHERE (status = 'open'::text)",
         "CREATE INDEX founder_queue_items_open ON public.founder_queue_items USING btree (created_at) WHERE (status = 'open'::text)",
         "CREATE UNIQUE INDEX founder_queue_items_pkey ON public.founder_queue_items USING btree (id)",
         "CREATE INDEX founder_queue_items_subject ON public.founder_queue_items USING btree (subject)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE CONSTRAINT TRIGGER founder_queue_items_audited AFTER UPDATE ON public.founder_queue_items DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.* IS DISTINCT FROM new.*)) EXECUTE FUNCTION founder_queue_items_audited()",
+        "CREATE TRIGGER founder_queue_items_decided_once BEFORE UPDATE ON public.founder_queue_items FOR EACH ROW EXECUTE FUNCTION founder_queue_items_decided_once()"
+      ]
     },
     "founders": {
       "columns": [
@@ -2027,6 +2053,8 @@
     "devices_end_tokens() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e7fa6f2bbe6e7d5e4787273510fa6216",
     "devices_limit() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d65cc6df257fea040489197ddb60782",
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
+    "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=adb1025f564e3fb1b9ff4b81ab582415",
+    "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a75d71af148b29d99bdbf32234228845",
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
     "lead_sequence_stop(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=864d68444d0c6b45f04e9f54cfdc75e1",
     "leads_wave_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ceaf56699177ed61b1d800099cf63d62",
@@ -2120,7 +2148,15 @@
     "sp_app INSERT email_preferences",
     "sp_app INSERT entitlements",
     "sp_app INSERT eventsub_subscriptions",
-    "sp_app INSERT founder_queue_items",
+    "sp_app INSERT founder_digests",
+    "sp_app INSERT founder_queue_items(created_at)",
+    "sp_app INSERT founder_queue_items(default_action)",
+    "sp_app INSERT founder_queue_items(default_at)",
+    "sp_app INSERT founder_queue_items(evidence)",
+    "sp_app INSERT founder_queue_items(id)",
+    "sp_app INSERT founder_queue_items(kind)",
+    "sp_app INSERT founder_queue_items(subject)",
+    "sp_app INSERT founder_queue_items(urgent)",
     "sp_app INSERT funnel_events",
     "sp_app INSERT game_events",
     "sp_app INSERT games",
@@ -2183,6 +2219,7 @@
     "sp_app SELECT email_preferences",
     "sp_app SELECT entitlements",
     "sp_app SELECT eventsub_subscriptions",
+    "sp_app SELECT founder_digests",
     "sp_app SELECT founder_queue_items",
     "sp_app SELECT founders",
     "sp_app SELECT funnel_events",
@@ -2267,7 +2304,12 @@
     "sp_app UPDATE eventsub_subscriptions(twitch_id)",
     "sp_app UPDATE eventsub_subscriptions(waiting_since)",
     "sp_app UPDATE eventsub_subscriptions(wanted)",
-    "sp_app UPDATE founder_queue_items",
+    "sp_app UPDATE founder_queue_items(default_action)",
+    "sp_app UPDATE founder_queue_items(default_at)",
+    "sp_app UPDATE founder_queue_items(resolution)",
+    "sp_app UPDATE founder_queue_items(resolved_at)",
+    "sp_app UPDATE founder_queue_items(resolved_by)",
+    "sp_app UPDATE founder_queue_items(status)",
     "sp_app UPDATE games(igdb_id)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(status)",

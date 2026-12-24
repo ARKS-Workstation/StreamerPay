@@ -111,9 +111,7 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
   });
 
   it('resolves founder queue items with a person, or by their default rule', async () => {
-    const [founder] = await db.sql<{ id: string }[]>`
-      INSERT INTO users (email, email_normalized) VALUES ('fq@group.test', 'fq@group.test') RETURNING id
-    `;
+    // Who may decide, when a rule does and the audit row each needs: founder-queue.test.ts (0060).
     const [item] = await db.sql<{ id: string }[]>`
       INSERT INTO founder_queue_items (kind, subject, evidence, default_action, default_at)
       VALUES ('review_refund', 'refund:re_1', '{"minutes_played": 140}', 'approve', now() + interval '2 days')
@@ -121,12 +119,13 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
     `;
     await expect(
       db.sql`UPDATE founder_queue_items SET status = 'resolved', resolved_at = now(), resolution = 'approved' WHERE id = ${item?.id ?? ''}`,
+    ).rejects.toThrow(/only a founder decides a queue item/);
+    await expect(
+      db.sql`INSERT INTO founder_queue_items (kind, subject, status) VALUES ('alert', 'alert:x', 'resolved')`,
     ).rejects.toThrow(/founder_queue_items_check/);
-    await db.sql`
-      UPDATE founder_queue_items SET status = 'resolved', resolved_at = now(), resolution = 'approved',
-        resolved_by = ${founder?.id ?? ''}
-      WHERE id = ${item?.id ?? ''}
-    `;
+    await expect(
+      db.sql`INSERT INTO founder_queue_items (kind, subject, default_action) VALUES ('alert', 'alert:x', 'approve')`,
+    ).rejects.toThrow(/founder_queue_items_check/);
     await expect(asApp(db.sql, (tx) => tx`DELETE FROM founder_queue_items`)).rejects.toThrow(
       /permission denied/,
     );

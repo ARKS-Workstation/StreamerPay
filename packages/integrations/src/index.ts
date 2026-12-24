@@ -137,3 +137,5 @@ export {
 } from './twitch-eventsub';
 export { igdb, IGDB_API_ORIGIN, type Igdb, type IgdbGame, type IgdbSettings } from './igdb';
 export { gameLookup, type GameEntry, type GameLookup } from './game-lookup';
+export { mailFounder, type FounderMail } from './founder-mail';
+export { founderDigestSender, type DigestEmailOptions, type DigestSender } from './digest-email';

@@ -5,6 +5,7 @@ import { E1_DRAFT, E2_DRAFT, type VariantText } from './lead-drafts';
 import { recipientSlotValues, termSlotValues } from './slots';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
+import { FounderDigestEmail } from './templates/digest';
 import { LeadNote } from './templates/lead-note';
 import { NoteEmail } from './templates/note';
 
@@ -166,6 +167,46 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           preheader="Payouts now go to the account below."
           request="The bank account for your payouts changed on 3 March 2027, from maya@example.com."
           details={[{ label: 'New account', value: '•••• 4821' }]}
+        />
+      ),
+    },
+    {
+      name: 'founder-digest',
+      description: 'The founders’ weekly digest of the queue.',
+      element: (
+        <FounderDigestEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          queueUrl={`${origin}/console/queue`}
+          digest={{
+            open: 6,
+            kinds: [
+              { label: 'Reply', count: 3 },
+              { label: 'Refund review', count: 2 },
+              { label: 'Unmatched item', count: 1 },
+            ],
+            next: [
+              {
+                label: 'Refund review',
+                decision: 'Approve refund',
+                count: 2,
+                at: new Date('2027-03-04T09:00:00Z'),
+              },
+            ],
+            decided: [{ label: 'Refund review', done: 'Refund approved', count: 3 }],
+          }}
+        />
+      ),
+    },
+    {
+      name: 'founder-digest-clear',
+      description: 'The founders’ weekly digest when nothing waits.',
+      element: (
+        <FounderDigestEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          queueUrl={`${origin}/console/queue`}
+          digest={{ open: 0, kinds: [], next: [], decided: [] }}
         />
       ),
     },

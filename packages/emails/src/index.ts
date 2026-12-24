@@ -49,3 +49,9 @@ export {
   type LeadNoteProps,
   type VariantProblem,
 } from './templates/lead-note';
+export {
+  digestSubject,
+  FounderDigestEmail,
+  type FounderDigestContent,
+  type FounderDigestEmailProps,
+} from './templates/digest';

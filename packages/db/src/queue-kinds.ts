@@ -1,0 +1,625 @@
+import { REFUND_REVIEW_DAYS } from '@sp/config';
+import type postgres from 'postgres';
+import { z } from 'zod';
+
+import { REPLY_CATEGORIES } from './schema/messages';
+import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
+
+/**
+ * What can be in the founder queue (plan 14.2, P36), one definition per kind: the evidence it must
+ * come with, whether a founder is told at once, what happens if nobody decides, and the decisions
+ * it offers with what each one says and does. `founder-queue.ts` opens, decides and defaults items
+ * by these definitions, the console draws them, and a new kind of item is one more entry here (and
+ * in the CHECK of `founder_queue_items.kind`).
+ *
+ * Evidence is written by strangers as often as by us. Schemas clip long text rather than refuse it,
+ * so an item is never lost to its own evidence, and everything here is plain text for the console
+ * to show as text.
+ */
+
+export type FounderQueueKind = (typeof FOUNDER_QUEUE_KINDS)[number];
+
+/** One value in the evidence, by what it is, so the console shows it the way the reader reads it. */
+export type EvidenceValue =
+  | { text: string }
+  /** An ID or a code, set in mono. */
+  | { code: string }
+  /** US cents. */
+  | { cents: number }
+  /** A moment (ISO 8601), shown in the reader's time zone. */
+  | { at: string };
+
+export interface EvidenceRow {
+  label: string;
+  value: EvidenceValue;
+}
+
+/** A collapsible part of an item's evidence: rows, a block of text, or both. */
+export interface EvidenceSection {
+  heading: string;
+  rows?: readonly EvidenceRow[];
+  text?: string;
+}
+
+/** How the reader writes money and dates; the console passes its own. */
+export interface EvidenceFormat {
+  money: (cents: number) => string;
+  date: (iso: string) => string;
+}
+
+/** What `apply` gets: the transaction that records the decision, and what was decided about. */
+export interface DecisionContext<E> {
+  tx: postgres.TransactionSql;
+  itemId: string;
+  subject: string;
+  /** What follows the subject's colon. */
+  subjectId: string;
+  evidence: E;
+  /** The answer to the decision's own question, when it asks one. */
+  choice: string | null;
+  /** The founder who decided; null when the rule did. */
+  founderId: string | null;
+  now: Date;
+}
+
+/** One question a decision asks: a list to pick one answer from. */
+export interface DecisionChoice<E> {
+  label: string;
+  options: readonly { value: string; label: string; says: string }[];
+  /** The answer picked to begin with, or null for none. */
+  initial: (evidence: E) => string | null;
+}
+
+export interface QueueDecision<E> {
+  /** The button, and the button that confirms it: a verb first (design 7.2). */
+  label: string;
+  /** What was decided, for the outcome and the digest: 'Refund approved'. */
+  done: string;
+  /** What happens, exactly, for the confirm dialog (design 7.2). */
+  says: (evidence: E, format: EvidenceFormat) => string;
+  /** It refuses, stops or takes something back: a danger button. */
+  destructive?: boolean;
+  /** Whether the founder must say why; whatever they say is kept in the audit log. */
+  reason: 'required' | 'optional';
+  choice?: DecisionChoice<E>;
+  /**
+   * What it changes, in the transaction that records the decision: if it throws, nothing was
+   * decided. It only writes rows; a slow or outside step (a refund at Stripe, an email) belongs to
+   * the job that watches those rows. What it returns is added to the audit row.
+   */
+  apply?: (context: DecisionContext<E>) => Promise<Record<string, unknown> | undefined>;
+}
+
+export interface QueueRule<E> {
+  /** The decision the rule makes when no founder has. */
+  decision: string;
+  /** Days from opening to the deadline, or null when the rule does not apply to this evidence. */
+  days: (evidence: E) => number | null;
+  /**
+   * Asked again at the deadline: why the rule must not decide after all, or null. The item then
+   * loses its default and waits for a founder.
+   */
+  blocked?: (
+    sql: postgres.Sql | postgres.TransactionSql,
+    subjectId: string,
+  ) => Promise<string | null>;
+}
+
+interface KindDefinition<E extends object> {
+  /** What founders call it: 'Refund review'. */
+  label: string;
+  /** What its subjects start with: 'refund' for 'refund:<id>'. */
+  subjects: readonly string[];
+  /**
+   * True when a subject is one event, so a second item about it is never opened, even after the
+   * first was decided (a job that finds it again changes nothing).
+   */
+  once: boolean;
+  evidence: z.ZodType<E>;
+  /** One line for the list. */
+  title: (evidence: E) => string;
+  show: (evidence: E) => EvidenceSection[];
+  /** Founders are told at once, not at the weekly review. */
+  urgent?: (evidence: E) => boolean;
+  rule?: QueueRule<E>;
+  decisions: Readonly<Record<string, QueueDecision<E>>>;
+  /**
+   * The task in docs/PROGRESS.md that opens these items and adds what their decisions do (`apply`);
+   * until then a decision is only recorded. A test fails once that task is done and this is still
+   * here.
+   */
+  effectIn?: string;
+}
+
+/**
+ * A kind as the queue uses it: the same definition, whose functions take stored evidence and check
+ * it first. Generic only in what its evidence must be, so callers that open items are typed.
+ */
+export interface QueueKind<E = unknown> {
+  readonly label: string;
+  readonly subjects: readonly string[];
+  readonly once: boolean;
+  readonly evidence: z.ZodType<E>;
+  readonly title: (evidence: unknown) => string;
+  readonly show: (evidence: unknown) => EvidenceSection[];
+  readonly urgent: (evidence: unknown) => boolean;
+  readonly rule: {
+    decision: string;
+    days: (evidence: unknown) => number | null;
+    blocked: (
+      sql: postgres.Sql | postgres.TransactionSql,
+      subjectId: string,
+    ) => Promise<string | null>;
+  } | null;
+  readonly decisions: Readonly<Record<string, QueueDecision<unknown>>>;
+  readonly effectIn: string | null;
+}
+
+export type QueueKinds = Readonly<Record<FounderQueueKind, QueueKind>>;
+
+/** Decision and choice names, as `founder_queue_items.resolution` holds them. */
+const NAME = /^[a-z][a-z_]*$/;
+
+/** Checks a definition and makes the kind the queue uses. */
+export function queueKind<E extends object>(definition: KindDefinition<E>): QueueKind<E> {
+  const { rule } = definition;
+  const names = Object.keys(definition.decisions);
+  const choices = Object.values(definition.decisions).flatMap(
+    (decision) => decision.choice?.options.map((option) => option.value) ?? [],
+  );
+  for (const name of [...names, ...choices]) {
+    if (!NAME.test(name)) throw new Error(`${definition.label}: "${name}" is not a decision name`);
+  }
+  const ruled = rule ? definition.decisions[rule.decision] : undefined;
+  if (rule && (!ruled || ruled.choice)) {
+    throw new Error(`${definition.label}: the rule makes a decision it does not offer`);
+  }
+  const read = (evidence: unknown): E => definition.evidence.parse(evidence);
+  return {
+    label: definition.label,
+    subjects: definition.subjects,
+    once: definition.once,
+    evidence: definition.evidence,
+    title: (evidence) => definition.title(read(evidence)),
+    show: (evidence) => definition.show(read(evidence)),
+    urgent: (evidence) => definition.urgent?.(read(evidence)) ?? false,
+    rule: rule
+      ? {
+          decision: rule.decision,
+          days: (evidence) => rule.days(read(evidence)),
+          blocked: async (sql, subjectId) => (await rule.blocked?.(sql, subjectId)) ?? null,
+        }
+      : null,
+    decisions: Object.fromEntries(
+      Object.entries(definition.decisions).map(
+        ([name, decision]): [string, QueueDecision<unknown>] => {
+          const { choice, apply } = decision;
+          return [
+            name,
+            {
+              label: decision.label,
+              done: decision.done,
+              says: (evidence, format) => decision.says(read(evidence), format),
+              destructive: decision.destructive ?? false,
+              reason: decision.reason,
+              ...(choice
+                ? {
+                    choice: {
+                      label: choice.label,
+                      options: choice.options,
+                      initial: (evidence: unknown) => choice.initial(read(evidence)),
+                    },
+                  }
+                : {}),
+              ...(apply
+                ? {
+                    apply: (context: DecisionContext<unknown>) =>
+                      apply({ ...context, evidence: read(context.evidence) }),
+                  }
+                : {}),
+            },
+          ];
+        },
+      ),
+    ),
+    effectIn: definition.effectIn ?? null,
+  };
+}
+
+/** Text cut to `max` characters, ending in an ellipsis when something was cut. */
+export function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // Never half of a character outside the Basic Multilingual Plane.
+  return `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
+
+/** One line of at most `max` characters: line breaks and runs of spaces become one space. */
+export const evidenceLine = (max = 200) =>
+  z
+    .string()
+    .overwrite((text) => clip(text.replace(/\s+/g, ' ').trim(), max))
+    .min(1);
+
+/** A block of text of at most `max` characters, its line breaks kept. */
+export const evidenceText = (max = 20_000) => z.string().overwrite((text) => clip(text, max));
+
+const evidenceValue: z.ZodType<EvidenceValue> = z.union([
+  z.strictObject({ text: evidenceText(2_000) }),
+  z.strictObject({ code: evidenceLine() }),
+  z.strictObject({ cents: z.int() }),
+  z.strictObject({ at: z.iso.datetime({ offset: true }) }),
+]);
+
+/** Rows whose labels only the opener knows: what a fraud rule or a ledger check found. */
+const facts = z
+  .array(z.strictObject({ label: evidenceLine(60), value: evidenceValue }))
+  .max(40)
+  .readonly();
+
+const uuid = z.uuid();
+
+const REVIEW_PATH = {
+  not_working: "The game doesn't work",
+  legal_rights: 'Legal rights',
+  no_playtime: 'No playtime data after 48 hours',
+} as const;
+
+const IDENTITY_MATCH = {
+  bank_account: 'Same bank account',
+  card: 'Same card',
+  payout_name: 'Same payout name',
+  device: 'Same device',
+  ip: 'Same IP address within 30 days',
+} as const;
+
+/** Every kind of item, by the names `founder_queue_items.kind` accepts. */
+export const QUEUE_KINDS = {
+  /** A fraud rule fired (plan 13). What it holds stays held until a founder decides (P36). */
+  fraud_flag: queueKind({
+    label: 'Fraud flag',
+    subjects: ['order', 'creator', 'code'],
+    once: false,
+    evidence: z.strictObject({
+      /** What the rule saw, in one line. */
+      summary: evidenceLine(),
+      facts,
+    }),
+    title: ({ summary }) => summary,
+    show: ({ summary, facts: rows }) => [{ heading: 'What the rule saw', text: summary, rows }],
+    decisions: {
+      release: {
+        label: 'Release',
+        done: 'Released',
+        says: () => 'Nothing was wrong: what this flag holds is released.',
+        reason: 'optional',
+      },
+      confirm: {
+        label: 'Confirm fraud',
+        done: 'Fraud confirmed',
+        says: () => 'It was fraud: what this flag holds stays held, and the case is on record.',
+        destructive: true,
+        reason: 'required',
+      },
+    },
+    effectIn: 'M2.24',
+  }),
+
+  /**
+   * A refund request on the review path (6.6). P36 part 1: approved after three days without a
+   * decision, unless the buyer already had a refund or the order carries a fraud flag, since a
+   * refund costs less than a lost dispute.
+   */
+  review_refund: queueKind({
+    label: 'Refund review',
+    subjects: ['refund'],
+    once: true,
+    evidence: z.strictObject({
+      order_id: uuid,
+      game: evidenceLine(80),
+      amount_cents: z.int().positive(),
+      paid_at: z.iso.datetime({ offset: true }),
+      path: z.enum(['not_working', 'legal_rights', 'no_playtime']),
+      minutes_played: z.int().nonnegative().nullable(),
+      /** Refunds this buyer has had before. */
+      earlier_refunds: z.int().nonnegative(),
+      /** The order carries a fraud flag. */
+      flagged: z.boolean(),
+      /** The buyer's own words, if they wrote any. */
+      message: evidenceText().nullable(),
+      /** Crash logs and system details (6.6). */
+      attached: z
+        .array(z.strictObject({ heading: evidenceLine(80), text: evidenceText() }))
+        .max(5)
+        .readonly(),
+    }),
+    title: ({ game, path }) => `${game}: ${REVIEW_PATH[path].toLowerCase()}`,
+    show: (e) => [
+      {
+        heading: 'The request',
+        rows: [
+          { label: 'Why', value: { text: REVIEW_PATH[e.path] } },
+          { label: 'Game', value: { text: e.game } },
+          { label: 'Amount', value: { cents: e.amount_cents } },
+          { label: 'Bought', value: { at: e.paid_at } },
+          {
+            label: 'Playtime',
+            value: { text: e.minutes_played === null ? 'No data' : `${e.minutes_played} minutes` },
+          },
+          { label: 'Refunds before', value: { text: String(e.earlier_refunds) } },
+          { label: 'Fraud flag', value: { text: e.flagged ? 'Yes' : 'No' } },
+          { label: 'Order', value: { code: e.order_id } },
+        ],
+      },
+      ...(e.message ? [{ heading: 'What the buyer wrote', text: e.message }] : []),
+      ...e.attached,
+    ],
+    rule: {
+      decision: 'approve',
+      days: (e) => (e.earlier_refunds > 0 || e.flagged ? null : REFUND_REVIEW_DAYS),
+      // Three days is time for either to have changed.
+      blocked: async (sql, refundId) => {
+        const [now] = await sql<{ refunded: boolean; flagged: boolean }[]>`
+          SELECT
+            EXISTS (
+              SELECT 1 FROM refunds r JOIN orders o ON o.id = r.order_id
+              WHERE o.buyer_user_id = bought.buyer_user_id AND r.id <> request.id
+                AND r.status IN ('pending', 'succeeded')
+            ) AS refunded,
+            EXISTS (
+              SELECT 1 FROM founder_queue_items q
+              WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || request.order_id::text
+                AND (q.status = 'open' OR q.resolution = 'confirm')
+            ) AS flagged
+          FROM refunds request JOIN orders bought ON bought.id = request.order_id
+          WHERE request.id::text = ${refundId}
+        `;
+        if (!now) return 'the request is gone';
+        if (now.refunded) return 'the buyer has had another refund';
+        return now.flagged ? 'the order carries a fraud flag' : null;
+      },
+    },
+    decisions: {
+      approve: {
+        label: 'Approve refund',
+        done: 'Refund approved',
+        says: (e, format) =>
+          `The buyer gets ${format.money(e.amount_cents)} back on their card, and ${e.game} leaves their library.`,
+        reason: 'optional',
+      },
+      decline: {
+        label: 'Decline refund',
+        done: 'Refund declined',
+        says: (e, format) =>
+          `The buyer keeps ${e.game} and gets nothing back. They can still dispute the ${format.money(e.amount_cents)} with their bank.`,
+        destructive: true,
+        reason: 'required',
+      },
+    },
+    effectIn: 'M2.18',
+  }),
+
+  /**
+   * A reply a founder must read (11.3). Its text is sealed in `inbound_replies` and never copied
+   * here. Legal and press replies cannot wait for the weekly review (P36 part 3).
+   */
+  reply: queueKind({
+    label: 'Reply',
+    subjects: ['inbound_reply'],
+    once: true,
+    evidence: z.strictObject({
+      /** Why it needs a founder, in one line. */
+      why: evidenceLine(),
+      category: z.enum(REPLY_CATEGORIES).nullable(),
+      topics: z
+        .array(z.string().regex(/^[a-z][a-z_]{0,39}$/))
+        .max(8)
+        .readonly(),
+    }),
+    title: ({ topics, why }) =>
+      topics.includes('legal')
+        ? 'Legal reply'
+        : topics.includes('press')
+          ? 'Reply from the press'
+          : why,
+    show: ({ why, category, topics }) => [
+      {
+        heading: 'Why it is here',
+        rows: [
+          { label: 'Reason', value: { text: why } },
+          { label: 'Category', value: { text: category?.replaceAll('_', ' ') ?? 'Not sorted' } },
+          ...(topics.length > 0
+            ? [{ label: 'About', value: { text: topics.join(', ').replaceAll('_', ' ') } }]
+            : []),
+        ],
+      },
+    ],
+    urgent: ({ topics }) => topics.includes('legal') || topics.includes('press'),
+    decisions: {
+      done: {
+        label: 'Mark as handled',
+        done: 'Handled',
+        says: () => 'This closes the item. Nothing is sent to the person who wrote.',
+        reason: 'optional',
+      },
+    },
+  }),
+
+  /** A Stripe or bank item with nothing on our side, or the reverse (5.7). */
+  reconciliation: queueKind({
+    label: 'Unmatched item',
+    subjects: ['stripe', 'order', 'refund', 'dispute', 'payout'],
+    once: true,
+    evidence: z.strictObject({
+      /** Which side has it: the other side has nothing that matches. */
+      side: z.enum(['stripe', 'platform']),
+      summary: evidenceLine(),
+      facts,
+    }),
+    title: ({ summary }) => summary,
+    show: ({ side, summary, facts: rows }) => [
+      {
+        heading: side === 'stripe' ? 'At Stripe, not here' : 'Here, not at Stripe',
+        text: summary,
+        rows,
+      },
+    ],
+    decisions: {
+      explain: {
+        label: 'Mark as explained',
+        done: 'Explained',
+        says: () => 'Your explanation goes on record and the item closes. No money moves.',
+        reason: 'required',
+      },
+    },
+  }),
+
+  /** A partial refund or dispute, which v1 does not post (P4): the order's lines stay held. */
+  partial_refund: queueKind({
+    label: 'Partial refund',
+    subjects: ['stripe'],
+    once: true,
+    evidence: z.strictObject({
+      order_id: uuid,
+      cause: z.enum(['refund', 'dispute']),
+      amount_cents: z.int().positive(),
+      total_cents: z.int().positive(),
+    }),
+    title: ({ cause }) => (cause === 'refund' ? 'Partial refund' : 'Partial dispute'),
+    show: (e) => [
+      {
+        heading: 'What arrived',
+        rows: [
+          {
+            label: e.cause === 'refund' ? 'Refunded' : 'Disputed',
+            value: { cents: e.amount_cents },
+          },
+          { label: 'Of', value: { cents: e.total_cents } },
+          { label: 'Order', value: { code: e.order_id } },
+        ],
+      },
+    ],
+    decisions: {
+      keep_held: {
+        label: 'Keep it held',
+        done: 'Kept held',
+        says: (e, format) =>
+          `Every line of the order stays held and nothing is posted for the ${format.money(e.amount_cents)} until partial refunds are built. This records that you have seen it.`,
+        reason: 'optional',
+      },
+    },
+  }),
+
+  /** A buyer the assistant could not help (14.1). */
+  support: queueKind({
+    label: 'Support',
+    subjects: ['support_thread'],
+    once: false,
+    evidence: z.strictObject({
+      summary: evidenceLine(),
+      order_id: uuid.nullable(),
+      facts,
+    }),
+    title: ({ summary }) => summary,
+    show: ({ summary, order_id: orderId, facts: rows }) => [
+      {
+        heading: 'What the buyer needs',
+        text: summary,
+        rows: [...(orderId ? [{ label: 'Order', value: { code: orderId } }] : []), ...rows],
+      },
+    ],
+    decisions: {
+      close: {
+        label: 'Close conversation',
+        done: 'Closed',
+        says: () => 'The conversation is closed. The buyer can always write again.',
+        reason: 'optional',
+      },
+    },
+    effectIn: 'M2.28',
+  }),
+
+  /**
+   * A streamer and the streamer who invited them look like one person (12.3, P33). The referral
+   * share stays held whatever the match, and nothing releases it by itself.
+   */
+  identity_check: queueKind({
+    label: 'Identity check',
+    subjects: ['referral'],
+    once: true,
+    evidence: z.strictObject({
+      match: z.enum(['bank_account', 'card', 'payout_name', 'device', 'ip']),
+      held_cents: z.int().nonnegative(),
+      facts,
+    }),
+    title: ({ match }) => IDENTITY_MATCH[match],
+    show: (e) => [
+      {
+        heading: 'What matches',
+        rows: [
+          { label: 'Match', value: { text: IDENTITY_MATCH[e.match] } },
+          { label: 'Held', value: { cents: e.held_cents } },
+          ...e.facts,
+        ],
+      },
+    ],
+    decisions: {
+      release: {
+        label: 'Release the share',
+        done: 'Share released',
+        says: (e, format) =>
+          `They are two people: the ${format.money(e.held_cents)} held so far clears, and later shares are no longer held for this match.`,
+        reason: 'optional',
+      },
+      void: {
+        label: 'Confirm self-referral',
+        done: 'Self-referral confirmed',
+        says: (e, format) =>
+          `They are one person: the ${format.money(e.held_cents)} held so far goes to the platform, and so does the referral share from now on. This cannot be undone.`,
+        destructive: true,
+        reason: 'required',
+      },
+    },
+    effectIn: 'M2.22',
+  }),
+
+  /** A ledger check failed (5.7); it alerts the founders too (3.8). */
+  invariant: queueKind({
+    label: 'Ledger check',
+    subjects: ['invariant'],
+    once: false,
+    evidence: z.strictObject({ summary: evidenceLine(), facts }),
+    title: ({ summary }) => summary,
+    show: ({ summary, facts: rows }) => [{ heading: 'What the check found', text: summary, rows }],
+    decisions: {
+      resolve: {
+        label: 'Mark as fixed',
+        done: 'Fixed',
+        says: () => 'This closes the item. If the check fails again, a new one opens.',
+        reason: 'required',
+      },
+    },
+  }),
+
+  /** Something else the system wants a founder to look at, such as a message that does harm. */
+  alert: queueKind({
+    label: 'Notice',
+    subjects: ['message_variant', 'alert'],
+    once: false,
+    evidence: z.strictObject({ summary: evidenceLine(), facts }),
+    title: ({ summary }) => summary,
+    show: ({ summary, facts: rows }) => [{ heading: 'What happened', text: summary, rows }],
+    decisions: {
+      resolve: {
+        label: 'Mark as handled',
+        done: 'Handled',
+        says: () => 'This closes the item. If it happens again, a new one opens.',
+        reason: 'optional',
+      },
+    },
+  }),
+} satisfies QueueKinds;
+
+/** What an item of each kind must come with, for whoever opens it. */
+export type QueueEvidence = {
+  [K in FounderQueueKind]: z.infer<(typeof QUEUE_KINDS)[K]['evidence']>;
+};

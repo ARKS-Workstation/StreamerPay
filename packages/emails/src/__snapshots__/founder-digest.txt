@@ -1,0 +1,24 @@
+StreamerPay
+
+
+6 THINGS TO DECIDE
+
+Reply: 3
+
+Refund review: 2
+
+Unmatched item: 1
+
+If nobody decides, the rules do:
+
+Refund review: Approve refund for 2 items, the first on Mar 4, 09:00 UTC.
+
+Decided by the rules since the last digest:
+
+Refund review: Refund approved, 3 times.
+
+Open the queue https://streamerpay.example/console/queue
+
+You get this every Monday. Legal and press replies come at once, in an email of their own.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

@@ -138,7 +138,7 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 - **`visits`** through a streamer's link, per code, tag, game and whole minute (an IP hash with its key version, a browser family, and a hashed device ID while `DEVICE_ID_ON_VISITS` is on; it is off until the cookie decision, M1a.44), written once and never changed, and **`command_hits`** per code, command and whole minute.
 - **`notify_signups`** (9.5): double opt-in with a hashed confirmation token; one confirmed sign-up per game and normalized email (partial unique index), and a confirmed sign-up keeps its game, address, credit and confirmation time.
 - **`overlay_tokens`** (9.7): the overlay URL's token only as a SHA-256, one live token per creator.
-- **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default.
+- **`support_threads`** (14.1) and **`founder_queue_items`** (14.2, P36): the queue holds the evidence and, for time-critical items, the rule's default and when it applies; an item is resolved by a person or by its default (The founder queue, below).
 - **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when (and, for the status banner from `0018`, set its message, level and link); the console writes the audit log (M0.25).
 - **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
 
@@ -277,6 +277,8 @@ Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `event
 | `eventsub_limit`            | Twitch refuses more subscriptions: the application is at its limit                                                                                                                                   |
 | `eventsub_cost`             | Our subscriptions cost 80% of what Twitch allows the application (raised and cleared by `eventsub-reconcile`)                                                                                        |
 
+`queue_urgent:<item>` belongs to the founder queue: a legal or press reply waits for a decision (below).
+
 Later tasks raise their own keys through the same alerter: WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
 
 ## The game API
@@ -308,6 +310,16 @@ Migration `0042_refresh_tokens` (plan 8.3, P11). An approved device gets a licen
 - **Races.** Whoever gives a token holds the licence `FOR SHARE`, and so does the trigger on `licence_tokens`. A refund at the same moment comes either before, and there is no token, or after, and the token is refused.
 - **Last seen.** Every request with a good licence token moves `devices.last_seen` on, at most once a minute.
 - The worker's `refresh-token-prune` job deletes refresh tokens once they have expired, a year after they were given, daily. Rows of `licence_tokens` stay: offline play and refunds are checked against them.
+
+## The founder queue
+
+Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.
+
+- **Opening.** `openQueueItem(tx, { kind, subject, evidence, now })` joins the caller's transaction. One item per kind and subject is open at a time (unique index), so a job that runs twice opens one; a kind whose subject is one event (a Stripe item, a reply) never opens a second, even after the first was decided. Never put a buyer's or lead's words in evidence when they are stored sealed elsewhere: name the row in the subject instead.
+- **Deciding.** `decideQueueItem()` takes the row's lock, refuses an item that was decided already with a `QueueError` that says what was decided, and records the decision, what it changes (`apply`) and its audit row (`founder_queue.decide`) in one transaction. `apply` writes rows only; a refund at Stripe or an email belongs to the job that watches those rows.
+- **The rules.** The worker's `founder-queue-rules` job runs `applyQueueRules()` every minute: an item past its deadline is decided by its own rule (`founder_queue.default`, by `system:founder_queue`), each in its own transaction, skipping one a founder is deciding at that moment. When something now blocks the rule (another refund, a fraud flag), the default is withdrawn (`founder_queue.withdraw_default`, with why) and the item waits for a founder.
+- **What the database holds.** The application may only insert open items and set the decision columns. Triggers make a decision final, take one only from a live founder, or from the item's own rule at its deadline, and refuse at COMMIT any change without its audit row.
+- **Telling founders.** `founder-queue-urgent` raises `queue_urgent:<item>` for each open urgent item (a legal or press reply) and clears it once decided. `founder-digest` runs hourly and sends each founder one digest a week, due on Monday at 07:00 UTC (`FOUNDER_DIGEST` in `@sp/config`): counts, the coming deadlines and what the rules decided, never what an item is about. `founder_digests` records who has had which week's, so a late run catches up and nobody gets two.
 
 ## Backups and the restore drill
 
