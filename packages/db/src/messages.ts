@@ -1,5 +1,6 @@
 import {
   canonicalEmail,
+  isAwaited,
   STORED_MESSAGE_KIND,
   type MessageKind,
   type StoredMessageKind,
@@ -35,6 +36,8 @@ export interface TransactionalQueue {
     name: string,
     envelope: { requestId: string; payload: object },
     tx: postgres.TransactionSql,
+    /** Of the jobs that wait, those of the highest priority run first. Default 0. */
+    priority?: number,
   ): Promise<string | null>;
 }
 
@@ -68,7 +71,8 @@ export class MessageKeyConflictError extends Error {
 /**
  * Writes a `messages` row and queues its send job, in the caller's transaction, so both happen
  * or neither does. Queuing the same key again changes nothing and queues no second job; the same
- * key for a different message is refused. The database enforces the rest: at most three sequence
+ * key for a different message is refused. Mail somebody waits for (`isAwaited`) goes ahead of
+ * everything else in the queue. The database enforces the rest: at most three sequence
  * emails per lead (T31), the recipient of a sequence email being the lead and of one about a
  * notify-me sign-up being the sign-up's address, a creator on nudges, recaps and every other
  * service message.
@@ -105,6 +109,7 @@ export async function queueMessage(
       MESSAGE_SEND_JOB,
       { requestId: input.requestId, payload: { messageId: inserted.id } },
       tx,
+      isAwaited(input.kind) ? 1 : 0,
     );
     return { id: inserted.id, queued: true };
   }

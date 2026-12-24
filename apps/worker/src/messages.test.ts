@@ -78,6 +78,7 @@ const template = (
 const TEMPLATES: MessageTemplates = {
   'test.lead': template('lead'),
   'test.payout': template('payout_notice'),
+  'test.confirm': template('confirm'),
   'test.nudge': template('nudge'),
   'test.no_footer': template('launch', { withFooterLink: false }),
   // Says it renders a recap; queued as a payout notice below.
@@ -696,6 +697,42 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
       SELECT 1 FROM alert_incidents WHERE key = 'message_refused:test.picky' AND cleared_at IS NULL
     `;
     expect(open).toHaveLength(0);
+  });
+
+  it('takes mail somebody waits for before a batch that was queued first', async () => {
+    const boss = createBoss(db.url, { pgOptions: '-c role=sp_app' });
+    await boss.start();
+    try {
+      const job = messageSendJob(deps());
+      await boss.createQueue(MESSAGE_SEND_JOB);
+      const realQueue = transactionalQueue(boss, [job as never]);
+      const to = { recipient: CREATOR_EMAIL, creatorId };
+      const queued = async (kind: 'recap' | 'payout_notice' | 'confirm', key: string) =>
+        (
+          await queue(
+            { ...to, kind, templateId: `test.${kind}`, idempotencyKey: `order:${key}` },
+            realQueue,
+          )
+        ).id;
+      const batch = [
+        await queued('recap', '1'),
+        await queued('payout_notice', '2'),
+        await queued('recap', '3'),
+      ];
+      const awaited = [await queued('confirm', '4'), await queued('confirm', '5')];
+      const last = await queued('recap', '6');
+
+      const taken: string[] = [];
+      for (;;) {
+        const [next] = await boss.fetch<{ payload: { messageId: string } }>(MESSAGE_SEND_JOB);
+        if (!next) break;
+        taken.push(next.data.payload.messageId);
+      }
+      expect(taken).toEqual([...awaited, ...batch, last]);
+    } finally {
+      await boss.stop({ graceful: false });
+      await db.sql`DELETE FROM pgboss.job WHERE name = ${MESSAGE_SEND_JOB}`;
+    }
   });
 
   it('runs end to end on pg-boss: the row and its job are queued together, and the worker sends it', async () => {

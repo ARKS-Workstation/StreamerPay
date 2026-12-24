@@ -303,8 +303,11 @@ describe('notify-me sign-ups (plan 9.5)', () => {
     // One job, for the message about it, in the worker's own form.
     const [message] = await db.sql<{ id: string }[]>`SELECT id FROM messages`;
     expect(await jobs()).toEqual([{ messageId: message?.id }]);
-    const [job] = await db.sql`SELECT data->>'requestId' AS "requestId" FROM pgboss.job`;
-    expect(job).toEqual({ requestId: 'req_notify_1' });
+    // Somebody waits for it, so it goes before any wave of invitations in the queue.
+    const [job] = await db.sql`
+      SELECT data->>'requestId' AS "requestId", priority FROM pgboss.job
+    `;
+    expect(job).toEqual({ requestId: 'req_notify_1', priority: 1 });
     // With no address to go by there is no hash.
     address = null;
     await send('other@example.com');

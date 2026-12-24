@@ -46,9 +46,9 @@ export async function startMessageQueue(
   // The worker makes its queues when it starts, which may be after the first message.
   if (!(await boss.getQueue(MESSAGE_SEND_JOB))) await boss.createQueue(MESSAGE_SEND_JOB, policy);
   return {
-    send: (name, envelope, tx) => {
+    send: (name, envelope, tx, priority = 0) => {
       if (name !== MESSAGE_SEND_JOB) throw new Error(`the web app does not queue ${name}`);
-      return boss.send(name, envelope, { ...policy, db: runningOn(tx) });
+      return boss.send(name, envelope, { ...policy, priority, db: runningOn(tx) });
     },
     stop: () => boss.stop({ graceful: false }),
   };

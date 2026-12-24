@@ -59,6 +59,20 @@ export const MESSAGE_KINDS = {
 
 export type MessageKind = keyof typeof MESSAGE_KINDS;
 
+/**
+ * Mail somebody waits for: what they have just asked for or bought, an answer to them, and a
+ * notice that protects their account. It is sent before everything else that is queued, so a wave
+ * of invitations or a run of payout notices never holds it up.
+ */
+const AWAITED: ReadonlySet<MessageKind> = new Set([
+  'confirm',
+  'sign_in_code',
+  'receipt',
+  'lead_reply',
+  'security_notice',
+]);
+export const isAwaited = (kind: MessageKind): boolean => AWAITED.has(kind);
+
 /** The kinds a `messages` row records (plan 4.1). */
 export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'launch' | 'reply';
 

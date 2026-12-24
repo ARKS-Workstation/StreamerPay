@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { generateKeyEntry, parseKeyring } from './keys';
 import {
+  isAwaited,
   isCommercial,
   MESSAGE_KINDS,
   pauseEnd,
@@ -118,6 +119,16 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
         sent: [],
       });
     }
+  });
+
+  it('puts mail somebody waits for before the rest of the queue', () => {
+    expect(KINDS.filter(isAwaited)).toEqual([
+      'lead_reply',
+      'receipt',
+      'sign_in_code',
+      'confirm',
+      'security_notice',
+    ]);
   });
 
   it('sends lead and launch mail from the lead stream, the rest from the transactional one', () => {

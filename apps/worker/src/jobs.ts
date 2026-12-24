@@ -119,7 +119,7 @@ export function transactionalQueue(
 ): TransactionalQueue {
   const policies = new Map(jobs.map((job) => [job.name, pgBossPolicy(job)]));
   return {
-    send: (name, envelope, tx) => {
+    send: (name, envelope, tx, priority = 0) => {
       const policy = policies.get(name);
       if (!policy) throw new Error(`the worker does not queue ${name}`);
       return boss.send(
@@ -127,6 +127,7 @@ export function transactionalQueue(
         { requestId: acceptRequestId(envelope.requestId), payload: envelope.payload },
         {
           ...policy,
+          priority,
           db: {
             executeSql: async (text: string, values?: unknown[]) => ({
               rows: await tx.unsafe(text, (values ?? []) as never[]),

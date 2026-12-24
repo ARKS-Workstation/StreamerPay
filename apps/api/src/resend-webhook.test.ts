@@ -108,6 +108,12 @@ describe('POST /webhooks/resend (plan 3.3, 3.7)', () => {
     `;
     expect(policy).toEqual({ retry_limit: 10, retry_delay: 10, retry_backoff: true });
 
+    // And the priority it was queued with, as mail somebody waits for is (`queueMessage`).
+    const envelope = { requestId: 'req_priority', payload: { eventId: 'priority' } };
+    await db.sql.begin((tx) => queue.send(RESEND_EVENT_JOB, envelope, tx, 1));
+    const [first] = await db.sql`SELECT data FROM pgboss.job ORDER BY priority DESC, created_on`;
+    expect(first).toEqual({ data: envelope });
+
     expect(await apply(id)).toEqual({ status: 'applied', suppressed: ['gone.away@example.test'] });
     expect(await suppression('gone.away@example.test')).toEqual({
       reason: 'bounce',

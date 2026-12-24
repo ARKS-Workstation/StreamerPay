@@ -345,3 +345,4 @@ export {
   type ReplyToRead,
 } from './reply-import';
 export { disclosureLines, type DisclosureLines } from './disclosure';
+export { isAwaited } from './send-policy';

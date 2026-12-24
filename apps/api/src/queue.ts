@@ -1,6 +1,5 @@
-import { pgConnection, type pgBossPolicy } from '@sp/db';
+import { pgConnection, type pgBossPolicy, type TransactionalQueue } from '@sp/db';
 import { PgBoss } from 'pg-boss';
-import type postgres from 'postgres';
 
 /**
  * The api's side of the job queue (plan 3.3): it only queues jobs, which the worker runs. A job is
@@ -8,12 +7,7 @@ import type postgres from 'postgres';
  * not at all. Each job carries its queue's retry policy (shared with the worker through @sp/db),
  * so it holds even for jobs queued before the worker first registered the queue.
  */
-export interface JobQueue {
-  send(
-    name: string,
-    envelope: { requestId: string; payload: object },
-    tx: postgres.TransactionSql,
-  ): Promise<string | null>;
+export interface JobQueue extends TransactionalQueue {
   stop(): Promise<void>;
 }
 
@@ -53,11 +47,12 @@ export async function startJobQueue(
     policies.set(name, policy);
   }
   return {
-    send: (name, envelope, tx) => {
+    send: (name, envelope, tx, priority = 0) => {
       const policy = policies.get(name);
       if (!policy) throw new Error(`the api does not queue ${name}`);
       return boss.send(name, envelope, {
         ...policy,
+        priority,
         db: {
           executeSql: async (text: string, values?: unknown[]) => ({
             rows: await tx.unsafe(text, (values ?? []) as never[]),
