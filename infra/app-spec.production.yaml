@@ -93,11 +93,17 @@ services:
       - key: TURNSTILE_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
-      # Creator sign-in (plan 9.1): the owners' Twitch developer application (M1a.43).
+      # Creator sign-in (plan 9.1): the owners' Twitch and Google applications (M1a.43).
       - key: TWITCH_CLIENT_ID
         type: SECRET
         scope: RUN_TIME
       - key: TWITCH_CLIENT_SECRET
+        type: SECRET
+        scope: RUN_TIME
+      - key: GOOGLE_CLIENT_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: GOOGLE_CLIENT_SECRET
         type: SECRET
         scope: RUN_TIME
       # The public footer carries them (design 7.3), as every email does.

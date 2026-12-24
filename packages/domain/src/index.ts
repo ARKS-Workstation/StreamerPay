@@ -130,6 +130,7 @@ export {
   sameBrowser,
   sealSignInState,
   serializeSignInCookie,
+  signInCodeVerifier,
   SIGN_IN_COOKIE_NAME,
   SIGN_IN_STATE_SECONDS,
   type SignInProvider,

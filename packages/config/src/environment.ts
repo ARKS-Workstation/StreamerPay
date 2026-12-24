@@ -249,43 +249,68 @@ export function loadEnvironment<S extends z.ZodType>(
 }
 
 /**
- * Twitch sign-in for creators (plan 9.1): the developer application's client ID and secret, which
- * the owners register (M1a.43), with `${PUBLIC_ORIGIN}/auth/twitch/callback` as its redirect URL.
- * Required in production; elsewhere, unset turns the Twitch button into a "not available" message.
- * The two origins point sign-in at a stand-in for Twitch (the UI checks); never in production.
+ * A platform's sign-in settings (plan 9.1): the client ID and secret of the application the owners
+ * register with it (M1a.43), and the origins that point sign-in at a stand-in for the platform
+ * (the UI checks). The pair is required in production, and the origins are refused there;
+ * elsewhere, unset turns that platform's button into a "not available" message.
  */
+function platformRules(names: { id: string; secret: string; origins: readonly string[] }) {
+  return (env: Record<string, string | undefined>, context: z.RefinementCtx) => {
+    const refuse = (name: string, message: string) => {
+      context.addIssue({ code: 'custom', path: [name], message });
+    };
+    if (Boolean(env[names.id]) !== Boolean(env[names.secret])) {
+      refuse(env[names.id] ? names.secret : names.id, 'set with the other credential');
+    }
+    if (env.APP_ENV !== 'production') return;
+    if (!env[names.id]) refuse(names.id, 'required in production');
+    for (const name of names.origins) if (env[name]) refuse(name, 'not allowed in production');
+  };
+}
+
+const appEnv = z.enum(['development', 'test', 'staging', 'production']);
+const standInOrigin = z.url({ protocol: /^https?$/ }).optional();
+
+/** Twitch sign-in; its redirect URL is `${PUBLIC_ORIGIN}/auth/twitch/callback`. */
 export const twitchEnvironmentSchema = z
   .object({
-    APP_ENV: z.enum(['development', 'test', 'staging', 'production']),
+    APP_ENV: appEnv,
     TWITCH_CLIENT_ID: z
       .string()
       .regex(/^[A-Za-z0-9]{10,64}$/, 'a Twitch client ID')
       .optional(),
     TWITCH_CLIENT_SECRET: z.string().min(20).max(128).optional(),
-    TWITCH_ID_ORIGIN: z.url({ protocol: /^https?$/ }).optional(),
-    TWITCH_API_ORIGIN: z.url({ protocol: /^https?$/ }).optional(),
+    TWITCH_ID_ORIGIN: standInOrigin,
+    TWITCH_API_ORIGIN: standInOrigin,
   })
-  .superRefine((env, context) => {
-    if (Boolean(env.TWITCH_CLIENT_ID) !== Boolean(env.TWITCH_CLIENT_SECRET)) {
-      context.addIssue({
-        code: 'custom',
-        path: [env.TWITCH_CLIENT_ID ? 'TWITCH_CLIENT_SECRET' : 'TWITCH_CLIENT_ID'],
-        message: 'set with the other Twitch credential',
-      });
-    }
-    if (env.APP_ENV !== 'production') return;
-    if (!env.TWITCH_CLIENT_ID) {
-      context.addIssue({
-        code: 'custom',
-        path: ['TWITCH_CLIENT_ID'],
-        message: 'required in production',
-      });
-    }
-    for (const name of ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN'] as const) {
-      if (env[name]) {
-        context.addIssue({ code: 'custom', path: [name], message: 'not allowed in production' });
-      }
-    }
-  });
+  .superRefine(
+    platformRules({
+      id: 'TWITCH_CLIENT_ID',
+      secret: 'TWITCH_CLIENT_SECRET',
+      origins: ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN'],
+    }),
+  );
 
 export type TwitchEnvironment = z.infer<typeof twitchEnvironmentSchema>;
+
+/** Google sign-in; its redirect URL is `${PUBLIC_ORIGIN}/auth/google/callback`. */
+export const googleEnvironmentSchema = z
+  .object({
+    APP_ENV: appEnv,
+    GOOGLE_CLIENT_ID: z
+      .string()
+      .regex(/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/, 'a Google OAuth client ID')
+      .optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(20).max(128).optional(),
+    GOOGLE_AUTH_ORIGIN: standInOrigin,
+    GOOGLE_TOKEN_ORIGIN: standInOrigin,
+  })
+  .superRefine(
+    platformRules({
+      id: 'GOOGLE_CLIENT_ID',
+      secret: 'GOOGLE_CLIENT_SECRET',
+      origins: ['GOOGLE_AUTH_ORIGIN', 'GOOGLE_TOKEN_ORIGIN'],
+    }),
+  );
+
+export type GoogleEnvironment = z.infer<typeof googleEnvironmentSchema>;

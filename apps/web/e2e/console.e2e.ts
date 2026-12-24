@@ -4,7 +4,7 @@ import { issueConsoleInvite } from '@sp/db';
 import { PLANNED_SECTIONS } from '../chrome/console-sections';
 import { CONSOLE_NAV } from '../chrome/nav';
 import { expectNoAxeViolations } from './support/axe';
-import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
+import { asFounder, E2E_PORT, e2eState, signedIn, withAdmin } from './support/db';
 
 /**
  * The console's sign-in and shell (plan 3.4 Auth, 3.9, 14.2; design 7.2, 7.3), driven with
@@ -216,7 +216,9 @@ test('gives another owner a recovery link that registers their new passkey', asy
   await expect(dialog.getByRole('group', { name: 'Recovery link' })).toContainText('••••••••');
   await dialog.getByRole('button', { name: 'Copy Recovery link' }).click();
   const url = await page.evaluate(() => navigator.clipboard.readText());
-  expect(url).toMatch(/^http:\/\/localhost:3100\/console\/register#[A-Za-z0-9_-]{43}$/);
+  expect(url).toMatch(
+    new RegExp(`^http://localhost:${E2E_PORT}/console/register#[A-Za-z0-9_-]{43}$`),
+  );
   await expectNoAxeViolations(page);
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toHaveCount(0);

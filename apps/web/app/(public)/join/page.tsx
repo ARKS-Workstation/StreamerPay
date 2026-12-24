@@ -1,8 +1,8 @@
 import { Banner, SignInButton } from '@sp/ui/components';
 import type { Metadata } from 'next';
 
-import { JOIN_START_PATH, joinLead, oneParam, referralCode } from '../../../lib/join';
-import { SIGN_IN_PROBLEM_TEXT, signInProblem } from '../../../lib/sign-in';
+import { JOIN_START_PATH, joinLead, joinProvider, oneParam, referralCode } from '../../../lib/join';
+import { signInProblem, signInProblemText } from '../../../lib/sign-in';
 import { moneyPitch } from '../../../storefront/pitch';
 import styles from './join.module.css';
 
@@ -33,7 +33,8 @@ export async function generateMetadata({
  * email's token, records nothing: link scanners open every link. The buttons post to
  * `/join/start`, which records a lead's engagement and starts that platform's sign-in, carrying
  * the token and a referral code (`ref`, kept for M1b.12). A sign-in that did not finish comes
- * back here with `signin` saying why, shown above the buttons, with the token and code kept.
+ * back here with `signin` saying why and `with` which platform, shown above the buttons, with the
+ * token and code kept.
  */
 export default async function JoinPage({ searchParams }: { searchParams: SearchParams }) {
   const query = await searchParams;
@@ -42,6 +43,7 @@ export default async function JoinPage({ searchParams }: { searchParams: SearchP
   const lead = token && joinLead(token) ? token : null;
   const ref = referralCode(oneParam(query.ref));
   const problem = signInProblem(oneParam(query.signin));
+  const tried = joinProvider(oneParam(query.with)) ?? 'twitch';
   const [first, ...rest] = moneyPitch().split(/(?<=\.)\s+/);
   return (
     <div className={styles.column}>
@@ -55,7 +57,7 @@ export default async function JoinPage({ searchParams }: { searchParams: SearchP
           </p>
         ))}
       </section>
-      {problem ? <Banner level="warning" message={SIGN_IN_PROBLEM_TEXT[problem]} /> : null}
+      {problem ? <Banner level="warning" message={signInProblemText(problem, tried)} /> : null}
       <form method="post" action={JOIN_START_PATH} className={styles.buttons}>
         {lead ? <input type="hidden" name="t" value={lead} /> : null}
         {ref ? <input type="hidden" name="ref" value={ref} /> : null}

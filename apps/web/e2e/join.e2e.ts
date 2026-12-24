@@ -139,7 +139,7 @@ test('reached through the header’s link, a press still starts the sign-in', as
     .click();
   await expect(page).toHaveURL(/\/join$/);
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
-  await page.waitForURL(/\/auth\/google$/);
+  await page.waitForURL(`${e2eState().googleOrigin}/o/oauth2/v2/auth?**`);
 });
 
 test('the hand-over page names the platform, links on, and sends a bad one back', async ({

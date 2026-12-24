@@ -106,6 +106,8 @@ describe('web start-up checks (instrumentation)', () => {
     // Creator sign-in (plan 9.1), required in production.
     TWITCH_CLIENT_ID: 'abcdefghij1234567890',
     TWITCH_CLIENT_SECRET: 'twitch-client-secret-0000',
+    GOOGLE_CLIENT_ID: '123456789012-abcdef0123.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'google-client-secret-0000',
   };
   const without = (name: keyof typeof complete) =>
     Object.fromEntries(Object.entries(complete).filter(([key]) => key !== name));
@@ -124,6 +126,7 @@ describe('web start-up checks (instrumentation)', () => {
     ['COMPANY_LEGAL_NAME', /COMPANY_LEGAL_NAME/],
     ['COMPANY_POSTAL_ADDRESS', /COMPANY_POSTAL_ADDRESS/],
     ['TWITCH_CLIENT_ID', /TWITCH_CLIENT_ID/],
+    ['GOOGLE_CLIENT_ID', /GOOGLE_CLIENT_ID/],
   ] as const)('stops the server without %s', (name, message) => {
     expect(() => checkWebStartup(without(name))).toThrow(message);
   });

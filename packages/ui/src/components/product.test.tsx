@@ -252,6 +252,23 @@ describe('DataTable (design 7.2, 8.2)', () => {
     },
   ];
 
+  it('can be scrolled by keyboard whether or not it has a row to focus', () => {
+    const table = (props: Partial<Parameters<typeof DataTable<Sale>>[0]>) => (
+      <DataTable label="Sales" columns={columns} rows={rows} rowId={(r) => r.id} {...props} />
+    );
+    const { rerender } = render(table({}));
+    // A row takes the focus, so the area around it is no stop of its own.
+    expect(screen.queryByRole('region', { name: 'Sales' })).toBeNull();
+    for (const props of [
+      { rows: [] },
+      { status: 'loading' as const },
+      { status: 'error' as const },
+    ]) {
+      rerender(table(props));
+      expect(screen.getByRole('region', { name: 'Sales' }).tabIndex).toBe(0);
+    }
+  });
+
   it('sorts from its headers and says how it is sorted', async () => {
     const user = userEvent.setup();
     const onSortChange = vi.fn();

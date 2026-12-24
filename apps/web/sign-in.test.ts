@@ -1,0 +1,388 @@
+import { googleEnvironmentSchema, twitchEnvironmentSchema } from '@sp/config';
+import { createSessionStore, migrate } from '@sp/db';
+import {
+  generateKeyEntry,
+  leadToken,
+  newSignInNonce,
+  parseKeyring,
+  sealSignInState,
+  SIGN_IN_COOKIE_NAME,
+  signInCodeVerifier,
+  type SignInProvider,
+} from '@sp/domain';
+import type { GoogleAccount, GoogleSignIn, TwitchSignIn, TwitchUser } from '@sp/integrations';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  googlePlatform,
+  joinWith,
+  signInProblemText,
+  signInRoutes,
+  twitchPlatform,
+  type SignInDeps,
+  type SignInPlatform,
+} from './lib/sign-in';
+
+const ORIGIN = 'https://streamerpay.example';
+const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+const NOW = new Date('2027-01-10T12:00:00Z');
+
+/** A Twitch that answers as told and keeps what it was asked. */
+function fakeTwitch(answers: {
+  user?: TwitchUser | Error;
+  exchange?: Error;
+}): TwitchSignIn & { revoked: string[]; exchanged: string[] } {
+  const revoked: string[] = [];
+  const exchanged: string[] = [];
+  return {
+    revoked,
+    exchanged,
+    authorizationUrl: (state) => {
+      const url = new URL('https://id.twitch.tv/oauth2/authorize');
+      url.searchParams.set('scope', 'user:read:email');
+      url.searchParams.set('state', state);
+      return url;
+    },
+    exchange: (code) => {
+      exchanged.push(code);
+      if (answers.exchange) return Promise.reject(answers.exchange);
+      return Promise.resolve({ accessToken: `token-for-${code}`, scopes: ['user:read:email'] });
+    },
+    user: () => {
+      const user = answers.user ?? new Error('no user');
+      return user instanceof Error ? Promise.reject(user) : Promise.resolve(user);
+    },
+    revoke: (token) => {
+      revoked.push(token);
+      return Promise.resolve();
+    },
+  };
+}
+
+/** A Google that answers as told and keeps what it was asked. */
+function fakeGoogle(answer: GoogleAccount | Error): GoogleSignIn & { asked: string[][] } {
+  const asked: string[][] = [];
+  return {
+    asked,
+    authorizationUrl: (state, codeVerifier) => {
+      asked.push(['authorize', codeVerifier]);
+      const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      url.searchParams.set('state', state);
+      return url;
+    },
+    account: (code, codeVerifier) => {
+      asked.push([code, codeVerifier]);
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    },
+  };
+}
+
+/**
+ * The two sign-in routes (plan 9.1, 10.6, P26) on a real database as the app role, with the
+ * platforms faked: the start seals what `/join` carried and binds it to the browser; the callback
+ * signs in only that browser, for that platform, revokes Twitch's token whatever happens after
+ * the exchange, and sends every failure back to `/join` saying what happened.
+ */
+describe('sign-in routes (plan 9.1)', () => {
+  const db = useTestDatabase();
+  let app: postgres.Sql;
+  let n = 0;
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    app = postgres(db.url, {
+      prepare: false,
+      max: 4,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  }, DATABASE_HOOK_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+
+  const deps =
+    (platform: SignInPlatform | null): (() => SignInDeps) =>
+    () => ({
+      sql: app,
+      sealing,
+      platform,
+      sessions: createSessionStore(app),
+      clock: () => NOW,
+    });
+  const twitchRoutes = (twitch: TwitchSignIn | null) =>
+    signInRoutes('twitch', deps(twitch && twitchPlatform(twitch)));
+  const googleRoutes = (google: GoogleSignIn | null) =>
+    signInRoutes('google', deps(google && googlePlatform(google)));
+
+  /** A callback request carrying `state` and the browser's cookie. */
+  function callback(
+    query: Record<string, string>,
+    nonce: string | null,
+    provider: SignInProvider = 'twitch',
+  ): Request {
+    return new Request(`${ORIGIN}/auth/${provider}/callback?${new URLSearchParams(query)}`, {
+      headers: nonce ? { cookie: `${SIGN_IN_COOKIE_NAME}=${nonce}` } : {},
+    });
+  }
+
+  function started(
+    carried: { leadToken?: string | null; ref?: string | null } = {},
+    provider: SignInProvider = 'twitch',
+  ) {
+    const nonce = newSignInNonce();
+    const state = sealSignInState(sealing, {
+      provider,
+      nonce,
+      leadToken: carried.leadToken ?? null,
+      ref: carried.ref ?? null,
+      expiresAt: new Date(NOW.getTime() + 600_000),
+    });
+    return { nonce, state };
+  }
+
+  const account = (): TwitchUser => {
+    n += 1;
+    return {
+      id: String(7000 + n),
+      login: `route_streamer${n}`,
+      displayName: `Route${n}`,
+      email: `route${n}@example.com`,
+    };
+  };
+
+  it('starts at Twitch with a sealed state and the cookie that binds it to this browser', async () => {
+    const [lead] = await db.sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok, status)
+      VALUES ('start@example.com', 'start@example.com', gen_random_uuid(), true, 'in_sequence')
+      RETURNING id
+    `;
+    const [message] = await db.sql<{ id: string }[]>`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            sent_at)
+      VALUES ('start@example.com', ${lead?.id ?? ''}, 'sequence', 1, 'lead.e1',
+              ${`sequence:${lead?.id ?? ''}:1`}, ${NOW})
+      RETURNING id
+    `;
+    const token = leadToken(sealing, { leadId: lead?.id ?? '', messageId: message?.id ?? '' });
+    const response = twitchRoutes(fakeTwitch({})).start(
+      new Request(`${ORIGIN}/auth/twitch?t=${encodeURIComponent(token)}&ref=maya`),
+    );
+    expect(response.status).toBe(303);
+    const location = new URL(response.headers.get('location') ?? '');
+    expect(location.origin).toBe('https://id.twitch.tv');
+    const state = location.searchParams.get('state') ?? '';
+    // Sealed: neither the token nor the code can be read from it.
+    expect(state).not.toContain('MAYA');
+    expect(state).not.toContain(token);
+    const cookie = response.headers.get('set-cookie') ?? '';
+    expect(cookie).toMatch(new RegExp(`^${SIGN_IN_COOKIE_NAME}=[A-Za-z0-9_-]{43}; `));
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('without Twitch credentials, says so on /join instead of failing', () => {
+    const response = twitchRoutes(null).start(new Request(`${ORIGIN}/auth/twitch?ref=maya`));
+    expect(response.headers.get('location')).toBe('/join?signin=unavailable&with=twitch&ref=MAYA');
+  });
+
+  it('signs the browser in, revokes the token, and clears the sign-in cookie', async () => {
+    const twitch = fakeTwitch({ user: account() });
+    const { nonce, state } = started();
+    const response = await twitchRoutes(twitch).callback(
+      callback({ code: 'c1', state, scope: 'user:read:email' }, nonce),
+    );
+    expect(response.headers.get('location')).toBe('/');
+    const cookies = response.headers.getSetCookie();
+    expect(cookies.some((c) => c.startsWith('__Host-sp_session='))).toBe(true);
+    expect(cookies.some((c) => c.startsWith(`${SIGN_IN_COOKIE_NAME}=;`))).toBe(true);
+    expect(twitch.revoked).toEqual(['token-for-c1']);
+  });
+
+  it('signs nobody in without the browser’s cookie, or with a state that does not read', async () => {
+    const twitch = fakeTwitch({ user: account() });
+    const { state } = started({ ref: 'MAYA' });
+    for (const request of [
+      callback({ code: 'c2', state }, null),
+      callback({ code: 'c2', state }, newSignInNonce()),
+      callback({ code: 'c2', state: 'forged' }, newSignInNonce()),
+    ]) {
+      const response = await twitchRoutes(twitch).callback(request);
+      // Nothing from an unproven state is carried back.
+      expect(response.headers.get('location')).toBe('/join?signin=expired&with=twitch');
+    }
+    expect(twitch.exchanged).toEqual([]);
+  });
+
+  it('sends each failure back to /join with the token and code kept', async () => {
+    const carried = { leadToken: null, ref: 'MAYA' };
+    const cases: [TwitchSignIn, Record<string, string>, string][] = [
+      [fakeTwitch({}), { error: 'access_denied' }, 'cancelled'],
+      [fakeTwitch({}), { error: 'server_error' }, 'failed'],
+      [fakeTwitch({}), {}, 'failed'],
+      [fakeTwitch({ exchange: new Error('bad code') }), { code: 'c3' }, 'failed'],
+      [fakeTwitch({ user: new Error('helix down') }), { code: 'c4' }, 'failed'],
+      [fakeTwitch({ user: { ...account(), email: null } }), { code: 'c5' }, 'no_email'],
+    ];
+    for (const [twitch, query, problem] of cases) {
+      const { nonce, state } = started(carried);
+      const response = await twitchRoutes(twitch).callback(callback({ ...query, state }, nonce));
+      expect(response.headers.get('location')).toBe(
+        joinWith('twitch', problem as 'failed', carried),
+      );
+      expect(response.headers.getSetCookie().join()).not.toContain('__Host-sp_session=');
+    }
+    // A token that was issued is revoked even when reading the account failed.
+    const failing = cases[4]?.[0] as ReturnType<typeof fakeTwitch>;
+    expect(failing.revoked).toEqual(['token-for-c4']);
+  });
+
+  it('sends a channel that is another creator’s back with that reason', async () => {
+    const who = account();
+    const { nonce, state } = started();
+    await twitchRoutes(fakeTwitch({ user: who })).callback(callback({ code: 'c6', state }, nonce));
+    // Someone else's Twitch identity, claiming the same channel ID.
+    await db.sql`UPDATE oauth_identities SET provider_subject = 'moved' WHERE provider_subject = ${who.id}`;
+    const again = started();
+    const response = await twitchRoutes(
+      fakeTwitch({ user: { ...who, email: `other${n}@example.com` } }),
+    ).callback(callback({ code: 'c7', state: again.state }, again.nonce));
+    expect(response.headers.get('location')).toBe('/join?signin=channel_taken&with=twitch');
+  });
+
+  it('signs a Google account in with no channel or code yet, on one PKCE secret', async () => {
+    const google = fakeGoogle({
+      subject: 'g-1',
+      email: 'tuber@example.com',
+      scopes: ['openid', 'https://www.googleapis.com/auth/userinfo.email'],
+    });
+    const start = googleRoutes(google).start(new Request(`${ORIGIN}/auth/google?ref=maya`));
+    const nonce = /=([^;]+);/.exec(start.headers.get('set-cookie') ?? '')?.[1] ?? '';
+    const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const response = await googleRoutes(google).callback(
+      callback({ code: 'g-code', state }, nonce, 'google'),
+    );
+    expect(response.headers.get('location')).toBe('/');
+    // The verifier the code is exchanged with is the one whose hash went to Google; neither it
+    // nor the nonce it is made from was in an address.
+    const verifier = signInCodeVerifier(nonce);
+    expect(google.asked).toEqual([
+      ['authorize', verifier],
+      ['g-code', verifier],
+    ]);
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(start.headers.get('location')).not.toContain(nonce);
+    expect(start.headers.get('location')).not.toContain(verifier);
+    const [made] = await db.sql`
+      SELECT u.email, c.handle, s.id IS NOT NULL AS session,
+             (SELECT count(*)::int FROM channels ch WHERE ch.creator_id = c.id) AS channels,
+             (SELECT count(*)::int FROM creator_codes cc WHERE cc.creator_id = c.id) AS codes
+      FROM oauth_identities i
+      JOIN users u ON u.id = i.user_id
+      JOIN creators c ON c.user_id = u.id
+      LEFT JOIN LATERAL (SELECT user_id AS id FROM sessions WHERE user_id = u.id LIMIT 1) s ON true
+      WHERE i.provider = 'google' AND i.provider_subject = 'g-1'
+    `;
+    expect(made).toMatchObject({
+      email: 'tuber@example.com',
+      session: true,
+      channels: 0,
+      codes: 0,
+    });
+    expect(String(made?.handle)).not.toContain('tuber');
+  });
+
+  it('keeps one account for a person who signs in with both platforms', async () => {
+    const who = account();
+    const twitch = started();
+    await twitchRoutes(fakeTwitch({ user: who })).callback(
+      callback({ code: 'both-1', state: twitch.state }, twitch.nonce),
+    );
+    const google = started({}, 'google');
+    await googleRoutes(
+      fakeGoogle({ subject: 'g-both', email: who.email, scopes: ['openid'] }),
+    ).callback(callback({ code: 'both-2', state: google.state }, google.nonce, 'google'));
+    const users = await db.sql<{ provider: string; user_id: string }[]>`
+      SELECT provider, user_id FROM oauth_identities
+      WHERE provider_subject IN (${who.id}, 'g-both') ORDER BY provider
+    `;
+    expect(users.map((u) => u.provider)).toEqual(['google', 'twitch']);
+    expect(new Set(users.map((u) => u.user_id)).size).toBe(1);
+  });
+
+  it('refuses one platform’s state at the other’s callback', async () => {
+    const google = fakeGoogle({ subject: 'g-x', email: 'x@example.com', scopes: [] });
+    const { nonce, state } = started();
+    const response = await googleRoutes(google).callback(
+      callback({ code: 'x', state }, nonce, 'google'),
+    );
+    expect(response.headers.get('location')).toBe('/join?signin=expired&with=google');
+    expect(google.asked).toEqual([]);
+  });
+
+  it('sends Google’s failures back to /join, naming Google', async () => {
+    const carried = { leadToken: null, ref: 'MAYA' };
+    const unverified = { subject: 'g-2', email: null, scopes: [] };
+    const cases: [
+      GoogleSignIn | null,
+      Record<string, string>,
+      'cancelled' | 'failed' | 'no_email' | 'unavailable',
+    ][] = [
+      [fakeGoogle(unverified), { error: 'access_denied' }, 'cancelled'],
+      [fakeGoogle(new Error('bad token')), { code: 'g1' }, 'failed'],
+      [fakeGoogle(unverified), { code: 'g2' }, 'no_email'],
+      [null, { code: 'g3' }, 'unavailable'],
+    ];
+    for (const [google, query, problem] of cases) {
+      const { nonce, state } = started(carried, 'google');
+      const response = await googleRoutes(google).callback(
+        callback({ ...query, state }, nonce, 'google'),
+      );
+      expect(response.headers.get('location')).toBe(joinWith('google', problem, carried));
+      expect(response.headers.getSetCookie().join()).not.toContain('__Host-sp_session=');
+      if (problem !== 'unavailable')
+        expect(signInProblemText(problem, 'google')).toContain('Google');
+    }
+  });
+});
+
+describe.each([
+  {
+    name: 'Twitch',
+    schema: twitchEnvironmentSchema,
+    id: ['TWITCH_CLIENT_ID', 'abcdefghij1234'],
+    secret: 'TWITCH_CLIENT_SECRET',
+    origins: ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN'],
+  },
+  {
+    name: 'Google',
+    schema: googleEnvironmentSchema,
+    id: ['GOOGLE_CLIENT_ID', '123456789012-abcdef0123.apps.googleusercontent.com'],
+    secret: 'GOOGLE_CLIENT_SECRET',
+    origins: ['GOOGLE_AUTH_ORIGIN', 'GOOGLE_TOKEN_ORIGIN'],
+  },
+] as const)('$name settings (plan 9.1, M1a.43)', ({ schema, id, secret, origins }) => {
+  const works = (env: Record<string, string>) => schema.safeParse(env).success;
+  const pair = { [id[0]]: id[1], [secret]: 'a-secret-of-twenty-chars' };
+
+  it('are optional outside production, but come as a pair', () => {
+    expect(works({ APP_ENV: 'development' })).toBe(true);
+    expect(works({ APP_ENV: 'development', [id[0]]: id[1] })).toBe(false);
+    expect(works({ APP_ENV: 'development', [secret]: 'a-secret-of-twenty-chars' })).toBe(false);
+    expect(works({ APP_ENV: 'staging', ...pair, [origins[0]]: 'http://localhost:3150' })).toBe(
+      true,
+    );
+  });
+
+  it('are required in production, where sign-in can only go to the platform itself', () => {
+    expect(works({ APP_ENV: 'production' })).toBe(false);
+    expect(works({ APP_ENV: 'production', ...pair })).toBe(true);
+    for (const origin of origins) {
+      expect(works({ APP_ENV: 'production', ...pair, [origin]: 'http://localhost:3150' })).toBe(
+        false,
+      );
+    }
+  });
+});

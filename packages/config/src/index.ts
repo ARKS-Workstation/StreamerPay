@@ -20,6 +20,7 @@ export {
   DEV_PUBLIC_ORIGIN,
   emailEnvironmentSchema,
   EnvironmentError,
+  googleEnvironmentSchema,
   baseEnvironmentSchema,
   publicOrigin,
   loadEnvironment,
@@ -30,6 +31,7 @@ export {
   type CompanyEnvironment,
   type CompanyIdentity,
   type EmailEnvironment,
+  type GoogleEnvironment,
   type ServiceEnvironment,
   type TwitchEnvironment,
 } from './environment';

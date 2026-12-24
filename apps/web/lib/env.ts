@@ -2,6 +2,7 @@ import {
   baseEnvironmentSchema,
   companyEnvironmentSchema,
   companyIdentity,
+  googleEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
   serviceEnvironmentSchema,
@@ -43,5 +44,6 @@ export function checkWebStartup(
   loadEnvironment(baseEnvironmentSchema, { ...env });
   loadEnvironment(companyEnvironmentSchema, { ...env });
   loadEnvironment(twitchEnvironmentSchema, { ...env });
+  loadEnvironment(googleEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

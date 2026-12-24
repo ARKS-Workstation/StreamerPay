@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { open, seal, type Keyring } from './keys';
 
@@ -33,6 +33,15 @@ export interface SignInState {
 /** A new nonce: 32 random bytes, base64url. */
 export function newSignInNonce(): string {
   return randomBytes(32).toString('base64url');
+}
+
+/**
+ * The PKCE code verifier of a sign-in (RFC 7636), for a platform that takes one (Google). Made
+ * from the nonce, which leaves us only sealed in the state and in the browser's own cookie, so
+ * nobody who sees the callback's address could exchange its code, and nothing more is stored.
+ */
+export function signInCodeVerifier(nonce: string): string {
+  return createHash('sha256').update(`sign-in-pkce:v1\u0000${nonce}`).digest('base64url');
 }
 
 const isNonce = (value: unknown): value is string =>

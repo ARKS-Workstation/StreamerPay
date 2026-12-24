@@ -60,7 +60,9 @@ export class ChannelTakenError extends Error {
  * - the user, found by the platform identity, else by the verified address (a buyer or a creator
  *   who signed up with the other platform keeps one account), else made;
  * - the `oauth_identities` row with the granted scopes, and never a token (10.6);
- * - the creator, with a `/c/<handle>` made from the channel name like its code (P13);
+ * - the creator, with a `/c/<handle>` made from the channel name like its code (P13), or a
+ *   neutral one until a channel is proved: the handle is public, so it is never made from the
+ *   address or the account's own name;
  * - the channel, verified via OAuth, its display name refreshed on each sign-in;
  * - the code (`issueCreatorCode`), once a channel is proved;
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
@@ -82,7 +84,10 @@ export async function signInCreator(
       WHERE provider = ${input.provider} AND provider_subject = ${input.subject}
     `;
     const { creatorId, newCreator } = await findOrMakeCreator(tx, userId, input);
-    if (input.channel) await proveChannel(tx, creatorId, input.channel, input.now);
+    if (input.channel) {
+      if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
+      await proveChannel(tx, creatorId, input.channel, input.now);
+    }
     await linkLead(tx, creatorId, input.lead?.leadId ?? null, emailNormalized);
     return { userId, creatorId, newCreator };
   });
@@ -164,8 +169,8 @@ async function findOrMakeCreator(
   };
   const existing = await find();
   if (existing) return { creatorId: existing, newCreator: false };
-  // The handle as the code is made: the channel name, else the address's name, and a free variant.
-  const name = input.channel?.name ?? input.email.split('@')[0] ?? '';
+  // The handle as the code is made: the channel name and a free variant, or a neutral one.
+  const name = input.channel?.name ?? '';
   const platform = input.channel?.platform ?? (input.provider === 'google' ? 'youtube' : 'twitch');
   let tries = 0;
   for (const candidate of codeCandidates(name, platform, neutralDigits())) {
@@ -181,6 +186,47 @@ async function findOrMakeCreator(
     if (tries > 2000) break;
   }
   throw new Error('no free handle');
+}
+
+/**
+ * Gives a creator who signed up without a channel (Google) the handle of the first one they prove,
+ * in place of the neutral one, as their code is about to be made from it too. A creator who has
+ * proved a channel keeps their handle for good: links to their page carry it.
+ */
+export async function nameFromChannel(
+  tx: postgres.TransactionSql,
+  creatorId: string,
+  channel: Pick<ProvedChannel, 'name' | 'platform'>,
+): Promise<void> {
+  const [named] = await tx`
+    SELECT 1 FROM channels WHERE creator_id = ${creatorId}
+    UNION ALL SELECT 1 FROM creator_codes WHERE creator_id = ${creatorId} LIMIT 1
+  `;
+  if (named) return;
+  let tries = 0;
+  for (const candidate of codeCandidates(channel.name, channel.platform, neutralDigits())) {
+    const handle = candidate.toLowerCase();
+    const [free] = await tx`
+      SELECT 1 WHERE NOT EXISTS (
+        SELECT 1 FROM creators WHERE handle = ${handle} AND id <> ${creatorId}
+      )
+    `;
+    if (free) {
+      // Taken between the look and the update: on to the next name, the transaction unharmed.
+      const taken = await tx
+        .savepoint(async (sp) => {
+          await sp`UPDATE creators SET handle = ${handle} WHERE id = ${creatorId}`;
+          return false;
+        })
+        .catch((error: unknown) => {
+          if ((error as { code?: string }).code === '23505') return true;
+          throw error;
+        });
+      if (!taken) return;
+    }
+    tries += 1;
+    if (tries > 2000) return;
+  }
 }
 
 async function proveChannel(

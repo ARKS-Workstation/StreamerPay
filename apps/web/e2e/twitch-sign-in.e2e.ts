@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
-import { e2eState, withAdmin } from './support/db';
+import { E2E_PORT, e2eState, tablesHolding, withAdmin } from './support/db';
 import type { MockTwitchRecord } from './support/mock-twitch';
 
 /**
@@ -114,24 +114,9 @@ test('signs a new streamer in: account, channel and code made, token revoked and
   const issued = (await mockRecord()).tokens.filter((t) => t.userId === who.id);
   expect(issued).toHaveLength(1);
   expect(issued[0]?.revoked).toBe(true);
-  const secrets = [issued[0]?.accessToken ?? '', issued[0]?.refreshToken ?? ''];
-  const found = await withAdmin(async (sql) => {
-    const tables = await sql<{ name: string }[]>`
-      SELECT quote_ident(table_schema) || '.' || quote_ident(table_name) AS name
-      FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-    `;
-    const hits: string[] = [];
-    for (const { name } of tables) {
-      const rows = await sql.unsafe<{ n: number }[]>(
-        `SELECT count(*)::int AS n FROM ${name} t WHERE t::text LIKE '%' || $1 || '%' OR t::text LIKE '%' || $2 || '%'`,
-        secrets,
-      );
-      if ((rows[0]?.n ?? 0) > 0) hits.push(name);
-    }
-    return hits;
-  });
-  expect(found).toEqual([]);
+  expect(
+    await tablesHolding([issued[0]?.accessToken ?? '', issued[0]?.refreshToken ?? '']),
+  ).toEqual([]);
 });
 
 test('signing in again finds the same account, and E1’s button moves its lead to signed up', async ({
@@ -197,7 +182,7 @@ test('a callback from another browser, or with a forged state, signs nobody in',
   const state = new URL(page.url()).searchParams.get('state') ?? '';
   const stranger = await (await browser.newContext()).newPage();
   await stranger.goto(
-    `${e2eState().twitchOrigin}/oauth2/decide?decision=allow&id=${who.id}&login=${who.login}&email=${who.email}&state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent('http://localhost:3100/auth/twitch/callback')}`,
+    `${e2eState().twitchOrigin}/oauth2/decide?decision=allow&id=${who.id}&login=${who.login}&email=${who.email}&state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(`http://localhost:${E2E_PORT}/auth/twitch/callback`)}`,
   );
   await stranger.waitForURL((url) => url.pathname === '/join');
   expect(new URL(stranger.url()).searchParams.get('signin')).toBe('expired');

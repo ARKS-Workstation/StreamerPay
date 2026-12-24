@@ -224,13 +224,43 @@ describe('signing a creator in from a platform', () => {
     await expect(signInCreator(app, input)).rejects.toBeInstanceOf(ClosedAccountError);
   });
 
-  it('makes a creator with no code yet when the sign-in proves no channel (Google, M1a.26)', async () => {
+  it('makes a creator with no code and a neutral handle when no channel is proved (Google)', async () => {
     const input = twitch({ provider: 'google', channel: null, scopes: ['openid', 'email'] });
     const signedIn = await signInCreator(app, input);
     expect(signedIn.code).toBeNull();
     const [creator] = await db.sql<{ handle: string }[]>`
       SELECT handle FROM creators WHERE id = ${signedIn.creatorId}
     `;
-    expect(creator?.handle).toBe(`streamer${n}`);
+    // The first channel they prove names them, and gives them their code; a second does not.
+    const name = `tuber${n}`;
+    const proved = {
+      platform: 'twitch' as const,
+      platformChannelId: `t${input.subject}`,
+      displayName: name,
+      name,
+    };
+    const again = await signInCreator(app, {
+      ...input,
+      provider: 'twitch',
+      subject: `t${input.subject}`,
+      channel: proved,
+    });
+    expect(again).toMatchObject({ creatorId: signedIn.creatorId, code: name.toUpperCase() });
+    const handleNow = async () => {
+      const [row] = await db.sql<{ handle: string }[]>`
+        SELECT handle FROM creators WHERE id = ${signedIn.creatorId}
+      `;
+      return row?.handle;
+    };
+    expect(await handleNow()).toBe(name);
+    await signInCreator(app, {
+      ...input,
+      provider: 'twitch',
+      subject: `u${input.subject}`,
+      channel: { ...proved, platformChannelId: `u${input.subject}`, name: 'other_name' },
+    });
+    expect(await handleNow()).toBe(name);
+    // Public, so it says nothing of the address.
+    expect(creator?.handle).toMatch(/^y[0-9]{5}y?[0-9]*$/);
   });
 });

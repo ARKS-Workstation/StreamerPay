@@ -15,6 +15,8 @@ export interface E2eState {
   joinLinks: Record<JoinLead, { leadId: string; token: string }>;
   /** The stand-in for Twitch the dev server signs in with (`support/mock-twitch.ts`). */
   twitchOrigin: string;
+  /** The stand-in for Google (`support/mock-google.ts`). */
+  googleOrigin: string;
 }
 
 /**
@@ -28,6 +30,8 @@ export const JOIN_LEADS = {
   signer: 'signed.up@example.test',
   /** Goes to Twitch from E1's button and cancels there. */
   canceller: 'cancelled.at.twitch@example.test',
+  /** Signs in with Google from E1's button (M1a.25). */
+  tuber: 'signed.up.tuber@example.test',
 } as const;
 
 export type JoinLead = keyof typeof JOIN_LEADS;

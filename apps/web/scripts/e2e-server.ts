@@ -3,7 +3,7 @@
  * login a deploy uses (a member of `sp_app` that runs as `sp_app`, docs/db.md), seeds a founder
  * and a creator, then runs `next dev` on that database. The checks read the admin URL and the
  * seeded IDs from a state file, to change what a test needs (the status banner) and to sign in.
- * Creators sign in with Twitch against a local stand-in for it (`e2e/support/mock-twitch.ts`).
+ * Creators sign in with Twitch and Google against local stand-ins (`e2e/support/mock-*.ts`).
  *
  * The database server is `E2E_PG_ADMIN_URL` when set (CI's postgres service, through its admin
  * login), otherwise a throwaway PostgreSQL 16 cluster. Everything is removed on SIGTERM or SIGINT
@@ -19,6 +19,7 @@ import { leadToken, loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/d
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
+import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google';
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
 import {
   E2E_LOGIN,
@@ -32,8 +33,9 @@ import {
 
 const port = Number(process.env.PORT ?? 3100);
 const statePath = e2eStatePath(port);
-// Twitch's stand-in (M1a.24): the dev server signs creators in against it.
+// Twitch's and Google's stand-ins (M1a.24, M1a.25): the dev server signs creators in with them.
 const twitch = await startMockTwitch(port + 50);
+const google = await startMockGoogle(port + 51);
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -54,6 +56,7 @@ let created = false;
 async function cleanUp(): Promise<void> {
   await rm(statePath, { force: true });
   twitch.server.close();
+  google.server.close();
   if (cluster) {
     await cluster.stop();
     return;
@@ -139,6 +142,7 @@ async function prepare(): Promise<string> {
       unsubscribeTokens,
       joinLinks: joinLinks as E2eState['joinLinks'],
       twitchOrigin: twitch.origin,
+      googleOrigin: google.origin,
     };
   } finally {
     await sql.end();
@@ -167,6 +171,10 @@ const next = spawn(
       TWITCH_CLIENT_SECRET: MOCK_TWITCH_CLIENT.secret,
       TWITCH_ID_ORIGIN: twitch.origin,
       TWITCH_API_ORIGIN: twitch.origin,
+      GOOGLE_CLIENT_ID: MOCK_GOOGLE_CLIENT.id,
+      GOOGLE_CLIENT_SECRET: MOCK_GOOGLE_CLIENT.secret,
+      GOOGLE_AUTH_ORIGIN: google.origin,
+      GOOGLE_TOKEN_ORIGIN: google.origin,
     },
   },
 );

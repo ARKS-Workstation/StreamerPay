@@ -1,8 +1,14 @@
-import { loadEnvironment, publicOrigin, twitchEnvironmentSchema } from '@sp/config';
+import {
+  googleEnvironmentSchema,
+  loadEnvironment,
+  publicOrigin,
+  twitchEnvironmentSchema,
+} from '@sp/config';
 import {
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
+  type PlatformSignIn,
   type SessionStore,
   type SignedInCreator,
 } from '@sp/db';
@@ -18,29 +24,31 @@ import {
   sealSignInState,
   serializeSignInCookie,
   SIGN_IN_STATE_SECONDS,
+  signInCodeVerifier,
   type Keyring,
 } from '@sp/domain';
-import { twitchSignIn, type TwitchSignIn, type TwitchUser } from '@sp/integrations';
+import { googleSignIn, twitchSignIn, type GoogleSignIn, type TwitchSignIn } from '@sp/integrations';
 import type postgres from 'postgres';
 
 import { webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
-import { referralCode } from './join';
+import { PROVIDER_NAME, referralCode, SIGN_IN_START_PATH, type JoinProvider } from './join';
 import { requestLogger } from './log';
 import { startSession } from './session';
 
 /**
- * Creator sign-in with Twitch (plan 9.1, 10.6, P26). `/auth/twitch` seals the lead token and
- * referral code that `/join` carried into the OAuth state, sets a short-lived cookie holding the
- * state's nonce, and sends the browser to Twitch asking only for `user:read:email`. Twitch sends
- * it back to `/auth/twitch/callback`, which accepts the state only from that browser and before
- * it expires, exchanges the code, reads the account once, revokes the token and lets it go, then
- * makes or finds the account (`signInCreator`) and starts the session. Every way it can fail
- * returns to `/join` with what happened and the token and code kept, so "try again" is one press.
+ * Creator sign-in with Twitch, or with Google for YouTube creators (plan 9.1, 10.6, P26).
+ * `/auth/<platform>` seals the lead token and referral code that `/join` carried into the OAuth
+ * state, sets a short-lived cookie holding the state's nonce, and sends the browser to the
+ * platform. The platform sends it back to `/auth/<platform>/callback`, which accepts the state
+ * only from that browser, for that platform and before it expires, exchanges the code, reads the
+ * account once and lets the token go, then makes or finds the account (`signInCreator`) and starts
+ * the session. Every way it can fail returns to `/join` with what happened and the token and code
+ * kept, so "try again" is one press.
  */
 
-export const TWITCH_START_PATH = '/auth/twitch';
-export const TWITCH_CALLBACK_PATH = '/auth/twitch/callback';
+/** Where the platform sends the browser back; registered with it exactly as it is here. */
+export const callbackPath = (provider: JoinProvider) => `${SIGN_IN_START_PATH[provider]}/callback`;
 
 /** Where a creator lands once signed in. M1a.27 puts the terms screen here. */
 export const AFTER_SIGN_IN_PATH = '/';
@@ -61,57 +69,135 @@ export const signInProblem = (value: string | null | undefined): SignInProblem |
   SIGN_IN_PROBLEMS.find((problem) => problem === value) ?? null;
 
 /** What `/join` says for each problem (design 9.3: what happened, then what to do). */
-export const SIGN_IN_PROBLEM_TEXT: Record<SignInProblem, string> = {
-  cancelled:
-    'Twitch sign-in was cancelled, so nothing was set up. Sign in again when you’re ready.',
-  expired:
-    'That sign-in took too long or started in another browser, so nothing was set up. Start again here.',
-  failed: 'Twitch didn’t finish signing you in, so nothing was set up. Try again in a minute.',
-  no_email:
-    'Your Twitch account has no verified email address. Verify one in Twitch’s settings, then sign in again.',
-  unavailable: 'Twitch sign-in isn’t switched on here yet.',
-  channel_taken:
-    'This Twitch channel is already on another StreamerPay account. Sign in with the account that added it, or contact support.',
-  closed:
-    'This Twitch account belonged to a closed StreamerPay account. Contact support to reopen it.',
+export function signInProblemText(problem: SignInProblem, provider: JoinProvider): string {
+  const name = PROVIDER_NAME[provider];
+  switch (problem) {
+    case 'cancelled':
+      return `${name} sign-in was cancelled, so nothing was set up. Sign in again when you’re ready.`;
+    case 'expired':
+      return 'That sign-in took too long or started in another browser, so nothing was set up. Start again here.';
+    case 'failed':
+      return `${name} didn’t finish signing you in, so nothing was set up. Try again in a minute.`;
+    case 'no_email':
+      return `Your ${name} account has no verified email address. Verify one in your ${name} account settings, then sign in again.`;
+    case 'unavailable':
+      return `${name} sign-in isn’t switched on here yet.`;
+    case 'channel_taken':
+      return `This ${name} channel is already on another StreamerPay account. Sign in with the account that added it, or contact support.`;
+    case 'closed':
+      return `This ${name} account belonged to a closed StreamerPay account. Contact support to reopen it.`;
+  }
+}
+
+/** What a platform proved about the person, or null for the address when it proved none. */
+type ProvedAccount = Pick<PlatformSignIn, 'subject' | 'scopes' | 'channel'> & {
+  email: string | null;
 };
 
-export interface TwitchSignInDeps {
+/** A platform one signs in with, as the two routes use it. */
+export interface SignInPlatform {
+  /** Its sign-in page, given the sealed state and the browser's nonce. */
+  authorizationUrl(state: string, nonce: string): URL;
+  /** The account a callback's code stands for. Any token lives and ends in here (10.6). */
+  account(
+    code: string,
+    nonce: string,
+    log: ReturnType<typeof requestLogger>,
+  ): Promise<ProvedAccount>;
+}
+
+/** Twitch: its account is its channel, so signing in proves the channel too. */
+export const twitchPlatform = (twitch: TwitchSignIn): SignInPlatform => ({
+  authorizationUrl: (state) => twitch.authorizationUrl(state),
+  account: async (code, _nonce, log) => {
+    const grant = await twitch.exchange(code);
+    try {
+      const user = await twitch.user(grant.accessToken);
+      return {
+        subject: user.id,
+        email: user.email,
+        scopes: grant.scopes,
+        channel: {
+          platform: 'twitch',
+          platformChannelId: user.id,
+          displayName: user.displayName,
+          name: user.login,
+        },
+      };
+    } finally {
+      // Ended at Twitch as soon as it has been used; a failure here leaves a token that expires
+      // on its own and that we never kept.
+      await twitch.revoke(grant.accessToken).catch((error: unknown) => {
+        log.warn({ err: error, event: 'signin.twitch.revoke' }, 'twitch token not revoked');
+      });
+    }
+  },
+});
+
+/** Google: it proves the person, not a YouTube channel, which M1a.26 checks next. */
+export const googlePlatform = (google: GoogleSignIn): SignInPlatform => ({
+  authorizationUrl: (state, nonce) => google.authorizationUrl(state, signInCodeVerifier(nonce)),
+  account: async (code, nonce) => ({
+    ...(await google.account(code, signInCodeVerifier(nonce))),
+    channel: null,
+  }),
+});
+
+export interface SignInDeps {
   sql: postgres.Sql;
   sealing: Keyring;
-  /** Null when no Twitch credentials are set (development without the owners' app). */
-  twitch: TwitchSignIn | null;
+  /** Null when the platform's credentials are not set (development without the owners' app). */
+  platform: SignInPlatform | null;
   sessions?: SessionStore;
   clock?: () => Date;
 }
 
-let sealing: Keyring | undefined;
-let twitch: TwitchSignIn | null | undefined;
-
-const webTwitchDeps = (): TwitchSignInDeps => {
-  sealing ??= loadKeyrings().sealing;
-  if (twitch === undefined) {
+const makePlatform: Record<JoinProvider, () => SignInPlatform | null> = {
+  twitch: () => {
     const env = loadEnvironment(twitchEnvironmentSchema);
-    twitch =
-      env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
-        ? twitchSignIn({
-            clientId: env.TWITCH_CLIENT_ID,
-            clientSecret: env.TWITCH_CLIENT_SECRET,
-            redirectUri: `${publicOrigin(webEnvironment())}${TWITCH_CALLBACK_PATH}`,
-            ...(env.TWITCH_ID_ORIGIN ? { idOrigin: env.TWITCH_ID_ORIGIN } : {}),
-            ...(env.TWITCH_API_ORIGIN ? { apiOrigin: env.TWITCH_API_ORIGIN } : {}),
-          })
-        : null;
-  }
-  return { sql: webSql(), sealing, twitch, sessions: webSessionStore() };
+    if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) return null;
+    return twitchPlatform(
+      twitchSignIn({
+        clientId: env.TWITCH_CLIENT_ID,
+        clientSecret: env.TWITCH_CLIENT_SECRET,
+        redirectUri: `${publicOrigin(webEnvironment())}${callbackPath('twitch')}`,
+        ...(env.TWITCH_ID_ORIGIN ? { idOrigin: env.TWITCH_ID_ORIGIN } : {}),
+        ...(env.TWITCH_API_ORIGIN ? { apiOrigin: env.TWITCH_API_ORIGIN } : {}),
+      }),
+    );
+  },
+  google: () => {
+    const env = loadEnvironment(googleEnvironmentSchema);
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null;
+    return googlePlatform(
+      googleSignIn({
+        clientId: env.GOOGLE_CLIENT_ID,
+        clientSecret: env.GOOGLE_CLIENT_SECRET,
+        redirectUri: `${publicOrigin(webEnvironment())}${callbackPath('google')}`,
+        ...(env.GOOGLE_AUTH_ORIGIN ? { authOrigin: env.GOOGLE_AUTH_ORIGIN } : {}),
+        ...(env.GOOGLE_TOKEN_ORIGIN ? { tokenOrigin: env.GOOGLE_TOKEN_ORIGIN } : {}),
+      }),
+    );
+  },
 };
 
-/** `/join`, with a problem to show and the token and referral code to carry on. */
+let sealing: Keyring | undefined;
+const platforms: Partial<Record<JoinProvider, SignInPlatform | null>> = {};
+
+const webSignInDeps = (provider: JoinProvider) => (): SignInDeps => {
+  sealing ??= loadKeyrings().sealing;
+  let platform = platforms[provider];
+  if (platform === undefined) platform = platforms[provider] = makePlatform[provider]();
+  return { sql: webSql(), sealing, platform, sessions: webSessionStore() };
+};
+
+/** `/join`, with a platform's problem to show and the token and referral code to carry on. */
 export function joinWith(
+  provider: JoinProvider,
   problem: SignInProblem,
   carried: { leadToken: string | null; ref: string | null },
 ): string {
-  const query = new URLSearchParams({ signin: problem });
+  const query = new URLSearchParams({ signin: problem, with: provider });
   if (carried.leadToken) query.set('t', carried.leadToken);
   if (carried.ref) query.set('ref', carried.ref);
   return `${JOIN_PATH}?${query.toString()}`;
@@ -123,11 +209,15 @@ const redirect = (location: string, cookies: string[] = []): Response => {
   return new Response(null, { status: 303, headers });
 };
 
-export function twitchRoutes(getDeps: () => TwitchSignInDeps = webTwitchDeps) {
+export function signInRoutes(
+  provider: JoinProvider,
+  getDeps: () => SignInDeps = webSignInDeps(provider),
+) {
+  const event = `signin.${provider}`;
   return {
     /**
-     * GET, with `t` and `ref` when `/join` had them: off to Twitch. A token that does not read
-     * is dropped, as on `/join`, so the state never carries anything but our own token.
+     * GET, with `t` and `ref` when `/join` had them: off to the platform. A token that does not
+     * read is dropped, as on `/join`, so the state never carries anything but our own token.
      */
     start: (request: Request): Response => {
       const deps = getDeps();
@@ -137,23 +227,23 @@ export function twitchRoutes(getDeps: () => TwitchSignInDeps = webTwitchDeps) {
         leadToken: token && readLeadToken(deps.sealing, token) ? token : null,
         ref: referralCode(url.searchParams.get('ref')),
       };
-      if (!deps.twitch) return redirect(joinWith('unavailable', carried));
+      if (!deps.platform) return redirect(joinWith(provider, 'unavailable', carried));
       const now = (deps.clock ?? (() => new Date()))();
       const nonce = newSignInNonce();
       const state = sealSignInState(deps.sealing, {
-        provider: 'twitch',
+        provider,
         nonce,
         ...carried,
         expiresAt: new Date(now.getTime() + SIGN_IN_STATE_SECONDS * 1000),
       });
-      const target = deps.twitch.authorizationUrl(state).toString();
-      return redirect(target, [serializeSignInCookie(nonce)]);
+      return redirect(deps.platform.authorizationUrl(state, nonce).toString(), [
+        serializeSignInCookie(nonce),
+      ]);
     },
 
     /**
-     * GET from Twitch with `code` and `state`, or `error` when the person said no. The token
-     * lives only in this function: it reads the account, is revoked, and is never stored or
-     * logged (10.6).
+     * GET from the platform with `code` and `state`, or `error`: `access_denied` when the person
+     * said no, anything else when the platform could not go on.
      */
     callback: async (request: Request): Promise<Response> => {
       const deps = getDeps();
@@ -161,62 +251,47 @@ export function twitchRoutes(getDeps: () => TwitchSignInDeps = webTwitchDeps) {
       const url = new URL(request.url);
       const now = (deps.clock ?? (() => new Date()))();
       const state = openSignInState(deps.sealing, url.searchParams.get('state'), {
-        provider: 'twitch',
+        provider,
         now,
       });
       const clear = clearSignInCookie();
-      const carried = { leadToken: state?.leadToken ?? null, ref: state?.ref ?? null };
-      const back = (problem: SignInProblem) => redirect(joinWith(problem, carried), [clear]);
       if (!state || !sameBrowser(state, readSignInCookie(request.headers.get('cookie')))) {
-        log.info({ event: 'signin.twitch', outcome: 'bad_state' }, 'twitch sign-in refused');
-        return redirect(joinWith('expired', { leadToken: null, ref: null }), [clear]);
+        log.info({ event, outcome: 'bad_state' }, 'sign-in refused');
+        // Nothing from a state that is not this browser's is carried back.
+        return redirect(joinWith(provider, 'expired', { leadToken: null, ref: null }), [clear]);
       }
-      if (url.searchParams.has('error')) {
-        log.info({ event: 'signin.twitch', outcome: 'cancelled' }, 'twitch sign-in cancelled');
-        return back('cancelled');
+      const back = (problem: SignInProblem, detail?: Record<string, unknown>) => {
+        log.info({ event, outcome: problem, ...detail }, 'sign-in did not finish');
+        return redirect(joinWith(provider, problem, state), [clear]);
+      };
+      const refusal = url.searchParams.get('error');
+      if (refusal !== null) {
+        if (refusal === 'access_denied') return back('cancelled');
+        // The platform's own error name, only when it looks like one.
+        return back('failed', /^[a-z_]{1,40}$/.test(refusal) ? { refusal } : {});
       }
-      if (!deps.twitch) return back('unavailable');
+      if (!deps.platform) return back('unavailable');
       const code = url.searchParams.get('code');
       if (!code) return back('failed');
 
-      let user: TwitchUser;
-      let scopes: string[];
+      let account: ProvedAccount;
       try {
-        const grant = await deps.twitch.exchange(code);
-        scopes = grant.scopes;
-        try {
-          user = await deps.twitch.user(grant.accessToken);
-        } finally {
-          // Ended at Twitch as soon as it has been used; a failure here leaves a token that
-          // expires on its own and that we never kept.
-          await deps.twitch.revoke(grant.accessToken).catch((error: unknown) => {
-            log.warn({ err: error, event: 'signin.twitch.revoke' }, 'twitch token not revoked');
-          });
-        }
+        account = await deps.platform.account(code, state.nonce, log);
       } catch (error) {
-        log.warn(
-          { err: error, event: 'signin.twitch', outcome: 'failed' },
-          'twitch sign-in failed',
-        );
+        log.warn({ err: error, event }, 'the platform did not give the account');
         return back('failed');
       }
-      if (!user.email) return back('no_email');
+      if (!account.email) return back('no_email');
 
-      const lead = readLeadToken(deps.sealing, state.leadToken);
       let signedIn: SignedInCreator;
       try {
         signedIn = await signInCreator(deps.sql, {
-          provider: 'twitch',
-          subject: user.id,
-          email: user.email,
-          scopes,
-          channel: {
-            platform: 'twitch',
-            platformChannelId: user.id,
-            displayName: user.displayName,
-            name: user.login,
-          },
-          lead,
+          provider,
+          subject: account.subject,
+          email: account.email,
+          scopes: account.scopes,
+          channel: account.channel,
+          lead: readLeadToken(deps.sealing, state.leadToken),
           now,
         });
       } catch (error) {
@@ -226,12 +301,12 @@ export function twitchRoutes(getDeps: () => TwitchSignInDeps = webTwitchDeps) {
       }
       const { setCookie } = await startSession(
         request,
-        { userId: signedIn.userId, method: 'twitch' },
+        { userId: signedIn.userId, method: provider },
         deps.sessions,
       );
       log.info(
-        { event: 'signin.twitch', outcome: 'signed_in', newCreator: signedIn.newCreator },
-        'creator signed in with twitch',
+        { event, outcome: 'signed_in', newCreator: signedIn.newCreator },
+        'creator signed in',
       );
       return redirect(AFTER_SIGN_IN_PATH, [setCookie, clear]);
     },

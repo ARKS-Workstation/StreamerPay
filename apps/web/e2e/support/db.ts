@@ -8,7 +8,7 @@ import postgres from 'postgres';
 
 import { e2eStatePath, type E2eState } from './state';
 
-export const E2E_PORT = 3100;
+export const E2E_PORT = Number(process.env.E2E_PORT ?? 3100);
 
 /** The state the UI checks' server wrote (`scripts/e2e-server.ts`). */
 export function e2eState(): E2eState {
@@ -23,6 +23,29 @@ export async function withAdmin<T>(body: (sql: postgres.Sql) => Promise<T>): Pro
   } finally {
     await sql.end();
   }
+}
+
+/** The tables in which any of `secrets` appears, in any column read as text (plan 10.6). */
+export async function tablesHolding(secrets: readonly string[]): Promise<string[]> {
+  if (secrets.length === 0 || secrets.some((s) => s.length < 8)) throw new Error('no secrets');
+  return withAdmin(async (sql) => {
+    const tables = await sql<{ name: string }[]>`
+      SELECT quote_ident(table_schema) || '.' || quote_ident(table_name) AS name
+      FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+    `;
+    const hits: string[] = [];
+    for (const { name } of tables) {
+      const [row] = await sql.unsafe<{ found: boolean }[]>(
+        `SELECT EXISTS (
+           SELECT 1 FROM ${name} t, unnest($1::text[]) s WHERE position(s IN t::text) > 0
+         ) AS found`,
+        [[...secrets]],
+      );
+      if (row?.found) hits.push(name);
+    }
+    return hits;
+  });
 }
 
 /** Shows the status banner (null hides it) as the seeded founder would, audited (plan 3.8). */

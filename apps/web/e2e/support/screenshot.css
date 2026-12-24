@@ -2,3 +2,8 @@
 nextjs-portal {
   display: none !important;
 }
+
+/* Masked, as it holds a date; one width, so a longer date does not move what stands beside it. */
+[data-changed] {
+  inline-size: 240px !important;
+}

@@ -12,7 +12,9 @@ import { defineConfig } from '@playwright/test';
  * after the others, where the banner they show cannot land in another check's page. Screenshots
  * (`visual`) run in a Chromium set up to draw the same pixels on any machine.
  */
-const port = 3100;
+// E2E_PORT lets several checkouts run their checks side by side, 100 apart (the stand-ins use
+// port + 50 and + 51).
+const port = Number(process.env.E2E_PORT ?? 3100);
 const key = () => `1:${randomBytes(32).toString('base64')}`;
 const shared = { browserName: 'chromium' } as const;
 

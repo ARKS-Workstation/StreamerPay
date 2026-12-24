@@ -80,3 +80,13 @@ export {
   type TwitchSignIn,
   type TwitchUser,
 } from './twitch';
+export {
+  GOOGLE_AUTH_ORIGIN,
+  GOOGLE_SCOPES,
+  GOOGLE_TOKEN_ORIGIN,
+  googleSignIn,
+  GoogleSignInError,
+  type GoogleAccount,
+  type GoogleSettings,
+  type GoogleSignIn,
+} from './google';

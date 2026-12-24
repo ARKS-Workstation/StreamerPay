@@ -108,7 +108,13 @@ export function DataTable<Row>({
           ))}
         </ul>
       ) : null}
-      <div className={styles.scroll}>
+      <div
+        className={styles.scroll}
+        {...(status === 'ready' && rows.length > 0
+          ? {}
+          : // No row to focus, so the area itself is: a wide table still scrolls by keyboard.
+            { role: 'region', 'aria-label': label, tabIndex: 0 })}
+      >
         <table
           className={[styles.table, compact ? styles.compact : ''].filter(Boolean).join(' ')}
           aria-label={label}
