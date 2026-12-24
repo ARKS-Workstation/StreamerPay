@@ -2,7 +2,7 @@ import type { ApiServer } from './server';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** The exact bytes received, for signature checks; set only on webhook routes. */
+    /** The exact bytes received; set only on webhook routes (signatures) and game routes (repeats). */
     rawBody?: Buffer;
   }
 }

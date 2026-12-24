@@ -62,6 +62,9 @@ importers:
       '@sentry/node':
         specifier: 11.24.0
         version: 11.24.0(rollup@4.70.0)
+      '@sp/api-contract':
+        specifier: workspace:*
+        version: link:../../packages/api-contract
       '@sp/config':
         specifier: workspace:*
         version: link:../../packages/config

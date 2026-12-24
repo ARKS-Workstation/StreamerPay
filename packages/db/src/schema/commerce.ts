@@ -13,6 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { bytea } from './columns';
 import { creatorCodes, users } from './people';
 
 /** Typed views of the tables created by migrations/0002_commerce.sql. Money is bigint cents. */
@@ -224,8 +225,10 @@ export const apiIdempotency = pgTable(
     key: text('key').notNull(),
     requestHash: text('request_hash').notNull(),
     statusCode: integer('status_code'),
-    response: jsonb('response'),
     createdAt: at('created_at').notNull().defaultNow(),
+    /** The answer, sealed with SEALING_KEYS: it can hold a licence or refresh token (plan 8.3). */
+    responseSealed: bytea('response_sealed'),
+    keyVersion: smallint('key_version'),
   },
   (table) => [primaryKey({ columns: [table.scope, table.key] })],
 );

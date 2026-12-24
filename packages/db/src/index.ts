@@ -269,3 +269,13 @@ export {
   type GameTrailer,
   type StoreGamePage,
 } from './games';
+export {
+  answerOnce,
+  IdempotencyInProgressError,
+  IdempotencyKeyReusedError,
+  pruneIdempotency,
+  type Answer,
+  type AnswerOnceOptions,
+  type NamedRequest,
+  type Outcome,
+} from './idempotency';

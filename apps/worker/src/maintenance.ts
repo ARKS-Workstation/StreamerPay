@@ -1,5 +1,6 @@
 import {
   pruneChannelChecks,
+  pruneIdempotency,
   pruneProviderEvents,
   pruneRateLimitHits,
   pruneSessions,
@@ -62,5 +63,21 @@ export const providerEventPruneJob = (sql: postgres.Sql) =>
     handler: async (_payload, context) => {
       const deleted = await pruneProviderEvents(sql);
       context.log.info({ deleted }, 'pruned processed webhook events');
+    },
+  });
+
+/**
+ * Deletes answers the game API kept for repeated requests once they are a day old (plan 4.2, 8.1),
+ * at 37 minutes past each hour.
+ */
+export const idempotencyPruneJob = (sql: postgres.Sql) =>
+  defineJob<Record<string, never>>({
+    name: 'idempotency-prune',
+    cron: '37 * * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 60,
+    handler: async (_payload, context) => {
+      const deleted = await pruneIdempotency(sql);
+      context.log.info({ deleted }, 'pruned answers kept for repeated requests');
     },
   });

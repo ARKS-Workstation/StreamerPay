@@ -20,6 +20,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Type } from 'typebox';
 
 import { installErrorHandling, type ErrorReporter } from './errors';
+import { gameScope, type GameScopeOptions } from './game/scope';
 import { installSessions } from './sessions';
 import { webhookScope } from './webhooks';
 
@@ -60,6 +61,8 @@ export interface ServerOptions {
   reportError?: ErrorReporter;
   /** Webhook routes, registered under /webhooks with raw bodies. */
   webhooks?: (scope: ApiServer) => void;
+  /** The game API, under /v1/game (plan 8). */
+  game?: GameScopeOptions;
   /** Extra routes (tests). */
   routes?: (app: ApiServer) => void;
 }
@@ -120,6 +123,7 @@ export function buildServer(options: ServerOptions = {}): ApiServer {
   }
 
   if (options.webhooks) app.register(webhookScope(options.webhooks), { prefix: '/webhooks' });
+  if (options.game) app.register(gameScope(options.game), { prefix: '/v1/game' });
   options.routes?.(app);
   return app;
 }

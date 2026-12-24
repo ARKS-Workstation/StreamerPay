@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { heartbeatJob } from './heartbeat';
 import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
-import { rateLimitPruneJob, sessionPruneJob } from './maintenance';
+import { idempotencyPruneJob, rateLimitPruneJob, sessionPruneJob } from './maintenance';
 import { createBoss, stopGracefully } from './queue';
 
 const waitFor = async (check: () => boolean, timeoutMs = 15_000) => {
@@ -115,6 +115,19 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     await prune.handler({}, { log } as unknown as JobContext);
     const [row] = await db.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM rate_limit_hits`;
     expect(row?.n).toBe(0);
+  });
+
+  it('prunes answers kept for repeated game requests after a day, hourly', async () => {
+    await db.sql`
+      INSERT INTO api_idempotency (scope, key, request_hash, created_at)
+      VALUES ('game:sendEvents:test', 'yesterday', 'h', now() - interval '25 hours'),
+             ('game:sendEvents:test', 'today', 'h', now() - interval '23 hours')
+    `;
+    const prune = idempotencyPruneJob(db.sql);
+    expect(prune.cron).toBe('37 * * * *');
+    await prune.handler({}, { log } as unknown as JobContext);
+    const left = await db.sql<{ key: string }[]>`SELECT key FROM api_idempotency`;
+    expect(left.map((row) => row.key)).toEqual(['today']);
   });
 
   it('prunes sessions that ended more than 30 days ago, daily', async () => {

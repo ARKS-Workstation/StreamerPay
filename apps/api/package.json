@@ -14,6 +14,7 @@
   "dependencies": {
     "@fastify/type-provider-typebox": "6.3.1",
     "@sentry/node": "11.24.0",
+    "@sp/api-contract": "workspace:*",
     "@sp/config": "workspace:*",
     "@sp/db": "workspace:*",
     "@sp/domain": "workspace:*",

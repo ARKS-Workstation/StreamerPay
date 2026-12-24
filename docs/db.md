@@ -242,6 +242,15 @@ The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns th
 
 Later tasks raise their own keys through the same alerter: EventSub revocation (M1b.14), WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
 
+## The game API
+
+Migration `0040_idempotency_sealed` (plan 4.2, 8.1, AT-10). `api_idempotency` keeps the answer to each game request that carries an `Idempotency-Key`, by scope (the operation and the caller) and key, with a SHA-256 of the request:
+
+- **One transaction.** `answerOnce` (`@sp/db`) inserts the key first, then runs the work, then stores the answer, all in one transaction. A repeat at the same time waits on the primary key for the first to commit (at most 2 seconds, then the api answers `idempotency_in_progress`), and reads its answer. A crash halfway leaves neither the key nor the work.
+- **Sealed.** An answer can hold a licence token or a refresh token, which the database keeps only as an ID or a hash. So the exact bytes of the answer are kept under `SEALING_KEYS` (AES-256-GCM, bound to the row's scope, key and request), and nothing in the row can be read without them.
+- **Successes only.** A CHECK refuses any other status, and a trigger lets the answer be recorded once. Work that throws leaves nothing. Work that is refused keeps what it wrote but not its key, so one key can serve a whole round of polling.
+- **A day.** The worker's `idempotency-prune` job deletes answers after 24 hours, hourly.
+
 ## Backups and the restore drill
 
 Besides the managed backups and point-in-time restore (plan 3.9), the worker's `weekly-dump` job (Sundays 02:23 UTC) writes a logical dump to the backups target: `dumps/<time>.dump` (`pg_dump --format=custom`) and, last, its manifest `dumps/<time>.json`. The dump runs inside one repeatable-read transaction that exports its snapshot, counts every table of `public` and `pgboss` in that snapshot, and has `pg_dump --snapshot` read the same one, so the manifest's counts are exactly what the dump holds however busy the database is.

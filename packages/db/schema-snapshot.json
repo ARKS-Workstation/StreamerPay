@@ -57,18 +57,26 @@
         "key text not null",
         "request_hash text not null",
         "status_code int4",
-        "response jsonb",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "response_sealed bytea",
+        "key_version int2"
       ],
       "constraints": [
+        "api_idempotency_answer_whole: CHECK ((((status_code IS NULL) = (response_sealed IS NULL)) AND ((status_code IS NULL) = (key_version IS NULL))))",
         "api_idempotency_key_check: CHECK (((length(key) >= 1) AND (length(key) <= 255)))",
+        "api_idempotency_key_version_check: CHECK ((key_version >= 1))",
         "api_idempotency_pkey: PRIMARY KEY (scope, key)",
-        "api_idempotency_scope_check: CHECK ((scope <> ''::text))"
+        "api_idempotency_response_sealed_check: CHECK ((octet_length(response_sealed) >= 29))",
+        "api_idempotency_scope_check: CHECK ((scope <> ''::text))",
+        "api_idempotency_success: CHECK (((status_code >= 200) AND (status_code <= 299)))"
       ],
       "indexes": [
+        "CREATE INDEX api_idempotency_created ON public.api_idempotency USING btree (created_at)",
         "CREATE UNIQUE INDEX api_idempotency_pkey ON public.api_idempotency USING btree (scope, key)"
       ],
-      "triggers": []
+      "triggers": [
+        "CREATE TRIGGER api_idempotency_answer_once BEFORE UPDATE ON public.api_idempotency FOR EACH ROW EXECUTE FUNCTION api_idempotency_answer_once()"
+      ]
     },
     "audit_log": {
       "columns": [
@@ -1894,6 +1902,7 @@
   },
   "functions": [
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
+    "api_idempotency_answer_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=585989948481998979adaa8bc13b10e8",
     "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1b2b6fe93837af40a831b9e45dd56e14",
     "console_registration_links_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7b1dd3e589beaf991df40bf72ba04360",
     "correct_referral(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=45979f4fc4a67de7b5508989516d1b36",
@@ -1951,6 +1960,7 @@
   ],
   "grants": [
     "sp_app DELETE account_sightings",
+    "sp_app DELETE api_idempotency",
     "sp_app DELETE channel_checks",
     "sp_app DELETE channels",
     "sp_app DELETE command_hits",
@@ -2103,7 +2113,8 @@
     "sp_app UPDATE alert_incidents(detail)",
     "sp_app UPDATE alert_incidents(last_seen_at)",
     "sp_app UPDATE alert_incidents(notified_at)",
-    "sp_app UPDATE api_idempotency(response)",
+    "sp_app UPDATE api_idempotency(key_version)",
+    "sp_app UPDATE api_idempotency(response_sealed)",
     "sp_app UPDATE api_idempotency(status_code)",
     "sp_app UPDATE channel_checks",
     "sp_app UPDATE channels",

@@ -13,6 +13,8 @@ export class ApiError extends Error {
     readonly statusCode: number,
     readonly code: string,
     message: string,
+    /** Sent as `Retry-After`. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -49,6 +51,9 @@ function send(
 export function installErrorHandling(app: ApiServer, report: ErrorReporter | undefined): void {
   app.setErrorHandler((error: FastifyError | ApiError | Error, request, reply) => {
     if (error instanceof ApiError) {
+      if (error.retryAfterSeconds !== undefined) {
+        reply.header('retry-after', String(error.retryAfterSeconds));
+      }
       return send(reply, request, error.statusCode, error.code, error.message);
     }
     const fastifyError = error as FastifyError;
