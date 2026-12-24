@@ -1,0 +1,285 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import { REPLIES_READ_PER_SENDER } from '@sp/config';
+import { parseKeyring } from '@sp/domain';
+import postgres from 'postgres';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { TransactionalQueue } from './messages';
+import { openReplyWords, REPLY_CLASSIFY_JOB, storeReply, type IncomingReply } from './replies';
+import { seedCreator, useMigratedDatabase } from './test-helpers';
+
+const keyring = () =>
+  parseKeyring(`1:${randomBytes(32).toString('base64')}`, { min: 32, max: 32 }, 'SEALING_KEYS');
+const NOW = new Date('2026-11-03T10:00:00Z');
+
+describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
+  const db = useMigratedDatabase();
+  const sealing = keyring();
+  let app: postgres.Sql;
+  /** What the queue was asked for, each written in the reply's own transaction. */
+  let jobs: { name: string; envelope: { requestId: string; payload: object } }[] = [];
+  let refuse: Error | null = null;
+  const queue: TransactionalQueue = {
+    send: async (name, envelope, tx) => {
+      if (refuse) throw refuse;
+      await tx`SELECT 1`;
+      jobs.push({ name, envelope });
+      return randomUUID();
+    },
+  };
+
+  beforeAll(() => {
+    app = postgres(db.url, {
+      max: 6,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  });
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+  beforeEach(() => {
+    jobs = [];
+    refuse = null;
+  });
+
+  const lead = async (email: string, normalized = email): Promise<string> => {
+    const [row] = await db.sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
+      VALUES (${email}, ${normalized}, ${randomUUID()}, true) RETURNING id
+    `;
+    return row?.id ?? '';
+  };
+  const store = (sender: string, reply: Partial<IncomingReply> = {}) =>
+    storeReply(
+      app,
+      { queue, sealing },
+      {
+        providerMessageId: `test:${randomUUID()}`,
+        sender,
+        senderCheck: 'pass',
+        words: { subject: 'Re: Hi', text: 'Count me in', whole: false, attachments: 0 },
+        automatic: null,
+        receivedAt: NOW,
+        ...reply,
+      },
+      { requestId: 'req-1', now: NOW },
+    );
+  /** The stored row of the reply this sent. */
+  const stored = async (sent: ReturnType<typeof store>) => {
+    const result = await sent;
+    if (result.status !== 'stored') throw new Error(result.status);
+    const [row] = await db.sql<
+      {
+        id: string;
+        sender: string;
+        sender_check: string;
+        lead_id: string | null;
+        creator_id: string | null;
+        body_encrypted: Buffer;
+        body_key_version: number;
+        classification: Record<string, unknown> | null;
+        model: string | null;
+        human_label: string | null;
+        received_at: Date;
+      }[]
+    >`SELECT * FROM inbound_replies WHERE id = ${result.id}`;
+    if (!row) throw new Error('not stored');
+    return { ...result, row };
+  };
+
+  it('stores a lead’s reply sealed, and queues its job without a word of it', async () => {
+    const leadId = await lead('maya@streams.example');
+    const words = {
+      subject: 'Re: About the revenue',
+      text: 'A private sentence 🎮',
+      whole: false,
+      attachments: 2,
+    };
+    const { id, from, next, row } = await stored(
+      store('maya@streams.example', { words, senderCheck: 'none' }),
+    );
+    expect({ from, next }).toEqual({ from: 'lead', next: 'classify' });
+    expect(row).toMatchObject({
+      sender: 'maya@streams.example',
+      sender_check: 'none',
+      lead_id: leadId,
+      creator_id: null,
+      classification: null,
+      model: null,
+      human_label: null,
+      received_at: NOW,
+      body_key_version: 1,
+    });
+    expect(row.body_encrypted.includes('private')).toBe(false);
+    expect(openReplyWords(sealing, row)).toEqual(words);
+    // Bound to its own row, and to our key.
+    expect(() => openReplyWords(sealing, { ...row, id: randomUUID() })).toThrow(/authentication/);
+    expect(() => openReplyWords(keyring(), row)).toThrow(/authentication/);
+
+    expect(jobs).toEqual([
+      { name: REPLY_CLASSIFY_JOB, envelope: { requestId: 'req-1', payload: { replyId: id } } },
+    ]);
+  });
+
+  it('stores an empty reply: a person who sent only a picture still wrote to us', async () => {
+    const words = { subject: '', text: '', whole: false, attachments: 1 };
+    const { row } = await stored(store('empty@streams.example', { words }));
+    expect(openReplyWords(sealing, row)).toEqual(words);
+  });
+
+  it('finds the sender by the normalized address', async () => {
+    const leadId = await lead('sam.plays@gmail.com', 'samplays@gmail.com');
+    const { row } = await stored(store('samplays+games@googlemail.com'));
+    expect(row).toMatchObject({ lead_id: leadId, sender: 'samplays+games@googlemail.com' });
+  });
+
+  it('knows a creator by the account’s address and by the address they were a lead with', async () => {
+    const { creatorId } = await seedCreator(db.sql, 'reply_creator');
+    await lead('reply_creator@example.com');
+    const own = await stored(store('reply_creator@example.com'));
+    expect(own).toMatchObject({ from: 'creator', row: { creator_id: creatorId, lead_id: null } });
+
+    const leadId = await lead('old-address@streams.example');
+    await db.sql`
+      UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${leadId}
+    `;
+    const old = await stored(store('old-address@streams.example'));
+    expect(old).toMatchObject({ from: 'creator', row: { creator_id: creatorId, lead_id: null } });
+  });
+
+  it('never ties a reply to a closed or deleted account', async () => {
+    const closed = await seedCreator(db.sql, 'reply_closed');
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${closed.creatorId}`;
+    expect((await stored(store('reply_closed@example.com'))).from).toBe('unknown');
+
+    const deleted = await seedCreator(db.sql, 'reply_deleted');
+    await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${deleted.userId}`;
+    expect((await stored(store('reply_deleted@example.com'))).from).toBe('unknown');
+  });
+
+  it('stores a stranger’s reply as nobody’s, and reads it too', async () => {
+    const { from, next, row } = await stored(store('press@paper.example'));
+    expect({ from, next }).toEqual({ from: 'unknown', next: 'classify' });
+    expect(row).toMatchObject({ lead_id: null, creator_id: null });
+    expect(jobs).toHaveLength(1);
+    // An address that normalizes to nothing is a stranger's too.
+    expect((await stored(store('....@gmail.com'))).from).toBe('unknown');
+  });
+
+  it('stores one message once, however often and however many at a time it comes', async () => {
+    const again = { providerMessageId: 'test:same' };
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => store('twice@streams.example', again)),
+    );
+    expect(results.map((result) => result.status).sort()).toEqual([
+      ...Array.from({ length: 5 }, () => 'repeated'),
+      'stored',
+    ]);
+    expect(jobs).toHaveLength(1);
+    const rows = await db.sql`
+      SELECT 1 FROM inbound_replies WHERE provider_message_id = 'test:same'
+    `;
+    expect(rows).toHaveLength(1);
+  });
+
+  it('stores nothing when its job cannot be queued', async () => {
+    refuse = new Error('the queue is down');
+    const reply = { providerMessageId: 'test:no-queue' };
+    await expect(store('later@streams.example', reply)).rejects.toThrow('the queue is down');
+    refuse = null;
+    expect((await store('later@streams.example', reply)).status).toBe('stored');
+  });
+
+  it('files what a program sent as an automatic reply, with nothing to classify', async () => {
+    const leadId = await lead('away@streams.example');
+    const { next, row } = await stored(store('away@streams.example', { automatic: 'auto_reply' }));
+    expect(next).toBe('automatic');
+    expect(row).toMatchObject({
+      lead_id: leadId,
+      model: 'headers',
+      classification: { category: 'auto_reply', needs_human: false, confidence: 'high' },
+    });
+    expect(jobs).toEqual([]);
+    // It is no sign of interest: the lead stays where it was.
+    const [after] = await db.sql`SELECT status FROM leads WHERE id = ${leadId}`;
+    expect(after).toEqual({ status: 'imported' });
+  });
+
+  it('reads a lead whose mail tool looks like a mailing list, and no list of a stranger', async () => {
+    await lead('newsletter@streams.example');
+    expect(await store('newsletter@streams.example', { automatic: 'list' })).toMatchObject({
+      from: 'lead',
+      next: 'classify',
+    });
+    expect(await store('digest@lists.example', { automatic: 'list' })).toMatchObject({
+      from: 'unknown',
+      next: 'automatic',
+    });
+  });
+
+  it('keeps no token of ours that came back in a quote', async () => {
+    const token = `1.${'aB3_-'.repeat(12)}`;
+    const text =
+      `https://streamerpay.example/join?t=${token} and https://eu.safelinks.example/?url=https%3A%2F%2Fstreamerpay.example%2Funsubscribe%3Ft%3D${token}&data=1 ` +
+      'and https://youtu.be/dQw4w9WgXcQ?t=42';
+    const words = { subject: '', text, whole: true, attachments: 0 };
+    const { row } = await stored(store('quote@streams.example', { words }));
+    expect(openReplyWords(sealing, row).text).toBe(
+      'https://streamerpay.example/join?t=… and https://eu.safelinks.example/?url=https%3A%2F%2Fstreamerpay.example%2Funsubscribe%3Ft%3D…&data=1 ' +
+        'and https://youtu.be/dQw4w9WgXcQ?t=42',
+    );
+  });
+
+  it('reads so many a day from one address, then says so once', async () => {
+    const sender = 'loop@streams.example';
+    // Automatic ones do not count towards it.
+    await store(sender, { automatic: 'bounce' });
+    const at = (i: number) => ({ receivedAt: new Date(NOW.getTime() + i * 1000) });
+    for (let i = 0; i < REPLIES_READ_PER_SENDER; i += 1) {
+      expect(await store(sender, at(i))).toMatchObject({ next: 'classify' });
+    }
+    const over = await store(sender, at(100));
+    expect(over).toMatchObject({ status: 'stored', next: 'over_limit' });
+    expect(await store(sender, at(101))).toMatchObject({ next: 'over_limit' });
+    expect(jobs).toHaveLength(REPLIES_READ_PER_SENDER);
+    const items = await db.sql<{ subject: string; evidence: { why: string } }[]>`
+      SELECT subject, evidence FROM founder_queue_items WHERE kind = 'reply'
+    `;
+    expect(items).toEqual([
+      {
+        subject: `inbound_reply:${over.status === 'stored' ? over.id : ''}`,
+        evidence: {
+          why: `This address wrote over ${REPLIES_READ_PER_SENDER} times in a day; later ones wait unread`,
+          category: null,
+          topics: [],
+        },
+      },
+    ]);
+    // A day later it is read again, and another address was never held up.
+    expect(await store(sender, at(24 * 3600 + 200))).toMatchObject({ next: 'classify' });
+    expect(await store('calm@streams.example')).toMatchObject({ next: 'classify' });
+  });
+
+  it('lets the application fill in what was found, and change nothing else', async () => {
+    const { id } = await stored(store('fixed@streams.example'));
+    const answer = { category: 'other', needs_human: true, confidence: 'low', summary: 'Hm' };
+    await app`
+      UPDATE inbound_replies SET classification = ${app.json(answer)}, model = 'test',
+        human_label = 'question' WHERE id = ${id}
+    `;
+    for (const change of [
+      app`UPDATE inbound_replies SET sender = 'x@y.example' WHERE id = ${id}`,
+      app`UPDATE inbound_replies SET lead_id = NULL WHERE id = ${id}`,
+      app`UPDATE inbound_replies SET sender_check = 'pass' WHERE id = ${id}`,
+      app`UPDATE inbound_replies SET body_encrypted = ${Buffer.alloc(40)} WHERE id = ${id}`,
+      app`DELETE FROM inbound_replies WHERE id = ${id}`,
+    ]) {
+      await expect(change).rejects.toThrow(/permission denied/);
+    }
+    await expect(
+      db.sql`UPDATE inbound_replies SET sender_check = 'maybe' WHERE id = ${id}`,
+    ).rejects.toThrow(/inbound_replies_sender_check_check/);
+  });
+});

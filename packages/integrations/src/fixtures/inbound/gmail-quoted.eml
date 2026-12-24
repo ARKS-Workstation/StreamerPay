@@ -1,0 +1,60 @@
+Return-Path: <sam.plays@gmail.example>
+Authentication-Results: mx.streamerpay.example; dkim=pass header.i=@gmail.example; spf=pass smtp.mailfrom=sam.plays@gmail.example; dmarc=pass (p=NONE) header.from=gmail.example
+MIME-Version: 1.0
+References: <0102018c5f2e@eu-west-1.mail.streamerpay.example>
+In-Reply-To: <0102018c5f2e@eu-west-1.mail.streamerpay.example>
+From: Sam Plays <sam.plays@gmail.example>
+Date: Tue, 3 Nov 2026 18:03:11 -0500
+Message-ID: <CAF=abc123@mail.gmail.example>
+Subject: Re: About the revenue from your streams
+To: StreamerPay <hello@mail.streamerpay.example>
+Content-Type: multipart/alternative; boundary="000000000000a1b2c30628f0d1e2"
+
+--000000000000a1b2c30628f0d1e2
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+
+Yes please! My channel is https://twitch.tv/samplays
+
+Is the 30% before or after tax?
+
+On Tue, Nov 3, 2026 at 3:00=E2=80=AFPM StreamerPay <hello@mail.streamerpay.=
+example>
+wrote:
+
+> StreamerPay
+>
+> Hi,
+>
+> On Nov 12 you filled in our form, and we promised: =E2=80=9CWe will reach o=
+ut to you
+> with a prospect of revenue from your streams.=E2=80=9D This is that email.
+>
+> Sign in with Twitch or YouTube
+> <https://streamerpay.example/join?t=3Dsample-lead-token>
+>
+> Alex
+>
+> StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+>
+> Unsubscribe
+> <https://streamerpay.example/unsubscribe?t=3Dsample-unsubscribe-token> from
+> these emails.
+>
+
+--000000000000a1b2c30628f0d1e2
+Content-Type: text/html; charset="UTF-8"
+Content-Transfer-Encoding: quoted-printable
+
+<div dir=3D"ltr">Yes please! My channel is <a href=3D"https://twitch.tv/samp=
+lays">https://twitch.tv/samplays</a><div><br></div><div>Is the 30% before or=
+ after tax?</div></div><br><div class=3D"gmail_quote gmail_quote_container">=
+<div dir=3D"ltr" class=3D"gmail_attr">On Tue, Nov 3, 2026 at 3:00=E2=80=AFPM=
+ StreamerPay &lt;<a href=3D"mailto:hello@mail.streamerpay.example">hello@mai=
+l.streamerpay.example</a>&gt; wrote:<br></div><blockquote class=3D"gmail_quo=
+te" style=3D"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204)=
+;padding-left:1ex"><div><p>Hi,</p><p>On Nov 12 you filled in our form.</p><p=
+>Alex</p><p><a href=3D"https://streamerpay.example/unsubscribe?t=3Dsample">U=
+nsubscribe</a> from these emails.</p></div></blockquote></div>
+
+--000000000000a1b2c30628f0d1e2--

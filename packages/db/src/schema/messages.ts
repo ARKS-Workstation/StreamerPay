@@ -1,3 +1,4 @@
+import { SENDER_CHECKS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -155,6 +156,7 @@ export const inboundReplies = pgTable('inbound_replies', {
   sender: text('sender').notNull(),
   leadId: uuid('lead_id').references(() => leads.id),
   creatorId: uuid('creator_id').references(() => creators.id),
+  /** `<source>:<its own ID there>`. */
   providerMessageId: text('provider_message_id').notNull(),
   /** Encrypted by the application before it is stored. */
   bodyEncrypted: bytea('body_encrypted').notNull(),
@@ -163,6 +165,8 @@ export const inboundReplies = pgTable('inbound_replies', {
   model: text('model'),
   humanLabel: text('human_label', { enum: REPLY_CATEGORIES }),
   receivedAt: at('received_at').notNull().defaultNow(),
+  /** 0061: what the receiving server found about the From address. */
+  senderCheck: text('sender_check', { enum: SENDER_CHECKS }).notNull().default('none'),
 });
 
 /** Append-only. */

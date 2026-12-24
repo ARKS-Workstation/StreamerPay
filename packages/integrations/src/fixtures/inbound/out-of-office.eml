@@ -1,0 +1,16 @@
+Return-Path: <>
+Authentication-Results: mx.streamerpay.example; spf=pass smtp.helo=mail.agency.example; dmarc=pass header.from=agency.example
+From: Lee Park <lee@agency.example>
+To: StreamerPay <hello@mail.streamerpay.example>
+Subject: Automatic reply: About the revenue from your streams
+Date: Tue, 3 Nov 2026 20:00:09 +0000
+Message-ID: <oof-1@agency.example>
+In-Reply-To: <0102018c5f2e@eu-west-1.mail.streamerpay.example>
+Auto-Submitted: auto-generated
+X-Auto-Response-Suppress: All
+MIME-Version: 1.0
+Content-Type: text/plain; charset="us-ascii"
+
+I am out of the office until Monday, November 16 and will stop by my inbox after that.
+
+Agency News: unsubscribe at https://agency.example/news

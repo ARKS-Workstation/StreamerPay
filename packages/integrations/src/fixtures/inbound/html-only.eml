@@ -1,0 +1,18 @@
+Return-Path: <kai@inbox.example>
+Authentication-Results: mx.streamerpay.example; spf=pass smtp.mailfrom=inbox.example; dmarc=none
+MIME-Version: 1.0
+From: "Kai" <kai@inbox.example>
+To: StreamerPay <hello@mail.streamerpay.example>
+Subject: =?utf-8?Q?Re:_About_the_revenue_from_your_streams_=F0=9F=8E=AE?=
+Date: Tue, 3 Nov 2026 12:00:00 +0000
+Message-ID: <kai-1@inbox.example>
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html><html><head><title>Mail</title><style>p { margin: 0 }</style=
+></head><body><p>Hey! I=E2=80=99m in &#128077;</p><p>Here is <a href=3D"htt=
+ps://www.twitch.tv/kaiplays?tt=3Dmail">my channel</a>, and on YouTube I am =
+<a href=3D"https://youtube.com/@kaiplays">https://youtube.com/@kaiplays</a>=
+.</p><script>window.evil =3D true</script><img src=3D"https://track.example=
+/pixel.gif" alt=3D"" width=3D"1" height=3D"1"><table><tr><td>Kai</td><td>St=
+reams daily</td></tr></table></body></html>

@@ -406,3 +406,12 @@ export {
   type QueueKind,
   type QueueKinds,
 } from './queue-kinds';
+export {
+  openReplyWords,
+  REPLY_CLASSIFY_JOB,
+  REPLY_CLASSIFY_POLICY,
+  storeReply,
+  type IncomingReply,
+  type ReplyWords,
+  type StoreReplyResult,
+} from './replies';

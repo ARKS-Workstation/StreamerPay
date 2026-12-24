@@ -808,7 +808,8 @@
         "classification jsonb",
         "model text",
         "human_label text",
-        "received_at timestamptz not null default now()"
+        "received_at timestamptz not null default now()",
+        "sender_check text not null default 'none'::text"
       ],
       "constraints": [
         "inbound_replies_body_encrypted_check: CHECK ((octet_length(body_encrypted) >= 29))",
@@ -821,11 +822,15 @@
         "inbound_replies_lead_id_fkey: FOREIGN KEY (lead_id) REFERENCES leads(id)",
         "inbound_replies_pkey: PRIMARY KEY (id)",
         "inbound_replies_provider_message_id_key: UNIQUE (provider_message_id)",
-        "inbound_replies_sender_check: CHECK ((sender = lower(sender)))"
+        "inbound_replies_sender_check: CHECK ((sender = lower(sender)))",
+        "inbound_replies_sender_check_check: CHECK ((sender_check = ANY (ARRAY['pass'::text, 'fail'::text, 'none'::text])))"
       ],
       "indexes": [
+        "CREATE INDEX inbound_replies_creator ON public.inbound_replies USING btree (creator_id, received_at) WHERE (creator_id IS NOT NULL)",
+        "CREATE INDEX inbound_replies_lead ON public.inbound_replies USING btree (lead_id, received_at) WHERE (lead_id IS NOT NULL)",
         "CREATE UNIQUE INDEX inbound_replies_pkey ON public.inbound_replies USING btree (id)",
-        "CREATE UNIQUE INDEX inbound_replies_provider_message_id_key ON public.inbound_replies USING btree (provider_message_id)"
+        "CREATE UNIQUE INDEX inbound_replies_provider_message_id_key ON public.inbound_replies USING btree (provider_message_id)",
+        "CREATE INDEX inbound_replies_sender ON public.inbound_replies USING btree (sender, received_at)"
       ],
       "triggers": []
     },
@@ -2316,7 +2321,9 @@
     "sp_app UPDATE games(stream_names)",
     "sp_app UPDATE games(title)",
     "sp_app UPDATE games(twitch_category_id)",
-    "sp_app UPDATE inbound_replies",
+    "sp_app UPDATE inbound_replies(classification)",
+    "sp_app UPDATE inbound_replies(human_label)",
+    "sp_app UPDATE inbound_replies(model)",
     "sp_app UPDATE lead_waves(acknowledged_bounces)",
     "sp_app UPDATE lead_waves(acknowledged_complaints)",
     "sp_app UPDATE lead_waves(cancel_reason)",

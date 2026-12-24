@@ -1,0 +1,18 @@
+Return-Path: <maya@streams.example>
+Authentication-Results: mx.streamerpay.example; dkim=pass header.d=streams.example; spf=pass smtp.mailfrom=maya@streams.example; dmarc=pass header.from=streams.example
+Received: from mail.streams.example (mail.streams.example [192.0.2.10]) by mx.streamerpay.example with ESMTPS id 4fXw1x; Tue, 03 Nov 2026 09:12:44 +0000
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+Mime-Version: 1.0 (Mac OS X Mail 16.0)
+Subject: Re: About the revenue from your streams
+From: Maya Lind <Maya@Streams.example>
+In-Reply-To: <0102018c5f2e@eu-west-1.mail.streamerpay.example>
+Date: Tue, 3 Nov 2026 10:12:41 +0100
+Message-Id: <5B0C6E0E-1D0F-4B57-9D4E-0C1B2A3D4E5F@streams.example>
+To: hello@mail.streamerpay.example
+
+Hi Alex,
+
+Sounds fun. How do I get my code, and do I have to play it live?
+
+Maya

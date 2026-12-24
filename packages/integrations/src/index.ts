@@ -139,3 +139,15 @@ export { igdb, IGDB_API_ORIGIN, type Igdb, type IgdbGame, type IgdbSettings } fr
 export { gameLookup, type GameEntry, type GameLookup } from './game-lookup';
 export { mailFounder, type FounderMail } from './founder-mail';
 export { founderDigestSender, type DigestEmailOptions, type DigestSender } from './digest-email';
+export {
+  automaticMail,
+  fixtureInbox,
+  htmlToReplyText,
+  MAIL_READ_BYTES,
+  parseMail,
+  senderCheckOf,
+  UnreadableMailError,
+  wordsOf,
+  type InboundMail,
+  type InboundSource,
+} from './inbound';
