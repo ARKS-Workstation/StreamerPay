@@ -2,6 +2,7 @@ import type { CompanyIdentity } from '@sp/config';
 import type { ReactElement } from 'react';
 
 import { E1_DRAFT, E2_DRAFT, type VariantText } from './lead-drafts';
+import { notifyConfirmation } from './notify';
 import { recipientSlotValues, termSlotValues } from './slots';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
@@ -126,13 +127,30 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       description: 'Confirm: the notify-me double opt-in.',
       element: (
         <ConfirmEmail
-          company={SAMPLE_COMPANY}
-          origin={origin}
-          kind="opt-in"
-          subject="Confirm you want to hear when Horror launches"
-          preheader="One click and we'll tell you when it's out."
-          request="You asked to hear when Horror launches, from buyer@example.com."
-          action={{ label: 'Confirm', href: `${origin}/notify/confirm?t=sample-token` }}
+          {...notifyConfirmation({
+            company: SAMPLE_COMPANY,
+            origin,
+            gameTitle: 'Horror',
+            email: 'viewer@example.com',
+            confirmUrl: `${origin}/notify/confirm?t=sample-token`,
+            unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+          })}
+        />
+      ),
+    },
+    {
+      name: 'confirm-on-the-list',
+      description: 'Confirm: a notify-me sign-up by an address that is on the list already.',
+      element: (
+        <ConfirmEmail
+          {...notifyConfirmation({
+            company: SAMPLE_COMPANY,
+            origin,
+            gameTitle: 'Horror',
+            email: 'viewer@example.com',
+            confirmUrl: null,
+            unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+          })}
         />
       ),
     },

@@ -180,6 +180,23 @@ describe('Confirm (design 10.2)', () => {
     expect(notice?.text).toContain("If this wasn't you, reply to this email right away.");
   });
 
+  it('asks a notify-me sign-up to confirm, or says the address is on the list (plan 9.5)', async () => {
+    const find = async (name: string) => (await rendered).find((e) => e.name === name);
+    const asks = await find('confirm-opt-in');
+    const listed = await find('confirm-on-the-list');
+    expect(asks?.html).toContain(`href="${SAMPLE_ORIGIN}/notify/confirm?t=sample-token"`);
+    expect(asks?.text).toContain(
+      'You asked to hear when Horror launches, from viewer@example.com.',
+    );
+    expect(listed?.html).not.toContain('class="sp-button"');
+    expect(listed?.text).toContain("You're on the list already");
+    expect(listed?.text).not.toContain('The link works');
+    // Every email about a list can end it (plan 9.5).
+    for (const email of [asks, listed]) {
+      expect(email?.text).toContain(`${SAMPLE_ORIGIN}/unsubscribe?t=sample-unsubscribe-token`);
+    }
+  });
+
   it('shows masked numbers in mono', async () => {
     const { html, text } = await renderEmail(
       <ConfirmEmail

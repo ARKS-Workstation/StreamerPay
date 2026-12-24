@@ -55,6 +55,18 @@ export interface StoreGamePage extends Omit<StoreGame, 'status'> {
   trailer: GameTrailer | null;
 }
 
+const storeRank = (slug: string): number => {
+  const at = terms.games.findIndex((game) => game.slug === slug);
+  return at === -1 ? terms.games.length : at;
+};
+
+/**
+ * The order the store shows its games in. Seeded in one statement, they share a creation time, so
+ * it comes from the terms.
+ */
+export const byStoreOrder = (a: { slug: string }, b: { slug: string }): number =>
+  storeRank(a.slug) - storeRank(b.slug);
+
 /** Before launch a game shows "Coming soon" and "Notify me" in place of its price. */
 export const isPreLaunch = (game: Pick<StoreGamePage, 'status'>): boolean =>
   game.status === 'announced' || game.status === 'playtest';
@@ -79,14 +91,9 @@ export async function listStoreGames(
     WHERE status <> 'retired'
     ORDER BY slug
   `;
-  // Seeded in one statement, the games share a creation time: their order comes from the terms.
-  const rank = (slug: string) => {
-    const at = terms.games.findIndex((game) => game.slug === slug);
-    return at === -1 ? terms.games.length : at;
-  };
   return rows
     .map((row) => ({ ...row, listPriceCents: BigInt(row.listPriceCents) }))
-    .sort((a, b) => rank(a.slug) - rank(b.slug));
+    .sort(byStoreOrder);
 }
 
 type MediaRow = GameTrailer & { kind: 'key_art' | 'capsule' | 'screenshot' | 'trailer' };

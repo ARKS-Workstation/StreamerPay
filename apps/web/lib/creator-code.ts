@@ -31,15 +31,15 @@ import { withRateLimit, type RateLimitOptions } from './rate-limit';
  * code is checked again and decides the commission.
  */
 
-/** The code a request carries, if a buyer can use it now. */
+/** The code a request carries, if a buyer can use it now, and its `creator_codes.id`. */
 export async function currentCode(
   headers: HeaderSource,
   sql: postgres.Sql = webSql(),
-): Promise<AppliedCode | null> {
+): Promise<(AppliedCode & { id: string }) | null> {
   const carried = readCodeCookie(headers.get('cookie'));
   if (!carried) return null;
   const [usable] = await usableCodes(sql, [carried.code]);
-  return usable ? carried : null;
+  return usable ? { ...carried, id: usable.id } : null;
 }
 
 /**

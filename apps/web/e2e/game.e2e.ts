@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
 import { e2eState, withAdmin } from './support/db';
+import { CHANGES_GAMES } from './support/tags';
 
 /**
  * The game pages (design 7.3 Game page, 7.2 Game hero, plan 9.1 P13, T10) in a browser, on the
@@ -27,9 +28,6 @@ const tops = (page: Page, selectors: readonly string[]) =>
       all.map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? NaN),
     selectors,
   );
-
-// Some tests change a game that the others read: one at a time, in order.
-test.describe.configure({ mode: 'default' });
 
 for (const { slug, title, price, genres } of GAMES) {
   test(`${slug}: the page follows the blueprint`, async ({ page }) => {
@@ -97,30 +95,40 @@ for (const { slug, title, price, genres } of GAMES) {
   });
 }
 
-test('a renamed game keeps every old link working (P13, M1a exit)', async ({ page }) => {
-  const rename = (title: string) =>
-    withAdmin((sql) => sql`UPDATE games SET title = ${title} WHERE slug = 'horror'`);
-  await rename('The Long Dark Hall');
-  try {
-    // As printed in an old video, with that streamer's code and tag, and as typed by a viewer.
-    for (const link of ['/games/horror', '/games/horror?code=MAYA&s=old-video', '/games/HORROR']) {
-      const response = await page.goto(link);
-      expect(response?.status(), link).toBe(200);
-      expect(response?.request().redirectedFrom(), link).toBeNull();
-      await expect(page.getByRole('heading', { level: 1 }), link).toHaveText('The Long Dark Hall');
-      // One clean address for search engines and link previews.
-      expect(new URL((await canonical(page)) ?? '').pathname, link).toBe('/games/horror');
-      expect(new URL((await canonical(page)) ?? '').search, link).toBe('');
+test(
+  'a renamed game keeps every old link working (P13, M1a exit)',
+  { tag: CHANGES_GAMES },
+  async ({ page }) => {
+    const rename = (title: string) =>
+      withAdmin((sql) => sql`UPDATE games SET title = ${title} WHERE slug = 'horror'`);
+    await rename('The Long Dark Hall');
+    try {
+      // As printed in an old video, with that streamer's code and tag, and as typed by a viewer.
+      for (const link of [
+        '/games/horror',
+        '/games/horror?code=MAYA&s=old-video',
+        '/games/HORROR',
+      ]) {
+        const response = await page.goto(link);
+        expect(response?.status(), link).toBe(200);
+        expect(response?.request().redirectedFrom(), link).toBeNull();
+        await expect(page.getByRole('heading', { level: 1 }), link).toHaveText(
+          'The Long Dark Hall',
+        );
+        // One clean address for search engines and link previews.
+        expect(new URL((await canonical(page)) ?? '').pathname, link).toBe('/games/horror');
+        expect(new URL((await canonical(page)) ?? '').search, link).toBe('');
+      }
+      // The home page's card leads to the same place under the new name.
+      await page.goto('/');
+      const card = page.locator('#games a[data-game="horror"]');
+      await expect(card).toContainText('The Long Dark Hall');
+      await expect(card).toHaveAttribute('href', '/games/horror');
+    } finally {
+      await rename('Horror game');
     }
-    // The home page's card leads to the same place under the new name.
-    await page.goto('/');
-    const card = page.locator('#games a[data-game="horror"]');
-    await expect(card).toContainText('The Long Dark Hall');
-    await expect(card).toHaveAttribute('href', '/games/horror');
-  } finally {
-    await rename('Horror game');
-  }
-});
+  },
+);
 
 test('an address that is no game’s is a 404', async ({ page }) => {
   for (const path of ['/games/nope', '/games/horror%27', '/games/-', '/games/horror/more']) {
@@ -224,7 +232,11 @@ test('on a phone the price stays in reach once the hero has gone', async ({ page
   await page.locator('#studio-title').scrollIntoViewIfNeeded();
   await expect(bar).toBeVisible();
   await expect(bar).toContainText('$9.99');
-  await expect(bar).toContainText('Coming soon');
+  // Where it leads is the notify-me form's own check (notify.e2e.ts).
+  await expect(bar.getByRole('link', { name: 'Notify me' })).toHaveAttribute(
+    'href',
+    '#notify-email',
+  );
   const box = await bar.boundingBox();
   expect(box?.x).toBe(0);
   expect(box?.width).toBe(PHONE.width);
@@ -235,8 +247,14 @@ test('on a phone the price stays in reach once the hero has gone', async ({ page
 
   // What has the focus is never under it (WCAG 2.4.11), down to the last thing on the page.
   const last = page.getByRole('contentinfo').getByRole('combobox', { name: 'Theme' });
+  const pastTheHero = () =>
+    page.evaluate(() => {
+      const hero = document.getElementById('game')?.getBoundingClientRect();
+      window.scrollBy(0, (hero?.bottom ?? 0) + 1);
+    });
   for (const target of [page.getByRole('contentinfo').getByRole('link').first(), last]) {
-    await page.evaluate(() => window.scrollTo(0, 700));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await pastTheHero();
     await expect(bar).toBeVisible();
     await target.focus();
     const [focused, over] = [await target.boundingBox(), await bar.boundingBox()];
@@ -259,20 +277,24 @@ test('on a phone the price stays in reach once the hero has gone', async ({ page
   await expect(bar).toBeHidden();
 });
 
-test('a retired game keeps its page and points to the others', async ({ page }) => {
-  await withAdmin((sql) => sql`UPDATE games SET status = 'retired' WHERE slug = 'szr'`);
-  try {
-    const response = await page.goto('/games/szr?code=MAYA');
-    expect(response?.status()).toBe(200);
-    await expect(page.getByText('This game is no longer on sale.')).toBeVisible();
-    await expect(page.locator('[data-price]')).toHaveCount(0);
-    await page.getByRole('link', { name: 'See our games' }).click();
-    await expect(page).toHaveURL(/\/#games$/);
-    await expect(page.locator('#games li > a')).toHaveCount(2);
-  } finally {
-    await withAdmin((sql) => sql`UPDATE games SET status = 'announced' WHERE slug = 'szr'`);
-  }
-});
+test(
+  'a retired game keeps its page and points to the others',
+  { tag: CHANGES_GAMES },
+  async ({ page }) => {
+    await withAdmin((sql) => sql`UPDATE games SET status = 'retired' WHERE slug = 'szr'`);
+    try {
+      const response = await page.goto('/games/szr?code=MAYA');
+      expect(response?.status()).toBe(200);
+      await expect(page.getByText('This game is no longer on sale.')).toBeVisible();
+      await expect(page.locator('[data-price]')).toHaveCount(0);
+      await page.getByRole('link', { name: 'See our games' }).click();
+      await expect(page).toHaveURL(/\/#games$/);
+      await expect(page.locator('#games li > a')).toHaveCount(2);
+    } finally {
+      await withAdmin((sql) => sql`UPDATE games SET status = 'announced' WHERE slug = 'szr'`);
+    }
+  },
+);
 
 test('a pasted link previews with the game’s own picture', async ({ page, baseURL }) => {
   await page.goto('/games/cozy?code=MAYA');

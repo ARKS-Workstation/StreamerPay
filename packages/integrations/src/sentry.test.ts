@@ -59,5 +59,8 @@ describe('Sentry (plan 3.8)', () => {
     expect(redactTokenUrl(`/unsubscribe/one-click?t=1.${'A'.repeat(60)}`)).toBe(
       '/unsubscribe/one-click[redacted]',
     );
+    expect(redactTokenUrl(`https://streamerpay.example/notify/confirm?t=${'A'.repeat(43)}`)).toBe(
+      'https://streamerpay.example/notify/confirm[redacted]',
+    );
   });
 });

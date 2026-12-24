@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 
 import { defineConfig } from '@playwright/test';
 
+import { CHANGES_GAMES } from './e2e/support/tags';
+
 /**
  * UI checks (design 12.7) against the dev server, where the `/dev/...` previews exist. The server
  * (`scripts/e2e-server.ts`) runs on a throwaway, migrated database, with throwaway keys and
@@ -9,14 +11,16 @@ import { defineConfig } from '@playwright/test';
  * set.
  *
  * The status-banner checks change a setting every layout reads, so they run as their own project
- * after the others, where the banner they show cannot land in another check's page. Screenshots
+ * after the others, where the banner they show cannot land in another check's page. So do checks
+ * that change a game (`games`): there are only three, and every store page shows them. Screenshots
  * (`visual`) run in a Chromium set up to draw the same pixels on any machine.
  */
 // E2E_PORT lets several checkouts run their checks side by side, 100 apart (the stand-ins use
-// port + 50 to + 53).
+// port + 50 to + 54).
 const port = Number(process.env.E2E_PORT ?? 3100);
 const key = () => `1:${randomBytes(32).toString('base64')}`;
 const shared = { browserName: 'chromium' } as const;
+const changesGames = new RegExp(CHANGES_GAMES);
 
 export default defineConfig({
   testDir: './e2e',
@@ -35,7 +39,16 @@ export default defineConfig({
       name: 'chromium',
       use: shared,
       testIgnore: ['**/banner.e2e.ts', '**/signups.e2e.ts', '**/visual.e2e.ts'],
+      grepInvert: changesGames,
       dependencies: ['visual'],
+    },
+    // One at a time: two of them may change the same game.
+    {
+      name: 'games',
+      use: shared,
+      grep: changesGames,
+      workers: 1,
+      dependencies: ['chromium'],
     },
     // Screenshots rasterise the same on every machine: Skia's baseline CPU path (not one picked
     // for this CPU's instructions), no font hinting or subpixel positioning, greyscale text.
@@ -58,7 +71,7 @@ export default defineConfig({
       name: 'banner',
       use: shared,
       testMatch: ['**/banner.e2e.ts', '**/signups.e2e.ts'],
-      dependencies: ['chromium'],
+      dependencies: ['games'],
     },
   ],
   webServer: {

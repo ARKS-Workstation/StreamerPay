@@ -105,14 +105,24 @@ export const commandHits = pgTable(
   (t) => [primaryKey({ columns: [t.codeId, t.command, t.minute] })],
 );
 
+/** Why a sign-up does not count for the streamer (T57): a throwaway address, or a network's burst. */
+export const NOTIFY_UNCOUNTED = ['disposable', 'ip_burst'] as const;
+export type NotifyUncounted = (typeof NOTIFY_UNCOUNTED)[number];
+
 export const notifySignups = pgTable('notify_signups', {
   id: id(),
   gameId: uuid('game_id')
     .notNull()
     .references(() => games.id),
+  /** 0037: where its emails go; the normalized form only says who is one person. */
+  email: text('email').notNull(),
   emailNormalized: text('email_normalized').notNull(),
   creatorCodeId: uuid('creator_code_id').references(() => creatorCodes.id),
   confirmTokenHash: text('confirm_token_hash').notNull(),
+  /** 0037: why it does not count for the streamer (T57); null when it does. */
+  uncounted: text('uncounted', { enum: NOTIFY_UNCOUNTED }),
+  /** 0037: the wording of the consent sentence the person saw. */
+  consentVersion: smallint('consent_version').notNull(),
   confirmedAt: at('confirmed_at'),
   unsubscribedAt: at('unsubscribed_at'),
   ipHmac: text('ip_hmac'),

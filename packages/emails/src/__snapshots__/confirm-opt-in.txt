@@ -1,6 +1,6 @@
 StreamerPay
 
-You asked to hear when Horror launches, from buyer@example.com.
+You asked to hear when Horror launches, from viewer@example.com.
 
 Confirm https://streamerpay.example/notify/confirm?t=sample-token
 
@@ -9,3 +9,5 @@ The link works for 24 hours.
 If this wasn't you, ignore this email.
 
 StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

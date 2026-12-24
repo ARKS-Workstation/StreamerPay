@@ -24,7 +24,15 @@ export const ROUTE_LIMITS = {
     ip: { limit: 30, windowSeconds: 900 },
     account: { limit: 10, windowSeconds: 900 },
   },
-  notify_me: { ip: { limit: 10, windowSeconds: 3600 } },
+  // The notify-me form (9.5). A minute's window, as the form then says "Wait a minute" (design 7.2),
+  // and room for viewers who share an address and sign up while their streamer asks them to.
+  notify_me: { ip: { limit: 20, windowSeconds: 60 } },
+  // What one network may send in all: each sign-up emails the address somebody typed.
+  'notify_me.day': { ip: { limit: 200, windowSeconds: 86_400 } },
+  // Emails to one address. Past it the form answers as ever and nothing more is sent.
+  'notify_me.address': { account: { limit: 6, windowSeconds: 86_400 } },
+  // Sign-ups of one network that count for a streamer (T57); the rest of a burst does not.
+  'notify_me.counted': { ip: { limit: 20, windowSeconds: 3600 } },
   'activate.user_code': {
     ip: { limit: 20, windowSeconds: 900 },
     account: { limit: 20, windowSeconds: 900 },

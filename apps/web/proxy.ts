@@ -13,6 +13,7 @@ import {
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 
 import { assetsOrigin } from './lib/assets';
+import { gamePageBotCheck } from './lib/bot-check';
 import { followCodeLink } from './lib/creator-code';
 import { webPublicOrigin } from './lib/env';
 import { requestLogger } from './lib/log';
@@ -30,9 +31,10 @@ import { logVisit } from './lib/visits';
  */
 const CSRF_EXEMPT_PATHS: ReadonlySet<string> = new Set([ONE_CLICK_PATH]);
 
-/** What the page at `pathname` may load from beyond our own origin. */
-function policyOpening(pathname: string): PolicyOpening {
-  return gameSlugOf(pathname) ? { media: assetsOrigin() } : {};
+/** What the page at `pathname` may load from beyond our own origin, and no more than it uses. */
+async function policyOpening(pathname: string): Promise<PolicyOpening> {
+  const slug = gameSlugOf(pathname);
+  return slug ? { media: assetsOrigin(), botCheck: await gamePageBotCheck(slug) } : {};
 }
 
 /**
@@ -49,11 +51,8 @@ export async function proxy(
 ): Promise<NextResponse> {
   const requestId = acceptRequestId(request.headers.get(REQUEST_ID_HEADER));
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
-  const csp = contentSecurityPolicy(
-    nonce,
-    process.env.NODE_ENV === 'development',
-    policyOpening(request.nextUrl.pathname),
-  );
+  const policy = (opening?: PolicyOpening) =>
+    contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development', opening);
 
   if (!SAFE_METHODS.has(request.method) && !CSRF_EXEMPT_PATHS.has(request.nextUrl.pathname)) {
     const verdict = checkCsrf(request.method, (name) => request.headers.get(name), [
@@ -65,7 +64,7 @@ export async function proxy(
         { status: 403 },
       );
       refused.headers.set(REQUEST_ID_HEADER, requestId);
-      refused.headers.set('Content-Security-Policy', csp);
+      refused.headers.set('Content-Security-Policy', policy());
       refused.headers.set('Cache-Control', 'no-store');
       return refused;
     }
@@ -74,13 +73,20 @@ export async function proxy(
   const headers = new Headers(request.headers);
   headers.set(REQUEST_ID_HEADER, requestId);
   headers.set('x-nonce', nonce);
-  headers.set('Content-Security-Policy', csp);
 
-  const link = await followCodeLink(request).catch((error: unknown) => {
-    // The page still opens, at the full price, and offers the link's code by hand.
-    requestLogger(headers).error({ event: 'code.follow_failed', err: error }, 'code not applied');
-    return null;
-  });
+  const [link, opening] = await Promise.all([
+    followCodeLink(request).catch((error: unknown) => {
+      // The page still opens, at the full price, and offers the link's code by hand.
+      requestLogger(headers).error({ event: 'code.follow_failed', err: error }, 'code not applied');
+      return null;
+    }),
+    policyOpening(request.nextUrl.pathname).catch((error: unknown) => {
+      requestLogger(headers).error({ event: 'policy.opening_failed', err: error }, 'policy kept');
+      return {};
+    }),
+  ]);
+  const csp = policy(opening);
+  headers.set('Content-Security-Policy', csp);
   const visit = link && logVisit({ headers }, link);
   if (visit) event?.waitUntil(visit.done);
   const applied = link?.applied;

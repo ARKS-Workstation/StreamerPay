@@ -55,3 +55,4 @@ export {
   type FounderDigestContent,
   type FounderDigestEmailProps,
 } from './templates/digest';
+export { notifyConfirmation, type NotifyConfirmation } from './notify';

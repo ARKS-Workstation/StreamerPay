@@ -1,18 +1,21 @@
-import { SEQUENCE_TEMPLATE_IDS } from '@sp/db';
+import { NOTIFY_CONFIRM_TEMPLATE_ID, SEQUENCE_TEMPLATE_IDS } from '@sp/db';
 import { STORED_MESSAGE_KIND } from '@sp/domain';
 
 import { sequenceTemplate } from './lead-templates';
 import type { MessageTemplates } from './messages';
+import { notifyConfirmTemplate } from './notify-templates';
 
 /**
  * Every template the send job renders, by `messages.template_id` (plan 4.1). Each message joins
- * with the task that sends it: E1 and E2 with the sequence (M1a.18), E3 with the playtest send
- * (M3a.25), nudges, recaps and service messages with theirs. A queued message whose template is
- * not here is cancelled as refused, and the founders are alerted.
+ * with the task that sends it: E1 and E2 with the sequence (M1a.18), the notify-me confirmation
+ * with its lists (M1a.31), E3 with the playtest send (M3a.25), nudges, recaps and service messages
+ * with theirs. A queued message whose template is not here is cancelled as refused, and the
+ * founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
   [SEQUENCE_TEMPLATE_IDS[2]]: sequenceTemplate(2),
+  [NOTIFY_CONFIRM_TEMPLATE_ID]: notifyConfirmTemplate,
 };
 
 /**

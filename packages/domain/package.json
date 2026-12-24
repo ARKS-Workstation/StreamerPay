@@ -8,11 +8,13 @@
     ".": "./src/index.ts",
     "./game": "./src/game.ts",
     "./links": "./src/links.ts",
+    "./disposable": "./src/disposable.ts",
     "./fixtures/stop-requests": "./src/fixtures/stop-requests.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "disposable:update": "node scripts/update-disposable-domains.mjs"
   },
   "dependencies": {
     "@sp/api-contract": "workspace:*",

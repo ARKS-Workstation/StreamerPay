@@ -11,8 +11,9 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
   describe('notify-me sign-ups (9.5)', () => {
     const signup = async (game: string, email: string, codeId: string | null) => {
       const [row] = await db.sql<{ id: string }[]>`
-        INSERT INTO notify_signups (game_id, email_normalized, creator_code_id, confirm_token_hash)
-        SELECT id, ${email}, ${codeId}, ${hash()} FROM games WHERE slug = ${game}
+        INSERT INTO notify_signups (game_id, email, email_normalized, creator_code_id,
+                                    confirm_token_hash, consent_version)
+        SELECT id, ${email}, ${email}, ${codeId}, ${hash()}, 1 FROM games WHERE slug = ${game}
         RETURNING id
       `;
       return row?.id ?? '';
@@ -31,7 +32,7 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
       await confirm(await signup('cozy', 'viewer@example.test', b.codeId));
       await expect(
         db.sql`UPDATE notify_signups SET creator_code_id = ${b.codeId} WHERE id = ${first}`,
-      ).rejects.toThrow(/a confirmed sign-up keeps its game, address, credit and confirmation/);
+      ).rejects.toThrow(/a confirmed sign-up keeps its game, address, credit, consent/);
     });
   });
 

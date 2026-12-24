@@ -3,10 +3,12 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
+import { botCheckWidget } from '../../../../lib/bot-check';
 import { pageCode } from '../../../../lib/creator-code';
 import { sharedPageMetadata } from '../../../../lib/metadata';
 import { soldGame } from '../../../../lib/store';
 import { GamePage } from '../../../../storefront/game-page';
+import { NOTIFY_AGAIN, NOTIFY_PARAM } from '../../../../storefront/notify-me';
 
 type Params = Promise<{ slug: string }>;
 
@@ -36,6 +38,14 @@ export default async function GameRoute({
 }) {
   const sold = await soldGame((await params).slug);
   if (!sold) notFound();
-  const code = await pageCode(await headers(), await searchParams);
-  return <GamePage game={sold.game} terms={sold.terms} code={code} links={storeLinks} />;
+  const search = await searchParams;
+  return (
+    <GamePage
+      game={sold.game}
+      terms={sold.terms}
+      code={await pageCode(await headers(), search)}
+      notify={{ botCheck: botCheckWidget(), again: search[NOTIFY_PARAM] === NOTIFY_AGAIN }}
+      links={storeLinks}
+    />
+  );
 }

@@ -226,8 +226,15 @@ describe('creator codes in the store', () => {
       pageCode(headers(held), search, app);
 
     it('knows the code it carries, and forgets one that can no longer be used', async () => {
-      expect(await currentCode(headers(link('MAYA', 'x')), app)).toEqual(link('MAYA', 'x'));
-      expect(await currentCode(headers(typed('MAYA_OLD')), app)).toEqual(typed('MAYA_OLD'));
+      const id = expect.any(String) as string;
+      expect(await currentCode(headers(link('MAYA', 'x')), app)).toEqual({
+        ...link('MAYA', 'x'),
+        id,
+      });
+      expect(await currentCode(headers(typed('MAYA_OLD')), app)).toEqual({
+        ...typed('MAYA_OLD'),
+        id,
+      });
       for (const gone of [null, link('SAM'), typed('NOBODY')]) {
         expect(await currentCode(headers(gone), app)).toBeNull();
       }
@@ -393,6 +400,7 @@ describe('the price block’s code (design 7.2)', () => {
         game: HORROR,
         terms: gameTerms('horror'),
         code,
+        notify: { botCheck: null, again: false },
         links: storeLinks,
       }),
     );

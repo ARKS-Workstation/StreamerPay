@@ -1,0 +1,36 @@
+/* The page behind a notify-me confirmation link: one narrow column, no card. Tokens only (2.5). */
+.column {
+  display: grid;
+  gap: var(--sp-space-24);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--sp-space-96) var(--sp-space-16);
+}
+
+.intro {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.intro h1,
+.intro p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.done {
+  margin-block-end: var(--sp-space-8);
+  color: var(--sp-success);
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+.quiet strong {
+  color: var(--sp-text);
+  font-weight: 600;
+}

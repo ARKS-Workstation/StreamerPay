@@ -21,6 +21,8 @@ export interface E2eState {
   youtubeOrigin: string;
   /** The stand-in for the public `assets` bucket (`support/mock-assets.ts`). */
   assetsOrigin: string;
+  /** The stand-in for Cloudflare Turnstile (`support/mock-turnstile.ts`). */
+  turnstileOrigin: string;
 }
 
 /**

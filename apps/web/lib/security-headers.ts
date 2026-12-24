@@ -34,6 +34,8 @@ export const EMAIL_FONT_HEADERS: readonly { key: string; value: string }[] = [
 export interface PolicyOpening {
   /** Where a game page's trailer and its captions come from: the `assets` bucket. */
   media?: string | null;
+  /** Where the bot check's script and its frame come from, on a page with a form it protects. */
+  botCheck?: string | null;
 }
 
 /**
@@ -42,20 +44,25 @@ export interface PolicyOpening {
  * post only to us, and every redirect of a form's submission stays with us too: `/join`'s press
  * ends on our own `/join/go` page, which moves on to the platform's sign-in. Pictures from the
  * `assets` bucket come through our own image address, so only a trailer needs an opening.
+ *
+ * The bot check's script is one that our own script adds, which 'strict-dynamic' lets run by itself;
+ * naming its origin is for browsers too old to know that word.
  */
 export function contentSecurityPolicy(
   nonce: string,
   development: boolean,
   opening: PolicyOpening = {},
 ): string {
+  const { media, botCheck } = opening;
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}${botCheck ? ` ${botCheck}` : ''}`,
     // In development Next.js injects styles from script, which a nonce cannot cover; a browser
     // ignores 'unsafe-inline' wherever a nonce is listed, so development lists none.
     development ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' blob: data:",
-    ...(opening.media ? [`media-src 'self' ${opening.media}`] : []),
+    ...(media ? [`media-src 'self' ${media}`] : []),
+    ...(botCheck ? [`frame-src 'self' ${botCheck}`] : []),
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",

@@ -19,20 +19,26 @@ describe('the shared rate limiter (plan 3.10)', () => {
 
   it('refuses a request over the limit until the window ends, and says how long to wait', async () => {
     const rl = limiter();
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       expect(
-        await rl.check('notify_me', { ip: '203.0.113.7' }, at('2027-01-01T10:15:00Z')),
+        await rl.check('notify_me.counted', { ip: '203.0.113.7' }, at('2027-01-01T10:15:00Z')),
       ).toEqual({ allowed: true });
     }
-    expect(await rl.check('notify_me', { ip: '203.0.113.7' }, at('2027-01-01T10:20:00Z'))).toEqual({
+    expect(
+      await rl.check('notify_me.counted', { ip: '203.0.113.7' }, at('2027-01-01T10:20:00Z')),
+    ).toEqual({
       allowed: false,
       retryAfterSeconds: 2400,
     });
     // Another address, or the next window, is not affected.
-    expect(await rl.check('notify_me', { ip: '203.0.113.8' }, at('2027-01-01T10:20:00Z'))).toEqual({
+    expect(
+      await rl.check('notify_me.counted', { ip: '203.0.113.8' }, at('2027-01-01T10:20:00Z')),
+    ).toEqual({
       allowed: true,
     });
-    expect(await rl.check('notify_me', { ip: '203.0.113.7' }, at('2027-01-01T11:00:00Z'))).toEqual({
+    expect(
+      await rl.check('notify_me.counted', { ip: '203.0.113.7' }, at('2027-01-01T11:00:00Z')),
+    ).toEqual({
       allowed: true,
     });
   });
@@ -40,17 +46,23 @@ describe('the shared rate limiter (plan 3.10)', () => {
   it('counts every address in one IPv6 /64 as one client', async () => {
     const rl = limiter();
     const when = at('2027-01-02T10:15:00Z');
-    // A host rotating through its own /64 gets the same 10 a fresh address would.
-    for (let i = 1; i <= 10; i += 1) {
-      expect(await rl.check('notify_me', { ip: `2001:db8:7:7::${i.toString(16)}` }, when)).toEqual({
+    // A host rotating through its own /64 gets the same 20 a fresh address would.
+    for (let i = 1; i <= 20; i += 1) {
+      expect(
+        await rl.check('notify_me.counted', { ip: `2001:db8:7:7::${i.toString(16)}` }, when),
+      ).toEqual({
         allowed: true,
       });
     }
-    expect(await rl.check('notify_me', { ip: '2001:db8:7:7:ffff::1' }, when)).toMatchObject({
-      allowed: false,
-    });
+    expect(await rl.check('notify_me.counted', { ip: '2001:db8:7:7:ffff::1' }, when)).toMatchObject(
+      {
+        allowed: false,
+      },
+    );
     // The next /64 is another client.
-    expect(await rl.check('notify_me', { ip: '2001:db8:7:8::1' }, when)).toEqual({ allowed: true });
+    expect(await rl.check('notify_me.counted', { ip: '2001:db8:7:8::1' }, when)).toEqual({
+      allowed: true,
+    });
   });
 
   it('limits per account as well as per IP, and the stricter one wins', async () => {
@@ -67,9 +79,9 @@ describe('the shared rate limiter (plan 3.10)', () => {
     const rl = limiter();
     const now = at('2027-01-03T10:00:00Z');
     const results = await Promise.all(
-      Array.from({ length: 25 }, () => rl.check('notify_me', { ip: '192.0.2.10' }, now)),
+      Array.from({ length: 25 }, () => rl.check('notify_me.counted', { ip: '192.0.2.10' }, now)),
     );
-    expect(results.filter((r) => r.allowed)).toHaveLength(10);
+    expect(results.filter((r) => r.allowed)).toHaveLength(20);
   });
 
   it('stores only keyed hashes, and counts requests without a client IP together', async () => {

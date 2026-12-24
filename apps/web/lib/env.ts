@@ -7,6 +7,7 @@ import {
   serviceEnvironmentSchema,
   siteCompany,
   siteCompanyEnvironmentSchema,
+  turnstileEnvironmentSchema,
   twitchEnvironmentSchema,
   youTubeEnvironmentSchema,
   type ServiceEnvironment,
@@ -49,5 +50,6 @@ export function checkWebStartup(
   loadEnvironment(googleEnvironmentSchema, { ...env });
   loadEnvironment(youTubeEnvironmentSchema, { ...env });
   loadEnvironment(assetsEnvironmentSchema, { ...env });
+  loadEnvironment(turnstileEnvironmentSchema, { ...env });
   loadKeyrings(env);
 }

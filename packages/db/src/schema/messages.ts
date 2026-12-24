@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
+import { notifySignups } from './monitoring';
 import { creators, users } from './people';
 
 /** Typed views of the lead and message tables created by migrations/0009_leads_messages.sql. */
@@ -125,6 +126,10 @@ export const messages = pgTable('messages', {
   recipient: text('recipient').notNull(),
   creatorId: uuid('creator_id').references(() => creators.id),
   leadId: uuid('lead_id').references(() => leads.id),
+  /** 0037: the sign-up it is about; deleting that takes it along. */
+  notifySignupId: uuid('notify_signup_id').references(() => notifySignups.id, {
+    onDelete: 'cascade',
+  }),
   kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
   sequenceStep: smallint('sequence_step'),
   templateId: text('template_id').notNull(),

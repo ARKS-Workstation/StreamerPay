@@ -2,7 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { CODE_COOKIE_NAME } from '@sp/domain';
 
 import { expectNoAxeViolations } from './support/axe';
+import { newCreator } from './support/creator';
 import { withAdmin } from './support/db';
+import { CHANGES_GAMES } from './support/tags';
 
 /**
  * Creator codes in links and in the price block (plan 6.1 step 1, 6.2, T9 to T11, design 7.2) in a
@@ -26,13 +28,16 @@ const address = (page: Page) => {
   return `${pathname}${search}${hash}`;
 };
 
-/** MAYA applies at $26.99, and there is no field that anything could fill with another code. */
+/**
+ * MAYA applies at $26.99, and there is no field that anything could fill with another code: the
+ * notify-me form's own is for an address.
+ */
 async function expectMaya(page: Page, off = '$26.99'): Promise<void> {
   await expect(block(page)).toContainText('Code MAYA · 10% off');
   await expect(block(page).locator('[data-price]')).toHaveText(off);
   await expect(removeCode(page)).toBeVisible();
   await expect(page.getByText('Have a creator code?')).toHaveCount(0);
-  await expect(page.locator('main input:not([type="hidden"])')).toHaveCount(0);
+  await expect(page.locator('main input:not([type="hidden"], [type="email"])')).toHaveCount(0);
 }
 
 test('a streamer’s link applies its code, and its address keeps it (T10)', async ({ page }) => {
@@ -67,30 +72,34 @@ test('a streamer’s link applies its code, and its address keeps it (T10)', asy
   await expect(block(page).locator('s')).toHaveText('$9.99');
 });
 
-test('the code’s price is on the cards once a game is on sale (T9)', async ({ page }) => {
-  await withAdmin((sql) => sql`UPDATE games SET status = 'on_sale' WHERE slug = 'szr'`);
-  try {
-    await page.goto('/games/szr?code=MAYA_OLD');
-    await expect(block(page)).toContainText('Code MAYA_OLD · 10% off');
-    await page.goto('/');
-    const card = page.locator('#games a[data-game="szr"]');
-    await expect(card.locator('s')).toHaveText('$12.99');
-    await expect(card.locator('[data-price]')).toHaveText('$11.69');
-    // Struck out in text-3, before the price that is paid.
-    const colours = await card.evaluate((el) => {
-      const probe = document.createElement('i');
-      probe.style.color = 'var(--sp-text-3)';
-      el.append(probe);
-      const list = el.querySelector('s');
-      return [list && getComputedStyle(list).color, getComputedStyle(probe).color];
-    });
-    expect(colours[0]).toBe(colours[1]);
-    // A game that is not on sale yet shows no price at all.
-    await expect(page.locator('#games a[data-game="horror"] [data-price]')).toHaveCount(0);
-  } finally {
-    await withAdmin((sql) => sql`UPDATE games SET status = 'announced' WHERE slug = 'szr'`);
-  }
-});
+test(
+  'the code’s price is on the cards once a game is on sale (T9)',
+  { tag: CHANGES_GAMES },
+  async ({ page }) => {
+    await withAdmin((sql) => sql`UPDATE games SET status = 'on_sale' WHERE slug = 'szr'`);
+    try {
+      await page.goto('/games/szr?code=MAYA_OLD');
+      await expect(block(page)).toContainText('Code MAYA_OLD · 10% off');
+      await page.goto('/');
+      const card = page.locator('#games a[data-game="szr"]');
+      await expect(card.locator('s')).toHaveText('$12.99');
+      await expect(card.locator('[data-price]')).toHaveText('$11.69');
+      // Struck out in text-3, before the price that is paid.
+      const colours = await card.evaluate((el) => {
+        const probe = document.createElement('i');
+        probe.style.color = 'var(--sp-text-3)';
+        el.append(probe);
+        const list = el.querySelector('s');
+        return [list && getComputedStyle(list).color, getComputedStyle(probe).color];
+      });
+      expect(colours[0]).toBe(colours[1]);
+      // A game that is not on sale yet shows no price at all.
+      await expect(page.locator('#games a[data-game="horror"] [data-price]')).toHaveCount(0);
+    } finally {
+      await withAdmin((sql) => sql`UPDATE games SET status = 'announced' WHERE slug = 'szr'`);
+    }
+  },
+);
 
 test('“Remove code” takes it off by keyboard, and it stays off (T11)', async ({ page }) => {
   await page.goto('/games/horror?code=MAYA');
@@ -205,21 +214,16 @@ test('a link with an unknown or suspended code says so and changes nothing (6.2)
 });
 
 test('a code stops applying when its streamer is suspended (6.2)', async ({ page }) => {
-  const set = (status: string) =>
-    withAdmin((sql) => sql`UPDATE creators SET status = ${status} WHERE handle = 'alex'`);
-  await page.goto('/games/horror?code=ALEX');
-  await expect(block(page)).toContainText('Code ALEX · 10% off');
-  await set('suspended');
-  try {
-    await page.goto('/games/horror');
-    await expect(block(page).locator('[data-price]')).toHaveText('$29.99');
-    await expect(block(page).locator('s')).toHaveCount(0);
-    // And it holds no place against another link.
-    await page.goto('/games/horror?code=MAYA');
-    await expectMaya(page);
-  } finally {
-    await set('active');
-  }
+  const { creatorId, code } = await newCreator();
+  await page.goto(`/games/horror?code=${code}`);
+  await expect(block(page)).toContainText(`Code ${code} · 10% off`);
+  await withAdmin((sql) => sql`UPDATE creators SET status = 'suspended' WHERE id = ${creatorId}`);
+  await page.goto('/games/horror');
+  await expect(block(page).locator('[data-price]')).toHaveText('$29.99');
+  await expect(block(page).locator('s')).toHaveCount(0);
+  // And it holds no place against another link.
+  await page.goto('/games/horror?code=MAYA');
+  await expectMaya(page);
 });
 
 test('works without JavaScript', async ({ browser }) => {

@@ -12,7 +12,8 @@ type SentryEvent = Sentry.ErrorEvent;
 
 /**
  * Removes what must not leave our servers (plan 3.6, 9.7, privacy rules): cookies, authorization
- * headers, the user's IP address, and the tokens in `/o`, `/join` and `/unsubscribe` URLs.
+ * headers, the user's IP address, and the tokens in `/o`, `/join`, `/unsubscribe` and
+ * `/notify/confirm` URLs.
  */
 export function scrubEvent(event: SentryEvent): SentryEvent {
   const request = event.request;
@@ -33,14 +34,14 @@ export function scrubEvent(event: SentryEvent): SentryEvent {
 }
 
 /**
- * `/o#<token>`, `/o/<token>`, `/join?ref=...` and the unsubscribe pages' `?t=<token>` keep their
- * path but lose the token.
+ * `/o#<token>`, `/o/<token>`, `/join?ref=...` and the `?t=<token>` of the unsubscribe pages and
+ * the notify-me confirmation keep their path but lose the token.
  */
 export function redactTokenUrl(url: string): string {
   return url
     .replace(/(\/o)([#/?][^\s]*)?$/, '$1[redacted]')
     .replace(/(\/join)(\?[^\s#]*)?/, '$1[redacted]')
-    .replace(/(\/unsubscribe(?:\/[a-z-]+)*)(\?[^\s#]*)?/, '$1[redacted]');
+    .replace(/(\/unsubscribe(?:\/[a-z-]+)*|\/notify\/confirm)(\?[^\s#]*)?/, '$1[redacted]');
 }
 
 /** Starts Sentry when a DSN is set; returns whether it started. */

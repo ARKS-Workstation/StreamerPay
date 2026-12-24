@@ -90,10 +90,33 @@ export async function emailPreferences(
 }
 
 /**
+ * Takes an address off every notify-me list it is on, or puts it back: the lists' one record of
+ * who still wants the launch email (9.5). Confirming a sign-up later puts it back on that list.
+ */
+async function markNotifySignups(
+  tx: postgres.TransactionSql,
+  normalized: string,
+  wanted: boolean,
+  now: Date,
+): Promise<void> {
+  if (wanted) {
+    await tx`
+      UPDATE notify_signups SET unsubscribed_at = NULL
+      WHERE email_normalized = ${normalized} AND unsubscribed_at IS NOT NULL
+    `;
+    return;
+  }
+  await tx`
+    UPDATE notify_signups SET unsubscribed_at = ${now}
+    WHERE email_normalized = ${normalized} AND confirmed_at IS NOT NULL AND unsubscribed_at IS NULL
+  `;
+}
+
+/**
  * Unsubscribes an address from every kind of mail with a switch (plan 3.7, 11.2, AT-42), in one
  * transaction: a suppression (`unsubscribe`, kept if a stricter one is there), every switch off,
- * and the lead's sequence stopped. Receipts and payout notices still go (`sendPolicy`). Doing it
- * twice changes nothing more.
+ * the lead's sequence stopped, and off the notify-me lists. Receipts and payout notices still go
+ * (`sendPolicy`). Doing it twice changes nothing more.
  */
 export async function unsubscribeAddress(
   sql: postgres.Sql,
@@ -125,9 +148,13 @@ export async function unsubscribeWithin(
     UPDATE leads SET status = 'unsubscribed'
     WHERE email_normalized = ${normalized} AND status IN ('imported', 'in_sequence', 'engaged')
   `;
+  await markNotifySignups(tx, normalized, false, input.now);
 }
 
-/** Saves an address's switches from the preferences page; true turns a kind back on. */
+/**
+ * Saves an address's switches from the preferences page; true turns a kind back on. "News and
+ * invitations" covers the notify-me lists too.
+ */
 export async function saveEmailPreferences(
   sql: postgres.Sql,
   email: string,
@@ -135,11 +162,14 @@ export async function saveEmailPreferences(
   now: Date,
 ): Promise<void> {
   const normalized = normalizeEmail(email);
-  await sql`
-    INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
-    VALUES (${normalized}, ${choices.lead_mail}, ${choices.nudges}, ${choices.recaps}, ${now})
-    ON CONFLICT (email_normalized) DO UPDATE
-    SET lead_mail = excluded.lead_mail, nudges = excluded.nudges, recaps = excluded.recaps,
-        updated_at = excluded.updated_at
-  `;
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO email_preferences (email_normalized, lead_mail, nudges, recaps, updated_at)
+      VALUES (${normalized}, ${choices.lead_mail}, ${choices.nudges}, ${choices.recaps}, ${now})
+      ON CONFLICT (email_normalized) DO UPDATE
+      SET lead_mail = excluded.lead_mail, nudges = excluded.nudges, recaps = excluded.recaps,
+          updated_at = excluded.updated_at
+    `;
+    await markNotifySignups(tx, normalized, choices.lead_mail, now);
+  });
 }

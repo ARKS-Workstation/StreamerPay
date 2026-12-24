@@ -90,6 +90,11 @@ services:
       - key: SEALING_KEYS
         type: SECRET
         scope: RUN_TIME
+      # The bot check on the notify-me form (plan 3.10): the owners' Turnstile widget. The site key
+      # is public, but it is set with its secret.
+      - key: TURNSTILE_SITE_KEY
+        type: SECRET
+        scope: RUN_TIME
       - key: TURNSTILE_SECRET_KEY
         type: SECRET
         scope: RUN_TIME

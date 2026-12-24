@@ -1,9 +1,13 @@
+import { isTurnstileTestKey, TURNSTILE_ORIGIN } from '@sp/config';
+
 /**
  * Server-side Cloudflare Turnstile check (plan 3.10) for the notify-me and email-code forms. The
  * secret comes only from the environment. Every token is checked with Cloudflare once: a token is
  * single-use, and a second check reports it as spent.
  */
-export const TURNSTILE_SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const siteverifyUrl = (origin: string) => `${origin.replace(/\/+$/, '')}/turnstile/v0/siteverify`;
+
+export const TURNSTILE_SITEVERIFY_URL = siteverifyUrl(TURNSTILE_ORIGIN);
 
 /** Cloudflare's published test secrets: always pass, always fail, and "token already spent". */
 export const TURNSTILE_TEST_SECRETS = {
@@ -23,10 +27,15 @@ export interface TurnstileOptions {
   secret: string;
   /** The client's IP, if known; Cloudflare uses it as an extra signal. */
   remoteIp?: string | null;
-  /** The widget's action name, when the form sets one. */
+  /** The widget's action name, when the form sets one. Not asked of a published test secret. */
   expectedAction?: string;
-  /** Our own hostname, so a token minted on another site is refused. */
+  /**
+   * Our own hostname, so a token minted on another site is refused. A published test secret names
+   * example.com and no action, whichever widget the token came from, so it is not asked of one.
+   */
   expectedHostname?: string;
+  /** Default `TURNSTILE_ORIGIN`; the UI checks point it at their stand-in. */
+  origin?: string;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
 }
@@ -61,7 +70,8 @@ export async function verifyTurnstile(
 
   let answer: SiteverifyAnswer;
   try {
-    const response = await (options.fetch ?? globalThis.fetch)(TURNSTILE_SITEVERIFY_URL, {
+    const url = siteverifyUrl(options.origin ?? TURNSTILE_ORIGIN);
+    const response = await (options.fetch ?? globalThis.fetch)(url, {
       method: 'POST',
       body,
       signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
@@ -80,10 +90,15 @@ export async function verifyTurnstile(
     if (codes.includes('internal-error')) return { success: false, reason: 'unavailable' };
     return { success: false, reason: 'invalid' };
   }
-  if (options.expectedAction && answer.action !== options.expectedAction)
-    return { success: false, reason: 'mismatch' };
-  if (options.expectedHostname && answer.hostname !== options.expectedHostname)
-    return { success: false, reason: 'mismatch' };
+  if (!isTurnstileTestKey(options.secret)) {
+    const { expectedAction, expectedHostname } = options;
+    if (
+      (expectedAction && answer.action !== expectedAction) ||
+      (expectedHostname && answer.hostname !== expectedHostname)
+    ) {
+      return { success: false, reason: 'mismatch' };
+    }
+  }
   return {
     success: true,
     ...(answer.hostname ? { hostname: answer.hostname } : {}),

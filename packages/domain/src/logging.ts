@@ -87,6 +87,9 @@ export function secretScrubber(
       // a licence token is one.
       .replace(OPAQUE_TOKEN_PATTERN, '[redacted]')
       .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[redacted]')
+      // The tokens in links: unsubscribe's and a lead's (`?t=<version>.<sealed claims>`), and the
+      // notify-me confirmation's (`?t=<secret>`).
+      .replace(/([?&]t=)(?:\d{1,4}\.)?[A-Za-z0-9_-]{40,}/g, '$1[redacted]')
       .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@"]+@/gi, '$1[redacted]@')
       .replace(
         /"((?:[A-Za-z0-9_]*(?:_KEY|_KEYS|SECRET|Secret|secret|PASSWORD|Password|password|TOKEN|Token|token))|key|keys)":"(?:[^"\\]|\\.)*"/g,

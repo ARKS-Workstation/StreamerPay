@@ -136,6 +136,9 @@ describe('web start-up checks (instrumentation)', () => {
     GOOGLE_CLIENT_ID: '123456789012-abcdef0123.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'google-client-secret-0000',
     YOUTUBE_API_KEY: 'youtube-key-000000000000',
+    // The bot check on the notify-me form (plan 3.10).
+    TURNSTILE_SITE_KEY: '0x4AAAAAAA000000000000',
+    TURNSTILE_SECRET_KEY: '0x4AAAAAAA00000000000000000000000',
   };
   const without = (name: keyof typeof complete) =>
     Object.fromEntries(Object.entries(complete).filter(([key]) => key !== name));
@@ -157,6 +160,8 @@ describe('web start-up checks (instrumentation)', () => {
     ['TWITCH_CLIENT_ID', /TWITCH_CLIENT_ID/],
     ['GOOGLE_CLIENT_ID', /GOOGLE_CLIENT_ID/],
     ['YOUTUBE_API_KEY', /YOUTUBE_API_KEY/],
+    ['TURNSTILE_SITE_KEY', /TURNSTILE_SITE_KEY/],
+    ['TURNSTILE_SECRET_KEY', /TURNSTILE_SECRET_KEY/],
   ] as const)('stops the server without %s', (name, message) => {
     expect(() => checkWebStartup(without(name))).toThrow(message);
   });

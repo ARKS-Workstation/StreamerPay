@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { moneyPitch } from '../storefront/pitch';
 import { expectNoAxeViolations } from './support/axe';
 import { withAdmin } from './support/db';
+import { CHANGES_GAMES } from './support/tags';
 
 /**
  * The storefront home (design 7.3, 7.2 Game card) in a browser, on the real server and database:
@@ -16,9 +17,6 @@ const PHONE = { width: 375, height: 812 };
 const SLUGS = ['horror', 'cozy', 'szr'];
 
 const cards = (page: Page) => page.locator('#games li > a');
-
-// One test puts a game on sale that the others read as coming soon: one at a time, in order.
-test.describe.configure({ mode: 'default' });
 
 test('shows the line, the three games before launch, and the pitch with its one button', async ({
   page,
@@ -123,29 +121,33 @@ test('stacks the cards on a phone', async ({ page }) => {
   expect([...tops].sort((a, b) => a - b)).toEqual(tops);
 });
 
-test('shows the price and the platforms once a game is on sale', async ({ page }) => {
-  await withAdmin(
-    (sql) =>
-      sql`UPDATE games SET status = 'on_sale', platforms = ARRAY['windows', 'mac'] WHERE slug = 'cozy'`,
-  );
-  try {
-    await page.setViewportSize(DESKTOP);
-    await page.goto('/');
-    const cozy = page.locator('#games a[data-game="cozy"]');
-    await expect(cozy.locator('[data-price]')).toHaveText('$9.99');
-    await expect(cozy.locator('[data-price]')).toHaveClass(/t-mono/);
-    await expect(cozy.getByText('Coming soon')).toHaveCount(0);
-    await expect(cozy.getByRole('img', { name: 'macOS' })).toBeVisible();
-    await expect(
-      page.locator('#games a[data-game="horror"]').getByText('Coming soon'),
-    ).toBeVisible();
-  } finally {
+test(
+  'shows the price and the platforms once a game is on sale',
+  { tag: CHANGES_GAMES },
+  async ({ page }) => {
     await withAdmin(
       (sql) =>
-        sql`UPDATE games SET status = 'announced', platforms = ARRAY['windows'] WHERE slug = 'cozy'`,
+        sql`UPDATE games SET status = 'on_sale', platforms = ARRAY['windows', 'mac'] WHERE slug = 'cozy'`,
     );
-  }
-});
+    try {
+      await page.setViewportSize(DESKTOP);
+      await page.goto('/');
+      const cozy = page.locator('#games a[data-game="cozy"]');
+      await expect(cozy.locator('[data-price]')).toHaveText('$9.99');
+      await expect(cozy.locator('[data-price]')).toHaveClass(/t-mono/);
+      await expect(cozy.getByText('Coming soon')).toHaveCount(0);
+      await expect(cozy.getByRole('img', { name: 'macOS' })).toBeVisible();
+      await expect(
+        page.locator('#games a[data-game="horror"]').getByText('Coming soon'),
+      ).toBeVisible();
+    } finally {
+      await withAdmin(
+        (sql) =>
+          sql`UPDATE games SET status = 'announced', platforms = ARRAY['windows'] WHERE slug = 'cozy'`,
+      );
+    }
+  },
+);
 
 for (const theme of ['dark', 'light'] as const) {
   for (const [size, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE })) {

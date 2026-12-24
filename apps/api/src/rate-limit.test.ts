@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { ROUTE_LIMITS } from '@sp/config';
 import { createRateLimiter, migrate } from '@sp/db';
 import { parseKeyring, rateLimitHash } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
@@ -27,7 +28,7 @@ describe('rate limits on the api (plan 3.10)', () => {
         rateLimitHash(keyring, scope, value),
       ),
       routes: (scope) => {
-        scope.post('/t/notify', { preHandler: rateLimited('notify_me') }, async () => ({
+        scope.post('/t/crash', { preHandler: rateLimited('crash.upload') }, async () => ({
           ok: true,
         }));
       },
@@ -35,11 +36,13 @@ describe('rate limits on the api (plan 3.10)', () => {
     const send = (ip: string) =>
       app.inject({
         method: 'POST',
-        url: '/t/notify',
-        payload: { email: 'v@example.test' },
+        url: '/t/crash',
+        payload: { report: 'it stopped' },
         headers: { 'do-connecting-ip': ip, 'sec-fetch-site': 'same-origin' },
       });
-    for (let i = 0; i < 10; i += 1) expect((await send('203.0.113.7')).statusCode).toBe(200);
+    for (let i = 0; i < ROUTE_LIMITS['crash.upload'].ip.limit; i += 1) {
+      expect((await send('203.0.113.7')).statusCode).toBe(200);
+    }
     const refused = await send('203.0.113.7');
     expect(refused.statusCode).toBe(429);
     expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);

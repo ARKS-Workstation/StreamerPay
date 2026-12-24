@@ -37,8 +37,8 @@ const nextConfig: NextConfig = {
     '@sp/ledger',
     '@sp/ui',
   ],
-  // pino, Sentry and postgres.js run on the server only, from node_modules.
-  serverExternalPackages: ['pino', '@sentry/node', 'postgres'],
+  // pino, Sentry, pg-boss and postgres.js run on the server only, from node_modules.
+  serverExternalPackages: ['pino', '@sentry/node', 'pg-boss', 'postgres'],
   headers: async () => [
     { source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] },
     // Every path but the console's email previews, which our own console frames.

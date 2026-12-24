@@ -544,3 +544,49 @@ export const twitchMonitoringEnvironmentSchema = twitchEnvironmentSchema
   .superRefine(eventSubSecretInProduction);
 
 export type TwitchMonitoringEnvironment = z.infer<typeof twitchMonitoringEnvironmentSchema>;
+/** Where Cloudflare serves Turnstile's widget and checks its tokens. */
+export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
+/** Cloudflare's published test keys (`1x…`, `2x…`, `3x…`): real ones start with `0x`. */
+export const isTurnstileTestKey = (key: string): boolean => /^[123]x0{8}/.test(key);
+
+/**
+ * Cloudflare Turnstile (plan 3.10), the bot check on the notify-me form: the widget's site key,
+ * which every visitor's browser gets, and its secret, both from the owners' Cloudflare account.
+ * Required in production, which refuses the published test keys, since they let anybody through;
+ * elsewhere, unset makes the form say that sign-ups are not open. `TURNSTILE_ORIGIN` points the
+ * widget's script and the check at the UI checks' stand-in; never in production.
+ */
+export const turnstileEnvironmentSchema = z
+  .object({
+    APP_ENV: appEnv,
+    TURNSTILE_SITE_KEY: z
+      .string()
+      .regex(/^[0-9]x[A-Za-z0-9_-]{10,100}$/, 'a Turnstile site key')
+      .optional(),
+    TURNSTILE_SECRET_KEY: z
+      .string()
+      .regex(/^[0-9]x[A-Za-z0-9_-]{20,200}$/, 'a Turnstile secret key')
+      .optional(),
+    TURNSTILE_ORIGIN: standInOrigin,
+  })
+  .superRefine(
+    platformRules({
+      id: 'TURNSTILE_SITE_KEY',
+      secret: 'TURNSTILE_SECRET_KEY',
+      origins: ['TURNSTILE_ORIGIN'],
+    }),
+  )
+  .superRefine((env, context) => {
+    if (env.APP_ENV !== 'production') return;
+    for (const name of ['TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'] as const) {
+      if (!isTurnstileTestKey(env[name] ?? '')) continue;
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: 'a published test key, which lets anybody through',
+      });
+    }
+  });
+
+export type TurnstileEnvironment = z.infer<typeof turnstileEnvironmentSchema>;

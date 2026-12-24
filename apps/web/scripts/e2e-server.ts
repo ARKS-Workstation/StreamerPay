@@ -22,6 +22,7 @@ import postgres from 'postgres';
 
 import { HORROR_MEDIA, startMockAssets } from '../e2e/support/mock-assets';
 import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google';
+import { MOCK_TURNSTILE, startMockTurnstile } from '../e2e/support/mock-turnstile';
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
 import { MOCK_YOUTUBE_KEY, startMockYouTube } from '../e2e/support/mock-youtube';
 import {
@@ -45,6 +46,8 @@ const google = await startMockGoogle(port + 51);
 const youtube = await startMockYouTube(port + 52);
 // The `assets` bucket's stand-in (M1a.29a): the horror game's pictures and trailer.
 const assets = await startMockAssets(port + 53);
+// Cloudflare Turnstile's (M1a.31): the bot check on the notify-me form.
+const turnstile = await startMockTurnstile(port + 54);
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -68,6 +71,7 @@ async function cleanUp(): Promise<void> {
   google.server.close();
   youtube.server.close();
   assets.server.close();
+  turnstile.server.close();
   if (cluster) {
     await cluster.stop();
     return;
@@ -174,6 +178,7 @@ async function prepare(): Promise<string> {
       googleOrigin: google.origin,
       youtubeOrigin: youtube.origin,
       assetsOrigin: assets.origin,
+      turnstileOrigin: turnstile.origin,
     };
   } finally {
     await sql.end();
@@ -211,6 +216,9 @@ const next = spawn(
       YOUTUBE_API_ORIGIN: youtube.origin,
       ASSETS_ORIGIN: assets.origin,
       E2E_NO_DEV_BADGE: '1',
+      TURNSTILE_SITE_KEY: MOCK_TURNSTILE.siteKey,
+      TURNSTILE_SECRET_KEY: MOCK_TURNSTILE.secret,
+      TURNSTILE_ORIGIN: turnstile.origin,
       TRUSTED_PROXY_HEADER: E2E_IP_HEADER,
     },
   },

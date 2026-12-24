@@ -249,6 +249,60 @@
   color: var(--sp-text-2);
 }
 
+/* The notify-me form (7.2), as wide as the column on a desktop: the field, the button, the consent. */
+.notify {
+  width: 100%;
+  max-width: 384px;
+}
+
+.notifyForm {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+/* What leads here brings the field and its label into view. */
+.notifyForm input[name='email'],
+.notifySent p[id] {
+  scroll-margin-block-start: var(--sp-space-96);
+}
+
+.notify p {
+  margin: 0;
+}
+
+.consent,
+.notifySentTo {
+  color: var(--sp-text-2);
+  text-wrap: pretty;
+}
+
+/* What takes the form's place: read from, not pressed, so the focus it takes draws no ring. */
+.notifySent {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+.notifySent p:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.notifySentIcon {
+  color: var(--sp-success);
+}
+
+.notifySentTo strong {
+  color: var(--sp-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Its words line up with the message's; the ghost's own edge reaches out on hover. */
+.notifySent button {
+  margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
+}
+
 /* Under the hero: each part on its own 1px rule, its name left and what it says right. */
 .sections {
   padding-block-end: var(--sp-space-48);

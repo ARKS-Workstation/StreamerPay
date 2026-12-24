@@ -1,7 +1,6 @@
 import type { GamePicture } from '@sp/db';
 import { gamePath } from '@sp/domain';
 import { PlatformMark, type GamePlatform } from '@sp/ui/components';
-import Link from 'next/link';
 
 import { assetUrl } from '../lib/assets';
 import { Picture } from './picture';
@@ -29,10 +28,13 @@ export interface GameCardProps {
  * whole card is one link to the game page, so the focus ring wraps it, and it lifts under a
  * pointer. Until the key art arrives (M1a.40) the capsule is a quiet placeholder: the title over a
  * 2px rule in the game's colour (design 3.3).
+ *
+ * A plain link, not the router's: a game's page may load its trailer and the bot check from
+ * elsewhere, which only the policy it is itself opened with allows (proxy.ts).
  */
 export function GameCard({ slug, title, preLaunch, price, platforms, capsule }: GameCardProps) {
   return (
-    <Link href={gamePath(slug)} className={`${styles.card} sp-lift`} data-game={slug}>
+    <a href={gamePath(slug)} className={`${styles.card} sp-lift`} data-game={slug}>
       {capsule && assetUrl(capsule.file) ? (
         // The name is right below, so the picture is decoration here (design 11).
         <div className={styles.capsule}>
@@ -67,6 +69,6 @@ export function GameCard({ slug, title, preLaunch, price, platforms, capsule }: 
           ))}
         </p>
       </div>
-    </Link>
+    </a>
   );
 }

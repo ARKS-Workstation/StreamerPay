@@ -77,7 +77,13 @@ async function render(
   vi.stubEnv('ASSETS_ORIGIN', assets ?? '');
   const { GamePage } = await import('./storefront/game-page');
   return renderToStaticMarkup(
-    createElement(GamePage, { game, terms: gameTerms(game.slug), code, links }),
+    createElement(GamePage, {
+      game,
+      terms: gameTerms(game.slug),
+      code,
+      notify: { botCheck: null, again: false },
+      links,
+    }),
   );
 }
 
@@ -118,13 +124,22 @@ describe('the game page (design 7.3)', () => {
             game: (slug) => `/of/${slug}`,
             applyCode: '/of/apply',
             removeCode: '/of/remove',
+            notify: '/of/notify',
+            privacy: '/of/privacy',
           },
         },
       );
       expect(html, status).not.toMatch(/streamerpay/i);
-      const addresses = [...html.matchAll(/(?:href|action|value)="([^"]+)"/g)].map(([, to]) => to);
+      const addresses = [...html.matchAll(/ (?:href|action|name="returnTo" value)="([^"]+)"/g)].map(
+        ([, to]) => to,
+      );
+      const code = ['/of/apply', '/of/horror'];
       expect(addresses, status).toEqual(
-        status === 'retired' ? ['https://games.example/all'] : ['/of/apply', '/of/horror'],
+        {
+          announced: [...code, '/of/notify', '/of/privacy', '#notify-email'],
+          on_sale: code,
+          retired: ['https://games.example/all'],
+        }[status],
       );
     }
   });

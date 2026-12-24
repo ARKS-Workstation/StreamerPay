@@ -17,6 +17,7 @@ const SAMPLES = [
   'note-link-fix',
   'code',
   'confirm-opt-in',
+  'confirm-on-the-list',
   'confirm-bank-change',
   'confirm-security',
   'founder-digest',

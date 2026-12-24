@@ -76,6 +76,10 @@ export interface StoreLinks {
   applyCode: string;
   /** Where "Remove code" is posted. */
   removeCode: string;
+  /** Where the notify-me form is posted. */
+  notify: string;
+  /** What happens to an address typed there. */
+  privacy: string;
 }
 
 export const storeLinks: StoreLinks = {
@@ -83,4 +87,6 @@ export const storeLinks: StoreLinks = {
   game: gamePath,
   applyCode: '/code/apply',
   removeCode: '/code/remove',
+  notify: '/notify',
+  privacy: '/privacy',
 };

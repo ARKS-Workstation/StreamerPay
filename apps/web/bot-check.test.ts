@@ -1,0 +1,141 @@
+import { TURNSTILE_ORIGIN } from '@sp/config';
+import { migrate } from '@sp/db';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import { NextRequest } from 'next/server';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { contentSecurityPolicy } from './lib/security-headers';
+
+/**
+ * The bot check's script and frame come from Cloudflare (plan 3.10), so the content security policy
+ * opens for them, on the pages that have a form it protects and on no other. Through the real
+ * proxy, as the app role.
+ */
+describe('the policy of a page with the notify-me form', () => {
+  const db = useTestDatabase();
+  const appUrl = () => {
+    const url = new URL(db.url);
+    url.searchParams.set('options', '-c role=sp_app');
+    return url.toString();
+  };
+  const clients: { end(options: { timeout: number }): Promise<void> }[] = [];
+
+  beforeAll(async () => {
+    await migrate(db.url);
+  }, DATABASE_HOOK_TIMEOUT_MS);
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  afterAll(async () => {
+    await Promise.all(clients.map((client) => client.end({ timeout: 5 })));
+  });
+
+  /** The web app with these settings; returns what it says at a path, its nonce written as `n`. */
+  async function server(env: Record<string, string> = {}) {
+    vi.resetModules();
+    for (const [name, value] of Object.entries({
+      APP_ENV: 'test',
+      LOG_LEVEL: 'fatal',
+      DATABASE_URL: appUrl(),
+      TURNSTILE_SITE_KEY: '0x4AAAAAAA000000000000',
+      TURNSTILE_SECRET_KEY: '0x4AAAAAAA00000000000000000000000',
+      ...env,
+    })) {
+      vi.stubEnv(name, value);
+    }
+    const { proxy } = await import('./proxy');
+    clients.push((await import('./lib/db')).webSql());
+    return async (path: string, method = 'GET') => {
+      const response = await proxy(
+        new NextRequest(`https://streamerpay.example${path}`, { method }),
+      );
+      const said = response.headers.get('content-security-policy') ?? '';
+      // The page reads the nonce from the same policy on its own request.
+      const inside = response.headers.get('x-middleware-request-content-security-policy');
+      if (inside !== null) expect(inside).toBe(said);
+      return said.replace(/'nonce-[^']+'/g, "'nonce-n'");
+    };
+  }
+  const plain = contentSecurityPolicy('n', false);
+
+  it('opens for the script and its frame, and for nothing else of theirs', async () => {
+    const policy = await server();
+    const opened = await policy('/games/horror?code=MAYA');
+    const directives = (csp: string) =>
+      new Map(csp.split('; ').map((one) => [one.split(' ')[0], one]));
+    expect(directives(opened).get('script-src')).toBe(
+      `${directives(plain).get('script-src')} ${TURNSTILE_ORIGIN}`,
+    );
+    expect(directives(opened).get('frame-src')).toBe(`frame-src 'self' ${TURNSTILE_ORIGIN}`);
+    // Take those two away and it is the policy every page has.
+    expect(
+      opened
+        .replace(` ${TURNSTILE_ORIGIN};`, ';')
+        .replace(` frame-src 'self' ${TURNSTILE_ORIGIN};`, ''),
+    ).toBe(plain);
+    for (const path of ['/games/cozy', '/games/SZR/']) {
+      expect(await policy(path), path).toBe(opened);
+    }
+  });
+
+  it('keeps every other page as it was', async () => {
+    const policy = await server();
+    for (const path of [
+      '/',
+      '/games',
+      '/games/nope',
+      '/games/horror/preview',
+      '/c/maya',
+      '/join',
+      '/dashboard',
+      '/console',
+      '/notify/confirm?t=x',
+      '/unsubscribe?t=x',
+      '/privacy',
+    ]) {
+      expect(await policy(path), path).toBe(plain);
+    }
+    // A post that is refused for coming from elsewhere says no more than that either.
+    expect(await policy('/games/horror', 'POST')).toBe(plain);
+  });
+
+  it('closes again when the game launches, and when it leaves the store', async () => {
+    const policy = await server();
+    try {
+      for (const status of ['on_sale', 'retired']) {
+        await db.sql`UPDATE games SET status = ${status} WHERE slug = 'horror'`;
+        expect(await policy('/games/horror'), status).toBe(plain);
+        expect(await policy('/games/cozy'), status).toContain(TURNSTILE_ORIGIN);
+      }
+    } finally {
+      await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+    }
+  });
+
+  it('stays closed with no keys, and when the database does not answer', async () => {
+    const without = await server({ TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' });
+    expect(await without('/games/horror')).toBe(plain);
+    const alone = await server({ DATABASE_URL: 'postgres://nobody@127.0.0.1:1/none' });
+    expect(await alone('/games/horror')).toBe(plain);
+  });
+
+  it('follows the UI checks’ stand-in, which production refuses', async () => {
+    const policy = await server({ TURNSTILE_ORIGIN: 'http://localhost:3154/' });
+    expect(await policy('/games/horror')).toContain("frame-src 'self' http://localhost:3154;");
+    expect(await policy('/games/horror')).not.toContain(TURNSTILE_ORIGIN);
+    const { botCheckWidget } = await import('./lib/bot-check');
+    expect(botCheckWidget()).toEqual({
+      siteKey: '0x4AAAAAAA000000000000',
+      script: 'http://localhost:3154/turnstile/v0/api.js?render=explicit',
+    });
+  });
+
+  it('loads Cloudflare’s script from its own address, as they ask', async () => {
+    await server();
+    const { botCheckWidget } = await import('./lib/bot-check');
+    expect(botCheckWidget()?.script).toBe(
+      'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
+    );
+  });
+});

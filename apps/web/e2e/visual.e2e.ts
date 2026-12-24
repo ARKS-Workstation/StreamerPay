@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -6,6 +7,7 @@ import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../lib/creator-terms';
 import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
+import { signupLink } from './support/notify';
 import type { UnsubscribeAddress } from './support/state';
 
 /**
@@ -46,6 +48,10 @@ const PAGES: readonly {
   queue?: 'list' | 'item';
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
+  /** Once the notify-me form was sent with this address and has answered. */
+  signUp?: string;
+  /** Opened through the link of a notify-me sign-up in this state (`?t=`). */
+  notifyLink?: NotifyLinkState;
 }[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -62,6 +68,17 @@ const PAGES: readonly {
     path: '/games/horror?code=ALEX',
     only: '[data-price-block]',
   },
+  // The notify-me form (7.2) once sent, and the page its email leads to.
+  { name: 'notify-problem', path: '/games/cozy', only: '[data-notify]', signUp: 'viewer' },
+  {
+    name: 'notify-sent',
+    path: '/games/cozy',
+    only: '[data-notify]',
+    signUp: 'viewer@example.com',
+  },
+  { name: 'notify-confirm', path: '/notify/confirm', notifyLink: 'waiting' },
+  { name: 'notify-confirm-listed', path: '/notify/confirm', notifyLink: 'listed' },
+  { name: 'notify-confirm-expired', path: '/notify/confirm', notifyLink: 'expired' },
   { name: 'join', path: '/join' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
@@ -141,6 +158,9 @@ const PAGES: readonly {
 ];
 
 type ChannelCheckStep = 'link' | 'code';
+
+/** Where a notify-me sign-up's link stands: its button to press, pressed, or too old. */
+type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
 /** Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. */
 type Agreed = 'new' | 'agreed before' | 'agreed';
@@ -252,6 +272,7 @@ let inviteToken = '';
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const creators = new Map<Agreed, string>();
+const notifyLinks = new Map<NotifyLinkState, string>();
 test.beforeAll(async () => {
   await emptyQueue();
   for (const { step, id } of await withAdmin(
@@ -278,6 +299,11 @@ test.beforeAll(async () => {
                                  WHEN 'cozy' THEN ARRAY['Tiny Lanterns'] ELSE '{}' END
     `,
   );
+  // An address of its own each time; the page shows its first letter only.
+  const viewer = () => `viewer.${randomInt(1e9)}@example.com`;
+  notifyLinks.set('waiting', await signupLink(viewer()));
+  notifyLinks.set('listed', await signupLink(viewer(), { confirmed: true }));
+  notifyLinks.set('expired', await signupLink(viewer(), { hoursAgo: 25 }));
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
@@ -326,7 +352,15 @@ for (const theme of ['dark', 'light'] as const) {
         const item = shot.queue ? await fillQueue() : '';
         if (shot.after) await page.goto(shot.after);
         const address = `${path}${variant}${shot.queue === 'item' ? item : ''}`;
-        await page.goto(token ? `${path}#${token}` : `${address}${query}`);
+        await page.goto(
+          (shot.notifyLink && notifyLinks.get(shot.notifyLink)) ??
+            (token ? `${path}#${token}` : `${address}${query}`),
+        );
+        if (shot.signUp) {
+          await page.getByRole('textbox', { name: 'Email' }).fill(shot.signUp);
+          await page.keyboard.press('Enter');
+          await page.locator('[data-notify="sent"], [data-notify] [aria-invalid="true"]').waitFor();
+        }
         // The review page's email frames have rendered.
         for (const frame of shot.variantStep ? [600, 375] : []) {
           await expect(
