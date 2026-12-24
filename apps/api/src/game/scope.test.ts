@@ -476,7 +476,7 @@ describe('the scope (plan 8.1)', () => {
       sendHeartbeat: owner,
       endSession: owner,
       uploadOfflineSessions: owner,
-      sendEvents: owner,
+      sendEvents: creator,
       // Works without a licence, and never with that of another game.
       reportCrash: ['reached', 'reached', 'wrong_game', 'reached'],
       getCreatorBadge: creator,

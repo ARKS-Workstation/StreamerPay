@@ -1,4 +1,4 @@
-import { CRASH_LOG_MAX_BYTES, HEARTBEAT_SECONDS } from '@sp/config';
+import { CRASH_LOG_MAX_BYTES, HEARTBEAT_SECONDS, OFFLINE_QUEUE_DAYS } from '@sp/config';
 import { Type, type Static } from 'typebox';
 
 import {
@@ -169,7 +169,11 @@ export const GameEvent = Type.Object(
       pattern: '^[A-Za-z0-9_.-]{1,64}$',
       description: "The game's own name for the chapter or checkpoint, such as `ch3`.",
     }),
-    occurred_at: Timestamp,
+    occurred_at: described(
+      Timestamp,
+      "By the device's clock. A time that cannot be right, later than now or more than " +
+        `${OFFLINE_QUEUE_DAYS} days ago, is taken as now.`,
+    ),
   },
   { title: 'GameEvent' },
 );
@@ -185,7 +189,9 @@ export const EventResult = Type.Object(
   {
     event_id: Uuid,
     status: strings(['accepted', 'duplicate', 'rejected'], {
-      description: 'Whatever the status, forget the event: it needs no second try.',
+      description:
+        '`duplicate`: sent before. `rejected`: see the reason. Whatever the status, forget the ' +
+        'event: it needs no second try.',
     }),
     reason: Type.Optional(RejectReason),
   },

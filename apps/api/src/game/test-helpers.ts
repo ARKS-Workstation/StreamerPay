@@ -90,20 +90,48 @@ export function useGameApi() {
   };
 
   /** Somebody new with a copy of the horror game. */
-  async function licence(
-    kind: Exclude<LicenceKind, 'purchase' | 'playtest'> = 'review',
-  ): Promise<TestLicence> {
+  async function licence(kind: LicenceKind = 'review'): Promise<TestLicence> {
     const email = `${randomUUID()}@player.test`;
     const [user] = await db.sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
     `;
     const userId = user?.id ?? '';
+    if (kind === 'playtest') await makePlaytester(userId);
+    const orderId = kind === 'purchase' ? await order(userId) : null;
     const [made] = await db.sql<{ id: string; game_id: string }[]>`
-      INSERT INTO entitlements (user_id, game_id, kind)
-      SELECT ${userId}, id, ${kind} FROM games WHERE slug = 'horror'
+      INSERT INTO entitlements (user_id, game_id, kind, order_id)
+      SELECT ${userId}, id, ${kind}, ${orderId} FROM games WHERE slug = 'horror'
       RETURNING id, game_id
     `;
     return { userId, entitlementId: made?.id ?? '', gameId: made?.game_id ?? '' };
+  }
+  /** A paid order for the horror game. */
+  async function order(userId: string): Promise<string> {
+    const [paid] = await db.sql<{ id: string }[]>`
+      INSERT INTO orders (buyer_user_id, game_id, status, list_price_cents, discount_cents,
+                          price_cents, snapshot, tax_cents, total_cents, fee_cents, n_cents,
+                          attribution, paid_at)
+      SELECT ${userId}, id, 'paid', 2999, 0, 2999, '{}', 0, 2999, 159, 2840, 'no_code', ${clock.now}
+      FROM games WHERE slug = 'horror'
+      RETURNING id
+    `;
+    return paid?.id ?? '';
+  }
+  /** Playtest copies go to creators of the full tier with a verified channel (P14). */
+  async function makePlaytester(userId: string): Promise<void> {
+    await db.sql`
+      WITH creator AS (
+        INSERT INTO creators (user_id, handle, tier)
+        VALUES (${userId}, ${`p${userId.replaceAll('-', '').slice(-19)}`}, 'full')
+        RETURNING id)
+      INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+      SELECT id, 'twitch', ${userId}, 'oauth' FROM creator
+    `;
+    await db.sql`
+      UPDATE games
+      SET status = 'playtest', playtest_ends_at = ${new Date(clock.now.getTime() + 30 * 86_400_000)}
+      WHERE slug = 'horror'
+    `;
   }
 
   /** An install of the game under this licence, with a licence token that starts now. */

@@ -1172,10 +1172,12 @@
           "Playtime"
         ],
         "summary": "Record chapters and checkpoints",
-        "description": "Queue events on the device, for up to 30 days, and send them together. Each event counts once, by its `event_id`.",
+        "description": "Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue events for up to 30 days, and send them together. Each event counts once, by its `event_id`.",
         "security": [
           {
-            "licenceToken": []
+            "licenceToken": [
+              "creator"
+            ]
           }
         ],
         "parameters": [
@@ -1252,7 +1254,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1267,7 +1269,8 @@
             },
             "x-error-codes": [
               "licence_suspended",
-              "licence_ended"
+              "licence_ended",
+              "wrong_licence_kind"
             ]
           },
           "409": {
@@ -2390,7 +2393,7 @@
               "rejected"
             ],
             "type": "string",
-            "description": "Whatever the status, forget the event: it needs no second try."
+            "description": "`duplicate`: sent before. `rejected`: see the reason. Whatever the status, forget the event: it needs no second try."
           },
           "reason": {
             "$ref": "#/components/schemas/RejectReason"
@@ -2424,7 +2427,8 @@
             "description": "The game's own name for the chapter or checkpoint, such as `ch3`."
           },
           "occurred_at": {
-            "$ref": "#/components/schemas/Timestamp"
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "By the device's clock. A time that cannot be right, later than now or more than 30 days ago, is taken as now."
           }
         }
       },

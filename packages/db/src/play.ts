@@ -131,7 +131,7 @@ export const minutesIn = (sql: postgres.Sql | postgres.TransactionSql, set: post
  * What the device's clock said, where it can be right. A clock that runs ahead of ours, or shows a
  * time from before a device may still send it, is wrong, and then it is now.
  */
-const believed = (told: Date, now: Date): Date =>
+export const believed = (told: Date, now: Date): Date =>
   told <= now && told.getTime() >= now.getTime() - OFFLINE_QUEUE_DAYS * DAY ? told : now;
 
 const asSession = (tx: postgres.TransactionSql) => tx`

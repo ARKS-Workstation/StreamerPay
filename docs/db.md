@@ -483,6 +483,13 @@ Migration `0075_offline_play` (plan 8.5, AT-29, AT-30). Without a connection a g
 - **The batches of one licence wait for each other,** so that the `minutes_added` of two devices add up to what the licence gained.
 - **A session of which nothing counts leaves no row,** unless some of it was ahead. So a licence without rows is one whose playtime nobody knows, which is not the same as 0 minutes.
 
+### Chapters
+
+`game_events` holds the chapters and checkpoints that a creator reaches in their copy (plan 8.2, T60; `packages/db/src/chapters.ts`). `recordChapters` keeps each event once, by the ID the game gave it. `seriesProgress` lists what one licence has reached, with the first and the last time.
+
+- **Creator copies only.** The api refuses any other kind of copy before it reads the body, because the Game Licence (9.3) promises that no other copy sends chapters.
+- **The time is the device's,** unless it cannot be right: later than now, or longer ago than a game keeps its queue. Then it is the time we got it.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

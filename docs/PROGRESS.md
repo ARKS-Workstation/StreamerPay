@@ -880,8 +880,16 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **AT-29** (a re-sent batch) and **AT-30** pass, over HTTP and as `sp_app` on the database. With M3a.16, AT-29 is complete.
     - **Tests:** `packages/db/src/offline-play.test.ts` (19, one of them compares 500 random sessions with a count made minute by minute) and 3 more in `apps/api/src/game/play.test.ts`. I broke 36 lines one at a time. The tests missed three at first, so I tightened them, and now they catch all.
     - **Docs:** `docs/db.md` ("Playtime") and the contract with `openapi.v1.json`.
-- [ ] **M3a.18** Chapter and checkpoint events (§8.2, T60)
+- [x] **M3a.18** Chapter and checkpoint events (§8.2, T60)
   - Done when: `POST /v1/game/events` takes batches, idempotent per event UUID, and chapter IDs are queryable per creator licence for series progress (§11.4); tests.
+  - Verified:
+    - **`POST /v1/game/events`** takes up to 500 chapters and checkpoints at once (`packages/db/src/chapters.ts`, `apps/api/src/game/play.ts`). Each counts once by its `event_id`, whatever it says the second time. The answer tells for each one whether it is new, sent before, or refused because the ID is another licence's.
+    - **Only creator copies send them** (Game Licence 9.3): a purchase, review or playtest copy gets 403 `wrong_licence_kind` before its body is read, and nothing is stored. This is the api's half of that promise. The SDK's half is M3a.32.
+    - **Series progress** (plan 11.4): `seriesProgress(sql, entitlementId)` lists what a creator licence has reached, in that order, with the first and the last time of each. For "on stream", M4.8 can also read `game_events` by licence and time, which has an index.
+    - **Times** are the device's. One that cannot be right (later than now, or longer ago than the 30 days a game keeps its queue) is taken as now, as for the start of a session.
+    - **Two batches with the same events at once** are kept once and cannot deadlock.
+    - **Tests:** `packages/db/src/chapters.test.ts` (4) and 5 more in `apps/api/src/game/play.test.ts`. I broke 16 lines one at a time. The tests caught all but two: one mutation changed nothing, and the other showed a clause that was not needed, so I removed it.
+    - **Docs:** `docs/db.md` ("Chapters") and the contract with `openapi.v1.json`.
 - [ ] **M3a.19** Crash reports (§8.2, §8.6, P20)
   - Done when: `POST /v1/game/crashes` stores the metadata and returns a presigned PUT to `crash-logs` that signs the declared `Content-Length`, capped by the server; install-ID access before activation is rate-limited; the 90-day lifecycle rule is in the infra spec; tests.
 - [ ] **M3a.20** Badge API (§8.2, §9.6, T38, T61, P15, design 8.4)
@@ -1118,6 +1126,7 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
   - Done when: the recap always shows in the dashboard as the design 7.2 recap card (on Home until the next stream, then on its Content row) and is sent as a Numbers email unless switched off, as a service message; several recaps on one day merge into one message (`recap_max_per_day`); tests; UI checks pass.
 - [ ] **M4.8** Stall-after-a-series trigger (§11.4, P24, T33)
   - Done when: at least 2 tracked streams or videos of a game (or the final chapter event on stream) followed by nothing tracked for 14 days or twice the streamer's usual gap, whichever is longer, queues a message with their series earnings (slots) and the next game, through the gate; tests.
+  - From M3a.18: no table says yet which chapter of a game is the last. `seriesProgress` (`packages/db/src/chapters.ts`) lists the ones a creator licence has reached, with their times.
 - [ ] **M4.9** No-sale-after-3-streams trigger (§11.4, T33)
   - Done when: 3 tracked streams or videos with gameplay and no credited sale queue a link-health check plus one tip from the approved bank, through the gate; tests.
 - [ ] **M4.10** Simulated month of nudges (§15 M4 exit, AT-46)
@@ -1216,7 +1225,7 @@ The drafts in `content/legal/` say these things about the product, and no task's
 | M1b.42           | One creator page, or one picture on it, can be taken down after a report. Twitch's player loads after a press                                                                                                                                                                         | Creator Terms 24.5; Cookie and Device Notice 5.3                               |
 | M1b.44           | Closing only the creator side keeps bought games. A closed creator's links still open our pages and earn nothing. The inviter's share ends. The email address stays until the money is settled, then goes within 30 days. Totals are merged or deleted after 24 months                  | Creator Terms 30.3 to 30.8, 36.30; Privacy Policy 20.6, 23.1        |
 | M1b.47           | Unfinished sign-ups are deleted after 90 days, and founder-queue cases 24 months after the decision                                                                                                                                                                                   | Creator Terms 1.8; Privacy Policy 7.11, 20.8                        |
-| M3a.18, M3a.32   | Only creator copies send chapters                                                                                                                                                                                                                                                     | Game Licence 9.3                                                    |
+| M3a.32           | Only creator copies send chapters                                                                                                                                                                                                                                                     | Game Licence 9.3                                                    |
 | M3a.19, M3a.33   | The game asks before it sends a crash log                                                                                                                                                                                                                                             | Game Licence 9.3                                                    |
 | M3a.29           | An activated game keeps running past its 30 days while our servers are down                                                                                                                                                                                                           | Buyer Terms 10.7; Game Licence 5.3                                  |
 | M2.1             | The bot check loads when the email field is first used. The device cookie starts with the checkout                                                                                                                                                                                    | Cookie and Device Notice 3.1, 5.2                                              |
@@ -1667,3 +1676,6 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **A revoked token covers its time to the end.** A game without a connection cannot know that its device was removed. Otherwise somebody could remove the device on the website, play on offline, and still have 0 minutes for a refund.
   - **Contract, words only:** `too_long` is time outside the session's own start and end, and the example adds 42 minutes, not 43, since only full minutes count. No shape changed.
   - **The limit,** 30 batches an hour for a licence on one device, is a proposal.
+- Chapter and checkpoint events (M3a.18):
+  - **The licence must be a creator's.** The plan's table in 8.2 asks for any licence token here. The Game Licence and the privacy policy promise that only creator copies send chapters, so the contract now asks for a creator licence, as for the badge.
+  - **The limit,** 120 batches an hour for a licence on one device, is a proposal.

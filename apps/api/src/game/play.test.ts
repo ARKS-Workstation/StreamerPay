@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { PlaySession, SessionBatchResponse, type OfflineSession } from '@sp/api-contract';
+import {
+  EventBatchResponse,
+  PlaySession,
+  SessionBatchResponse,
+  type GameEvent,
+  type OfflineSession,
+} from '@sp/api-contract';
 import { ROUTE_LIMITS } from '@sp/config';
-import { playedMinutes } from '@sp/db';
+import { playedMinutes, seriesProgress } from '@sp/db';
 import { Value } from 'typebox/value';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -294,5 +300,71 @@ describe('play sent after a time offline (plan 8.2, 8.5)', () => {
     }
     expect(codes).toEqual(Array(limit).fill(200));
     expect(errorCode(await send(pc, [offline('1T09:00', '1T09:10')]))).toBe('rate_limited');
+  });
+});
+
+describe('chapters and checkpoints (plan 8.2, T60)', () => {
+  const chapter = (chapter_id: string, occurred_at = '2027-03-01T09:30:00Z'): GameEvent => ({
+    event_id: randomUUID(),
+    type: 'chapter',
+    chapter_id,
+    occurred_at,
+  });
+  const send = (from: TestDevice, events: GameEvent[], options?: { key?: string; at?: 0 | 1 }) =>
+    game.post(from, '/events', { events }, options);
+  const reached = async ({ entitlementId }: TestLicence) =>
+    (await seriesProgress(game.db.sql, entitlementId)).map(({ chapterId }) => chapterId);
+
+  it('are kept for a creator copy, each one once', async () => {
+    const maya = await game.licence('creator');
+    const [pc, laptop] = [await game.device(maya), await game.device(maya)];
+    const [one, two] = [chapter('ch1'), chapter('ch2', '2027-03-01T09:45:00Z')];
+    const first = await send(pc, [one, { ...two, event_id: two.event_id.toUpperCase() }]);
+    expect([first.statusCode, first.json()]).toEqual([
+      200,
+      {
+        results: [
+          { event_id: one.event_id, status: 'accepted' },
+          { event_id: two.event_id, status: 'accepted' },
+        ],
+      },
+    ]);
+    // The answer was lost, and the game sends them again beside a new one.
+    const three = chapter('ch3', '2027-03-01T09:59:00Z');
+    const again = await send(pc, [one, two, three], { at: 1 });
+    expect(Value.Check(EventBatchResponse, again.json())).toBe(true);
+    const statuses = again.json<EventBatchResponse>().results.map(({ status }) => status);
+    expect(statuses).toEqual(['duplicate', 'duplicate', 'accepted']);
+    // Her other computer is the same series.
+    await send(laptop, [chapter('ch4', '2027-03-01T10:00:00Z')]);
+    expect(await reached(maya)).toEqual(['ch1', 'ch2', 'ch3', 'ch4']);
+
+    // Another creator's event with the same ID.
+    const other = await game.licence('creator');
+    const taken = await send(await game.device(other), [one]);
+    expect(Value.Check(EventBatchResponse, taken.json())).toBe(true);
+    expect(taken.json()).toEqual({
+      results: [{ event_id: one.event_id, status: 'rejected', reason: 'id_conflict' }],
+    });
+    expect(await reached(other)).toEqual([]);
+  });
+
+  it.each(['purchase', 'review', 'playtest'] as const)(
+    'are never kept for a %s copy (Game Licence 9.3)',
+    async (kind) => {
+      const owner = await game.licence(kind);
+      const answer = await send(await game.device(owner), [chapter('ch1')]);
+      expect([answer.statusCode, errorCode(answer)]).toEqual([403, 'wrong_licence_kind']);
+      expect(await reached(owner)).toEqual([]);
+    },
+  );
+
+  it('may be sent 120 times an hour by each device', async () => {
+    const pc = await game.device(await game.licence('creator'));
+    const { limit } = ROUTE_LIMITS['play.events'].account;
+    const codes = [];
+    for (let i = 0; i < limit; i += 1) codes.push((await send(pc, [chapter('ch1')])).statusCode);
+    expect(codes).toEqual(Array(limit).fill(200));
+    expect(errorCode(await send(pc, [chapter('ch1')]))).toBe('rate_limited');
   });
 });

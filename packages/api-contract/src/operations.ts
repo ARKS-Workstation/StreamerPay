@@ -389,9 +389,10 @@ export const GAME_OPERATIONS = {
     tag: 'Playtime',
     summary: 'Record chapters and checkpoints',
     description:
-      `Queue events on the device, for up to ${OFFLINE_QUEUE_DAYS} days, and send them together. ` +
-      'Each event counts once, by its `event_id`.',
-    auth: 'licence',
+      'Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue ' +
+      `events for up to ${OFFLINE_QUEUE_DAYS} days, and send them together. Each event counts ` +
+      'once, by its `event_id`.',
+    auth: 'creator_licence',
     body: EventBatchRequest,
     response: EventBatchResponse,
     errors: [],

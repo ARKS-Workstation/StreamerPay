@@ -32,12 +32,14 @@ import {
 } from '@sp/domain';
 import type { LicenceKeys } from '@sp/domain/game';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import type { FastifyRequest } from 'fastify';
 import postgres from 'postgres';
 import { Value } from 'typebox/value';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildServer, type ApiServer } from '../server';
 import { gameApi } from './index';
+import { licenceReader } from './licences';
 
 const db = useTestDatabase();
 const keyring = new Keyring(new Map([[1, randomBytes(32)]]));
@@ -65,7 +67,7 @@ const EULA = { version: '1.2.0', url: 'https://streamerpay.example/terms/game-li
 
 const lines: string[] = [];
 
-/** One api process, as main.ts builds it, with two operations that take a licence beside it. */
+/** One api process, as main.ts builds it. */
 function apiProcess(eula = EULA) {
   const sql = postgres(db.url, {
     prepare: false,
@@ -87,28 +89,10 @@ function apiProcess(eula = EULA) {
     logStream: { write: (line) => void lines.push(line) },
     trustedProxyHeader: 'do-connecting-ip',
     rateLimiter: limiter,
-    game: {
-      ...game,
-      operations: (api) => {
-        game.operations(api);
-        api.on('sendEvents', {
-          handle: async ({ licence, body }) => {
-            holders.push(licence);
-            return {
-              results: body.events.map(({ event_id }) => ({ event_id, status: 'accepted' })),
-            };
-          },
-        });
-        api.on('getCreatorBadgeEvents', {
-          handle: async () => ({ cursor: 'c1', interval: 30, events: [] }),
-        });
-      },
-    },
+    game,
   });
   return { app, sql, limiter };
 }
-/** The licences the handler of `sendEvents` was given. */
-const holders: unknown[] = [];
 
 let one: ReturnType<typeof apiProcess>;
 let two: ReturnType<typeof apiProcess>;
@@ -217,20 +201,16 @@ const accepted = async ({ userId }: Player) => {
   return [...rows];
 };
 
-/** A request that needs a licence, with whatever this says it has. */
-const events = (authorization?: string, app = one.app) =>
+/** A request that needs a licence of any kind, with whatever this says it has. */
+const play = (authorization?: string, app = one.app) =>
   app.inject({
     method: 'POST',
-    url: '/v1/game/events',
+    url: '/v1/game/sessions',
     payload: {
-      events: [
-        {
-          event_id: randomUUID(),
-          type: 'chapter',
-          chapter_id: 'ch1',
-          occurred_at: '2026-12-01T10:00:00Z',
-        },
-      ],
+      session_id: randomUUID(),
+      version: '1.0.0',
+      platform: 'windows',
+      started_at: '2026-12-01T10:00:00Z',
     },
     headers: authorization === undefined ? {} : { authorization },
   });
@@ -369,7 +349,7 @@ describe('the first licence token (plan 8.3)', () => {
     expect(await approve(fourth, who)).toEqual({ status: 'approved' });
     expect((await poll(fourth)).statusCode).toBe(200);
     // The one that was removed is told so, and cannot go on.
-    const removed = await events(`Bearer ${first.licence_token}`);
+    const removed = await play(`Bearer ${first.licence_token}`);
     expect([removed.statusCode, code(removed)]).toEqual([401, 'licence_revoked']);
     const over = await refresh(first);
     expect([over.statusCode, code(over)]).toEqual([400, 'invalid_grant']);
@@ -390,7 +370,7 @@ describe('POST /v1/game/token/refresh (plan 8.3)', () => {
     expect(claims.jti).not.toBe(old.jti);
     expect(Number(claims.exp) - Number(old.exp)).toBeGreaterThanOrEqual(2 * 86_400);
     for (const { licence_token } of [first, next]) {
-      expect((await events(`Bearer ${licence_token}`)).statusCode).toBe(200);
+      expect((await play(`Bearer ${licence_token}`)).statusCode).toBe(200);
     }
   });
 
@@ -467,7 +447,7 @@ describe('POST /v1/game/token/refresh (plan 8.3)', () => {
     const first = await activate(who);
     const bearer = `Bearer ${first.licence_token}`;
     const said = async () => {
-      const [refreshed, used] = [await refresh(first), await events(bearer)];
+      const [refreshed, used] = [await refresh(first), await play(bearer)];
       return [refreshed.statusCode, code(refreshed), used.statusCode, code(used)];
     };
     await setStatus(who, 'suspended');
@@ -487,7 +467,7 @@ describe('POST /v1/game/token/refresh (plan 8.3)', () => {
     const stolen = await refresh(first, { app: two.app, key: 'thief' });
     expect([stolen.statusCode, code(stolen)]).toEqual([400, 'invalid_grant']);
     const { licence_token, refresh_token } = third;
-    const used = await events(`Bearer ${licence_token}`);
+    const used = await play(`Bearer ${licence_token}`);
     expect([used.statusCode, code(used)]).toEqual([401, 'licence_revoked']);
     expect(code(await refresh(third))).toBe('invalid_grant');
     // Whoever watches the logs sees which device it was, and no token.
@@ -538,10 +518,7 @@ describe('the licence token on every other operation (plan 8.2 Auth)', () => {
   });
 
   it('says whose licence it is, by the database and not by the token', async () => {
-    holders.length = 0;
-    expect((await events(`Bearer ${tokens.licence_token}`)).statusCode).toBe(200);
-    // On another process, and in the spelling another library may use.
-    expect((await events(`bearer  ${tokens.licence_token}`, two.app)).statusCode).toBe(200);
+    const readLicence = licenceReader({ sql: two.sql, keys, clock });
     const holder = {
       tokenId: read(tokens.licence_token, 1).jti,
       entitlementId: who.entitlementId,
@@ -549,18 +526,27 @@ describe('the licence token on every other operation (plan 8.2 Auth)', () => {
       kind: 'review',
       installId: tokens.install_id,
     };
-    expect(holders).toEqual([holder, holder]);
+    // On both processes, and in the spelling another library may use.
+    for (const [authorization, { app }] of [
+      [`Bearer ${tokens.licence_token}`, one],
+      [`bearer  ${tokens.licence_token}`, two],
+    ] as const) {
+      expect((await play(authorization, app)).statusCode).toBe(200);
+      const request = { headers: { authorization } } as FastifyRequest;
+      expect(await readLicence(request)).toEqual(holder);
+    }
   });
 
   it('must be there, and be of the right kind', async () => {
-    const none = await events();
+    const none = await play();
     expect([none.statusCode, code(none)]).toEqual([401, 'licence_required']);
-    const badge = await one.app.inject({
-      method: 'GET',
-      url: '/v1/game/creator-badge/events',
+    const chapters = await one.app.inject({
+      method: 'POST',
+      url: '/v1/game/events',
       headers: { authorization: `Bearer ${tokens.licence_token}` },
+      payload: { events: [] },
     });
-    expect([badge.statusCode, code(badge)]).toEqual([403, 'wrong_licence_kind']);
+    expect([chapters.statusCode, code(chapters)]).toEqual([403, 'wrong_licence_kind']);
   });
 
   it('is refused under any algorithm but RS256, and from anyone but us', async () => {
@@ -598,7 +584,7 @@ describe('the licence token on every other operation (plan 8.2 Auth)', () => {
       'not a token': 'x',
     };
     for (const [name, token] of Object.entries(forged)) {
-      const refused = await events(`Bearer ${token}`);
+      const refused = await play(`Bearer ${token}`);
       expect({ name, status: refused.statusCode, code: code(refused) }).toEqual({
         name,
         status: 401,
@@ -611,15 +597,15 @@ describe('the licence token on every other operation (plan 8.2 Auth)', () => {
       `Basic ${tokens.licence_token}`,
       tokens.licence_token,
     ]) {
-      expect(code(await events(authorization))).toBe('licence_invalid');
+      expect(code(await play(authorization))).toBe('licence_invalid');
     }
   });
 
   it('ends when it expires, also on the server', async () => {
     ahead += 30 * DAY - 60_000;
-    expect((await events(`Bearer ${tokens.licence_token}`)).statusCode).toBe(200);
+    expect((await play(`Bearer ${tokens.licence_token}`)).statusCode).toBe(200);
     ahead += 120_000;
-    const refused = await events(`Bearer ${tokens.licence_token}`);
+    const refused = await play(`Bearer ${tokens.licence_token}`);
     expect([refused.statusCode, code(refused)]).toEqual([401, 'licence_expired']);
     // Offline for longer than that, a game still gets its next token.
     expect((await refresh(tokens)).statusCode).toBe(200);
@@ -629,6 +615,6 @@ describe('the licence token on every other operation (plan 8.2 Auth)', () => {
 it('writes no token to a log line, whatever went wrong with it', () => {
   const log = lines.join('');
   expect(log).toContain('"url":"/v1/game/token/refresh"');
-  expect(log).toContain('"url":"/v1/game/events"');
+  expect(log).toContain('"url":"/v1/game/sessions"');
   expect(log).not.toMatch(/sp[dr]_|eyJ/);
 });

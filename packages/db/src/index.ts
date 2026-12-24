@@ -652,3 +652,10 @@ export {
   type OfflineResult,
   type OfflineSession,
 } from './offline-play';
+export {
+  recordChapters,
+  seriesProgress,
+  type ChapterEvent,
+  type ChapterEventResult,
+  type ReachedChapter,
+} from './chapters';

@@ -55,6 +55,8 @@ export const ROUTE_LIMITS = {
   'play.session': { account: { limit: 60, windowSeconds: 60 } },
   // What it kept while it was offline, up to 100 sessions at a time.
   'play.batch': { account: { limit: 30, windowSeconds: 3600 } },
+  // The chapters a creator reaches, up to 500 at a time.
+  'play.events': { account: { limit: 120, windowSeconds: 3600 } },
   // Each lookup spends YouTube quota (10.2), one or two units.
   'channel_link.find': {
     ip: { limit: 60, windowSeconds: 3600 },

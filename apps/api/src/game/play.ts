@@ -3,6 +3,7 @@ import {
   addOfflinePlay,
   addPlayedMinute,
   endPlaySession,
+  recordChapters,
   startPlaySession,
   type PlayResult,
 } from '@sp/db';
@@ -61,6 +62,26 @@ export function playOperations({ clock = () => new Date() }: PlayOptions = {}) {
             minutes_added: minutesAdded,
             ...(refusal ? { reason: refusal } : {}),
           })),
+        };
+      },
+    });
+
+    api.on('sendEvents', {
+      before: [rateLimited('play.events', deviceOf)],
+      handle: async ({ db, licence, body }) => {
+        const events = body.events.map((event) => ({
+          eventId: event.event_id.toLowerCase(),
+          type: event.type,
+          chapterId: event.chapter_id,
+          occurredAt: new Date(event.occurred_at),
+        }));
+        const kept = await recordChapters(db, licence.entitlementId, events, clock());
+        return {
+          results: events.map(({ eventId: event_id }, i) =>
+            kept[i] === 'id_conflict'
+              ? { event_id, status: 'rejected', reason: 'id_conflict' }
+              : { event_id, status: kept[i] ?? 'accepted' },
+          ),
         };
       },
     });
