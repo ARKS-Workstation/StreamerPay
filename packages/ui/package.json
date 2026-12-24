@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Design system: tokens, motion and components (docs/design.md).",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./tokens": "./tokens.ts",

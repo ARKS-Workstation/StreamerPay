@@ -10,6 +10,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
+    "check:performance": "node --import tsx scripts/performance.ts",
     "check:routes": "node scripts/check-routes.mjs",
     "test:ui": "playwright test",
     "email-previews": "TSX_TSCONFIG_PATH=../../packages/emails/tsconfig.json node --import tsx scripts/email-previews.ts"
@@ -39,6 +40,8 @@
     "@sp/testing": "workspace:*",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "13.9.1",
     "tsx": "^4.23.15"
   }
 }

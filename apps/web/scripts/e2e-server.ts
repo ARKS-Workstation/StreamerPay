@@ -1,7 +1,8 @@
 /**
  * The UI checks' server (design 12.7). It makes a throwaway database, migrates it, adds the app
  * login a deploy uses (a member of `sp_app` that runs as `sp_app`, docs/db.md), seeds a founder
- * and creators with their codes, then runs `next dev` on that database. The checks read the admin
+ * and creators with their codes, then runs `next dev` on that database, or with
+ * `E2E_SERVER=production` the build that `next build` made. The checks read the admin
  * URL and the seeded IDs from a state file, to change what a test needs (the status banner) and to
  * sign in. Creators sign in with Twitch and Google, and prove their YouTube channel, against local
  * stand-ins (`e2e/support/mock-*.ts`).
@@ -39,6 +40,7 @@ import { seedStoreCreators } from '../e2e/support/store-creators';
 import { creatorTermsVersion } from '../lib/creator-terms';
 
 const port = Number(process.env.PORT ?? 3100);
+const built = process.env.E2E_SERVER === 'production';
 const statePath = e2eStatePath(port);
 // Twitch's and Google's stand-ins (M1a.24, M1a.25): the dev server signs creators in with them.
 const twitch = await startMockTwitch(port + 50);
@@ -185,11 +187,17 @@ try {
 
 const next = spawn(
   process.execPath,
-  [createRequire(import.meta.url).resolve('next/dist/bin/next'), 'dev', '-p', String(port)],
+  [
+    createRequire(import.meta.url).resolve('next/dist/bin/next'),
+    built ? 'start' : 'dev',
+    '-p',
+    String(port),
+  ],
   {
     stdio: 'inherit',
     env: {
       ...process.env,
+      NODE_ENV: built ? 'production' : 'development',
       DATABASE_URL: databaseUrl,
       TWITCH_CLIENT_ID: MOCK_TWITCH_CLIENT.id,
       TWITCH_CLIENT_SECRET: MOCK_TWITCH_CLIENT.secret,
@@ -203,6 +211,7 @@ const next = spawn(
       YOUTUBE_API_KEY: MOCK_YOUTUBE_KEY,
       YOUTUBE_API_ORIGIN: youtube.origin,
       ASSETS_ORIGIN: assets.origin,
+      E2E_LOCAL_ASSETS: '1',
       E2E_NO_DEV_BADGE: '1',
       TURNSTILE_SITE_KEY: MOCK_TURNSTILE.siteKey,
       TURNSTILE_SECRET_KEY: MOCK_TURNSTILE.secret,

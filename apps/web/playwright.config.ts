@@ -1,7 +1,6 @@
-import { randomBytes } from 'node:crypto';
-
 import { defineConfig } from '@playwright/test';
 
+import { serverEnvironment } from './e2e/support/server-env';
 import { CHANGES_GAMES } from './e2e/support/tags';
 
 /**
@@ -18,7 +17,6 @@ import { CHANGES_GAMES } from './e2e/support/tags';
 // E2E_PORT lets several checkouts run their checks side by side, 100 apart (the stand-ins use
 // port + 50 to + 54).
 const port = Number(process.env.E2E_PORT ?? 3100);
-const key = () => `1:${randomBytes(32).toString('base64')}`;
 const shared = { browserName: 'chromium' } as const;
 const changesGames = new RegExp(CHANGES_GAMES);
 
@@ -82,22 +80,6 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 20_000 },
-    env: {
-      PORT: String(port),
-      APP_ENV: 'development',
-      // WebAuthn checks the page's origin against it (console sign-in).
-      PUBLIC_ORIGIN: `http://localhost:${port}`,
-      E2E_PG_ADMIN_URL: process.env.DATABASE_URL ?? '',
-      IP_HASH_KEYS: key(),
-      ACCOUNT_HASH_KEYS: key(),
-      SEALING_KEYS: key(),
-      COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
-      COMPANY_POSTAL_ADDRESS: 'Exempelgatan 1, 111 22 Stockholm, Sweden',
-      COMPANY_CONTACT_EMAIL: 'hello@streamerpay.example',
-      // Not every fact, as before launch: the texts show a marked blank for the rest.
-      COMPANY_COUNTRY: 'Sweden',
-      // The lead import's mail check answers as the fixture CSV expects, without DNS.
-      LEAD_MAIL_CHECK: 'fixture',
-    },
+    env: serverEnvironment(port),
   },
 });

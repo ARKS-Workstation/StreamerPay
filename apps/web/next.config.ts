@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: assets && URL.canParse(assets) ? [new URL('/games/**', assets)] : [],
     // The UI checks' stand-in for the bucket is on this machine; the real one never is.
-    dangerouslyAllowLocalIP: devPages,
+    dangerouslyAllowLocalIP: process.env.E2E_LOCAL_ASSETS === '1',
   },
   // Workspace packages ship TypeScript source.
   transpilePackages: [
