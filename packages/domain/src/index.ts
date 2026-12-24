@@ -198,6 +198,7 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
+export { disclosureLine, textKit, type TextKit } from './text-kit';
 export {
   clearCodeCookie,
   CODE_COOKIE_NAME,

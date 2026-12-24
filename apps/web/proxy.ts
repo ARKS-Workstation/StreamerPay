@@ -76,7 +76,8 @@ export async function proxy(
   headers.set(REQUEST_ID_HEADER, requestId);
   headers.set('x-nonce', nonce);
 
-  const [link, opening] = await Promise.all([
+  const { method, nextUrl } = request;
+  const [link, opening, sighting] = await Promise.all([
     followCodeLink(request).catch((error: unknown) => {
       // The page still opens, at the full price, and offers the link's code by hand.
       requestLogger(headers).error({ event: 'code.follow_failed', err: error }, 'code not applied');
@@ -86,11 +87,11 @@ export async function proxy(
       requestLogger(headers).error({ event: 'policy.opening_failed', err: error }, 'policy kept');
       return {};
     }),
+    noteSighting({ headers, method, nextUrl }),
   ]);
   const csp = policy(opening);
   headers.set('Content-Security-Policy', csp);
   const visit = link && logVisit({ headers }, link);
-  const sighting = await noteSighting(request);
   for (const noted of [visit, sighting]) if (noted) event?.waitUntil(noted.done);
   const applied = link?.applied;
   if (applied) headers.set('cookie', withCodeCookie(headers.get('cookie'), applied));

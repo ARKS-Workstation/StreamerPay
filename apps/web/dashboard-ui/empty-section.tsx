@@ -1,7 +1,7 @@
 'use client';
 
 import { CopyButton, EmptyState } from '@sp/ui/components';
-import { Banknote, Lock, MonitorPlay, Wrench } from 'lucide-react';
+import { Banknote, Lock, MonitorPlay } from 'lucide-react';
 
 /** What a section says before there is anything in it (design 9.3). */
 const EMPTY = {
@@ -14,11 +14,6 @@ const EMPTY = {
     icon: MonitorPlay,
     title: 'No streams spotted yet.',
     body: 'Go live with one of our games and it shows up here.',
-  },
-  tools: {
-    icon: Wrench,
-    title: 'No tools yet.',
-    body: 'Chat commands, the stream overlay and the in-game badge will be here.',
   },
   invite: {
     icon: Lock,

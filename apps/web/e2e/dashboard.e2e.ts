@@ -4,6 +4,7 @@ import { DEVICE_COOKIE_NAME, deviceHash } from '@sp/domain';
 import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf, goLive, newCreator, type E2eCreator } from './support/creator';
 import { E2E_PORT, withAdmin } from './support/db';
+import { signupLink } from './support/notify';
 
 /** The creator's dashboard (plan 9.3, 9.4, design 7.2, 7.3). */
 
@@ -60,6 +61,90 @@ test('the page link leads to the creator’s own page', async ({ browser }) => {
   await page.context().close();
 });
 
+test('the notify-me counters show confirmed sign-ups, and move while they are watched (plan 9.5)', async ({
+  browser,
+}) => {
+  const creator = await newCreator();
+  const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+  await page.clock.install();
+  await page.goto('/dashboard');
+  const count = (game: string) => page.locator(`[data-notify-count="${game}"]`);
+  await expect(page.getByText('Drop your link in chat and watch this move.')).toBeVisible();
+  for (const [game, title] of [
+    ['horror', 'Horror game'],
+    ['cozy', 'Cozy platformer'],
+    ['szr', 'SZR racing'],
+  ] as const) {
+    await expect(count(game)).toHaveText(`${title}0confirmed sign-ups`);
+  }
+
+  const viewer = (at: number) => `viewer.${at}.${creator.handle}@example.com`;
+  const { code } = creator;
+  await signupLink(viewer(1), { code, confirmed: true });
+  // Not confirmed, and confirmed through another streamer's link: neither is this one's.
+  await signupLink(viewer(2), { code });
+  await signupLink(viewer(3), { code: 'MAYA', confirmed: true });
+  const tag = page.getByRole('textbox', { name: 'Tag', exact: true });
+  await tag.fill('half-typed');
+  await page.clock.runFor(61_000);
+  await expect(count('horror')).toHaveText('Horror game1confirmed sign-up');
+  await expect(count('cozy')).toHaveText('Cozy platformer0confirmed sign-ups');
+  await expect(page.getByText('People who came through your link')).toBeVisible();
+  // The page took in the new number, not the place of what the streamer was doing.
+  await expect(tag).toHaveValue('half-typed');
+  await expect(tag).toBeFocused();
+  // Nobody's address is anywhere in the page.
+  expect(await page.content()).not.toContain('viewer.');
+  await expectNoAxeViolations(page);
+  await page.context().close();
+});
+
+test('the text kit is ready to paste, with the code, the link and the commission line (plan 9.9)', async ({
+  browser,
+}) => {
+  const creator = await newCreator();
+  const { code } = creator;
+  // One game was free for them, so its text says so as well.
+  await withAdmin(
+    (sql) => sql`
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT ${creator.userId}, id, 'creator' FROM games WHERE slug = 'cozy'
+    `,
+  );
+  const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+  await page.goto('/dashboard');
+  await page.getByRole('main').getByRole('link', { name: 'Tools' }).click();
+  await expect(page.getByRole('heading', { name: 'Tools', level: 1 })).toBeVisible();
+
+  const copy = async (name: string) => {
+    await page.getByRole('button', { name: `Copy ${name}`, exact: true }).click();
+    return copied(page);
+  };
+  expect(await copy('Title for Horror game')).toBe(`Horror game ep. 1 | code ${code}`);
+  expect(await copy('YouTube description for Horror game')).toBe(
+    `Get an email when Horror game is out, and use code ${code}. I earn a commission when you buy with my code.\n` +
+      `${ORIGIN}/games/horror?code=${code}&s=youtube`,
+  );
+  expect(await copy('Pinned comment for Horror game')).toContain(
+    `${ORIGIN}/games/horror?code=${code}&s=pinned`,
+  );
+  await expectNoAxeViolations(page);
+
+  await page.getByRole('tab', { name: 'Cozy platformer' }).click();
+  const free = 'I earn a commission when you buy with my code, and I got this game for free.';
+  expect(await copy('Commission line for Cozy platformer')).toBe(free);
+  expect(await copy('YouTube description for Cozy platformer')).toContain(free);
+
+  for (const width of [PHONE.width, 320]) {
+    await page.setViewportSize({ ...PHONE, width });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      `${width}px`,
+    ).toBeLessThanOrEqual(0);
+  }
+  await page.context().close();
+});
+
 test('a section with nothing in it yet says what will be there', async ({ browser }) => {
   const { page, code } = await open(browser, '/dashboard/money');
   await page.getByRole('button', { name: 'Copy your link' }).click();
@@ -69,7 +154,6 @@ test('a section with nothing in it yet says what will be there', async ({ browse
   for (const [section, title] of [
     ['money', 'No sales yet.'],
     ['content', 'No streams spotted yet.'],
-    ['tools', 'No tools yet.'],
     ['invite', 'Invites are locked.'],
   ] as const) {
     await page.goto(`/dashboard/${section}`);

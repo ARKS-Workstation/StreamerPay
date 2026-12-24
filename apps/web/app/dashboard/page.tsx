@@ -1,8 +1,10 @@
-import { isPreLaunch } from '@sp/db';
+import { isPreLaunch, notifyCounts } from '@sp/db';
 import { CodeChip, CopyField, ShortcutHint } from '@sp/ui/components';
+import Link from 'next/link';
 
 import styles from '../../dashboard-ui/dashboard.module.css';
 import { InviteCard } from '../../dashboard-ui/invite-card';
+import { NotifyCounts } from '../../dashboard-ui/notify-counts';
 import { gameKey, TAGGED_LINK_ID } from '../../dashboard-ui/places';
 import { TaggedLinkMaker } from '../../dashboard-ui/tagged-link-maker';
 import {
@@ -11,6 +13,7 @@ import {
   dashboardGames,
   gameLink,
 } from '../../lib/dashboard-viewer';
+import { webSql } from '../../lib/db';
 import { webPublicOrigin } from '../../lib/env';
 import { privatePageMetadata } from '../../lib/metadata';
 
@@ -18,11 +21,11 @@ export const metadata = privatePageMetadata('Home');
 
 /**
  * Dashboard Home (plan 9.3, 9.4, design 7.3): the code, each game's link and the creator's own
- * page with it, the maker of tagged links, and the invite card.
+ * page with it, the maker of tagged links, the notify-me counters, and the invite card.
  */
 export default async function DashboardHome() {
-  const { code, handle } = await dashboardCreator();
-  const games = await dashboardGames();
+  const { creatorId, code, handle } = await dashboardCreator();
+  const [games, counts] = await Promise.all([dashboardGames(), notifyCounts(webSql(), creatorId)]);
   const origin = webPublicOrigin();
   return (
     <div className={styles.page}>
@@ -89,7 +92,12 @@ export default async function DashboardHome() {
           code={code}
           games={games.map(({ slug, title }) => ({ slug, title }))}
         />
+        <p className={`t-body-sm ${styles.quiet}`}>
+          Titles, descriptions and comments with your link are ready to copy in{' '}
+          <Link href="/dashboard/tools">Tools</Link>.
+        </p>
       </section>
+      <NotifyCounts counts={counts} />
       <InviteCard />
     </div>
   );

@@ -1,7 +1,7 @@
 import { terms } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
-import { getStoreGame, isPreLaunch, listStoreGames } from './games';
+import { freeCopies, getStoreGame, isPreLaunch, listStoreGames } from './games';
 import { asApp, useMigratedDatabase } from './test-helpers';
 
 /** The store's games (plan 9.1, T6, design 7.2 Game card), read as the app role. */
@@ -39,6 +39,41 @@ describe('store games', () => {
         ),
       ).rejects.toThrow(/check constraint/);
     }
+  });
+
+  it('knows which games a creator had for free, and never by a purchase (plan 9.9)', async () => {
+    const made = await db.sql<{ creatorId: string; userId: string }[]>`
+      WITH people AS (
+        INSERT INTO users (email, email_normalized)
+        SELECT name || '@free.test', name || '@free.test' FROM unnest(ARRAY['maya', 'alex']) name
+        RETURNING id, split_part(email, '@', 1) AS name
+      )
+      INSERT INTO creators (user_id, handle) SELECT id, name FROM people
+      RETURNING id AS "creatorId", user_id AS "userId"
+    `;
+    const [maya, alex] = made;
+    if (!maya || !alex) throw new Error('no creators');
+    const copy = (userId: string, slug: string, kind: string, status = 'active') => db.sql`
+      INSERT INTO entitlements (user_id, game_id, kind, status, revoked_at)
+      SELECT ${userId}, id, ${kind}, ${status}, CASE WHEN ${status} = 'revoked' THEN now() END
+      FROM games WHERE slug = ${slug}
+    `;
+    expect(await freeCopies(db.sql, maya.creatorId)).toEqual(new Set());
+    await copy(maya.userId, 'horror', 'creator');
+    await copy(maya.userId, 'horror', 'playtest');
+    await copy(maya.userId, 'cozy', 'creator', 'revoked');
+    await db.sql`
+      WITH bought AS (
+        INSERT INTO orders (buyer_user_id, game_id, status, list_price_cents, discount_cents,
+                            price_cents, snapshot, tax_cents, total_cents, paid_at)
+        SELECT ${maya.userId}, id, 'paid', 2999, 0, 2999, '{}', 0, 2999, now()
+        FROM games WHERE slug = 'szr' RETURNING id, buyer_user_id, game_id
+      )
+      INSERT INTO entitlements (user_id, game_id, kind, order_id)
+      SELECT buyer_user_id, game_id, 'purchase', id FROM bought
+    `;
+    expect(await freeCopies(db.sql, maya.creatorId)).toEqual(new Set(['horror', 'cozy']));
+    expect(await freeCopies(db.sql, alex.creatorId)).toEqual(new Set());
   });
 
   it('gives a page what the owners have said about each game, and nothing it does not know', async () => {

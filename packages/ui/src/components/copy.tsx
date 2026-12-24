@@ -146,6 +146,59 @@ export function CopyButton({
   );
 }
 
+/** The Copy button beside a value on show, named by what it copies. `shortcut` presses it (8.2). */
+function CopyAction({
+  label,
+  value,
+  shortcut,
+}: {
+  label: string;
+  value: string;
+  shortcut?: string;
+}) {
+  const key = useShortcutKey(shortcut);
+  const [copied, copy] = useCopied();
+  const shown = copied ? 'Copied' : 'Copy';
+  return (
+    <>
+      <Button
+        variant="secondary"
+        icon={copied ? Check : Copy}
+        onClick={() => void copy(value)}
+        aria-label={`${shown} ${label}`}
+        aria-keyshortcuts={key}
+      >
+        {shown}
+      </Button>
+      <span className="sp-visually-hidden" role="status">
+        {copied ? `Copied ${label}` : ''}
+      </span>
+    </>
+  );
+}
+
+/**
+ * Text to paste somewhere else, in `mono`: a title, a description, a comment (plan 9.9). All of it
+ * shows, line by line as it will be pasted, with its Copy button beside it, or under it on a phone.
+ */
+export function CopyBlock({
+  label,
+  value,
+}: {
+  /** What the text is, for assistive tech ("Title for Horror game"). */
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className={styles.block} data-copy-block="">
+      <p className={`t-mono ${styles.lines}`} role="group" aria-label={label}>
+        {value}
+      </p>
+      <CopyAction label={label} value={value} />
+    </div>
+  );
+}
+
 /**
  * Where to cut a value so its start (the domain) and its end (the code) stay visible: at the last
  * `?`, `#` or `/`, with room for `?code=` and the longest code there is.
@@ -171,20 +224,16 @@ export function CopyField({
   label,
   value,
   secret = false,
-  copyLabel = 'Copy',
   shortcut,
 }: {
   /** What the value is, for assistive tech ("Overlay URL"). */
   label: string;
   value: string;
   secret?: boolean;
-  copyLabel?: string;
   shortcut?: string;
 }) {
   const safe = useStreamerSafe();
-  const key = useShortcutKey(shortcut);
   const [revealed, setRevealed] = useState(false);
-  const [copied, copy] = useCopied();
   const masked = secret && (!revealed || safe.on);
   const shown = masked ? maskSecret(value) : value;
   const [start, end] = splitForTruncation(withoutScheme(shown));
@@ -209,18 +258,7 @@ export function CopyField({
           {masked ? 'Reveal' : 'Hide'}
         </Button>
       ) : null}
-      <Button
-        variant="secondary"
-        icon={copied ? Check : Copy}
-        onClick={() => void copy(value)}
-        aria-label={`${copied ? 'Copied' : copyLabel} ${label}`}
-        aria-keyshortcuts={key}
-      >
-        {copied ? 'Copied' : copyLabel}
-      </Button>
-      <span className="sp-visually-hidden" role="status">
-        {copied ? `Copied ${label}` : ''}
-      </span>
+      <CopyAction label={label} value={value} {...(shortcut ? { shortcut } : {})} />
     </div>
   );
 }

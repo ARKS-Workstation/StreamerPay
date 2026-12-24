@@ -277,6 +277,7 @@ export {
   type StartedCheck,
 } from './channel-checks';
 export {
+  freeCopies,
   getStoreGame,
   type GamePicture,
   type GameRequirements,

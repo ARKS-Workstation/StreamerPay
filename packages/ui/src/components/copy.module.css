@@ -73,6 +73,36 @@
   visibility: hidden;
 }
 
+/* A block of text to paste, with its lines, and its Copy button; stacked on a phone. */
+.block {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+  min-width: 0;
+}
+
+.lines {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--sp-control-md);
+  margin: 0;
+  padding: var(--sp-space-8) var(--sp-space-12);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-1);
+  color: var(--sp-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .block {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+}
+
 /* Copy field: read-only mono text, cut in the middle, and a Copy button. */
 .field {
   display: flex;

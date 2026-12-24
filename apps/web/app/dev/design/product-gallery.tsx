@@ -3,6 +3,7 @@
 import {
   Button,
   CodeChip,
+  CopyBlock,
   CopyField,
   DataTable,
   Money,
@@ -137,6 +138,12 @@ export function ProductGallery({ theme }: { theme: string }) {
         </div>
         <CopyField label="Link for Horror" value="streamerpay.example/games/horror?code=MAYA" />
         <CopyField label="Overlay URL" value="streamerpay.example/o#k3y5ecr3tt0k3nf0rd3m0" secret />
+        <CopyBlock
+          label="Description for Horror"
+          value={
+            'Get Horror for less with code MAYA. I earn a commission when you buy with my code.\nhttps://streamerpay.example/games/horror?code=MAYA&s=youtube'
+          }
+        />
         <SalesTable theme={theme} />
       </div>
     </StreamerSafeProvider>

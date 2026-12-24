@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CodeChip,
+  CopyBlock,
   CopyField,
   DataTable,
   maskSecret,
@@ -294,6 +295,19 @@ describe('CopyField (design 7.2, 8.1)', () => {
     expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
     await user.click(screen.getByRole('button', { name: 'Copy Overlay URL' }));
     expect(await clipboardText()).toBe(secret);
+  });
+});
+
+describe('CopyBlock (plan 9.9)', () => {
+  it('shows every line, and copies the text as it is', async () => {
+    const user = userEvent.setup();
+    const text = 'Get it with code MAYA.\nhttps://streamerpay.example/games/horror?code=MAYA';
+    render(<CopyBlock label="Description for Horror" value={text} />);
+    expect(screen.getByRole('group', { name: 'Description for Horror' }).textContent).toBe(text);
+    await user.click(screen.getByRole('button', { name: 'Copy Description for Horror' }));
+    expect(await clipboardText()).toBe(text);
+    expect(screen.getByRole('button', { name: 'Copied Description for Horror' })).toBeDefined();
+    expect(screen.getByRole('status').textContent).toBe('Copied Description for Horror');
   });
 });
 

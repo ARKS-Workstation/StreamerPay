@@ -96,6 +96,22 @@ export async function listStoreGames(
     .sort(byStoreOrder);
 }
 
+/**
+ * The games a creator has had for free: a creator copy, a playtest build or a review licence. One
+ * we took back counts as well, since what they made with it is still about a free game (Creator
+ * Terms 19.4).
+ */
+export async function freeCopies(sql: postgres.Sql, creatorId: string): Promise<Set<string>> {
+  const rows = await sql<{ slug: string }[]>`
+    SELECT DISTINCT g.slug
+    FROM entitlements e
+    JOIN creators c ON c.user_id = e.user_id
+    JOIN games g ON g.id = e.game_id
+    WHERE c.id = ${creatorId} AND e.kind <> 'purchase'
+  `;
+  return new Set(rows.map((row) => row.slug));
+}
+
 type MediaRow = GameTrailer & { kind: 'key_art' | 'capsule' | 'screenshot' | 'trailer' };
 
 /** One game by its slug, whatever its status, or null when there is none. */

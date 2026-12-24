@@ -305,6 +305,21 @@ test.beforeAll(async () => {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
   // One game of each kind: found by its category, by its title, and not at all.
+  // The counters on the dashboard: two games with sign-ups, and one with none.
+  const mine = await withAdmin(async (sql) => {
+    const [row] = await sql<{ code: string }[]>`
+      SELECT code FROM creator_codes c JOIN creators ON creators.id = c.creator_id
+      WHERE creators.user_id = ${creators.get('agreed') ?? ''}
+    `;
+    await sql`
+      DELETE FROM notify_signups WHERE creator_code_id IN
+        (SELECT id FROM creator_codes WHERE code = ${row?.code ?? ''})
+    `;
+    return row?.code ?? '';
+  });
+  for (const game of ['horror', 'horror', 'cozy'] as const) {
+    await signupLink(`fan.${randomInt(1e9)}@example.com`, { game, code: mine, confirmed: true });
+  }
   await withAdmin(
     (sql) => sql`
       UPDATE games SET

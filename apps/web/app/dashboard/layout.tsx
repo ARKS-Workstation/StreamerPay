@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { DashboardChrome } from '../../chrome/dashboard-chrome';
 import { ReaderTimeZone } from '../../chrome/reader-time-zone';
 import { DashboardFrame } from '../../dashboard-ui/dashboard-frame';
+import { KeepFresh } from '../../dashboard-ui/keep-fresh';
 import { ControlsButton } from '../../dashboard-ui/shortcuts';
 import { StreamerSafeToggle } from '../../dashboard-ui/streamer-safe';
 import { dashboardFrame } from '../../lib/dashboard-viewer';
@@ -26,7 +27,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
       >
         {children}
       </DashboardChrome>
-      {signedIn ? <ReaderTimeZone /> : null}
+      {signedIn ? (
+        <>
+          <ReaderTimeZone />
+          <KeepFresh />
+        </>
+      ) : null}
     </DashboardFrame>
   );
 }

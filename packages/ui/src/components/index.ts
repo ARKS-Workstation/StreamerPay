@@ -23,7 +23,7 @@ export {
   type BannerLevel,
 } from './display';
 export { copyText } from './clipboard';
-export { CodeChip, CopyButton, CopyField, maskSecret, splitForTruncation } from './copy';
+export { CodeChip, CopyBlock, CopyButton, CopyField, maskSecret, splitForTruncation } from './copy';
 export { DataTable, type Column, type SortDirection } from './data-table';
 export {
   Money,
