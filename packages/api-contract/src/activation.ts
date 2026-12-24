@@ -35,8 +35,8 @@ export const LicenceToken = Type.String({
   description: [
     'A signed JWT. The game checks it itself, so it needs no connection to play:',
     '',
-    '1. Read the header. `alg` must be `RS256`: refuse `none`, `HS256` and anything else. `kid` ' +
-      'must name a licence public key the SDK ships with.',
+    '1. Read the header. `alg` must be `RS256`: refuse `none`, `HS256` and anything else. `typ` ' +
+      'must be `licence+jwt`. `kid` must name a licence public key the SDK ships with.',
     '2. Check the signature (RSASSA-PKCS1-v1_5 with SHA-256) over the first two parts exactly as ' +
       'received, joined by the dot. Never decode and re-encode them first.',
     '3. Only then read the claims (`LicenceClaims`). `iss`, `aud`, `game` and `install_id` must be ' +

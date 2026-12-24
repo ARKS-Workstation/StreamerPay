@@ -87,3 +87,4 @@ export {
   USER_CODE_ALPHABET,
   USER_CODE_LENGTH,
 } from './game-api';
+export { SIGNING_PUBLIC_KEYS } from './signing-keys';

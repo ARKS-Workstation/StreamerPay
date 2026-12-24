@@ -1,0 +1,356 @@
+{
+  "notice": "TEST ONLY. The private halves of the TEST keys are published, so anyone can sign with them. No game build and no server may ever trust them.",
+  "about": "What a game must do with each signed manifest when it asked for `asked_for` at `now` and has accepted no manifest before. `accept` is the rule. `reason` says why one is refused, and need not be matched. A game that refuses keeps the version it runs.",
+  "now": "2027-03-01T12:00:00Z",
+  "trusted_kids": [
+    "TEST-release-current",
+    "TEST-release-next"
+  ],
+  "asked_for": {
+    "game": "horror",
+    "platform": "windows",
+    "channel": "stable"
+  },
+  "cases": [
+    {
+      "name": "signed by the current key",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": true,
+      "manifest": {
+        "game": "horror",
+        "platform": "windows",
+        "channel": "stable",
+        "version": "1.3.0",
+        "required": false,
+        "min_supported": "1.1.0",
+        "size": 5368709120,
+        "notes": "Chapter 3 no longer stops at the café door.\nNew: Swedish text (åäö) and a song (𝄞).",
+        "sha256": "9f2c4e8a1b3d5f7092a4c6e8d0b1f3a5c7e9d1b3f5a7092b4c6d8e0f1a3b5c7d",
+        "issued_at": "2027-02-28T09:00:00Z",
+        "expires_at": "2027-05-29T09:00:00Z",
+        "manifest_seq": 42
+      }
+    },
+    {
+      "name": "signed by the next key",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "KNbCaXTUIm3PD7uFervqliH8scbvaCHOC6ohXAO2hc5X4FzTY8e404HdSUQHNNJuGdbs/HvpGsCfdq4OgabIMHtpAdU5V6KOuguYwI6aKwlX18h0ZgeCJHL67FoPIZrai8TbGtX5AXKob+ZTCUBXT2Br4WyrwADXomEwvgRtwCYqNZE1EAncceX4j/AKtgRwhkDtjIyKMphkZmXwFx+i2OSJu9zob3AVRTlpBuu/9xvMR/tXPE+9UNO+Dx6NQFsQo09l3TMt2Qsa6XXp/zugZeDWH3DgSVuQvCrFDu5MhDBhiTUqZkGZO6LEVFxlVToxh/EghGYvdIjViEAGNKCzBe7qfzDyrRYL8XykKER+JH9jxD+j8K1mG+YMRk4ASa9z/o4oTNAm+hV66iF4qUQ/t3M+vGZ7doYkoWTv0B1gG2h42xPWw5WQQGQwmv/z+6BG8kEK71cTwYx4ghKTguUP800KwceGMmy7vK/RsoO1VXePCIVUAwd1nbQ2oIf3ENru",
+        "key_id": "TEST-release-next"
+      },
+      "accept": true,
+      "manifest": {
+        "game": "horror",
+        "platform": "windows",
+        "channel": "stable",
+        "version": "1.3.0",
+        "required": false,
+        "min_supported": "1.1.0",
+        "size": 5368709120,
+        "notes": "Chapter 3 no longer stops at the café door.\nNew: Swedish text (åäö) and a song (𝄞).",
+        "sha256": "9f2c4e8a1b3d5f7092a4c6e8d0b1f3a5c7e9d1b3f5a7092b4c6d8e0f1a3b5c7d",
+        "issued_at": "2027-02-28T09:00:00Z",
+        "expires_at": "2027-05-29T09:00:00Z",
+        "manifest_seq": 42
+      }
+    },
+    {
+      "name": "written with other spacing and order: the bytes that came are the bytes that were signed",
+      "signed": {
+        "payload_b64": "ewogICJwbGF0Zm9ybSI6ICJ3aW5kb3dzIiwKICAiY2hhbm5lbCI6ICJzdGFibGUiLAogICJ2ZXJzaW9uIjogIjEuMy4wIiwKICAicmVxdWlyZWQiOiBmYWxzZSwKICAibWluX3N1cHBvcnRlZCI6ICIxLjEuMCIsCiAgInNpemUiOiA1MzY4NzA5MTIwLAogICJub3RlcyI6ICJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwKICAic2hhMjU2IjogIjlmMmM0ZThhMWIzZDVmNzA5MmE0YzZlOGQwYjFmM2E1YzdlOWQxYjNmNWE3MDkyYjRjNmQ4ZTBmMWEzYjVjN2QiLAogICJpc3N1ZWRfYXQiOiAiMjAyNy0wMi0yOFQwOTowMDowMFoiLAogICJleHBpcmVzX2F0IjogIjIwMjctMDUtMjlUMDk6MDA6MDBaIiwKICAibWFuaWZlc3Rfc2VxIjogNDIsCiAgImdhbWUiOiAiaG9ycm9yIgp9",
+        "sig_b64": "oqvNbuer/7ekJTznIf6/mZEHiYHbMDKmg7G8lasb7vZZyJb7z47wvCcskBGR/XeAki0YFMjKqdJE3A9tNaY4PP1JvRhooufB/uT0Fjs3rnLMpjdHa00OPqVIS8IWuUVwK5bHq2lyABRBdHZVs7EF3iJUhEhcc7a4i1Xw/sXC5Yyb78Fv8svwRp+1fzEmbs+SQMuWgqfUiCPixyEBExqOowUMaLPbOqcznI0tJnpHqgasWPJRuiRzLNR0RJgXMKitSiexkFj6Za/X30sLEu+b3jO4FOsRiqN0pRdZ4p/RGDLgROxGO3j9SnW/EjgWx/2Q1vopY3dhvNdzylsH6AdGkiICMRhTgejAohxFIJEuk2u6a0jT7MRp+9Vk33qZvbfb00b4inUoVZdq5P6qRvycNtQ5aynUSNjnfzOvQmcIqtwhoDtxla717Yt3bzdf/mjADSQwyPQ4sM0g0/aoIdJzG6aUFgcwbFKyZRKDLatJsPCABOY/AhVam7pXy/9vBve/",
+        "key_id": "TEST-release-current"
+      },
+      "accept": true,
+      "manifest": {
+        "game": "horror",
+        "platform": "windows",
+        "channel": "stable",
+        "version": "1.3.0",
+        "required": false,
+        "min_supported": "1.1.0",
+        "size": 5368709120,
+        "notes": "Chapter 3 no longer stops at the café door.\nNew: Swedish text (åäö) and a song (𝄞).",
+        "sha256": "9f2c4e8a1b3d5f7092a4c6e8d0b1f3a5c7e9d1b3f5a7092b4c6d8e0f1a3b5c7d",
+        "issued_at": "2027-02-28T09:00:00Z",
+        "expires_at": "2027-05-29T09:00:00Z",
+        "manifest_seq": 42
+      }
+    },
+    {
+      "name": "a field this version does not know",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0MiwiZnV0dXJlX2ZpZWxkIjp7ImFueSI6WyJ0aGluZyJdfX0=",
+        "sig_b64": "sGJdv41H6Ou6F4JX3yQgYDW8Aom/PuVdihT1jwXck4LmqK+PsDCb+dmQguBGc0jtxkBLLnJsQEkgODPg5zIxjHNFWrRm2p3EDWMKEWmxRZuDO2w3gakHaCm9eJwtHsGOzgUBGGLIX+8h87ZmakrPTc8lWyKFu9PCV0GIUlDAuplAupOUtfaRjLFRqa17WiG+cAFOg4Bs114qO4su71IAu/1hkTz9PpQ/Mj0qX7TQfoy8g/R2P0mHLBBzoIZNUMD7MuMS0pCbPJseBo+NgHC1cD959qsMHdbFnl5+EZTejhDsA9cxGdukOxubvFRK6z+LcWqcj6JWgOk4tltkNS+HN1GGAE2OaArXxCqpiOLYV6oTHPBLBerlNlNn5/sK21YfHZ27Jcg2IzK6s72JSdBkC8QB9K3TrLJZiPE214Gy51qcl3GUXxSC0yOmvZZ+qhDPCNaTKIRdYij5b3a9bU9tNUmEjX5b/jL9It/kvigFAJZrGXZw43gu7AFUGT5oZr9d",
+        "key_id": "TEST-release-current"
+      },
+      "accept": true,
+      "manifest": {
+        "game": "horror",
+        "platform": "windows",
+        "channel": "stable",
+        "version": "1.3.0",
+        "required": false,
+        "min_supported": "1.1.0",
+        "size": 5368709120,
+        "notes": "Chapter 3 no longer stops at the café door.\nNew: Swedish text (åäö) and a song (𝄞).",
+        "sha256": "9f2c4e8a1b3d5f7092a4c6e8d0b1f3a5c7e9d1b3f5a7092b4c6d8e0f1a3b5c7d",
+        "issued_at": "2027-02-28T09:00:00Z",
+        "expires_at": "2027-05-29T09:00:00Z",
+        "manifest_seq": 42,
+        "future_field": {
+          "any": [
+            "thing"
+          ]
+        }
+      }
+    },
+    {
+      "name": "one second left",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDMtMDFUMTI6MDA6MDFaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "CtLHX29iCk9bhIhTphC33HeiyQnH2ozaWEnLvwIuE4SzWVzghp8c4XGM92fdkKGTZJJbWr6yimffkiIHhxhUy/vcgza73gMvHMgD4tIjMGWjmL5ebWZf2O89khV5BFnDzr5whtyH+DuvaKWpvRnF2e8/r7j/fTTcn7OWLoq7XEbLjWIbtCeqmu7hPDR/HbaXQY9pE/suSXhNHDi+x54I2LeP1Q+X+jTkdun/qU1keZy7s7p/0GqiXW9d+VTMU8GODm4C0Kv5QYOTaX46eta2Ni4JZ2T8BMcb0jtVFHVL4bCLPRlkYMLjIyA5I7t+Qad50c1wl5k+eqX4iuL33CqWW4xyByoZgUaHTjFo+p6HhATacgOmSMZeFP1ONjbBn41IUOpuwNI7fXMWp9VmkK0yXM0CDeBrVgBUceQ63jzKbxH0BTntiO2RkUnxhewzzG2Gbkr5vgJie8hgsL3ZT+cWe38WgQFt5dURA7R3mToYJQD7xqMCeaLqGu3qtPdaasTC",
+        "key_id": "TEST-release-current"
+      },
+      "accept": true,
+      "manifest": {
+        "game": "horror",
+        "platform": "windows",
+        "channel": "stable",
+        "version": "1.3.0",
+        "required": false,
+        "min_supported": "1.1.0",
+        "size": 5368709120,
+        "notes": "Chapter 3 no longer stops at the café door.\nNew: Swedish text (åäö) and a song (𝄞).",
+        "sha256": "9f2c4e8a1b3d5f7092a4c6e8d0b1f3a5c7e9d1b3f5a7092b4c6d8e0f1a3b5c7d",
+        "issued_at": "2027-02-28T09:00:00Z",
+        "expires_at": "2027-03-01T12:00:01Z",
+        "manifest_seq": 42
+      }
+    },
+    {
+      "name": "one byte of the payload changed: the version",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMSIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "one byte of the payload changed: the hash",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZSIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "one byte of the payload changed: the first",
+      "signed": {
+        "payload_b64": "eiJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "one byte of the payload changed: the last",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mnw=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "one byte of the signature changed: the first",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tTl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "one byte of the signature changed: the last",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ow",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "the signature is one byte short",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8o=",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "the same JSON written out again with other spacing",
+      "signed": {
+        "payload_b64": "ewogImdhbWUiOiAiaG9ycm9yIiwKICJwbGF0Zm9ybSI6ICJ3aW5kb3dzIiwKICJjaGFubmVsIjogInN0YWJsZSIsCiAidmVyc2lvbiI6ICIxLjMuMCIsCiAicmVxdWlyZWQiOiBmYWxzZSwKICJtaW5fc3VwcG9ydGVkIjogIjEuMS4wIiwKICJzaXplIjogNTM2ODcwOTEyMCwKICJub3RlcyI6ICJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwKICJzaGEyNTYiOiAiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsCiAiaXNzdWVkX2F0IjogIjIwMjctMDItMjhUMDk6MDA6MDBaIiwKICJleHBpcmVzX2F0IjogIjIwMjctMDUtMjlUMDk6MDA6MDBaIiwKICJtYW5pZmVzdF9zZXEiOiA0Mgp9",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "the signature of another manifest",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "aQTAOYMwIs5305jAB4ghehAqY3gThU6GUVdGfc+1tRFeGS1Rj8q69D/K1gFqllkd8MmbM7aerCdn2bKNyDqtR/SrfA7HVlavhVnL27Yug/1FkVYX0jvAMTvzz64B258eWGKs3/hNMoBfxe6TyqjmW0vtjC2DziJwjxyoAeUwYEUFvKq1++chzP4xtusvGqdwkq0RWJ4VmY3NlKLmPd31q8Vrx4L9Z47jC3OBktGo0BJA1rws1NmfQGojvqCLgxAWygh3FzGC9jOHgBnFQBPiU866s07aGGHLG85g0mDl5V4i0Gwj150s+iM2UPFWTA9eVsM9Xhw2L945VwHRE9iQOkAryJAmV3H4A9gaVp8a3L0fuRkc6yLNWsZXfboJr0d9v4sLHQCRJQEc1CJiiGDWN9M8xiOgiuRRm8F0A3OXC5GTp1oX1CcZCk9PNKADXlfBouaLBLwJz6IeG0XFg1BmbAOu9Wi3xuGpOoZ/iTLsbK75D8bIy8z5zOqBWhFyHIwb",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "signed by the current key, but names the next one",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-next"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "an RSA-PSS signature by the right key",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "DYByAsQo0MXkpzW0ReFJn35+0QCH8yi0Lu8R69GtG7T238H8ld+CJzUwe2HKZIsuDzrKxTV2pxkJV7vMr/Bq76B8RYismICRTX3uquKnUB7VsHqo7G4W2iO2zJJa9QPfvT4oNQDvtgoADkxhR4Uj1zBanvPqNCkvudw/76Ed5XzGk39P6Ca9U+SC2sP9lLVPuIz9iZ14ZkOhXmsHvCwISy+lIxFpfF0ncW24p15zSG0GxsR/ED5D6P0O9JcW0dwbJigL6YEa/Dr4qAjh3qy6gzqjPfqRo4H9RqeFNsUCLRQ+KuihVQb5CIMoeaVbMJgxcUduANjQXSJzACcPfBHWavsmrbxqU9025nmQPCWa+/WA+8LP125QbhYZXhwG/+0ydoVCT66vOsxSAx4YgzhDmmWVQGs+8jKr24JOsZAvPlfrUGQiJWs1e4TRqLAMoQ2QjLYpvM+SgDpYy79PGnTVmpo8K3XJz5rE9H7LmIEfr28jfvPguYgZwfLoa4dvf6+a",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "a SHA-1 signature by the right key",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "P2iMgiC8An2RBDEyGgzMTzWzc1BoR/Hz7ccO0ZgKNCNMF7jS5hi/Mk4Yh5UchzILq7I/x8uu9uX5fQqLZEV5XL8wr9H3BugBygMaBkzthrPKyJHdk9uFMKHwZDYb0gT96fuYfVtS6L3OBQUMI+507YPc1IawuNhdiA+ZJIor3EJSYXk+dLVYxGiGiEwm9tU+aRztW9SJGEiEQpmAQUd1l+7K4+pZbyqOZncynFjf113rjABVpI/+Wki8QzOvaZR8X2KAJts9B1THeUhmx8eRb+puFl6p+vXiOpDP9k7dlCvFjMAooSpsyj7WjZlRvUEPVgwS8CFDJ9kpN1hBZCtBYapqbf/Go5DxriFNbO4LtQl3FSr7a21buL9JuOBkps0IvPwkVbSP2ODw/jwjfbFgYi4eQpaQ0OppYrgqtqm88Djh+n3GS80UAWHqLZrvfKe3PvoGeuCvOXFIxn/2Lh6rP5WtgyhOYb1fduF83jqut+5AQw5WHprStaKhKb5ojdSR",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "bad_signature"
+    },
+    {
+      "name": "signed by a key no build ships with",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "tRPgAKUO/P7gTydP3yJqUpOOHUZRjrbYqo/q2lK4Womo49KpyMl0LYMJ7zV7QvlOljRli29J+sjFSnxDbb/WMQAhp/ZvnhJi3WAmiEZ0imIADCh2k6d4ROu2pVuVZGkhIJh0dJ8DQnKSjOQPBBa4uUy0h9eQXeL86yw3folQ9pDzcVY0KXvoHm0CiXBRwkXLLES/E01R1cLdiNWg8h5tFu7nHDgdchMnhSBbvIh+O4/YtF8je385pkikGRSzTNHpD0Sbeu+wGyxKYi57CIxaCz077nhwT/5+60hjSwsETsWE/xnpbZHvcQ11Mg69oIJL31D9WxNM3Fx252kSKu5XdY47eLOFgIBVC0+xJhRqvb8kdmvtsjS/kfVeZ9dyigtg9qXwPKsX3j+Alw46XuBV4TH4pgQNNB9DlLQhm6a4SkRpXg0HiX1HGmn6W33XHw9NJn5sFpoKRIBUksvCieoJgF0MaGwPX7Wx+6DmXezDki+rdoD7w9WME0YZDhLgvi4q",
+        "key_id": "TEST-release-unknown"
+      },
+      "accept": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "signed by a licence key, which signs no releases",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "pBWc97hgXOlEB/yba1jZE7L6J9hgdErHIc3+3W6LUcACKGgHLf9Gr8mxYHu1TB63LbqU9miHTYGXwehfudCJCKQ40qRmIIbJTSg7WnPeO+dMSvVTHhmELUATeY0YXPSOUdurwhdyxe2A91Dsx+1cLVDYKItsNOqe+JXtzXd+7mDUgMXqVEKihyUN6MYvsbpNLwt8rfoFo4DW/3OdHKzl9kRtNF2+1Uyb1SkG2ysKjQ59OAcdusBIsrcLHeFktIQKIchxyXWUJ/RWh2Jwiqybq0gVvMTfnYI6p2HQcgdwRf882SsuV0M6sNhrhRn/YozyeZ6s2cZwrJdySJe3qZMDD1/Gn65Yypj4lZaAULTw9HOQ/XTiNnStE5+LsmDYgMfreKrzbLZEfO6JB2sCB09s+hgc3ph6VrV31x3i5CpU38DHbS674Lk7mzB0ma2xjAqePHK5HF0LYL4VMYds+dqaMEULnpxjEp1Pdn8su2cg7p2EANPV1+2RK2lrs4HTuwMu",
+        "key_id": "TEST-licence-current"
+      },
+      "accept": false,
+      "reason": "unknown_key"
+    },
+    {
+      "name": "for another game",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiY296eSIsInBsYXRmb3JtIjoid2luZG93cyIsImNoYW5uZWwiOiJzdGFibGUiLCJ2ZXJzaW9uIjoiMS4zLjAiLCJyZXF1aXJlZCI6ZmFsc2UsIm1pbl9zdXBwb3J0ZWQiOiIxLjEuMCIsInNpemUiOjUzNjg3MDkxMjAsIm5vdGVzIjoiQ2hhcHRlciAzIG5vIGxvbmdlciBzdG9wcyBhdCB0aGUgY2Fmw6kgZG9vci5cbk5ldzogU3dlZGlzaCB0ZXh0ICjDpcOkw7YpIGFuZCBhIHNvbmcgKPCdhJ4pLiIsInNoYTI1NiI6IjlmMmM0ZThhMWIzZDVmNzA5MmE0YzZlOGQwYjFmM2E1YzdlOWQxYjNmNWE3MDkyYjRjNmQ4ZTBmMWEzYjVjN2QiLCJpc3N1ZWRfYXQiOiIyMDI3LTAyLTI4VDA5OjAwOjAwWiIsImV4cGlyZXNfYXQiOiIyMDI3LTA1LTI5VDA5OjAwOjAwWiIsIm1hbmlmZXN0X3NlcSI6NDJ9",
+        "sig_b64": "vcFW1XFESR/61OkHHSKzPgIQ08d0Ts4N6Daodsb3Fy6QssbYqUMfOt88vzRyvJQtZ/ldGPo/2li0SRlZZL3yAMX1vl7xqoyenJrSypmq+jETjE72GWvQKi0C2zblCxUfSClb/h2copfI8q4lUM0cmX9ibqBjMRNTwrqg5nTox7KrUDRRgMOQiXntn1txZidoeXE6CwmRUXTtEckcOtAnovjIgsza0XBhyrp18VJtZuuJHwUGT0VRdRwA3s8X51jOoykT6fzeatRfMznB+bHptxIEP5e4vPEkQQqltQp9hlgjNYSjQ9f4rCl//j/8834xs5mdZxuwbbeRU9knplcDynUS9A9LQxt/w66VU3Ieeu146IhdEA9oKaI2FzOBVip2lIhLLUL9P1qS2RendTt1V1pcdlFPDI0ls/R91PYPbvKtNRmnVFCjlCDq0iofZFroJCL5uTXwETaFjzEKvEDUuJfgGG1mTy6KWSrOhMdmIYoJsyTqXTK8W2G9ht5BPoe/",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "wrong_target"
+    },
+    {
+      "name": "for another platform",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJtYWNvcyIsImNoYW5uZWwiOiJzdGFibGUiLCJ2ZXJzaW9uIjoiMS4zLjAiLCJyZXF1aXJlZCI6ZmFsc2UsIm1pbl9zdXBwb3J0ZWQiOiIxLjEuMCIsInNpemUiOjUzNjg3MDkxMjAsIm5vdGVzIjoiQ2hhcHRlciAzIG5vIGxvbmdlciBzdG9wcyBhdCB0aGUgY2Fmw6kgZG9vci5cbk5ldzogU3dlZGlzaCB0ZXh0ICjDpcOkw7YpIGFuZCBhIHNvbmcgKPCdhJ4pLiIsInNoYTI1NiI6IjlmMmM0ZThhMWIzZDVmNzA5MmE0YzZlOGQwYjFmM2E1YzdlOWQxYjNmNWE3MDkyYjRjNmQ4ZTBmMWEzYjVjN2QiLCJpc3N1ZWRfYXQiOiIyMDI3LTAyLTI4VDA5OjAwOjAwWiIsImV4cGlyZXNfYXQiOiIyMDI3LTA1LTI5VDA5OjAwOjAwWiIsIm1hbmlmZXN0X3NlcSI6NDJ9",
+        "sig_b64": "mEW4swvOEeHTaxYYB0bNCVZhQc24zPUZt6L7Bm2mhzt8OlXemr/+2p0SiMaJHo8KkUY1I+N8fAW7aNoHQMpUQbUIrvKlNx89TC4xoPe1CP+f5b+x9TkKQ0l6pSrzws9vfehkFOH70tdYJAd1Us8W0b6yxD2czWaZeUL9TBQabCkjnjG7ShKF3q/WZP/rs2iOiIMaJLgGYdVVz5z1gC+Ef/0/9pwxhngD9RzEASX0DuzpvC2vXHusV19o4INHhLa9/go8NtbIKfjHwYrzBTTTqsQem3B0uPZ3vOKPnmlaCJWRmpjtZCd2A3Rn6ZCee2mg9fnKOOen/V/s71MOk5vIejQ0qnu1kc1hjPiiX+kENEdMraKYdq9QrAjtaXMyNwhq0DVjFN/R76Ch1WKLbRD8M/huggGAGCbnOcMpxDRrkJRkTXzZftPhRLEGcu8xi6BQ1dyPvSYy/7b/yG+ONlrH9BDf4iRGPUlHpTD6qCydBrBl8B9WKJEJFyi8fCmSIe8v",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "wrong_target"
+    },
+    {
+      "name": "for another channel",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6ImVhcmx5IiwidmVyc2lvbiI6IjEuMy4wIiwicmVxdWlyZWQiOmZhbHNlLCJtaW5fc3VwcG9ydGVkIjoiMS4xLjAiLCJzaXplIjo1MzY4NzA5MTIwLCJub3RlcyI6IkNoYXB0ZXIgMyBubyBsb25nZXIgc3RvcHMgYXQgdGhlIGNhZsOpIGRvb3IuXG5OZXc6IFN3ZWRpc2ggdGV4dCAow6XDpMO2KSBhbmQgYSBzb25nICjwnYSeKS4iLCJzaGEyNTYiOiI5ZjJjNGU4YTFiM2Q1ZjcwOTJhNGM2ZThkMGIxZjNhNWM3ZTlkMWIzZjVhNzA5MmI0YzZkOGUwZjFhM2I1YzdkIiwiaXNzdWVkX2F0IjoiMjAyNy0wMi0yOFQwOTowMDowMFoiLCJleHBpcmVzX2F0IjoiMjAyNy0wNS0yOVQwOTowMDowMFoiLCJtYW5pZmVzdF9zZXEiOjQyfQ==",
+        "sig_b64": "Z2B2OpYO7IXFmp6MHczTbOeLuY4O7ryZpptK2GwztAop+LeHyT1479ThBBYNtgTisMIWfutacFHeJGRmQC+B3mVDRgyja9azm5MT9J3LIfusrc9sKosglkgAwb31FY0mm45SuVY7hEiXeJe1c3tWIv084uS08ptHZngvopEfqr+S/mT99FkBEu7lgdwKLsxTD+uMZFLt3ETIcTG6eg5/nv1iiBEUYlP9dPfZyiJSjnwXajqNLxOcToxBmfQUD9vn510R079eaJyRl+pI1fr/EEORew0SF6iKoua4ULW8vkBlsaw29OgP0m1Yn7dJspFY2RwXBE2I4uhZSdwOyJX0xt1lJxSu6QoPXhhDYFcvWeK25ij3NB2iXJ4EknlY7ACY3s92yg0c4nfMpJ1OBIp+sx2URyP/2/MkB1L0K1EPIYFOOemDeR6iNbukgyWDBAgaQ5DUAvm8ZzRCCBd6UUnEv5AJm8Z6spKdDob4NsyUt6uKHYmYV3D3DUItlynoXVsi",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "wrong_target"
+    },
+    {
+      "name": "expires at this very second",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDMtMDFUMTI6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "LBGC1GIDJWSM6R9eMdnI0gcuf7vJVAkj27loHo1wFUYyN7L3q/AucdGrqsLGDzilQb+j+uZkF2v/xc3NBlufg63NT9fZDPg/qOJ+Dwgov/cZ/cD+6nJaCQopiK468aweZVNOcIvh/xKp/AUyVCnThvTK9NS7C/k1j4pMNCW+jy9rOo6OufNorquBM9pymAmCBSm4AieZdqsYYeZnQxN9fdyf0i1QFGUAiahm/l+ViuJYbdE+hhfMsgXMncSNkgKa/6ILalvI4tQpf5EQqRRE4sx2b36ajZegYNzCo30W47S1OLy1NcrDSW9nq7LxPf4u05r3q+Xrc8yyGAE9xwzTwXNUfx0Tc1yFLwWud+ESdw1dVHm6oW1y+Q2yWXjKdF/PuypWMyqrpYvcOoo5jnuQubVaCKlWzl096nnK/BTUuTClIzl5aTEN4USIdFzG3wr+2+T8vzXXyaoj82BKlxWK8N2+BBqXTGtp6fLb10JFCrggudClTJn02SH2OyLXRavD",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "expired"
+    },
+    {
+      "name": "expired last year",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDQtMDFUMDA6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+        "sig_b64": "bt7VWyjMFQvvnDuH2DfydAuIO567NEuDPZebGqKJ0yJJMAE4RHM//ciXwbo1X805JwiQ6S0B5XCPHJgjPkp5C+Iuh21sx/N3uOO64qDAjsEAQjzDkKSzhlEMTzhHSatvtVhA/AiewVogdq0ffGIeUJwXEK4E3gbRvQ38Z7y68kWoqsLmNYpIQR/P/31BF6fqufo8/AXBc4I7jfJLz4wotTsGtzeANa6vAcx2vo1zkYJjEXRav8fe1eVyQHSFsHFc8pRfwy4ojVTXDVgeq2wTIu1Ta26rv5k4mTmIZLpW9KVC/OnFJmSjGx4sHZoRyzCcQnAm8LsTrTTDQRey9cBVNDQuYdxFNBiZ6Kd+lHtyQSkSuyEVfNDimUdzwJ7z6re2tk4jEVKiUrIP9SVF8k9gGZNo25K0DdsFQUIupZprzfdPHabyhPZUHzowo0/Sgzu9rYyyuVgpmA1inrBVwUKDdoc4uu6AIbQg4f6A6M4hzncoaZpfU+QkeUNuAEs8Iy+M",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "expired"
+    },
+    {
+      "name": "signed, but not JSON",
+      "signed": {
+        "payload_b64": "dmVyc2lvbiAxLjMuMA==",
+        "sig_b64": "VEK4Hg6ob1ngF2XKt8LbQY5E0subY7viqX7VntcIq4pqp8td22iBSxwUhzZ08AJaCtXAecnnwN/l6lftskt0vOUveyxsUUoFwZx3dqPekMKxdSO9PP0G1hap5beFRjh5I4bXRA5F33rK7LM+ph/bnWRSPb3QjfvW6cOGv9fY6IiMfB1Yn2bY9RFFhf0xRMFOdnNRheeYK1dSXTxgrUA3wRzLDqZQV2ELIlOXfIWsLxoU9DBXyK+pNdcxEuogZBoiT3fefYcZKpBTAVZl+DxZQjRU3zZDUxvOr3A4z2yR5/6FFEjVBBqGqkgCV3QQvPU52MZzeIgXNNtYfIyf4AK5tZQtA8lPHe8EefEOv208IywFAOFz7rbLhB8aZllf3j3BPiRQCi0i+dRXuIBh/ZWUfBacgMKzvNDn8gLJAXQ99/lzXMG+YADTOg1nVV7M7BdyvbiqcRYWsuUG1wqkw2KIXPKmXb1opoLN3jYWMUNW+VWHlqqzQwbJBENZ3RKDdKzk",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "signed, but without the hash of the build",
+      "signed": {
+        "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwiaXNzdWVkX2F0IjoiMjAyNy0wMi0yOFQwOTowMDowMFoiLCJleHBpcmVzX2F0IjoiMjAyNy0wNS0yOVQwOTowMDowMFoiLCJtYW5pZmVzdF9zZXEiOjQyfQ==",
+        "sig_b64": "n0Vw31RgmNqMFYTLyO8JIMDn/QRb4HNP4afCQt9ngTky0fwUlwVoxMm//Ag04MSyFyRy/Gnzx1WHrKsMkcMBMwGb8+0BhcySrBuyED75/SpEYVIqlK3Tg/qpoCfGMu/mdSTIgL9GSKi+lnHDUoL+u7VB8u5TydgyGTQFScjGPsu2yqjFXnFKaX96pRxGrjBW/Z18KzIn7VIzQW9JStHSro6rUdUGL8EgExUhLfFg3CHy81KC/2aC7LoIBHbRmtFq72uIjCL0LDNxCBVN9MoSXfxPGGCLShuWUDjYNkKNlNeUEXcJqEGPrmkm7l+WcD++eEPmfP/0AvX1OdN2Ak6DFzHQxyF+S1hd/TjUuqCJOmuFEQtX9p2zhvq91slY4gFdQrST+1Ek4/ns4NZmkIWUY/5PSabsMnd3sk+8MnTo6tnsam5SCpG3D+OcAh21xhOe6N01Fa33gfUzOPEj7GhYcDbveAqg0ONbxUjK/OCU9L2OFJbYfxvLt4jUpxh7Hnl4",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "malformed"
+    },
+    {
+      "name": "the payload is not base64",
+      "signed": {
+        "payload_b64": "*not base64*",
+        "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+        "key_id": "TEST-release-current"
+      },
+      "accept": false,
+      "reason": "malformed"
+    }
+  ]
+}

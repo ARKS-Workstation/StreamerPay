@@ -5,10 +5,17 @@
   "type": "module",
   "description": "Mock game API server and the test suite every engine SDK must pass (plan 8.6).",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./vectors/*": "./vectors/*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@sp/api-contract": "workspace:*",
+    "@sp/config": "workspace:*",
+    "@sp/domain": "workspace:*",
+    "typebox": "1.4.8"
   }
 }

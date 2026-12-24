@@ -156,3 +156,22 @@ export {
   type CodeLink,
   type StoreLinks,
 } from './game-links';
+export {
+  formatSigningKey,
+  keyFingerprint,
+  parseSigningKey,
+  publicSigningKey,
+  readPublicKeys,
+  SIGNING_KEY_BITS,
+  SIGNING_PURPOSES,
+  SigningKey,
+  SigningKeyError,
+  signingKeyId,
+  TEST_KEY_PREFIX,
+  TrustedKeys,
+  type KeySlot,
+  type ListedKey,
+  type PublicSigningKey,
+  type PublicSigningKeys,
+  type SigningPurpose,
+} from './signing-keys';

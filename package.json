@@ -24,7 +24,9 @@
     "db:dump": "pnpm --filter @sp/worker db:dump",
     "db:restore-drill": "pnpm --filter @sp/worker restore-drill",
     "infra:check": "tsx tools/infra-check/src/cli.ts",
-    "leads:import": "tsx tools/leads-import/src/cli.ts"
+    "leads:import": "tsx tools/leads-import/src/cli.ts",
+    "release-cli": "tsx tools/release-cli/src/cli.ts",
+    "conformance:vectors": "tsx sdks/conformance/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

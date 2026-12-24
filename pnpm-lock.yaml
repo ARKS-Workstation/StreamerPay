@@ -393,7 +393,20 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
-  sdks/conformance: {}
+  sdks/conformance:
+    devDependencies:
+      '@sp/api-contract':
+        specifier: workspace:*
+        version: link:../../packages/api-contract
+      '@sp/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@sp/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      typebox:
+        specifier: 1.4.8
+        version: 1.4.8
 
   tools/at-report: {}
 
@@ -431,7 +444,14 @@ importers:
         specifier: workspace:*
         version: link:../../packages/testing
 
-  tools/release-cli: {}
+  tools/release-cli:
+    dependencies:
+      '@sp/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@sp/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
 
 packages:
 

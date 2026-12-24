@@ -2530,7 +2530,7 @@
       },
       "LicenceToken": {
         "type": "string",
-        "description": "A signed JWT. The game checks it itself, so it needs no connection to play:\n\n1. Read the header. `alg` must be `RS256`: refuse `none`, `HS256` and anything else. `kid` must name a licence public key the SDK ships with.\n2. Check the signature (RSASSA-PKCS1-v1_5 with SHA-256) over the first two parts exactly as received, joined by the dot. Never decode and re-encode them first.\n3. Only then read the claims (`LicenceClaims`). `iss`, `aud`, `game` and `install_id` must be the ones this build expects, and `exp` must be in the future.",
+        "description": "A signed JWT. The game checks it itself, so it needs no connection to play:\n\n1. Read the header. `alg` must be `RS256`: refuse `none`, `HS256` and anything else. `typ` must be `licence+jwt`. `kid` must name a licence public key the SDK ships with.\n2. Check the signature (RSASSA-PKCS1-v1_5 with SHA-256) over the first two parts exactly as received, joined by the dot. Never decode and re-encode them first.\n3. Only then read the claims (`LicenceClaims`). `iss`, `aud`, `game` and `install_id` must be the ones this build expects, and `exp` must be in the future.",
         "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
         "maxLength": 4096
       },

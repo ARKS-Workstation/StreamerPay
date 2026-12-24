@@ -1,0 +1,314 @@
+{
+  "notice": "TEST ONLY. The private halves of the TEST keys are published, so anyone can sign with them. No game build and no server may ever trust them.",
+  "about": "Give the steps of a scenario to one game, in order. It remembers the highest `manifest_seq` it accepted for each game, platform and channel, which is `last_seq` after the step, and refuses a lower one.",
+  "now": "2027-03-01T12:00:00Z",
+  "trusted_kids": [
+    "TEST-release-current",
+    "TEST-release-next"
+  ],
+  "scenarios": [
+    {
+      "name": "an older manifest is refused, though its signature is right",
+      "steps": [
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjIuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0MX0=",
+            "sig_b64": "k6/+ZxK5Pi7Tz+WMUQJHI08zv1q27SnOVtKsQPPcPTTwVCtUjEm2dvh9wxvQsAgZ0jBM5GdCR0tmrDNvkXzKvzw9q5kRGaes1+5r+kJHxJSISpz4UnqIJB9hGaR/TcYn0BrOpDH4U5dHS6XjJ/K08WrX9plRna8DC14Bf3QXCb+1eAiXWQZ0xGqHH91zmJkfiPFExoh/QUnR/0fzHGy/uuGMpxq/piJp/9Q3aQpDC78uwYmo2wK73AJKhXCJWMBCQbEmDZ8V+e86h/Xj02aDyu07cPhDSXqo8+NiAa1OtiKhQH/zd35DKeqWXEbJfwPYKJdSx00AVj+FeKqoLtYnsSBZiHKN29gjMSjIsH3CF5LQriFtIhXPk8vim9ASL4iHTz0yXIJKcb2/WQ+v50RO/Mx96NhndAnRk8DfU5EjTWh2NwGCEzI0SjINPbxAy7QeNfPkGvECaVsNrLEKrdJbGZGyGCyBJcD6/xB5XuCH1DX8ACpfUrOAON2nRJPo/kDq",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 41
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjIuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0MX0=",
+            "sig_b64": "k6/+ZxK5Pi7Tz+WMUQJHI08zv1q27SnOVtKsQPPcPTTwVCtUjEm2dvh9wxvQsAgZ0jBM5GdCR0tmrDNvkXzKvzw9q5kRGaes1+5r+kJHxJSISpz4UnqIJB9hGaR/TcYn0BrOpDH4U5dHS6XjJ/K08WrX9plRna8DC14Bf3QXCb+1eAiXWQZ0xGqHH91zmJkfiPFExoh/QUnR/0fzHGy/uuGMpxq/piJp/9Q3aQpDC78uwYmo2wK73AJKhXCJWMBCQbEmDZ8V+e86h/Xj02aDyu07cPhDSXqo8+NiAa1OtiKhQH/zd35DKeqWXEbJfwPYKJdSx00AVj+FeKqoLtYnsSBZiHKN29gjMSjIsH3CF5LQriFtIhXPk8vim9ASL4iHTz0yXIJKcb2/WQ+v50RO/Mx96NhndAnRk8DfU5EjTWh2NwGCEzI0SjINPbxAy7QeNfPkGvECaVsNrLEKrdJbGZGyGCyBJcD6/xB5XuCH1DX8ACpfUrOAON2nRJPo/kDq",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "older_sequence",
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjAuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjoxfQ==",
+            "sig_b64": "f8hvJJ9tr9xC0ix6zA968zCOzjZLcsQhAiWOikoPpv19QKBCMoOBTLr6W2Yk9RSOaEegI+cqq3gyP0uvOyNy0sHYI242Wr2u84js9HnC0FOO7XWewWiqreGPj/S0oZDMJg2o0MHAa4mEaluErwyEi+xO1A0IHJ7qUtjToAWhcgKFgjBwuUNvTR/NYkWpTIDnGwv2RguL9kGcUvEXtG9+fpJefrHGWwHpGt4xWrmUzvvbyT/lacDeMRH3iv0ELe8LFfMZ9qAgGSlFSrugRTP0YE2NL9O797C8naQ4/xU6l9qkL8zrHZwC2+zaG58z1ry1PaQ9HvbqYqaSzuUiXs54Ym0ht/K7YbaS+HWmb313+smeJYpDGrXGobRnZntPMV8mEj2mG5yYVmHfElvG5ZegTcH4fqEelrzG/CuhwGLhc+Ph+EUepW9eII0/5thdM0SgxlW5oy3jJArrrTvh9xyUwohi4VI696Fxe4hf6Qw0+L7UbDWMNJSFfuuPLcj1WW02",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "older_sequence",
+          "last_seq": 42
+        }
+      ]
+    },
+    {
+      "name": "the same manifest again is fine: that is how a game hears that nothing is new",
+      "steps": [
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjIuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0MX0=",
+            "sig_b64": "k6/+ZxK5Pi7Tz+WMUQJHI08zv1q27SnOVtKsQPPcPTTwVCtUjEm2dvh9wxvQsAgZ0jBM5GdCR0tmrDNvkXzKvzw9q5kRGaes1+5r+kJHxJSISpz4UnqIJB9hGaR/TcYn0BrOpDH4U5dHS6XjJ/K08WrX9plRna8DC14Bf3QXCb+1eAiXWQZ0xGqHH91zmJkfiPFExoh/QUnR/0fzHGy/uuGMpxq/piJp/9Q3aQpDC78uwYmo2wK73AJKhXCJWMBCQbEmDZ8V+e86h/Xj02aDyu07cPhDSXqo8+NiAa1OtiKhQH/zd35DKeqWXEbJfwPYKJdSx00AVj+FeKqoLtYnsSBZiHKN29gjMSjIsH3CF5LQriFtIhXPk8vim9ASL4iHTz0yXIJKcb2/WQ+v50RO/Mx96NhndAnRk8DfU5EjTWh2NwGCEzI0SjINPbxAy7QeNfPkGvECaVsNrLEKrdJbGZGyGCyBJcD6/xB5XuCH1DX8ACpfUrOAON2nRJPo/kDq",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "older_sequence",
+          "last_seq": 42
+        }
+      ]
+    },
+    {
+      "name": "a rollback is a new manifest with a higher sequence that points at the older build",
+      "steps": [
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjIuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0M30=",
+            "sig_b64": "fm6rUhzogFXd2vQunZrn4Zia4x+H2AS72e2nV9N2JOtlgI4JoJrANtA7zhEb/Q8r2k04pnZj/yQRBcUPknWkxAW6POXLir+LsCpQ/npJL/OdS0ILmssQsmjA2sp5gaOX/LQw5dVLSzvSy6Ym0V9gdUOoXh/jFT06u8HkH8MS+WxAFFxuCbmvqCyRbNIHy6kcGdh2yX6u4a677gLURaofuhEbA2Q3E8I8EHdqsUfCtRZVSGxQsRh/VnQ9hLaHYwAEkLwqhMZn5yLBTgDWqmzoiDTq+m1wcbZxWSfx61kpZvdPh0VtRuvoXWEwknN+d5pGiTxLYD8PRwCm90IByNBiJeiYbTkf47iZF4Dq8a0ChfpeR2ab+TjZVmt1zrKuYaxDzDIn5UL3AczJtsP+K4XbhB8kP232VqN4Zsxc6aKuKt9hJgGpffjEUnvRpK5cVUSVhPzYjP5sDSoK5Lak9zfKTO46p5wNt7cNUeXx9R70P5mULVh/yveWwL0/kbF7kPtW",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 43
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "older_sequence",
+          "last_seq": 43
+        }
+      ]
+    },
+    {
+      "name": "a gap in the sequence is fine",
+      "steps": [
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjQuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo1MH0=",
+            "sig_b64": "hgWhTtDbxWkEiFARMDVEF5RmhMtPZHFUjkXPC2dEhUO5zXdi9HRmrFsljPLS51JJeQCglEc671GZ1noJLIxHrnfcdgc0aFQy6ZSRMaL+c/K610Ai4GDz50iUzbRnwAqRWUpq/8D9RxIFQOFSV90OfjXx1jiBLtq5gUQZcods8PQG5C32/oLJO8wRosHcYHx2mEBCFsCWwXMqJpiIX8WRMyUq2W6Dcw1n+R0ViM9wNXn9Sxm/DiP1Flp1qfQZq1HkaCF65sQsdMloL5fa1JgGTffGUB0sQcMp/TLwRUzalqayeeG2TRe2WVVgF2USBFZt7own6x909hVyia2lAQfgUY9hPuq8oHGYn5FZsLpYwNoxXMuuEQTg6BGl8Xt+SbJbbgtIXhbKi08FAwpoB0Q9yR/Z40e3595CXiDyb0M11iwIucJ+otoi1HANMJY5/b4dE4bHMpquJAiHosbs7PKNFYd938xfRcUjnkyOWjlAgHv3bLdMEsMl2TjV4+E5dXXJ",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 50
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuOSIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0OX0=",
+            "sig_b64": "Jbe3bGtGv+uY1ZILoKLkp2pvl0ReApqEMq5S2K7KbSiUeJ7p2XYlT+wUwgUbjv34Yn6F2Vfb27E91Q9fI+WoIH817MHf05nhLhkd3LGfizUXDfLz9hR7AAbxffknQWHaXOFR9SXDruyj0yEWuPobxmMmSHuk69JneqayoU3R/5Nl+n4mPCs0JOLlFZxOSlDxZfXLiB/IOAbw8vCGGV4Ef51++FzHzsCNjSzES0Rm9yRfcrgrHYinYf8kWsXPHMcZHjX4Y9L/QD+FHdQLO0M43icAUsK8N6FK/ZtdHQUqId32V/lv8Do5mcHNMTqzsvIvg93wmiSh4AP/c78jZvFu2hcXBU+BJd24jam4BhRQ2oABbYmiguT9rEDCfHcrYoG27t2CUzK2ot3odvLlnC0U3lGQ6JSq/j0dFuZqc7GGN997iPwV3gQY4L3T86fHF3ci3qzodYMsJZNuE8BM7q1LfIuDu6vSnQIP1wRPkTIFt2ch8Qm/sbZZh+s9xxverboi",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "older_sequence",
+          "last_seq": 50
+        }
+      ]
+    },
+    {
+      "name": "a refused manifest is not remembered",
+      "steps": [
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiI5LjkuOSIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo5OX0=",
+            "sig_b64": "aSuc1butl7Pc9sjmni4gVoF3lbevVFEVyCV5grH8wZFk+wBmmJjrMb2AB7KtOKgtHFoEm2H3h7JCgHyNax6duFPa/TxZsiAOp0SVABsOCP3Q3RKTxD/M5DLprsHfj0bRjAhR6PyIIliM2fMxSSa5KI1S64ewMnwI7YBP6xOQstOEXvwXFYCoA0aZw7pbIZl7f4FgW3MRNpfdJFh7APehE0TUcs9QQcXlt5TjB8ZwUqT3RdUVkl7eXBBr8Hq/8V4abG8BDNfMySciL0v23fl1Lz3IWDZ7oRsISS3sTYIMnE2ZkCavAIu/k/21TlJpI0nRmiYpnseKU2UBwW/xzAb+bpxVtPs6KqOeqEKlavXwlfB+R8O2sKCGA+QB5YcJM4U5t7tOG/SFnxK76w7leh4LQRmXEw+tKpQBOp011Mwdjr4q/UW03kbWuD2JCTBb+Xad1WhIrIGKEswqpJNeg0nL7gL8zCF/R0NC12U1R52n8bzd+9EpCFyI5N7XoC2gdjwM",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "bad_signature",
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMSIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0M30=",
+            "sig_b64": "LG3ohezGeBD2O+5EdsyTnSd1UxP1YpxfHPKo0GwPFSydOUpo6rxIlPfDIBZBD6ND4OcSXwQo6SBWW6vhubyBaO1pVQvjbt7zZCnidPvBlHTOYNsEWfxzsouW2PVbv0xh978qmD91rLg3Df1Y4ED8YJvdKGSIdIrRX8Mxe6YCc0bcTvZ7tuN48sO/HQBMIsVyBzMYZ0Y4q1enQAW3II9158nmi0nHCHQBLbv2Ocah3MZy4sYKVzpd8RJd/iSeY/X2ysawMaXVczttjhdapzD4hutlu9ZTGIkOmTJs+5HeY7IJun333GCo9HmqazF+tjRpngDL1L7N+1fuPqCz46S/FMR++ym8sejSf+TnBIO86s/hYEZL0uCOrO2Bp6nFGaOzdfrxKcyrqo681PzjpO7+4ADw16l2a+LglRwQzP+8WvTZ86roXimDRSnhwPsf9Ef/lapLRBPg5zfjiX9/iPW77XmiNhXAmbqYDLBRRu8Tcye+8liuoxgvrU8+Wh6F1BCh",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 43
+        }
+      ]
+    },
+    {
+      "name": "each channel counts on its own",
+      "steps": [
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "early"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6ImVhcmx5IiwidmVyc2lvbiI6IjEuNC4wLWVhcmx5LjEiLCJyZXF1aXJlZCI6ZmFsc2UsIm1pbl9zdXBwb3J0ZWQiOiIxLjEuMCIsInNpemUiOjUzNjg3MDkxMjAsIm5vdGVzIjoiQ2hhcHRlciAzIG5vIGxvbmdlciBzdG9wcyBhdCB0aGUgY2Fmw6kgZG9vci5cbk5ldzogU3dlZGlzaCB0ZXh0ICjDpcOkw7YpIGFuZCBhIHNvbmcgKPCdhJ4pLiIsInNoYTI1NiI6IjlmMmM0ZThhMWIzZDVmNzA5MmE0YzZlOGQwYjFmM2E1YzdlOWQxYjNmNWE3MDkyYjRjNmQ4ZTBmMWEzYjVjN2QiLCJpc3N1ZWRfYXQiOiIyMDI3LTAyLTI4VDA5OjAwOjAwWiIsImV4cGlyZXNfYXQiOiIyMDI3LTA1LTI5VDA5OjAwOjAwWiIsIm1hbmlmZXN0X3NlcSI6OTB9",
+            "sig_b64": "RMDzFMexMpjrHKDh/YWVrug2Xucr0cFjn55YlXaYa7oV+cqkkXVmA3y2PrfuPCPshP+Hch9XPPpHNW/SDdIkZQPg9GKKNR3fNCOamdbvB3I2a4c6lbQnuDjYEqF+uPxfkcQsIXrkXcf2d0+VMuipBLy9Jb1YlCgVm7UotUw+YvCfiCjp7vVzR4xv+RD6shM6Oq86M4nKnIEME1mW4kxy8idNs4VsP74jERj7w5WnUYoT32D3Q4Xi19pEeDwW8HtM2YBfvKoIy6FmWtRQ/tztUK3qbnSLD+t4LmELvZb+TMUGlsyPVgGQNkG0PCPEzKlZNNm/78q7jk4sropxoRjzy7OzS02w6Y0J0WaIdXeTATjpzn+EgDgIgdVKJTStC5jCeOXStO+fMyRAF8FrhHZznT95J89J64vMFej57WdgZ8Rr/lUGNrLXwKf8SCHFJWqnpNqfVOr1DHM366VD6RTVJolcSbX27Tr14NoGt8JqW5DPdjiAp8MX70OMjIdDTpHw",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 90
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "stable"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6InN0YWJsZSIsInZlcnNpb24iOiIxLjMuMCIsInJlcXVpcmVkIjpmYWxzZSwibWluX3N1cHBvcnRlZCI6IjEuMS4wIiwic2l6ZSI6NTM2ODcwOTEyMCwibm90ZXMiOiJDaGFwdGVyIDMgbm8gbG9uZ2VyIHN0b3BzIGF0IHRoZSBjYWbDqSBkb29yLlxuTmV3OiBTd2VkaXNoIHRleHQgKMOlw6TDtikgYW5kIGEgc29uZyAo8J2EnikuIiwic2hhMjU2IjoiOWYyYzRlOGExYjNkNWY3MDkyYTRjNmU4ZDBiMWYzYTVjN2U5ZDFiM2Y1YTcwOTJiNGM2ZDhlMGYxYTNiNWM3ZCIsImlzc3VlZF9hdCI6IjIwMjctMDItMjhUMDk6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDUtMjlUMDk6MDA6MDBaIiwibWFuaWZlc3Rfc2VxIjo0Mn0=",
+            "sig_b64": "tDl8j+0WInQl85zDPkJAOnk8t/hbJv3CDpCUBnRuz8EkgPmfHa2kV2u7/ReYFG5cBno9L55cFagkTJkN3Zow7X70zNDs0/r8xEzpi3DjiVlKSPho+20pEj/v8JQcjNpQIIKVMPy64u3t7ULxrF/IbL9degaOQ+/PnHzyDZUXz5QeJlo3cPmKJaQowioEzrZ77BtOjTsQscxudWnz4fz8Lds0kD7Qd/b49P2zMOZeJWkhiOROVuRYks5FqF2mrjxIO7Zn43U/flJwzruaZJzg5m7X0mAF86R08rC5ro2R7JBExhErLwbVzmYHJV6tDHNNnhV0Z30Rf9bImA8UfihzyXU2HA57DdGQMQKOgI7KDRKpLEUQr+mzchtDIxg5EKnWFoARhD0AG+r98clPccBl7CtdvmuOUsvo9s0KRCKDT3FufnqjUUqqT0S0H/CYrHCpGh+rJfE7JSGkid3Ix5uvpzUpNCGDu1iVnGefOl8Pkqr314IWnlNinhhIysOAU8ox",
+            "key_id": "TEST-release-current"
+          },
+          "accept": true,
+          "last_seq": 42
+        },
+        {
+          "asked_for": {
+            "game": "horror",
+            "platform": "windows",
+            "channel": "early"
+          },
+          "signed": {
+            "payload_b64": "eyJnYW1lIjoiaG9ycm9yIiwicGxhdGZvcm0iOiJ3aW5kb3dzIiwiY2hhbm5lbCI6ImVhcmx5IiwidmVyc2lvbiI6IjEuNC4wLWVhcmx5LjAiLCJyZXF1aXJlZCI6ZmFsc2UsIm1pbl9zdXBwb3J0ZWQiOiIxLjEuMCIsInNpemUiOjUzNjg3MDkxMjAsIm5vdGVzIjoiQ2hhcHRlciAzIG5vIGxvbmdlciBzdG9wcyBhdCB0aGUgY2Fmw6kgZG9vci5cbk5ldzogU3dlZGlzaCB0ZXh0ICjDpcOkw7YpIGFuZCBhIHNvbmcgKPCdhJ4pLiIsInNoYTI1NiI6IjlmMmM0ZThhMWIzZDVmNzA5MmE0YzZlOGQwYjFmM2E1YzdlOWQxYjNmNWE3MDkyYjRjNmQ4ZTBmMWEzYjVjN2QiLCJpc3N1ZWRfYXQiOiIyMDI3LTAyLTI4VDA5OjAwOjAwWiIsImV4cGlyZXNfYXQiOiIyMDI3LTA1LTI5VDA5OjAwOjAwWiIsIm1hbmlmZXN0X3NlcSI6ODl9",
+            "sig_b64": "YDreYjj53t7SU2NjbM0cGRkZe+HqEpL5U4ZWy2tDtYeEm2Fn/7rt6XJ9n0SFwiiuajH2RndJH1/vC9LhjZToHtEkuGu/NsnJbVx9MFazA1yrpT7atuWbN7sUieTUw8b+gvWBrtJQCMRWX4eiKs2+53a2U60an5LA3AxUwpDeBcpa56c7FJeL3ApYofGZBjens3cXKnPsdHptUsupTCldLAdZQ14Vu4i/Hcp/z7tAmd8IL6ZkCZQMp91FM9lV2z7glUcfLlVPlflIJcvJXALDD/2dHi4ufDkfyk5dwwtLNIdQCnxqOF4RkoIQWefCkSHr5q7AX806lMuBADzx4bQ0SMZUrlVNmVku3Z+7W3gtIhPOaN6q6HAma7M8Sorjw5aKXoYSjTcaL0ybdCv6hWRGm93KtHAkSO1Q0VpHeoVhKlJETDO+XWzy2iEOJ6nXv2xoPiZygAUL+6wBh4dQr8FPL3BN0FnjXX4EyMUcC9kJL+PKBRI11cZWT+8WjUcEQ5sj",
+            "key_id": "TEST-release-current"
+          },
+          "accept": false,
+          "reason": "older_sequence",
+          "last_seq": 90
+        }
+      ]
+    }
+  ]
+}
