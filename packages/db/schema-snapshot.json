@@ -503,6 +503,21 @@
       ],
       "triggers": []
     },
+    "email_harm": {
+      "columns": [
+        "provider_id text not null",
+        "reason text not null",
+        "at timestamptz not null"
+      ],
+      "constraints": [
+        "email_harm_pkey: PRIMARY KEY (provider_id, reason)",
+        "email_harm_reason_check: CHECK ((reason = ANY (ARRAY['bounce'::text, 'complaint'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX email_harm_pkey ON public.email_harm USING btree (provider_id, reason)"
+      ],
+      "triggers": []
+    },
     "email_preferences": {
       "columns": [
         "email_normalized text not null",
@@ -2460,6 +2475,7 @@
     "sp_app INSERT devices",
     "sp_app INSERT disputes",
     "sp_app INSERT downloads",
+    "sp_app INSERT email_harm",
     "sp_app INSERT email_preferences",
     "sp_app INSERT entitlements",
     "sp_app INSERT eventsub_subscriptions",
@@ -2551,6 +2567,7 @@
     "sp_app SELECT devices",
     "sp_app SELECT disputes",
     "sp_app SELECT downloads",
+    "sp_app SELECT email_harm",
     "sp_app SELECT email_preferences",
     "sp_app SELECT entitlements",
     "sp_app SELECT eventsub_subscriptions",

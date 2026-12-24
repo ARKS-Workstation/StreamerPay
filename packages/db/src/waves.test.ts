@@ -69,6 +69,8 @@ describe('lead waves (plan 11.2, P21)', () => {
       );
     }
   };
+  /** Resend's ID for a lead's E1 or E2. */
+  const emailId = (leadId: string, step: 1 | 2 = 1) => `re_e${step}_${leadId}`;
   /** A started wave of `count` leads, each sent E1. */
   const emailedWave = async (count: number, startsAt: Date) => {
     const ids = await importLeads(count);
@@ -77,17 +79,34 @@ describe('lead waves (plan 11.2, P21)', () => {
     );
     await db.sql`
       INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
-                            sent_at)
-      SELECT email, id, 'sequence', 1, 'lead.e1', 'sequence:e1:' || id, ${startsAt}
+                            sent_at, provider_id)
+      SELECT email, id, 'sequence', 1, 'lead.e1', 'sequence:e1:' || id, ${startsAt}, 're_e1_' || id
       FROM leads WHERE id = ANY(${ids}::uuid[])
     `;
     await db.sql`UPDATE leads SET status = 'in_sequence' WHERE id = ANY(${ids}::uuid[])`;
     return { id: wave.id, leads: ids };
   };
-  /** A Resend bounce or complaint for a lead, stored and applied as the webhook and job do. */
-  const resendEvent = async (leadId: string, reason: 'bounce' | 'complaint') => {
+  /** E2 for these leads: sent, or still on its way. */
+  const sendE2 = async (leads: readonly string[], sentAt: Date | null) => {
+    await db.sql`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            sent_at, provider_id)
+      SELECT email, id, 'sequence', 2, 'lead.e2', 'sequence:e2:' || id, ${sentAt}::timestamptz,
+             CASE WHEN ${sentAt}::timestamptz IS NOT NULL THEN 're_e2_' || id END
+      FROM leads WHERE id = ANY(${[...leads]}::uuid[])
+    `;
+  };
+  /**
+   * A Resend bounce or complaint for a lead, about their E1 or the email named, stored and applied
+   * as the webhook and job do.
+   */
+  const resendEvent = async (
+    leadId: string,
+    reason: 'bounce' | 'complaint',
+    about = emailId(leadId),
+  ) => {
     const [lead] = await db.sql<{ email: string }[]>`SELECT email FROM leads WHERE id = ${leadId}`;
-    const eventId = `evt_${reason}_${leadId.replace(/-/g, '')}`;
+    const eventId = `evt_${reason}_${about}`;
     await storeProviderEvent(db.sql, {
       provider: 'resend',
       eventId,
@@ -95,7 +114,19 @@ describe('lead waves (plan 11.2, P21)', () => {
       payload: { to: [lead?.email] },
       now: new Date(),
     });
-    await applyResendEvent(db.sql, eventId, () => ({ reason, recipients: [lead?.email ?? ''] }));
+    await applyResendEvent(db.sql, eventId, () => ({
+      reason,
+      recipients: [lead?.email ?? ''],
+      emailId: about,
+    }));
+  };
+  const autoPause = (now: Date) => db.sql.begin((tx) => autoPauseWaves(tx, now));
+  /** What a sign-up does to the lead it comes from (`linkLead`). */
+  const joins = async (leadId: string, handle: string) => {
+    const { creatorId } = await seedCreator(db.sql, handle);
+    await db.sql`
+      UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${leadId}
+    `;
   };
   const audit = (entity: string) =>
     db.sql<{ action: string; actor: string; reason: string }[]>`
@@ -342,6 +373,104 @@ describe('lead waves (plan 11.2, P21)', () => {
     expect(await getWave(db.sql, id)).toMatchObject({ complaints: 1 });
   });
 
+  it('counts a complaint about its emails, whatever the lead has become since', async () => {
+    const now = new Date('2027-08-02T12:00:00Z');
+    const { id, leads } = await emailedWave(100, new Date('2027-08-02T09:00:00Z'));
+    const f = await founder('wave_since');
+    const [joined = '', closed = '', left = ''] = leads;
+    await joins(joined, 'wave_joined');
+    await db.sql`UPDATE leads SET status = 'not_a_streamer' WHERE id = ${closed}`;
+    await db.sql`UPDATE leads SET status = 'unsubscribed' WHERE id = ${left}`;
+    for (const [index, lead] of [joined, closed, left].entries()) {
+      await resendEvent(lead, 'complaint');
+      expect((await getWave(db.sql, id))?.complaints).toBe(index + 1);
+      expect((await autoPause(now)).map((p) => p.waveId)).toEqual([id]);
+      await setWavePaused(db.sql, id, false, { founderId: f, reason: 'Read it', now });
+    }
+    // The same person's second complaint is no new one, and neither is a repeat of the event.
+    await sendE2([joined], now);
+    await resendEvent(joined, 'complaint', emailId(joined, 2));
+    await resendEvent(joined, 'complaint');
+    expect(await autoPause(now)).toEqual([]);
+    expect(await getWave(db.sql, id)).toMatchObject({ complaints: 3, acknowledgedComplaints: 3 });
+  });
+
+  it('pauses on the next complaint after one a founder has seen, even if that person has joined', async () => {
+    const now = new Date('2027-08-09T12:00:00Z');
+    const { id, leads } = await emailedWave(100, new Date('2027-08-09T09:00:00Z'));
+    const f = await founder('wave_seen');
+    const [first = '', second = ''] = leads;
+    await resendEvent(first, 'complaint');
+    expect(await autoPause(now)).toHaveLength(1);
+    await setWavePaused(db.sql, id, false, { founderId: f, reason: 'One complaint', now });
+    await joins(first, 'wave_seen_joined');
+    expect(await autoPause(now)).toEqual([]);
+    await resendEvent(second, 'complaint');
+    expect(await autoPause(now)).toEqual([
+      expect.objectContaining({
+        waveId: id,
+        reason: 'Paused itself: 2 complaints from 100 leads emailed (2.0%), above 0.1%.',
+      }),
+    ]);
+  });
+
+  it('leaves out a bounce or complaint about another email to the same lead', async () => {
+    const now = new Date('2027-08-16T12:00:00Z');
+    const { id, leads } = await emailedWave(100, new Date('2027-08-16T09:00:00Z'));
+    const [lead = ''] = leads;
+    // They wrote to us and got the sign-in email, which is no part of the wave (11.3).
+    await db.sql`
+      INSERT INTO messages (recipient, lead_id, kind, template_id, idempotency_key, sent_at,
+                            provider_id)
+      SELECT email, id, 'reply', 'lead.reply', 'reply:' || id, ${now}, 're_reply_' || id
+      FROM leads WHERE id = ${lead}
+    `;
+    await resendEvent(lead, 'complaint', `re_reply_${lead}`);
+    await resendEvent(lead, 'bounce', `re_receipt_${lead}`);
+    const [row] = await db.sql<{ status: string }[]>`SELECT status FROM leads WHERE id = ${lead}`;
+    expect(row?.status).toBe('complained');
+    expect(await getWave(db.sql, id)).toMatchObject({ bounces: 0, complaints: 0 });
+    expect(await autoPause(now)).toEqual([]);
+  });
+
+  it('counts an event that came before the send recorded the ID of its email', async () => {
+    const now = new Date('2027-08-23T12:00:00Z');
+    const { id } = await emailedWave(9, new Date('2027-08-23T09:00:00Z'));
+    const [lead = ''] = await importLeads(1);
+    await db.sql`UPDATE leads SET wave_id = ${id} WHERE id = ${lead}`;
+    await db.sql`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            sent_at)
+      SELECT email, id, 'sequence', 1, 'lead.e1', 'sequence:e1:' || id, ${now}
+      FROM leads WHERE id = ${lead}
+    `;
+    await resendEvent(lead, 'bounce');
+    expect((await getWave(db.sql, id))?.bounces).toBe(0);
+    await db.sql`UPDATE messages SET provider_id = ${emailId(lead)} WHERE lead_id = ${lead}`;
+    expect((await getWave(db.sql, id))?.bounces).toBe(1);
+    expect((await autoPause(now)).map((p) => p.waveId)).toEqual([id]);
+  });
+
+  it('pauses while its last emails are on their way, and never once it is done', async () => {
+    const now = new Date('2027-08-30T12:00:00Z');
+    const { id: done, leads } = await emailedWave(100, new Date('2027-08-26T09:00:00Z'));
+    await sendE2(leads, now);
+    await resendEvent(leads[0] ?? '', 'complaint', emailId(leads[0] ?? '', 2));
+    const wave = await getWave(db.sql, done);
+    expect(wave).toMatchObject({ complaints: 1, remaining: 0 });
+    expect(wave && waveStatus(wave, now)).toBe('done');
+    expect(await autoPause(now)).toEqual([]);
+
+    // The last E2 of this one is queued: a pause still holds it back.
+    const { id: last, leads: others } = await emailedWave(100, new Date('2027-08-26T09:00:00Z'));
+    await sendE2(others.slice(1), now);
+    await sendE2(others.slice(0, 1), null);
+    const sending = await getWave(db.sql, last);
+    expect(sending && waveStatus(sending, now)).toBe('sending');
+    await resendEvent(others[1] ?? '', 'complaint', emailId(others[1] ?? '', 2));
+    expect((await autoPause(now)).map((p) => p.waveId)).toEqual([last]);
+  });
+
   it('leaves waves that have not started, or emailed no one, alone', async () => {
     const now = new Date('2027-06-01T09:00:00Z');
     const ids = await importLeads(5);
@@ -353,8 +482,8 @@ describe('lead waves (plan 11.2, P21)', () => {
         now,
       }),
     );
-    // Bounced before any email of ours (an address suppressed by another send): not this wave's.
-    for (const id of ids) await resendEvent(id, 'bounce');
+    // Bounced before any email of the wave (another email of ours went there): not this wave's.
+    for (const id of ids) await resendEvent(id, 'bounce', `re_other_${id}`);
     const later = new Date(now.getTime() + 2 * DAY);
     expect(
       (await db.sql.begin((tx) => autoPauseWaves(tx, later))).filter((p) => p.waveId === wave.id),

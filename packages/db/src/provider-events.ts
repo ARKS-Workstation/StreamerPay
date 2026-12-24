@@ -80,6 +80,8 @@ export async function storeProviderEvent(
 export interface SuppressionDecision {
   reason: 'bounce' | 'complaint';
   recipients: string[];
+  /** Resend's ID for the email it is about; null when the event does not name one. */
+  emailId: string | null;
 }
 
 export type ApplyResult =
@@ -89,7 +91,8 @@ export type ApplyResult =
 
 /**
  * Applies a stored Resend event once: writes `suppressions` for what `decide` reads from it (a
- * bounce or complaint, with its recipients), and marks the event processed, in one transaction.
+ * bounce or complaint, with its recipients), records it against the email it is about
+ * (`email_harm`, which a wave's pause counts), and marks the event processed, in one transaction.
  * An existing unsubscribe becomes the stricter reason; any other suppression stays as it is.
  */
 export async function applyResendEvent(
@@ -132,6 +135,13 @@ export async function applyResendEvent(
           AND status IN ('imported', 'in_sequence', 'engaged', 'unsubscribed')
       `;
       suppressed.push(normalized);
+    }
+    if (decision?.emailId) {
+      await tx`
+        INSERT INTO email_harm (provider_id, reason, at)
+        VALUES (${decision.emailId}, ${decision.reason}, ${now})
+        ON CONFLICT (provider_id, reason) DO NOTHING
+      `;
     }
     await tx`
       UPDATE provider_events SET processed_at = ${now}

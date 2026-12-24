@@ -46,16 +46,19 @@ export function isActionable(event: ResendEvent): boolean {
 }
 
 /**
- * What an event means for the suppression list: a complaint suppresses its recipients; a bounce
- * does when it is permanent (a mailbox that does not exist). A transient bounce (a full mailbox)
- * or an undetermined one is kept but suppresses nobody.
+ * What an event means for the suppression list, and about which email: a complaint suppresses its
+ * recipients; a bounce does when it is permanent (a mailbox that does not exist). A transient
+ * bounce (a full mailbox) or an undetermined one is kept but suppresses nobody.
  */
-export function suppressionFromEvent(
-  event: ResendEvent,
-): { reason: Extract<SuppressionReason, 'bounce' | 'complaint'>; recipients: string[] } | null {
-  if (event.type === 'email.complained') return { reason: 'complaint', recipients: event.to };
+export function suppressionFromEvent(event: ResendEvent): {
+  reason: Extract<SuppressionReason, 'bounce' | 'complaint'>;
+  recipients: string[];
+  emailId: string | null;
+} | null {
+  const about = { recipients: event.to, emailId: event.emailId };
+  if (event.type === 'email.complained') return { reason: 'complaint', ...about };
   if (event.type === 'email.bounced' && event.bounceType?.toLowerCase() === 'permanent') {
-    return { reason: 'bounce', recipients: event.to };
+    return { reason: 'bounce', ...about };
   }
   return null;
 }

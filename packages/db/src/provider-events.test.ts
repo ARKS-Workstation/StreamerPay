@@ -75,11 +75,41 @@ describe('stored webhook events and stricter suppressions (plan 3.3, 3.7)', () =
     await applyResendEvent(db.sql, 'msg_second_bounce', () => ({
       reason: 'bounce',
       recipients: ['hard@example.test', 'not an address'],
+      emailId: null,
     }));
     const [hard] = await db.sql<{ source: string }[]>`
       SELECT source FROM suppressions WHERE email_normalized = 'hard@example.test'
     `;
     expect(hard?.source).toBe('resend:msg_old');
+  });
+
+  it('records what an email led to once, however often it is told, and names nobody', async () => {
+    const at = new Date('2027-10-02T09:00:00Z');
+    for (const eventId of ['msg_harm_1', 'msg_harm_2']) {
+      await storeProviderEvent(db.sql, {
+        provider: 'resend',
+        eventId,
+        type: 'email.complained',
+        payload,
+        now: at,
+      });
+      await applyResendEvent(
+        db.sql,
+        eventId,
+        () => ({ reason: 'complaint', recipients: ['x@example.test'], emailId: 're_harm' }),
+        at,
+      );
+    }
+    expect(await db.sql`SELECT * FROM email_harm WHERE provider_id = 're_harm'`).toEqual([
+      { provider_id: 're_harm', reason: 'complaint', at },
+    ]);
+    // It is a record: the application never takes one back.
+    await expect(asApp(db.sql, (tx) => tx`DELETE FROM email_harm`)).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(asApp(db.sql, (tx) => tx`UPDATE email_harm SET at = now()`)).rejects.toThrow(
+      /permission denied/,
+    );
   });
 
   it('deletes processed events after 90 days, never unprocessed ones', async () => {

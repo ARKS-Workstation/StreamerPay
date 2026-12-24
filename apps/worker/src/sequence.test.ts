@@ -419,8 +419,13 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       reason: 'not_a_streamer',
     },
   ];
+  /** About the last email they got from us, if any. */
   const resendEvent = async (email: string, reason: 'bounce' | 'complaint') => {
     const eventId = `evt_${reason}_${email.replace(/\W/g, '_')}`;
+    const [last] = await db.sql<{ provider_id: string }[]>`
+      SELECT provider_id FROM messages WHERE recipient = ${email} AND provider_id IS NOT NULL
+      ORDER BY sent_at DESC LIMIT 1
+    `;
     await storeProviderEvent(db.sql, {
       provider: 'resend',
       eventId,
@@ -428,7 +433,12 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       payload: {},
       now,
     });
-    await applyResendEvent(app, eventId, () => ({ reason, recipients: [email] }), now);
+    await applyResendEvent(
+      app,
+      eventId,
+      () => ({ reason, recipients: [email], emailId: last?.provider_id ?? null }),
+      now,
+    );
   };
 
   for (const { name, stop, status } of STOPS) {

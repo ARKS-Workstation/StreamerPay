@@ -96,5 +96,9 @@ describe('applying Resend events (plan 3.7)', () => {
       SELECT processed_at FROM provider_events WHERE event_id = ${eventId}
     `;
     expect(event?.processed_at).not.toBeNull();
+    // And it says which email they complained about, for the wave that sent it (P21).
+    expect(await db.sql`SELECT provider_id, reason FROM email_harm`).toEqual([
+      { provider_id: 'e1', reason: 'complaint' },
+    ]);
   }, 30_000);
 });

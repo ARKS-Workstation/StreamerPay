@@ -18,10 +18,12 @@ describe('Resend events (plan 3.7)', () => {
     expect(read(event('email.complained'))).toEqual({
       reason: 'complaint',
       recipients: ['a@example.test'],
+      emailId: 'e1',
     });
     expect(read(event('email.bounced', { bounce: { type: 'Permanent' } }))).toEqual({
       reason: 'bounce',
       recipients: ['a@example.test'],
+      emailId: 'e1',
     });
     expect(read(event('email.bounced', { bounce: { type: 'Transient' } }))).toBeNull();
     expect(read(event('email.bounced', { bounce: { type: 'Undetermined' } }))).toBeNull();

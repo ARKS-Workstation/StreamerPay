@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -85,6 +86,17 @@ export const suppressions = pgTable('suppressions', {
   source: text('source').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
 });
+
+/** 0081: what an email led to, by Resend's ID for it (`messages.provider_id`). Names nobody. */
+export const emailHarm = pgTable(
+  'email_harm',
+  {
+    providerId: text('provider_id').notNull(),
+    reason: text('reason', { enum: ['bounce', 'complaint'] }).notNull(),
+    at: at('at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.providerId, table.reason] })],
+);
 
 /** 0024: the switches on the preferences page; null is the default, on. */
 export const emailPreferences = pgTable('email_preferences', {
