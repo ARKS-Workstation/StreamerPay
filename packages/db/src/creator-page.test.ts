@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { startChannelCheck, proveCheckedChannel } from './channel-checks';
-import { creatorPage } from './creator-page';
+import { creatorPage, creatorPageStream, creatorPageVideos } from './creator-page';
 import { signInCreator, type PlatformSignIn, type SignedInCreator } from './sign-in';
 import { agreeToTerms } from './terms';
 import { useMigratedDatabase } from './test-helpers';
@@ -143,6 +143,139 @@ describe('a streamer’s own page (plan 9.9)', () => {
       await db.sql`UPDATE creators SET status = ${status} WHERE id = ${stays.creatorId}`;
       expect((await creatorPage(app, 'stays')) !== null, status).toBe(there);
     }
+  });
+
+  describe('their stream', () => {
+    const live = (creatorId: string, isLive = true, platform = 'twitch') => db.sql`
+      INSERT INTO live_status (creator_id, platform, is_live, since)
+      VALUES (${creatorId}, ${platform}, ${isLive}, ${NOW})
+      ON CONFLICT (creator_id, platform) DO UPDATE SET is_live = ${isLive}
+    `;
+    const stream = (creatorId: string, channelId: string, game: string | null) => db.sql`
+      INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
+                           started_at, evidence)
+      VALUES (${creatorId}, 'twitch', ${channelId}, ${`s_${channelId}`},
+              (SELECT id FROM games WHERE slug = ${game}), ${NOW}, '{}')
+    `;
+
+    it('is there while they are live on Twitch, with the game when it is one of ours', async () => {
+      const first = twitch('Lively');
+      const lively = await signInCreator(app, first);
+      await agree(lively);
+      expect(await creatorPageStream(app, 'lively')).toBeNull();
+      await live(lively.creatorId);
+      expect(await creatorPageStream(app, 'lively')).toEqual({ login: 'lively', game: null });
+      await stream(lively.creatorId, first.subject, 'horror');
+      const [horror] = await db.sql<
+        { title: string }[]
+      >`SELECT title FROM games WHERE slug = 'horror'`;
+      expect(await creatorPageStream(app, 'lively')).toEqual({
+        login: 'lively',
+        game: { slug: 'horror', title: horror?.title },
+      });
+      // They have gone on to another game, so Twitch no longer lists the stream as ours.
+      const lastSeen = (ago: string) => db.sql`
+        UPDATE streams SET refreshed_at = now() - ${ago}::interval
+        WHERE creator_id = ${lively.creatorId}
+      `;
+      await lastSeen('25 minutes');
+      expect(await creatorPageStream(app, 'lively')).toEqual({ login: 'lively', game: null });
+      // A look at Twitch's list is up to a quarter of an hour old, and says it still does.
+      await lastSeen('16 minutes');
+      expect((await creatorPageStream(app, 'lively'))?.game?.slug).toBe('horror');
+      await db.sql`UPDATE streams SET ended_at = ${NOW} WHERE creator_id = ${lively.creatorId}`;
+      expect(await creatorPageStream(app, 'lively')).toEqual({ login: 'lively', game: null });
+      await live(lively.creatorId, false);
+      expect(await creatorPageStream(app, 'lively')).toBeNull();
+      // Live on YouTube is something else: the page plays Twitch.
+      await live(lively.creatorId, true, 'youtube');
+      expect(await creatorPageStream(app, 'lively')).toBeNull();
+    });
+
+    it('is nobody’s who has no page', async () => {
+      const gone = await signInCreator(app, twitch('Vanished'));
+      await live(gone.creatorId);
+      // Not agreed yet.
+      expect(await creatorPageStream(app, 'vanished')).toBeNull();
+      await agree(gone);
+      expect(await creatorPageStream(app, 'vanished')).not.toBeNull();
+      await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${gone.creatorId}`;
+      expect(await creatorPageStream(app, 'vanished')).toBeNull();
+      expect(await creatorPageStream(app, 'nobody')).toBeNull();
+    });
+
+    it('is the channel that streams our game, or none, when they have two', async () => {
+      const two = await signInCreator(app, twitch('Twofold'));
+      await agree(two);
+      await db.sql`
+        INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, login,
+                              verified_via)
+        VALUES (${two.creatorId}, 'twitch', '7900', 'Second', 'second_channel', 'oauth')
+      `;
+      await live(two.creatorId);
+      expect(await creatorPageStream(app, 'twofold')).toBeNull();
+      await stream(two.creatorId, '7900', null);
+      expect(await creatorPageStream(app, 'twofold')).toEqual({
+        login: 'second_channel',
+        game: null,
+      });
+    });
+
+    it('is none when we don’t know what Twitch calls the channel', async () => {
+      const strange = await signInCreator(app, twitch('Nameless', { name: 'name.less' }));
+      await agree(strange);
+      await live(strange.creatorId);
+      expect(await creatorPageStream(app, 'name_less')).toBeNull();
+    });
+  });
+
+  it('has their three latest videos, each with its own page on YouTube', async () => {
+    const maker = await signInCreator(app, twitch('Maker'));
+    await agree(maker);
+    const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
+    for (const [id, title, publishedAt, game] of [
+      ['old_video', 'The first one', day(1), 'horror'],
+      ['undated', 'No date', null, 'horror'],
+      ['newest-_1', '  Best\u202E of  \n Cozy ', day(4), 'cozy'],
+      ['wordless', '\u200B\u3164', day(3), null],
+      ['middle', 'Third night', day(2), 'horror'],
+    ] as const) {
+      await db.sql`
+        INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, game_id,
+                            title, published_at, evidence)
+        VALUES (${maker.creatorId}, 'youtube', 'UCaaaaaaaaaaaaaaaaaaaaaa', ${id},
+                (SELECT id FROM games WHERE slug = ${game}), ${title}, ${publishedAt}, '{}')
+      `;
+    }
+    const titles = Object.fromEntries(
+      (await db.sql<{ slug: string; title: string }[]>`SELECT slug, title FROM games`).map(
+        ({ slug, title }) => [slug, title],
+      ),
+    );
+    expect(await creatorPageVideos(app, maker.creatorId)).toEqual([
+      {
+        id: 'newest-_1',
+        url: 'https://www.youtube.com/watch?v=newest-_1',
+        // What could turn the words beside it around is gone, as in a channel's name.
+        title: 'Best of Cozy',
+        game: titles.cozy,
+        publishedAt: day(4),
+      },
+      {
+        id: 'wordless',
+        url: 'https://www.youtube.com/watch?v=wordless',
+        title: null,
+        game: null,
+        publishedAt: day(3),
+      },
+      {
+        id: 'middle',
+        url: 'https://www.youtube.com/watch?v=middle',
+        title: 'Third night',
+        game: titles.horror,
+        publishedAt: day(2),
+      },
+    ]);
   });
 
   it('keeps a login only as Twitch writes them, and only for Twitch (the database’s rule)', async () => {

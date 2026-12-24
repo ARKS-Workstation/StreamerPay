@@ -1,6 +1,7 @@
 import { codeCandidates, neutralDigits, type CodePlatform } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { pagePartDown } from './page-takedowns';
 import { creatorHasAgreed } from './terms';
 
 /** What issuing a creator's code gave: their primary code, and whether it was made just now. */
@@ -132,10 +133,17 @@ export async function usableCodes(
 }
 
 /**
- * The code a streamer's own page applies (`/c/<handle>`, plan 9.9): their primary one. Null when
- * nobody has the handle, for a streamer who has not agreed to the terms or is suspended, whose
- * code never applies (6.2), and for a closed account, which has no page.
+ * SQL that is true for a streamer (a row of `creators`, under that name) who has a page of their
+ * own (`/c/<handle>`, plan 9.9): not for one who has not agreed to the terms or is suspended, whose
+ * code never applies either (6.2), not for a closed account, and not while a founder has taken the
+ * page down (Creator Terms 24.5).
  */
+export const hasPage = (sql: postgres.Sql | postgres.TransactionSql) => sql`(
+  creators.status IN ('active', 'paused') AND ${creatorHasAgreed(sql)}
+  AND NOT ${pagePartDown(sql, 'page')}
+)`;
+
+/** The code a streamer's own page applies: their primary one. Null when there is no such page. */
 export async function creatorPageCode(
   sql: postgres.Sql | postgres.TransactionSql,
   handle: string,
@@ -143,8 +151,7 @@ export async function creatorPageCode(
   const [row] = await sql<UsableCode[]>`
     SELECT c.id, c.code, c.creator_id AS "creatorId"
     FROM creators JOIN creator_codes c ON c.creator_id = creators.id AND c.is_primary
-    WHERE creators.handle = ${handle} AND creators.status IN ('active', 'paused')
-      AND ${creatorHasAgreed(sql)}
+    WHERE creators.handle = ${handle} AND ${hasPage(sql)}
   `;
   return row ?? null;
 }

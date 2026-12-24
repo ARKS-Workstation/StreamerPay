@@ -17,6 +17,7 @@ import { streamPollJob } from './stream-poll';
 import { handleOffline, handleOnline, handleUpdate } from './streams';
 import { tierJob, twitchTiers } from './tiers';
 import { twitchEventJob, twitchEventPruneJob, type TwitchEventHandlers } from './twitch-events';
+import { twitchRefreshJob } from './twitch-refresh';
 
 export interface TwitchMonitoringDeps {
   env: TwitchMonitoringEnvironment;
@@ -90,6 +91,7 @@ export function twitchJobs({
     eventSubReconcileJob(eventSub),
     streamPollJob({ sql, helix }),
     tierJob({ sql, source: twitchTiers(helix), alerter }),
+    twitchRefreshJob({ sql, helix }),
     twitchEventPruneJob(sql),
   ];
 }

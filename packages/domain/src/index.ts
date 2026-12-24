@@ -284,7 +284,14 @@ export {
   notifyToken,
   notifyTokenHash,
 } from './notify';
-export { channelPageUrl, readTwitchLogin, shownChannelName, type ChannelAddress } from './channels';
+export {
+  channelPageUrl,
+  readTwitchLogin,
+  shownChannelName,
+  shownVideoTitle,
+  videoPageUrl,
+  type ChannelAddress,
+} from './channels';
 export {
   matchVideo,
   type VideoMatch,
@@ -346,3 +353,4 @@ export {
 } from './reply-import';
 export { disclosureLines, type DisclosureLines } from './disclosure';
 export { isAwaited } from './send-policy';
+export { videoPictureUrl } from './avatars';

@@ -23,10 +23,11 @@ export default async function PlannedSectionPage({ params }: Props) {
   await requireConsoleViewer();
   const planned = PLANNED_SECTIONS[(await params).section];
   if (!planned) notFound();
+  const { label, ...section } = planned;
   return (
-    <div className={styles.page} data-planned-section={planned.label}>
-      <h1 className="t-h2">{planned.label}</h1>
-      <PlannedSection arrives={planned.arrives} what={planned.what} />
+    <div className={styles.page} data-planned-section={label}>
+      <h1 className="t-h2">{label}</h1>
+      <PlannedSection {...section} />
     </div>
   );
 }

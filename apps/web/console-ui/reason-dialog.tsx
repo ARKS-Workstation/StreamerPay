@@ -17,6 +17,7 @@ export function ReasonDialog({
   confirmLabel,
   destructive = false,
   reasonOptional = false,
+  help = 'Goes in the audit log, with your name.',
   children,
   onConfirm,
 }: {
@@ -28,6 +29,8 @@ export function ReasonDialog({
   destructive?: boolean;
   /** The change can go ahead without one; `onConfirm` then gets an empty string. */
   reasonOptional?: boolean;
+  /** Who reads the reason. */
+  help?: string;
   children?: ReactNode;
   /**
    * Returns an error to show, `false` when `children` show what is missing, or nothing when the
@@ -95,7 +98,7 @@ export function ReasonDialog({
       {children}
       <TextArea
         label={reasonOptional ? 'Reason (optional)' : 'Reason'}
-        help="Goes in the audit log, with your name."
+        help={help}
         value={reason}
         maxLength={500}
         rows={3}

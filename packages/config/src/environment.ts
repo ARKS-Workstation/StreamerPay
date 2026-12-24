@@ -388,9 +388,13 @@ function platformRules(names: { id: string; secret: string; origins: readonly st
 const appEnv = z.enum(['development', 'test', 'staging', 'production']);
 const standInOrigin = z.url({ protocol: /^https?$/ }).optional();
 
+/** Where Twitch serves its player for other sites. */
+export const TWITCH_PLAYER_ORIGIN = 'https://player.twitch.tv';
+
 /**
  * Twitch sign-in; its redirect URL is `${PUBLIC_ORIGIN}/auth/twitch/callback`. IGDB, where the
- * console looks games up, takes the same application (plan 10.1).
+ * console looks games up, takes the same application (plan 10.1). `TWITCH_PLAYER_ORIGIN` points
+ * the player on a live streamer's page at the UI checks' stand-in; never in production.
  */
 export const twitchEnvironmentSchema = z
   .object({
@@ -403,12 +407,13 @@ export const twitchEnvironmentSchema = z
     TWITCH_ID_ORIGIN: standInOrigin,
     TWITCH_API_ORIGIN: standInOrigin,
     IGDB_API_ORIGIN: standInOrigin,
+    TWITCH_PLAYER_ORIGIN: standInOrigin,
   })
   .superRefine(
     platformRules({
       id: 'TWITCH_CLIENT_ID',
       secret: 'TWITCH_CLIENT_SECRET',
-      origins: ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN', 'IGDB_API_ORIGIN'],
+      origins: ['TWITCH_ID_ORIGIN', 'TWITCH_API_ORIGIN', 'IGDB_API_ORIGIN', 'TWITCH_PLAYER_ORIGIN'],
     }),
   );
 

@@ -394,6 +394,19 @@ export function streamEnded(
   });
 }
 
+/** Twitch's list is read every ten minutes and runs five behind; the rest is for a slow one. */
+const SEEN_WITHIN_MINUTES = 20;
+
+/**
+ * SQL that is true for an open stream (a row of `streams`, under that name) that still shows the
+ * game of its row. Its streamer may have gone on to another game. We drop that unread (10.6), so
+ * all there is to tell by is that Twitch has not listed the stream as one of ours for a while.
+ */
+export const showsItsGame = (sql: Sql) => sql`(
+  streams.ended_at IS NULL
+  AND streams.refreshed_at > now() - make_interval(mins => ${SEEN_WITHIN_MINUTES}::integer)
+)`;
+
 /**
  * The hand-off to what follows a stream of ours: the activation check (plan 10.3, 10.4) and the
  * recap (9.10, M4.6). The job that does one asks which streams are due, and takes each in a

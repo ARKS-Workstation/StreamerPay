@@ -468,7 +468,17 @@ export {
   type NotifyMail,
 } from './notify';
 export type { NotifyUncounted } from './schema/monitoring';
-export { creatorPage, type CreatorPage, type CreatorPageChannel } from './creator-page';
+export {
+  creatorPage,
+  creatorPageStream,
+  creatorPageVideos,
+  reportedPage,
+  type CreatorPage,
+  type CreatorPageChannel,
+  type CreatorPageStream,
+  type CreatorPageVideo,
+  type ReportedPage,
+} from './creator-page';
 export {
   endOwnReleaseToken,
   endReleaseTokens,
@@ -659,3 +669,16 @@ export {
   type ChapterEventResult,
   type ReachedChapter,
 } from './chapters';
+export {
+  listTakedowns,
+  PageChangeError,
+  putBackPagePart,
+  takeDownPagePart,
+  takenOffPage,
+  type ListedTakedown,
+  type PageChangeProblem,
+  type PagePart,
+  type PagePlace,
+  type PageTakedown,
+} from './page-takedowns';
+export { refreshTwitchChannels, type TwitchChannelFacts } from './twitch-channels';

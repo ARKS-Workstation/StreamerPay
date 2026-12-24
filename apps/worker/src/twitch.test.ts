@@ -44,6 +44,7 @@ describe('switching Twitch monitoring on (plan 10.1)', () => {
       'eventsub-reconcile',
       'eventsub-sync',
       'twitch-category-poll',
+      'twitch-channel-refresh',
       'twitch-event',
       'twitch-event-prune',
       'twitch-tier',

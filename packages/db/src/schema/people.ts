@@ -167,3 +167,20 @@ export const founders = pgTable('founders', {
     .references(() => users.id),
   addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** What founders took off streamers' own pages (migrations/0084_page_takedowns.sql). */
+export const pageTakedowns = pgTable('page_takedowns', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  part: text('part', { enum: ['page', 'picture', 'video'] }).notNull(),
+  platformVideoId: text('platform_video_id'),
+  reason: text('reason').notNull(),
+  takenDownBy: uuid('taken_down_by')
+    .notNull()
+    .references(() => users.id),
+  takenDownAt: timestamp('taken_down_at', { withTimezone: true }).notNull(),
+  putBackBy: uuid('put_back_by').references(() => users.id),
+  putBackAt: timestamp('put_back_at', { withTimezone: true }),
+});

@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { channelPageUrl, readTwitchLogin, shownChannelName } from './channels';
+import {
+  channelPageUrl,
+  readTwitchLogin,
+  shownChannelName,
+  shownVideoTitle,
+  videoPageUrl,
+} from './channels';
 
 describe('a channel’s own address (plan 9.9)', () => {
   it('is the login on Twitch, and the ID on YouTube', () => {
@@ -84,5 +90,20 @@ describe('a channel’s name as we write it', () => {
       }),
       { numRuns: 2000, seed: 32 },
     );
+  });
+});
+
+describe('a video as we show it (plan 9.9)', () => {
+  it('has its own page on YouTube, and never leaves it', () => {
+    expect(videoPageUrl('dQw4w9WgXcQ')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    const odd = new URL(videoPageUrl('x&list=evil#/../..//evil.example'));
+    expect(odd.origin).toBe('https://www.youtube.com');
+    expect(odd.pathname).toBe('/watch');
+    expect([...odd.searchParams.keys()]).toEqual(['v']);
+  });
+
+  it('has a title that hides and turns nothing around, as a channel’s name', () => {
+    expect(shownVideoTitle('Night 3 \u202E gnihton 🕯️')).toBe('Night 3 gnihton 🕯️');
+    expect(shownVideoTitle('\u200B')).toBeNull();
   });
 });

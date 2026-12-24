@@ -124,6 +124,7 @@ describe('the game page (design 7.3)', () => {
             game: (slug) => `/of/${slug}`,
             creator: (handle) => `/of/by/${handle}`,
             creatorAvatar: (handle) => `/of/by/${handle}/picture`,
+            creatorVideoPicture: (handle, video) => `/of/by/${handle}/${video}`,
             applyCode: '/of/apply',
             removeCode: '/of/remove',
             notify: '/of/notify',

@@ -141,3 +141,5 @@ export { BUILDS_AT_CDN } from './game-api';
 export { DOWNLOADS_PER_LICENCE } from './rate-limits';
 export { FULL_TIER } from './creator-tiers';
 export { LINK_EVIDENCE } from './link-evidence';
+export { TWITCH_PLAYER_ORIGIN } from './environment';
+export { CREATOR_PAGE_VIDEOS } from './storefront';

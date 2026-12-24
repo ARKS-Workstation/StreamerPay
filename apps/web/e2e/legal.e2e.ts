@@ -136,9 +136,7 @@ test('the disclosure guidelines have lines to paste, which hold the code of the 
     .click();
   await visitor.waitForURL((url) => url.pathname === '/disclosure');
   await expect(lines(visitor)).toHaveCount(7);
-  await expect(
-    visitor.getByText('Put your own code where these lines say YOUR-CODE.'),
-  ).toBeVisible();
+  await expect(visitor.getByText('Where these lines say YOUR-CODE, put your own.')).toBeVisible();
   await visitor.getByRole('button', { name: 'Copy the end of a title' }).click();
   expect(await copied(visitor)).toBe('code YOUR-CODE (I earn a commission)');
   await context.close();

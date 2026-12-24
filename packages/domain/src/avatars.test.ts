@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { channelAvatarUrl } from './avatars';
+import { channelAvatarUrl, videoPictureUrl } from './avatars';
 
 describe('channel pictures', () => {
   it.each([
@@ -36,5 +36,17 @@ describe('channel pictures', () => {
     const url = 'http://localhost:3152/avatar.png';
     expect(channelAvatarUrl(url, ['http://localhost:3152'])).toBe(url);
     expect(channelAvatarUrl(url, ['http://localhost:3153'])).toBeNull();
+  });
+});
+
+describe('a video’s picture', () => {
+  it('is YouTube’s own, for every video, and a stand-in’s only when the checks name it', () => {
+    expect(videoPictureUrl('dQw4w9WgXcQ')).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+    expect(videoPictureUrl('dQw4w9WgXcQ', 'http://localhost:3152')).toBe(
+      'http://localhost:3152/vi/dQw4w9WgXcQ/hqdefault.jpg',
+    );
+    const odd = new URL(videoPictureUrl('../../evil?x=#y'));
+    expect(odd.origin).toBe('https://i.ytimg.com');
+    expect(odd.pathname).toMatch(/^\/vi\/[^/]+\/hqdefault\.jpg$/);
   });
 });

@@ -34,3 +34,6 @@ export const DEVICE_ID_ON_VISITS: boolean = false;
  * 90 days raw visits are kept (P20). Nothing extends it. It belongs to the same decision.
  */
 export const DEVICE_COOKIE_SECONDS = 90 * 24 * 3600;
+
+/** How many of a streamer's latest videos their page shows (plan 9.9): one row of cards. */
+export const CREATOR_PAGE_VIDEOS = 3;

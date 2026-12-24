@@ -68,6 +68,9 @@ describe('web app skeleton (plan 3.1, 3.6, 3.8)', () => {
       return response.headers.get('content-security-policy') ?? '';
     };
     vi.stubEnv('APP_ENV', 'test');
+    // Whether a streamer is live is in the database, which is not here: their page keeps the plain
+    // policy too, and the log says so.
+    vi.stubEnv('LOG_LEVEL', 'fatal');
     try {
       const assets = 'https://assets.streamerpay.example';
       for (const path of ['/games/horror', '/games/Horror/', '/games/szr?code=MAYA']) {

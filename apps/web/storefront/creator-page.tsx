@@ -1,8 +1,15 @@
 import { terms } from '@sp/config';
-import { isPreLaunch, type CreatorPage as Creator, type StoreGame } from '@sp/db';
+import {
+  isPreLaunch,
+  type CreatorPage as Creator,
+  type CreatorPageStream,
+  type CreatorPageVideo,
+  type StoreGame,
+} from '@sp/db';
 import type { StoreLinks } from '@sp/domain';
 import { formatShare } from '@sp/emails';
-import { Avatar, Icon } from '@sp/ui/components';
+import { Avatar, Icon, LiveIndicator } from '@sp/ui/components';
+import type { DateContext } from '@sp/ui/format';
 import { ArrowUpRight, Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -12,8 +19,10 @@ import type { CodeOnPage } from '../lib/creator-page';
 import { CodeButton } from './creator-code';
 import styles from './creator-page.module.css';
 import { GameCard } from './game-card';
+import { LivePlayer } from './live-player';
 import { storePrice } from './price';
 import storefront from './storefront.module.css';
+import { VideoCard } from './video-card';
 
 /** A creator code in a sentence: in the mono family, where `0` and `O` differ (design 4.1). */
 const Code = ({ children }: { children: string }) => (
@@ -104,11 +113,53 @@ function CodeBanner({
   );
 }
 
+/** What a live streamer's page plays, and where the player is. */
+export interface LiveStream extends CreatorPageStream {
+  player: string;
+}
+
+/** Their stream while they are live: what is on, and Twitch's player behind a press. */
+function LiveNow({
+  name,
+  stream: { game, player },
+  gameHref,
+}: {
+  name: string;
+  stream: LiveStream;
+  gameHref: (slug: string) => string;
+}) {
+  return (
+    <section className={styles.live} aria-labelledby="live-title">
+      <div className={styles.now}>
+        <p>
+          <LiveIndicator />
+        </p>
+        <h2 id="live-title" className="t-h2">
+          <Name>{name}</Name> is live
+        </h2>
+        <p className="t-body">
+          {game ? (
+            <>
+              Playing <a href={gameHref(game.slug)}>{game.title}</a> on Twitch.
+            </>
+          ) : (
+            'Streaming on Twitch.'
+          )}
+        </p>
+        <p className="t-body-sm">
+          The player is Twitch’s. It loads when you press “Play stream”, and can set its own
+          cookies.
+        </p>
+      </div>
+      <LivePlayer src={player} title={`${name} on Twitch`} />
+    </section>
+  );
+}
+
 /**
  * The body of a streamer's own page (plan 9.9, T41, design 7.3), in the site's own dress: their
- * picture, name and channel, what their code does, and the games, each through their link, so an
- * address copied from here is still theirs. The Twitch player (M1b.42) goes between the code and
- * the games.
+ * picture, name and channel, what their code does, their stream while they are live, the games,
+ * each through their link, so an address copied from here is still theirs, and their latest videos.
  */
 export function CreatorPage({
   creator,
@@ -116,6 +167,9 @@ export function CreatorPage({
   code,
   tag,
   links,
+  stream,
+  videos,
+  dates,
 }: {
   creator: Creator;
   games: readonly StoreGame[];
@@ -123,8 +177,14 @@ export function CreatorPage({
   /** The tag of the link that led here, which the games' links carry on. */
   tag: string | null;
   links: StoreLinks;
+  /** Null while they are not live on Twitch. */
+  stream: LiveStream | null;
+  videos: readonly CreatorPageVideo[];
+  /** How the reader reads dates. */
+  dates: DateContext;
 }) {
   const { handle, name, channels, avatarUrl } = creator;
+  const gameHref = (slug: string) => links.game(slug, { code: code.code, tag });
   const discount = code.applied || code.other !== null ? terms.code_discount_bps : null;
   return (
     <div className={`${chrome.container} ${styles.page}`}>
@@ -159,6 +219,7 @@ export function CreatorPage({
         tag={tag}
         links={links}
       />
+      {stream ? <LiveNow name={name} stream={stream} gameHref={gameHref} /> : null}
       <section aria-labelledby="games-title">
         <h2 id="games-title" className="sp-visually-hidden">
           Games
@@ -168,7 +229,7 @@ export function CreatorPage({
             <li key={game.slug}>
               <GameCard
                 slug={game.slug}
-                href={links.game(game.slug, { code: code.code, tag })}
+                href={gameHref(game.slug)}
                 title={game.title}
                 preLaunch={isPreLaunch(game)}
                 price={storePrice(game.listPriceCents, discount)}
@@ -179,6 +240,24 @@ export function CreatorPage({
           ))}
         </ul>
       </section>
+      {videos.length > 0 ? (
+        <section className={styles.videos} aria-labelledby="videos-title">
+          <h2 id="videos-title" className="t-h2">
+            Latest videos
+          </h2>
+          <ul className={`${storefront.games} ${styles.videoCards}`}>
+            {videos.map((video) => (
+              <li key={video.id}>
+                <VideoCard
+                  video={video}
+                  picture={links.creatorVideoPicture(handle, video.id)}
+                  dates={dates}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

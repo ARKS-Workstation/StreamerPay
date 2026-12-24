@@ -204,6 +204,7 @@ const next = spawn(
       TWITCH_ID_ORIGIN: twitch.origin,
       TWITCH_API_ORIGIN: twitch.origin,
       IGDB_API_ORIGIN: twitch.origin,
+      TWITCH_PLAYER_ORIGIN: twitch.origin,
       GOOGLE_CLIENT_ID: MOCK_GOOGLE_CLIENT.id,
       GOOGLE_CLIENT_SECRET: MOCK_GOOGLE_CLIENT.secret,
       GOOGLE_AUTH_ORIGIN: google.origin,

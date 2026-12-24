@@ -2,6 +2,7 @@ import { CODE_COOKIE_SECONDS } from '@sp/config';
 import {
   acceptRequestId,
   checkCsrf,
+  creatorHandleOf,
   CSRF_REFUSAL_MESSAGE,
   gameSlugOf,
   ONE_CLICK_PATH,
@@ -16,6 +17,7 @@ import { assetsOrigin } from './lib/assets';
 import { gamePageBotCheck } from './lib/bot-check';
 import { followCodeLink } from './lib/creator-code';
 import { webPublicOrigin } from './lib/env';
+import { creatorPagePlayer } from './lib/live-player';
 import { requestLogger } from './lib/log';
 import {
   contentSecurityPolicy,
@@ -35,7 +37,9 @@ const CSRF_EXEMPT_PATHS: ReadonlySet<string> = new Set([ONE_CLICK_PATH]);
 /** What the page at `pathname` may load from beyond our own origin, and no more than it uses. */
 async function policyOpening(pathname: string): Promise<PolicyOpening> {
   const slug = gameSlugOf(pathname);
-  return slug ? { media: assetsOrigin(), botCheck: await gamePageBotCheck(slug) } : {};
+  if (slug) return { media: assetsOrigin(), botCheck: await gamePageBotCheck(slug) };
+  const handle = creatorHandleOf(pathname);
+  return handle ? { player: await creatorPagePlayer(handle) } : {};
 }
 
 /**

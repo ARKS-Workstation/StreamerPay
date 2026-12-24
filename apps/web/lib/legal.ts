@@ -146,7 +146,7 @@ function lineSlots(origin: string, reader: CodeAndPage | null): ReadonlyMap<stri
   });
   const note = reader
     ? 'Your code and the link to your page are already in these lines.'
-    : `Put your own code where these lines say ${code}. When you are signed in, your code and link are there already.`;
+    : `Where these lines say ${code}, put your own. When you are signed in, your code and link are there already.`;
   /** By what its Copy button says it copies. */
   const labels: Record<keyof DisclosureLines, string> = {
     commission: 'the line for a game you bought',

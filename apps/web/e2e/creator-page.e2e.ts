@@ -1,15 +1,18 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CODE_COOKIE_NAME } from '@sp/domain';
 
 import { expectNoAxeViolations } from './support/axe';
-import { newCreator } from './support/creator';
-import { withAdmin } from './support/db';
+import { goLive, newCreator, publish, streams } from './support/creator';
+import { e2eState, withAdmin } from './support/db';
+import type { MockTwitchRecord } from './support/mock-twitch';
 import { CHANGES_GAMES } from './support/tags';
 
 /**
  * A streamer's own page, `/c/<handle>` (plan 9.9, T41, design 7.3), in a browser, on the real
  * server and database. The streamers are `STORE_CREATORS` (`support/store-creators.ts`): Maya with
  * a Twitch channel and a picture, Alex with a YouTube channel and none, and Sam, who is suspended.
+ * Whoever streams or has videos is made for the check. Twitch's player and YouTube's pictures are
+ * the stand-ins of `support/mock-twitch.ts` and `support/mock-youtube.ts`.
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -27,16 +30,21 @@ const address = (page: Page) => {
 };
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** Every address outside our own site that the page asks for from now on. */
+const askedElsewhere = (page: Page, ours: string | undefined): string[] => {
+  const elsewhere: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.protocol.startsWith('http') && url.origin !== ours) elsewhere.push(url.href);
+  });
+  return elsewhere;
+};
 
 test('shows who they are, applies their code and leads to the games with it (T41)', async ({
   page,
   baseURL,
 }) => {
-  const elsewhere: string[] = [];
-  page.on('request', (request) => {
-    const url = new URL(request.url());
-    if (url.protocol.startsWith('http') && url.origin !== baseURL) elsewhere.push(url.href);
-  });
+  const elsewhere = askedElsewhere(page, baseURL);
   await page.setViewportSize(DESKTOP);
   const response = await page.goto('/c/maya?s=profile');
   expect(response?.status()).toBe(200);
@@ -79,6 +87,8 @@ test('shows who they are, applies their code and leads to the games with it (T41
       .locator('main :is(h1, h2, h3, h4)')
       .evaluateAll((all) => all.map((one) => one.tagName)),
   ).toEqual(['H1', 'H2', 'H2', 'H3', 'H3', 'H3']);
+  // She is not live and has no videos, and the page has no place for either.
+  await expect(page.locator('[data-live-player], [data-video]')).toHaveCount(0);
   // Nothing plays as the page loads (6.3), and the browser asked our own site for all of it.
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   expect(elsewhere).toEqual([]);
@@ -114,6 +124,151 @@ test('is the same page however the handle is typed, with one clean address and a
   const png = await picture.body();
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   expect((await (await page.request.get('/c/alex/preview')).body()).equals(png)).toBe(false);
+});
+
+test('plays their stream after a press, and asks Twitch for nothing before it (R8)', async ({
+  page,
+  baseURL,
+}) => {
+  const creator = await newCreator();
+  const { handle, code } = creator;
+  await goLive(creator);
+  await streams(creator, 'horror');
+  /** Every time the player was opened on their channel. */
+  const opened = async () => {
+    const response = await fetch(`${e2eState().twitchOrigin}/__mock/record`);
+    const { players } = (await response.json()) as MockTwitchRecord;
+    return players.filter(({ channel }) => channel === handle);
+  };
+  const elsewhere = askedElsewhere(page, baseURL);
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/c/${handle}`);
+
+  const live = page.getByRole('region', { name: `${handle} is live` });
+  const player = page.locator('[data-live-player]');
+  await expect(live).toContainText('LIVE');
+  await expect(live).toContainText('Playing Horror game on Twitch.');
+  await expect(live).toContainText(
+    'The player is Twitch’s. It loads when you press “Play stream”, and can set its own cookies.',
+  );
+  const game = live.getByRole('link', { name: 'Horror game' });
+  await expect(game).toHaveAttribute('href', `/games/horror?code=${code}`);
+  await expectNoAxeViolations(page);
+  const before = await player.boundingBox();
+  expect(((before?.width ?? 0) * 9) / 16).toBeCloseTo(before?.height ?? 0, 0);
+  // Between the banner and the games (7.3), and as wide as two of the games' three columns.
+  const y = async (part: Locator) => (await part.boundingBox())?.y ?? 0;
+  expect(await y(banner(page))).toBeLessThan(before?.y ?? 0);
+  expect(await y(cards(page).first())).toBeGreaterThan(before?.y ?? 0);
+  const second = await cards(page).nth(1).boundingBox();
+  const third = await cards(page).nth(2).boundingBox();
+  expect(before?.x).toBeCloseTo(second?.x ?? 0, 0);
+  expect((before?.x ?? 0) + (before?.width ?? 0)).toBeCloseTo(
+    (third?.x ?? 0) + (third?.width ?? 0),
+    0,
+  );
+
+  // By keyboard, from the words to the button; until it is pressed Twitch has heard nothing.
+  await game.focus();
+  await page.keyboard.press('Tab');
+  await expect(live.getByRole('button', { name: 'Play stream' })).toBeFocused();
+  expect(elsewhere).toEqual([]);
+  expect(await opened()).toEqual([]);
+  await page.keyboard.press('Enter');
+  const inside = page.frameLocator('iframe').getByRole('button', { name: `Mute ${handle}` });
+  await expect(inside).toBeVisible();
+  expect(await opened()).toEqual([{ channel: handle, parent: 'localhost', autoplay: 'true' }]);
+  expect(elsewhere.map((url) => new URL(url).origin)).toEqual([e2eState().twitchOrigin]);
+
+  // It stands exactly where its still was, and the keyboard goes on inside it.
+  expect(await player.boundingBox()).toEqual(before);
+  const frame = page.locator('iframe');
+  await expect(frame).toHaveAttribute('title', `${handle} on Twitch`);
+  await expect(frame).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(inside).toBeFocused();
+  await expectNoAxeViolations(page);
+});
+
+test('says who is live over the player on a phone, and nothing once they stop', async ({
+  page,
+}) => {
+  const creator = await newCreator();
+  await goLive(creator);
+  await page.setViewportSize(PHONE);
+  await page.goto(`/c/${creator.handle}`);
+  const live = page.getByRole('region', { name: `${creator.handle} is live` });
+  // A stream that is not one of our games': the page says no more than that they are live.
+  await expect(live).toContainText('Streaming on Twitch.');
+  await expect(live.getByRole('link')).toHaveCount(0);
+  const words = await live.getByRole('heading').boundingBox();
+  const player = await page.locator('[data-live-player]').boundingBox();
+  expect(words?.y).toBeLessThan(player?.y ?? 0);
+  expect(player?.width).toBe(PHONE.width - 32);
+  expect(await sideways(page)).toBe(0);
+
+  await withAdmin(
+    (sql) => sql`UPDATE live_status SET is_live = false WHERE creator_id = ${creator.creatorId}`,
+  );
+  await page.reload();
+  await expect(banner(page)).toBeVisible();
+  await expect(live).toHaveCount(0);
+});
+
+test('shows their latest videos about our games, each a link to YouTube (9.9)', async ({
+  page,
+  baseURL,
+}) => {
+  const creator = await newCreator();
+  const { handle } = creator;
+  await publish(creator, [
+    { id: `${handle}_1`, title: 'The oldest', game: 'horror', day: '2025-01-05' },
+    { id: `${handle}_2`, title: 'Driving at night', game: 'szr', day: '2025-02-05' },
+    { id: `gone_${handle}`, title: null, game: null, day: '2025-03-05' },
+    { id: `${handle}_4`, title: 'W'.repeat(100), game: 'cozy', day: '2025-04-05' },
+  ]);
+  const elsewhere = askedElsewhere(page, baseURL);
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/c/${handle}`);
+  const section = page.getByRole('region', { name: 'Latest videos' });
+  const videos = section.getByRole('link');
+  await expect(videos).toHaveCount(3);
+  const ids = [`${handle}_4`, `gone_${handle}`, `${handle}_2`];
+  expect(await videos.evaluateAll((all) => all.map((one) => one.getAttribute('href')))).toEqual(
+    ids.map((id) => `https://www.youtube.com/watch?v=${id}`),
+  );
+  await expect(videos.nth(1)).toHaveAccessibleName('Untitled video Mar 5, 2025 YouTube');
+  await expect(videos.nth(2)).toHaveAccessibleName(
+    'Driving at night SZR racing Feb 5, 2025 YouTube',
+  );
+
+  // Its picture comes through our own site, and only for a video that the page shows.
+  const picture = videos.nth(2).locator('img');
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(480);
+  const status = async (id: string) =>
+    (await page.request.get(`/c/${handle}/videos/${id}`)).status();
+  expect(await status(`${handle}_2`)).toBe(200);
+  for (const id of [`${handle}_1`, `gone_${handle}`, 'nothing']) {
+    expect(await status(id), id).toBe(404);
+  }
+  expect(elsewhere).toEqual([]);
+
+  // Whatever its title, a card is as tall as the others, in line with the games above.
+  const boxes = await videos.evaluateAll((all) =>
+    all.map((one) => {
+      const { x, y, width, height } = one.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    }),
+  );
+  expect(new Set(boxes.map(([, top, , height]) => `${top} ${height}`)).size).toBe(1);
+  expect(boxes[0]?.[0]).toBe(Math.round((await cards(page).first().boundingBox())?.x ?? 0));
+  await expectNoAxeViolations(page);
+
+  await page.setViewportSize(SMALLEST);
+  expect(await sideways(page)).toBe(0);
+  await videos.first().focus();
+  expect(await videos.first().evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
 });
 
 test('T11 another streamer’s code stays until the buyer changes it, by keyboard too', async ({

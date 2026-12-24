@@ -75,6 +75,55 @@ export async function goLive(creator: E2eCreator): Promise<void> {
   });
 }
 
+/**
+ * Opens a stream of one of our games on their Twitch channel, as monitoring does (plan 10.1). It
+ * is seen again tomorrow: nobody looks at Twitch's list here, and a stream that has not been on it
+ * for a while no longer counts as showing the game.
+ */
+export async function streams(
+  { creatorId }: Pick<E2eCreator, 'creatorId'>,
+  game: string,
+): Promise<void> {
+  await withAdmin(async (sql) => {
+    await sql`
+      INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
+                           started_at, evidence, refreshed_at)
+      SELECT ch.creator_id, 'twitch', ch.platform_channel_id, gen_random_uuid()::text, g.id, now(),
+             '{}', now() + interval '1 day'
+      FROM channels ch, games g
+      WHERE ch.creator_id = ${creatorId} AND ch.platform = 'twitch' AND g.slug = ${game}
+    `;
+  });
+}
+
+/** A video about one of our games on a creator's channel. */
+export interface E2eVideo {
+  id: string;
+  title: string | null;
+  /** A game's slug; null when we could not tell which. */
+  game: string | null;
+  day: string;
+}
+
+/** Gives them videos about our games, as the daily look at their channel does (plan 10.2). */
+export async function publish(
+  { creatorId }: Pick<E2eCreator, 'creatorId'>,
+  videos: readonly E2eVideo[],
+): Promise<void> {
+  await withAdmin(async (sql) => {
+    for (const { id, title, game, day } of videos) {
+      await sql`
+        INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, game_id,
+                            title, published_at, evidence)
+        VALUES (${creatorId}, 'youtube', 'UCvideosvideosvideosvide', ${id},
+                (SELECT id FROM games WHERE slug = ${game}), ${title},
+                ${new Date(`${day}T18:00:00Z`)}, '{}')
+        ON CONFLICT DO NOTHING
+      `;
+    }
+  });
+}
+
 /** Marks them maybe live, as a notice about a new video on their channel does (plan 10.2). */
 export async function maybeGoLive(creator: E2eCreator): Promise<void> {
   await withAdmin(async (sql) => {

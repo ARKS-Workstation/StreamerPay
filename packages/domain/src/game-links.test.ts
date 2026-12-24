@@ -5,6 +5,7 @@ import {
   creatorHandleOf,
   creatorPagePath,
   creatorPreviewPath,
+  creatorVideoPicturePath,
   gamePath,
   gamePreviewPath,
   gameSlugOf,
@@ -43,11 +44,16 @@ describe('game page addresses (T10, P13)', () => {
     }
   });
 
-  it('keeps a streamer’s two pictures under their page, and applies no code there', () => {
-    for (const picture of [creatorAvatarPath('maya'), creatorPreviewPath('maya')]) {
-      expect(picture).toMatch(/^\/c\/maya\/[a-z]+$/);
+  it('keeps a streamer’s pictures under their page, and applies no code there', () => {
+    for (const picture of [
+      creatorAvatarPath('maya'),
+      creatorPreviewPath('maya'),
+      creatorVideoPicturePath('maya', 'dQw4w9WgXcQ'),
+    ]) {
+      expect(picture).toMatch(/^\/c\/maya\/[a-z]+(?:\/dQw4w9WgXcQ)?$/);
       expect(creatorHandleOf(picture)).toBeNull();
     }
+    expect(creatorVideoPicturePath('maya', '../avatar')).toBe('/c/maya/videos/..%2Favatar');
   });
 
   it('reads a handle in either case, and nothing that could not be one', () => {

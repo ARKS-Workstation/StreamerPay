@@ -72,6 +72,25 @@
   }
 }
 
+/* What we took off the creator's page, under its link, or in its place when all of it is down. */
+.notice {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--sp-text-2);
+}
+
+.notice p {
+  margin: 0;
+}
+
+@media (min-width: 768px) {
+  .notice {
+    grid-column: 2;
+  }
+}
+
 /* A text to paste is several lines tall: its name stands beside its first one. */
 @media (min-width: 768px) {
   .links .kitPart {

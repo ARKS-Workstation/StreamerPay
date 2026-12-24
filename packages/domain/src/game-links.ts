@@ -73,6 +73,11 @@ export function creatorAvatarPath(handle: string): string {
   return `${creatorPagePath(handle)}/avatar`;
 }
 
+/** The picture of a video on a streamer's page, at our own address too. */
+export function creatorVideoPicturePath(handle: string, videoId: string): string {
+  return `${creatorPagePath(handle)}/videos/${encodeURIComponent(videoId)}`;
+}
+
 /** The picture a link to a streamer's page previews with. */
 export function creatorPreviewPath(handle: string): string {
   return `${creatorPagePath(handle)}/preview`;
@@ -91,6 +96,8 @@ export interface StoreLinks {
   creator(handle: string, tag?: string | null): string;
   /** The picture on that page. */
   creatorAvatar(handle: string): string;
+  /** The picture of a video on that page. */
+  creatorVideoPicture(handle: string, videoId: string): string;
   /** Where the code field is posted. */
   applyCode: string;
   /** Where "Remove code" is posted. */
@@ -106,6 +113,7 @@ export const storeLinks: StoreLinks = {
   game: gamePath,
   creator: creatorPagePath,
   creatorAvatar: creatorAvatarPath,
+  creatorVideoPicture: creatorVideoPicturePath,
   applyCode: '/code/apply',
   removeCode: '/code/remove',
   notify: '/notify',

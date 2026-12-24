@@ -1,10 +1,12 @@
-import { isPreLaunch, notifyCounts } from '@sp/db';
+import { isPreLaunch, notifyCounts, takenOffPage } from '@sp/db';
 import { CodeChip, CopyField, ShortcutHint } from '@sp/ui/components';
+import { formatDate } from '@sp/ui/format';
 import Link from 'next/link';
 
 import styles from '../../dashboard-ui/dashboard.module.css';
 import { InviteCard } from '../../dashboard-ui/invite-card';
 import { NotifyCounts } from '../../dashboard-ui/notify-counts';
+import { PageNotice } from '../../dashboard-ui/page-notice';
 import { gameKey, TAGGED_LINK_ID } from '../../dashboard-ui/places';
 import { TaggedLinkMaker } from '../../dashboard-ui/tagged-link-maker';
 import {
@@ -12,10 +14,13 @@ import {
   dashboardCreator,
   dashboardGames,
   gameLink,
+  hidePrivate,
 } from '../../lib/dashboard-viewer';
 import { webSql } from '../../lib/db';
-import { webPublicOrigin } from '../../lib/env';
+import { webCompany, webPublicOrigin } from '../../lib/env';
 import { privatePageMetadata } from '../../lib/metadata';
+import { takenDownWords } from '../../lib/page-takedowns';
+import { readerDateContext } from '../../lib/reader';
 
 export const metadata = privatePageMetadata('Home');
 
@@ -25,7 +30,13 @@ export const metadata = privatePageMetadata('Home');
  */
 export default async function DashboardHome() {
   const { creatorId, code, handle } = await dashboardCreator();
-  const [games, counts] = await Promise.all([dashboardGames(), notifyCounts(webSql(), creatorId)]);
+  const [games, counts, off, dates, hide] = await Promise.all([
+    dashboardGames(),
+    notifyCounts(webSql(), creatorId),
+    takenOffPage(webSql(), creatorId),
+    readerDateContext(),
+    hidePrivate(),
+  ]);
   const origin = webPublicOrigin();
   return (
     <div className={styles.page}>
@@ -73,7 +84,22 @@ export default async function DashboardHome() {
               <span className="t-body">Your page</span>
               <span className={`t-body-sm ${styles.quiet}`}>All your links in one</span>
             </span>
-            <CopyField label="Link to your page" value={creatorLink(handle)} />
+            {off.some(({ part }) => part === 'page') ? null : (
+              <CopyField label="Link to your page" value={creatorLink(handle)} />
+            )}
+            {off.length > 0 ? (
+              <PageNotice
+                taken={hide(
+                  off.map((one) => ({
+                    id: `${one.part} ${one.videoId ?? ''}`,
+                    what: takenDownWords(one),
+                    day: formatDate(one.at, dates),
+                    why: one.reason,
+                  })),
+                )}
+                contact={webCompany().contactEmail}
+              />
+            ) : null}
           </li>
         </ul>
       </section>

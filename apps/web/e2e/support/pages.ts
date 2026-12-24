@@ -11,10 +11,12 @@ import {
   openQueueItem,
   saveBankDraft,
   takeBackReviewCopy,
+  takeDownPagePart,
 } from '@sp/db';
 import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../../lib/creator-terms';
+import { publish, streams } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
 import { signupLink } from './notify';
@@ -34,7 +36,10 @@ export interface PageState {
   founder?: boolean;
   /** Signed in as a creator who is at this step of the YouTube channel check. */
   channelCheck?: ChannelCheckStep;
-  /** Signed in as a creator with a code, who has or has not agreed to the terms (T52), or is live. */
+  /**
+   * Signed in as a creator with a code, who has or has not agreed to the terms (T52), is live, or
+   * had something taken off their page.
+   */
   creator?: Agreed;
   /** Arrives through a fresh invite link (registration). */
   invite?: boolean;
@@ -98,6 +103,8 @@ export const PAGES: readonly PageState[] = [
     path: '/c/maya',
     only: '[data-code-banner]',
   },
+  // Live on Twitch, with videos.
+  { name: 'creator-live', path: '/c/mayalive' },
   // The notify-me form (7.2) once sent, and the page its email leads to.
   { name: 'notify-problem', path: '/games/cozy', only: '[data-notify]', signUp: 'viewer' },
   {
@@ -140,8 +147,15 @@ export const PAGES: readonly PageState[] = [
     press: '?',
     firstScreen: true,
   },
-  // Seen live on Twitch, which turns streamer-safe mode on (8.1).
+  // Seen live on Twitch, which turns streamer-safe mode on (8.1). One of her videos is taken down
+  // (`creatorPages`), and the note about it says no more than that it is there.
   { name: 'dashboard-live', path: '/dashboard', creator: 'live', firstScreen: true },
+  {
+    name: 'dashboard-page-notice',
+    path: '/dashboard',
+    creator: 'reported',
+    only: '[data-page-link]',
+  },
   { name: 'dashboard-money', path: '/dashboard/money', creator: 'agreed' },
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
@@ -179,6 +193,11 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
   { name: 'console-copies', path: '/console/games/copies', founder: true },
+  {
+    name: 'console-reported',
+    path: '/console/creators/pages?page=mayalive',
+    founder: true,
+  },
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
@@ -230,7 +249,7 @@ type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
 /** Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. */
-type Agreed = 'new' | 'agreed before' | 'agreed' | 'live';
+type Agreed = 'new' | 'agreed before' | 'agreed' | 'live' | 'reported';
 
 /** From Twitch, with the code MAYAPLAYS or a variant of it (one name, one code). */
 async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
@@ -239,6 +258,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     'agreed before': { name: 'mayaplayst', twitchId: '900000002' },
     agreed: { name: 'mayaplaysy', twitchId: '900000003' },
     live: { name: 'mayalive', twitchId: '900000004' },
+    reported: { name: 'mayareported', twitchId: '900000005' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -279,6 +299,51 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     `;
   }
   return userId;
+}
+
+/**
+ * What the creator who is live has on their own page (plan 9.9): a channel with a picture, a stream
+ * and videos. One of the videos is taken down, and so is another creator's whole page (Creator
+ * Terms 24.5).
+ */
+async function creatorPages(live: string): Promise<void> {
+  const creatorId = await withAdmin(async (sql) => {
+    const [creator] = await sql<{ id: string }[]>`SELECT id FROM creators WHERE user_id = ${live}`;
+    const id = creator?.id ?? '';
+    await sql`
+      UPDATE channels SET display_name = 'MayaLive',
+                          avatar_url = ${`${e2eState().assetsOrigin}/creators/maya.png`}
+      WHERE creator_id = ${id}
+    `;
+    await sql`DELETE FROM streams WHERE creator_id = ${id}`;
+    await sql`DELETE FROM page_takedowns`;
+    return id;
+  });
+  await streams({ creatorId }, 'horror');
+  const long = 'Night 3: I went back for the lantern, and I should not have done that';
+  await publish({ creatorId }, [
+    { id: 'visual_night_3', title: long, game: 'horror', day: '2025-09-14' },
+    { id: 'visual_music', title: 'Night 2, with music', game: 'horror', day: '2025-09-12' },
+    { id: 'visual_first', title: 'First look', game: 'cozy', day: '2025-09-05' },
+    { id: 'visual_live', title: 'Six hours of driving', game: null, day: '2025-09-01' },
+  ]);
+  const by = (reason: string, day: string) => ({
+    founderId: e2eState().founderUserId,
+    reason,
+    now: new Date(`${day}T10:00:00Z`),
+  });
+  await withAdmin(async (sql) => {
+    await takeDownPagePart(
+      sql,
+      { handle: 'mayalive', part: 'video', videoId: 'visual_music' },
+      by('The music in it belongs to somebody else.', '2025-09-13'),
+    );
+    await takeDownPagePart(
+      sql,
+      { handle: 'mayareported', part: 'page', videoId: null },
+      by('The page uses the name of another streamer, who wrote to us.', '2025-09-10'),
+    );
+  });
 }
 
 /** A creator who signed in with Google, with no channel yet, or with a check of one open. */
@@ -510,11 +575,12 @@ export async function preparePages(): Promise<void> {
   for (const step of ['link', 'code'] as const) {
     checkers.set(step, await withAdmin((sql) => channelChecker(sql, step)));
   }
-  for (const agreed of ['new', 'agreed before', 'agreed', 'live'] as const) {
+  for (const agreed of ['new', 'agreed before', 'agreed', 'live', 'reported'] as const) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
+  await creatorPages(creators.get('live') ?? '');
   // The counters on the dashboard: two games with sign-ups, and one with none.
   const mine = await withAdmin(async (sql) => {
     const [row] = await sql<{ code: string }[]>`
@@ -636,6 +702,11 @@ export async function openPage(
   if (state.ready && width >= state.ready.from)
     await expect(page.locator(state.ready.selector)).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  // A picture further down loads only once it is near: here, all of them do now.
+  await page.evaluate(async () => {
+    for (const image of document.images) image.loading = 'eager';
+    await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
+  });
   // A picture that cannot load has given way to what stands in for it.
   await page.waitForFunction(() =>
     [...document.images].every((image) => !image.complete || image.naturalWidth > 0),

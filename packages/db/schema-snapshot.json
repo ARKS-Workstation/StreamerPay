@@ -1411,6 +1411,35 @@
       ],
       "triggers": []
     },
+    "page_takedowns": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "part text not null",
+        "platform_video_id text",
+        "reason text not null",
+        "taken_down_by uuid not null",
+        "taken_down_at timestamptz not null",
+        "put_back_by uuid",
+        "put_back_at timestamptz"
+      ],
+      "constraints": [
+        "page_takedowns_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "page_takedowns_part_check: CHECK ((part = ANY (ARRAY['page'::text, 'picture'::text, 'video'::text])))",
+        "page_takedowns_pkey: PRIMARY KEY (id)",
+        "page_takedowns_platform_video_id_check: CHECK ((platform_video_id <> ''::text))",
+        "page_takedowns_put_back: CHECK ((((put_back_at IS NULL) = (put_back_by IS NULL)) AND (put_back_at >= taken_down_at)))",
+        "page_takedowns_put_back_by_fkey: FOREIGN KEY (put_back_by) REFERENCES users(id)",
+        "page_takedowns_reason_check: CHECK ((((char_length(reason) >= 1) AND (char_length(reason) <= 500)) AND (reason !~ '[[:cntrl:]]'::text)))",
+        "page_takedowns_taken_down_by_fkey: FOREIGN KEY (taken_down_by) REFERENCES users(id)",
+        "page_takedowns_video: CHECK (((part = 'video'::text) = (platform_video_id IS NOT NULL)))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX page_takedowns_one ON public.page_takedowns USING btree (creator_id, part, platform_video_id) NULLS NOT DISTINCT WHERE (put_back_at IS NULL)",
+        "CREATE UNIQUE INDEX page_takedowns_pkey ON public.page_takedowns USING btree (id)"
+      ],
+      "triggers": []
+    },
     "passkey_credentials": {
       "columns": [
         "id text not null",
@@ -2520,6 +2549,12 @@
     "sp_app INSERT oauth_identities",
     "sp_app INSERT orders",
     "sp_app INSERT overlay_tokens",
+    "sp_app INSERT page_takedowns(creator_id)",
+    "sp_app INSERT page_takedowns(part)",
+    "sp_app INSERT page_takedowns(platform_video_id)",
+    "sp_app INSERT page_takedowns(reason)",
+    "sp_app INSERT page_takedowns(taken_down_at)",
+    "sp_app INSERT page_takedowns(taken_down_by)",
     "sp_app INSERT passkey_credentials",
     "sp_app INSERT payout_batches",
     "sp_app INSERT payout_items",
@@ -2598,6 +2633,7 @@
     "sp_app SELECT oauth_identities",
     "sp_app SELECT orders",
     "sp_app SELECT overlay_tokens",
+    "sp_app SELECT page_takedowns",
     "sp_app SELECT passkey_credentials",
     "sp_app SELECT payout_batches",
     "sp_app SELECT payout_items",
@@ -2733,6 +2769,8 @@
     "sp_app UPDATE orders(total_cents)",
     "sp_app UPDATE orders(withdrawal_consent_at)",
     "sp_app UPDATE overlay_tokens",
+    "sp_app UPDATE page_takedowns(put_back_at)",
+    "sp_app UPDATE page_takedowns(put_back_by)",
     "sp_app UPDATE passkey_credentials(last_used_at)",
     "sp_app UPDATE passkey_credentials(name)",
     "sp_app UPDATE passkey_credentials(revoked_at)",

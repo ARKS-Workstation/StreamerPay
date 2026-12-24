@@ -1,7 +1,7 @@
 /**
- * Channel pictures (design 5.6). The platforms keep them; we show them through our own address,
- * so a visitor's browser never calls the platform, and fetch them only from the platforms' own
- * picture hosts, whatever an API answer says.
+ * Channel and video pictures (design 5.6). The platforms keep them; we show them through our own
+ * address, so a visitor's browser never calls the platform, and fetch them only from the
+ * platforms' own picture hosts, whatever an API answer says.
  */
 const PICTURE_HOSTS: ReadonlySet<string> = new Set([
   // YouTube
@@ -32,3 +32,12 @@ export function channelAvatarUrl(
   if (url.protocol !== 'https:' || url.port !== '') return null;
   return PICTURE_HOSTS.has(url.hostname) ? url.href : null;
 }
+
+const VIDEO_PICTURES = 'https://i.ytimg.com';
+
+/**
+ * The picture YouTube shows a video with: the largest one that every video has. It is 480 by 360,
+ * with the video's own shape inside black bars. `standIn` is the UI checks' local YouTube.
+ */
+export const videoPictureUrl = (videoId: string, standIn?: string): string =>
+  `${standIn ?? VIDEO_PICTURES}/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;

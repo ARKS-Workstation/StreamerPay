@@ -1,6 +1,6 @@
 /**
- * A streamer's channel as our public pages show it (plan 9.9, Creator Terms 24.2): its name, and
- * the address of its own page on its platform.
+ * A streamer's channel and videos as our public pages show them (plan 9.9, Creator Terms 24.2):
+ * their names, and the addresses of their own pages on their platform.
  */
 
 /** A Twitch login: the channel's name as its address writes it. */
@@ -50,8 +50,16 @@ export function shownChannelName(raw: string | null): string | null {
   const name = (raw ?? '')
     .replace(/\s+/gu, ' ')
     .replace(UNSEEN, '')
+    .replace(/ {2,}/gu, ' ')
     .normalize('NFC')
     .replace(PILED_MARKS, '$1')
     .trim();
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) ? name : null;
 }
+
+/** A video's title, which its platform checks no more than a channel's name. */
+export const shownVideoTitle = shownChannelName;
+
+/** A video's own page on YouTube. */
+export const videoPageUrl = (videoId: string): string =>
+  `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;

@@ -5,9 +5,10 @@ import type { TwitchHelixSettings } from '../twitch-helix';
 
 /**
  * Twitch's API as a small world in memory, for tests only: it keeps the subscriptions it is asked
- * to make, lists the streams the test puts on, and answers as Helix documents, so a test drives
- * the real client (`twitchHelix`) against it and looks at what Twitch would now hold. IGDB is in
- * it too, for the games the test puts there. No real account or game is in it.
+ * to make, lists the streams the test puts on and the accounts it names, and answers as Helix
+ * documents, so a test drives the real client (`twitchHelix`) against it and looks at what Twitch
+ * would now hold. IGDB is in it too, for the games the test puts there. No real account or game is
+ * in it.
  */
 
 export interface KeptSubscription {
@@ -26,6 +27,10 @@ export interface ListedAccount {
   createdAt: Date;
   /** When its videos were made, in any order; none unless the test says so. */
   videosAt?: readonly Date[];
+  /** Its channel's name in addresses, its name and its picture; made up unless the test says so. */
+  login?: string;
+  displayName?: string;
+  avatarUrl?: string;
 }
 
 /** A live stream, as the test puts it on. */
@@ -239,17 +244,18 @@ export class TwitchStandIn {
 const written = (at: Date) => at.toISOString().replace(/\.\d+Z$/, 'Z');
 
 /** An account as Get Users gives it. */
-const listedUser = ([id, { createdAt }]: [string, ListedAccount]) => ({
+const listedUser = ([id, account]: [string, ListedAccount]) => ({
   id,
-  login: `channel_${id}`,
-  display_name: `Channel_${id}`,
+  login: account.login ?? `channel_${id}`,
+  display_name: account.displayName ?? `Channel_${id}`,
   type: '',
   broadcaster_type: '',
   description: '',
-  profile_image_url: 'https://static-cdn.jtvnw.net/jtv_user_pictures/fixture-300x300.png',
+  profile_image_url:
+    account.avatarUrl ?? 'https://static-cdn.jtvnw.net/jtv_user_pictures/fixture-300x300.png',
   offline_image_url: '',
   view_count: 0,
-  created_at: written(createdAt),
+  created_at: written(account.createdAt),
 });
 
 /** A video as Get Videos gives it: a broadcast that was kept. */

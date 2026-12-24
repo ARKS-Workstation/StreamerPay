@@ -1,5 +1,10 @@
 import { ROUTE_LIMITS } from '@sp/config';
-import { migrate, type CreatorPage as Creator, type StoreGame } from '@sp/db';
+import {
+  migrate,
+  type CreatorPage as Creator,
+  type CreatorPageVideo,
+  type StoreGame,
+} from '@sp/db';
 import { generateKeyEntry, storeLinks, type StoreLinks } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { copyProblems } from '@sp/ui';
@@ -11,7 +16,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStoreCreators } from './e2e/support/store-creators';
 import { avatarData } from './lib/avatar';
 import { codeOnPage, type CodeOnPage } from './lib/creator-page';
-import { CreatorPage } from './storefront/creator-page';
+import { CreatorPage, type LiveStream } from './storefront/creator-page';
 import { CreatorPreview } from './storefront/creator-preview';
 
 /** A streamer's own page, `/c/<handle>` (plan 9.9, T41, design 7.3), without a browser. */
@@ -47,13 +52,36 @@ const render = ({
   code = APPLIED,
   tag = null,
   links = storeLinks,
+  stream = null,
+  videos = [],
 }: {
   creator?: Creator;
   games?: StoreGame[];
   code?: CodeOnPage;
   tag?: string | null;
   links?: StoreLinks;
-} = {}) => renderToStaticMarkup(createElement(CreatorPage, { creator, games, code, tag, links }));
+  stream?: LiveStream | null;
+  videos?: CreatorPageVideo[];
+} = {}) => {
+  const dates = { locale: 'en-GB', timeZone: 'UTC', now: new Date('2027-02-01T12:00:00Z') };
+  return renderToStaticMarkup(
+    createElement(CreatorPage, { creator, games, code, tag, links, stream, videos, dates }),
+  );
+};
+
+const STREAM: LiveStream = {
+  login: 'maya',
+  game: { slug: 'horror', title: 'The Long Dark Hall' },
+  player: 'https://player.twitch.tv/?channel=maya&parent=streamerpay.example&autoplay=true',
+};
+const video = (over: Partial<CreatorPageVideo> = {}): CreatorPageVideo => ({
+  id: 'night-3',
+  url: 'https://www.youtube.com/watch?v=night-3',
+  title: 'Night three',
+  game: 'The Long Dark Hall',
+  publishedAt: new Date('2027-01-30T18:00:00Z'),
+  ...over,
+});
 
 /** What the page says, as one line of words. */
 const text = (html: string) =>
@@ -182,13 +210,15 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       game: (slug, link) => `/of/${slug}/${link?.code}`,
       creator: (handle, tag) => `/of/by/${handle}/${tag}`,
       creatorAvatar: (handle) => `/of/by/${handle}/picture`,
+      creatorVideoPicture: (handle, id) => `/of/by/${handle}/video/${id}`,
       applyCode: '/of/apply',
       removeCode: '/of/remove',
       notify: '/of/notify',
       privacy: '/of/privacy',
     };
     const code = { code: 'MAYA', applied: false, other: 'ALEX' };
-    const html = render({ links, code, tag: 'clip' });
+    const stream = { ...STREAM, player: 'https://player.example/?channel=maya' };
+    const html = render({ links, code, tag: 'clip', stream, videos: [video()] });
     expect(html).not.toMatch(/streamerpay/i);
     const addresses = [
       ...html.matchAll(/ (?:href|src|action|name="returnTo" value)="([^"]+)"/g),
@@ -200,9 +230,13 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       'https://www.twitch.tv/maya',
       '/of/remove',
       '/of/by/maya/clip#code',
+      // The game that is on now, then all of them.
+      '/of/horror/MAYA',
       '/of/horror/MAYA',
       '/of/cozy/MAYA',
       '/of/szr/MAYA',
+      'https://www.youtube.com/watch?v=night-3',
+      '/of/by/maya/video/night-3',
     ]);
   });
 
@@ -232,14 +266,63 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
     expect(html.match(/<bdi>&lt;b&gt;مايا&lt;\/b&gt;<\/bdi>/g)).toHaveLength(2);
   });
 
+  it('plays their stream while they are live, once it is asked to (R8, Cookie Notice 5.3)', () => {
+    const html = render({ stream: STREAM, videos: [video()], tag: 'clip' });
+    const [live = ''] =
+      /<section [^>]*aria-labelledby="live-title".*?<\/section>/s.exec(html) ?? [];
+    expect(text(live)).toBe(
+      'LIVE Maya is live Playing The Long Dark Hall on Twitch. ' +
+        'The player is Twitch’s. It loads when you press “Play stream”, and can set its own cookies. ' +
+        'Play stream',
+    );
+    // The game that is on, through their link.
+    expect(live).toContain('<a href="/games/horror?code=MAYA&amp;s=clip">');
+    // Nothing of Twitch's before the press, not even an address to open early.
+    expect(live).not.toMatch(/twitch\.tv|iframe|preconnect/);
+    expect(html).not.toContain('player.twitch.tv');
+    // Between the code and the games, with the videos last (design 7.3).
+    const places = ['id="code"', 'id="live-title"', 'id="games-title"', 'id="videos-title"'].map(
+      (part) => html.indexOf(part),
+    );
+    expect(Math.min(...places)).toBeGreaterThan(0);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+
+    expect(text(render({ stream: { ...STREAM, game: null } }))).toContain(
+      'LIVE Maya is live Streaming on Twitch. The player',
+    );
+    expect(render()).not.toMatch(/live-title|data-live-player|videos-title/);
+  });
+
+  it('shows their latest videos, each a link to YouTube with its picture from us', () => {
+    const html = render({
+      videos: [
+        video(),
+        video({ id: 'old', title: '<i>مايا</i>', publishedAt: new Date('2026-12-30T10:00:00Z') }),
+        video({ id: 'bare', title: null, game: null, publishedAt: null }),
+      ],
+    });
+    const cards = [...html.matchAll(/<a [^>]*data-video="".*?<\/a>/gs)].map(([card]) => card);
+    expect(cards.map(text)).toEqual([
+      'Night three The Long Dark Hall 30 Jan YouTube',
+      '&lt;i&gt;مايا&lt;/i&gt; The Long Dark Hall 30 Dec 2026 YouTube',
+      'Untitled video YouTube',
+    ]);
+    expect(cards[0]).toContain('href="https://www.youtube.com/watch?v=night-3"');
+    expect(cards[0]).toMatch(/<img src="\/c\/maya\/videos\/night-3" alt="" [^>]*loading="lazy"/);
+    expect(cards[1]).toContain('<bdi>&lt;i&gt;مايا&lt;/i&gt;</bdi>');
+  });
+
   it('keeps to the copy rules in every state', () => {
     for (const code of [
       APPLIED,
       { code: 'MAYA', applied: false, other: 'ALEX' },
       { code: 'MAYA', applied: false, other: null },
     ]) {
-      for (const words of render({ code }).split(/<[^>]+>/)) {
-        expect(copyProblems(words), words).toEqual([]);
+      for (const stream of [STREAM, { ...STREAM, game: null }]) {
+        const videos = [video(), video({ id: 'bare', title: null })];
+        for (const words of render({ code, stream, videos }).split(/<[^>]+>/)) {
+          expect(copyProblems(words), words).toEqual([]);
+        }
       }
     }
   });
@@ -429,6 +512,7 @@ describe('the page’s addresses', () => {
   const served = async <T>(
     check: (modules: {
       avatar: (handle: string) => Promise<Response>;
+      video: (handle: string, id: string) => Promise<Response>;
       preview: (handle: string) => Promise<Response>;
       metadata: (handle: string) => Promise<Metadata>;
       asked: ReturnType<typeof outside>;
@@ -449,6 +533,7 @@ describe('the page’s addresses', () => {
     );
     const { webSql } = await import('./lib/db');
     const avatar = await import('./app/(public)/c/[handle]/avatar/route');
+    const video = await import('./app/(public)/c/[handle]/videos/[video]/route');
     const preview = await import('./app/(public)/c/[handle]/preview/route');
     const page = await import('./app/(public)/c/[handle]/page');
     const params = (handle: string) => ({ params: Promise.resolve({ handle }) });
@@ -456,6 +541,8 @@ describe('the page’s addresses', () => {
     try {
       return await check({
         avatar: (handle) => avatar.GET(request, params(handle)),
+        video: (handle, id) =>
+          video.GET(request, { params: Promise.resolve({ handle, video: id }) }),
         preview: (handle) => preview.GET(request, params(handle)),
         metadata: (handle) => page.generateMetadata(params(handle)),
         asked,
@@ -480,6 +567,69 @@ describe('the page’s addresses', () => {
       expect((await preview('alex')).status).toBe(200);
       expect(asked).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('serve the pictures of the videos the page shows, and of no other', async () => {
+    const [maya] = await db.sql<{ id: string }[]>`SELECT id FROM creators WHERE handle = 'maya'`;
+    const add = (id: string, day: number) => db.sql`
+      INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, title,
+                          published_at, evidence)
+      VALUES (${maya?.id ?? ''}, 'youtube', ${`UC${'m'.repeat(22)}`}, ${id}, ${id},
+              ${new Date(Date.UTC(2027, 0, day))}, '{}')
+    `;
+    for (const [day, id] of ['oldest', 'older', 'newer', 'newest'].entries()) {
+      await add(id, day + 1);
+    }
+    await served(async ({ video, asked }) => {
+      const picture = await video('maya', 'newest');
+      expect(picture.status).toBe(200);
+      expect(picture.headers.get('content-type')).toBe('image/png');
+      expect(asked.mock.calls).toEqual([['https://i.ytimg.com/vi/newest/hqdefault.jpg']]);
+      // Too old for the page, unknown, somebody else's page, or no page at all.
+      for (const [handle, id] of [
+        ['maya', 'oldest'],
+        ['maya', 'dQw4w9WgXcQ'],
+        ['maya', '../../evil'],
+        ['alex', 'newest'],
+        ['sam', 'newest'],
+      ] as const) {
+        expect((await video(handle, id)).status, `${handle} ${id}`).toBe(404);
+      }
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('serve nothing that a founder has taken down (Creator Terms 24.5)', async () => {
+    const [maya] = await db.sql<{ id: string; userId: string }[]>`
+      SELECT id, user_id AS "userId" FROM creators WHERE handle = 'maya'
+    `;
+    const { id, userId } = maya ?? { id: '', userId: '' };
+    const down = (part: string, videoId: string | null = null) => db.sql`
+      INSERT INTO page_takedowns (creator_id, part, platform_video_id, reason, taken_down_by,
+                                  taken_down_at)
+      VALUES (${id}, ${part}, ${videoId}, 'Reported.', ${userId}, now())
+    `;
+    try {
+      await served(async ({ avatar, video, preview, metadata, asked }) => {
+        await down('video', 'newer');
+        expect((await video('maya', 'newer')).status).toBe(404);
+        await down('picture');
+        expect((await avatar('maya')).status).toBe(404);
+        // The preview is drawn with her first letter instead.
+        const drawn = await preview('maya');
+        expect(drawn.status).toBe(200);
+        await drawn.arrayBuffer();
+        expect(asked).not.toHaveBeenCalled();
+
+        await down('page');
+        expect((await preview('maya')).status).toBe(404);
+        expect((await video('maya', 'newest')).status).toBe(404);
+        expect(await metadata('maya')).toEqual({});
+        expect(asked).not.toHaveBeenCalled();
+      });
+    } finally {
+      await db.sql`DELETE FROM page_takedowns`;
+    }
   });
 
   it('draw no more previews for one address than an app would ask for (3.10)', async () => {

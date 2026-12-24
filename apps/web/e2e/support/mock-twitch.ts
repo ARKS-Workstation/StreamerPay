@@ -25,6 +25,9 @@ import {
  *
  * It also gives our application its own token, and with it the games that Twitch and IGDB list
  * (M1b.17), which are made up.
+ *
+ * Its first page is the player of `player.twitch.tv` (M1b.42), as far as a page that embeds it can
+ * tell: it opens inside the domain it is told is its `parent`, and nowhere else.
  */
 
 export const MOCK_TWITCH_CLIENT = {
@@ -53,6 +56,8 @@ export interface MockTwitchRecord {
   scopes: string[];
   /** Every token issued, and whether it was revoked. */
   tokens: { accessToken: string; refreshToken: string; revoked: boolean; userId: string }[];
+  /** Every player opened: the channel it plays, and the page's domain it was asked for with. */
+  players: { channel: string | null; parent: string | null; autoplay: string | null }[];
 }
 
 interface PendingCode {
@@ -63,7 +68,7 @@ interface PendingCode {
 
 export function startMockTwitch(port: number): Promise<MockServer> {
   const codes = new Map<string, PendingCode>();
-  const record: MockTwitchRecord = { scopes: [], tokens: [] };
+  const record: MockTwitchRecord = { scopes: [], tokens: [], players: [] };
   const accounts = new Map<string, MockAccount>();
   const lists = new TwitchStandIn();
   lists.games.push(
@@ -73,6 +78,18 @@ export function startMockTwitch(port: number): Promise<MockServer> {
   );
 
   return serve(port, async (request, response, url) => {
+    if (request.method === 'GET' && url.pathname === '/') {
+      const asked = (name: string) => url.searchParams.get(name);
+      const [channel, parent] = [asked('channel'), asked('parent')];
+      record.players.push({ channel, parent, autoplay: asked('autoplay') });
+      response.setHeader(
+        'Content-Security-Policy',
+        `frame-ancestors ${parent ? `http://${parent}:* https://${parent}` : "'none'"}`,
+      );
+      const name = escapeHtml(channel ?? '');
+      html(response, page(`${name} - Twitch`, `<button>Mute ${name}</button>`));
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/oauth2/authorize') {
       const query = url.searchParams;
       if (

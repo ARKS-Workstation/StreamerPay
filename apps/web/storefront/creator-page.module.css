@@ -152,3 +152,110 @@
 .says p .code {
   color: var(--sp-text);
 }
+
+/* Live now: the words, then the player: under them on a phone, and from md up beside them, over
+   the last two of the cards' three columns. */
+.live {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.now {
+  display: grid;
+  gap: var(--sp-space-8);
+  align-content: start;
+  color: var(--sp-text-2);
+}
+
+.now h2,
+.now p,
+.videos h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.now h2 {
+  color: var(--sp-text);
+}
+
+@media (min-width: 768px) {
+  .live {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--sp-space-24);
+  }
+
+  .player {
+    grid-column: span 2;
+  }
+}
+
+/* As a trailer is (5.6): 16:9, radius 12, no border; the same size before and after the press. */
+.player {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: var(--sp-surface-2);
+  border-radius: var(--sp-radius-lg);
+}
+
+.player iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.videos {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+/* Side by side the cards end level, and their last lines too: a title takes one line or two. */
+.videoCards > li {
+  display: grid;
+}
+
+.videoCard {
+  grid-template-rows: auto 1fr;
+}
+
+/* YouTube's picture is 4:3 with a wide video between two black bars, which stay outside 16:9. */
+.still {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: var(--sp-surface-2);
+  border-block-end: 1px solid var(--sp-border);
+}
+
+.still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.videoTitle {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.videoFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-16);
+  align-self: end;
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+.onYouTube {
+  display: inline-flex;
+  gap: var(--sp-space-4);
+  align-items: center;
+}

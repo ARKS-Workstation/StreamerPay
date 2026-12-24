@@ -9,6 +9,9 @@ import { json, readForm, serve, type MockServer } from './mock-http';
  * pictures. A check makes its own channel with `POST /__mock/channel`, and changes its description
  * the same way, as a creator would in YouTube Studio. The handle `quota` answers that the day's
  * quota is spent.
+ *
+ * It plays `i.ytimg.com` as well (M1b.42): any video has a picture, unless its ID starts with
+ * `gone`.
  */
 
 export const MOCK_YOUTUBE_KEY = 'e2e-mock-youtube-key-000000000000';
@@ -21,12 +24,13 @@ export interface MockChannel {
   description: string;
 }
 
-/** A 96px square picture in one colour, as PNG. */
-function picture(hue: number): Buffer {
-  const size = 96;
-  const channel = (offset: number) => Math.round(128 + 80 * Math.cos((hue + offset) / 57.3));
-  const rgb = [channel(0), channel(120), channel(240)];
-  const row = Buffer.from([0, ...Array.from({ length: size }, () => rgb).flat()]);
+type Colour = readonly [red: number, green: number, blue: number];
+
+/** A picture as PNG; `colour` says what is at each point. */
+function png(width: number, height: number, colour: (x: number, y: number) => Colour): Buffer {
+  const rows = Array.from({ length: height }, (_, y) =>
+    Buffer.from([0, ...Array.from({ length: width }, (_, x) => colour(x, y)).flat()]),
+  );
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
     const out = Buffer.alloc(body.length + 8);
@@ -36,15 +40,41 @@ function picture(hue: number): Buffer {
     return out;
   };
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
   header.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
-    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: size }, () => row)))),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
     chunk('IEND', Buffer.alloc(0)),
   ]);
+}
+
+/** A colour of its own for every ID, always the same. */
+function colourOf(id: string): Colour {
+  const hue = [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
+  const channel = (offset: number) => Math.round(128 + 80 * Math.cos((hue + offset) / 57.3));
+  return [channel(0), channel(120), channel(240)];
+}
+
+/** A channel's picture: 96px square, in one colour. */
+function channelPicture(id: string): Buffer {
+  const colour = colourOf(id);
+  return png(96, 96, () => colour);
+}
+
+/** A video's, as YouTube makes it: 4:3, with a wide picture between two black bars. */
+function videoPicture(id: string): Buffer {
+  const [red, green, blue] = colourOf(id);
+  return png(480, 360, (x, y) => {
+    if (y < 45 || y >= 315) return [0, 0, 0];
+    // A light over a hill, to see which part of it a page shows.
+    const light = (x - 330) ** 2 + (y - 130) ** 2 < 40 ** 2;
+    const hill = y > 240 - 50 * Math.sin(x / 150);
+    const shade = light ? 1.2 : hill ? 0.35 : 0.8;
+    return [red * shade, green * shade, blue * shade];
+  });
 }
 
 export function startMockYouTube(port: number): Promise<MockServer> {
@@ -91,7 +121,13 @@ export function startMockYouTube(port: number): Promise<MockServer> {
     const shown = /^\/picture\/(UC[A-Za-z0-9_-]{22})\.png$/.exec(url.pathname)?.[1];
     if (request.method === 'GET' && shown && channels.has(shown)) {
       response.writeHead(200, { 'Content-Type': 'image/png' });
-      response.end(picture([...shown].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360));
+      response.end(channelPicture(shown));
+      return;
+    }
+    const video = /^\/vi\/([A-Za-z0-9_-]+)\/hqdefault\.jpg$/.exec(url.pathname)?.[1];
+    if (request.method === 'GET' && video && !video.startsWith('gone')) {
+      response.writeHead(200, { 'Content-Type': 'image/png' });
+      response.end(videoPicture(video));
       return;
     }
     if (request.method === 'POST' && url.pathname === '/__mock/channel') {

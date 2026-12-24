@@ -36,6 +36,8 @@ export interface PolicyOpening {
   media?: string | null;
   /** Where the bot check's script and its frame come from, on a page with a form it protects. */
   botCheck?: string | null;
+  /** Where Twitch's player comes from, on the page of a streamer who is live. */
+  player?: string | null;
 }
 
 /**
@@ -53,7 +55,8 @@ export function contentSecurityPolicy(
   development: boolean,
   opening: PolicyOpening = {},
 ): string {
-  const { media, botCheck } = opening;
+  const { media, botCheck, player } = opening;
+  const frames = [botCheck, player].filter(Boolean);
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}${botCheck ? ` ${botCheck}` : ''}`,
@@ -62,7 +65,7 @@ export function contentSecurityPolicy(
     development ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' blob: data:",
     ...(media ? [`media-src 'self' ${media}`] : []),
-    ...(botCheck ? [`frame-src 'self' ${botCheck}`] : []),
+    ...(frames.length > 0 ? [`frame-src 'self' ${frames.join(' ')}`] : []),
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",

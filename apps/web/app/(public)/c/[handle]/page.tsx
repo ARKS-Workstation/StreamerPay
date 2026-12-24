@@ -1,5 +1,5 @@
 import { terms } from '@sp/config';
-import { listStoreGames } from '@sp/db';
+import { creatorPageStream, creatorPageVideos, listStoreGames } from '@sp/db';
 import {
   creatorPagePath,
   creatorPreviewPath,
@@ -16,7 +16,9 @@ import { currentCode } from '../../../../lib/creator-code';
 import { codeOnPage, creatorAt } from '../../../../lib/creator-page';
 import { webSql } from '../../../../lib/db';
 import { oneParam } from '../../../../lib/join';
+import { playerUrl } from '../../../../lib/live-player';
 import { sharedPageMetadata } from '../../../../lib/metadata';
+import { readerDateContext } from '../../../../lib/reader';
 import { CreatorPage } from '../../../../storefront/creator-page';
 
 type Params = Promise<{ handle: string }>;
@@ -39,7 +41,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * `/c/<handle>` (plan 9.9, T41, design 7.3): a streamer's own page. Opening it is following their
  * link, so the proxy has applied their code by the time this renders (6.1 step 1), unless another
  * streamer's came first (T11). A streamer who is suspended, has closed their account or has not
- * agreed to the terms has no page.
+ * agreed to the terms has no page, and neither has one whose page a founder has taken down
+ * (Creator Terms 24.5).
  */
 export default async function CreatorRoute({
   params,
@@ -50,10 +53,14 @@ export default async function CreatorRoute({
 }) {
   const creator = await creatorAt((await params).handle);
   if (!creator) notFound();
-  const [games, current, search] = await Promise.all([
-    listStoreGames(webSql()),
+  const sql = webSql();
+  const [games, current, search, stream, videos, dates] = await Promise.all([
+    listStoreGames(sql),
     currentCode(await headers()),
     searchParams,
+    creatorPageStream(sql, creator.handle),
+    creatorPageVideos(sql, creator.creatorId),
+    readerDateContext(),
   ]);
   return (
     <CreatorPage
@@ -62,6 +69,9 @@ export default async function CreatorRoute({
       code={codeOnPage(creator, current)}
       tag={readTrackingTag(oneParam(search[TAG_PARAM]))}
       links={storeLinks}
+      stream={stream && { ...stream, player: playerUrl(stream.login) }}
+      videos={videos}
+      dates={dates}
     />
   );
 }

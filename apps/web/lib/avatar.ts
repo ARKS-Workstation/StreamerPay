@@ -1,7 +1,8 @@
 /**
- * Serves a channel's picture from our own address (design 5.6): the visitor's browser never calls
- * the platform, and the page's image policy stays 'self'. `url` has passed `channelAvatarUrl`, so
- * it is one of the platforms' picture hosts; redirects are refused, so it stays one.
+ * Serves a channel's picture, or a video's, from our own address (design 5.6): the visitor's
+ * browser never calls the platform, and the page's image policy stays 'self'. `url` has passed
+ * `channelAvatarUrl` or comes from `videoPictureUrl`, so it is one of the platforms' picture hosts;
+ * redirects are refused, so it stays one.
  */
 const MAX_BYTES = 512 * 1024;
 const TYPES = /^image\/(?:png|jpeg|webp|gif|avif)$/;
