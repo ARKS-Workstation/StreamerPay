@@ -6,8 +6,8 @@ import { redirect } from 'next/navigation';
 import { ChannelCheck } from '../../../../join-ui/channel-check';
 import { channelCheckView } from '../../../../lib/channel-check';
 import { currentCreator } from '../../../../lib/creator';
+import { nextStep } from '../../../../lib/creator-terms';
 import { webSql } from '../../../../lib/db';
-import { afterSignIn } from '../../../../lib/sign-in';
 import styles from '../join.module.css';
 
 export const metadata: Metadata = {
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 export default async function ChannelCheckPage() {
   const creator = await currentCreator(await headers());
   if (!creator) redirect('/join');
-  if (creator.code) redirect(afterSignIn(creator.code));
+  if (creator.code) redirect(nextStep(creator));
   const open = await openChannelCheck(webSql(), creator.creatorId, new Date());
   return (
     <div className={styles.column}>

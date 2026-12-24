@@ -1,0 +1,90 @@
+import { Banner, Button, CodeChip } from '@sp/ui/components';
+import Link from 'next/link';
+
+import { LEGAL_PLACES, writtenDay } from '../lib/legal';
+import type { LegalDocument } from '../lib/legal-document';
+import styles from './terms-step.module.css';
+import { termsSummary } from './terms-summary';
+
+/** Where "I agree" posts. */
+export const AGREE_PATH = '/join/terms/agree';
+
+/**
+ * The last step of signing up (plan 9.1, design 7.3): the creator's new code, the terms in five
+ * lines, "I agree". A creator who agreed to an earlier version is told the terms changed instead;
+ * their code is nothing new, so it is not revealed again.
+ */
+export function TermsStep({
+  code,
+  terms,
+  again,
+}: {
+  code: string;
+  terms: LegalDocument;
+  /** They agreed to an earlier version. */
+  again: boolean;
+}) {
+  return (
+    <div className={styles.step}>
+      {again ? (
+        <header className={styles.head}>
+          <h1 className="t-h1">The Creator Terms have changed.</h1>
+          <p className={`t-body-lg ${styles.quiet}`}>
+            This version is from <span data-version="">{writtenDay(terms.updated)}</span>. Agree to
+            it to go on to your dashboard.
+          </p>
+        </header>
+      ) : (
+        <header className={styles.head}>
+          <h1 className="t-h1">This is your code.</h1>
+          <p>
+            <CodeChip code={code} reveal />
+          </p>
+          <p className={`t-body-lg ${styles.quiet}`}>
+            Buyers type it on a game’s page or follow your link. The sale is then credited to you.
+          </p>
+        </header>
+      )}
+      <section className={styles.terms} aria-labelledby="terms">
+        <h2 id="terms" className="t-h3">
+          The terms in five lines
+        </h2>
+        {terms.status === 'draft' ? (
+          <div className={styles.draft} data-draft="">
+            <Banner
+              level="warning"
+              dismissible={false}
+              message="DRAFT. A lawyer hasn’t approved the terms yet, and they can still change."
+            />
+          </div>
+        ) : null}
+        <ol className={`t-body ${styles.lines}`}>
+          {termsSummary().map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ol>
+        <p className="t-body">
+          <Link href={LEGAL_PLACES.creator.path}>Read the full terms</Link>
+        </p>
+      </section>
+      <form method="post" action={AGREE_PATH} className={styles.agree}>
+        <input type="hidden" name="version" value={terms.version} />
+        <Button type="submit" variant="primary" size="lg">
+          I agree
+        </Button>
+        <p className={`t-body-sm ${styles.quiet}`}>
+          You agree to the Creator Terms, version <span data-version="">{terms.version}</span>. The{' '}
+          <Link href={LEGAL_PLACES.privacy.path}>Privacy Policy</Link> says what we keep about you.
+          {again ? (
+            <>
+              {' '}
+              If you don’t want to agree, you can{' '}
+              <Link href={LEGAL_PLACES.contact.path}>ask us to close your account</Link>. What
+              you’ve earned stays under the terms you agreed to.
+            </>
+          ) : null}
+        </p>
+      </form>
+    </div>
+  );
+}

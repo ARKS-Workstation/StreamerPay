@@ -179,26 +179,67 @@ describe('CodeChip (design 6.2, 7.2)', () => {
     expect(key.tagName.toLowerCase()).toBe('kbd');
     expect(chip.contains(key)).toBe(false);
   });
+
+  it('reveals a new code one character at a time, then lights its border for 600ms', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // jsdom runs no CSS animations: the last character's has just ended.
+    const fades = [{ finished: Promise.resolve() }] as unknown as Animation[];
+    Element.prototype.getAnimations = () => fades;
+    try {
+      const { unmount } = render(<CodeChip code="maya_x" reveal />);
+      const chip = screen.getByRole('button', { name: 'Copy code MAYA_X' });
+      const characters = chip.querySelectorAll('.sp-code-reveal > *');
+      expect(Array.from(characters).map((c) => c.textContent)).toEqual([...'MAYA_X']);
+      expect(chip.textContent).toBe('MAYA_X');
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(chip.classList.contains('sp-copied')).toBe(true);
+      expect(screen.getByRole('status').textContent).toBe('');
+      await act(() => vi.advanceTimersByTimeAsync(700));
+      expect(chip.classList.contains('sp-copied')).toBe(false);
+      unmount();
+
+      // Under reduced motion nothing runs, so the code is simply there.
+      fades.length = 0;
+      render(<CodeChip code="maya_x" reveal />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      const still = screen.getByRole('button', { name: 'Copy code MAYA_X' });
+      expect(still.classList.contains('sp-copied')).toBe(false);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'getAnimations');
+    }
+  });
 });
 
 describe('CopyField (design 7.2, 8.1)', () => {
   it('cuts long values in the middle, keeping the domain and the code', () => {
     expect(splitForTruncation('streamerpay.example/games/horror?code=MAYA')).toEqual([
-      'streamerpay.example/games',
-      '/horror?code=MAYA',
+      'streamerpay.example/games/horror',
+      '?code=MAYA',
+    ]);
+    expect(splitForTruncation('streamerpay.example/games/szr?code=LONGEST_CHANNEL_1234')[1]).toBe(
+      '?code=LONGEST_CHANNEL_1234',
+    );
+    expect(splitForTruncation('streamerpay.example/o#••••••••')[1]).toBe('#••••••••');
+    expect(splitForTruncation('streamerpay.example/c/maya')).toEqual([
+      'streamerpay.exampl',
+      'e/c/maya',
     ]);
     expect(maskSecret('streamerpay.example/o#k3y5ecr3tt0k3n')).toBe(
       'streamerpay.example/o#••••••••',
     );
   });
 
-  it('copies the value', async () => {
+  it('copies the whole value, and shows it without its scheme', async () => {
     const user = userEvent.setup();
-    render(
-      <CopyField label="Link for Horror" value="streamerpay.example/games/horror?code=MAYA" />,
-    );
+    const link = 'https://streamerpay.example/games/horror?code=MAYA';
+    render(<CopyField label="Link for Horror" value={link} />);
+    const seen = screen.getByRole('group', { name: 'Link for Horror' }).children;
+    expect(Array.from(seen).map((part) => part.textContent)).toEqual([
+      'streamerpay.example/games/horror?code=MAYA',
+      link,
+    ]);
     await user.click(screen.getByRole('button', { name: 'Copy Link for Horror' }));
-    expect(await clipboardText()).toBe('streamerpay.example/games/horror?code=MAYA');
+    expect(await clipboardText()).toBe(link);
     expect(screen.getByRole('status').textContent).toBe('Copied Link for Horror');
   });
 

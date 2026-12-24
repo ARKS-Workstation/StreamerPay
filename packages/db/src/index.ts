@@ -242,6 +242,7 @@ export {
   type ProvedChannel,
   type SignedInCreator,
 } from './sign-in';
+export { agreedVersions, agreeToTerms, type AgreedDocument } from './terms';
 export {
   CHANNEL_CHECK_DAYS,
   dropChannelCheck,

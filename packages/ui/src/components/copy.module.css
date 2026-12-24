@@ -5,6 +5,7 @@
   display: inline-flex;
   gap: var(--sp-space-8);
   align-items: center;
+  max-width: 100%;
 }
 
 .chip {
@@ -18,6 +19,7 @@
   background-color: var(--sp-surface-2);
   color: var(--sp-text);
   cursor: pointer;
+  min-width: 0;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -28,8 +30,18 @@
 
 /* Creator codes are always upper case, with +0.04em tracking (4.3). */
 .code {
+  min-width: 0;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* A long channel name steps down to mono-lg on a phone, so its code stays in the column. */
+@media (max-width: 479px) {
+  .chip[data-long] .code {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
 }
 
 .action {
@@ -80,11 +92,36 @@
   white-space: nowrap;
 }
 
+/*
+ * One line of the value. The start is cut first. Where fewer than its first letters would be left,
+ * it wraps to a line of its own above, out of sight, and the end has the field to itself.
+ */
+.value {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-end;
+  min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+}
+
 .start {
+  flex: 1 1 6ch;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* The end holds the code, so if even that does not fit it is cut from its left. */
 .end {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-overflow: ellipsis;
+}
+
+.end > bdi {
+  direction: ltr;
 }

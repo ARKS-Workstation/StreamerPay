@@ -11,6 +11,8 @@ export interface CurrentCreator {
   handle: string;
   /** Their primary code; null until they have proved a channel (plan 9.1). */
   code: string | null;
+  /** The versions of the Creator Terms they have agreed to, the first one first (T52). */
+  agreedTerms: string[];
 }
 
 /**
@@ -25,11 +27,22 @@ export async function currentCreator(
   const session = await currentSession(headers, deps.sessions ?? webSessionStore());
   if (!session) return null;
   const sql = deps.sql ?? webSql();
-  const [row] = await sql<{ id: string; handle: string; code: string | null }[]>`
-    SELECT c.id, c.handle, cc.code
+  const [row] = await sql<
+    { id: string; handle: string; code: string | null; agreed_terms: string[] }[]
+  >`
+    SELECT c.id, c.handle, cc.code,
+           ARRAY(SELECT t.version FROM terms_acceptances t
+                 WHERE t.user_id = c.user_id AND t.document = 'creator'
+                 ORDER BY t.accepted_at, t.id) AS agreed_terms
     FROM creators c LEFT JOIN creator_codes cc ON cc.creator_id = c.id AND cc.is_primary
     WHERE c.user_id = ${session.userId} AND c.status <> 'closed'
   `;
   if (!row) return null;
-  return { userId: session.userId, creatorId: row.id, handle: row.handle, code: row.code };
+  return {
+    userId: session.userId,
+    creatorId: row.id,
+    handle: row.handle,
+    code: row.code,
+    agreedTerms: row.agreed_terms,
+  };
 }

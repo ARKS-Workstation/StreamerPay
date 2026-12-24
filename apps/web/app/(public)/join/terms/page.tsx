@@ -1,0 +1,34 @@
+import { JOIN_PATH } from '@sp/domain';
+import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+
+import { TermsStep } from '../../../../join-ui/terms-step';
+import { currentCreator } from '../../../../lib/creator';
+import { nextStep } from '../../../../lib/creator-terms';
+import { TERMS_PATH } from '../../../../lib/join';
+import { legalText } from '../../../../lib/legal';
+import styles from '../join.module.css';
+
+export const metadata: Metadata = {
+  title: 'Your code · StreamerPay',
+  robots: { index: false, follow: false },
+};
+
+/**
+ * The terms screen (plan 9.1 step 2, T20, T52, design 7.3), after the sign-in and, for a YouTube
+ * channel, after its check. A visitor goes to `/join`; a creator who has no code yet, or has
+ * agreed to this version already, goes to the step they are at.
+ */
+export default async function TermsPage() {
+  const creator = await currentCreator(await headers());
+  if (!creator) redirect(JOIN_PATH);
+  const terms = legalText('creator');
+  const step = nextStep(creator, terms.version);
+  if (creator.code === null || step !== TERMS_PATH) redirect(step);
+  return (
+    <div className={styles.column}>
+      <TermsStep code={creator.code} terms={terms} again={creator.agreedTerms.length > 0} />
+    </div>
+  );
+}

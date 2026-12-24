@@ -1,5 +1,5 @@
 import { googleEnvironmentSchema, twitchEnvironmentSchema } from '@sp/config';
-import { createSessionStore, migrate } from '@sp/db';
+import { agreeToTerms, createSessionStore, migrate } from '@sp/db';
 import {
   generateKeyEntry,
   leadToken,
@@ -15,8 +15,8 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { creatorTermsVersion } from './lib/creator-terms';
 import {
-  AFTER_SIGN_IN_PATH,
   googlePlatform,
   joinWith,
   signInProblemText,
@@ -199,7 +199,7 @@ describe('sign-in routes (plan 9.1)', () => {
     const response = await twitchRoutes(twitch).callback(
       callback({ code: 'c1', state, scope: 'user:read:email' }, nonce),
     );
-    expect(response.headers.get('location')).toBe('/');
+    expect(response.headers.get('location')).toBe('/join/terms');
     const cookies = response.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith('__Host-sp_session='))).toBe(true);
     expect(cookies.some((c) => c.startsWith(`${SIGN_IN_COOKIE_NAME}=;`))).toBe(true);
@@ -257,6 +257,30 @@ describe('sign-in routes (plan 9.1)', () => {
     expect(response.headers.get('location')).toBe('/join?signin=channel_taken&with=twitch');
   });
 
+  it('goes on to the step the creator is at: the terms until they agree to them, then the dashboard', async () => {
+    const who = account();
+    const signIn = async (code: string) => {
+      const begun = started();
+      const response = await twitchRoutes(fakeTwitch({ user: who })).callback(
+        callback({ code, state: begun.state }, begun.nonce),
+      );
+      return response.headers.get('location');
+    };
+    expect(await signIn('t1')).toBe('/join/terms');
+    // Leaving without agreeing changes nothing.
+    expect(await signIn('t2')).toBe('/join/terms');
+    const [user] = await app<{ user_id: string }[]>`
+      SELECT user_id FROM oauth_identities WHERE provider_subject = ${who.id}
+    `;
+    const agree = (version: string) =>
+      agreeToTerms(app, { userId: user?.user_id ?? '', document: 'creator', version, now: NOW });
+    // An earlier version is not the one in force.
+    await agree('0.0.1');
+    expect(await signIn('t3')).toBe('/join/terms');
+    await agree(creatorTermsVersion());
+    expect(await signIn('t4')).toBe('/dashboard');
+  });
+
   it('while sign-ups are closed, signs a creator in and sends anyone new back', async () => {
     const who = account();
     const first = started();
@@ -269,7 +293,7 @@ describe('sign-in routes (plan 9.1)', () => {
       const back = await twitchRoutes(fakeTwitch({ user: who })).callback(
         callback({ code: 'c9', state: again.state }, again.nonce),
       );
-      expect(back.headers.get('location')).toBe(AFTER_SIGN_IN_PATH);
+      expect(back.headers.get('location')).toBe('/join/terms');
       expect(back.headers.getSetCookie().join()).toContain('__Host-sp_session=');
 
       const stranger = started();

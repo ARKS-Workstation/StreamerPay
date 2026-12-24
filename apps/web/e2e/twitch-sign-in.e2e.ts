@@ -88,8 +88,9 @@ test('signs a new streamer in: account, channel and code made, token revoked and
   expect(authorize.searchParams.get('scope')).toBe('user:read:email');
   expect(authorize.searchParams.get('state')).toMatch(/^\d+\.[A-Za-z0-9_-]{40,}$/);
   await consent(page, who);
-  // Back on our site, signed in as a creator: the header offers the dashboard.
-  await page.waitForURL((url) => url.pathname === '/');
+  // Back on our site, signed in as a creator: the header offers the dashboard, and the terms are
+  // next (`terms.e2e.ts`).
+  await page.waitForURL((url) => url.pathname === '/join/terms');
   await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dashboard' }),
   ).toBeVisible();
@@ -127,7 +128,7 @@ test('signing in again finds the same account, and E1’s button moves its lead 
   const who = account('signed.up@example.test');
   await toConsent(page, `?t=${encodeURIComponent(token)}`);
   await consent(page, who);
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/join/terms');
   const first = await madeFor(who.id);
   const lead = await withAdmin(async (sql) => {
     const [row] = await sql<{ status: string; creator_id: string | null }[]>`
@@ -150,7 +151,7 @@ test('signing in again finds the same account, and E1’s button moves its lead 
   const again = await other.newPage();
   await toConsent(again);
   await consent(again, who);
-  await again.waitForURL((url) => url.pathname === '/');
+  await again.waitForURL((url) => url.pathname === '/join/terms');
   expect(await madeFor(who.id)).toEqual({ ...first, sessions: (first?.sessions ?? 0) + 1 });
   await other.close();
 });

@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-import { issueConsoleInvite } from '@sp/db';
+import { agreeToTerms, issueConsoleInvite, issueCreatorCode } from '@sp/db';
 import type { Sql } from 'postgres';
 
+import { creatorTermsVersion } from '../lib/creator-terms';
 import { asFounder, e2eState, signedIn, withAdmin } from './support/db';
 import type { UnsubscribeAddress } from './support/state';
 
@@ -23,9 +24,11 @@ const PAGES: readonly {
   founder?: boolean;
   /** Signed in as a creator who is at this step of the YouTube channel check. */
   channelCheck?: ChannelCheckStep;
+  /** Signed in as a creator with a code, who has or has not agreed to the terms (T52). */
+  creator?: Agreed;
   /** Arrives through a fresh invite link (registration). */
   invite?: boolean;
-  /** Cells that hold today's date, hidden from the comparison. */
+  /** What changes from day to day or with a text's version, hidden from the comparison. */
   mask?: string;
   /** Opened through this address's unsubscribe link (`?t=`). */
   unsubscribe?: UnsubscribeAddress;
@@ -39,6 +42,14 @@ const PAGES: readonly {
   { name: 'join', path: '/join' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
+  { name: 'join-terms', path: '/join/terms', creator: 'new', mask: '[data-version]' },
+  {
+    name: 'join-terms-changed',
+    path: '/join/terms',
+    creator: 'agreed before',
+    mask: '[data-version]',
+  },
+  { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
   { name: 'terms-creator', path: '/terms/creator', firstScreen: true },
@@ -80,6 +91,39 @@ const PAGES: readonly {
 
 type ChannelCheckStep = 'link' | 'code';
 
+/** Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. */
+type Agreed = 'new' | 'agreed before' | 'agreed';
+
+/** A creator with the code MAYAPLAYS, or a variant of it (one name, one code). */
+async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
+  const name = { new: 'mayaplays', 'agreed before': 'mayaplayst', agreed: 'mayaplaysy' }[agreed];
+  const email = `visual.${name}@example.test`;
+  const [user] = await sql<{ id: string }[]>`
+    INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})
+    ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO UPDATE SET email = EXCLUDED.email
+    RETURNING id
+  `;
+  const userId = user?.id ?? '';
+  await sql`
+    INSERT INTO creators (user_id, handle) VALUES (${userId}, ${name}) ON CONFLICT DO NOTHING
+  `;
+  const [creator] = await sql<{ id: string }[]>`
+    SELECT id FROM creators WHERE user_id = ${userId}
+  `;
+  const now = new Date();
+  await issueCreatorCode(sql, {
+    creatorId: creator?.id ?? '',
+    channelName: name,
+    platform: 'twitch',
+    now,
+  });
+  if (agreed !== 'new') {
+    const version = agreed === 'agreed' ? creatorTermsVersion() : '0.0.1';
+    await agreeToTerms(sql, { userId, document: 'creator', version, now });
+  }
+  return userId;
+}
+
 /** A creator who signed in with Google, with no channel yet, or with a check of one open. */
 async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string> {
   const email = `visual.${step}@example.test`;
@@ -112,6 +156,7 @@ test.describe.configure({ mode: 'serial' });
 let inviteToken = '';
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
+const creators = new Map<Agreed, string>();
 test.beforeAll(async () => {
   for (const { step, id } of await withAdmin(
     (sql) =>
@@ -123,6 +168,9 @@ test.beforeAll(async () => {
   }
   for (const step of ['link', 'code'] as const) {
     checkers.set(step, await withAdmin((sql) => channelChecker(sql, step)));
+  }
+  for (const agreed of ['new', 'agreed before', 'agreed'] as const) {
+    creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
   inviteToken = (
     await withAdmin((sql) =>
@@ -138,6 +186,7 @@ for (const theme of ['dark', 'light'] as const) {
       path,
       founder,
       channelCheck,
+      creator,
       invite,
       mask,
       unsubscribe,
@@ -153,13 +202,15 @@ for (const theme of ['dark', 'light'] as const) {
         };
         const cookies = { sp_theme: theme, tz: 'UTC' };
         // The console is for a signed-in founder (the seeded one, who has no passkey yet).
-        const checker = channelCheck && checkers.get(channelCheck);
+        const person = channelCheck
+          ? { userId: checkers.get(channelCheck), method: 'google' as const }
+          : { userId: creator && creators.get(creator), method: 'twitch' as const };
         const context = founder
           ? await asFounder(browser, { ...options, cookies })
-          : checker
-            ? await signedIn(browser, checker, 'google', { ...options, cookies })
+          : person.userId
+            ? await signedIn(browser, person.userId, person.method, { ...options, cookies })
             : await browser.newContext(options);
-        if (!founder && !checker) {
+        if (!founder && !person.userId) {
           await context.addCookies(
             Object.entries(cookies).map(([name, value]) => ({
               name,

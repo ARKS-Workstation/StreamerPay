@@ -5,6 +5,7 @@ import {
   twitchEnvironmentSchema,
 } from '@sp/config';
 import {
+  agreedVersions,
   ChannelTakenError,
   ClosedAccountError,
   signInCreator,
@@ -32,15 +33,10 @@ import {
 import { googleSignIn, twitchSignIn, type GoogleSignIn, type TwitchSignIn } from '@sp/integrations';
 import type postgres from 'postgres';
 
+import { nextStep } from './creator-terms';
 import { webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
-import {
-  CHANNEL_CHECK_PATH,
-  PROVIDER_NAME,
-  referralCode,
-  SIGN_IN_START_PATH,
-  type JoinProvider,
-} from './join';
+import { PROVIDER_NAME, referralCode, SIGN_IN_START_PATH, type JoinProvider } from './join';
 import { requestLogger } from './log';
 import { startSession } from './session';
 import { signupsOpen } from './signups';
@@ -58,13 +54,6 @@ import { signupsOpen } from './signups';
 
 /** Where the platform sends the browser back; registered with it exactly as it is here. */
 export const callbackPath = (provider: JoinProvider) => `${SIGN_IN_START_PATH[provider]}/callback`;
-
-/** Where a creator with a code lands once signed in. M1a.27 puts the terms screen here. */
-export const AFTER_SIGN_IN_PATH = '/';
-
-/** The next step of the sign-up: a creator without a code has a channel to prove first. */
-export const afterSignIn = (code: string | null): string =>
-  code === null ? CHANNEL_CHECK_PATH : AFTER_SIGN_IN_PATH;
 
 /** Why a sign-in came back to `/join`; the page says what happened and what to do. */
 export const SIGN_IN_PROBLEMS = [
@@ -333,7 +322,8 @@ export function signInRoutes(
         { event, outcome: 'signed_in', newCreator: signedIn.newCreator },
         'creator signed in',
       );
-      return redirect(afterSignIn(signedIn.code), [setCookie, clear]);
+      const agreedTerms = await agreedVersions(deps.sql, signedIn.userId, 'creator');
+      return redirect(nextStep({ code: signedIn.code, agreedTerms }), [setCookie, clear]);
     },
   };
 }

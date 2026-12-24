@@ -1,10 +1,8 @@
-import { randomInt } from 'node:crypto';
-
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
-import { e2eState, withAdmin } from './support/db';
-import type { MockChannel } from './support/mock-youtube';
+import { withAdmin } from './support/db';
+import { googlePerson, newChannel, onYouTube, signInWithGoogle } from './support/sign-up';
 
 /**
  * The YouTube channel check (plan 9.1, T35, design 7.3, M1a.26) end to end, against the local
@@ -16,38 +14,12 @@ import type { MockChannel } from './support/mock-youtube';
 const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1440, height: 1000 };
 
-/** A channel no other check uses. */
-function newChannel(over: Partial<MockChannel> = {}): MockChannel {
-  const n = randomInt(1_000_000_000);
-  return {
-    id: `UC${String(n).padStart(22, '0')}`,
-    title: `Tuber ${n}`,
-    handle: `tuber${n}`,
-    description: 'Horror, mostly. New videos on Fridays.',
-    ...over,
-  };
-}
-
-/** Puts a channel on the stand-in, or changes it, as its owner would in YouTube Studio. */
-async function onYouTube(channel: MockChannel): Promise<void> {
-  const response = await fetch(`${e2eState().youtubeOrigin}/__mock/channel`, {
-    method: 'POST',
-    body: new URLSearchParams({ ...channel }),
-  });
-  expect(response.status).toBe(200);
-}
-
 /** Signs a new creator in with Google, which leaves them at the check. Returns their Google ID. */
 async function signedIn(page: Page): Promise<string> {
-  const n = randomInt(1_000_000_000);
-  const sub = `2${String(n).padStart(20, '0')}`;
-  await page.goto('/join');
-  await page.getByRole('button', { name: 'Sign in with Google' }).click();
-  await page.getByLabel('Google ID').fill(sub);
-  await page.getByLabel('Email').fill(`checker.${n}@example.test`);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  const who = googlePerson();
+  await signInWithGoogle(page, who);
   await page.waitForURL((url) => url.pathname === '/join/channel');
-  return sub;
+  return who.sub;
 }
 
 const field = (page: Page) => page.getByLabel('Paste your channel link');
@@ -116,11 +88,11 @@ test('proves a channel: link, code in the description, verified, and a code of t
     checks: 0,
   });
 
-  // The check is over: its page goes on, and so does the next sign-in.
+  // The check is over: its page goes on to the terms (`terms.e2e.ts`), and so does a reload of it.
   await page.getByRole('link', { name: 'Continue' }).click();
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/join/terms');
   await page.goto('/join/channel');
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/join/terms');
 });
 
 test('keeps what was typed and says what went wrong with a link', async ({ page }) => {

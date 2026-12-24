@@ -1,0 +1,58 @@
+/* The terms screen (design 7.3): the new code, the terms in five lines, "I agree". */
+.step {
+  display: grid;
+  gap: var(--sp-space-48);
+}
+
+.step h1,
+.step h2,
+.step p,
+.step ol {
+  margin: 0;
+}
+
+.head {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+.terms {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+/* In a column, the banner has the corners of a card. */
+.draft > div {
+  padding-inline: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+}
+
+/* Numbered, as the sections of the terms are, so "line four" can be pointed at. */
+.lines {
+  display: grid;
+  gap: var(--sp-space-12);
+  padding-left: var(--sp-space-24);
+}
+
+.lines li {
+  padding-left: var(--sp-space-8);
+}
+
+.lines li::marker {
+  color: var(--sp-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.agree {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.agree button {
+  width: 100%;
+}

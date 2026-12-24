@@ -1,0 +1,73 @@
+import { agreeToTerms, type SessionStore } from '@sp/db';
+import { JOIN_PATH } from '@sp/domain';
+import type postgres from 'postgres';
+
+import { currentCreator } from './creator';
+import { webSessionStore, webSql } from './db';
+import { readFormBody } from './http';
+import { CHANNEL_CHECK_PATH, DASHBOARD_PATH, TERMS_PATH } from './join';
+import { legalText } from './legal';
+import { requestLogger } from './log';
+
+/** The version of the Creator Terms a creator is asked to agree to (`content/legal/creator.md`). */
+export const creatorTermsVersion = (): string => legalText('creator').version;
+
+/**
+ * Where a creator goes after signing in (plan 9.1, design 7.3): to prove a channel while they
+ * have no code, to the terms until they agree to the version in force, then to the dashboard.
+ */
+export function nextStep(
+  creator: { code: string | null; agreedTerms: readonly string[] },
+  version: string = creatorTermsVersion(),
+): string {
+  if (creator.code === null) return CHANNEL_CHECK_PATH;
+  return creator.agreedTerms.includes(version) ? DASHBOARD_PATH : TERMS_PATH;
+}
+
+export interface CreatorTermsDeps {
+  sql: postgres.Sql;
+  sessions: SessionStore;
+  version: () => string;
+  clock?: () => Date;
+}
+
+const webDeps = (): CreatorTermsDeps => ({
+  sql: webSql(),
+  sessions: webSessionStore(),
+  version: creatorTermsVersion,
+});
+
+const to = (path: string) =>
+  new Response(null, { status: 303, headers: { Location: path, 'Cache-Control': 'no-store' } });
+
+export function creatorTermsRoutes(getDeps: () => CreatorTermsDeps = webDeps) {
+  return {
+    /**
+     * POST `version`: the creator pressed "I agree" under that version. If another one has come
+     * out since the page was opened, nothing is recorded and they are shown the new one: nobody
+     * agrees to a text that was not on their screen. The proxy has already refused a post from
+     * another origin (CSRF).
+     */
+    agree: async (request: Request): Promise<Response> => {
+      const form = await readFormBody(request, 1024);
+      if (!form.ok) return form.response;
+      const deps = getDeps();
+      const creator = await currentCreator(request.headers, deps);
+      if (!creator) return to(JOIN_PATH);
+      if (creator.code === null) return to(CHANNEL_CHECK_PATH);
+      const version = deps.version();
+      if (form.value.get('version') !== version) return to(TERMS_PATH);
+      const added = await agreeToTerms(deps.sql, {
+        userId: creator.userId,
+        document: 'creator',
+        version,
+        now: (deps.clock ?? (() => new Date()))(),
+      });
+      requestLogger(request.headers).info(
+        { event: 'terms.agreed', version, added, again: creator.agreedTerms.length > 0 },
+        'creator terms agreed to',
+      );
+      return to(DASHBOARD_PATH);
+    },
+  };
+}

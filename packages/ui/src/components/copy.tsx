@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, Copy, Eye, EyeOff } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { hold } from '../../tokens';
 import { Button } from './button';
@@ -25,35 +25,82 @@ function useCopied(): [boolean, (text: string) => Promise<void>] {
   return [copied, copy];
 }
 
+/** How long the chip's border stays accent once a new code is in (design 6.2, "Code reveal"). */
+const REVEAL_BORDER_MS = 600;
+
+/**
+ * The end of a reveal: once the last character has faded in, the border lights up. The fade itself
+ * is CSS (`.sp-code-reveal`), so it plays before the page's script does; asking the character for
+ * its animation tells when it ends, also when it already has. Under reduced motion there is none,
+ * and nothing lights.
+ */
+function useReveal(on: boolean): [RefObject<HTMLSpanElement | null>, boolean] {
+  const characters = useRef<HTMLSpanElement>(null);
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    const fades = on ? (characters.current?.lastElementChild?.getAnimations() ?? []) : [];
+    if (fades.length === 0) return;
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void Promise.allSettled(fades.map((fade) => fade.finished)).then(() => {
+      if (gone) return;
+      setLit(true);
+      timer = setTimeout(() => setLit(false), REVEAL_BORDER_MS);
+    });
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [on]);
+  return [characters, lit];
+}
+
+/** A code longer than this steps down a size on a phone, to stay on one line. */
+const LONG_CODE = 12;
+
 /**
  * The streamer's code (design 7.2): one button, "Copy code MAYA", in `mono-xl` on the dashboard
  * or `mono-lg` on cards, with the copy icon on the right. A copy turns the icon to a check and the
  * border to the accent, then reverts. The visible text is the code alone, so the button's name
  * contains its visible label (WCAG 2.5.3). The `c` shortcut shows as a keycap next to the chip on
- * large screens (design 8.2); the dashboard shortcuts (M1a.36) wire the key.
+ * large screens (design 8.2); the dashboard shortcuts (M1a.36) wire the key. `reveal` shows a new
+ * code arriving, on the sign-up screen (design 6.2).
  */
 export function CodeChip({
   code,
   size = 'mono-xl',
   shortcut,
+  reveal = false,
 }: {
   code: string;
   size?: 'mono-xl' | 'mono-lg';
   shortcut?: string;
+  reveal?: boolean;
 }) {
   const [copied, copy] = useCopied();
+  const [characters, lit] = useReveal(reveal);
   const upper = code.toUpperCase();
   return (
     <span className={styles.chipWrap}>
       <button
         type="button"
-        className={`${styles.chip} sp-press ${copied ? 'sp-copied' : ''}`}
+        className={`${styles.chip} sp-press ${copied || lit ? 'sp-copied' : ''}`}
         aria-label={copied ? `Copied code ${upper}` : `Copy code ${upper}`}
         aria-keyshortcuts={shortcut}
         onClick={() => void copy(upper)}
         data-code-chip={upper}
+        data-long={upper.length > LONG_CODE ? '' : undefined}
       >
-        <span className={`t-${size} ${styles.code}`}>{upper}</span>
+        {reveal ? (
+          <span ref={characters} className={`t-${size} ${styles.code} sp-code-reveal`}>
+            {[...upper].map((character, at) => (
+              // A code never changes under the reader, so a character's place names it.
+              <span key={at}>{character}</span>
+            ))}
+          </span>
+        ) : (
+          <span className={`t-${size} ${styles.code}`}>{upper}</span>
+        )}
         <span className={`${styles.action} ${styles.glyph}`} aria-hidden="true">
           {copied ? (
             <Icon key="check" icon={Check} size={20} className="sp-check-in" />
@@ -74,19 +121,25 @@ export function CodeChip({
   );
 }
 
-/** Where to cut a value so its start (the domain) and its end (the code) stay visible. */
+/**
+ * Where to cut a value so its start (the domain) and its end (the code) stay visible: at the last
+ * `?`, `#` or `/`, with room for `?code=` and the longest code there is.
+ */
 export function splitForTruncation(value: string): [string, string] {
-  const cut = Math.max(value.lastIndexOf('/'), value.lastIndexOf('#'));
+  const cut = Math.max(...['/', '#', '?'].map((mark) => value.lastIndexOf(mark)));
   const keep = cut >= 0 ? value.length - cut : 0;
-  const end = Math.min(Math.max(keep, 8), 24, value.length);
+  const end = Math.min(Math.max(keep, 8), 26, value.length);
   return [value.slice(0, value.length - end), value.slice(value.length - end)];
 }
 
+/** A link as it is read: `https://` says nothing to a person, and takes room the code needs. */
+const withoutScheme = (value: string): string => value.replace(/^https?:\/\//, '');
+
 /**
  * A read-only value with a Copy button (design 7.2), in `mono`, cut in the middle so the domain
- * and the code stay visible. A secret (the overlay URL) is masked after its `#` until Reveal;
- * streamer-safe mode keeps it masked and disables Reveal, while Copy still works: the clipboard
- * is not on stream. While masked the secret is not in the DOM.
+ * and the code stay visible; what is copied is the whole of it. A secret (the overlay URL) is
+ * masked after its `#` until Reveal; streamer-safe mode keeps it masked and disables Reveal, while
+ * Copy still works: the clipboard is not on stream. While masked the secret is not in the DOM.
  */
 export function CopyField({
   label,
@@ -105,15 +158,15 @@ export function CopyField({
   const [copied, copy] = useCopied();
   const masked = secret && (!revealed || safe.on);
   const shown = masked ? maskSecret(value) : value;
-  const [start, end] = splitForTruncation(shown);
+  const [start, end] = splitForTruncation(withoutScheme(shown));
   return (
     <div className={styles.field} data-copy-field={masked ? 'masked' : 'shown'}>
       <span className={`t-mono ${styles.text}`} role="group" aria-label={label}>
-        <span className={styles.start} aria-hidden="true">
-          {start}
-        </span>
-        <span className={styles.end} aria-hidden="true">
-          {end}
+        <span className={styles.value} aria-hidden="true">
+          <span className={styles.start}>{start}</span>
+          <span className={styles.end}>
+            <bdi>{end}</bdi>
+          </span>
         </span>
         <span className="sp-visually-hidden">{masked ? `${label}, hidden` : shown}</span>
       </span>

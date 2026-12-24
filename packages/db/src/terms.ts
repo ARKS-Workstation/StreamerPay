@@ -1,0 +1,36 @@
+import type postgres from 'postgres';
+
+/** The texts a person can agree to (`terms_acceptances`, plan 4.2). */
+export type AgreedDocument = 'creator' | 'buyer' | 'privacy' | 'eula';
+
+/**
+ * Records that `userId` agreed to `version` of `document` at `now` (plan 9.1, T52). The record is
+ * never changed or removed, and agreeing to the same version again keeps the first one. True when
+ * this one is new.
+ */
+export async function agreeToTerms(
+  sql: postgres.Sql,
+  agreed: { userId: string; document: AgreedDocument; version: string; now: Date },
+): Promise<boolean> {
+  const made = await sql`
+    INSERT INTO terms_acceptances (user_id, document, version, accepted_at)
+    VALUES (${agreed.userId}, ${agreed.document}, ${agreed.version}, ${agreed.now})
+    ON CONFLICT (user_id, document, version) DO NOTHING
+    RETURNING id
+  `;
+  return made.length === 1;
+}
+
+/** Every version of `document` this person has agreed to, the first one first. */
+export async function agreedVersions(
+  sql: postgres.Sql,
+  userId: string,
+  document: AgreedDocument,
+): Promise<string[]> {
+  const rows = await sql<{ version: string }[]>`
+    SELECT version FROM terms_acceptances
+    WHERE user_id = ${userId} AND document = ${document}
+    ORDER BY accepted_at, id
+  `;
+  return rows.map((row) => row.version);
+}

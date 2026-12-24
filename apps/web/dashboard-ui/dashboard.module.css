@@ -1,0 +1,66 @@
+/* The creator dashboard's pages (design 5.2, 7.2, 7.3). Tokens only (2.5). */
+.page {
+  display: grid;
+  gap: var(--sp-space-48);
+  align-content: start;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 960px;
+  padding: var(--sp-space-32) var(--sp-space-16) var(--sp-space-64);
+}
+
+@media (min-width: 1024px) {
+  .page {
+    padding: var(--sp-space-48) var(--sp-space-48) var(--sp-space-96);
+  }
+}
+
+.page h1,
+.page h2,
+.page p {
+  margin: 0;
+}
+
+.section {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+/* One row a game: its dot and name, and the link to copy. */
+.links {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.links li {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.linkName {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.dot {
+  width: var(--sp-space-8);
+  height: var(--sp-space-8);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-game, var(--sp-text-3));
+}
+
+@media (min-width: 768px) {
+  .links li {
+    grid-template-columns: 240px minmax(0, 1fr);
+    column-gap: var(--sp-space-24);
+    align-items: center;
+  }
+}

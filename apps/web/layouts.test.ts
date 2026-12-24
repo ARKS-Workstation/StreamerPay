@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { createSessionStore, migrate, type SessionStore, type SwitchReader } from '@sp/db';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -63,6 +66,21 @@ describe('layout navigation (design 5.2, 7.3, plan 14.2)', () => {
       'Audit log',
     ]);
     for (const item of [...DASHBOARD_NAV, ...CONSOLE_NAV]) expect(item.icon).toBeTruthy();
+  });
+});
+
+describe('the dashboard is for signed-in creators (plan 9.1)', () => {
+  it('has no page that does not ask who it is for', () => {
+    const folder = path.join(import.meta.dirname, 'app', 'dashboard');
+    const pages = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(
+      (file) => path.basename(file) === 'page.tsx',
+    );
+    expect(pages).toContain('page.tsx');
+    // A layout is not enough: Next.js does not run it again on every visit to a page inside it.
+    const open = pages.filter(
+      (file) => !readFileSync(path.join(folder, file), 'utf8').includes('await dashboardCreator()'),
+    );
+    expect(open).toEqual([]);
   });
 });
 

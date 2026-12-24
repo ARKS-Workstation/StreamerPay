@@ -27,6 +27,12 @@ export const JOIN_GO_PATH = `${JOIN_PATH}/go`;
 /** The YouTube channel check, after a Google sign-in (plan 9.1, design 7.3). */
 export const CHANNEL_CHECK_PATH = `${JOIN_PATH}/channel`;
 
+/** The terms screen with the new code, the last step of a sign-up (plan 9.1, design 7.3). */
+export const TERMS_PATH = `${JOIN_PATH}/terms`;
+
+/** The creator dashboard, where every finished sign-in ends. */
+export const DASHBOARD_PATH = '/dashboard';
+
 /** The hand-over page for a press: the platform, and the token and code to carry on. */
 export function joinGo(
   provider: JoinProvider,

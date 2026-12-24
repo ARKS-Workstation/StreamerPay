@@ -108,7 +108,7 @@ test('while closed, nobody new gets in and a creator still does', async ({ page 
 
   await twitch.click();
   await atTwitch(page, creator);
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/join/terms');
 });
 
 test('opening them again says the texts are drafts, and brings the buttons back', async ({
