@@ -546,6 +546,9 @@ export async function preparePages(): Promise<void> {
   notifyLinks.set('listed', await signupLink(viewer(), { confirmed: true }));
   notifyLinks.set('expired', await signupLink(viewer(), { hoursAgo: 25 }));
   await withAdmin(freeCopies);
+  // The leads page says when each lead came in: on a phone `10:37 PM` can take a line more than
+  // `3:20 PM`, so the pictures always have the same hour.
+  await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),

@@ -647,6 +647,7 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
   - Done when: the creator list (data table with search and tier and status filters) and the creator profile (tier, codes, channels, referral shown read-only, notes, pause and suspend through confirm dialogs, each audited) exist; e2e suspends a creator and sees the audit row; UI checks pass.
 - [ ] **M1b.38b** Console: referral and code corrections (§12.1, T48, P13, P33)
   - Done when: on the creator profile, the referral correction form (reason required, calls `correct_referral`), void confirmation (calls `record_referral_void`, records the confirming founder) and code reassignment (calls `reassign_code`) work through destructive confirm dialogs that restate the change; a refused correction shows the function's reason; e2e for each; UI checks pass.
+  - From the M1a review and M1b.29: a reassignment gives the previous holder their new code at that moment and sends the email of Creator Terms 6.8 (today they get it at their next sign-in). A referral that is corrected after the recruit's activation records nothing for the new referrer yet.
 - [ ] **M1b.39** Console: messages (§14.2)
   - Done when: message history per person, reply drafts waiting for a founder (`reply_drafts`, `reply_answers`, `answerStart`) and the variant approval queue sit in one section; a variant is approved only in the wording the founder read, as `approveBankAnswer` does (M1b.7); UI checks pass.
 - [ ] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
