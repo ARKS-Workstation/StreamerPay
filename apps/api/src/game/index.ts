@@ -5,6 +5,7 @@ import type postgres from 'postgres';
 
 import { activationOperations } from './activation';
 import { firstTokens, licenceOperations, licenceReader } from './licences';
+import { releaseOperations } from './releases';
 import type { GameScopeOptions } from './scope';
 
 export interface GameApiOptions {
@@ -31,6 +32,7 @@ export function gameApi({
   const operations = [
     activationOperations({ ...licences, publicOrigin, eula, issueTokens: firstTokens(licences) }),
     licenceOperations({ ...licences, eula }),
+    releaseOperations(),
   ];
   return {
     sql,

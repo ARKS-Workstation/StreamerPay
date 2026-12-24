@@ -212,10 +212,14 @@ export const GAME_OPERATIONS = {
     path: '/v1/game/{game}/manifest',
     tag: 'Updates',
     summary: 'Read the latest release',
-    description:
+    description: [
       'The signed manifest of the latest release for a platform and channel. Check it as ' +
-      '`SignedManifest` says, then compare its `version` with the one that is running. Whatever ' +
-      'goes wrong, keep the version that is running.',
+        '`SignedManifest` says, then compare its `version` with the one that is running. Whatever ' +
+        'goes wrong, keep the version that is running.',
+      '',
+      'Every licence gets `stable`. A `playtest` licence gets `playtest` too, and a proven seller ' +
+        'who asked for early builds gets `early`. Any other channel is `wrong_licence_kind`.',
+    ].join('\n'),
     auth: 'licence',
     params: Type.Object({ game: GameId }),
     query: Type.Object({

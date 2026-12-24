@@ -13,7 +13,14 @@ import {
   liveReleaseToken,
   readReleaseToken,
 } from './release-tokens';
-import { listReleases, registerRelease } from './releases';
+import {
+  currentRelease,
+  listReleases,
+  mayFollow,
+  publishRelease,
+  registerRelease,
+  type NewRelease,
+} from './releases';
 import { asApp, unsignedRelease as release, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-05-03T09:00:00Z');
@@ -321,5 +328,90 @@ describe('releases and who registers them (plan 8.4)', () => {
       expect(of('stable')).toEqual(Array.from({ length: 100 }, (_, i) => 130 - i));
       expect(of('early')).toEqual([1]);
     });
+  });
+});
+
+describe('what the players of a channel get (plan 8.2)', () => {
+  const db = useMigratedDatabase();
+  let sql: postgres.Sql;
+  beforeAll(() => {
+    sql = postgres(db.url, {
+      max: 2,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  }, DATABASE_HOOK_TIMEOUT_MS);
+  afterAll(() => sql.end());
+
+  const horror = { game: 'horror', platform: 'windows', channel: 'stable' } as const;
+  const now = (target: Partial<Parameters<typeof currentRelease>[1]> = {}) =>
+    currentRelease(sql, { ...horror, ...target });
+  const add = async (change: Partial<NewRelease>) => {
+    const added = release({ sha256: randomBytes(32).toString('hex'), sizeBytes: 1000, ...change });
+    const by = { founderId: randomUUID(), releaseTokenId: randomUUID(), now: NOW };
+    const result = await registerRelease(sql, added, by);
+    if (result.status !== 'registered') throw new Error(result.status);
+    return { ...added, id: result.id };
+  };
+  const verify = ({ id }: { id: string }) =>
+    db.sql`UPDATE releases SET hash_verified_at = ${NOW} WHERE id = ${id}`;
+  const publish = async ({ id }: { id: string }) => {
+    const by = { founderId: randomUUID(), reason: 'Patch day', now: NOW };
+    expect(await publishRelease(sql, { releaseId: id, ...by })).toMatchObject({
+      status: 'published',
+    });
+  };
+
+  it('is the last release that was published there, a rollback too', async () => {
+    expect(await now()).toBeNull();
+    const first = await add({ version: '1.0.0' });
+    // Neither one that is only registered, nor one that is only verified.
+    expect(await now()).toBeNull();
+    await verify(first);
+    expect(await now()).toBeNull();
+    await publish(first);
+    const { sha256, objectKey, version, manifest, signature, keyId } = first;
+    expect(await now()).toEqual({
+      ...{ id: first.id, version, sha256, sizeBytes: 1000 },
+      ...{ objectKey, manifest, signature, keyId },
+    });
+
+    const second = await add({ manifestSeq: 2, version: '1.1.0' });
+    await verify(second);
+    expect(await now()).toMatchObject({ id: first.id });
+    await publish(second);
+    expect(await now()).toMatchObject({ id: second.id });
+    // Back to the first build: a new manifest, with a sequence of its own.
+    const back = await add({ manifestSeq: 3, version, sha256, objectKey });
+    await verify(back);
+    await publish(back);
+    expect(await now()).toMatchObject({ id: back.id, version: '1.0.0' });
+  });
+
+  it('is its own for each game, platform and channel', async () => {
+    const places = [
+      { game: 'cozy' },
+      { game: 'horror', platform: 'macos' },
+      { game: 'horror', channel: 'playtest' },
+    ] as const;
+    for (const place of places) expect(await now(place)).toBeNull();
+    for (const [index, place] of places.entries()) {
+      const added = await add({ ...place, version: `2.${index}.0` });
+      await verify(added);
+      await publish(added);
+    }
+    const versions = await Promise.all(places.map((place) => now(place)));
+    expect(versions.map((one) => one?.version)).toEqual(['2.0.0', '2.1.0', '2.2.0']);
+    expect(await now({ game: 'nothing-of-ours' })).toBeNull();
+    expect(await now({ channel: 'early' })).toBeNull();
+  });
+
+  it('is `stable` for every licence, `playtest` for playtesters, and `early` for nobody yet', () => {
+    const kinds = ['purchase', 'creator', 'playtest', 'review'] as const;
+    const followers = (channel: NewRelease['channel']) =>
+      kinds.filter((kind) => mayFollow(kind, channel));
+    expect(followers('stable')).toEqual(kinds);
+    expect(followers('playtest')).toEqual(['playtest']);
+    expect(followers('early')).toEqual([]);
   });
 });

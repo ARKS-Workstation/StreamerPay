@@ -467,9 +467,12 @@ export {
   readReleaseToken,
 } from './release-tokens';
 export {
+  currentRelease,
   listReleases,
+  mayFollow,
   publishRelease,
   registerRelease,
+  type CurrentRelease,
   type NewRelease,
   type PublishResult,
   type RegisterResult,

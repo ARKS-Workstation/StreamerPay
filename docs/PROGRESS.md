@@ -758,8 +758,14 @@ The server side, the conformance suite and a TypeScript reference client need no
     - **The text** is `content/legal/eula.md`, which was there already as a draft (`0.1.0-draft`). The api reads the version at its head when it starts, and logs it. Its clauses 2.3, 17.2 and 17.3 say what is built here.
     - **Tests:** `apps/api/src/game/eula.test.ts` (2), three new ones in `activation.test.ts` and `licences.test.ts`, two in `packages/db/src/terms.test.ts`. The 12 files this touches: 189 tests passed. I broke 19 lines one at a time, and the tests caught all of them.
     - **Docs:** `docs/db.md`, "The licence agreement, accepted in the game"; `packages/api-contract/openapi.v1.json` is regenerated.
-- [ ] **M3a.13** Manifest endpoint and release channels (§8.2, §8.4, §9.11)
+- [x] **M3a.13** Manifest endpoint and release channels (§8.2, §8.4, §9.11)
   - Done when: `GET /v1/game/{game}/manifest?platform=&channel=&version=` returns the latest verified, published signed manifest; `stable` needs any licence, `playtest` a playtest licence, `early` a proven-seller opt-in (the flag arrives in M4.14); tests for each channel and licence kind.
+  - Verified:
+    - **`GET /v1/game/{game}/manifest`** (`apps/api/src/game/releases.ts`) answers with the last release that was published for that platform and channel, as `{payload_b64, sig_b64, key_id}`. Those are the bytes the offline release key signed, exactly as `release-cli` uploaded them (8.4).
+    - **What "latest" is.** `currentRelease` in `packages/db/src/releases.ts` takes the published release with the highest `manifest_seq`. After a rollback that is the older version, since the rollback has the newer manifest. A release that is only registered, or only verified, is never given.
+    - **Who gets which channel** (`mayFollow`): every licence gets `stable`, a playtest licence also gets `playtest`, and nobody gets `early`. Any other pair is `wrong_licence_kind`, whether or not a release is there. With nothing published the answer is `release_not_found`.
+    - **Tests:** `apps/api/src/game/releases.test.ts` (3: each of the three channels with each of the four kinds of licence, on a manifest that is really signed and then checked as a game does it; a rollback; an ended and a suspended licence; another game's licence; wrong query values) and 3 new ones in `packages/db/src/releases.test.ts`. I broke 20 lines one at a time, and the tests caught all of them.
+    - **Docs:** `docs/db.md` ("What players get"), and the contract says who gets which channel (`openapi.v1.json` is regenerated).
 - [ ] **M3a.14** Downloads (§6.5, P7, P34, AT-35)
   - Done when: `POST /v1/game/{game}/downloads` and the website's download route both check the entitlement and issue a presigned GET valid for 15 minutes (signed virtual-hosted style for the CDN hostname until P34 is signed off), rate-limited per entitlement, with each download logged; AT-35 passes.
 - [ ] **M3a.15** Console releases page (§14.2 Releases)
@@ -1310,7 +1316,6 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **What happens to a stolen refresh token** is not in the plan. The rule above is the usual one for rotating tokens (RFC 9700, 4.14.2), with room for a lost answer.
   - **`refresh_tokens` is a new table.** §8.3 says a refresh token is stored as a hash, and §4.1 has no place for it.
   - **The issuer names the environment** (`streamerpay`, `streamerpay-staging`), since the key ceremony gives both the same key.
-  - **`eula_version` is accepted and not looked at** until M3a.12 stores and checks it. The contract already has `eula_required` and `eula_outdated`.
   - **A repeated token request** (same `Idempotency-Key`, within a day) gets the same tokens even if the device was removed or the licence ended in between, as AT-10 asks. The server refuses those tokens. A game could play offline with them, as it could with the first answer.
   - **`licence_tokens` rows are never deleted.** M3a.17 and M3a.21 check offline play against them. A game that is opened every day makes one row a day.
 - Twitch Helix client (M1b.13):
@@ -1484,4 +1489,7 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **A refresh never fails over the agreement.** `eula_required` and `eula_outdated` are gone from `POST /v1/game/token/refresh`: Game Licence 17.3 promises that a player who says no to a new version plays on under the old one. A refresh that sends the version in force is recorded.
   - **Every install asks for itself,** also under one licence, since the licence is accepted at "first launch".
   - **The api does not start without the text.** It is part of the repository the api runs from, so this can only happen when a deployment is broken.
-  - The line "`eula_version` is accepted and not looked at until M3a.12" in `docs/PROGRESS.md` can go.
+- Manifest endpoint and release channels (M3a.13):
+  - **`early` is refused to everybody for now.** The flag of a proven seller arrives in M4.14. That task has one place to change, `FOLLOWERS` in `packages/db/src/releases.ts`, plus the creator behind the licence.
+  - **`version` is not used for the answer.** The game compares the versions itself (8.4). The value is in the api's request log, with the platform and the channel.
+  - **An expired manifest is still given,** and the game refuses it, as 8.4 has it. `release-cli` signs manifests for 365 days (`MANIFEST_VALID_DAYS`), so a channel without a new release for a year needs its last build published again. The console's releases page (M3a.15) could show that date.

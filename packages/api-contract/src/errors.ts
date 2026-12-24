@@ -89,8 +89,8 @@ export const GAME_ERRORS = {
     status: 403,
     message: 'This licence does not include that.',
     meaning:
-      'The licence is of the wrong kind: the badge needs a `creator` licence, and the `playtest` ' +
-      'and `early` channels need their own.',
+      'The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` ' +
+      'channel a `playtest` one, and the `early` channel a proven seller who asked for it.',
   },
   eula_required: {
     status: 403,
@@ -115,8 +115,8 @@ export const GAME_ERRORS = {
     status: 404,
     message: 'No such release.',
     meaning:
-      'Nothing is published for this platform and channel, or the version was withdrawn. Keep the ' +
-      'current version, and ask for the manifest again later.',
+      'Nothing is published for this platform and channel, or another version has taken the place ' +
+      'of the one asked for. Keep the version that is running, and ask for the manifest again.',
   },
   session_not_found: {
     status: 404,

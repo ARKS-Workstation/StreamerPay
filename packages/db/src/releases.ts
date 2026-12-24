@@ -1,6 +1,7 @@
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
+import type { LicenceKind } from './licences';
 import type { BuildFailure } from './release-checks';
 
 /**
@@ -265,4 +266,44 @@ export async function publishRelease(
       };
     },
   );
+}
+
+/**
+ * Whose licences follow a channel (plan 8.2, 9.11). `early` is for proven sellers who ask for early
+ * builds, and nobody can ask for them before M4.14.
+ */
+const FOLLOWERS: Record<ReleaseChannel, readonly LicenceKind[]> = {
+  stable: ['purchase', 'creator', 'playtest', 'review'],
+  playtest: ['playtest'],
+  early: [],
+};
+
+/** Whether a licence of this kind gets the releases of a channel. */
+export const mayFollow = (kind: LicenceKind, channel: ReleaseChannel): boolean =>
+  FOLLOWERS[channel].includes(kind);
+
+/** What the players of a channel get now. */
+export type CurrentRelease = Pick<
+  StoredRelease,
+  'id' | 'version' | 'sha256' | 'objectKey' | 'manifest' | 'signature' | 'keyId'
+> & { sizeBytes: number };
+
+/**
+ * The last release that was published for a game, platform and channel, or null before the first.
+ * That one is always the newest there: `publishRelease` never puts out one behind it.
+ */
+export async function currentRelease(
+  sql: postgres.Sql | postgres.TransactionSql,
+  target: { game: string; platform: ReleasePlatform; channel: ReleaseChannel },
+): Promise<CurrentRelease | null> {
+  const [release] = await sql<(Omit<CurrentRelease, 'sizeBytes'> & { sizeBytes: string })[]>`
+    SELECT r.id, r.version, r.sha256, r.size_bytes::text AS "sizeBytes",
+           r.object_key AS "objectKey", r.manifest, r.signature, r.key_id AS "keyId"
+    FROM releases r JOIN games g ON g.id = r.game_id
+    WHERE g.slug = ${target.game} AND r.platform = ${target.platform}
+      AND r.channel = ${target.channel} AND r.published_at IS NOT NULL
+    ORDER BY r.manifest_seq DESC
+    LIMIT 1
+  `;
+  return release ? { ...release, sizeBytes: Number(release.sizeBytes) } : null;
 }

@@ -410,6 +410,7 @@ Migration `0071_release_checks` (plan 8.4, AT-34). The worker's `release-check` 
 - **One file, many releases.** A build is stored under its own hash, so releases that name the same file are settled together. That is how uploading a wrong file again repairs the release that failed.
 - **What was wrong.** `hash_failure` is `missing` or `different`. A missing file is looked for again every 10 minutes while its release is the newest of its channel. A different one waits for a new upload, and `release-cli publish` sends that by itself. A connection that breaks is neither: the next run reads the file again.
 - **Publishing.** `publishRelease` lets one of two builds have a version, and never puts out a release behind one that players have. It writes `release.publish` in the audit log.
+- **What players get.** `currentRelease`: the last release that was published for a game, platform and channel. After a rollback that is the one with the older version, since its manifest is the newer one. `mayFollow` says which licences get a channel (plan 8.2): every one gets `stable`, a playtest licence `playtest` too, and nobody `early` until proven sellers can ask for it (M4.14).
 
 ### Free copies
 
