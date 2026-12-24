@@ -93,3 +93,8 @@ export {
 } from './game-api';
 export { SIGNING_PUBLIC_KEYS } from './signing-keys';
 export { licenceEnvironmentSchema, type LicenceEnvironment } from './environment';
+export {
+  twitchMonitoringEnvironmentSchema,
+  twitchWebhookEnvironmentSchema,
+  type TwitchMonitoringEnvironment,
+} from './environment';

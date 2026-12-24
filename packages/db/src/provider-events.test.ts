@@ -18,12 +18,13 @@ describe('stored webhook events and stricter suppressions (plan 3.3, 3.7)', () =
     };
     expect(await storeProviderEvent(db.sql, event)).toBe(true);
     expect(await storeProviderEvent(db.sql, event)).toBe(false);
+    // Emptied once processed at the most (0050), and otherwise as received.
     await expect(
       asApp(
         db.sql,
         (tx) => tx`UPDATE provider_events SET payload = '{}' WHERE event_id = 'msg_once'`,
       ),
-    ).rejects.toThrow(/permission denied/);
+    ).rejects.toThrow(/only ever emptied, once its event is processed/);
     // The worker prunes as the application role (inside asApp, rolled back).
     await expect(
       asApp(db.sql, (tx) => tx`DELETE FROM provider_events WHERE event_id = 'msg_once'`),

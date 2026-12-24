@@ -308,3 +308,23 @@ export {
   type LicenceResult,
   type TokenLicence,
 } from './licences';
+export {
+  confirmEventSub,
+  deleteEventSub,
+  dueEventSubs,
+  eventSubByTwitchId,
+  eventSubGone,
+  eventSubHealth,
+  expectsTwitchEvent,
+  finishTwitchEvent,
+  pendingTwitchEvent,
+  pruneTwitchEvents,
+  recordEventSubFailure,
+  recordEventSubMade,
+  TWITCH_EVENT_JOB,
+  TWITCH_EVENT_POLICY,
+  TWITCH_EVENT_RETENTION_HOURS,
+  type DueEventSub,
+  type EventSubHealth,
+  type EventSubType,
+} from './eventsub';

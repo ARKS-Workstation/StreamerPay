@@ -267,6 +267,13 @@
       "when": 1797600000000,
       "tag": "0042_refresh_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797610000000,
+      "tag": "0050_eventsub_subscriptions",
+      "breakpoints": true
     }
   ]
 }

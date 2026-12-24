@@ -116,3 +116,21 @@ export {
   type TwitchHelix,
   type TwitchHelixSettings,
 } from './twitch-helix';
+export {
+  EVENTSUB_TOLERANCE_MS,
+  EVENTSUB_VERSIONS,
+  eventSubCallback,
+  eventSubMessageKey,
+  eventSubSettings,
+  eventSubSignature,
+  isFinalRevocation,
+  readEventSub,
+  readStoredTwitchEvent,
+  storedTwitchEvent,
+  verifyEventSub,
+  type EventSubCheck,
+  type EventSubFailure,
+  type EventSubHeaders,
+  type EventSubMessage,
+  type TwitchEvent,
+} from './twitch-eventsub';

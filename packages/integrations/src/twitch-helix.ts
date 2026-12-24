@@ -193,7 +193,8 @@ function readStream(entry: unknown): HelixStream | null {
   };
 }
 
-function readSubscription(entry: unknown): EventSubSubscription | null {
+/** A subscription as the API lists it, and as EventSub's own messages carry it. */
+export function readSubscription(entry: unknown): EventSubSubscription | null {
   const subscription = fields(entry);
   const id = text(subscription.id);
   const status = text(subscription.status);

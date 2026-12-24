@@ -59,6 +59,7 @@ const REQUIRED: Record<string, string[]> = {
     'ACCOUNT_HASH_KEYS',
     'SEALING_KEYS',
     'RESEND_WEBHOOK_SECRET',
+    'TWITCH_EVENTSUB_SECRET',
   ],
   worker: [
     'APP_ENV',
@@ -73,6 +74,9 @@ const REQUIRED: Record<string, string[]> = {
     'COMPANY_POSTAL_ADDRESS',
     'EMAIL_FROM_TRANSACTIONAL',
     'EMAIL_FROM_LEAD',
+    'TWITCH_CLIENT_ID',
+    'TWITCH_CLIENT_SECRET',
+    'TWITCH_EVENTSUB_SECRET',
     'BACKUP_DATABASE_URL',
     'SPACES_ENDPOINT',
     'BACKUPS_BUCKET',

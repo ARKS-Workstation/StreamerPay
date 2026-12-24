@@ -232,3 +232,27 @@ export const alertIncidents = pgTable('alert_incidents', {
   notifiedAt: at('notified_at'),
   clearedAt: at('cleared_at'),
 });
+
+export const EVENTSUB_TYPES = [
+  'stream.online',
+  'stream.offline',
+  'channel.update',
+  'user.authorization.revoke',
+] as const;
+
+/** What we ask Twitch's EventSub to tell us (0050). */
+export const eventsubSubscriptions = pgTable('eventsub_subscriptions', {
+  id: id(),
+  type: text('type', { enum: EVENTSUB_TYPES }).notNull(),
+  creatorId: uuid('creator_id').references(() => creators.id),
+  twitchUserId: text('twitch_user_id'),
+  wanted: boolean('wanted').notNull().default(true),
+  twitchId: text('twitch_id'),
+  confirmedAt: at('confirmed_at'),
+  settings: text('settings'),
+  waitingSince: at('waiting_since').notNull().defaultNow(),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: at('next_attempt_at').notNull().defaultNow(),
+  lastError: text('last_error'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});

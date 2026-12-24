@@ -1,0 +1,409 @@
+import { randomUUID } from 'node:crypto';
+
+import { confirmEventSub, createAlerter, migrate, type Alerter, type Incident } from '@sp/db';
+import { eventSubSettings, twitchHelix } from '@sp/integrations';
+import {
+  EVENTSUB_CALLBACK,
+  EVENTSUB_FIXTURE_SECRET as SECRET,
+  TwitchStandIn,
+} from '@sp/integrations/fixtures';
+import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import postgres from 'postgres';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { handleRevocation, syncEventSub, type EventSubDeps } from './eventsub';
+
+const START = new Date('2026-12-24T18:00:00Z');
+const CLIENT_ID = 'clientid123456';
+
+describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => {
+  const db = useTestDatabase();
+  let sql: postgres.Sql;
+  let creatorId: string;
+  let twitch: TwitchStandIn;
+  let alerter: Alerter;
+  let told: Incident[];
+  let now: Date;
+  let deps: EventSubDeps;
+
+  const pass = (minutes: number) => {
+    now = new Date(now.getTime() + minutes * 60_000);
+  };
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    sql = postgres(db.url, {
+      max: 2,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    const [creator] = await db.sql<{ id: string }[]>`
+      WITH u AS (
+        INSERT INTO users (email, email_normalized)
+        VALUES ('mossyrook@example.test', 'mossyrook@example.test') RETURNING id
+      )
+      INSERT INTO creators (user_id, handle) SELECT id, 'mossyrook' FROM u RETURNING id
+    `;
+    creatorId = creator?.id ?? '';
+  }, DATABASE_HOOK_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await sql?.end({ timeout: 5 });
+  });
+
+  beforeEach(async () => {
+    await db.sql`DELETE FROM eventsub_subscriptions`;
+    await db.sql`UPDATE alert_incidents SET notified_at = coalesce(notified_at, opened_at), cleared_at = greatest(opened_at, last_seen_at) WHERE cleared_at IS NULL`;
+    twitch = new TwitchStandIn();
+    told = [];
+    now = START;
+    const clock = () => now;
+    alerter = createAlerter(
+      sql,
+      async (incident) => {
+        told.push(incident);
+      },
+      { clock },
+    );
+    deps = {
+      sql,
+      helix: twitchHelix(twitch.settings),
+      alerter,
+      clientId: CLIENT_ID,
+      callback: EVENTSUB_CALLBACK,
+      secret: SECRET,
+      clock,
+    };
+  });
+
+  const want = async (type: string, twitchUserId: string | null = '141981764') => {
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id, waiting_since,
+                                          next_attempt_at)
+      VALUES (${type}, ${twitchUserId === null ? null : creatorId}, ${twitchUserId}, ${now}, ${now})
+      RETURNING id
+    `;
+    return row?.id ?? '';
+  };
+  const rows = () => sql<
+    {
+      id: string;
+      type: string;
+      twitch_id: string | null;
+      confirmed_at: Date | null;
+      attempts: number;
+      next_attempt_at: Date;
+      last_error: string | null;
+    }[]
+  >`
+    SELECT id, type, twitch_id, confirmed_at, attempts, next_attempt_at, last_error
+    FROM eventsub_subscriptions ORDER BY type
+  `;
+  /** Twitch checks our callback for every subscription it has pending, and the api answers. */
+  const confirmAll = async () => {
+    for (const one of twitch.subscriptions.values()) {
+      if (one.status !== 'webhook_callback_verification_pending') continue;
+      one.status = 'enabled';
+      await confirmEventSub(sql, {
+        type: one.type,
+        twitchUserId: one.condition.broadcaster_user_id ?? null,
+        twitchId: one.id,
+        settings: eventSubSettings(one.secret, one),
+        now,
+      });
+    }
+  };
+  const openAlerts = async () => (await alerter.open(['eventsub_'])).map((one) => one.key).sort();
+
+  it('makes what is wanted, each in its version, with our callback and secret, once', async () => {
+    await want('stream.online');
+    await want('stream.offline');
+    await want('channel.update');
+    await want('user.authorization.revoke', null);
+    expect(await syncEventSub(deps)).toEqual({ made: 4, removed: 0, failed: 0 });
+
+    const made = [...twitch.subscriptions.values()]
+      .map(({ type, version, condition, callback, secret }) => ({
+        type,
+        version,
+        condition,
+        ours: callback === EVENTSUB_CALLBACK && secret === SECRET,
+      }))
+      .sort((a, b) => a.type.localeCompare(b.type));
+    const channel = { broadcaster_user_id: '141981764' };
+    expect(made).toEqual([
+      { type: 'channel.update', version: '2', condition: channel, ours: true },
+      { type: 'stream.offline', version: '1', condition: channel, ours: true },
+      { type: 'stream.online', version: '1', condition: channel, ours: true },
+      {
+        type: 'user.authorization.revoke',
+        version: '1',
+        condition: { client_id: CLIENT_ID },
+        ours: true,
+      },
+    ]);
+    // Until Twitch has checked our callback, and once it has, there is nothing more to do.
+    twitch.calls.length = 0;
+    await syncEventSub(deps);
+    await confirmAll();
+    pass(24 * 60);
+    expect(await syncEventSub(deps)).toEqual({ made: 0, removed: 0, failed: 0 });
+    expect(twitch.calls).toEqual([]);
+    expect(told).toEqual([]);
+  });
+
+  it('makes one again that Twitch never confirmed, and tells the founders after an hour', async () => {
+    await want('stream.online');
+    await syncEventSub(deps);
+    const [first] = await rows();
+    pass(9);
+    await syncEventSub(deps);
+    expect((await rows())[0]?.twitch_id).toBe(first?.twitch_id);
+    pass(2);
+    expect(await syncEventSub(deps)).toMatchObject({ made: 1 });
+    const [second] = await rows();
+    expect(second?.twitch_id).not.toBe(first?.twitch_id);
+    // The one that never worked is gone from Twitch.
+    expect([...twitch.subscriptions.keys()]).toEqual([second?.twitch_id]);
+    expect(told).toEqual([]);
+
+    pass(50);
+    await syncEventSub(deps);
+    expect(told.map((incident) => incident.key)).toEqual(['eventsub_missing']);
+    expect(told[0]?.detail).toMatchObject({ subscriptions: 1, since: START.toISOString() });
+    // Told once while it lasts, and over as soon as Twitch delivers.
+    pass(1);
+    await syncEventSub(deps);
+    expect(told).toHaveLength(1);
+    await confirmAll();
+    await syncEventSub(deps);
+    expect(await openAlerts()).toEqual([]);
+  });
+
+  it('deletes what nobody wants any more, there and then here', async () => {
+    const id = await want('stream.online');
+    await want('stream.offline');
+    await syncEventSub(deps);
+    await confirmAll();
+    await sql`UPDATE eventsub_subscriptions SET wanted = false, next_attempt_at = ${now}`;
+    // One was never made, and one is wanted again before the worker comes by.
+    await want('channel.update');
+    await sql`UPDATE eventsub_subscriptions SET wanted = false WHERE type = 'channel.update'`;
+    await sql`UPDATE eventsub_subscriptions SET wanted = true WHERE type = 'stream.offline'`;
+    twitch.fail(503, /^DELETE/, 2);
+    expect(await syncEventSub(deps)).toMatchObject({ removed: 1, failed: 1 });
+    expect((await rows()).map((row) => row.id)).toContain(id);
+    // Tried again a minute later: gone at Twitch, then from the list.
+    pass(1);
+    expect(await syncEventSub(deps)).toEqual({ made: 0, removed: 1, failed: 0 });
+    expect(twitch.ofType('stream.online')).toEqual([]);
+    expect((await rows()).map((row) => row.type)).toEqual(['stream.offline']);
+  });
+
+  it('keeps one that is wanted again while it is being deleted', async () => {
+    const id = await want('stream.online');
+    await syncEventSub(deps);
+    await confirmAll();
+    await sql`UPDATE eventsub_subscriptions SET wanted = false, next_attempt_at = ${now}`;
+    const helix = {
+      ...deps.helix,
+      // The streamer signs in again just as Twitch deletes the subscription.
+      deleteSubscription: async (twitchId: string) => {
+        const deleted = await deps.helix.deleteSubscription(twitchId);
+        await sql`UPDATE eventsub_subscriptions SET wanted = true WHERE id = ${id}`;
+        return deleted;
+      },
+    };
+    await syncEventSub({ ...deps, helix });
+    expect(await rows()).toMatchObject([{ id, twitch_id: null, confirmed_at: null }]);
+    expect(await syncEventSub(deps)).toMatchObject({ made: 1 });
+  });
+
+  it('deletes at Twitch what it made for a row that is gone meanwhile', async () => {
+    await want('stream.online');
+    const helix = {
+      ...deps.helix,
+      createSubscription: async (
+        subscription: Parameters<EventSubDeps['helix']['createSubscription']>[0],
+      ) => {
+        const made = await deps.helix.createSubscription(subscription);
+        await sql`DELETE FROM eventsub_subscriptions`;
+        return made;
+      },
+    };
+    await syncEventSub({ ...deps, helix });
+    expect(twitch.subscriptions.size).toBe(0);
+  });
+
+  it('replaces one Twitch already has: nobody knows which secret it was made with', async () => {
+    const condition = { broadcaster_user_id: '141981764' };
+    const lost = twitch.keep({ type: 'stream.online', condition });
+    const unnamed = twitch.keep({ type: 'stream.offline', condition });
+    twitch.namesExisting = false;
+    await want('stream.online');
+    await want('stream.offline');
+    expect(await syncEventSub(deps)).toEqual({ made: 2, removed: 0, failed: 0 });
+    expect(twitch.subscriptions.has(lost) || twitch.subscriptions.has(unnamed)).toBe(false);
+    expect([...twitch.subscriptions.values()].every((one) => one.secret === SECRET)).toBe(true);
+    // One look at the whole list served both.
+    expect(twitch.calls.filter((call) => call.startsWith('GET'))).toHaveLength(1);
+  });
+
+  it('leaves another deployment’s subscription alone, and says what is wrong', async () => {
+    const theirs = twitch.keep({
+      type: 'stream.online',
+      condition: { broadcaster_user_id: '141981764' },
+      callback: 'https://staging.example/webhooks/twitch',
+    });
+    await want('stream.online');
+    expect(await syncEventSub(deps)).toMatchObject({ made: 0, failed: 1 });
+    expect([...twitch.subscriptions.keys()]).toEqual([theirs]);
+    expect((await rows())[0]?.last_error).toMatch(/another deployment shares our app/);
+  });
+
+  it('makes every subscription again when the secret or the address has changed', async () => {
+    await want('stream.online');
+    await want('stream.offline');
+    await syncEventSub(deps);
+    await confirmAll();
+    pass(60);
+    const rotated = { ...deps, secret: `${SECRET}-rotated` };
+    expect(await syncEventSub(rotated)).toEqual({ made: 2, removed: 0, failed: 0 });
+    await confirmAll();
+    expect([...twitch.subscriptions.values()].map((one) => one.secret)).toEqual([
+      rotated.secret,
+      rotated.secret,
+    ]);
+    pass(60);
+    expect(await syncEventSub(rotated)).toEqual({ made: 0, removed: 0, failed: 0 });
+    const moved = { ...rotated, callback: 'https://streamerpay.test/webhooks/twitch' };
+    expect(await syncEventSub(moved)).toMatchObject({ made: 2 });
+    expect(told).toEqual([]);
+  });
+
+  it('waits longer after each failure, and stops a run when everything fails', async () => {
+    for (let n = 0; n < 12; n += 1) await want('stream.online', String(1000 + n));
+    twitch.fail(500, /./, 1000);
+    const result = await syncEventSub(deps);
+    // Three in a row end the run; the five calls already on their way still come in.
+    expect(result.made).toBe(0);
+    expect(result.failed).toBeGreaterThanOrEqual(3);
+    expect(result.failed).toBeLessThanOrEqual(7);
+
+    await sql`DELETE FROM eventsub_subscriptions WHERE twitch_user_id <> '1000'`;
+    await sql`UPDATE eventsub_subscriptions SET attempts = 0, next_attempt_at = ${now}`;
+    const waits: number[] = [];
+    for (let n = 0; n < 8; n += 1) {
+      await syncEventSub(deps);
+      const [row] = await rows();
+      waits.push(((row?.next_attempt_at.getTime() ?? 0) - now.getTime()) / 60_000);
+      now = row?.next_attempt_at ?? now;
+    }
+    expect(waits).toEqual([1, 2, 4, 8, 16, 32, 60, 60]);
+    expect((await rows())[0]?.last_error).toContain('HTTP 500');
+  });
+
+  it('stops at Twitch’s limit and tells the founders until one goes through', async () => {
+    twitch.maxTotal = 1;
+    await want('stream.online', '1');
+    await want('stream.online', '2');
+    await want('stream.online', '3');
+    const { made, failed } = await syncEventSub(deps);
+    expect(made).toBe(1);
+    expect(failed).toBeGreaterThanOrEqual(1);
+    expect(told.map((incident) => incident.key)).toEqual(['eventsub_limit']);
+    twitch.maxTotal = 10;
+    pass(2);
+    expect(await syncEventSub(deps)).toMatchObject({ made: 2 });
+    expect(await openAlerts()).toEqual([]);
+  });
+
+  it('starts nothing new once its time is up or the worker stops', async () => {
+    await want('stream.online');
+    expect(await syncEventSub({ ...deps, budgetMs: 0 })).toMatchObject({ made: 0 });
+    expect(await syncEventSub(deps, AbortSignal.abort())).toMatchObject({ made: 0 });
+    expect(twitch.subscriptions.size).toBe(0);
+  });
+
+  describe('when Twitch revokes one', () => {
+    const revoke = async (type: string, reason: string) => {
+      const id = await want(type, type === 'user.authorization.revoke' ? null : '141981764');
+      await syncEventSub(deps);
+      await confirmAll();
+      const [row] = await rows();
+      const twitchId = row?.twitch_id ?? '';
+      twitch.subscriptions.delete(twitchId);
+      const event = { type: 'revocation' as const, subscriptionId: twitchId, reason, at: now };
+      return { id, twitchId, event, outcome: await handleRevocation(deps, event, now) };
+    };
+
+    it('tells the founders and makes it again, when it was our server that failed', async () => {
+      const { id, twitchId, event } = await revoke(
+        'stream.online',
+        'notification_failures_exceeded',
+      );
+      expect(told.map(({ key, detail }) => [key, detail.next])).toEqual([
+        ['eventsub_revoked:notification_failures_exceeded', 'It is being made again.'],
+      ]);
+      expect(await syncEventSub(deps)).toMatchObject({ made: 1 });
+      const [again] = await rows();
+      expect(again?.id).toBe(id);
+      expect(again?.twitch_id).not.toBe(twitchId);
+      // The same message a second time is about a subscription that is no longer ours.
+      expect(await handleRevocation(deps, event, now)).toBe('no longer ours');
+      expect((await rows())[0]?.twitch_id).toBe(again?.twitch_id);
+      expect(told).toHaveLength(1);
+
+      // The incident is over once everything delivers and an hour has been quiet.
+      await confirmAll();
+      await syncEventSub(deps);
+      expect(await openAlerts()).toHaveLength(1);
+      pass(61);
+      await syncEventSub(deps);
+      expect(await openAlerts()).toEqual([]);
+    });
+
+    it.each(['user_removed', 'authorization_revoked'])(
+      'does not make it again after %s: that is for the streamer to give back',
+      async (reason) => {
+        await revoke('stream.online', reason);
+        expect(told.map((incident) => incident.key)).toEqual([`eventsub_revoked:${reason}`]);
+        expect(await rows()).toEqual([]);
+        expect(await syncEventSub(deps)).toMatchObject({ made: 0 });
+      },
+    );
+
+    it('keeps trying when Twitch no longer has the version, and says what to change', async () => {
+      await revoke('channel.update', 'version_removed');
+      expect(told[0]?.detail.next).toContain('EVENTSUB_VERSIONS');
+      twitch.fail(400, /^POST/);
+      expect(await syncEventSub(deps)).toMatchObject({ made: 0, failed: 1 });
+      pass(1);
+      expect(await syncEventSub(deps)).toMatchObject({ made: 1 });
+    });
+
+    it('always makes the application’s own again', async () => {
+      await revoke('user.authorization.revoke', 'user_removed');
+      expect(await syncEventSub(deps)).toMatchObject({ made: 1 });
+    });
+
+    it('is quiet about one nobody wanted any more', async () => {
+      const id = await want('stream.online');
+      await syncEventSub(deps);
+      await sql`UPDATE eventsub_subscriptions SET wanted = false WHERE id = ${id}`;
+      const twitchId = (await rows())[0]?.twitch_id ?? '';
+      const event = {
+        type: 'revocation' as const,
+        subscriptionId: twitchId,
+        reason: 'user_removed',
+        at: now,
+      };
+      await handleRevocation(deps, event, now);
+      expect(told).toEqual([]);
+      expect(await rows()).toEqual([]);
+      // A subscription Twitch names that we never had changes nothing.
+      const unknown = { ...event, subscriptionId: randomUUID() };
+      expect(await handleRevocation(deps, unknown, now)).toBe('no longer ours');
+    });
+  });
+});

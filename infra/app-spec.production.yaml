@@ -201,6 +201,10 @@ services:
       - key: LICENCE_SIGNING_KEY
         type: SECRET
         scope: RUN_TIME
+      # Twitch signs EventSub's messages with it (plan 10.1); the worker has the same value.
+      - key: TWITCH_EVENTSUB_SECRET
+        type: SECRET
+        scope: RUN_TIME
 workers:
   - name: worker
     github:
@@ -255,6 +259,17 @@ workers:
         type: SECRET
         scope: RUN_TIME
       - key: EMAIL_FROM_LEAD
+        type: SECRET
+        scope: RUN_TIME
+      # Watching our streamers' channels (plan 10.1): the application the web app signs people in
+      # with, and the secret Twitch signs EventSub's messages to the api with.
+      - key: TWITCH_CLIENT_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: TWITCH_CLIENT_SECRET
+        type: SECRET
+        scope: RUN_TIME
+      - key: TWITCH_EVENTSUB_SECRET
         type: SECRET
         scope: RUN_TIME
       # A direct connection whose role reads every table, for pg_dump (plan 3.9).

@@ -142,6 +142,14 @@ Migration `0012_monitoring_ops` (plan 4.1 Monitoring, Support, Ops; 3.8; 9.5; 9.
 - **`runtime_switches`** (3.8): the kill switches, seeded by the migration (`lead_waves`, `agent_nudges`, `overlay_alerts`, `payout_drafting` and `checkout:<game>` per game). The application can only flip one and record who and when (and, for the status banner from `0018`, set its message, level and link); the console writes the audit log (M0.25).
 - **`account_sightings`** (13): device and IP hashes seen on a user's own dashboard, for the 30-day self-purchase and referral checks under either IP key version.
 
+### Twitch subscriptions
+
+Migration `0050_eventsub_subscriptions` (plan 10.1). `eventsub_subscriptions` is our list of what we ask Twitch's EventSub to tell us: `stream.online`, `stream.offline` and `channel.update` for each streamer's channel, and one `user.authorization.revoke` for our application, which belongs to no creator. The list is always changed first, and the worker then makes it so at Twitch.
+
+- **A row** says whether we want the subscription, Twitch's ID for it, when Twitch checked our callback (`confirmed_at`: it delivers from then on), a fingerprint of the version, callback and secret it was made with, and, while it does not deliver, since when, how many tries, when the next is due and what went wrong. Which channel a row is for never changes: `sp_app` has no UPDATE on those columns.
+- **`eventsub-sync`** (worker, every minute, up to 40 seconds) makes what is missing, makes again what Twitch has not confirmed within 10 minutes or what was made with other settings (so a new secret or address repairs itself), and deletes what nobody wants, at Twitch first and then here. A failed try waits one minute, doubling to an hour; three failures in a row end the run. No transaction is open while Twitch is asked, so a run may stop anywhere: a subscription that was made and never recorded comes back as "exists", and is replaced.
+- **One Twitch application per deployment.** Twitch keeps one subscription per type and channel for an application, whatever its callback. When staging and production share an application, each finds the other's in the way, and the row says so in `last_error`.
+
 ## The store
 
 Migration `0035_game_pages` (plan 9.1 P13, 14.1; design 7.3). `games` holds what each game's page says beside its name and price: `pitch`, `genres`, `features`, `content_descriptors` (a game with the genre "Horror" cannot be without them) and `credit`. `game_requirements` has a row per platform and level, null where the game's team has not said yet, and `game_media` the files in the public `assets` bucket by their key (one key art, capsule and trailer per game, up to ten screenshots; a trailer always with its still and captions). The application only reads these: an admin's script changes them (M1a.40). The words seeded are the owners' own facts (plan 2) until the real store text arrives. `getStoreGame(sql, slug)` in `@sp/db` reads a page; the slug never changes, the title may.
@@ -223,6 +231,8 @@ Migration `0019_provider_events` (plan 3.3, 3.7). `provider_events` stores each 
 
 - **Resend.** `POST /webhooks/resend` (api) checks the Svix signature on the exact bytes received (HMAC-SHA256 over `<svix-id>.<svix-timestamp>.<body>`, a timestamp within five minutes), then stores a bounce or complaint under its `svix-id` and queues the `resend-event` job in the same transaction (pg-boss `send` with the transaction as its `db`), and answers 200. A replay stores and queues nothing; a bad signature gets 400; other event types are acknowledged and not stored.
 - **The job** (`resendEventJob`, worker) writes `suppressions` for every recipient of a complaint or a permanent bounce, with source `resend:<svix-id>`, and marks the event processed, in one transaction. A transient or undetermined bounce is kept and suppresses nobody.
+- **Twitch.** `POST /webhooks/twitch` (api) checks EventSub's signature on the exact bytes received (HMAC-SHA256 over message ID, timestamp and body), then the time (within ten minutes). What a message is, only its signed body says, since Twitch does not sign the header that names its type. A check of our callback is answered at once with the bare challenge, and recorded once the answer has gone. An event of a channel on our list, or the end of one of our subscriptions, is stored under its message ID (hashed when it holds characters the column does not take) and queues `twitch-event` in the same transaction; everything else Twitch signed is acknowledged and dropped.
+- **What is kept of a Twitch event** (10.6): the few fields we act on, never a channel's title or category (`storedTwitchEvent`). The worker empties the payload as it marks the event processed; the database lets a payload become `{}` only then, and nothing else ever (0050). `twitch-event-prune` deletes every Twitch event after a day, handled or not.
 - **Suppressions** are never lifted; an unsubscribe can only become a bounce, complaint or manual block (a trigger refuses any other change), because those stop receipts too.
 - The api queues jobs through a send-only pg-boss instance (`startJobQueue`), creates the queues it sends to if the worker has not yet, and gives each job the queue's retry policy (`RESEND_EVENT_POLICY`, shared with the worker, which applies it to the queue at every start). Connection errors pg-boss reports are logged and reported, never fatal.
 - A payload is stored as jsonb with any NUL or unpaired surrogate replaced (`jsonbSafe`), so a signed event is never refused on every retry.
@@ -240,7 +250,15 @@ The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns th
 | `events_unprocessed:<source>` | A Stripe event, or a Resend, Twitch or YouTube event, unprocessed for over 15 minutes |
 | `db_connections`              | Connections in use (`pg_stat_database`) above 80% of what ordinary roles may open     |
 
-Later tasks raise their own keys through the same alerter: EventSub revocation (M1b.14), WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
+Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `eventsub-sync`:
+
+| Key                         | Condition                                                                                                                                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `eventsub_revoked:<reason>` | Twitch ended one of our subscriptions. It is made again, except after `user_removed` or `authorization_revoked`. Over once every subscription delivers again and an hour has passed without another. |
+| `eventsub_missing`          | A subscription we want has not delivered for over an hour                                                                                                                                            |
+| `eventsub_limit`            | Twitch refuses more subscriptions: the application is at its limit                                                                                                                                   |
+
+Later tasks raise their own keys through the same alerter: WebSub renewal failure (M1b.19), bounce or complaint spikes (M1a.19), Stripe disabling the webhook (M2.6) and nightly ledger invariants (M2.34).
 
 ## The game API
 

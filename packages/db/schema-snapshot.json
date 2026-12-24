@@ -491,6 +491,46 @@
       ],
       "triggers": []
     },
+    "eventsub_subscriptions": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "type text not null",
+        "creator_id uuid",
+        "twitch_user_id text",
+        "wanted bool not null default true",
+        "twitch_id text",
+        "confirmed_at timestamptz",
+        "settings text",
+        "waiting_since timestamptz not null default now()",
+        "attempts int4 not null default 0",
+        "next_attempt_at timestamptz not null default now()",
+        "last_error text",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "eventsub_subscriptions_attempts_check: CHECK ((attempts >= 0))",
+        "eventsub_subscriptions_check: CHECK (((creator_id IS NULL) = (type = 'user.authorization.revoke'::text)))",
+        "eventsub_subscriptions_check1: CHECK (((creator_id IS NULL) = (twitch_user_id IS NULL)))",
+        "eventsub_subscriptions_check2: CHECK (((confirmed_at IS NULL) OR (twitch_id IS NOT NULL)))",
+        "eventsub_subscriptions_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "eventsub_subscriptions_last_error_check: CHECK ((char_length(last_error) <= 300))",
+        "eventsub_subscriptions_pkey: PRIMARY KEY (id)",
+        "eventsub_subscriptions_settings_check: CHECK ((settings ~ '^[0-9a-f]{16}$'::text))",
+        "eventsub_subscriptions_twitch_id_check: CHECK ((twitch_id ~ '^[A-Za-z0-9_-]{1,64}$'::text))",
+        "eventsub_subscriptions_twitch_id_key: UNIQUE (twitch_id)",
+        "eventsub_subscriptions_twitch_user_id_check: CHECK ((twitch_user_id ~ '^[0-9]{1,20}$'::text))",
+        "eventsub_subscriptions_type_check: CHECK ((type = ANY (ARRAY['stream.online'::text, 'stream.offline'::text, 'channel.update'::text, 'user.authorization.revoke'::text])))",
+        "eventsub_subscriptions_type_twitch_user_id_key: UNIQUE NULLS NOT DISTINCT (type, twitch_user_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX eventsub_subscriptions_creator ON public.eventsub_subscriptions USING btree (creator_id)",
+        "CREATE INDEX eventsub_subscriptions_due ON public.eventsub_subscriptions USING btree (next_attempt_at) WHERE ((confirmed_at IS NULL) OR (NOT wanted))",
+        "CREATE UNIQUE INDEX eventsub_subscriptions_pkey ON public.eventsub_subscriptions USING btree (id)",
+        "CREATE UNIQUE INDEX eventsub_subscriptions_twitch_id_key ON public.eventsub_subscriptions USING btree (twitch_id)",
+        "CREATE UNIQUE INDEX eventsub_subscriptions_type_twitch_user_id_key ON public.eventsub_subscriptions USING btree (type, twitch_user_id) NULLS NOT DISTINCT"
+      ],
+      "triggers": []
+    },
     "founder_queue_items": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1457,6 +1497,7 @@
         "CREATE INDEX provider_events_unprocessed ON public.provider_events USING btree (received_at) WHERE (processed_at IS NULL)"
       ],
       "triggers": [
+        "CREATE TRIGGER provider_events_payload_only_emptied BEFORE UPDATE OF payload ON public.provider_events FOR EACH ROW EXECUTE FUNCTION provider_events_payload_only_emptied()",
         "CREATE TRIGGER provider_events_processed_final BEFORE UPDATE ON public.provider_events FOR EACH ROW EXECUTE FUNCTION provider_events_processed_final()"
       ]
     },
@@ -1989,6 +2030,7 @@
     "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f25b1559a3baa8ebde9ecf63ca0b0c91",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
     "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f99c645d6cd055bff9ff767c7074423c",
+    "provider_events_payload_only_emptied() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=414a341d27017250ae528483ecc5fb2c",
     "provider_events_processed_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=95a276da12b937cda207ac0912506386",
     "reassign_code(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d537a07b4599859b8e436ffa09bdbc51",
     "record_referral_void(uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=38953b5b6ad6a36755162e32d85938ef",
@@ -2013,6 +2055,7 @@
     "sp_app DELETE dashboard_settings",
     "sp_app DELETE device_codes",
     "sp_app DELETE devices",
+    "sp_app DELETE eventsub_subscriptions",
     "sp_app DELETE leads",
     "sp_app DELETE live_status",
     "sp_app DELETE message_send_attempts",
@@ -2047,6 +2090,7 @@
     "sp_app INSERT disputes",
     "sp_app INSERT email_preferences",
     "sp_app INSERT entitlements",
+    "sp_app INSERT eventsub_subscriptions",
     "sp_app INSERT founder_queue_items",
     "sp_app INSERT funnel_events",
     "sp_app INSERT game_events",
@@ -2108,6 +2152,7 @@
     "sp_app SELECT disputes",
     "sp_app SELECT email_preferences",
     "sp_app SELECT entitlements",
+    "sp_app SELECT eventsub_subscriptions",
     "sp_app SELECT founder_queue_items",
     "sp_app SELECT founders",
     "sp_app SELECT funnel_events",
@@ -2183,6 +2228,14 @@
     "sp_app UPDATE email_preferences",
     "sp_app UPDATE entitlements(revoked_at)",
     "sp_app UPDATE entitlements(status)",
+    "sp_app UPDATE eventsub_subscriptions(attempts)",
+    "sp_app UPDATE eventsub_subscriptions(confirmed_at)",
+    "sp_app UPDATE eventsub_subscriptions(last_error)",
+    "sp_app UPDATE eventsub_subscriptions(next_attempt_at)",
+    "sp_app UPDATE eventsub_subscriptions(settings)",
+    "sp_app UPDATE eventsub_subscriptions(twitch_id)",
+    "sp_app UPDATE eventsub_subscriptions(waiting_since)",
+    "sp_app UPDATE eventsub_subscriptions(wanted)",
     "sp_app UPDATE founder_queue_items",
     "sp_app UPDATE games(igdb_id)",
     "sp_app UPDATE games(platforms)",
@@ -2245,6 +2298,7 @@
     "sp_app UPDATE play_sessions(covered)",
     "sp_app UPDATE play_sessions(ended_at)",
     "sp_app UPDATE play_sessions(last_seq)",
+    "sp_app UPDATE provider_events(payload)",
     "sp_app UPDATE provider_events(processed_at)",
     "sp_app UPDATE publishers(name)",
     "sp_app UPDATE rate_limit_hits",

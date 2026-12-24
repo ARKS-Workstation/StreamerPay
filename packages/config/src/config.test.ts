@@ -17,6 +17,8 @@ import {
   serviceEnvironmentSchema,
   snapshot,
   terms,
+  twitchMonitoringEnvironmentSchema,
+  twitchWebhookEnvironmentSchema,
   validateTerms,
 } from './index';
 
@@ -327,5 +329,68 @@ describe('email settings (plan 3.7)', () => {
     ).toBe('Storgatan 1, 111 22 Stockholm, Sweden');
     const { COMPANY_LEGAL_NAME: _omit, ...missing } = valid;
     expect(problems(missing)).toEqual(['COMPANY_LEGAL_NAME is missing']);
+  });
+});
+
+describe('Twitch monitoring settings (plan 10.1)', () => {
+  const secret = 'x'.repeat(32);
+  const credentials = { TWITCH_CLIENT_ID: 'clientid123456', TWITCH_CLIENT_SECRET: 's'.repeat(30) };
+  const problems = (
+    schema: typeof twitchWebhookEnvironmentSchema | typeof twitchMonitoringEnvironmentSchema,
+    source: Record<string, string>,
+  ) => {
+    try {
+      loadEnvironment(schema, source);
+      return [];
+    } catch (error) {
+      return (error as EnvironmentError).problems;
+    }
+  };
+
+  it('needs the EventSub secret in production, in the api and in the worker', () => {
+    expect(problems(twitchWebhookEnvironmentSchema, { APP_ENV: 'production' })).toEqual([
+      'TWITCH_EVENTSUB_SECRET is missing',
+    ]);
+    expect(
+      problems(twitchWebhookEnvironmentSchema, {
+        APP_ENV: 'production',
+        TWITCH_EVENTSUB_SECRET: secret,
+      }),
+    ).toEqual([]);
+    expect(problems(twitchMonitoringEnvironmentSchema, { APP_ENV: 'production' })).toEqual([
+      'TWITCH_CLIENT_ID is missing',
+      'TWITCH_EVENTSUB_SECRET is missing',
+    ]);
+    const whole = { APP_ENV: 'production', ...credentials, TWITCH_EVENTSUB_SECRET: secret };
+    expect(problems(twitchMonitoringEnvironmentSchema, whole)).toEqual([]);
+    // The sign-in's own rules hold here too: no stand-in for Twitch in production.
+    expect(
+      problems(twitchMonitoringEnvironmentSchema, {
+        ...whole,
+        TWITCH_API_ORIGIN: 'http://localhost:3150',
+      })[0],
+    ).toMatch(/TWITCH_API_ORIGIN is malformed: not allowed in production/);
+  });
+
+  it('leaves monitoring off elsewhere, whatever part of it is set', () => {
+    const parts: Record<string, string>[] = [{}, credentials, { TWITCH_EVENTSUB_SECRET: secret }];
+    for (const APP_ENV of ['development', 'test', 'staging']) {
+      for (const part of parts) {
+        expect(problems(twitchMonitoringEnvironmentSchema, { APP_ENV, ...part })).toEqual([]);
+      }
+      expect(problems(twitchWebhookEnvironmentSchema, { APP_ENV })).toEqual([]);
+    }
+  });
+
+  it('takes a secret Twitch takes, long enough to be one, and never echoes it', () => {
+    for (const value of ['short', 'x'.repeat(31), 'x'.repeat(101), `${'x'.repeat(40)} y`]) {
+      const [problem, ...rest] = problems(twitchWebhookEnvironmentSchema, {
+        APP_ENV: 'staging',
+        TWITCH_EVENTSUB_SECRET: value,
+      });
+      expect(rest).toEqual([]);
+      expect(problem).toMatch(/^TWITCH_EVENTSUB_SECRET is malformed: 32 to 100 ASCII/);
+      expect(problem).not.toContain(value);
+    }
   });
 });

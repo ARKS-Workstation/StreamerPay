@@ -3,6 +3,7 @@ import {
   licenceEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
+  twitchWebhookEnvironmentSchema,
 } from '@sp/config';
 import {
   createRateLimiter,
@@ -12,6 +13,8 @@ import {
   postgresSsl,
   RESEND_EVENT_JOB,
   RESEND_EVENT_POLICY,
+  TWITCH_EVENT_JOB,
+  TWITCH_EVENT_POLICY,
 } from '@sp/db';
 import { createLogger, loadKeyrings, rateLimitHash } from '@sp/domain';
 import { loadLicenceKeys } from '@sp/domain/game';
@@ -23,6 +26,7 @@ import { gameApi } from './game';
 import { startJobQueue } from './queue';
 import { resendWebhook } from './resend-webhook';
 import { buildServer } from './server';
+import { twitchWebhook } from './twitch-webhook';
 
 const env = loadEnvironment(
   baseEnvironmentSchema.extend({
@@ -43,6 +47,8 @@ if (!env.RESEND_WEBHOOK_SECRET && (env.APP_ENV === 'staging' || env.APP_ENV === 
 if (env.RESEND_WEBHOOK_SECRET && !isSvixSecret(env.RESEND_WEBHOOK_SECRET)) {
   throw new Error('RESEND_WEBHOOK_SECRET is malformed: a Svix signing secret of at least 16 bytes');
 }
+// Twitch's webhook, too, exists only with its secret (required in production, plan 10.1).
+const { TWITCH_EVENTSUB_SECRET: twitchSecret } = loadEnvironment(twitchWebhookEnvironmentSchema);
 
 const keyrings = loadKeyrings();
 const licenceKeys = loadLicenceKeys(loadEnvironment(licenceEnvironmentSchema));
@@ -62,7 +68,10 @@ const queueLog = createLogger({
 });
 const queue = await startJobQueue(
   env.DATABASE_URL,
-  [{ name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) }],
+  [
+    { name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) },
+    { name: TWITCH_EVENT_JOB, policy: pgBossPolicy(TWITCH_EVENT_POLICY) },
+  ],
   {
     ...(env.DATABASE_CA_CERT ? { ca: env.DATABASE_CA_CERT } : {}),
     // Logged and reported, never fatal: pg-boss reconnects once the database is back.
@@ -83,6 +92,7 @@ const app = buildServer({
   switches: createSwitchReader(sql),
   webhooks: (scope) => {
     if (resendSecret) resendWebhook({ sql, queue, secret: resendSecret })(scope);
+    if (twitchSecret) twitchWebhook({ sql, queue, secret: twitchSecret })(scope);
   },
   publicOrigin: publicOrigin(env),
   ...(licenceKeys

@@ -465,3 +465,41 @@ export const assetsEnvironmentSchema = z
   });
 
 export type AssetsEnvironment = z.infer<typeof assetsEnvironmentSchema>;
+
+/**
+ * What Twitch signs its EventSub messages with (plan 10.1): made by the owners, given to Twitch
+ * with every subscription, and checked by the api on every message. Twitch takes 10 to 100 ASCII
+ * characters; fewer than 32 would be guessable.
+ */
+const eventSubSecret = z
+  .string()
+  .regex(/^[\x21-\x7e]{32,100}$/, '32 to 100 ASCII characters without spaces')
+  .optional();
+
+const eventSubSecretInProduction = (
+  env: { APP_ENV: string; TWITCH_EVENTSUB_SECRET?: string | undefined },
+  context: z.RefinementCtx,
+) => {
+  if (env.APP_ENV === 'production' && !env.TWITCH_EVENTSUB_SECRET) {
+    context.addIssue({
+      code: 'custom',
+      path: ['TWITCH_EVENTSUB_SECRET'],
+      message: 'required in production',
+    });
+  }
+};
+
+/** The api's side of Twitch monitoring: `POST /webhooks/twitch` exists only with the secret. */
+export const twitchWebhookEnvironmentSchema = z
+  .object({ APP_ENV: appEnv, TWITCH_EVENTSUB_SECRET: eventSubSecret })
+  .superRefine(eventSubSecretInProduction);
+
+/**
+ * The worker's side: the application the sign-in uses, whose token makes the subscriptions, and
+ * the secret. Production needs all of it; elsewhere, monitoring is off without any part of it.
+ */
+export const twitchMonitoringEnvironmentSchema = twitchEnvironmentSchema
+  .extend({ TWITCH_EVENTSUB_SECRET: eventSubSecret })
+  .superRefine(eventSubSecretInProduction);
+
+export type TwitchMonitoringEnvironment = z.infer<typeof twitchMonitoringEnvironmentSchema>;

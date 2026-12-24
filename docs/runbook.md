@@ -68,6 +68,8 @@ delete or re-sign an old manifest.
   in App Platform, deploy, then revoke the old key.
 - **`RESEND_WEBHOOK_SECRET`**: rotate in Resend, set the new value, deploy at once; deliveries in
   between are retried by Resend.
+- **`TWITCH_EVENTSUB_SECRET`**: set a new value on the api and the worker, deploy; the worker makes
+  every subscription again.
 - **Database logins**: reset the password with `doctl databases user reset`, set the new URL as the
   secret, deploy.
 - **Signing keys** (`LICENCE_SIGNING_KEY`, releases): docs/key-ceremony.md, "Rotation".

@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  confirmEventSub,
+  dueEventSubs,
+  eventSubGone,
+  finishTwitchEvent,
+  pendingTwitchEvent,
+  pruneTwitchEvents,
+  recordEventSubMade,
+} from './eventsub';
+import { storeProviderEvent } from './provider-events';
+import { asApp, seedCreator, useMigratedDatabase } from './test-helpers';
+
+const NOW = new Date('2026-12-24T18:00:00Z');
+const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
+
+describe('the list of EventSub subscriptions (plan 10.1, migration 0050)', () => {
+  const db = useMigratedDatabase();
+
+  const add = async (type: string, handle: string, twitchUserId: string): Promise<string> => {
+    const { creatorId } = await seedCreator(db.sql, handle);
+    const [row] = await db.sql<{ id: string }[]>`
+      INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id, waiting_since,
+                                          next_attempt_at)
+      VALUES (${type}, ${creatorId}, ${twitchUserId}, ${minutes(-90)}, ${minutes(-90)})
+      RETURNING id
+    `;
+    return row?.id ?? '';
+  };
+  const read = async (id: string) => {
+    const [row] = await db.sql`
+      SELECT twitch_id, confirmed_at, settings, attempts, waiting_since, next_attempt_at
+      FROM eventsub_subscriptions WHERE id = ${id}
+    `;
+    return row;
+  };
+  const isDue = async (id: string, now: Date, settings = ['a'.repeat(16)]) =>
+    (await dueEventSubs(db.sql, { now, settings, limit: 100 })).some((row) => row.id === id);
+
+  it('holds one row per channel and type, and one for the application itself', async () => {
+    const { creatorId } = await seedCreator(db.sql, 'list_rules');
+    await db.sql`
+      INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
+      VALUES ('stream.online', ${creatorId}, '100')
+    `;
+    await db.sql`INSERT INTO eventsub_subscriptions (type) VALUES ('user.authorization.revoke')`;
+    for (const refused of [
+      db.sql`INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
+             VALUES ('stream.online', ${creatorId}, '100')`,
+      db.sql`INSERT INTO eventsub_subscriptions (type) VALUES ('user.authorization.revoke')`,
+      // A channel's subscription without its channel, or the application's own with one.
+      db.sql`INSERT INTO eventsub_subscriptions (type) VALUES ('stream.offline')`,
+      db.sql`INSERT INTO eventsub_subscriptions (type, creator_id)
+             VALUES ('stream.offline', ${creatorId})`,
+      db.sql`INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
+             VALUES ('user.authorization.revoke', ${creatorId}, '100')`,
+      db.sql`INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
+             VALUES ('channel.follow', ${creatorId}, '100')`,
+      db.sql`INSERT INTO eventsub_subscriptions (type, creator_id, twitch_user_id)
+             VALUES ('stream.offline', ${creatorId}, 'mossyrook')`,
+      db.sql`UPDATE eventsub_subscriptions SET confirmed_at = now() WHERE twitch_user_id = '100'`,
+    ]) {
+      await expect(refused).rejects.toThrow(/violates|duplicate/);
+    }
+  });
+
+  it('lets the application work the list, and never move a row to another channel', async () => {
+    const id = await add('stream.online', 'list_grants', '101');
+    await asApp(db.sql, async (tx) => {
+      await tx`
+        UPDATE eventsub_subscriptions SET wanted = false, twitch_id = 'x', confirmed_at = now(),
+          settings = ${'b'.repeat(16)}, waiting_since = now(), attempts = 1,
+          next_attempt_at = now(), last_error = 'x' WHERE id = ${id}
+      `;
+      expect((await tx`DELETE FROM eventsub_subscriptions WHERE id = ${id}`).count).toBe(1);
+    });
+    for (const change of [
+      "twitch_user_id = '102'",
+      "type = 'stream.offline'",
+      'creator_id = NULL',
+    ]) {
+      await expect(
+        asApp(db.sql, (tx) => tx.unsafe(`UPDATE eventsub_subscriptions SET ${change}`)),
+      ).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('records a subscription and its check in either order', async () => {
+    const settings = 'a'.repeat(16);
+    const made = { twitchId: 'sub-1', settings, confirmBy: minutes(10) };
+    const first = await add('stream.online', 'order_one', '110');
+    expect(await isDue(first, NOW)).toBe(true);
+    expect(await recordEventSubMade(db.sql, { id: first, ...made })).toBe(true);
+    // Not due while Twitch still has time to check our callback; then it is.
+    expect(await isDue(first, minutes(9))).toBe(false);
+    expect(await isDue(first, minutes(11))).toBe(true);
+    const confirmation = { type: 'stream.online', twitchId: 'sub-1', settings, now: minutes(1) };
+    expect(await confirmEventSub(db.sql, { ...confirmation, twitchUserId: '110' })).toBe(true);
+    expect(await isDue(first, minutes(60))).toBe(false);
+
+    // The check came before the worker had recorded what it made.
+    const second = await add('stream.online', 'order_two', '111');
+    const early = { ...confirmation, twitchId: 'sub-2', twitchUserId: '111' };
+    expect(await confirmEventSub(db.sql, early)).toBe(true);
+    await recordEventSubMade(db.sql, { id: second, ...made, twitchId: 'sub-2' });
+    expect(await read(second)).toMatchObject({ confirmed_at: minutes(1), attempts: 0 });
+    // A newer one in its place starts over.
+    await recordEventSubMade(db.sql, { id: second, ...made, twitchId: 'sub-3' });
+    expect(await read(second)).toMatchObject({ confirmed_at: null, attempts: 1 });
+
+    // Made with another secret, version or callback than ours: due again, confirmed or not, and
+    // after those that have not failed yet.
+    const other = { now: minutes(60), settings: ['c'.repeat(16)], limit: 100 };
+    const due = (await dueEventSubs(db.sql, other)).map((row) => row.id);
+    expect(due.indexOf(first)).toBeGreaterThanOrEqual(0);
+    expect(due.indexOf(first)).toBeLessThan(due.indexOf(second));
+    // Neither order brings back a row that is gone.
+    const gone = '01900000-0000-7000-8000-000000000000';
+    expect(await recordEventSubMade(db.sql, { id: gone, ...made, twitchId: 'sub-4' })).toBe(false);
+    expect(await confirmEventSub(db.sql, { ...confirmation, twitchUserId: '999' })).toBe(false);
+  });
+
+  it('forgets a subscription Twitch no longer has, and the row with it when nobody wants it', async () => {
+    const id = await add('stream.offline', 'gone_one', '120');
+    const settings = 'a'.repeat(16);
+    const at = { type: 'stream.offline', twitchUserId: '120', twitchId: 'sub-9', settings };
+    await confirmEventSub(db.sql, { ...at, now: minutes(-60) });
+    // Word of another subscription than the one we have changes nothing.
+    await eventSubGone(db.sql, { id, twitchId: 'sub-8', now: NOW });
+    expect(await read(id)).toMatchObject({ twitch_id: 'sub-9' });
+    // It worked until now, so it has been waiting since now, not since it was first wanted.
+    await eventSubGone(db.sql, { id, twitchId: 'sub-9', now: NOW });
+    expect(await read(id)).toEqual({
+      twitch_id: null,
+      confirmed_at: null,
+      settings: null,
+      attempts: 0,
+      waiting_since: NOW,
+      next_attempt_at: NOW,
+    });
+    await db.sql`UPDATE eventsub_subscriptions SET wanted = false WHERE id = ${id}`;
+    await eventSubGone(db.sql, { id, twitchId: null, now: NOW });
+    expect(await read(id)).toBeUndefined();
+  });
+});
+
+describe('stored Twitch events (plan 3.3, 10.6)', () => {
+  const db = useMigratedDatabase();
+  const store = (eventId: string, now = NOW) =>
+    storeProviderEvent(db.sql, {
+      provider: 'twitch',
+      eventId,
+      type: 'stream.online',
+      payload: { broadcaster_user_id: '141981764' },
+      now,
+    });
+
+  it('forgets what an event said once it is handled, and still knows the message', async () => {
+    await store('msg-1');
+    expect(await pendingTwitchEvent(db.sql, 'msg-1')).toEqual({
+      type: 'stream.online',
+      payload: { broadcaster_user_id: '141981764' },
+    });
+    await db.sql.begin(async (tx) => {
+      await tx`SET LOCAL ROLE sp_app`;
+      await finishTwitchEvent(tx, 'msg-1', minutes(1));
+    });
+    expect(await pendingTwitchEvent(db.sql, 'msg-1')).toBeNull();
+    // Handled a second time, it stays as it was.
+    await finishTwitchEvent(db.sql, 'msg-1', minutes(2));
+    const [row] = await db.sql`
+      SELECT payload, processed_at FROM provider_events WHERE event_id = 'msg-1'
+    `;
+    expect(row).toEqual({ payload: {}, processed_at: minutes(1) });
+    expect(await store('msg-1')).toBe(false);
+    expect(await pendingTwitchEvent(db.sql, 'msg-none')).toBeNull();
+  });
+
+  it('is only ever emptied, never rewritten, and never before it is handled', async () => {
+    await store('msg-2');
+    const cases = [
+      `UPDATE provider_events SET payload = '{}' WHERE event_id = 'msg-2'`,
+      `UPDATE provider_events SET payload = '{"broadcaster_user_id": "1"}' WHERE event_id = 'msg-2'`,
+      `UPDATE provider_events SET payload = '{"x": 1}', processed_at = now() WHERE event_id = 'msg-2'`,
+    ];
+    for (const change of cases) {
+      await expect(asApp(db.sql, (tx) => tx.unsafe(change))).rejects.toThrow(/only ever emptied/);
+    }
+    await expect(
+      asApp(db.sql, (tx) => tx`UPDATE provider_events SET type = 'x' WHERE event_id = 'msg-2'`),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it('keeps Twitch events for a day, handled or not, and no other provider’s', async () => {
+    await store('msg-old', minutes(-25 * 60));
+    await finishTwitchEvent(db.sql, 'msg-old', minutes(-25 * 60));
+    await store('msg-stuck', minutes(-25 * 60));
+    await store('msg-new', minutes(-23 * 60));
+    await storeProviderEvent(db.sql, {
+      provider: 'resend',
+      eventId: 'msg-mail',
+      type: 'email.bounced',
+      payload: {},
+      now: minutes(-25 * 60),
+    });
+    const pruned = await db.sql.begin(async (tx) => {
+      await tx`SET LOCAL ROLE sp_app`;
+      return pruneTwitchEvents(tx, NOW);
+    });
+    expect(pruned).toEqual({ deleted: 2, unhandled: 1 });
+    const left = await db.sql<{ event_id: string }[]>`
+      SELECT event_id FROM provider_events WHERE event_id IN ('msg-old', 'msg-stuck', 'msg-new', 'msg-mail')
+      ORDER BY event_id
+    `;
+    expect(left.map((row) => row.event_id)).toEqual(['msg-mail', 'msg-new']);
+  });
+});

@@ -1,0 +1,65 @@
+import {
+  finishTwitchEvent,
+  pendingTwitchEvent,
+  pruneTwitchEvents,
+  TWITCH_EVENT_JOB,
+  TWITCH_EVENT_POLICY,
+} from '@sp/db';
+import { readStoredTwitchEvent, type TwitchEvent } from '@sp/integrations';
+import type postgres from 'postgres';
+
+import { defineJob } from './jobs';
+
+/**
+ * What to do about each kind of event, and in a few words what was done (for the log). An event
+ * may come late, twice or out of order, so a handler run again changes nothing.
+ */
+export type TwitchEventHandlers = {
+  [Type in TwitchEvent['type']]?: (event: Extract<TwitchEvent, { type: Type }>) => Promise<string>;
+};
+
+export interface TwitchEventDeps {
+  sql: postgres.Sql;
+  handlers: TwitchEventHandlers;
+  clock?: () => Date;
+}
+
+/**
+ * Handles a Twitch event the api stored (plan 3.3, 10.1), then marks it handled and empties it:
+ * nothing of what a channel did stays behind here (10.6). A handler that fails leaves the event as
+ * it is, and the job is tried again.
+ */
+export const twitchEventJob = ({ sql, handlers, clock = () => new Date() }: TwitchEventDeps) =>
+  defineJob<{ eventId: string }>({
+    name: TWITCH_EVENT_JOB,
+    ...TWITCH_EVENT_POLICY,
+    // Streams start on the hour: a queue that takes one event every two seconds would fall behind.
+    concurrency: 4,
+    handler: async ({ eventId }, context) => {
+      const stored = await pendingTwitchEvent(sql, eventId);
+      if (!stored) {
+        context.log.info({ eventId }, 'no Twitch event to handle');
+        return;
+      }
+      const event = readStoredTwitchEvent(stored.type, stored.payload);
+      const handler = event && (handlers[event.type] as TwitchEventHandler | undefined);
+      const outcome = event && handler ? await handler(event) : 'nothing to do';
+      await finishTwitchEvent(sql, eventId, clock());
+      context.log.info({ eventId, type: stored.type, outcome }, 'handled a Twitch event');
+    },
+  });
+
+type TwitchEventHandler = (event: TwitchEvent) => Promise<string>;
+
+/** Deletes day-old Twitch events, at 27 minutes past each hour. */
+export const twitchEventPruneJob = (sql: postgres.Sql, clock: () => Date = () => new Date()) =>
+  defineJob<Record<string, never>>({
+    name: 'twitch-event-prune',
+    cron: '27 * * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 60,
+    handler: async (_payload, context) => {
+      const pruned = await pruneTwitchEvents(sql, clock());
+      context.log.info(pruned, 'pruned day-old Twitch events');
+    },
+  });

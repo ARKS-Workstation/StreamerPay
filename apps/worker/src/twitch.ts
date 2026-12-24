@@ -1,0 +1,65 @@
+import type { TwitchMonitoringEnvironment } from '@sp/config';
+import type { Alerter } from '@sp/db';
+import type { Logger } from '@sp/domain';
+import { eventSubCallback, twitchHelix } from '@sp/integrations';
+import type postgres from 'postgres';
+
+import { eventSubSyncJob, handleRevocation, type EventSubDeps } from './eventsub';
+import type { JobDefinition } from './jobs';
+import { twitchEventJob, twitchEventPruneJob } from './twitch-events';
+
+export interface TwitchMonitoringDeps {
+  env: TwitchMonitoringEnvironment;
+  /** PUBLIC_ORIGIN, whose `/webhooks/twitch` Twitch delivers to. */
+  origin: string;
+  sql: postgres.Sql;
+  alerter: Alerter;
+  log: Logger;
+}
+
+/**
+ * The jobs that watch our streamers' Twitch channels (plan 10.1). They need the Twitch application,
+ * the EventSub secret and an address Twitch can reach; without any of these (which production
+ * refuses to start with) monitoring is off, and the log says what is missing.
+ */
+export function twitchJobs({
+  env,
+  origin,
+  sql,
+  alerter,
+  log,
+}: TwitchMonitoringDeps): JobDefinition<never>[] {
+  const {
+    TWITCH_CLIENT_ID: clientId,
+    TWITCH_CLIENT_SECRET: clientSecret,
+    TWITCH_EVENTSUB_SECRET: secret,
+  } = env;
+  const callback = eventSubCallback(origin);
+  if (!clientId || !clientSecret || !secret || !callback) {
+    if (env.APP_ENV === 'production') {
+      throw new Error('PUBLIC_ORIGIN is not on port 443, where alone Twitch delivers events');
+    }
+    const missing = [
+      ...(clientId && clientSecret ? [] : ['TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET']),
+      ...(secret ? [] : ['TWITCH_EVENTSUB_SECRET']),
+      ...(callback ? [] : ['a PUBLIC_ORIGIN on https and port 443']),
+    ];
+    log.warn({ missing }, 'Twitch monitoring is off');
+    return [];
+  }
+  const helix = twitchHelix({
+    clientId,
+    clientSecret,
+    ...(env.TWITCH_ID_ORIGIN ? { idOrigin: env.TWITCH_ID_ORIGIN } : {}),
+    ...(env.TWITCH_API_ORIGIN ? { apiOrigin: env.TWITCH_API_ORIGIN } : {}),
+  });
+  const eventSub: EventSubDeps = { sql, helix, alerter, clientId, callback, secret };
+  return [
+    twitchEventJob({
+      sql,
+      handlers: { revocation: (event) => handleRevocation(eventSub, event, new Date()) },
+    }),
+    eventSubSyncJob(eventSub),
+    twitchEventPruneJob(sql),
+  ];
+}
