@@ -52,7 +52,7 @@ test('opening the link changes nothing; the button unsubscribes and the preferen
   expect(await stored('button')).toEqual({ suppression: null, prefs: null });
 
   await expect(page.getByRole('heading', { level: 1, name: 'Unsubscribe' })).toBeVisible();
-  await expect(page.getByText('Stop lead and launch mail, nudges and recaps to')).toContainText(
+  await expect(page.getByText('Stop news, invitations, tips and recaps to')).toContainText(
     'b•••@example.test',
   );
   await expectNoAxeViolations(page);
@@ -61,7 +61,7 @@ test('opening the link changes nothing; the button unsubscribes and the preferen
   await expect(page).toHaveURL(`/unsubscribe/preferences?t=${t}`);
   await expect(page.getByRole('heading', { level: 1, name: 'You’re unsubscribed.' })).toBeVisible();
   await expect(page.getByText('Receipts and payout notices still arrive.')).toBeVisible();
-  for (const name of ['Lead and launch mail', 'Nudges', 'Recaps']) {
+  for (const name of ['News and invitations', 'Tips', 'Recaps']) {
     await expect(switchNamed(page, name)).not.toBeChecked();
   }
   expect(await stored('button')).toEqual({
@@ -76,7 +76,7 @@ test('opening the link changes nothing; the button unsubscribes and the preferen
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Email preferences' })).toBeVisible();
   await expect(switchNamed(page, 'Recaps')).toBeChecked();
-  await expect(switchNamed(page, 'Nudges')).not.toBeChecked();
+  await expect(switchNamed(page, 'Tips')).not.toBeChecked();
   expect(await stored('button')).toEqual({
     suppression: 'unsubscribe',
     prefs: { lead_mail: false, nudges: false, recaps: true },

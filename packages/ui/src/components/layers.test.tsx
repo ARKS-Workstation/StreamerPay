@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Animated } from '../motion/animated';
@@ -138,6 +139,46 @@ describe('ConfirmDialog (design 7.2)', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     await act(async () => finish());
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('ConfirmDialog without a trigger', () => {
+  it('opens and closes as it is told, and gives the keyboard back to where it was', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    function Page() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setAsking(true)}>
+            Show amounts
+          </button>
+          <ConfirmDialog
+            open={asking}
+            onOpenChange={setAsking}
+            title="You’re live. Show your amounts?"
+            confirmLabel="Show them"
+            cancelLabel="Keep them hidden"
+            destructive
+            onConfirm={onConfirm}
+          />
+        </>
+      );
+    }
+    render(<Page />);
+    const button = screen.getByRole('button', { name: 'Show amounts' });
+    await user.click(button);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep them hidden' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button);
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 });
 

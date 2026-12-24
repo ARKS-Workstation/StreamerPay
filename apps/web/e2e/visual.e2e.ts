@@ -82,7 +82,12 @@ const PAGES: readonly {
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
-  { name: 'dashboard-settings', path: '/dashboard/settings', creator: 'agreed' },
+  {
+    name: 'dashboard-settings',
+    path: '/dashboard/settings',
+    creator: 'agreed',
+    mask: '[data-version]',
+  },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
   { name: 'terms-creator', path: '/terms/creator', firstScreen: true },
@@ -157,7 +162,9 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   });
   if (agreed !== 'new') {
     const version = agreed === 'agreed' ? creatorTermsVersion() : '0.0.1';
-    await agreeToTerms(sql, { userId, document: 'creator', version, now });
+    // Settings shows this day: always the same, and with its year.
+    const day = new Date('2025-01-12T12:00:00Z');
+    await agreeToTerms(sql, { userId, document: 'creator', version, now: day });
   }
   return userId;
 }

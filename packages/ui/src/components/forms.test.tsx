@@ -307,6 +307,24 @@ describe('tabs and the segmented control (design 7.2)', () => {
     );
     await user.click(screen.getByText('Today'));
     expect(onChange).toHaveBeenCalledWith('today');
+    expect(screen.queryByText('Counter')).toBeNull();
+  });
+
+  it('segmented control: writes its label when asked to, and is named by it', () => {
+    render(
+      <SegmentedControl
+        label="Theme"
+        showLabel
+        name="theme"
+        value="dark"
+        options={[
+          { value: 'dark', label: 'Dark' },
+          { value: 'light', label: 'Light' },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Theme')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Theme' })).toBeTruthy();
   });
 });
 

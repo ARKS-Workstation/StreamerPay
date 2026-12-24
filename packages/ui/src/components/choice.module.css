@@ -36,7 +36,8 @@
   box-sizing: border-box;
   width: 20px;
   height: 20px;
-  margin: 0;
+  /* In the middle of the label's first line, which is 24px tall. */
+  margin: 2px 0;
   border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius-sm);
   background-color: var(--sp-surface-2);
@@ -104,6 +105,7 @@
   box-sizing: border-box;
   width: 36px;
   height: 20px;
+  margin: 2px 0;
   padding: 0;
   border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius-pill);
@@ -156,4 +158,27 @@
 .error {
   margin: 0;
   color: var(--sp-danger);
+}
+
+/* On touch a finger needs 44px (design 5.2): the label's line is that tall, and the switch and the
+   box in front of it stay in its middle. */
+@media (pointer: coarse) {
+  .choiceWrap {
+    gap: 0;
+  }
+
+  .label {
+    padding-block: calc((44px - 1lh) / 2);
+  }
+
+  .box,
+  .switch {
+    margin-block: calc((44px - 20px) / 2);
+  }
+
+  .switch::before {
+    content: '';
+    position: absolute;
+    inset: calc((20px - 44px) / 2) calc((36px - 44px) / 2);
+  }
 }

@@ -1,5 +1,12 @@
-import { agreedVersions, createSessionStore, issueCreatorCode, migrate } from '@sp/db';
-import { SESSION_COOKIE_NAME } from '@sp/domain';
+import {
+  agreedVersions,
+  createSessionStore,
+  creatorMail,
+  issueCreatorCode,
+  migrate,
+  unsubscribeAddress,
+} from '@sp/db';
+import { SESSION_COOKIE_NAME, switchIsOn } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -83,10 +90,10 @@ describe('“I agree” (plan 9.1, T52)', () => {
       });
     }
     const { token } = await createSessionStore(app).signIn({ userId, method: 'twitch' });
-    return { userId, cookie: `${SESSION_COOKIE_NAME}=${token}` };
+    return { userId, creatorId: made?.id ?? '', email, cookie: `${SESSION_COOKIE_NAME}=${token}` };
   }
 
-  const press = (cookie: string | null, body: Record<string, string>) =>
+  const press = (cookie: string | null, body: Record<string, string> | [string, string][]) =>
     new Request('https://streamerpay.example/join/terms/agree', {
       method: 'POST',
       body: new URLSearchParams(body),
@@ -120,6 +127,28 @@ describe('“I agree” (plan 9.1, T52)', () => {
     } finally {
       version = '1.0';
     }
+  });
+
+  it('keeps their answer about tips, when they were asked (Creator Terms 26.3)', async () => {
+    const asked: [string, string] = ['tips', 'asked'];
+    const tipsAfter = async (body: [string, string][], unsubscribed = false) => {
+      const { cookie, creatorId, email } = await creator();
+      if (unsubscribed) await unsubscribeAddress(app, email, { source: 'one_click', now: NOW });
+      expect(goesTo(await agree(press(cookie, body)))).toEqual([303, '/dashboard']);
+      const mail = await creatorMail(app, creatorId, NOW);
+      return { choice: mail.preferences.nudges, on: switchIsOn('nudges', mail) };
+    };
+    const agreed: [string, string] = ['version', version];
+    expect(await tipsAfter([agreed, asked, ['tips', 'on']])).toEqual({ choice: true, on: true });
+    expect(await tipsAfter([agreed, asked])).toEqual({ choice: false, on: false });
+    // Not asked, as when the terms change: what they had stays.
+    expect(await tipsAfter([agreed])).toEqual({ choice: null, on: true });
+    // An address that unsubscribed stays so until its owner ticks the box.
+    expect(await tipsAfter([agreed, asked], true)).toEqual({ choice: false, on: false });
+    expect(await tipsAfter([agreed, asked, ['tips', 'on']], true)).toEqual({
+      choice: true,
+      on: true,
+    });
   });
 
   it('sends a visitor to sign in, and a creator with no channel yet to prove one', async () => {

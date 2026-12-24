@@ -1,0 +1,55 @@
+/* Dashboard Settings (design 7.3): a ruled list, each part's name beside its controls. */
+.list {
+  display: grid;
+}
+
+.part {
+  display: grid;
+  gap: var(--sp-space-16);
+  padding-block: var(--sp-space-32);
+  border-top: 1px solid var(--sp-border);
+}
+
+.part:last-child {
+  padding-bottom: 0;
+}
+
+.controls {
+  display: grid;
+  gap: var(--sp-space-24);
+  justify-items: start;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .part {
+    grid-template-columns: 240px minmax(0, 1fr);
+    column-gap: var(--sp-space-24);
+  }
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+/* An address is one long word on a phone. */
+.address {
+  overflow-wrap: anywhere;
+}
+
+.pause {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+}
+
+.paused {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+}
+
+.pausedIcon {
+  flex: none;
+  color: var(--sp-warning);
+}

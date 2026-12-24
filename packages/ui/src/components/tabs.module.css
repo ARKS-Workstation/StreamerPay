@@ -49,6 +49,12 @@
   padding-top: var(--sp-space-16);
 }
 
+.labelled {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
 /* Segmented: a surface-2 track, the selected option on surface-3. */
 .segmented {
   display: inline-flex;
@@ -92,4 +98,10 @@
 .segment input:focus-visible + span {
   outline: 2px solid transparent;
   box-shadow: var(--sp-ring);
+}
+
+@media (pointer: coarse) {
+  .segment span {
+    height: 44px;
+  }
 }

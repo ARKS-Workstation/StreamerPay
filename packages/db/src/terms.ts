@@ -21,6 +21,20 @@ export async function agreeToTerms(
   return made.length === 1;
 }
 
+/** The version of `document` this person agreed to last, and when; null if they never did. */
+export async function lastAgreed(
+  sql: postgres.Sql,
+  userId: string,
+  document: AgreedDocument,
+): Promise<{ version: string; at: Date } | null> {
+  const [row] = await sql<{ version: string; at: Date }[]>`
+    SELECT version, accepted_at AS at FROM terms_acceptances
+    WHERE user_id = ${userId} AND document = ${document}
+    ORDER BY accepted_at DESC, id DESC LIMIT 1
+  `;
+  return row ? { ...row } : null;
+}
+
 /** Every version of `document` this person has agreed to, the first one first. */
 export async function agreedVersions(
   sql: postgres.Sql,

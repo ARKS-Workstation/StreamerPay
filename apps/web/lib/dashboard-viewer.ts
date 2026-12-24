@@ -38,6 +38,8 @@ export const dashboardCreator = cache(async (): Promise<DashboardCreator> => {
 
 /** What the frame around every dashboard page needs to know. */
 export interface DashboardFrameState {
+  /** Someone is signed in as a creator, at whatever step. */
+  signedIn: boolean;
   settings: DashboardSettings;
   /** We see them live, or maybe live on YouTube (plan 10.1, 10.2). */
   live: boolean;
@@ -59,7 +61,9 @@ export const creatorLink = (handle: string): string =>
 /** The creator's settings, whether they are live, and their links; the defaults for a visitor. */
 export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
   const creator = await requestCreator();
-  if (!creator) return { settings: { ...DASHBOARD_DEFAULTS }, live: false, links: null };
+  if (!creator) {
+    return { signedIn: false, settings: { ...DASHBOARD_DEFAULTS }, live: false, links: null };
+  }
   const { creatorId, code } = creator;
   const [settings, live, games] = await Promise.all([
     dashboardSettings(webSql(), creatorId),
@@ -70,7 +74,7 @@ export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
     code,
     games: games.map(({ slug, title }) => ({ title, url: gameLink(slug, code) })),
   };
-  return { settings, live, links: links || null };
+  return { signedIn: true, settings, live, links: links || null };
 });
 
 /**

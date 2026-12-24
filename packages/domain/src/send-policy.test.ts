@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { generateKeyEntry, parseKeyring } from './keys';
-import { isCommercial, MESSAGE_KINDS, sendPolicy, type MessageKind } from './send-policy';
+import {
+  isCommercial,
+  MESSAGE_KINDS,
+  pauseEnd,
+  sendPolicy,
+  switchIsOn,
+  type MessageKind,
+} from './send-policy';
 import { maskEmail, readUnsubscribeToken, unsubscribeToken } from './unsubscribe';
 
 const KINDS = Object.keys(MESSAGE_KINDS) as MessageKind[];
@@ -47,6 +54,29 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
     expect(sendPolicy('nudge', state)).toEqual({ send: false, reason: 'opted_out' });
     expect(sendPolicy('invite_ask', state).send).toBe(false);
     expect(sendPolicy('lead', state).send).toBe(true);
+  });
+
+  it('holds back what we start ourselves while a creator has paused their emails (T32)', () => {
+    const paused = { suppression: null, preferences: {}, paused: true };
+    const held = KINDS.filter((kind) => !sendPolicy(kind, paused).send);
+    expect(held).toEqual(['playtest_invite', 'nudge', 'invite_ask', 'recap']);
+    expect(sendPolicy('nudge', paused)).toEqual({ send: false, reason: 'paused' });
+    // A switch turned on by hand does not lift the pause; one that is off still reads as off.
+    expect(sendPolicy('recap', { ...paused, preferences: { recaps: true } }).send).toBe(false);
+    expect(sendPolicy('recap', { ...paused, preferences: { recaps: false } })).toEqual({
+      send: false,
+      reason: 'opted_out',
+    });
+    expect(sent({ ...paused, paused: false })).toEqual(KINDS);
+    expect(pauseEnd(new Date('2027-01-10T12:00:00Z'))).toEqual(new Date('2027-02-09T12:00:00Z'));
+  });
+
+  it('shows a switch as it was left, on before any choice and off after an unsubscribe', () => {
+    expect(switchIsOn('nudges', { suppression: null, preferences: {} })).toBe(true);
+    expect(switchIsOn('nudges', { suppression: null, preferences: { nudges: false } })).toBe(false);
+    expect(switchIsOn('nudges', { suppression: 'unsubscribe', preferences: {} })).toBe(false);
+    const back = { suppression: 'unsubscribe' as const, preferences: { nudges: true } };
+    expect(switchIsOn('nudges', back)).toBe(true);
   });
 
   it('stops everything after a bounce, a complaint or a manual suppression', () => {

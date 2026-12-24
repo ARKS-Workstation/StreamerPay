@@ -1,7 +1,7 @@
 'use client';
 
 import * as RadixTabs from '@radix-ui/react-tabs';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import styles from './tabs.module.css';
 
@@ -75,6 +75,7 @@ export function Tabs({
  */
 export function SegmentedControl<T extends string>({
   label,
+  showLabel = false,
   name,
   options,
   value,
@@ -82,14 +83,20 @@ export function SegmentedControl<T extends string>({
   onChange,
 }: {
   label: string;
+  /** Writes the label above the options, where nothing else on the page names them. */
+  showLabel?: boolean;
   name: string;
   options: readonly { value: T; label: string }[];
   value?: T;
   defaultValue?: T;
   onChange?: (value: T) => void;
 }) {
-  return (
-    <fieldset className={styles.segmented} aria-label={label}>
+  const labelId = useId();
+  const control = (
+    <fieldset
+      className={styles.segmented}
+      {...(showLabel ? { 'aria-labelledby': labelId } : { 'aria-label': label })}
+    >
       {options.map((option) => (
         <label key={option.value} className={styles.segment}>
           <input
@@ -107,5 +114,14 @@ export function SegmentedControl<T extends string>({
         </label>
       ))}
     </fieldset>
+  );
+  if (!showLabel) return control;
+  return (
+    <div className={styles.labelled}>
+      <span id={labelId} className="t-body">
+        {label}
+      </span>
+      {control}
+    </div>
   );
 }

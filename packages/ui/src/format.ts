@@ -61,7 +61,7 @@ export function formatUserCode(code: string): string {
 
 export const DEFAULT_LOCALE = 'en-US';
 export const DEFAULT_TIME_ZONE = 'UTC';
-/** The cookie the browser writes its IANA time zone to on first load (design 4.3). */
+/** The cookie a signed-in reader's browser writes its IANA time zone to (design 4.3). */
 export const TIME_ZONE_COOKIE = 'tz';
 
 /** The first language of an `Accept-Language` header, if the runtime can format it; else en-US. */

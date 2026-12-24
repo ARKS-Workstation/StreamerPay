@@ -1,39 +1,156 @@
-import { Keycap } from '@sp/ui/components';
+import { creatorMail, lastAgreed } from '@sp/db';
+import { EMAIL_PAUSE_DAYS, switchIsOn, type PreferenceCategory } from '@sp/domain';
+import { ButtonLink, Keycap, PrivateText } from '@sp/ui/components';
+import { formatDate } from '@sp/ui/format';
+import { MOTION_COOKIE, motionFromCookie } from '@sp/ui/motion-setting';
+import { THEME_COOKIE, themeFromCookie } from '@sp/ui/theme';
+import { cookies } from 'next/headers';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
 
-import styles from '../../../dashboard-ui/dashboard.module.css';
+import pageStyles from '../../../dashboard-ui/dashboard.module.css';
+import { DisplaySettings } from '../../../dashboard-ui/display-settings';
+import { PauseEmails } from '../../../dashboard-ui/pause-emails';
 import { SHORTCUTS_ID } from '../../../dashboard-ui/places';
+import { SafeSetting } from '../../../dashboard-ui/safe-setting';
 import { SettingSwitch } from '../../../dashboard-ui/setting-switch';
-import { dashboardCreator, dashboardFrame } from '../../../lib/dashboard-viewer';
+import styles from '../../../dashboard-ui/settings.module.css';
+import { creatorTermsVersion } from '../../../lib/creator-terms';
+import { dashboardCreator, dashboardFrame, hidePrivate } from '../../../lib/dashboard-viewer';
+import { webSql } from '../../../lib/db';
+import { EMAIL_SWITCHES } from '../../../lib/email-switches';
+import { TERMS_PATH } from '../../../lib/join';
+import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
+import { readerDateContext } from '../../../lib/reader';
 
 export const metadata = privatePageMetadata('Settings');
 
-/** Dashboard Settings (plan 9.4, design 7.3). */
-export default async function SettingsPage() {
-  await dashboardCreator();
-  const { settings } = await dashboardFrame();
+/** The kinds of email a creator can turn off, those about their own streams first. */
+const MAIL: readonly PreferenceCategory[] = ['nudges', 'recaps', 'lead_mail'];
+
+function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <div className={styles.page}>
+    <section id={id} className={styles.part} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className="t-h4">
+        {title}
+      </h2>
+      <div className={styles.controls}>{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Dashboard Settings (plan 9.4, T32; design 7.3, 8.1, 8.2): how the site looks and moves, the
+ * keyboard, streamer-safe mode, our emails and their pause, the terms, and closing the account.
+ */
+export default async function SettingsPage() {
+  const creator = await dashboardCreator();
+  const now = new Date();
+  const [{ settings }, hide, mail, agreed, reader, cookieStore] = await Promise.all([
+    dashboardFrame(),
+    hidePrivate(),
+    creatorMail(webSql(), creator.creatorId, now),
+    lastAgreed(webSql(), creator.userId, 'creator'),
+    readerDateContext(),
+    cookies(),
+  ]);
+  const stopped = mail.suppression !== null && mail.suppression !== 'unsubscribe';
+  const address = (
+    <span className={styles.address}>
+      <PrivateText value={hide(mail.email)} label="Your email" />
+    </span>
+  );
+  return (
+    <div className={pageStyles.page}>
       <h1 className="t-h2">Settings</h1>
-      <section id={SHORTCUTS_ID} className={styles.section} aria-labelledby="shortcuts-title">
-        <h2 id="shortcuts-title" className="t-h4">
-          Keyboard
-        </h2>
-        <SettingSwitch
-          setting="shortcuts"
-          on={settings.shortcuts}
-          label="Keyboard shortcuts"
-          note={
-            settings.shortcuts ? (
-              <>
-                Press <Keycap>?</Keycap> on any dashboard page to see them.
-              </>
-            ) : (
-              'Off: no key does anything on its own.'
-            )
-          }
-        />
-      </section>
+      <div className={styles.list}>
+        <Part id="display" title="Display">
+          <DisplaySettings
+            theme={themeFromCookie(cookieStore.get(THEME_COOKIE)?.value)}
+            motion={motionFromCookie(cookieStore.get(MOTION_COOKIE)?.value)}
+          />
+          <p className={`t-body-sm ${styles.quiet}`}>
+            For this browser. Saved in a cookie for 1 year.
+          </p>
+        </Part>
+        <Part id={SHORTCUTS_ID} title="Keyboard">
+          <SettingSwitch
+            setting="shortcuts"
+            on={settings.shortcuts}
+            label="Keyboard shortcuts"
+            note={
+              settings.shortcuts ? (
+                <>
+                  Press <Keycap>?</Keycap> on any dashboard page to see them.
+                </>
+              ) : (
+                'Off: no key does anything on its own.'
+              )
+            }
+          />
+        </Part>
+        <Part id="streamer-safe" title="On stream">
+          <SafeSetting />
+          <SettingSwitch
+            setting="streamerSafeAuto"
+            on={settings.streamerSafeAuto}
+            label="Turn it on when I go live"
+            note="It stays on until you turn it off."
+          />
+        </Part>
+        <Part id="emails" title="Emails">
+          {stopped ? (
+            <>
+              <p className="t-body">
+                Email to {address} is stopped. We send nothing to it, receipts included.
+              </p>
+              <ButtonLink href={LEGAL_PLACES.contact.path}>Contact us to start again</ButtonLink>
+            </>
+          ) : (
+            <>
+              <p className="t-body">We write to {address}.</p>
+              {MAIL.map((category) => (
+                <SettingSwitch
+                  key={category}
+                  setting={category}
+                  on={switchIsOn(category, mail)}
+                  {...EMAIL_SWITCHES[category]}
+                />
+              ))}
+              <PauseEmails
+                days={EMAIL_PAUSE_DAYS}
+                until={mail.pausedUntil && formatDate(mail.pausedUntil, reader)}
+              />
+            </>
+          )}
+        </Part>
+        <Part id="terms" title="Terms">
+          {agreed ? (
+            <p className="t-body" data-agreed-terms="">
+              You agreed to the <Link href={LEGAL_PLACES.creator.path}>Creator Terms</Link>, version{' '}
+              <span data-version="">{agreed.version}</span>, on{' '}
+              <span data-agreed-on="">{formatDate(agreed.at, reader)}</span>.
+            </p>
+          ) : null}
+          {agreed && agreed.version !== creatorTermsVersion() ? (
+            <p className="t-body">
+              They have changed since. <Link href={TERMS_PATH}>Read the new version</Link>.
+            </p>
+          ) : null}
+          <p className="t-body">
+            The <Link href={LEGAL_PLACES.privacy.path}>Privacy Policy</Link> says what we keep about
+            you.
+          </p>
+        </Part>
+        <Part id="close-account" title="Close your account">
+          <p className="t-body">
+            Write to us and we’ll close it. Your sales so far still clear and get paid. New ones
+            earn nothing.
+          </p>
+          <ButtonLink href={LEGAL_PLACES.contact.path}>Ask us to close it</ButtonLink>
+        </Part>
+      </div>
     </div>
   );
 }

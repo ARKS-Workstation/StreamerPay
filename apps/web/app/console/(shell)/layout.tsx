@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import { ConsoleChrome } from '../../../chrome/console-chrome';
+import { ReaderTimeZone } from '../../../chrome/reader-time-zone';
 import { AccountBar } from '../../../console-ui/account-bar';
 import { PasskeyNotice } from '../../../console-ui/passkey-notice';
 import { requireConsoleViewer } from '../../../lib/console-viewer';
@@ -29,6 +30,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
       }
     >
       {children}
+      <ReaderTimeZone />
     </ConsoleChrome>
   );
 }

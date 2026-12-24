@@ -30,6 +30,7 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
     expect(await recipientState(app, 'fresh@example.com')).toEqual({
       suppression: null,
       preferences: { lead_mail: null, nudges: null, recaps: null },
+      paused: false,
     });
     expect((await recipientState(app, 'not an address')).suppression).toBe('manual');
   });
@@ -39,6 +40,7 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
     expect(await recipientState(app, 'mayaplays@gmail.com')).toEqual({
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: false },
+      paused: false,
     });
     const [lead] = await db.sql<{ status: string }[]>`
       SELECT status FROM leads WHERE email_normalized = 'mayaplays@gmail.com'
@@ -72,6 +74,7 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
     expect(await recipientState(app, 'maya.plays@gmail.com')).toEqual({
       suppression: 'unsubscribe',
       preferences: { lead_mail: false, nudges: false, recaps: true },
+      paused: false,
     });
     // The application cannot delete a choice, nor lift a suppression.
     await expect(app`DELETE FROM email_preferences`).rejects.toThrow(/permission denied/);

@@ -15,34 +15,39 @@ interface KindRule {
   /** The switch that turns it off; null for mail that has none. */
   category: PreferenceCategory | null;
   stream: MailStreamName;
+  /**
+   * Held back while a creator has paused their emails (T32): what we start ourselves. Not what
+   * someone asked for, such as the launch email, nor what goes to people who are no creator yet.
+   */
+  pausable: boolean;
 }
 
 /** Every kind of message we send, its switch and its sending stream (plan 3.7). */
 export const MESSAGE_KINDS = {
   /** E1-E3 (plan 11.2). */
-  lead: { category: 'lead_mail', stream: 'lead' },
+  lead: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** The notify-me launch email (plan 9.5). */
-  launch: { category: 'lead_mail', stream: 'lead' },
+  launch: { category: 'lead_mail', stream: 'lead', pausable: false },
   /** Playtest builds for eligible creators (T36). */
-  playtest_invite: { category: 'lead_mail', stream: 'lead' },
+  playtest_invite: { category: 'lead_mail', stream: 'lead', pausable: true },
   /** Agent nudges, the missing-link email included (plan 10.4, 11.4). */
-  nudge: { category: 'nudges', stream: 'transactional' },
+  nudge: { category: 'nudges', stream: 'transactional', pausable: true },
   /** Asking a creator to invite others (plan 12). */
-  invite_ask: { category: 'nudges', stream: 'transactional' },
+  invite_ask: { category: 'nudges', stream: 'transactional', pausable: true },
   /** After-stream recaps (plan 9.10). */
-  recap: { category: 'recaps', stream: 'transactional' },
+  recap: { category: 'recaps', stream: 'transactional', pausable: true },
   /** Purchase receipts and refund confirmations. */
-  receipt: { category: null, stream: 'transactional' },
+  receipt: { category: null, stream: 'transactional', pausable: false },
   /** Payout sent, first sale cleared, bank details needed. */
-  payout_notice: { category: null, stream: 'transactional' },
+  payout_notice: { category: null, stream: 'transactional', pausable: false },
   /** A sign-in code the person just asked for. */
-  sign_in_code: { category: null, stream: 'transactional' },
+  sign_in_code: { category: null, stream: 'transactional', pausable: false },
   /** A confirmation the person just asked for (double opt-in, a bank-detail change). */
-  confirm: { category: null, stream: 'transactional' },
+  confirm: { category: null, stream: 'transactional', pausable: false },
   /** Notices that protect the account, such as "your bank details changed" (plan 13). */
-  security_notice: { category: null, stream: 'transactional' },
+  security_notice: { category: null, stream: 'transactional', pausable: false },
   /** Founder alerts (plan 3.8). */
-  founder_alert: { category: null, stream: 'transactional' },
+  founder_alert: { category: null, stream: 'transactional', pausable: false },
 } as const satisfies Record<string, KindRule>;
 
 export type MessageKind = keyof typeof MESSAGE_KINDS;
@@ -77,13 +82,28 @@ export interface RecipientState {
   suppression: SuppressionReason | null;
   /** null or missing: the default, on. */
   preferences: Partial<Record<PreferenceCategory, boolean | null>>;
+  /** The address is a creator's who has paused their emails, and the pause is not over. */
+  paused?: boolean;
 }
+
+/** What a switch shows: the choice made, else the default, which is off after an unsubscribe. */
+export const switchIsOn = (
+  category: PreferenceCategory,
+  state: Pick<RecipientState, 'suppression' | 'preferences'>,
+): boolean => state.preferences[category] ?? state.suppression !== 'unsubscribe';
+
+/** How long one press of "Pause emails for 30 days" lasts (T32, design 7.3, 9.1). */
+export const EMAIL_PAUSE_DAYS = 30;
+
+/** When a pause that starts now ends. */
+export const pauseEnd = (now: Date): Date =>
+  new Date(now.getTime() + EMAIL_PAUSE_DAYS * 24 * 60 * 60 * 1000);
 
 export type SendDecision =
   | { send: true }
   | {
       send: false;
-      reason: Exclude<SuppressionReason, 'unsubscribe'> | 'unsubscribed' | 'opted_out';
+      reason: Exclude<SuppressionReason, 'unsubscribe'> | 'unsubscribed' | 'opted_out' | 'paused';
     };
 
 /** Whether a kind is commercial: it has a switch, and carries the unsubscribe link and header. */
@@ -94,6 +114,7 @@ export const isCommercial = (kind: MessageKind): boolean => MESSAGE_KINDS[kind].
  * - a bounce, complaint or manual suppression stops every kind;
  * - a switched-off kind stops;
  * - after an unsubscribe, a kind with a switch goes only if that switch was turned back on;
+ * - while a creator's pause lasts, nothing goes that we start ourselves (`pausable`);
  * - receipts, payout notices, requested codes and confirmations, security notices and founder
  *   alerts have no switch and go.
  */
@@ -109,5 +130,6 @@ export function sendPolicy(kind: MessageKind, state: RecipientState): SendDecisi
     return { send: false, reason: 'unsubscribed' };
   }
   if (choice === false) return { send: false, reason: 'opted_out' };
+  if (state.paused && MESSAGE_KINDS[kind].pausable) return { send: false, reason: 'paused' };
   return { send: true };
 }

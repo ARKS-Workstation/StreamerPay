@@ -1,4 +1,11 @@
-import { isCreatorLive, saveDashboardSetting, type SessionStore } from '@sp/db';
+import {
+  isCreatorLive,
+  pauseCreatorMail,
+  saveCreatorMailChoice,
+  saveDashboardSetting,
+  type SessionStore,
+} from '@sp/db';
+import { PREFERENCE_CATEGORIES, type PreferenceCategory } from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
@@ -14,7 +21,15 @@ export interface DashboardSettingsDeps {
 }
 
 const change = z.object({
-  setting: z.enum(['shortcuts', 'streamerSafe', 'streamerSafeAuto']),
+  setting: z.enum([
+    // How their dashboard behaves.
+    'shortcuts',
+    'streamerSafe',
+    'streamerSafeAuto',
+    // The kinds of email they get, and the pause of all of those (T32).
+    ...PREFERENCE_CATEGORIES,
+    'mailPaused',
+  ]),
   on: z.boolean(),
   /** For streamer-safe mode off while live: they held it for a second, or said so in a dialog. */
   sure: z.boolean().optional(),
@@ -22,6 +37,9 @@ const change = z.object({
 
 /** What `POST /dashboard/settings/save` takes. */
 export type SettingChange = z.infer<typeof change>;
+
+const isMailSwitch = (setting: SettingChange['setting']): setting is PreferenceCategory =>
+  (PREFERENCE_CATEGORIES as readonly string[]).includes(setting);
 
 /**
  * Saves one setting. Streamer-safe mode does not go off while they are live unless they are sure:
@@ -52,7 +70,10 @@ export function saveSettingRoute(
     ) {
       return errorResponse(request, 409, 'live', 'You’re live. Hold for 1 second to turn it off.');
     }
-    await saveDashboardSetting(sql, creator.creatorId, setting, on, now);
+    if (setting === 'mailPaused') await pauseCreatorMail(sql, creator.creatorId, on, now);
+    else if (isMailSwitch(setting)) {
+      await saveCreatorMailChoice(sql, creator.creatorId, setting, on, now);
+    } else await saveDashboardSetting(sql, creator.creatorId, setting, on, now);
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   };
 }

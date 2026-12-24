@@ -2,6 +2,7 @@ import { isPreLaunch } from '@sp/db';
 import { CodeChip, CopyField, ShortcutHint } from '@sp/ui/components';
 
 import styles from '../../dashboard-ui/dashboard.module.css';
+import { InviteCard } from '../../dashboard-ui/invite-card';
 import { gameKey, TAGGED_LINK_ID } from '../../dashboard-ui/places';
 import { TaggedLinkMaker } from '../../dashboard-ui/tagged-link-maker';
 import {
@@ -17,7 +18,7 @@ export const metadata = privatePageMetadata('Home');
 
 /**
  * Dashboard Home (plan 9.3, 9.4, design 7.3): the code, each game's link and the creator's own
- * page with it, and the maker of tagged links.
+ * page with it, the maker of tagged links, and the invite card.
  */
 export default async function DashboardHome() {
   const { code, handle } = await dashboardCreator();
@@ -89,6 +90,7 @@ export default async function DashboardHome() {
           games={games.map(({ slug, title }) => ({ slug, title }))}
         />
       </section>
+      <InviteCard />
     </div>
   );
 }

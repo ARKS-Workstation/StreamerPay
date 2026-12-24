@@ -110,3 +110,36 @@
   align-items: center;
   min-height: var(--sp-control-md);
 }
+
+/* A card: a surface and a line, with an icon in a tile beside its text. */
+.card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-space-16);
+  align-items: center;
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+@media (min-width: 768px) {
+  .card {
+    padding: var(--sp-space-24);
+  }
+}
+
+.cardText {
+  display: grid;
+  gap: var(--sp-space-4);
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: var(--sp-control-md);
+  height: var(--sp-control-md);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+  color: var(--sp-text-2);
+}

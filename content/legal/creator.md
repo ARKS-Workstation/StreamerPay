@@ -682,7 +682,7 @@ summary: The agreement between you and us when you promote our games with your c
 - (c) anything you do in the meantime, such as fixing the link, cancels one that is waiting;
 - (d) an invitation to a playtest does not count as a tip, and you can turn those off too.
 
-**26.4** You can pause tips with one click in Settings. Your Dashboard shows until when. Each tip and recap also has an unsubscribe link.
+**26.4** You can pause tips, recaps and playtest invitations for 30 days with one click in Settings. Your Dashboard shows until when. Each tip and recap also has an unsubscribe link.
 
 **26.5** Pausing or unsubscribing never affects your Code, your Commission or your payouts.
 

@@ -35,7 +35,7 @@ export default async function UnsubscribePage({
       <div className={styles.intro}>
         <h1 className="t-h2">Unsubscribe</h1>
         <p className={`t-body-lg ${styles.muted}`}>
-          Stop lead and launch mail, nudges and recaps to{' '}
+          Stop news, invitations, tips and recaps to{' '}
           <span className={styles.address}>{maskEmail(email)}</span>?
         </p>
       </div>

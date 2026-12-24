@@ -1,0 +1,113 @@
+import { sendPolicy } from '@sp/domain';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { creatorMail, pauseCreatorMail, saveCreatorMailChoice } from './creator-mail';
+import { recipientState, unsubscribeAddress } from './suppressions';
+import { useMigratedDatabase } from './test-helpers';
+
+/** A creator's email choices and pause (plan 9.4, T32) on a real database, as the app. */
+describe('a creator’s email choices', () => {
+  const db = useMigratedDatabase();
+  let app: postgres.Sql;
+  const NOW = new Date('2027-01-10T12:00:00Z');
+  const later = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+  let n = 0;
+
+  beforeAll(() => {
+    app = postgres(db.url, {
+      prepare: false,
+      max: 2,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+  });
+  afterAll(async () => {
+    await app.end({ timeout: 5 });
+  });
+
+  async function creator(): Promise<{ id: string; email: string }> {
+    n += 1;
+    const email = `maya.${n}@gmail.com`;
+    const [user] = await app<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${`maya${n}@gmail.com`})
+      RETURNING id
+    `;
+    const [row] = await app<{ id: string }[]>`
+      INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, ${`mail_${n}`})
+      RETURNING id
+    `;
+    return { id: row?.id ?? '', email };
+  }
+  const pauses = async (id: string) =>
+    (
+      await db.sql<{ at: Date; source: string }[]>`
+        SELECT occurred_at AS at, source FROM funnel_events
+        WHERE subject_id = ${id} AND event = 'creator.paused' ORDER BY occurred_at
+      `
+    ).map(({ at, source }) => [at.toISOString(), source]);
+
+  it('changes one kind at a time, and unsubscribing turns them all off', async () => {
+    const maya = await creator();
+    expect(await creatorMail(app, maya.id, NOW)).toEqual({
+      email: maya.email,
+      suppression: null,
+      preferences: { lead_mail: null, nudges: null, recaps: null },
+      pausedUntil: null,
+    });
+    await saveCreatorMailChoice(app, maya.id, 'nudges', false, NOW);
+    await saveCreatorMailChoice(app, maya.id, 'recaps', false, NOW);
+    await saveCreatorMailChoice(app, maya.id, 'recaps', true, NOW);
+    expect((await creatorMail(app, maya.id, NOW)).preferences).toEqual({
+      lead_mail: null,
+      nudges: false,
+      recaps: true,
+    });
+    const other = await creator();
+    expect((await creatorMail(app, other.id, NOW)).preferences.nudges).toBeNull();
+
+    await unsubscribeAddress(app, maya.email, { source: 'one_click', now: NOW });
+    expect(await creatorMail(app, maya.id, NOW)).toMatchObject({
+      suppression: 'unsubscribe',
+      preferences: { lead_mail: false, nudges: false, recaps: false },
+    });
+    // One turned back on here goes again, as from the page behind the unsubscribe link.
+    await saveCreatorMailChoice(app, maya.id, 'nudges', true, NOW);
+    expect(sendPolicy('nudge', await recipientState(app, maya.email, NOW))).toEqual({ send: true });
+    expect(sendPolicy('recap', await recipientState(app, maya.email, NOW)).send).toBe(false);
+  });
+
+  it('pauses for 30 days, for this creator, until the day itself (AT-44)', async () => {
+    const maya = await creator();
+    const other = await creator();
+    await pauseCreatorMail(app, maya.id, true, NOW);
+    expect((await creatorMail(app, maya.id, NOW)).pausedUntil).toEqual(later(30));
+
+    const decided = async (email: string, at: Date) =>
+      sendPolicy('nudge', await recipientState(app, email, at));
+    // By any spelling of the address, as every rule about an address.
+    for (const email of [maya.email, maya.email.replace('@', '+tips@')]) {
+      expect(await decided(email, later(29))).toEqual({ send: false, reason: 'paused' });
+    }
+    expect(await decided(other.email, NOW)).toEqual({ send: true });
+    expect(await decided(maya.email, later(30))).toEqual({ send: true });
+    expect((await creatorMail(app, maya.id, later(30))).pausedUntil).toBeNull();
+  });
+
+  it('counts a pause once, when it begins, and ends it on request', async () => {
+    const maya = await creator();
+    await pauseCreatorMail(app, maya.id, true, NOW);
+    await pauseCreatorMail(app, maya.id, true, later(1));
+    expect((await creatorMail(app, maya.id, later(1))).pausedUntil).toEqual(later(31));
+    expect(await pauses(maya.id)).toEqual([[NOW.toISOString(), 'dashboard']]);
+
+    await pauseCreatorMail(app, maya.id, false, later(2));
+    expect((await creatorMail(app, maya.id, later(2))).pausedUntil).toBeNull();
+    expect((await recipientState(app, maya.email, later(2))).paused).toBe(false);
+    await pauseCreatorMail(app, maya.id, true, later(3));
+    expect(await pauses(maya.id)).toHaveLength(2);
+    await expect(
+      pauseCreatorMail(app, '00000000-0000-7000-8000-000000000000', true, NOW),
+    ).rejects.toThrow('no such creator');
+  });
+});

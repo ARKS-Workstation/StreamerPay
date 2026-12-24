@@ -38,12 +38,18 @@ const NO_CHOICES: EmailPreferences = { lead_mail: null, nudges: null, recaps: nu
 export async function recipientState(
   sql: postgres.Sql | postgres.TransactionSql,
   email: string,
-): Promise<{ suppression: SuppressionReason | null; preferences: EmailPreferences }> {
+  now: Date = new Date(),
+): Promise<{
+  suppression: SuppressionReason | null;
+  preferences: EmailPreferences;
+  /** The address is a creator's whose pause (`creators.paused_until`, T32) is not over. */
+  paused: boolean;
+}> {
   let normalized: string;
   try {
     normalized = normalizeEmail(email);
   } catch {
-    return { suppression: 'manual', preferences: NO_CHOICES };
+    return { suppression: 'manual', preferences: NO_CHOICES, paused: false };
   }
   const [row] = await sql<
     {
@@ -51,9 +57,15 @@ export async function recipientState(
       lead_mail: boolean | null;
       nudges: boolean | null;
       recaps: boolean | null;
+      paused: boolean;
     }[]
   >`
-    SELECT s.reason, p.lead_mail, p.nudges, p.recaps
+    SELECT s.reason, p.lead_mail, p.nudges, p.recaps,
+           EXISTS (
+             SELECT 1 FROM users u JOIN creators c ON c.user_id = u.id
+             WHERE u.email_normalized = a.email_normalized AND u.deleted_at IS NULL
+               AND c.paused_until > ${now}
+           ) AS paused
     FROM (SELECT ${normalized}::text AS email_normalized) a
     LEFT JOIN suppressions s USING (email_normalized)
     LEFT JOIN email_preferences p USING (email_normalized)
@@ -65,6 +77,7 @@ export async function recipientState(
       nudges: row?.nudges ?? null,
       recaps: row?.recaps ?? null,
     },
+    paused: row?.paused ?? false,
   };
 }
 

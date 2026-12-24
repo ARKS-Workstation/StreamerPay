@@ -133,6 +133,8 @@ export function Dialog({
  */
 export function ConfirmDialog({
   trigger,
+  open: shown,
+  onOpenChange,
   title,
   description,
   restatement,
@@ -141,7 +143,10 @@ export function ConfirmDialog({
   destructive = false,
   onConfirm,
 }: {
-  trigger: ReactNode;
+  /** What opens it; without one, `open` and `onOpenChange` do. */
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   description?: ReactNode;
   /** Exactly what happens, for a destructive confirm. */
@@ -152,9 +157,16 @@ export function ConfirmDialog({
   destructive?: boolean;
   onConfirm: () => void | Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = shown ?? own;
+  const setOpen = (next: boolean) => {
+    setOwn(next);
+    onOpenChange?.(next);
+  };
   const [busy, setBusy] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
+  /** Where the keyboard was, to go back to when no trigger opened the dialog. */
+  const before = useRef<HTMLElement>(null);
   const confirm = async () => {
     setBusy(true);
     try {
@@ -166,15 +178,17 @@ export function ConfirmDialog({
   };
   return (
     <RadixDialog.Root open={open} onOpenChange={(next) => !busy && setOpen(next)}>
-      <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger>
+      {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
       <Layer
         title={title}
         description={description}
         onOpenAutoFocus={(event) => {
+          before.current = document.activeElement as HTMLElement | null;
           if (!destructive) return;
           event.preventDefault();
           cancel.current?.focus();
         }}
+        {...(trigger ? {} : { returnFocus: before })}
       >
         {restatement ? <p className={`t-body ${styles.restatement}`}>{restatement}</p> : null}
         <div className={styles.footer}>

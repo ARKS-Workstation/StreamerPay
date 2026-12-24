@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { formatDate } from '@sp/ui/format';
 import { typeScale } from '@sp/ui/tokens';
 
+import { dashboardOf, newCreator } from './support/creator';
+
 /** Fonts, the type scale and date formatting (design 4, 12.2). */
 
 test('serves both families from our own domain, within four font files', async ({ page }) => {
@@ -101,13 +103,15 @@ for (const [locale, timezoneId] of [
   test(`writes the browser's zone to the tz cookie and dates follow it (${locale}, ${timezoneId})`, async ({
     browser,
   }) => {
-    const context = await browser.newContext({ locale, timezoneId });
-    const page = await context.newPage();
+    const page = await dashboardOf(browser, await newCreator(), { locale, timezoneId });
+    const context = page.context();
+    const zone = async () => (await context.cookies()).find((c) => c.name === 'tz')?.value;
+    // The dashboard remembers it; a page anyone can open does not.
+    await page.goto('/dev/design', { waitUntil: 'networkidle' });
+    expect(await zone()).toBeUndefined();
+    await page.goto('/dashboard');
+    await expect.poll(zone).toBe(timezoneId);
     await page.goto('/dev/design');
-    await expect
-      .poll(async () => (await context.cookies()).find((c) => c.name === 'tz')?.value)
-      .toBe(timezoneId);
-    await page.reload();
     // 03:00 UTC on 12 Jan 2027 is still 11 Jan in Los Angeles.
     const expected = formatDate(new Date('2027-01-12T03:00:00Z'), { locale, timeZone: timezoneId });
     await expect(page.locator('[data-sample="date"]')).toHaveText(expected);

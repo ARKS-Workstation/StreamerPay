@@ -43,8 +43,11 @@ interface SafeControl {
   /** A hold is under way: the bar fills. */
   holding: boolean;
   turnOn: () => void;
-  /** `sure`: held for a second, or said so in a dialog. Without it, it stays on while live. */
-  turnOff: (sure: boolean) => void;
+  /**
+   * `sure`: held for a second, or said so in a dialog. Without it, it stays on while live, and
+   * `whenLive` takes over when only the server knew that they are; it explains the hold if not.
+   */
+  turnOff: (sure: boolean, whenLive?: () => void) => void;
   startHold: () => void;
   /** Lets go. True when that ended a hold too early. */
   endHold: () => boolean;
@@ -126,7 +129,7 @@ export function StreamerSafeControl({
         });
       });
     };
-    const turnOff = (sure: boolean) => {
+    const turnOff = (sure: boolean, whenLive: () => void = explain) => {
       wanted.current = false;
       void save(false, sure).then((saved) => {
         // Turned on again while this was under way.
@@ -142,7 +145,7 @@ export function StreamerSafeControl({
         wanted.current = true;
         if (saved.code === 'live') {
           setLive(true);
-          explain();
+          whenLive();
           return;
         }
         toast({ tone: 'danger', title: 'Streamer-safe is still on.', body: saved.message });

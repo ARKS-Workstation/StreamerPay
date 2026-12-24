@@ -6,11 +6,14 @@
 export { canonicalEmail, normalizeEmail } from './email';
 export { CsvError, parseCsv, type CsvRecord } from './csv';
 export {
+  EMAIL_PAUSE_DAYS,
   isCommercial,
   MESSAGE_KINDS,
   STORED_MESSAGE_KIND,
+  pauseEnd,
   PREFERENCE_CATEGORIES,
   sendPolicy,
+  switchIsOn,
   type MailStreamName,
   type MessageKind,
   type StoredMessageKind,

@@ -1,4 +1,10 @@
-import { createSessionStore, dashboardSettings, migrate, type SessionStore } from '@sp/db';
+import {
+  createSessionStore,
+  creatorMail,
+  dashboardSettings,
+  migrate,
+  type SessionStore,
+} from '@sp/db';
 import { SESSION_COOKIE_NAME } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -106,5 +112,34 @@ describe('saving a dashboard setting', () => {
     await safe({ on: true });
     await db.sql`UPDATE live_status SET is_live = false WHERE creator_id = ${maya.id}`;
     expect(await safe({ on: false })).toBe(204);
+  });
+
+  it('turns kinds of email on and off, and pauses them for 30 days (T32)', async () => {
+    const maya = await someone('creator');
+    const set = async (setting: string, on: boolean) => {
+      expect((await change(maya.cookie, { setting, on })).status).toBe(204);
+      const { preferences, pausedUntil } = await creatorMail(app, maya.id, NOW);
+      return { preferences, pausedUntil };
+    };
+    const none = { lead_mail: null, nudges: null, recaps: null };
+    expect(await set('nudges', false)).toEqual({
+      preferences: { ...none, nudges: false },
+      pausedUntil: null,
+    });
+    expect(await set('mailPaused', true)).toEqual({
+      preferences: { ...none, nudges: false },
+      pausedUntil: new Date('2027-02-09T12:00:00Z'),
+    });
+    expect((await set('nudges', true)).pausedUntil).not.toBeNull();
+    expect(await set('mailPaused', false)).toEqual({
+      preferences: { ...none, nudges: true },
+      pausedUntil: null,
+    });
+    // How the dashboard behaves is another matter.
+    expect(await dashboardSettings(app, maya.id)).toEqual({
+      shortcuts: true,
+      streamerSafe: false,
+      streamerSafeAuto: true,
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { agreeToTerms, type SessionStore } from '@sp/db';
+import { agreeToTerms, saveCreatorMailChoice, type SessionStore } from '@sp/db';
 import { JOIN_PATH } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -45,8 +45,9 @@ export function creatorTermsRoutes(getDeps: () => CreatorTermsDeps = webDeps) {
     /**
      * POST `version`: the creator pressed "I agree" under that version. If another one has come
      * out since the page was opened, nothing is recorded and they are shown the new one: nobody
-     * agrees to a text that was not on their screen. The proxy has already refused a post from
-     * another origin (CSRF).
+     * agrees to a text that was not on their screen. `tips` is there when the page asked whether
+     * we may send them tips, and holds "on" when they left that ticked (Creator Terms 26.3). The
+     * proxy has already refused a post from another origin (CSRF).
      */
     agree: async (request: Request): Promise<Response> => {
       const form = await readFormBody(request, 1024);
@@ -57,11 +58,22 @@ export function creatorTermsRoutes(getDeps: () => CreatorTermsDeps = webDeps) {
       if (creator.code === null) return to(CHANNEL_CHECK_PATH);
       const version = deps.version();
       if (form.value.get('version') !== version) return to(TERMS_PATH);
+      const now = (deps.clock ?? (() => new Date()))();
+      const tips = form.value.getAll('tips');
+      if (tips.length > 0) {
+        await saveCreatorMailChoice(
+          deps.sql,
+          creator.creatorId,
+          'nudges',
+          tips.includes('on'),
+          now,
+        );
+      }
       const added = await agreeToTerms(deps.sql, {
         userId: creator.userId,
         document: 'creator',
         version,
-        now: (deps.clock ?? (() => new Date()))(),
+        now,
       });
       requestLogger(request.headers).info(
         { event: 'terms.agreed', version, added, again: creator.agreedTerms.length > 0 },

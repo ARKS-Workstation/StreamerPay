@@ -444,10 +444,10 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 | Email                                                  | Who gets it                              | Limit                                         | Switch               |
 | ------------------------------------------------------ | ---------------------------------------- | --------------------------------------------- | -------------------- |
-| Invitations to join                                    | Streamers who filled in our form         | 3 in total                                    | Lead and launch mail |
-| Launch email                                           | People who confirmed a notify-me sign-up | 1 per Game                                    | Lead and launch mail |
-| Playtest invitation                                    | Creators who can get playtest builds     | When a playtest opens                         | Lead and launch mail |
-| Tips: link fixes, ideas and reminders to invite others | Creators                                 | 1 every 14 days, and never while you are live | Nudges               |
+| Invitations to join                                    | Streamers who filled in our form         | 3 in total                                    | News and invitations |
+| Launch email                                           | People who confirmed a notify-me sign-up | 1 per Game                                    | News and invitations |
+| Playtest invitation                                    | Creators who can get playtest builds     | When a playtest opens                         | News and invitations |
+| Tips: link fixes, ideas and reminders to invite others | Creators                                 | 1 every 14 days, and never while you are live | Tips                 |
 | Recap after a stream                                   | Creators                                 | 1 a day                                       | Recaps               |
 | Receipts and refund messages                           | Buyers                                   | One per event                                 | None                 |
 | Sign-in codes and confirmations you asked for          | Buyers, Creators and notify-me sign-ups  | When you ask                                  | None                 |
@@ -461,7 +461,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 - (b) Use the unsubscribe button that your email app shows.
 - (c) Reply with "unsubscribe", "stop" or "remove me".
 - (d) Turn single kinds on or off on the email settings page behind the unsubscribe link, or in your dashboard.
-- (e) Creators can pause our tips with one click.
+- (e) Creators can pause tips, recaps and playtest invitations for 30 days with one click.
 
 **17.3** The unsubscribe link and the button in your email app take effect within 1 minute. If you reply instead, it takes effect when we have handled your reply, at the latest 3 days after it reaches us. An email that is already on its way can still arrive.
 

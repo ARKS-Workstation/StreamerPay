@@ -57,6 +57,13 @@
   transition: border-color var(--sp-dur-s) var(--sp-ease-standard);
 }
 
+/* A new theme: the page cross-fades to its colours. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--sp-dur-m);
+  animation-timing-function: var(--sp-ease-standard);
+}
+
 /* Fades, for exits and anything that only appears. */
 @keyframes sp-fade-in {
   from {

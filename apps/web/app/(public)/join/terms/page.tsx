@@ -1,4 +1,5 @@
-import { JOIN_PATH } from '@sp/domain';
+import { creatorMail } from '@sp/db';
+import { JOIN_PATH, switchIsOn } from '@sp/domain';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -6,6 +7,7 @@ import { redirect } from 'next/navigation';
 import { TermsStep } from '../../../../join-ui/terms-step';
 import { currentCreator } from '../../../../lib/creator';
 import { nextStep } from '../../../../lib/creator-terms';
+import { webSql } from '../../../../lib/db';
 import { TERMS_PATH } from '../../../../lib/join';
 import { legalText } from '../../../../lib/legal';
 import styles from '../join.module.css';
@@ -26,9 +28,15 @@ export default async function TermsPage() {
   const terms = legalText('creator');
   const step = nextStep(creator, terms.version);
   if (creator.code === null || step !== TERMS_PATH) redirect(step);
+  const mail = await creatorMail(webSql(), creator.creatorId, new Date());
   return (
     <div className={styles.column}>
-      <TermsStep code={creator.code} terms={terms} again={creator.agreedTerms.length > 0} />
+      <TermsStep
+        code={creator.code}
+        terms={terms}
+        again={creator.agreedTerms.length > 0}
+        tips={switchIsOn('nudges', mail)}
+      />
     </div>
   );
 }

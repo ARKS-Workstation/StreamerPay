@@ -1,6 +1,7 @@
-import { Banner, Button, CodeChip } from '@sp/ui/components';
+import { Banner, Button, Checkbox, CodeChip } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { EMAIL_SWITCHES } from '../lib/email-switches';
 import { LEGAL_PLACES, writtenDay } from '../lib/legal';
 import type { LegalDocument } from '../lib/legal-document';
 import styles from './terms-step.module.css';
@@ -11,18 +12,22 @@ export const AGREE_PATH = '/join/terms/agree';
 
 /**
  * The last step of signing up (plan 9.1, design 7.3): the creator's new code, the terms in five
- * lines, "I agree". A creator who agreed to an earlier version is told the terms changed instead;
- * their code is nothing new, so it is not revealed again.
+ * lines, whether we may send tips (Creator Terms 26.3), "I agree". A creator who agreed to an
+ * earlier version is told the terms changed instead; their code is nothing new, so it is not
+ * revealed again, and what they chose about tips stands.
  */
 export function TermsStep({
   code,
   terms,
   again,
+  tips,
 }: {
   code: string;
   terms: LegalDocument;
   /** They agreed to an earlier version. */
   again: boolean;
+  /** Whether tips are on for their address now. */
+  tips: boolean;
 }) {
   return (
     <div className={styles.step}>
@@ -69,6 +74,19 @@ export function TermsStep({
       </section>
       <form method="post" action={AGREE_PATH} className={styles.agree}>
         <input type="hidden" name="version" value={terms.version} />
+        {again ? null : (
+          <>
+            {/* A form leaves out a box that is not ticked: this says it was there. */}
+            <input type="hidden" name="tips" value="asked" />
+            <Checkbox
+              name="tips"
+              value="on"
+              defaultChecked={tips}
+              label={`Email me ${EMAIL_SWITCHES.nudges.label.toLowerCase()}`}
+              note={`${EMAIL_SWITCHES.nudges.note} You can change this in Settings.`}
+            />
+          </>
+        )}
         <Button type="submit" variant="primary" size="lg">
           I agree
         </Button>

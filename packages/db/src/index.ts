@@ -17,6 +17,12 @@ export {
   type DashboardSettings,
 } from './dashboard-settings';
 export {
+  creatorMail,
+  pauseCreatorMail,
+  saveCreatorMailChoice,
+  type CreatorMail,
+} from './creator-mail';
+export {
   creatorLedgerFigures,
   IdempotencyConflictError,
   insertEntryGroup,
@@ -255,7 +261,7 @@ export {
   type ProvedChannel,
   type SignedInCreator,
 } from './sign-in';
-export { agreedVersions, agreeToTerms, type AgreedDocument } from './terms';
+export { agreedVersions, agreeToTerms, lastAgreed, type AgreedDocument } from './terms';
 export {
   CHANNEL_CHECK_DAYS,
   dropChannelCheck,

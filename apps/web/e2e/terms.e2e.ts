@@ -84,11 +84,17 @@ test('a Twitch sign-up shows the code and the terms, and ends on the dashboard',
   await page.goto('/dashboard');
   await page.waitForURL(onPath('/join/terms'));
 
-  // By keyboard alone: the code's button, the terms, "I agree".
+  // By keyboard alone: the code's button, the terms, the tips they say no to, "I agree".
   const version = await versionOn(page);
   await chip(page).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Read the full terms' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const tips = page.getByRole('checkbox', { name: 'Email me tips' });
+  await expect(tips).toBeFocused();
+  await expect(tips).toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(tips).not.toBeChecked();
   await page.keyboard.press('Tab');
   await expect(agree(page)).toBeFocused();
   await page.keyboard.press('Enter');
@@ -96,6 +102,9 @@ test('a Twitch sign-up shows the code and the terms, and ends on the dashboard',
   await expectDashboard(page, code);
   await expectNoAxeViolations(page);
   expect(await agreements(who.id)).toEqual([{ document: 'creator', version }]);
+  await page.goto('/dashboard/settings');
+  await expect(page.getByRole('switch', { name: 'Tips' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Recaps' })).toBeChecked();
 
   // Every step of the sign-up is over.
   for (const done of ['/join/terms', '/join/channel']) {

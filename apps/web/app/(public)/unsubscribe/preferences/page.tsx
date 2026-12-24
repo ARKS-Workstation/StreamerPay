@@ -1,10 +1,11 @@
 import { recipientState } from '@sp/db';
-import { maskEmail, type PreferenceCategory } from '@sp/domain';
+import { maskEmail, PREFERENCE_CATEGORIES, switchIsOn } from '@sp/domain';
 import { Button, ButtonLink, Switch } from '@sp/ui/components';
 import { CircleCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 
 import { webSql } from '../../../../lib/db';
+import { EMAIL_SWITCHES } from '../../../../lib/email-switches';
 import { tokenParam, unsubscribeEmail } from '../../../../lib/unsubscribe';
 import { InvalidLink } from '../invalid-link';
 import styles from '../unsubscribe.module.css';
@@ -13,17 +14,6 @@ export const metadata: Metadata = {
   title: 'Email preferences · StreamerPay',
   robots: { index: false, follow: false },
 };
-
-/** The switches (design 7.3), in the order the page shows them. */
-const SWITCHES: { name: PreferenceCategory; label: string; note: string }[] = [
-  {
-    name: 'lead_mail',
-    label: 'Lead and launch mail',
-    note: 'Invitations, launch news and playtest builds.',
-  },
-  { name: 'nudges', label: 'Nudges', note: 'Reminders about your code, links and invites.' },
-  { name: 'recaps', label: 'Recaps', note: 'How a stream went, after it ends.' },
-];
 
 /**
  * Email preferences (plan 3.7, 11.2; design 7.3), reached by the same signed link. After an
@@ -62,10 +52,12 @@ export default async function PreferencesPage({
     );
   }
 
-  // What each switch means now: a choice made, or the default (off after an unsubscribe).
-  const on = (name: PreferenceCategory): boolean =>
-    preferences[name] ?? suppression !== 'unsubscribe';
-  const allOff = SWITCHES.every(({ name }) => !on(name));
+  const switches = PREFERENCE_CATEGORIES.map((name) => ({
+    name,
+    ...EMAIL_SWITCHES[name],
+    on: switchIsOn(name, { suppression, preferences }),
+  }));
+  const allOff = switches.every(({ on }) => !on);
   const saved = params.saved === '1';
 
   return (
@@ -80,8 +72,8 @@ export default async function PreferencesPage({
           <legend className={`t-label ${styles.legend}`}>
             Mail to <span className={styles.address}>{masked}</span>
           </legend>
-          {SWITCHES.map(({ name, label, note }) => (
-            <Switch key={name} name={name} label={label} note={note} defaultChecked={on(name)} />
+          {switches.map(({ name, label, note, on }) => (
+            <Switch key={name} name={name} label={label} note={note} defaultChecked={on} />
           ))}
         </fieldset>
         <div className={styles.actions}>
