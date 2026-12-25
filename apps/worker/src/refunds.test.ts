@@ -282,9 +282,7 @@ describe('the money of a sale goes back (plan 5.5, Refund Policy 9 and 11)', () 
       await shop.sql`
         UPDATE refunds SET status = 'failed' WHERE stripe_refund_id = ${refund.id}
       `;
-      expect(await shop.post()).toMatchObject([
-        { status: 'refused', detail: expect.stringMatching(/no refund that went out/) },
-      ]);
+      expect(await shop.post()).toMatchObject([{ status: 'cancelled' }]);
       expect(shop.outbox.sent).toEqual([]);
       expect(await standing(order)).toMatchObject({ mails: ['receipt', 'refund'] });
     });

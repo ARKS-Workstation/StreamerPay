@@ -66,9 +66,9 @@ export const refundTemplate = ({ assetsOrigin }: OrderMailSettings): MessageTemp
   kind: 'receipt',
   render: async (message, { sql, company, origin }) => {
     const refund = await refundMail(sql, message.id);
-    if (refund?.status !== 'arrived') {
-      throw new RenderRefused('it is about no refund that went out');
-    }
+    if (!refund) throw new RenderRefused('it is about no refund');
+    // The bank sent it back before the email went, which another one tells of.
+    if (refund.status !== 'arrived') return null;
     const email = createElement(RefundEmail, {
       company,
       origin,

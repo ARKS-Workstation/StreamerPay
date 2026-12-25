@@ -303,10 +303,10 @@ describe('a sale whose money went back (plan 5.5)', () => {
       await sales.refund(order);
       let settled: ReturnType<typeof sales.settle> | undefined;
       await sales.sql.begin(async (tx) => {
-        await tx`UPDATE payouts SET status = 'exported' WHERE id = ${payout}`;
+        await tx`UPDATE payouts SET status = 'exported', exported_at = now() WHERE id = ${payout}`;
         await tx`
-          UPDATE payout_batches SET status = 'exported', exported_at = now(),
-            file_sha256 = ${'e'.repeat(64)}
+          UPDATE payout_batches SET status = 'exported', exported_at = now(), provider = 'bank_file',
+            file_format = 'csv-1', provider_reference = ${`1:${'e'.repeat(64)}`}
           WHERE id = (SELECT batch_id FROM payouts WHERE id = ${payout})
         `;
         settled = sales.settle(order);
