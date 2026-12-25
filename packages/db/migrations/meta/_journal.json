@@ -605,6 +605,13 @@
       "breakpoints": true
     },
     {
+      "idx": 106,
+      "version": "7",
+      "when": 1798008750000,
+      "tag": "0106_milestones_shown",
+      "breakpoints": true
+    },
+    {
       "idx": 110,
       "version": "7",
       "when": 1798010000000,

@@ -1050,3 +1050,12 @@ export {
   type BatchStatus,
   type OrderHit,
 } from './console-search';
+export {
+  creatorMilestones,
+  markMilestonesShown,
+  MILESTONES,
+  milestoneMoney,
+  type Milestone,
+  type MilestoneMoney,
+  type MilestoneName,
+} from './milestones';

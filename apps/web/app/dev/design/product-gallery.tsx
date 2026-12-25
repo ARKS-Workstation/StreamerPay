@@ -6,6 +6,7 @@ import {
   CopyBlock,
   CopyField,
   DataTable,
+  MilestoneCard,
   Money,
   MoneyStateChip,
   StreamerSafeProvider,
@@ -14,7 +15,7 @@ import {
   type MoneyState,
   type SortDirection,
 } from '@sp/ui/components';
-import { EyeOff } from 'lucide-react';
+import { CircleCheck, EyeOff, LockOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import styles from './design.module.css';
@@ -145,6 +146,29 @@ export function ProductGallery({ theme }: { theme: string }) {
           }
         />
         <SalesTable theme={theme} />
+        <div className={styles.row}>
+          <MilestoneCard
+            icon={CircleCheck}
+            title="First sale cleared."
+            onClose={() => undefined}
+            stays
+          >
+            <Money cents={1270n} /> is yours. GG.
+          </MilestoneCard>
+          <MilestoneCard
+            icon={LockOpen}
+            title="3 at once."
+            action={
+              <a href="#layers-title" className="sp-tap">
+                See your unlocks
+              </a>
+            }
+            onClose={() => undefined}
+            stays
+          >
+            Your link is live. Invites unlocked. First sale.
+          </MilestoneCard>
+        </div>
       </div>
     </StreamerSafeProvider>
   );

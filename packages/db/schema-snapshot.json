@@ -531,10 +531,12 @@
         "shortcuts bool not null default true",
         "streamer_safe bool not null default false",
         "streamer_safe_auto bool not null default true",
-        "updated_at timestamptz not null default now()"
+        "updated_at timestamptz not null default now()",
+        "milestones_shown _text not null default '{}'::text[]"
       ],
       "constraints": [
         "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "dashboard_settings_milestones_shown_check: CHECK (((array_position(milestones_shown, NULL::text) IS NULL) AND (cardinality(milestones_shown) <= 20)))",
         "dashboard_settings_pkey: PRIMARY KEY (creator_id)"
       ],
       "indexes": [

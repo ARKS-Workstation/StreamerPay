@@ -1,4 +1,4 @@
-import { isPreLaunch, notifyCounts, takenOffPage, youTubeState } from '@sp/db';
+import { creatorMilestones, isPreLaunch, notifyCounts, takenOffPage, youTubeState } from '@sp/db';
 import { CodeChip, CopyField, ShortcutHint } from '@sp/ui/components';
 import { formatDate } from '@sp/ui/format';
 import Link from 'next/link';
@@ -7,6 +7,7 @@ import styles from '../../dashboard-ui/dashboard.module.css';
 import { FixLinks } from '../../dashboard-ui/fix-links';
 import { InviteCard } from '../../dashboard-ui/invite-card';
 import { LatestContent } from '../../dashboard-ui/latest-content';
+import { Unlocks } from '../../dashboard-ui/milestones';
 import { NotifyCounts } from '../../dashboard-ui/notify-counts';
 import { PageNotice } from '../../dashboard-ui/page-notice';
 import { gameKey, TAGGED_LINK_ID } from '../../dashboard-ui/places';
@@ -25,6 +26,7 @@ import { webCompany, webPublicOrigin } from '../../lib/env';
 import { fixLinkCards } from '../../lib/fix-links';
 import { creatorInvite } from '../../lib/invites';
 import { privatePageMetadata } from '../../lib/metadata';
+import { unlockRows } from '../../lib/milestones';
 import { takenDownWords } from '../../lib/page-takedowns';
 import { readerDateContext } from '../../lib/reader';
 
@@ -36,21 +38,24 @@ const LATEST = 3;
 /**
  * Dashboard Home (plan 9.3, 9.4, design 7.3): the links that are missing (10.4), a YouTube channel
  * that was dropped, the code, each game's link and the creator's own page with it, the maker of
- * tagged links, the notify-me counters, their latest streams and videos, and the invite card.
+ * tagged links, the notify-me counters, their latest streams and videos, the invite card, and what
+ * they have reached so far (11.7).
  */
 export default async function DashboardHome() {
   const { creatorId, code, handle } = await dashboardCreator();
-  const [fixLinks, youtube, games, counts, latest, invite, off, dates, hide] = await Promise.all([
-    fixLinkCards(creatorId),
-    youTubeState(webSql(), { creatorId, now: new Date() }),
-    dashboardGames(),
-    notifyCounts(webSql(), creatorId),
-    contentRows({ creatorId, code, handle }, { limit: LATEST }),
-    creatorInvite({ creatorId, code }),
-    takenOffPage(webSql(), creatorId),
-    readerDateContext(),
-    hidePrivate(),
-  ]);
+  const [fixLinks, youtube, games, counts, latest, invite, milestones, off, dates, hide] =
+    await Promise.all([
+      fixLinkCards(creatorId),
+      youTubeState(webSql(), { creatorId, now: new Date() }),
+      dashboardGames(),
+      notifyCounts(webSql(), creatorId),
+      contentRows({ creatorId, code, handle }, { limit: LATEST }),
+      creatorInvite({ creatorId, code }),
+      creatorMilestones(webSql(), creatorId),
+      takenOffPage(webSql(), creatorId),
+      readerDateContext(),
+      hidePrivate(),
+    ]);
   const origin = webPublicOrigin();
   return (
     <div className={styles.page}>
@@ -142,6 +147,7 @@ export default async function DashboardHome() {
       <NotifyCounts counts={counts} />
       <LatestContent rows={latest.rows} dates={dates} />
       <InviteCard invite={invite} />
+      <Unlocks rows={unlockRows(milestones, { code, dates })} />
     </div>
   );
 }

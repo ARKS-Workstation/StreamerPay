@@ -290,7 +290,11 @@ export async function touchTargets(page: Page): Promise<string[]> {
     const targets = document.querySelectorAll<HTMLElement>(
       'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="switch"], [role="tab"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="combobox"]',
     );
+    // It lies over the page for some seconds, and a tap closes it: what is under it is measured as
+    // if it had gone.
+    const card = document.querySelector<HTMLElement>('[data-milestone-card]');
     for (const el of targets) {
+      if (card) card.style.pointerEvents = card.contains(el) ? '' : 'none';
       if (!el.checkVisibility({ visibilityProperty: true })) continue;
       if (el.closest('[aria-hidden="true"], [inert]')) continue;
       const inText =
@@ -327,6 +331,7 @@ export async function touchTargets(page: Page): Promise<string[]> {
           `${name(el)} is ${Math.min(width, 44)} by ${Math.min(height, 44)}px to a finger`,
         );
     }
+    if (card) card.style.pointerEvents = '';
     return wrong;
   });
 }
