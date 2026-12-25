@@ -15,7 +15,7 @@ import { DisplaySettings } from '../../../dashboard-ui/display-settings';
 import { CLOSE_ACCOUNT_ID } from '../../../dashboard-ui/places';
 import { Part } from '../../../dashboard-ui/settings-part';
 import settings from '../../../dashboard-ui/settings.module.css';
-import { currentCreator, hasDashboard } from '../../../lib/creator';
+import { creatorBehind, hasDashboard } from '../../../lib/creator';
 import { hidePrivate } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
 import { emailSignInStart } from '../../../lib/email-sign-in';
@@ -47,7 +47,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const sql = webSql();
   const [address, creator, closing, hide, cookieStore] = await Promise.all([
     accountEmail(sql, session.userId),
-    currentCreator(from),
+    creatorBehind(from),
     closingChoice(sql, session.userId, new Date()),
     hidePrivate(),
     cookies(),
@@ -88,7 +88,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             <p className={`t-body-sm ${settings.quiet}`}>
               Fraud checks aren’t in it. <Link href={LEGAL_PLACES.contact.path}>Write to us</Link>{' '}
               if you want those too.
-              {streams ? ' What you do as a streamer has a file of its own, in your dashboard.' : ''}
+              {streams
+                ? ' What you do as a streamer has a file of its own, in your dashboard.'
+                : ''}
             </p>
           </Part>
           <Part id="sign-out" title="Sign out">
@@ -106,8 +108,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             {streams ? (
               <>
                 <p className="t-body">
-                  You stream with us too. In your dashboard’s Settings you can delete your account, or
-                  close the creator side of it and keep your games.
+                  You stream with us too. In your dashboard’s Settings you can delete your account,
+                  or close the creator side of it and keep your games.
                 </p>
                 <ButtonLink href={`/dashboard/settings#${CLOSE_ACCOUNT_ID}`}>
                   Open your settings
@@ -116,13 +118,13 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             ) : closing.account ? (
               <>
                 <p className="t-body">
-                  Your library closes, and you can’t get your games back, even with the same address. A
-                  computer that’s already activated can play on until its offline time is over,{' '}
-                  {LICENCE_TOKEN_DAYS} days at most.
+                  Your library closes, and you can’t get your games back, even with the same
+                  address. A computer that’s already activated can play on until its offline time is
+                  over, {LICENCE_TOKEN_DAYS} days at most.
                 </p>
                 <p className="t-body">
-                  If you may want a <Link href={helpPath('refunds')}>refund</Link>, ask for it first.
-                  Deleting your account doesn’t ask for one.
+                  If you may want a <Link href={helpPath('refunds')}>refund</Link>, ask for it
+                  first. Deleting your account doesn’t ask for one.
                 </p>
                 <DeleteAccount titles={closing.titles} waits={closing.waits} />
               </>

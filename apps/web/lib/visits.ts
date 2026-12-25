@@ -18,7 +18,7 @@ import {
 import type postgres from 'postgres';
 
 import { requestClientIp } from './client-ip';
-import { currentCreator } from './creator';
+import { creatorBehind } from './creator';
 import type { FollowedLink } from './creator-code';
 import { webRateLimiter, webSessionStore, webSql } from './db';
 import { requestLogger } from './log';
@@ -96,7 +96,7 @@ export function logVisit(
     if (known) knownBy = 'device';
     else if (ip !== null && (reload || !deviceId)) knownBy = 'address';
     const hashes = ip === null ? [] : ipHashCandidates(deps.ipHash(), ip);
-    const signedIn = await currentCreator(headers, { sql: deps.sql(), sessions: deps.sessions() });
+    const signedIn = await creatorBehind(headers, { sql: deps.sql(), sessions: deps.sessions() });
     await recordVisit(
       deps.sql(),
       {

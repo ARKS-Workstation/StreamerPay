@@ -32,7 +32,8 @@ export async function copyOf(
     WHERE e.user_id = ${userId} AND g.slug = ${slug}
       AND (e.status = 'active'
            OR (e.status = 'suspended' AND e.kind = 'purchase')
-           OR (e.stopped = 'ended' AND o.status IN ('paid', 'partially_refunded', 'disputed')))
+           OR (e.stopped = 'ended' AND o.status IN ('paid', 'partially_refunded', 'disputed')
+               AND o.given_back_at IS NULL))
   `;
   const has = (one: Copy) => copies.some(({ copy }) => copy === one);
   return (['bought', 'ended', 'free'] as const).find(has) ?? null;

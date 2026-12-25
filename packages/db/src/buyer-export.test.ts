@@ -38,6 +38,23 @@ describe('a buyer’s export of their data (plan 14.1, policy 22.2)', () => {
   };
   const data = (userId: string) => exportBuyer(app, sealing, { userId, now: NOW });
 
+  it('leaves what is the streamer’s to their own file, for as long as they have that', async () => {
+    const { userId, creatorId } = await seedStreamer(db.sql, 'exports_nova');
+    await insert('oauth_identities', {
+      ...{ user_id: userId, provider: 'twitch', provider_subject: 't-9', scopes: '{}' },
+    });
+    for (const document of ['creator', 'buyer'] as const) {
+      await agreeToTerms(app, { userId, document, version: '1.0', now: day(-1) });
+    }
+    const seen = async () => {
+      const { signIns = [], termsAccepted = [] } = (await data(userId))?.account ?? {};
+      return [signIns.map((one) => one.with), termsAccepted.map(({ document }) => document)];
+    };
+    expect(await seen()).toEqual([[], ['buyer']]);
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${creatorId}`;
+    expect(await seen()).toEqual([['twitch'], ['creator', 'buyer']]);
+  });
+
   it('has their account, orders, games, devices and messages, and nobody else’s', async () => {
     const maya = await seedStreamer(db.sql, 'exports_maya');
     const bought = await seedOrder(db.sql, {

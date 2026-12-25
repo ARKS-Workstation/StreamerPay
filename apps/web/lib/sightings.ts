@@ -17,7 +17,7 @@ import type { NextRequest } from 'next/server';
 import type postgres from 'postgres';
 
 import { requestClientIp } from './client-ip';
-import { currentCreator, hasDashboard } from './creator';
+import { hasDashboard, openCreator } from './creator';
 import { webSessionStore, webSql } from './db';
 import { DASHBOARD_PATH } from './join';
 import { requestLogger } from './log';
@@ -67,8 +67,9 @@ export async function noteSighting(
     return null;
   };
   try {
-    const creator = await currentCreator(headers, { sql: deps.sql(), sessions: deps.sessions() });
-    if (!creator || !hasDashboard(creator)) return null;
+    const open = await openCreator(headers, { sql: deps.sql(), sessions: deps.sessions() });
+    if (!open || !hasDashboard(open.creator)) return null;
+    const { creator, asStreamer } = open;
     const known = readDeviceCookie(cookies);
     const device = known ?? newDeviceId();
     const ip = requestClientIp(headers);
@@ -78,7 +79,8 @@ export async function noteSighting(
       ip: ip === null ? null : hashIp(deps.ipHash(), ip),
       deviceHash: deviceHash(device),
     });
-    const zone = readHostCookie(cookies, TIME_ZONE_COOKIE);
+    // Whoever is there counts. The time zone is the streamer's own, and changes what they count.
+    const zone = asStreamer ? readHostCookie(cookies, TIME_ZONE_COOKIE) : null;
     const zoned = zone
       ? saveTimeZone(deps.sql(), creator.creatorId, timeZoneFromCookie(zone), now)
       : null;

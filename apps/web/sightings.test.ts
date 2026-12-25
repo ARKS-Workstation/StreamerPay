@@ -140,6 +140,27 @@ describe('dashboard sightings (plan 13)', () => {
     expect(odd.response.headers.get('x-middleware-next')).toBe('1');
   });
 
+  it('notes whoever came with the code of an email as well, but keeps no time zone of theirs', async () => {
+    const userId = users.get('maya') ?? '';
+    const zone = async () => {
+      const [row] = await db.sql<{ zone: string | null }[]>`
+        SELECT s.time_zone AS zone FROM dashboard_settings s JOIN creators c ON c.id = s.creator_id
+        WHERE c.user_id = ${userId}
+      `;
+      return row?.zone;
+    };
+    const before = await zone();
+    const { token } = await createSessionStore(db.sql).signIn({ userId, method: 'email_code' });
+    await open('/dashboard', `${SESSION_COOKIE_NAME}=${token}; tz=Asia/Dubai`);
+    expect((await sightings()).map((one) => [one.user_id, one.kind])).toEqual([
+      ...[
+        [userId, 'device'],
+        [userId, 'ip'],
+      ],
+    ]);
+    expect(await zone()).toBe(before);
+  });
+
   it('notes the browser and the network, and gives the browser its ID once', async () => {
     const maya = signedIn.get('maya') ?? '';
     const first = await open('/dashboard', maya);

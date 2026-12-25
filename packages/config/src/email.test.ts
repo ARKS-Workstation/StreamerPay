@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { SIGN_IN_CODE_SECONDS } from './email';
+import { SIGN_IN_CODE_SECONDS, SIGN_IN_CODE_TRIES } from './email';
 import { ROUTE_LIMITS } from './rate-limits';
 
 const legal = (name: string) =>
@@ -29,7 +29,10 @@ describe('the sign-in code (plan 6.1 step 2, P5)', () => {
     expect(legal('buyer')).toContain('we limit how many codes you can ask for');
     expect(ROUTE_LIMITS['email_code.send'].ip.limit).toBe(10);
     expect(ROUTE_LIMITS['email_code.address'].account.limit).toBe(5);
-    // Fewer than it takes to guess at a code: one try in 100,000 per quarter of an hour.
-    expect(ROUTE_LIMITS['email_code.verify'].account.limit).toBeLessThanOrEqual(10);
+    // What can be guessed at an address in a quarter of an hour: 15 in a million.
+    const guesses = ROUTE_LIMITS['email_code.address'].account.limit * SIGN_IN_CODE_TRIES;
+    expect(guesses).toBeLessThanOrEqual(15);
+    // By the codes alone: a limit on tries at an address keeps its owner out (M2 review).
+    expect(ROUTE_LIMITS['email_code.verify']).not.toHaveProperty('account');
   });
 });

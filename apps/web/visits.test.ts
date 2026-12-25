@@ -1,4 +1,4 @@
-import { DEVICE_ID_ON_VISITS, ROUTE_LIMITS } from '@sp/config';
+import { DEVICE_ID_ON_VISITS, ROUTE_LIMITS, type SessionMethod } from '@sp/config';
 import { migrate, usableCodes } from '@sp/db';
 import {
   CODE_COOKIE_NAME,
@@ -274,13 +274,12 @@ describe('the visit log (plan 9.3, 10.6)', () => {
 
   describe('whether a viewer opened a link, or its streamer (10.3, 12.2, P18)', () => {
     /** The Cookie header of a browser on which this creator is signed in. */
-    const signedIn = async (handle: string) => {
+    const signedIn = async (handle: string, method: SessionMethod = 'twitch') => {
       const [creator] = await db.sql<{ userId: string }[]>`
         SELECT user_id AS "userId" FROM creators WHERE handle = ${handle}
       `;
       const { token } = await web.webSessionStore().signIn({
-        ...{ userId: creator?.userId ?? '', method: 'twitch' },
-        presentedToken: null,
+        ...{ userId: creator?.userId ?? '', method, presentedToken: null },
       });
       return { cookie: `${SESSION_COOKIE_NAME}=${token}` };
     };
@@ -303,7 +302,7 @@ describe('the visit log (plan 9.3, 10.6)', () => {
     it('is told by who is signed in', async () => {
       await open('/games/horror?code=MAYA');
       await open('/games/szr?code=MAYA', await signedIn('maya'));
-      await open('/c/maya', await signedIn('maya'));
+      await open('/c/maya', await signedIn('maya', 'email_code'));
       // Another streamer is a viewer of hers, and so is somebody who is signed in no longer.
       await open('/games/cozy?code=MAYA', await signedIn('alex'));
       await open('/games/horror?code=MAYA_OLD', {

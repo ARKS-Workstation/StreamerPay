@@ -12,7 +12,7 @@ import type { Logger } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { requestClientIp } from './client-ip';
-import { currentCreator } from './creator';
+import { creatorBehind } from './creator';
 import { nextStep } from './creator-terms';
 import { webRateLimiter, webSessionStore, webSql } from './db';
 import { webEnvironment } from './env';
@@ -142,7 +142,7 @@ export function activateRoutes(getDeps: () => ActivateDeps = webDeps) {
         const result = await approveActivation(deps.sql, { activationId, userId }, now);
         switch (result.status) {
           case 'no_licence': {
-            const creator = await currentCreator(request.headers, deps);
+            const creator = await creatorBehind(request.headers, deps);
             const step = creator ? nextStep(creator) : DASHBOARD_PATH;
             return { status: 'no_copy', finish: step === DASHBOARD_PATH ? null : step };
           }

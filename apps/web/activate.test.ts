@@ -211,10 +211,11 @@ describe('the requests of /activate (plan 8.2)', () => {
       status: 'no_copy',
       finish: '/join/channel',
     });
-    expect(await asks((await creator('terms')).cookie)).toEqual({
-      status: 'no_copy',
-      finish: '/join/terms',
-    });
+    const halfway = await creator('terms');
+    const byCode = await sessions.signIn({ userId: halfway.userId, method: 'email_code' });
+    for (const cookie of [halfway.cookie, `${SESSION_COOKIE_NAME}=${byCode.token}`]) {
+      expect(await asks(cookie)).toEqual({ status: 'no_copy', finish: '/join/terms' });
+    }
     const ended = await creator();
     await db.sql`
       UPDATE entitlements SET status = 'revoked', revoked_at = ${NOW} WHERE user_id = ${ended.userId}

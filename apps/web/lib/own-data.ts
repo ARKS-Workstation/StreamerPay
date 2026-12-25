@@ -5,11 +5,11 @@ import {
   type ClosingScope,
   type SessionStore,
 } from '@sp/db';
-import { ACCOUNT_PATH, JOIN_PATH, loadKeyrings, type Keyring, type Logger } from '@sp/domain';
+import { ACCOUNT_PATH, loadKeyrings, type Keyring, type Logger } from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
-import { currentCreator, hasDashboard } from './creator';
+import { creatorBehind, currentCreator, hasDashboard, streamerSignIn } from './creator';
 import { webSessionStore, webSql } from './db';
 import { errorResponse, readJsonBody } from './http';
 import { requestLogger } from './log';
@@ -37,28 +37,35 @@ const webDeps = (): OwnDataDeps => ({
   sealing: () => (sealing ??= loadKeyrings().sealing),
 });
 
-/** What reads somebody's data, or null when there is none of that kind. */
-type Export = (
-  sql: postgres.Sql,
-  sealing: Keyring,
-  who: { userId: string; now: Date },
-) => Promise<object | null>;
+type Read<Found> = (request: Request, deps: OwnDataDeps) => Promise<Found>;
 
 /**
- * GET: the data of whoever is signed in, as a JSON file. A plain link leads here, so whoever is no
- * longer signed in is sent to sign in.
+ * GET: the data of whoever is signed in, as a JSON file. A plain link leads here, so whoever may not
+ * have it is sent to sign in.
  */
 const exportRoute =
-  (read: Export, signIn: string) =>
+  (kind: {
+    /** Whose data it is; null for whoever may not have any here. */
+    whose: Read<{ userId: string } | null>;
+    /** Null when there is none of this kind. */
+    read: (
+      sql: postgres.Sql,
+      sealing: Keyring,
+      who: { userId: string; now: Date },
+    ) => Promise<object | null>;
+    signIn: Read<string>;
+  }) =>
   (getDeps: () => OwnDataDeps = webDeps) =>
   async (request: Request): Promise<Response> => {
-    const { sql, sessions, sealing, clock = () => new Date() } = getDeps();
-    const session = await currentSession(request.headers, sessions);
+    const deps = getDeps();
+    const { sql, sealing, clock = () => new Date() } = deps;
+    const who = await kind.whose(request, deps);
     const now = clock();
-    const data = session && (await read(sql, sealing(), { userId: session.userId, now }));
+    const data = who && (await kind.read(sql, sealing(), { userId: who.userId, now }));
     const headers = { 'Cache-Control': 'no-store' };
     if (!data) {
-      return new Response(null, { status: 303, headers: { ...headers, Location: signIn } });
+      const Location = await kind.signIn(request, deps);
+      return new Response(null, { status: 303, headers: { ...headers, Location } });
     }
     const name = `streamerpay-data-${now.toISOString().slice(0, 10)}.json`;
     return new Response(`${JSON.stringify({ exportedAt: now, ...data }, null, 2)}\n`, {
@@ -71,11 +78,19 @@ const exportRoute =
     });
   };
 
-/** A streamer's data (`exportCreator`; policy 22.2). */
-export const exportDataRoute = exportRoute(exportCreator, JOIN_PATH);
+/** A streamer's data (`exportCreator`; policy 22.2), for who signed in as streamers do. */
+export const exportDataRoute = exportRoute({
+  whose: ({ headers }, { sql, sessions }) => currentCreator(headers, { sql, sessions }),
+  read: exportCreator,
+  signIn: ({ headers }, { sql, sessions }) => streamerSignIn(headers, { sql, sessions }),
+});
 
 /** The data of anybody who has an account (`exportBuyer`; policy 22.2, Buyer Terms 4.8). */
-export const exportAccountRoute = exportRoute(exportBuyer, ACCOUNT_PATH);
+export const exportAccountRoute = exportRoute({
+  whose: ({ headers }, { sessions }) => currentSession(headers, sessions),
+  read: exportBuyer,
+  signIn: () => Promise.resolve(ACCOUNT_PATH),
+});
 
 const wanted = z.object({ close: z.enum(['account', 'creator']) });
 
@@ -128,7 +143,8 @@ export function closeAccountRoute(getDeps: () => OwnDataDeps = webDeps) {
 /**
  * POST: deletes the account of whoever is signed in (`closeAccount`), and signs them out. The dialog
  * on their account's page has asked them already. A streamer who has a dashboard does it there, where
- * they read what becomes of their code and their money.
+ * they read what becomes of their code and their money: also one who came with the code of an email,
+ * which opens no dashboard and so ends none.
  */
 export function deleteAccountRoute(getDeps: () => OwnDataDeps = webDeps) {
   return async (request: Request): Promise<Response> => {
@@ -137,7 +153,7 @@ export function deleteAccountRoute(getDeps: () => OwnDataDeps = webDeps) {
     if (!session) {
       return errorResponse(request, 401, 'signed_out', 'You’re signed out. Sign in again.');
     }
-    const creator = await currentCreator(request.headers, { sql, sessions });
+    const creator = await creatorBehind(request.headers, { sql, sessions });
     if (creator && hasDashboard(creator)) {
       return errorResponse(
         request,

@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 
 import { expect, type Browser, type Page } from '@playwright/test';
+import { SIGN_IN_CODE_TRIES } from '@sp/config';
 import {
   agreeToTerms,
   approveBankAnswer,
@@ -1245,8 +1246,8 @@ async function emailSignInUntil(page: Page, step: EmailSignInStep): Promise<void
     // Of the codes that still work: one that ended in another picture never changes again.
     await withAdmin(
       (sql) => sql`
-        UPDATE sign_in_codes SET wrong_tries = 4
-        WHERE email = ${BUYER} AND wrong_tries < 4 AND used_at IS NULL
+        UPDATE sign_in_codes SET wrong_tries = ${SIGN_IN_CODE_TRIES - 1}
+        WHERE email = ${BUYER} AND wrong_tries < ${SIGN_IN_CODE_TRIES - 1} AND used_at IS NULL
       `,
     );
   await page.keyboard.type(await wrongCodeFor(BUYER));

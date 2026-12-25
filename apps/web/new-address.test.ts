@@ -161,8 +161,9 @@ describe('giving us a new address', () => {
   it('asks for a sign-in with Twitch or Google of a moment ago', async () => {
     const body = { email: 'new@example.org' };
     expect(await ask(null, body)).toEqual([401, 'signed_out']);
+    // A code goes to the address that is to be replaced, or to somebody who reads it.
     const code = await someone('bounce', 'email_code');
-    expect(await ask(code.cookie, body)).toEqual([403, 'sign_in_again']);
+    expect(await ask(code.cookie, body)).toEqual([401, 'signed_out']);
 
     const maya = await someone('bounce', 'google');
     now = later(FRESH_SIGN_IN_SECONDS - 1);

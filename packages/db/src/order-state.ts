@@ -6,7 +6,10 @@ import type { ORDER_STATUSES } from './schema/commerce';
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-/** The statuses of which a buyer has one order per game (`orders_one_open_per_buyer_and_game`). */
+/**
+ * The statuses of which a buyer has one order per game (`orders_one_open_per_buyer_and_game`). An order
+ * whose money is all on its way back leaves that place to another one (`orders.given_back_at`).
+ */
 export const OPEN: ReadonlySet<OrderStatus> = new Set([
   'created',
   'paid',
@@ -62,6 +65,9 @@ function standingOf(
  * dispute the payment at their bank. When the money is ours after all, since the bank could not accept
  * a refund or decided for us, they have the game again, tokens and all.
  *
+ * With the licence goes the order's place: from then on they can buy the game again, however long
+ * Stripe takes. An order that wants its place back finds the newer one there, which then stands.
+ *
  * In the caller's transaction, which holds the order. `syncPayment` calls it with everything it
  * hears; whoever approves a refund calls it too, so that the game goes as the refund is approved.
  */
@@ -73,6 +79,7 @@ export async function followOrder(
   const [order] = await tx<
     {
       status: OrderStatus;
+      gaveWay: boolean;
       licence: Standing['licence'] | null;
       stopped: 'paused' | 'ended' | null;
       deleted: boolean;
@@ -80,8 +87,8 @@ export async function followOrder(
       gameId: string;
     }[]
   >`
-    SELECT o.status, e.status AS licence, e.stopped, u.deleted_at IS NOT NULL AS deleted,
-      o.buyer_user_id AS "buyerId", o.game_id AS "gameId"
+    SELECT o.status, o.given_back_at IS NOT NULL AS "gaveWay",
+      e.status AS licence, e.stopped, u.deleted_at IS NOT NULL AS deleted, o.buyer_user_id AS "buyerId", o.game_id AS "gameId"
     FROM orders o JOIN users u ON u.id = o.buyer_user_id
     LEFT JOIN entitlements e ON e.order_id = o.id
     WHERE o.id = ${orderId} AND o.paid_at IS NOT NULL
@@ -107,21 +114,27 @@ export async function followOrder(
         ? 'suspended'
         : should.licence;
   const revives = order.licence === 'revoked' && licence !== 'revoked';
+  // `standingOf` names no status once it is decided that all of the money goes back.
+  const hasPlace = OPEN.has(status) && should.status !== null;
 
   const pages: string[] = [];
-  if (OPEN.has(status) && (revives || !OPEN.has(order.status))) {
+  if (hasPlace && (revives || order.gaveWay || !OPEN.has(order.status))) {
     // They may have bought it again since. One order at a time has the game, and one is open.
     const [newer] = await tx<{ id: string; status: string; page: string | null }[]>`
       SELECT id, status, stripe_checkout_session_id AS page FROM orders
       WHERE buyer_user_id = ${order.buyerId} AND game_id = ${order.gameId} AND id <> ${orderId}
-        AND status IN ${tx([...OPEN])}
+        AND status IN ${tx([...OPEN])} AND given_back_at IS NULL
     `;
     if (newer && newer.status !== 'created') return { hasGame: false, change: null, pages };
     if (newer) await tx`UPDATE orders SET status = 'expired' WHERE id = ${newer.id}`;
     if (newer?.page) pages.push(newer.page);
   }
-  if (status !== order.status) {
-    await tx`UPDATE orders SET status = ${status} WHERE id = ${orderId}`;
+  if (status !== order.status || hasPlace === order.gaveWay) {
+    await tx`
+      UPDATE orders SET status = ${status},
+        given_back_at = CASE WHEN ${!hasPlace} THEN coalesce(given_back_at, ${now}::timestamptz) END
+      WHERE id = ${orderId}
+    `;
   }
   if (licence !== order.licence) {
     await tx`

@@ -34,6 +34,7 @@ import {
   giveUpMessage,
   messageSendJob,
   RenderRefused,
+  SEND_PACE,
   sendQueuedMessage,
   type MessageTemplate,
   type MessageTemplates,
@@ -782,6 +783,63 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
       await db.sql`DELETE FROM pgboss.job WHERE name = ${MESSAGE_SEND_JOB}`;
     }
   });
+
+  it('keeps up with a rush, two at once on a connection each and no third (M2 review)', async () => {
+    // As many connections as emails at a time: a send that asked for a second one would wait for ever.
+    const pool = postgres(db.url, {
+      prepare: false,
+      max: SEND_PACE.concurrency,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    let [atOnce, most] = [0, 0];
+    const resend: EmailTransport = {
+      async send(message) {
+        atOnce += 1;
+        most = Math.max(most, atOnce);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        atOnce -= 1;
+        return transport.send(message);
+      },
+    };
+    const mailer = createMailer({
+      ...{ transport: resend, senders, company },
+      recipient: (email) => recipientState(pool, email),
+    });
+    const boss = createBoss(db.url, { pgOptions: '-c role=sp_app' });
+    await boss.start();
+    try {
+      const job = messageSendJob(deps({ sql: pool, mailer }));
+      await registerJobs(boss, [job as never], createLogger({ level: 'fatal' }));
+      const realQueue = transactionalQueue(boss, [job as never]);
+      const rush = 16;
+      const began = Date.now();
+      for (let one = 0; one < rush; one += 1) {
+        await queue(
+          {
+            ...{ kind: 'payout_notice', recipient: CREATOR_EMAIL, creatorId },
+            ...{ templateId: 'test.payout', idempotencyKey: `rush:${one}` },
+          },
+          realQueue,
+        );
+      }
+      const sent = async () => {
+        const [counted] = await db.sql<{ sent: number }[]>`
+          SELECT count(provider_id)::int AS sent FROM messages WHERE idempotency_key LIKE 'rush:%'
+        `;
+        return counted?.sent;
+      };
+      // Four seconds at the job's own pace. One every two seconds took half a minute.
+      while ((await sent()) !== rush && Date.now() - began < 20_000) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(await sent()).toBe(rush);
+      expect(most).toBe(SEND_PACE.concurrency);
+    } finally {
+      await boss.stop({ graceful: false });
+      await pool.end({ timeout: 1 });
+    }
+  }, 40_000);
 
   it('runs end to end on pg-boss: the row and its job are queued together, and the worker sends it', async () => {
     const lines: string[] = [];

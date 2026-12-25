@@ -164,7 +164,7 @@ test('a wrong code shakes and says how many tries are left, and the last one end
   await page.goto('/activate');
   await askForCode(page, email);
   const wrong = await wrongCodeFor(email);
-  for (const left of ['4 tries', '3 tries', '2 tries', '1 try']) {
+  for (const left of ['2 tries', '1 try']) {
     await page.keyboard.type(wrong);
     await expect(emailCodeField(page)).toHaveAccessibleDescription(
       `That code didn’t match. ${left} left.`,

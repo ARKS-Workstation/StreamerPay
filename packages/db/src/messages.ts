@@ -1,6 +1,6 @@
 import {
   canonicalEmail,
-  isAwaited,
+  mailPriority,
   STORED_MESSAGE_KIND,
   type MessageKind,
   type StoredMessageKind,
@@ -83,8 +83,8 @@ export class MessageKeyConflictError extends Error {
 /**
  * Writes a `messages` row and queues its send job, in the caller's transaction, so both happen
  * or neither does. Queuing the same key again changes nothing and queues no second job; the same
- * key for a different message is refused. Mail somebody waits for (`isAwaited`) goes ahead of
- * everything else in the queue. The database enforces the rest: at most three sequence
+ * key for a different message is refused. Mail somebody waits for goes ahead of everything else in
+ * the queue, a sign-in code before all (`mailPriority`). The database enforces the rest: at most three sequence
  * emails per lead (T31), the recipient of a sequence email being the lead, of one about a
  * notify-me sign-up or with a sign-in code being the address of that and of one about an order or
  * a support conversation being its buyer, of news for an account being that account, and a creator on nudges, recaps and every other service
@@ -131,7 +131,7 @@ export async function queueMessage(
       MESSAGE_SEND_JOB,
       { requestId: input.requestId, payload: { messageId: inserted.id } },
       tx,
-      isAwaited(input.kind) ? 1 : 0,
+      mailPriority(input.kind),
     );
     return { id: inserted.id, queued: true };
   }
