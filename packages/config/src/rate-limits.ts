@@ -87,6 +87,11 @@ export const ROUTE_LIMITS = {
     account: { limit: 10, windowSeconds: 3600 },
   },
   'crash.licensed': { account: { limit: 30, windowSeconds: 3600 } },
+  // A message to support (14.1). Each new one is an item for the founders to read.
+  'support.send': {
+    ip: { limit: 30, windowSeconds: 86_400 },
+    account: { limit: 10, windowSeconds: 86_400 },
+  },
   'visit.log': { ip: { limit: 120, windowSeconds: 60 } },
   // A creator code typed in the store. Codes are public and a whole audience may share an address,
   // so it only stops a flood.

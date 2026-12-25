@@ -20,7 +20,7 @@ You stay signed in on a device for {{signin.days}}, or until you haven't used th
 2. Check the address you typed.
 3. Ask for a new code, and use the newest one.
 
-If you once marked an email from us as spam, or your mail provider told us that the address doesn't exist, we've stopped writing to it, sign-in codes included. [Write to us](/contact) from any address. Once we know that the account is yours, we send the codes again.
+If you once marked an email from us as spam, or your mail provider told us that the address doesn't exist, we've stopped writing to it, sign-in codes included. [Write to us](/help/contact) from any address. Once we know that the account is yours, we send the codes again.
 
 ## The sign-in code isn't accepted
 
@@ -32,7 +32,7 @@ After {{signin.tries}} a code stops working. Ask for a new one, and type the new
 
 > [SEARCH] new email, different email, lost access to my email, old address, move games, merge accounts
 
-You can't change it yourself at the moment. [Write to us](/contact), if you can before you lose the old address. We ask for something that shows the account is yours, such as an order ID.
+You can't change it yourself at the moment. [Write to us](/help/contact), if you can before you lose the old address. We ask for something that shows the account is yours, such as an order ID.
 
 One email address is one account, and games can't be moved from one account to another.
 
@@ -42,7 +42,7 @@ One email address is one account, and games can't be moved from one account to a
 
 Whoever can read your email can sign in here. Give your email account a strong password and a second step at sign-in.
 
-We never ask you for a sign-in code, a password or a card number, not by email, in a chat or on the phone. If you think somebody else has used your account, [write to us](/contact) right away.
+We never ask you for a sign-in code, a password or a card number, not by email, in a chat or on the phone. If you think somebody else has used your account, [write to us](/help/contact) right away.
 
 ## Get a copy of your data
 

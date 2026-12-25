@@ -83,3 +83,77 @@
 .person p {
   margin: 0;
 }
+
+/* Writing to support (design 7.3): the column of the help pages, the form no wider than it reads. */
+.signIn {
+  max-width: 480px;
+  margin-top: var(--sp-space-24);
+}
+
+.otherWays {
+  display: grid;
+  gap: var(--sp-space-12);
+  padding-top: var(--sp-space-16);
+  border-top: 1px solid var(--sp-border);
+}
+
+.contactHead {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-bottom: var(--sp-space-32);
+}
+
+.contactHead h1,
+.contactHead p,
+.contactForm > p,
+.sent p,
+.sent h1,
+.problem {
+  margin: 0;
+}
+
+.contactForm {
+  display: grid;
+  gap: var(--sp-space-24);
+  max-width: 480px;
+  margin-top: var(--sp-space-24);
+}
+
+.contactSend {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+}
+
+.problem {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: baseline;
+  color: var(--sp-danger);
+}
+
+.problem svg {
+  flex: none;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.problem a {
+  color: inherit;
+}
+
+.sent {
+  display: grid;
+  gap: var(--sp-space-16);
+  max-width: 480px;
+}
+
+.sent > svg {
+  color: var(--sp-success);
+}
+
+/* The focus moves here once it was sent; it is a place to read from, not a control. */
+.sent h1:focus {
+  outline: none;
+  box-shadow: none;
+}

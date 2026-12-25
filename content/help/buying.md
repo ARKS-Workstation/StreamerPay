@@ -41,7 +41,7 @@ Nothing was charged. Try another card, or ask your bank why it said no. Your ban
 
 A checkout stays open for {{checkout.minutes}}. After that it ends, nothing is charged, and you can start again.
 
-If your own card keeps being refused, [write to us](/contact) and a person looks at it.
+If your own card keeps being refused, [write to us](/help/contact) and a person looks at it.
 
 ## Your receipt and order ID
 
@@ -49,7 +49,7 @@ If your own card keeps being refused, [write to us](/contact) and a person looks
 
 We email a receipt for every order. It shows the game, any discount, the tax, the total and your order ID. Keep it: the order ID is the quickest way to find your order when you write to us.
 
-If you can't find it, look in your spam folder, then [write to us](/contact).
+If you can't find it, look in your spam folder, then [write to us](/help/contact).
 
 ## Gifts and keys
 
@@ -65,7 +65,7 @@ We don't sell keys, for Steam or anywhere else. If somebody sold you a key or a 
 
 You have to be at least {{buyer.age}} to buy. If you're younger, a parent or guardian can buy the game in their own account, with their own card, and let you play.
 
-Did a child buy a game without permission? A parent or guardian can [write to us](/contact). We refund the order in full, however long the game was played.
+Did a child buy a game without permission? A parent or guardian can [write to us](/help/contact). We refund the order in full, however long the game was played.
 
 ## What's in a game
 
@@ -79,7 +79,7 @@ Our horror game is made to frighten. It has scenes that can upset people, and it
 
 > [SEARCH] language, translation, subtitles, controller, gamepad, keyboard, co-op, online, single player, accessibility, color blind, how long is the game, features
 
-A game's own page lists what it has. If something isn't there, don't count on it. If you need a certain language, controller or setting to play, [ask us](/contact) before you buy.
+A game's own page lists what it has. If something isn't there, don't count on it. If you need a certain language, controller or setting to play, [ask us](/help/contact) before you buy.
 
 ## Before a game is out
 

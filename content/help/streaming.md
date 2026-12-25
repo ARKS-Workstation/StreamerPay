@@ -24,7 +24,7 @@ If we gave you a free copy, or you earn a commission through a code, say that cl
 
 > [SEARCH] copyright claim, dmca, content id, strike, takedown, music claim
 
-If a platform does that because of something in one of our games, [send us the link](/contact). We confirm in writing that you have our permission, and ask whoever made the claim to withdraw it if it's wrong. The platform has the last word, not us.
+If a platform does that because of something in one of our games, [send us the link](/help/contact). We confirm in writing that you have our permission, and ask whoever made the claim to withdraw it if it's wrong. The platform has the last word, not us.
 
 ## Earn from the sales you bring
 

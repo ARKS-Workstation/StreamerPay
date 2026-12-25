@@ -145,6 +145,14 @@ describe('the policy of a page with a form that the bot check protects', () => {
       // Somebody who is signed in can change accounts here.
       expect(await policy('/activate')).toBe(opened);
       expect(await policy('/activate', 'GET', signedIn)).toBe(opened);
+      // Writing to support, whatever it is about.
+      for (const path of ['/help/contact', '/help/contact/not-working?about=x']) {
+        expect(await policy(path), path).toBe(opened);
+        expect(await policy(path, 'GET', signedIn), path).toBe(plain);
+      }
+      for (const path of ['/help', '/help/refunds', '/help/contacts', '/contact']) {
+        expect(await policy(path), path).toBe(plain);
+      }
 
       await sessions.revoke(token);
       expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(opened);

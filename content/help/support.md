@@ -8,7 +8,7 @@ summary: How to reach a person, how soon we answer, and what to do if you disagr
 
 > [SEARCH] contact, support, human, real person, agent, email address, phone, call, chat, help me, customer service, live chat
 
-[Write to us](/contact) about anything. A person reads it, and we aim to answer within {{support.answer}}. We answer by email. There's no phone line.
+[Write to us](/help/contact) about anything. A person reads it, and we aim to answer within {{support.answer}}. We answer by email. There's no phone line.
 
 You get an answer sooner if you say:
 
@@ -30,7 +30,7 @@ You can also ask a consumer organization or a public consumer authority in your 
 
 > [SEARCH] report, abuse, offensive, hate, copyright, my picture, impersonation, spam, scam streamer, wrong information, security, vulnerability, bug on the website
 
-If a streamer's page shows a name, a picture or a video that shouldn't be there, [send us the link](/contact) and say what's wrong with it. Do the same if you find a mistake or a security problem on this site.
+If a streamer's page shows a name, a picture or a video that shouldn't be there, [send us the link](/help/contact) and say what's wrong with it. Do the same if you find a mistake or a security problem on this site.
 
 ## Is this message from us?
 
@@ -38,4 +38,4 @@ If a streamer's page shows a name, a picture or a video that shouldn't be there,
 
 We never ask for a sign-in code, a password or a card number, in any way. If a message does, it isn't from us, whatever it looks like. Don't answer it and don't open its links.
 
-If you're not sure, type this site's address into your browser yourself, or [ask us](/contact).
+If you're not sure, type this site's address into your browser yourself, or [ask us](/help/contact).

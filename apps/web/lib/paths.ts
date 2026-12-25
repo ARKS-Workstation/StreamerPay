@@ -1,3 +1,5 @@
+import type { SupportTopic } from '@sp/domain';
+
 /** Where every "Sign out" posts (`lib/sign-out.ts`). */
 export const SIGN_OUT_PATH = '/sign-out';
 /** What somebody sees who has just closed their account. */
@@ -18,3 +20,14 @@ export function sameSitePath(value: string | null | undefined): string {
   }
   return value;
 }
+
+/** Where somebody writes to support (plan 14.1), and where the form is posted. */
+export const CONTACT_PATH = '/help/contact';
+export const CONTACT_SEND_PATH = '/help/contact/send';
+
+/**
+ * The support form with its first question answered: `/help/contact/not-working`. The topic is in
+ * the path, so it is still known after somebody had to sign in first.
+ */
+export const contactPath = (topic: SupportTopic | null): string =>
+  topic ? `${CONTACT_PATH}/${topic.replaceAll('_', '-')}` : CONTACT_PATH;

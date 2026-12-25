@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { terms } from '@sp/config';
@@ -103,6 +103,8 @@ describe('reading a help page (M2.27)', () => {
     const checked = (text: string) => () => checkHelpPages([page(`## One\n\n${text}`)]);
     expect(checked('See [this](/help/refunds#one) and [that](/terms/buyer#s12).')).not.toThrow();
     expect(checked('See [this](/help/refund).')).toThrow('/help/refund is no help page');
+    expect(checked('[Write](/help/contact), or [so](/help/contact/not-working).')).not.toThrow();
+    expect(checked('[Write](/help/contact/broken).')).toThrow('/help/contact/broken is no help');
     expect(checked('See [this](/help/refunds#two).')).toThrow('leads to nothing on that page');
     expect(checked('See [this](/terms/buyer#s99).')).toThrow('leads to nothing on that page');
     expect(checked('See [this](/refund-policy#c99-1).')).toThrow('leads to nothing on that page');
@@ -218,8 +220,11 @@ describe('the pages in content/help (plan 14.1)', () => {
       const parts = file.split('/').slice(0, -1);
       const path = parts
         .filter((part) => !part.startsWith('('))
-        .map((p) => p.replace(/^\[.+\]$/, '[^/]+'));
-      return new RegExp(`^/${path.join('/')}$`);
+        .map((part) => {
+          if (part.startsWith('[[')) return '(?:/.*)?';
+          return `/${part.startsWith('[') ? '[^/]+' : part}`;
+        });
+      return new RegExp(`^${path.join('') || '/'}$`);
     });
 
   it('lead only to pages that are there, or to a person until they are', () => {
@@ -245,9 +250,7 @@ describe('the pages in content/help (plan 14.1)', () => {
         `${path} is built: remove its line`,
       ).toBe(false);
       expect(tracker, `${task} is done: remove its line`).toContain(`- [ ] **${task}** `);
-      expect(existsSync(join(import.meta.dirname, 'app', '(public)', until, 'page.tsx'))).toBe(
-        true,
-      );
+      expect(routes.some((route) => route.test(until))).toBe(true);
     }
   });
 });
