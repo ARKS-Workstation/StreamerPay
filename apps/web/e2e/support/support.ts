@@ -116,7 +116,7 @@ export const writeAgain = (reference: string, text: string) =>
   });
 
 const NO_QUEUE = { send: async () => null };
-const LICENCE_PLAYER = 'visual.player@example.test';
+const LICENCE_PLAYER = 'visual.licences@example.test';
 
 /**
  * Somebody with three copies: one that we plan to end since October 2025, one that we ended before
