@@ -106,11 +106,10 @@ test('a Twitch sign-up shows the code and the terms, and ends on the dashboard',
   await expect(page.getByRole('switch', { name: 'Tips' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'Recaps' })).toBeChecked();
 
-  // Every step of the sign-up is over.
-  for (const done of ['/join/terms', '/join/channel']) {
-    await page.goto(done);
-    await page.waitForURL(onPath('/dashboard'));
-  }
+  // The terms are over. The channel step is not: they can still connect a YouTube channel there
+  // (`channel-check.e2e.ts`).
+  await page.goto('/join/terms');
+  await page.waitForURL(onPath('/dashboard'));
 });
 
 test('a YouTube sign-up, by the code in the description, ends on the dashboard too', async ({
