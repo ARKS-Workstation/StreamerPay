@@ -165,7 +165,7 @@ export {
 } from './environment';
 export { REFUND_RULES, WITHDRAWAL_COUNTRIES, WITHDRAWAL_DAYS } from './refunds';
 export { VARIANT_HARM } from './sequence';
-export { METRICS } from './metrics';
+export { METRICS, REPEAT_SELLER } from './metrics';
 export {
   BUYERS_BY_HAND_AFTER_DAYS,
   EARLIER_PAYOUT_MINIMUMS,

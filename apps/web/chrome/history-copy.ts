@@ -68,6 +68,7 @@ const EVENT_NAMES: Readonly<Record<string, string>> = {
   'creator.first_sale_cleared': 'First sale cleared',
   'creator.proven_seller': 'Proven seller: early builds and “Live now” are open to them',
   'creator.first_payout_paid': 'First payout sent',
+  'creator.repeat_seller': 'Sold again, with a later stream or video',
   'creator.paused': 'Paused our emails',
   'referral.first_recruit_activated': 'Somebody they invited became active',
 };
@@ -87,6 +88,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   mark_paid: 'Payout batch',
   settlement: 'A payment',
   clearing: 'End of the refund window',
+  repeat_check: 'Sales',
 };
 
 /** The name we have for something, or its own. */

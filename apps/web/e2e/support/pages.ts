@@ -38,7 +38,6 @@ import {
 } from './game';
 import { prepareLaunch, undoLaunch } from './launch';
 import { leadWithHistory } from './leads';
-import { withMetrics } from './metrics';
 import { enoughSales, firstSales, paidSales } from './money';
 import { signupLink } from './notify';
 import { payoutMonths } from './payouts';
@@ -111,8 +110,6 @@ export interface PageState {
    * game does not work.
    */
   queue?: 'list' | 'item' | 'reply' | 'answer' | 'support';
-  /** While there are weeks and months for the console's metrics to count. */
-  metrics?: boolean;
   /** With a release in every state (`support/releases.ts`). */
   releases?: boolean;
   /** With a build in the cozy game's playtest, which people can be told of, or were. */
@@ -559,13 +556,10 @@ export const PAGES: readonly PageState[] = [
     path: '/console/creators/pages?page=mayalive',
     founder: true,
   },
-  {
-    name: 'console-metrics',
-    path: '/console/metrics',
-    founder: true,
-    metrics: true,
-    mask: '[data-when]',
-  },
+  // With made-up figures: the real ones hold what other checks put into the database.
+  { name: 'console-metrics', path: '/console/dev/metrics', founder: true },
+  { name: 'console-metrics-activation', path: '/console/dev/metrics?of=activation', founder: true },
+  { name: 'console-metrics-invites', path: '/console/dev/metrics?of=invites', founder: true },
   { name: 'console-releases', path: '/console/releases', founder: true },
   { name: 'console-releases-list', path: '/console/releases', founder: true, releases: true },
   {
@@ -1459,7 +1453,7 @@ async function openInState(
             : `${address}${query}`),
     );
   if (state.until) await openUntil(page, open, state.until);
-  else await (state.metrics ? withMetrics(open) : open());
+  else await open();
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);
     await page.keyboard.press('Enter');

@@ -62,6 +62,7 @@ import { launchMailJob } from './launch-mail';
 import { createBoss, stopGracefully } from './queue';
 import { followReferralsJob, identityChecksJob } from './referrals';
 import { releaseCheckJob } from './release-check';
+import { repeatSellerJob } from './repeat-sellers';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { replyDraftJob } from './reply-draft';
 import { resendEventJob } from './resend';
@@ -228,6 +229,7 @@ await registerJobs(
     replyActionsJob(replyDeps),
     activationCheckJob({ sql, queue: mailQueue, origin }),
     nudgeTriggerJob({ sql, queue: mailQueue, origin }),
+    repeatSellerJob(sql),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     supportWaitingJob({ sql, alerter, origin }),

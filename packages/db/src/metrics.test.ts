@@ -3,7 +3,17 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { engagementByWeek, postingByMonth } from './metrics';
+import { seedStreamer, type SeededStreamer } from './fixtures';
+import {
+  activationByMonth,
+  activationPace,
+  conversionByMonth,
+  engagementByWeek,
+  postingByMonth,
+  referralFigures,
+  repeatByMonth,
+} from './metrics';
+import { seedSale, seedTakenBack } from './money-fixtures';
 import {
   seedCreator,
   seedPaidOrder,
@@ -205,6 +215,215 @@ describe('the funnel’s metrics (plan 11.8, P32)', () => {
       await sold(at('04-01T00:00:00'), 'paid');
       expect(await postingByMonth(app, JANUARY)).toEqual([month('04', 0, 1), month('02', 1, 3)]);
       expect(await postingByMonth(app, at('04-01T00:00:00'))).toEqual([month('04', 0, 1)]);
+    });
+  });
+
+  describe('2 to 4. streamers from one step to the next', () => {
+    const at = (iso: string) => new Date(`2027-${iso}Z`);
+    const JANUARY = at('01-01T00:00:00');
+    /** How it stood on this day. */
+    const by = (iso: string) => ({ since: JANUARY, now: at(iso) });
+    const month = (
+      first: string,
+      [streamers, made, closed, closedMade]: readonly number[],
+      closes: Date,
+    ) => ({ from: at(`${first}-01T00:00:00`), streamers, made, closed, closedMade, closes });
+
+    beforeEach(async () => {
+      await db.sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        for (const table of ['funnel_events', 'releases', 'notify_signups', 'orders']) {
+          await tx`DELETE FROM ${tx(table)}`;
+        }
+        await tx`DELETE FROM ledger_entries`;
+        await tx`DELETE FROM ledger_entry_groups`;
+        await tx`DELETE FROM referrals`;
+        await tx`
+          UPDATE games SET status = 'announced', notify_closed_at = NULL, launched_at = NULL,
+            launch_mail_hours = NULL
+        `;
+      });
+    });
+
+    /** The days on which a streamer came to each step. */
+    const streamer = async (
+      steps: Partial<Record<'code_issued' | 'activated' | 'first_sale' | 'repeat_seller', string>>,
+      invitedBy?: SeededStreamer,
+    ) => {
+      made += 1;
+      const one = await seedStreamer(db.sql, `step_${made}`, invitedBy ? { invitedBy } : {});
+      for (const [step, when] of Object.entries(steps)) {
+        await db.sql`
+          INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+          VALUES (${one.creatorId}, ${`creator.${step}`}, ${at(when)}, 'test')
+        `;
+      }
+      if (steps.activated) {
+        await db.sql`
+          UPDATE creators SET activated_at = ${at(steps.activated)} WHERE id = ${one.creatorId}
+        `;
+      }
+      return one;
+    };
+    const buildOut = (when: Date) =>
+      db.sql.begin(async (tx) => {
+        // Published without the steps before it, which are tested with the releases.
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                                min_supported, size_bytes, sha256, hash_verified_at, object_key,
+                                manifest, signature, key_id, published_at)
+          SELECT id, 'windows', 'playtest', '1.0.0', 1, false, '1.0.0', 1, repeat('a', 64), ${when},
+                 'builds/one', '', '', 'test', ${when}
+          FROM games WHERE slug = 'horror'
+        `;
+      });
+    const onSale = (when: Date) => db.sql`
+      UPDATE games SET status = 'on_sale', launched_at = ${when}, launch_mail_hours = 24
+      WHERE slug = 'horror'
+    `;
+
+    it('2. counts who was active within 30 days of the code, or of the first build', async () => {
+      await streamer({ code_issued: '01-10T00:00:00', activated: '02-20T00:00:00' });
+      expect(await activationByMonth(app, by('03-01T00:00:00'))).toEqual([]);
+      await buildOut(at('01-25T12:00:00'));
+      // Within 30 days of the build, on the day the 30 are over, and never.
+      await streamer({ code_issued: '01-10T00:00:00', activated: '02-24T12:00:00' });
+      await streamer({ code_issued: '01-11T00:00:00' });
+      // By their own code: in time, too late, and before there was a build at all.
+      await streamer({ code_issued: '02-10T00:00:00', activated: '03-11T23:59:59' });
+      await streamer({ code_issued: '02-10T00:00:00', activated: '03-12T00:00:00' });
+      await streamer({ code_issued: '01-02T00:00:00', activated: '01-03T00:00:00' });
+      const january = month('01', [4, 2, 4, 2], at('02-24T12:00:00'));
+      const february = month('02', [2, 1, 2, 1], at('03-12T00:00:00'));
+      expect(await activationByMonth(app, by('03-12T00:00:00'))).toEqual([february, january]);
+      // A second before, nobody of February has had their 30 days.
+      expect(await activationByMonth(app, by('03-11T23:59:59'))).toEqual([
+        { ...february, closed: 0, closedMade: 0 },
+        january,
+      ]);
+      expect(
+        await activationByMonth(app, { since: at('02-01T00:00:00'), now: at('03-12T00:00:00') }),
+      ).toEqual([february]);
+    });
+
+    it('2. says how many days half of them took, by month and together', async () => {
+      await buildOut(at('01-05T00:00:00'));
+      await streamer({ code_issued: '01-10T00:00:00', activated: '01-12T00:00:00' });
+      await streamer({ code_issued: '01-10T00:00:00', activated: '01-20T00:00:00' });
+      await streamer({ code_issued: '01-10T00:00:00', activated: '03-10T00:00:00' });
+      await streamer({ code_issued: '01-10T00:00:00' });
+      // Active before there was a build of ours: no days at all.
+      await streamer({ code_issued: '01-01T00:00:00', activated: '01-02T00:00:00' });
+      await streamer({ code_issued: '02-01T00:00:00' });
+      const pace = await activationPace(app, by('03-20T00:00:00'));
+      expect(pace.months).toEqual([
+        { from: at('02-01T00:00:00'), streamers: 1, active: 0, medianDays: null },
+        { from: at('01-01T00:00:00'), streamers: 5, active: 4, medianDays: 6 },
+      ]);
+      expect(pace.all).toEqual({ from: null, streamers: 6, active: 4, medianDays: 6 });
+      expect(await activationPace(app, by('01-01T00:00:00'))).toEqual({
+        ...{ all: { from: null, streamers: 0, active: 0, medianDays: null }, months: [] },
+      });
+    });
+
+    it('3. counts sign-ups before the launch and sales after it, within 14 days', async () => {
+      const signUp = async (
+        { code }: SeededStreamer,
+        when: string | null,
+        uncounted: string | null = null,
+      ) => {
+        made += 1;
+        const email = `fan_${made}@example.test`;
+        await db.sql`
+          INSERT INTO notify_signups (email, email_normalized, game_id, creator_code_id,
+                                      confirm_token_hash, consent_version, confirmed_at, uncounted)
+          SELECT ${email}, ${email}, g.id, c.id, ${String(made).padStart(64, '0')}, 1,
+                 ${when && at(when)}, ${uncounted}
+          FROM games g CROSS JOIN creator_codes c WHERE g.slug = 'horror' AND c.code = ${code}
+        `;
+      };
+      const buys = ({ code }: SeededStreamer, when: string) =>
+        seedSale(db.sql, { code, at: at(when) });
+      const activated = (when: string) => streamer({ activated: when });
+
+      const [inTime, late, unsure, bot] = [
+        ...[await activated('01-10T00:00:00'), await activated('01-10T00:00:00')],
+        ...[await activated('01-11T00:00:00'), await activated('01-12T00:00:00')],
+      ];
+      if (!inTime || !late || !unsure || !bot) throw new Error('not made');
+      await signUp(inTime, '01-23T23:59:59');
+      await signUp(inTime, '02-20T00:00:00');
+      await signUp(late, '01-24T00:00:00');
+      await signUp(unsure, null);
+      await signUp(bot, '01-13T00:00:00', 'disposable');
+      const january = month('01', [4, 1, 4, 1], at('01-26T00:00:00'));
+      const now = by('04-01T00:00:00');
+      // One that leaves the store before it was ever on sale is no launch.
+      await db.sql`
+        UPDATE games SET status = 'retired', notify_closed_at = ${at('01-05T00:00:00')}
+        WHERE slug = 'szr'
+      `;
+      expect(await conversionByMonth(app, now)).toEqual({
+        beforeLaunch: [january],
+        afterLaunch: [],
+      });
+
+      await onSale(at('02-01T00:00:00'));
+      const [sold, refunded, onlySignUp] = [
+        ...[await activated('02-01T00:00:00'), await activated('02-10T00:00:00')],
+        await activated('02-12T00:00:00'),
+      ];
+      if (!sold || !refunded || !onlySignUp) throw new Error('not made');
+      // A sale that came before they were active is one too.
+      await buys(sold, '01-31T00:00:00');
+      const taken = await buys(refunded, '02-11T00:00:00');
+      await db.sql`UPDATE orders SET status = 'refunded' WHERE id = ${taken.orderId}`;
+      await signUp(onlySignUp, '02-13T00:00:00');
+      // Whoever was active before the launch is judged by sign-ups, whatever they sold.
+      await buys(late, '02-02T00:00:00');
+      expect(await conversionByMonth(app, now)).toEqual({
+        beforeLaunch: [january],
+        afterLaunch: [month('02', [3, 1, 3, 1], at('02-26T00:00:00'))],
+      });
+    });
+
+    it('4. counts who sold again within 60 days of their first sale', async () => {
+      await streamer({ first_sale: '01-05T00:00:00', repeat_seller: '03-05T23:59:59' });
+      await streamer({ first_sale: '01-05T00:00:00', repeat_seller: '03-06T00:00:00' });
+      await streamer({ first_sale: '01-20T00:00:00', repeat_seller: '02-02T00:00:00' });
+      await streamer({ first_sale: '02-02T00:00:00' });
+      await streamer({ code_issued: '01-01T00:00:00' });
+      expect(await repeatByMonth(app, by('03-06T00:00:00'))).toEqual([
+        month('02', [1, 0, 0, 0], at('04-03T00:00:00')),
+        // Two of the three have had their 60 days, and one of these made it.
+        month('01', [3, 2, 2, 1], at('03-21T00:00:00')),
+      ]);
+    });
+
+    it('gives the referral program in figures', async () => {
+      const maya = await streamer({ code_issued: '01-02T00:00:00' });
+      const alex = await streamer({ code_issued: '01-03T00:00:00' });
+      const seller = await streamer(
+        {
+          code_issued: '02-03T00:00:00',
+          activated: '02-10T00:00:00',
+          first_sale: '02-11T00:00:00',
+        },
+        maya,
+      );
+      await streamer({ code_issued: '02-20T00:00:00' }, maya);
+      await streamer({ code_issued: '02-20T00:00:00' }, alex);
+      await seedSale(db.sql, { code: seller.code, at: at('02-11T00:00:00') });
+      const back = await seedSale(db.sql, { code: seller.code, at: at('02-12T00:00:00') });
+      await seedTakenBack(db.sql, back, 'refund', at('02-13T00:00:00'));
+      expect(await referralFigures(app, by('03-01T00:00:00'))).toEqual({
+        months: [
+          { from: at('02-01T00:00:00'), joined: 3, invited: 3, active: 1, sold: 1 },
+          { from: at('01-01T00:00:00'), joined: 2, invited: 0, active: 0, sold: 0 },
+        ],
+        ...{ inviters: 2, withActive: 1, sales: 1, shareCents: 127n },
+      });
     });
   });
 });

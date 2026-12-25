@@ -928,6 +928,7 @@
         "CREATE UNIQUE INDEX funnel_events_once ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.link_live'::text, 'creator.activated'::text, 'referral.first_recruit_activated'::text]))",
         "CREATE UNIQUE INDEX funnel_events_pkey ON public.funnel_events USING btree (id)",
         "CREATE UNIQUE INDEX funnel_events_proven_seller ON public.funnel_events USING btree (subject_id) WHERE (event = 'creator.proven_seller'::text)",
+        "CREATE UNIQUE INDEX funnel_events_repeat_seller ON public.funnel_events USING btree (subject_id) WHERE (event = 'creator.repeat_seller'::text)",
         "CREATE INDEX funnel_events_subject ON public.funnel_events USING btree (subject_id, occurred_at)"
       ],
       "triggers": [
