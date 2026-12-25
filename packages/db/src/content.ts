@@ -1,6 +1,8 @@
 import { linkHealth, type LinkHealth, type LinkStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { contentSales } from './content-sales';
+
 /**
  * A streamer's streams and videos with one of our games, as their dashboard lists them (plan 9.4).
  * There are no others: of the rest nothing is kept (10.6).
@@ -20,6 +22,8 @@ export interface ContentItem {
   /** It is on now. */
   live: boolean;
   link: LinkHealth;
+  /** How many of their sales came from it (`contentSales`). */
+  sales: number;
 }
 
 export interface ContentPage {
@@ -37,7 +41,9 @@ export async function creatorContent(
   const rows = await sql<
     (Omit<ContentItem, 'link'> & { status: LinkStatus; isShort: boolean; looking: boolean })[]
   >`
+    WITH ${contentSales(sql, creatorId)}
     SELECT c.platform, c.id, c.title, c.at, c.live, c.status, c.short AS "isShort", c.looking,
+           (SELECT count(*)::int FROM content_sales s WHERE s.content_id = c.id) AS sales,
            CASE WHEN g.id IS NOT NULL
                 THEN jsonb_build_object('slug', g.slug, 'title', g.title) END AS game
     FROM (
