@@ -3,7 +3,7 @@ import { GAME_OPERATIONS } from '@sp/api-contract';
 import { check } from '../rules';
 import { DAY, HOUR, MINUTE, type Scene } from '../scene';
 import { forgedLicences } from '../vectors';
-import { refusal, type Fault } from '../wire';
+import { refusal, type Asked, type Fault } from '../wire';
 import type { Scenario } from './index';
 
 /** The licence token and how it is renewed (plan 8.3, P11; Game Licence 5, Buyer Terms 10). */
@@ -254,11 +254,16 @@ export const licences: Scenario[] = [
       await scene.play();
       check(scene.screen.badge, 'It does not show the badge under a creator licence.');
       await scene.quit();
-      const gone = [
-        ...['getManifest', 'startSession', 'sendHeartbeat', 'endSession', 'uploadOfflineSessions'],
-        ...['getCreatorBadge', 'getCreatorBadgeEvents'],
-      ] as const;
-      scene.wire.break(refusal('licence_invalid'), { on: [...gone] });
+      const licensed: Asked[] = [
+        'getManifest',
+        'startSession',
+        'sendHeartbeat',
+        'endSession',
+        'uploadOfflineSessions',
+        'getCreatorBadge',
+        'getCreatorBadgeEvents',
+      ];
+      scene.wire.break(refusal('licence_invalid'), { on: licensed });
       scene.wire.break(refusal('invalid_grant'), { on: 'refreshLicence' });
       await playsOn(
         scene,
