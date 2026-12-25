@@ -45,9 +45,3 @@
   min-width: 180px;
   overflow-wrap: anywhere;
 }
-
-.submit {
-  display: flex;
-  gap: var(--sp-space-8);
-  justify-content: flex-end;
-}

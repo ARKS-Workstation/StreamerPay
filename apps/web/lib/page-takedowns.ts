@@ -7,7 +7,6 @@ import {
   type PagePlace,
   type PageTakedown,
 } from '@sp/db';
-import { readCreatorHandle } from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
@@ -73,13 +72,4 @@ export function takenDownWords({ part, title }: Pick<PageTakedown, 'part' | 'tit
     case 'video':
       return title ? `We took the video “${title}” off your page` : 'We took a video off your page';
   }
-}
-
-/**
- * The handle in what a founder pastes from a report: the page's address, with whatever hangs from
- * it, or the name at its end alone. Null when it could be nobody's.
- */
-export function reportedHandle(raw: string): string | null {
-  const inAddress = /(?:^|\/)c\/([^/?#\s]+)/i.exec(raw)?.[1];
-  return readCreatorHandle(inAddress ?? raw.trim().replace(/^@/, ''));
 }

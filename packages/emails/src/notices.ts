@@ -32,13 +32,13 @@ const dayFormat = new Intl.DateTimeFormat(DEFAULT_LOCALE, {
 export const noticeDay = (date: Date): string => dayFormat.format(date);
 
 /** Clauses 28.1 to 28.3: every decision says how to object. */
-const objection = (origin: string) =>
+export const objection = (origin: string) =>
   `If you disagree, tell us: reply to our email, or write to us at ${origin}/contact. A person looks at it, it costs nothing, and you get an answer within ${NOTICE_DAYS.objection} days.`;
 
 /** Clause 27.12 (a) and (b). */
 const REVIEW = `We finish our review within ${NOTICE_DAYS.review} days, or tell you what we’re still waiting for.`;
 
-const notice = <Kind extends string>(
+export const notice = <Kind extends string>(
   kind: Kind,
   subject: string,
   paragraphs: readonly (string | null | undefined)[],
@@ -167,7 +167,7 @@ export function warningNotice(warning: Warning): Notice<'warning'> {
     'Something about how you promote our games doesn’t follow our Creator Terms:',
     warning.problem,
     `You have ${NOTICE_DAYS.fix} days to fix it, until ${day}. Reply to our email when it’s done.`,
-    'Until then nothing changes: your code works, and your sales and payouts go on. If it isn’t fixed by that day, we may suspend your account.',
+    'Until then nothing changes for your code, your sales or your payouts. If it isn’t fixed by that day, we may suspend your account.',
     objection(warning.origin),
   ]);
 }
@@ -184,7 +184,7 @@ const SUSPENDED: Readonly<Record<SuspensionReason, string>> = {
 };
 
 /** Clause 27.8: what stays unsaid is said to be. */
-const WITHHELD =
+export const WITHHELD =
   'There are details we can’t tell you, because the law forbids it or because they would help somebody get around our checks.';
 
 export interface Suspension {
@@ -196,22 +196,28 @@ export interface Suspension {
   origin: string;
 }
 
+/** How it goes on: with a review, but for somebody who is too young (3.7, 27.12 (d)). */
+const goesOn = (reason: SuspensionReason): string =>
+  reason === 'age'
+    ? 'What you’ve earned from real sales stays yours. We pay it once a parent or guardian agrees in writing, or once you’re old enough. When you are, write to us: we ask you to agree to our terms again, and your code works again.'
+    : `${reason === 'not_fixed' ? 'Once the problem is fixed, your code works again. ' : ''}${REVIEW} Then we pay you for your honest sales, whether you come back or not.`;
+
 /** A suspension: the reasons, the facts, what is held and how to object (27.8 to 27.10). */
 export function suspensionNotice(suspension: Suspension): Notice<'suspension'> {
   return notice('suspension', 'Your account is suspended', [
     `We suspended your creator account on ${noticeDay(suspension.since)}. ${SUSPENDED[suspension.reason]}`,
     suspension.facts ?? WITHHELD,
     'While it is suspended, your code isn’t accepted at checkout and your payouts are on hold. Your links still open our game pages, and your sales from before still clear or reverse as usual. You can still sign in to see your money and your data.',
-    `${suspension.reason === 'not_fixed' ? 'Once the problem is fixed, your code works again. ' : ''}${REVIEW} Then we pay you for your honest sales, whether you come back or not.`,
+    goesOn(suspension.reason),
     objection(suspension.origin),
   ]);
 }
 
-/** Why we close an account (30.10). */
-export type ClosingReason =
-  'program_ends' | 'law' | 'bank' | 'card_processor' | 'not_fixed' | 'serious_case';
+/** Why we close an account (30.10): the last at once, the others 30 days after we said so. */
+export type AnnouncedClosing = 'program_ends' | 'law' | 'bank' | 'card_processor' | 'not_fixed';
+export type ClosingReason = AnnouncedClosing | 'serious_case';
 
-const CLOSED: Readonly<Record<ClosingReason, string>> = {
+export const CLOSED: Readonly<Record<ClosingReason, string>> = {
   program_ends: 'We’re ending the whole program.',
   law: 'A law no longer lets us keep it open.',
   bank: 'Our bank no longer lets us keep it open.',
@@ -220,30 +226,31 @@ const CLOSED: Readonly<Record<ClosingReason, string>> = {
   serious_case: 'Our review confirmed the serious case that it was suspended for.',
 };
 
+/** The end of a closed account's money (30.5). */
+export const LAST_PAYOUT =
+  'We send what’s left in one last payout, with no minimum, after your last sale has cleared and every hold has ended.';
+
 export interface Closing {
-  reason: ClosingReason;
+  reason: AnnouncedClosing;
   /** What it is based on, in a founder's own words, if there is more to say. */
   facts?: string;
-  /** The day it closes: at least 30 days ahead, but for a serious case at once (30.10 (b)). */
+  /** The day it closes: at least 30 days ahead. */
   closesOn: Date;
   origin: string;
 }
 
-/** The end of an account that we close (30.3, 30.5, 30.10). */
+/** An account that we will close (30.3, 30.5, 30.10). */
 export function closingNotice(closing: Closing): Notice<'closing'> {
   const day = noticeDay(closing.closesOn);
-  const atOnce = closing.reason === 'serious_case';
-  return notice('closing', atOnce ? 'We closed your account' : `Your account closes on ${day}`, [
-    `${atOnce ? `We closed your creator account on ${day}.` : `We’re closing your creator account on ${day}.`} ${CLOSED[closing.reason]}`,
+  return notice('closing', `Your account closes on ${day}`, [
+    `We’re closing your creator account on ${day}. ${CLOSED[closing.reason]}`,
     closing.facts,
     closing.reason === 'not_fixed'
       ? 'If you fix it before that day, your account stays open.'
       : null,
-    'From that day, new orders earn no commission, your page goes offline, and your badge, overlay and chat commands stop. Nobody else gets your code.',
-    `${atOnce ? 'Money from honest sales is still yours.' : 'Your sales from before still clear and get paid.'} We send what’s left in one last payout, with no minimum, after your last sale has cleared and every hold has ended.`,
-    atOnce
-      ? 'If you haven’t saved your payout details, write to us.'
-      : 'Save your payout details and download your data before that day.',
+    'From that day, new orders earn no commission, your page goes offline, and your badge, overlay and chat commands stop. Your code stays reserved.',
+    `Your sales from before still clear and get paid. ${LAST_PAYOUT}`,
+    'Save your payout details and download your data before that day.',
     objection(closing.origin),
   ]);
 }

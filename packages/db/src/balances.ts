@@ -268,7 +268,8 @@ export interface PayableLines {
  * - The first one takes only sales that are 30 days old at the cutoff, from 3 different buyers (T25).
  *   A referral share counts with the sale that it comes from (Creator Terms 14.4).
  * - A closed account gets one last payout, however small, once nothing is left to wait for (30.5).
- * - Nothing goes to a suspended account.
+ * - Nothing goes to an account whose suspension is under review, since that is a hold on all of it.
+ *   Once the review is over it is paid like any other, whether it works again or not (27.10).
  *
  * Whether there are bank details to pay to is for the caller (M2b.6). `earlier` is for tests.
  */
@@ -291,7 +292,7 @@ export async function payableLines(
   `;
 
   let minimumCents = BigInt(first ? terms.first_payout_min_cents : terms.payout_min_cents);
-  let ready = payee?.status !== 'suspended';
+  let ready = true;
   if (payee?.status === 'closed') {
     minimumCents = 1n;
     ready = !(await waitsForSales(sql, states, cutoff));

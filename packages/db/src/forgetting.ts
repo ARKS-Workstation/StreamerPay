@@ -36,5 +36,7 @@ export const forgetReplies = forget('forget_replies');
 export const forgetEmailNotices = forget('forget_email_notices');
 /** What the founders decided about the cases in their queue. */
 export const forgetQueueItems = forget('forget_queue_items');
+/** Cases about streamers' accounts that ended. */
+export const forgetAccountCases = forget('forget_account_cases');
 /** The totals and milestones of closed accounts; the count is of accounts. */
 export const forgetClosedCounts = forget('forget_closed_counts');

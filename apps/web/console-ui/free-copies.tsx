@@ -3,7 +3,6 @@
 import {
   Button,
   DataTable,
-  Dialog,
   SelectField,
   StatusChip,
   TextField,
@@ -11,125 +10,15 @@ import {
 } from '@sp/ui/components';
 import { CircleCheck, CircleDashed, CircleSlash, Clock, FlaskConical, Store } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useState } from 'react';
 
 import styles from './console.module.css';
 import copies from './free-copies.module.css';
-import { consolePost, consoleRequest } from './console-request';
+import { consolePost } from './console-request';
+import { FormDialog } from './form-dialog';
 import { ReasonDialog } from './reason-dialog';
 
-const WHY = 'Say why, for the audit log.';
 const ofThem = (count: number, one: string) => (count === 1 ? `1 ${one}` : `${count} ${one}s`);
-
-/** Posts a change; returns the server's error, or nothing when it is made. */
-async function post(path: string, body: unknown) {
-  const answer = await consoleRequest(path, body);
-  return answer.ok ? undefined : answer;
-}
-
-/**
- * A change that needs more than a reason: its fields and the reason in one dialog. Each problem
- * shows on its own field, and focus moves to the first.
- */
-function FormDialog<Field extends string>({
-  title,
-  description,
-  submitLabel,
-  fields,
-  read,
-  about,
-  onClose,
-  children,
-}: {
-  title: string;
-  description: ReactNode;
-  submitLabel: string;
-  /** The fields above the reason, in their order. */
-  fields: readonly Field[];
-  /** What to post, and where to; or what is wrong with the fields. */
-  read: (
-    data: FormData,
-  ) => { path: string; body: Record<string, unknown> } | { errors: Partial<Record<Field, string>> };
-  /** Which field a server's error is about. */
-  about: Readonly<Record<string, Field>>;
-  onClose: () => void;
-  children: (errors: Partial<Record<Field, { error: string }>>) => ReactNode;
-}) {
-  const router = useRouter();
-  const form = useRef<HTMLFormElement>(null);
-  const [errors, setErrors] = useState<Partial<Record<Field | 'reason' | 'form', string>>>({});
-  const [busy, setBusy] = useState(false);
-
-  const show = (found: typeof errors) => {
-    setErrors(found);
-    const first = [...fields, 'reason' as const].find((field) => found[field]);
-    if (!first) return;
-    requestAnimationFrame(() =>
-      form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus(),
-    );
-  };
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const change = read(data);
-    // One line: the audit log takes no line breaks.
-    const reason = String(data.get('reason') ?? '')
-      .trim()
-      .replace(/\s+/g, ' ');
-    if ('errors' in change || !reason) {
-      return show({
-        ...('errors' in change ? change.errors : {}),
-        ...(reason ? {} : { reason: WHY }),
-      } as typeof errors);
-    }
-    setBusy(true);
-    setErrors({});
-    const problem = await post(change.path, { ...change.body, reason });
-    setBusy(false);
-    if (problem) {
-      return show({ [about[problem.code] ?? 'form']: problem.message } as typeof errors);
-    }
-    onClose();
-    router.refresh();
-  };
-  const withError = Object.fromEntries(
-    fields.flatMap((field) => (errors[field] ? [[field, { error: errors[field] }]] : [])),
-  ) as Partial<Record<Field, { error: string }>>;
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-      title={title}
-      description={description}
-    >
-      <form ref={form} className={styles.form} onSubmit={submit} noValidate>
-        {children(withError)}
-        <TextField
-          label="Reason"
-          name="reason"
-          help="Goes in the audit log, with your name."
-          maxLength={500}
-          autoComplete="off"
-          {...(errors.reason ? { error: errors.reason } : {})}
-        />
-        {errors.form ? (
-          <p role="alert" className={`t-body-sm ${styles.error}`}>
-            {errors.form}
-          </p>
-        ) : null}
-        <div className={copies.submit}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy}>
-            {submitLabel}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
 
 /** A game with its free copies, as the page loads it. */
 export interface GameCopiesRow {

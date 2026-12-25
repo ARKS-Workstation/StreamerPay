@@ -1,6 +1,6 @@
 import type postgres from 'postgres';
 
-import type { HoldReason } from './schema/ledger';
+import { HOLD_REASONS, type HoldReason } from './schema/ledger';
 
 /**
  * Money that waits for a check (plan 5.6 Held, 13; Creator Terms 27). A hold is a row that places
@@ -69,4 +69,28 @@ async function record(
     ${earlier}
   `;
   return true;
+}
+
+/** A hold on a streamer's payouts that stands. */
+export interface PayoutHold {
+  reason: HoldReason;
+  since: Date;
+}
+
+/** Why a streamer's payouts wait, the latest reason first. */
+export async function payoutHolds(
+  sql: postgres.Sql | postgres.TransactionSql,
+  creatorId: string,
+): Promise<PayoutHold[]> {
+  const rows = await sql<{ reason: string; action: string; since: Date }[]>`
+    SELECT DISTINCT ON (reason) reason, action, created_at AS since FROM hold_events
+    WHERE creator_id = ${creatorId} AND order_id IS NULL AND ledger_entry_id IS NULL
+    ORDER BY reason, created_at DESC, id DESC
+  `;
+  return rows
+    .flatMap(({ reason, action, since }) => {
+      const known = HOLD_REASONS.find((one) => one === reason);
+      return known && action === 'place' ? [{ reason: known, since }] : [];
+    })
+    .sort((a, b) => b.since.getTime() - a.since.getTime());
 }

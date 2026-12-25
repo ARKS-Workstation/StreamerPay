@@ -39,6 +39,13 @@ function Value({ value, format }: { value: EvidenceValue; format: EvidenceFormat
       </code>
     );
   }
+  if ('creator' in value) {
+    return (
+      <Link href={`/console/creators/${value.creator}`} className="sp-tap">
+        <bdi>{value.text}</bdi>
+      </Link>
+    );
+  }
   return <bdi>{value.text}</bdi>;
 }
 

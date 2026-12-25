@@ -239,19 +239,22 @@ export async function textSpacing(page: Page): Promise<string[]> {
           // Shortened on purpose, on its line or after a few: the whole text stands elsewhere.
           if (style.textOverflow === 'ellipsis' && style.overflowX !== 'visible') break;
           if (style.webkitLineClamp !== 'none') break;
+          // Whatever is below its edge, somebody scrolls to: only its sides cut a line off.
+          const scrolls = ['auto', 'scroll'].includes(style.overflowY);
           const hidesX = style.overflowX !== 'visible';
-          const hidesY = style.overflowY !== 'visible';
+          const hidesY = !scrolls && style.overflowY !== 'visible';
           const drawn =
             style.borderTopWidth !== '0px' || style.backgroundColor !== 'rgba(0, 0, 0, 0)';
           if (
             (hidesX && (text.right > box.right + 1 || text.left < box.left - 1)) ||
             (hidesY && (text.bottom > box.bottom + 1 || text.top < box.top - 1)) ||
             // Out of the box it is drawn in: a button, a chip, a field.
-            (drawn && (text.right > box.right + 1 || text.bottom > box.bottom + 1))
+            (drawn && (text.right > box.right + 1 || (!scrolls && text.bottom > box.bottom + 1)))
           ) {
             found.push(`${name(el)} is cut off by ${name(up).slice(0, 60)}`);
             break;
           }
+          if (scrolls) break;
         }
       }
       return found;

@@ -71,7 +71,7 @@ export class SignupsClosedError extends Error {
   }
 }
 
-/** We closed the account that this platform account had: only we can open it again. */
+/** We closed the account that this platform account had: they come back once a founder lets them. */
 export class ClosedAccountError extends Error {
   constructor() {
     super('this platform account belongs to a StreamerPay account that we closed');
@@ -106,8 +106,9 @@ export class ChannelTakenError extends Error {
  * - the sign-in itself, as a fast signal for the last email they had from us (11.6);
  * - who invited them, when this sign-in makes the creator and only then (12.1): somebody who has an
  *   account already cannot be referred, and a lead can (T17).
- * Somebody who had closed their account comes back to it with the Twitch or Google account they had
- * then, as with a new sign-up: their code and page name are the same (Creator Terms 30.7).
+ * Somebody who had closed their account, or whom a founder lets back to it, comes back with the Twitch
+ * or Google account they had then, as with a new sign-up: their code and page name are the same
+ * (Creator Terms 30.7).
  * While sign-ups are closed, only someone who is a creator already can sign in.
  * The account is made in one transaction; the code follows in its own, and making it is
  * idempotent, so a sign-in that stops between them finishes at the next one.
@@ -290,9 +291,9 @@ async function findOrMakeUser(
   }
   if (userId === null) throw new Error('the user could not be made');
   if (owner) {
-    // They closed the account that they had with it, and can have it back; one we closed is ours.
+    // They can have back the account that they had with it, unless we closed it.
     const closed = await holdClosedCreator(tx, owner.userId);
-    if (closed?.cause !== 'asked') throw new ClosedAccountError();
+    if (!closed?.mayReturn) throw new ClosedAccountError();
     const { creatorId } = closed;
     return { userId, newIdentity: false, closed: { creatorId, from: owner.userId } };
   }

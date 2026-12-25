@@ -1,4 +1,5 @@
 import { CLOSED_ACCOUNT_DAYS } from '@sp/config';
+import type { ClosingReason } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { forgetTwitchChannel } from './eventsub';
@@ -7,10 +8,10 @@ import { revokeUserSessions } from './sessions';
 import { forgetYouTubeChannel } from './websub';
 
 /**
- * Closing a streamer's account, emptying an account of its person, and coming back (M1b.47, M1b.44;
- * Privacy Policy 7.11, 8.8 and 23; Creator Terms 1.8 and 30). Nothing of an account is deleted that
- * something else points to for good: its `creators` row stays with its code and its page name, so
- * that nobody else can take them, and its `users` row stays without an address.
+ * Closing a streamer's account, emptying an account of its person, and coming back (M1b.47, M1b.44,
+ * M1b.38a; Privacy Policy 7.11, 8.8 and 23; Creator Terms 1.8 and 30). Nothing of an account is
+ * deleted that something else points to for good: its `creators` row stays with its code and its page
+ * name, so that nobody else can take them, and its `users` row stays without an address.
  */
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -18,13 +19,16 @@ type Id = postgres.PendingQuery<postgres.Row[]>;
 
 /**
  * Why a streamer's account was closed. `unfinished`: they never agreed to the Creator Terms.
- * `asked`: they closed it themselves.
+ * `asked`: they closed it themselves, or asked us to. The others are why we close one (30.10).
  */
-export type ClosingCause = 'unfinished' | 'asked';
+export type ClosingCause = 'unfinished' | 'asked' | ClosingReason;
 
 /**
  * Closes a streamer's account and deletes what was kept only while it was open. The caller holds the
  * `creators` row. An account that is closed already stays as it is, and what is left of it goes.
+ *
+ * A case about the account ends with it, but for a suspension whose review is not finished: what it
+ * holds back of their money is still to be decided (Creator Terms 27.10).
  */
 export async function closeCreator(
   tx: postgres.TransactionSql,
@@ -43,6 +47,11 @@ export async function closeCreator(
       INSERT INTO creator_closures (creator_id, closed_at, cause, suspended)
       VALUES (${creatorId}, ${now}, ${cause}, ${closed.suspended})
     `;
+    await tx`
+      UPDATE account_cases SET ended_at = ${now}, outcome = 'closed'
+      WHERE creator_id = ${creatorId} AND ended_at IS NULL
+        AND (suspended_at IS NULL OR reviewed_at IS NOT NULL)
+    `;
   }
   await forgetStreamer(tx, { creatorId, now, before: closed ? null : cutOff(now) });
 }
@@ -56,6 +65,7 @@ const WITH_THE_ACCOUNT = [
   'channels',
   'overlay_tokens',
   'dashboard_settings',
+  'creator_notes',
 ];
 
 /** The same, from which only `forget_closed_creator` deletes. */
@@ -66,8 +76,9 @@ const cutOff = (now: Date) => new Date(now.getTime() - CLOSED_ACCOUNT_DAYS * 86_
 
 /**
  * Deletes what is kept of a streamer only while their account is open: their channels and what
- * watching them stored, their settings and overlay links, what was taken off their page, the emails
- * to them and from them, their record from the form, and where their dashboard was opened from.
+ * watching them stored, their settings and overlay links, what founders noted about them, what was
+ * taken off their page, the emails to them and from them, their record from the form, and where their
+ * dashboard was opened from.
  * `before` is null at the closing itself (`forget_closed_creator`, migration 0102).
  */
 async function forgetStreamer(
@@ -263,9 +274,14 @@ export async function closingChoice(
  */
 async function closeStreamersSide(
   tx: postgres.TransactionSql,
-  { userId, creatorId, now }: { userId: string; creatorId: string; now: Date },
+  {
+    userId,
+    creatorId,
+    cause,
+    now,
+  }: { userId: string; creatorId: string; cause: ClosingCause; now: Date },
 ): Promise<void> {
-  await closeCreator(tx, { creatorId, cause: 'asked', now });
+  await closeCreator(tx, { creatorId, cause, now });
   const nobody = await releaseCreator(tx, creatorId);
   await tx`
     UPDATE oauth_identities SET user_id = ${nobody}, scopes = '{}' WHERE user_id = ${userId}
@@ -279,9 +295,14 @@ async function closeStreamersSide(
  */
 async function deleteAccount(
   tx: postgres.TransactionSql,
-  { userId, creatorId, now }: { userId: string; creatorId: string | null; now: Date },
+  {
+    userId,
+    creatorId,
+    cause,
+    now,
+  }: { userId: string; creatorId: string | null; cause: ClosingCause; now: Date },
 ): Promise<void> {
-  if (creatorId !== null) await closeCreator(tx, { creatorId, cause: 'asked', now });
+  if (creatorId !== null) await closeCreator(tx, { creatorId, cause, now });
   await tx`DELETE FROM sessions WHERE user_id = ${userId}`;
   if (creatorId === null) await tx`DELETE FROM oauth_identities WHERE user_id = ${userId}`;
   else await tx`UPDATE oauth_identities SET scopes = '{}' WHERE user_id = ${userId}`;
@@ -315,31 +336,100 @@ export async function closeAccount(
     const [creator] = await tx<{ id: string }[]>`
       SELECT id FROM creators WHERE user_id = ${userId} FOR UPDATE
     `;
-    const [keeps] = await tx<{ founder: boolean; game: boolean }[]>`
-      SELECT ${isFounder(tx, tx`${userId}::uuid`)} AS founder,
-             ${ownsGame(tx, tx`${userId}::uuid`)} AS game
-    `;
-    if (scope === 'account' && keeps?.founder) return 'founder';
+    const keeps = await keepsOwn(tx, userId);
+    if (scope === 'account' && keeps.founder) return 'founder';
     if (scope === 'creator') {
       if (!creator) return 'creator';
-      if (keeps?.founder || keeps?.game) {
+      if (keeps.founder || keeps.game) {
         await revokeUserSessions(tx, userId, now);
-        await closeStreamersSide(tx, { userId, creatorId: creator.id, now });
+        await closeStreamersSide(tx, { userId, creatorId: creator.id, cause: 'asked', now });
         return 'creator';
       }
     }
-    await deleteAccount(tx, { userId, creatorId: creator?.id ?? null, now });
+    await deleteAccount(tx, { userId, creatorId: creator?.id ?? null, cause: 'asked', now });
     return 'account';
   }) as Promise<ClosingScope | 'founder'>;
 }
 
-/** The streamer's account of `userId` that is closed, and why. The caller holds it from here on. */
+/** What stays somebody's own when their streamer's account is closed. */
+async function keepsOwn(
+  tx: postgres.TransactionSql,
+  userId: string,
+): Promise<{ founder: boolean; game: boolean }> {
+  const id = tx`${userId}::uuid`;
+  const [keeps] = await tx<{ founder: boolean; game: boolean }[]>`
+    SELECT ${isFounder(tx, id)} AS founder, ${ownsGame(tx, id)} AS game
+  `;
+  return { founder: keeps?.founder ?? false, game: keeps?.game ?? false };
+}
+
+/** A streamer's account and its owner's, held as a sign-in holds them. */
+export interface HeldStreamer {
+  creatorId: string;
+  userId: string;
+  handle: string;
+  status: 'active' | 'paused' | 'suspended' | 'closed';
+  /** Null once their account is deleted and no money is on its way to them. */
+  email: string | null;
+}
+
+/**
+ * Holds streamers' accounts with their owners', for a founder who changes who gets at them: the
+ * sign-in IDs first, then the owners, then the streamers, as a sign-in and a closing do. Null when
+ * one of them does not exist, or went to another owner this moment.
+ */
+export async function holdStreamers(
+  tx: postgres.TransactionSql,
+  creatorIds: readonly string[],
+): Promise<HeldStreamer[] | null> {
+  const ids = [...creatorIds];
+  const owners = await tx<{ userId: string }[]>`
+    SELECT user_id AS "userId" FROM creators WHERE id = ANY (${ids}::uuid[])
+  `;
+  const userIds = owners.map(({ userId }) => userId);
+  await tx`
+    SELECT FROM oauth_identities WHERE user_id = ANY (${userIds}::uuid[]) ORDER BY id FOR UPDATE
+  `;
+  await tx`SELECT FROM users WHERE id = ANY (${userIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  await tx`SELECT FROM creators WHERE id = ANY (${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+  const held = await tx<HeldStreamer[]>`
+    SELECT c.id AS "creatorId", c.user_id AS "userId", c.handle, c.status, u.email
+    FROM creators c JOIN users u ON u.id = c.user_id
+    WHERE c.id = ANY (${ids}::uuid[]) AND c.user_id = ANY (${userIds}::uuid[])
+  `;
+  if (held.length !== ids.length) return null;
+  return ids.flatMap((id) => held.filter(({ creatorId }) => creatorId === id));
+}
+
+/**
+ * Closes the account of a streamer whom the caller holds (`holdStreamers`), as a founder decided:
+ * what `closeAccount` does when they press the button themselves. Whoever has a game, or is a
+ * founder, keeps their own account.
+ */
+export async function closeForStreamer(
+  tx: postgres.TransactionSql,
+  { creatorId, userId }: Pick<HeldStreamer, 'creatorId' | 'userId'>,
+  { cause, now }: { cause: Exclude<ClosingCause, 'unfinished'>; now: Date },
+): Promise<void> {
+  const keeps = await keepsOwn(tx, userId);
+  if (keeps.founder || keeps.game) {
+    await revokeUserSessions(tx, userId, now);
+    await closeStreamersSide(tx, { userId, creatorId, cause, now });
+  } else {
+    await deleteAccount(tx, { userId, creatorId, cause, now });
+  }
+}
+
+/**
+ * The streamer's account of `userId` that is closed, and whether its owner can come back to it: they
+ * closed it themselves, or a founder lets them. The caller holds it from here on.
+ */
 export async function holdClosedCreator(
   tx: postgres.TransactionSql,
   userId: string,
-): Promise<{ creatorId: string; cause: ClosingCause } | null> {
-  const [closed] = await tx<{ creatorId: string; cause: ClosingCause }[]>`
-    SELECT c.id AS "creatorId", x.cause
+): Promise<{ creatorId: string; mayReturn: boolean } | null> {
+  const [closed] = await tx<{ creatorId: string; mayReturn: boolean }[]>`
+    SELECT c.id AS "creatorId", x.cause = 'asked' OR x.may_return_at IS NOT NULL AS "mayReturn"
     FROM creators c JOIN creator_closures x ON x.creator_id = c.id AND x.reopened_at IS NULL
     WHERE c.user_id = ${userId} AND c.status = 'closed'
     FOR UPDATE OF c
@@ -348,7 +438,7 @@ export async function holdClosedCreator(
 }
 
 /**
- * Gives a streamer's account back to its owner, who closed it and signs in to join again (Creator
+ * Gives a streamer's account back to its owner, who may come back and signs in to join again (Creator
  * Terms 30.7), on the account that is theirs now (`to`). Its code, page name, money and invited
  * streamers are as they were. What was deleted stays deleted, and nothing of it works before they
  * agree to the terms again. The caller holds it and has made sure that it is theirs.
@@ -432,8 +522,9 @@ export async function closeUnfinishedSignups(
       `;
       if (!still) return false;
       if (still.before) {
-        if (still.more) await closeStreamersSide(tx, { userId, creatorId, now });
-        else await deleteAccount(tx, { userId, creatorId, now });
+        const closing = { userId, creatorId, cause: 'asked', now } as const;
+        if (still.more) await closeStreamersSide(tx, closing);
+        else await deleteAccount(tx, closing);
         return true;
       }
       await closeCreator(tx, { creatorId, cause: 'unfinished', now });

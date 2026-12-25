@@ -22,6 +22,7 @@ import { creatorTermsVersion } from '../../lib/creator-terms';
 import { askedLink, stopMail, tellWith } from './account-news';
 import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
+import { creatorsWithHistory } from './creators';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
 import { leadWithHistory } from './leads';
@@ -64,6 +65,8 @@ export interface PageState {
   repliesRead?: boolean;
   /** The page of a lead who had an email, wrote back and got an answer (`/console/leads/<id>`). */
   lead?: boolean;
+  /** The page of a creator whose account stands like this (`/console/creators/<id>`). */
+  account?: 'works' | 'suspended';
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
@@ -306,6 +309,24 @@ export const PAGES: readonly PageState[] = [
     only: 'section[aria-labelledby="replies"]',
   },
   { name: 'console-lead', path: '/console/leads/', founder: true, lead: true },
+  {
+    name: 'console-creators',
+    path: '/console/creators',
+    founder: true,
+    mask: '[data-count], tbody',
+    // How long the list is follows from which creators the other states need.
+    firstScreen: true,
+  },
+  { name: 'console-creator', path: '/console/creators/', founder: true, account: 'works' },
+  { name: 'console-creator-case', path: '/console/creators/', founder: true, account: 'suspended' },
+  {
+    name: 'console-creator-review',
+    path: '/console/creators/',
+    founder: true,
+    account: 'suspended',
+    opens: 'Finish the review',
+    firstScreen: true,
+  },
   {
     name: 'console-variant',
     path: '/console/messages/',
@@ -748,6 +769,7 @@ const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
 let leadId = '';
+let accounts: Awaited<ReturnType<typeof creatorsWithHistory>> | null = null;
 
 /**
  * Makes the people, drafts, replies and links that the pages are opened with. Call it once before
@@ -846,6 +868,7 @@ export async function preparePages(): Promise<void> {
   // `3:20 PM`, so the pictures always have the same hour.
   await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);
   leadId = await leadWithHistory();
+  accounts = await creatorsWithHistory();
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
@@ -909,7 +932,8 @@ export async function openPage(
   const items = state.queue ? await fillQueue() : null;
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
-  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}`;
+  const account = state.account ? accounts?.[state.account] : '';
+  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${account ?? ''}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??

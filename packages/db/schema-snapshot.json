@@ -1,5 +1,61 @@
 {
   "tables": {
+    "account_cases": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "opened_at timestamptz not null",
+        "problem text",
+        "warning_id uuid",
+        "suspended_at timestamptz",
+        "suspended_by uuid",
+        "suspended_for text",
+        "facts text",
+        "facts_withheld bool not null default false",
+        "waiting_for text",
+        "told_at timestamptz",
+        "reviewed_at timestamptz",
+        "finding text",
+        "closing_for text",
+        "closing_id uuid",
+        "looked_at timestamptz not null",
+        "ended_at timestamptz",
+        "outcome text"
+      ],
+      "constraints": [
+        "account_cases_about: CHECK ((num_nonnulls(warning_id, suspended_at, closing_id) > 0))",
+        "account_cases_closing: CHECK ((((closing_for IS NULL) = (closing_id IS NULL)) AND ((closing_for IS NULL) OR ((closing_for = 'not_fixed'::text) = (suspended_at IS NOT NULL))) AND ((closing_for IS DISTINCT FROM 'not_fixed'::text) OR ((suspended_for = 'not_fixed'::text) AND (reviewed_at IS NOT NULL)))))",
+        "account_cases_closing_for_check: CHECK ((closing_for = ANY (ARRAY['program_ends'::text, 'law'::text, 'bank'::text, 'card_processor'::text, 'not_fixed'::text])))",
+        "account_cases_closing_id_fkey: FOREIGN KEY (closing_id) REFERENCES account_notices(id)",
+        "account_cases_closing_id_key: UNIQUE (closing_id)",
+        "account_cases_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "account_cases_ended: CHECK (((ended_at IS NULL) = (outcome IS NULL)))",
+        "account_cases_facts_check: CHECK (((facts <> ''::text) AND (char_length(facts) <= 5000)))",
+        "account_cases_finding_check: CHECK (((finding <> ''::text) AND (char_length(finding) <= 5000)))",
+        "account_cases_outcome_check: CHECK ((outcome = ANY (ARRAY['fixed'::text, 'dropped'::text, 'lifted'::text, 'closed'::text])))",
+        "account_cases_pkey: PRIMARY KEY (id)",
+        "account_cases_problem_check: CHECK (((problem <> ''::text) AND (char_length(problem) <= 5000)))",
+        "account_cases_suspended_by_fkey: FOREIGN KEY (suspended_by) REFERENCES users(id)",
+        "account_cases_suspended_for_check: CHECK ((suspended_for = ANY (ARRAY['not_fixed'::text, 'fraud'::text, 'law'::text, 'age'::text])))",
+        "account_cases_suspension: CHECK (((num_nonnulls(suspended_at, suspended_by, suspended_for, facts) = ANY (ARRAY[0, 4])) AND ((suspended_at IS NOT NULL) OR ((told_at IS NULL) AND (reviewed_at IS NULL) AND (NOT facts_withheld))) AND ((waiting_for IS NULL) = (told_at IS NULL)) AND ((finding IS NULL) OR (reviewed_at IS NOT NULL))))",
+        "account_cases_waiting_for_check: CHECK ((waiting_for = ANY (ARRAY['streamer'::text, 'bank'::text, 'card_processor'::text, 'authority'::text])))",
+        "account_cases_warning: CHECK (((problem IS NULL) = (warning_id IS NULL)))",
+        "account_cases_warning_id_fkey: FOREIGN KEY (warning_id) REFERENCES account_notices(id)",
+        "account_cases_warning_id_key: UNIQUE (warning_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX account_cases_closing_id_key ON public.account_cases USING btree (closing_id)",
+        "CREATE INDEX account_cases_creator ON public.account_cases USING btree (creator_id, opened_at DESC, id DESC)",
+        "CREATE INDEX account_cases_ended_at ON public.account_cases USING btree (ended_at) WHERE (ended_at IS NOT NULL)",
+        "CREATE UNIQUE INDEX account_cases_one_closing ON public.account_cases USING btree (creator_id) WHERE ((ended_at IS NULL) AND (closing_id IS NOT NULL))",
+        "CREATE UNIQUE INDEX account_cases_one_suspension ON public.account_cases USING btree (creator_id) WHERE ((ended_at IS NULL) AND (suspended_at IS NOT NULL))",
+        "CREATE UNIQUE INDEX account_cases_pkey ON public.account_cases USING btree (id)",
+        "CREATE UNIQUE INDEX account_cases_warning_id_key ON public.account_cases USING btree (warning_id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER account_cases_decided_once BEFORE UPDATE ON public.account_cases FOR EACH ROW EXECUTE FUNCTION account_cases_decided_once()"
+      ]
+    },
     "account_notices": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -20,7 +76,7 @@
         "account_notices_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "account_notices_creator_id_key_key: UNIQUE (creator_id, key)",
         "account_notices_key_check: CHECK (((key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text) AND (char_length(key) <= 200)))",
-        "account_notices_kind_check: CHECK ((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])))",
+        "account_notices_kind_check: CHECK (((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])) OR (kind = 'review'::text) OR (kind = 'sign_in'::text)))",
         "account_notices_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL",
         "account_notices_message_id_key: UNIQUE (message_id)",
         "account_notices_pkey: PRIMARY KEY (id)",
@@ -373,14 +429,16 @@
         "counts_deleted_at timestamptz",
         "suspended bool not null default false",
         "reopened_at timestamptz",
-        "closed_user_id uuid"
+        "closed_user_id uuid",
+        "may_return_at timestamptz"
       ],
       "constraints": [
-        "creator_closures_cause_check: CHECK ((cause = ANY (ARRAY['unfinished'::text, 'asked'::text])))",
+        "creator_closures_cause_check: CHECK ((cause = ANY (ARRAY['unfinished'::text, 'asked'::text, 'program_ends'::text, 'law'::text, 'bank'::text, 'card_processor'::text, 'not_fixed'::text, 'serious_case'::text])))",
         "creator_closures_closed_user_id_fkey: FOREIGN KEY (closed_user_id) REFERENCES users(id)",
         "creator_closures_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "creator_closures_may_return: CHECK (((may_return_at IS NULL) OR (cause <> ALL (ARRAY['unfinished'::text, 'asked'::text]))))",
         "creator_closures_pkey: PRIMARY KEY (id)",
-        "creator_closures_reopened: CHECK ((((reopened_at IS NULL) = (closed_user_id IS NULL)) AND (reopened_at >= closed_at) AND ((reopened_at IS NULL) OR (cause = 'asked'::text))))"
+        "creator_closures_reopened: CHECK ((((reopened_at IS NULL) = (closed_user_id IS NULL)) AND (reopened_at >= closed_at) AND ((reopened_at IS NULL) OR (cause = 'asked'::text) OR (may_return_at IS NOT NULL))))"
       ],
       "indexes": [
         "CREATE INDEX creator_closures_counts ON public.creator_closures USING btree (closed_at) WHERE ((counts_deleted_at IS NULL) AND (reopened_at IS NULL))",
@@ -414,6 +472,26 @@
         "CREATE TRIGGER creator_codes_no_delete BEFORE DELETE ON public.creator_codes FOR EACH ROW EXECUTE FUNCTION creator_codes_never_deleted()",
         "CREATE TRIGGER creator_codes_no_truncate BEFORE TRUNCATE ON public.creator_codes FOR EACH STATEMENT EXECUTE FUNCTION creator_codes_never_deleted()"
       ]
+    },
+    "creator_notes": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "body text not null",
+        "written_by uuid not null",
+        "written_at timestamptz not null"
+      ],
+      "constraints": [
+        "creator_notes_body_check: CHECK (((body <> ''::text) AND (char_length(body) <= 2000)))",
+        "creator_notes_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "creator_notes_pkey: PRIMARY KEY (id)",
+        "creator_notes_written_by_fkey: FOREIGN KEY (written_by) REFERENCES users(id)"
+      ],
+      "indexes": [
+        "CREATE INDEX creator_notes_creator ON public.creator_notes USING btree (creator_id, written_at DESC, id DESC)",
+        "CREATE UNIQUE INDEX creator_notes_pkey ON public.creator_notes USING btree (id)"
+      ],
+      "triggers": []
     },
     "creators": {
       "columns": [
@@ -737,7 +815,7 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])))",
+        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text)))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
@@ -2586,6 +2664,7 @@
     }
   },
   "functions": [
+    "account_cases_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=801de8edf06a26412420388d934cfa21",
     "account_notices_seen_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=65d9faf33ba71cea6d7b625ff1edb9bc",
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
     "answer_bank_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3a89873aa4efcf60709a178db065abee",
@@ -2604,6 +2683,7 @@
     "devices_end_tokens() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e7fa6f2bbe6e7d5e4787273510fa6216",
     "devices_limit() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d65cc6df257fea040489197ddb60782",
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
+    "forget_account_cases(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=741195f4e902d5d5f3b106476ac210e2",
     "forget_closed_counts(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=374d9ace7f83c91c23695d6a72c817e6",
     "forget_closed_creator(uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=5bc8caf3872b4efdc0c80135f25d2fd6",
     "forget_email_notices(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d466ef52ee95a43a6e19bb7b50167f3b",
@@ -2669,8 +2749,8 @@
     "release_tokens_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3724602fcdb82a69b6dcac59650cdb38",
     "release_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=57eedc750f6c67ad72698f07942aeee3",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
-    "reopen_closed_creator(uuid,uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=1ff667ad044ffabb945d6dd2ee410d51",
-    "retention_days(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=0c29b94e66f1fefc4021ad5a185fba7e",
+    "reopen_closed_creator(uuid,uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=69020b4445996f5e9e6db15a610dcd63",
+    "retention_days(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=9cb2bbd2b15792808c673319139dc369",
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
     "sale_events_number() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f6c71014de7088196b21171646987948",
@@ -2688,6 +2768,7 @@
     "sp_app DELETE channel_checks",
     "sp_app DELETE channels",
     "sp_app DELETE crash_reports",
+    "sp_app DELETE creator_notes",
     "sp_app DELETE dashboard_settings",
     "sp_app DELETE device_codes",
     "sp_app DELETE devices",
@@ -2708,6 +2789,7 @@
     "sp_app DELETE webauthn_challenges",
     "sp_app DELETE websub_subscriptions",
     "sp_app DELETE youtube_broadcasts",
+    "sp_app INSERT account_cases",
     "sp_app INSERT account_notices",
     "sp_app INSERT account_sightings",
     "sp_app INSERT alert_incidents",
@@ -2728,6 +2810,7 @@
     "sp_app INSERT creator_boosts",
     "sp_app INSERT creator_closures",
     "sp_app INSERT creator_codes",
+    "sp_app INSERT creator_notes",
     "sp_app INSERT creators",
     "sp_app INSERT dashboard_settings",
     "sp_app INSERT device_codes",
@@ -2821,6 +2904,7 @@
     "sp_app INSERT worker_heartbeats",
     "sp_app INSERT youtube_broadcasts",
     "sp_app INSERT youtube_quota",
+    "sp_app SELECT account_cases",
     "sp_app SELECT account_notices",
     "sp_app SELECT account_sightings",
     "sp_app SELECT alert_incidents",
@@ -2836,6 +2920,7 @@
     "sp_app SELECT creator_boosts",
     "sp_app SELECT creator_closures",
     "sp_app SELECT creator_codes",
+    "sp_app SELECT creator_notes",
     "sp_app SELECT creators",
     "sp_app SELECT dashboard_settings",
     "sp_app SELECT device_codes",
@@ -2908,6 +2993,20 @@
     "sp_app SELECT worker_heartbeats",
     "sp_app SELECT youtube_broadcasts",
     "sp_app SELECT youtube_quota",
+    "sp_app UPDATE account_cases(closing_for)",
+    "sp_app UPDATE account_cases(closing_id)",
+    "sp_app UPDATE account_cases(ended_at)",
+    "sp_app UPDATE account_cases(facts)",
+    "sp_app UPDATE account_cases(facts_withheld)",
+    "sp_app UPDATE account_cases(finding)",
+    "sp_app UPDATE account_cases(looked_at)",
+    "sp_app UPDATE account_cases(outcome)",
+    "sp_app UPDATE account_cases(reviewed_at)",
+    "sp_app UPDATE account_cases(suspended_at)",
+    "sp_app UPDATE account_cases(suspended_by)",
+    "sp_app UPDATE account_cases(suspended_for)",
+    "sp_app UPDATE account_cases(told_at)",
+    "sp_app UPDATE account_cases(waiting_for)",
     "sp_app UPDATE account_notices(read_at)",
     "sp_app UPDATE account_notices(shown_at)",
     "sp_app UPDATE alert_incidents(cleared_at)",
@@ -2929,6 +3028,8 @@
     "sp_app UPDATE command_hits(count)",
     "sp_app UPDATE command_hits(verified)",
     "sp_app UPDATE console_registration_links(used_at)",
+    "sp_app UPDATE creator_closures(may_return_at)",
+    "sp_app UPDATE creator_closures(suspended)",
     "sp_app UPDATE creator_codes(is_primary)",
     "sp_app UPDATE creators(activated_at)",
     "sp_app UPDATE creators(first_payout_at)",
@@ -3104,6 +3205,7 @@
     "sp_app UPDATE youtube_broadcasts(started_at)",
     "sp_app UPDATE youtube_quota(refused_at)",
     "sp_app UPDATE youtube_quota(units)",
+    "sp_definer DELETE account_cases",
     "sp_definer DELETE account_sightings",
     "sp_definer DELETE badge_settings",
     "sp_definer DELETE command_hits",
@@ -3134,6 +3236,7 @@
     "sp_definer INSERT users(deleted_at)",
     "sp_definer INSERT users(email)",
     "sp_definer INSERT users(email_normalized)",
+    "sp_definer SELECT account_cases",
     "sp_definer SELECT account_sightings",
     "sp_definer SELECT badge_settings",
     "sp_definer SELECT command_hits",

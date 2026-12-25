@@ -1,0 +1,7 @@
+/* A dialog with fields: its buttons at the end, as in every dialog (design 7.2). */
+.submit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+  justify-content: flex-end;
+}

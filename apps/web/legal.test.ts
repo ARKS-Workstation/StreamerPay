@@ -317,7 +317,15 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
   };
 
   it('state the periods of our notices, and when a tip goes, as the code runs them', () => {
-    const { fix, bankChange, review, objection, terms: change, lowerRate } = NOTICE_DAYS;
+    const {
+      fix,
+      bankChange,
+      review,
+      reviewLimit,
+      objection,
+      terms: change,
+      lowerRate,
+    } = NOTICE_DAYS;
     const { percent, days, atLeast } = DISPUTE_HOLD;
     const gap = terms.nudge_min_gap_days;
     const said: [text: 'creator' | 'privacy', clause: string, words: string][] = [
@@ -343,6 +351,8 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
       ['creator', '27.2', `After ${bankChange} days`],
       ['creator', '27.5', `You get ${fix} days.`],
       ['creator', '27.12', `We finish it within ${review} days.`],
+      ['creator', '27.12', `and again every ${review} days`],
+      ['creator', '27.12', `After ${reviewLimit} days we decide in any case`],
       ['creator', '28.3', `We answer within ${objection} days`],
       [
         'creator',

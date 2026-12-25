@@ -73,6 +73,7 @@ export {
   suspensionNotice,
   termsNotice,
   warningNotice,
+  WITHHELD,
   type Closing,
   type ClosingReason,
   type Hold,
@@ -94,3 +95,13 @@ export {
   type ReceiptOrder,
   type ReceiptWithdrawal,
 } from './templates/receipt';
+export {
+  closedNotice,
+  closingOffNotice,
+  reinstatedNotice,
+  reviewEndNotice,
+  reviewWaitNotice,
+  secondAccountNotices,
+  signInNotice,
+  warningSettledNotice,
+} from './account-notices';

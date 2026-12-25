@@ -98,7 +98,9 @@ export default async function LeadPage({
             <>
               <dt>Signed up as</dt>
               <dd>
-                <bdi>@{lead.creator.handle}</bdi>
+                <Link href={`/console/creators/${lead.creator.id}`} className="sp-tap">
+                  <bdi>@{lead.creator.handle}</bdi>
+                </Link>
               </dd>
             </>
           ) : null}
