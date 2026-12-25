@@ -90,6 +90,20 @@ const ASKS: Readonly<Record<string, (who: E2eCreator) => Ask>> = {
     send: { json: { newest: randomUUID(), read: true } },
     status: 204,
   }),
+  '/dashboard/milestones/shown': () => ({
+    at: '/dashboard/milestones/shown',
+    send: { json: { names: ['first_sale'] } },
+    status: 204,
+  }),
+  '/dashboard/tools/overlay/address': () => ({
+    at: '/dashboard/tools/overlay/address',
+    send: { json: {} },
+  }),
+  '/dashboard/tools/overlay/renew': () => ({
+    at: '/dashboard/tools/overlay/renew',
+    send: { json: {} },
+    status: 204,
+  }),
   '/dashboard/settings/save': () => ({
     at: '/dashboard/settings/save',
     send: { json: { setting: 'streamerSafe', on: false } },

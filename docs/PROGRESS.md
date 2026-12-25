@@ -2093,6 +2093,9 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 **The founders themselves**
 - M0.40 Two-factor authentication on every vendor account, and two console passkeys each
 - M1a.17 Approve the E1 and E2 variants, confirm the form's wording they quote, and give the signing founder's first name (previews in docs/emails). Approve the "Sign-in reply" draft as well (M1b.6): until then every lead who answers that they want in waits. Before the first playtest, approve the two drafts about it (M3a.25: "E3" to leads and the invitation to creators): without them nobody hears of it
+- LG.4 Before the first game goes on sale, approve or change three drafts about it in the console under Messages: the launch email for whoever came with a streamer's code, the one for everybody else, and the third email to leads at a launch. Without them the game goes on sale and nobody is written to
+- M4.8, M4.9 Approve or change the drafts of the two tips: "A series that stopped" (one for a streamer who sold with it, one for a streamer who did not) and "Three streams without a sale, one tip in each" (three). Until one is approved no such email goes. And say whether the first should wait until the streamer can play the next game: today it also suggests one that is not out yet, to collect launch sign-ups with their link
+- M4.15 `FOUNDER_CALL_URL`, the address of a page where a streamer can book a call with you (`docs/secrets.md`). Without it the dashboard has no card about a call
 - M1b.34 Approve, or change, two more drafts in the console under Messages: "Missing link, on a video" and "Missing link, after a stream" (pictures in `docs/emails/README.md`). Until then no such email goes out, and the text waits for the recap
 - M1b.7 Read, change and approve the 14 answers of the answer bank (console, Messages, Answer bank). Until one is approved, Claude drafts no answer and the founders write every one
 - M1a.45 Go-ahead for the first real wave (also the lead CSV, the email domain, production, open sign-ups and a mailbox for the answers)
@@ -2860,3 +2863,10 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **Whoever is active before the first launch is judged by sign-ups for good**, whatever they sell later, so that each streamer is in one of the two rates.
   - **A sale belongs to a stream or a video for 7 days from its beginning**, also when a newer one is on by then. The plan says "followed within 7 days by a credited sale" and nothing of two at once.
   - **The pictures of these pages show made-up figures** (`/console/dev/metrics`, in development only), because the real ones hold what other checks put into the database. The real pages are driven by `console-metrics.e2e.ts`.
+- Ending a licence, the founders' side (M2.28):
+  - **A founder ends a licence, not the calendar.** Game Licence 14 says that it ends on the date in the email. Here a founder presses the button from that day on, as with a streamer's account (Creator Terms 27.1), since only a person can see whether somebody has put it right. That is never to the player's harm.
+  - **A person whom no email reaches cannot get a case.** The founder is told to lift the block or to find an address first, so that nobody loses a game unheard.
+  - **A new row in the Privacy Policy, 8.6**, about a case about a licence: what we keep, why, and for how long (24 months after the last message).
+- Unsubscribes survive a restore (M2.41):
+  - **Choices of single switches are in the list too**, not only full stops: whoever turned off tips alone had asked us to stop as well.
+  - **Clause 20.3 of the Privacy Policy has one more sentence** about that second list.
