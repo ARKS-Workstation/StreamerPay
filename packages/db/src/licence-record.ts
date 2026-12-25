@@ -144,7 +144,7 @@ export async function readLicences(
       WHERE o.buyer_user_id = e.user_id AND o.id <> k.thread_id AND m.author = 'buyer'
         AND m.created_at >= k.opened_at
         -- To a person. A question to the assistant alone is no word to us.
-        AND (m.form_key IS NOT NULL OR m.provider_message_id IS NOT NULL)
+        AND NOT EXISTS (SELECT FROM assistant_questions q WHERE q.message_id = m.id)
     ) x ON k.id IS NOT NULL
     WHERE ${where} ORDER BY e.created_at DESC, e.id DESC
   `;

@@ -141,7 +141,8 @@ export async function getReply(sql: Sql, id: string): Promise<StoredReply | null
   return {
     ...{ ...reply, from },
     stage: closed ? 'closed' : from === 'creator' ? 'signed_up' : stageOf(leadStatus),
-    waits: closed ?? (from === 'unknown' && (await keptAccounts(sql, row.sender)).length > 0),
+    waits:
+      (closed === true || from === 'unknown') && (await keptAccounts(sql, row.sender)).length > 0,
   };
 }
 
