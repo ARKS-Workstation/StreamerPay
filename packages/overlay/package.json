@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./page": "./src/page.ts",
-    "./build": "./src/build.ts"
+    "./build": "./src/build.ts",
+    "./watch": "./src/page/watch.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
