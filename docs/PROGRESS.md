@@ -1488,13 +1488,38 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.38** Buyer legal pages, draft text (§15 M2 depends, §17.2)
   - Done when: `/terms/buyer`, `/refund-policy` and the withdrawal wording render versioned text marked DRAFT; the buyer-terms version is accepted and stored at first purchase; UI checks pass.
   - The pages were built with M1a.28. What is left: accepting and storing the version at first purchase, which needs the checkout (M2.4), and its tests.
-- [ ] **M2.41** Keep to the Privacy Policy's periods: buyers (§17.2, `content/legal/privacy.md` sections 8, 9, 20 and 23)
+- [x] **M2.41** Keep to the Privacy Policy's periods: buyers (§17.2, `content/legal/privacy.md` sections 8, 9, 20 and 23)
   - Done when: the job of M1b.47 also covers Stripe's stored messages, the IP hash and device ID on orders, activation records, and support threads with their evidence; accounts closed since a backup was taken are listed outside the database (account number and date only) and the runbook's restore step deletes them again; the policy's tables match `@sp/config` (test); tests with a fake clock.
   - From M3a.16: deleting the single minutes of a play session after 13 months (Privacy Policy 9.1) must not shorten anybody's playtime. `playedMinutes` (`packages/db/src/play.ts`) adds up what the rows hold, so this task stores the total first and adds it there.
   - From M3a.17: `play_sessions.claimed_ahead` holds single minutes too, and goes with `covered`.
   - From M2.6: `sp_app` can neither delete nor empty a row of `stripe_events`; deleting them after 90 days needs a grant or a function.
   - From M1b.47: "What we hold of people" in `docs/db.md` lists every table with its period and what deletes it, and a test fails for one that is missing. The lines that name this task are its to build.
   - From M2.7 and M1b.44: the emails about orders hold the buyer's address. `forget_player` deletes them with the account, once the order is settled (0191).
+  - Verified:
+    Commit `972fafb`, on `stream/next2` at `e6e069c` (the local ref `refs/backup/founder-m241`). What the Privacy Policy gives a period to about buyers and players is deleted by the `retention` job, and a restored backup forgets again whoever left since it was taken.
+
+    - **Six more periods** (`RETENTION_DAYS`), each held to by a function of the database that refuses anything younger, whoever asks (migration `0210_buyers_forgotten`):
+      - an order's network hashes after 90 days; its device, the country of its network and the fingerprint of its card after 13 months. The amounts and everything else that the books need stay;
+      - `stripe_events` 90 days after they were handled, and never before;
+      - downloads and play sessions after 13 months. The number of minutes stays (`entitlements.earlier_minutes`), `playedMinutes` adds it, and a minute that two sessions share is counted once, whichever goes first. `claimed_ahead` goes with its session;
+      - devices, licence records, chapters and playtime 30 days after somebody lost a game.
+    - **An open order keeps its evidence** (`order_is_open`: a dispute, a refund that was asked for, a payment under way), as clause 20.7 allows.
+    - **13 months are 393 days**, the shortest that they can be, so nothing is ever kept for longer than we say.
+    - **The policy and the code** are compared by a test: every period, clause by clause, now with those of sections 8 and 9, the 90 days of a backup, and the activation codes.
+    - **Closed accounts are listed outside the database** (`closed-accounts`, every five minutes): one object for each in the backups bucket, `closed/<time>-<number>.json`, with the account's number and the time. Who comes back is taken off, and what is 97 days old. A database that was just restored cannot take anybody off, since it only removes what it knows was opened again.
+    - **`pnpm db:close-again`** closes them again in the restored database, whole accounts and streamers' sides each as they were. An account with an open case, and a founder's own, are named for a founder instead. It can be run again. `docs/db.md`, "Restoring a backup", has the restore step by step, and the runbook leads there.
+    - **Dumps go after 90 days.** Nothing deleted them, though clause 20.3 promises it: each weekly dump now deletes those that would be too old before the next one.
+    - **The periods are a table now** (`retention_periods`). `retention_days()` was one function that each new period wrote out again, so M2.28 and M1b.38a would have undone each other.
+    - **Tests**, as `sp_app` with a fake clock: db `forgetting-buyers` 15, `closed-accounts` 4 (on two databases), `forgetting`; worker `closed-accounts` 4, `retention` 8, `backup` 4; config `retention`. On `e6e069c`: types of config, domain, db, worker and api, and 92 files with 1,189 tests of what this touches. Lint of every file that changed. 44 deliberate faults: 41 were caught at once and two after I added a test. The last changes nothing, because a revoked licence always has the day it was revoked.
+
+    **Everything stands on some of it**: `playedMinutes` reads one more column, and `RETENTION_DAYS` has six more names. Please run the whole suite.
+
+    **Meeting points in the merge**
+    - `docs/runbook.md` gets one line (15 words) that leads to the steps in `docs/db.md`, because of the limit of 1,000 words.
+    - **M2.28 (0200) may come before or after this.** 0210 takes its 730 days over from the function if they are there. If 0210 is merged first, 0200 still works, since it runs before it.
+    - `forgetting.test.ts` asks for a row in `retention_periods` for every `forget_…` function, and the other way round.
+
+    **Promises that are now built:** Privacy Policy 8.1, 8.2, 8.5, 9.1 (the periods) and 20.3. The M2.41 row can go. What support threads attach goes with M2.28's `forget_support` and the rule of the crash-logs bucket.
 - [ ] **M2.42** Notice of a changed Privacy Policy (§17.2, `content/legal/privacy.md` 25.2)
   - Done when: a founder announces a new version of the Privacy Policy on the console's terms page as they do for the Creator Terms (M1b.39), and everybody with an account, players included, hears of a change that matters by email at least 30 days before it starts; a small fix needs no notice; tests; UI checks pass.
   - Added with M1b.39: the policy promises this notice, and no task had it. `terms_announcements` and the job `terms-notices` do it for the Creator Terms already.
@@ -1724,7 +1749,6 @@ The drafts in `content/legal/` say these things about the product, and no task's
 | M2.22            | A founder decides a match within 30 days, and an accepted match never holds the shares again. The inviter has 14 days to explain before a void. While only one invited streamer has sales, the inviter's total moves once a month                                                       | Creator Terms 36.18, 36.21, 36.24, 36.37; Privacy Policy 11.7       |
 | M2.24            | The dispute-rate hold needs at least 3 disputes, and a review can release it                                                                                                                                                                                                          | Creator Terms 27.2                                                  |
 | M2.32            | A founder who closes a buyer's account leaves the other games playable or refunds them. The email address stays until a refund or dispute is settled                                                                                                                                  | Buyer Terms 18.9; Privacy Policy 23.1                               |
-| M2.41            | Card fingerprints, the country behind the IP address and download records have an end date, and the single minutes of a play session go after 13 months                                                                                                                                  | Privacy Policy 8.2, 8.5, 9.1                                        |
 | M2b.2            | Someone found to be under 18 is paid through a parent or guardian who agrees                                                                                                                                                                                                          | Creator Terms 3.7                                                   |
 | M2b.6, M2b.8     | Founders are alerted before a batch has been waiting 10 working days. A closed account gets one final payout, under the minimum if need be                                                                                                                                             | Creator Terms 15.9, 30.5                                            |
 | Game stores plan | Codes also work in a shop that a sister company runs                                                                                                                                                                                                                                  | Creator Terms 7.9                                                   |
@@ -2375,3 +2399,8 @@ Implementation choices this tracker makes that the plan does not spell out. None
 - Clearing job and launch boost (M2.19):
   - **"In the order they clear"** is read as the end of the window, or the moment a hold was released after that. A sale that a hold keeps back does not keep a slot for itself, and one that we win back has its turn in the next run.
   - **A sale with an open request for a refund that nobody has decided still clears.** Only a refund that was decided keeps it. If the refund comes, the boost is reversed with the sale, and its slot stays used (P3).
+- Keep to the Privacy Policy's periods: buyers (M2.41):
+  - **Five cells of the policy's table 9.1 changed.** "While you have the Game" (install ID, devices, licence records, chapters) is now "While you have the Game, and 30 days after you no longer have it". The play sessions' "After that we keep only your total playtime, while you have the Game" is now "… while you have the Game and 30 days after you no longer have it". A refund can still fail in that time, and then the game comes back with everything in it.
+  - **Clause 20.3 has one more sentence:** "So that we can, we keep a list of the accounts that were closed since: their numbers and when it was, and nothing else." The old text ends with "If we ever restore a backup, we delete that data again."
+  - **After 13 months one card no longer shows that two purchases were one buyer's** (launch boost, different buyers of a first payout). The account and the address still do.
+  - **An account that we closed ourselves** is in the list like the others. In the restored database its case is open again, so `db:close-again` leaves it to a founder, who presses the button once more. If the case is newer than the backup, the account is closed as if its owner had asked, and they could come back to it.
