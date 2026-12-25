@@ -49,6 +49,7 @@ export default async function AuditLogPage({
           name="q"
           defaultValue={q}
           placeholder="An action, entity or reason"
+          shortcut="/"
         />
         <Button type="submit" variant="secondary" size="sm">
           Search

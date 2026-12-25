@@ -25,7 +25,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { isShortcut } from './keys';
+import { isShortcut } from '../chrome/shortcut-keys';
 import { saveSetting } from './save-setting';
 import styles from './streamer-safe.module.css';
 

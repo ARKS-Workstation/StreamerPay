@@ -482,6 +482,45 @@ test('two founders deciding at once: the second is told who was first', async ({
   await expect(page.getByRole('button', { name: 'Decline refund' })).toHaveCount(0);
 });
 
+test('j and k move through the items, Enter opens one, and Esc goes back to it', async ({
+  page,
+}) => {
+  await openRefund('First Night');
+  const second = await openRefund('Second Night');
+  const third = await openRefund('Third Night');
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/queue');
+  // The first is open beside the list already, so the next one is the second.
+  await expect(async () => {
+    await page.keyboard.press('j');
+    await expect(row(page, 'Second Night')).toBeFocused({ timeout: 500 });
+  }).toPass();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/console/queue/${second}`, OPENS);
+  const heading = page.getByRole('heading', { level: 2, name: title('Second Night') });
+  await expect(heading).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(row(page, 'Third Night')).toBeFocused();
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
+  await expect(row(page, 'First Night')).toBeFocused();
+  // Somewhere in the item: Esc leads back to its row.
+  await heading.click();
+  await page.keyboard.press('Escape');
+  await expect(row(page, 'Second Night')).toBeFocused();
+  await expect(page).toHaveURL(`/console/queue/${second}`);
+
+  // On a narrow screen the item has taken the place of the list.
+  await page.setViewportSize(PHONE);
+  await expect(row(page, 'Second Night')).toBeHidden();
+  await page.keyboard.press('j');
+  await expect(page).toHaveURL(`/console/queue/${third}`, OPENS);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL('/console/queue', OPENS);
+  await expect(row(page, 'Third Night')).toBeVisible();
+});
+
 test('says the queue is clear once the last item is decided', async ({ page }) => {
   await openRefund('Last Night');
   await page.setViewportSize(DESKTOP);

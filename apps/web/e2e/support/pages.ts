@@ -266,6 +266,29 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-register', path: '/console/register', invite: true },
   // The section that arrives last, so this one stays as it is longest.
   { name: 'console-section', path: '/console/payouts', founder: true },
+  // The command palette with the console's pages, and with nothing found; and the list of keys.
+  {
+    name: 'console-palette',
+    path: '/console/payouts',
+    founder: true,
+    press: 'Control+k',
+    firstScreen: true,
+  },
+  {
+    name: 'console-palette-none',
+    path: '/console/payouts',
+    founder: true,
+    press: 'Control+k',
+    fills: { 'Search the console': 'zzzz' },
+    only: '[role="dialog"]',
+  },
+  {
+    name: 'console-controls',
+    path: '/console/payouts',
+    founder: true,
+    press: '?',
+    firstScreen: true,
+  },
   { name: 'console-queue', path: '/console/queue', founder: true },
   { name: 'console-queue-list', path: '/console/queue', founder: true, queue: 'list' },
   { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },

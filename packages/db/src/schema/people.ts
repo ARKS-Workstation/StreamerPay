@@ -208,6 +208,8 @@ export const founders = pgTable('founders', {
     .primaryKey()
     .references(() => users.id),
   addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  /** 0105: whether single keys do something in the console for them. */
+  shortcuts: boolean('shortcuts').notNull().default(true),
 });
 
 /** What founders took off streamers' own pages (migrations/0084_page_takedowns.sql). */

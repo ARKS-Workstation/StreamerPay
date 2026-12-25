@@ -37,3 +37,4 @@ export { PrivateText } from './private-text';
 export { ShortcutHint, ShortcutsProvider, useShortcutKey, useShortcuts } from './shortcuts';
 export { MONEY_MASK, PRIVATE_MASK, StreamerSafeProvider, useStreamerSafe } from './streamer-safe';
 export { StatusChip, type StatusTone } from './status-chip';
+export { CommandPalette, type PaletteGroup, type PaletteItem } from './command-palette';
