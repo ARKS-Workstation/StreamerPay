@@ -65,7 +65,10 @@ export default async function PersonPage({
               <dt>Creator</dt>
               <dd>
                 Signed up <span data-when="">{when(creator.since)}</span>. The account is{' '}
-                {creatorStatus(creator)}.
+                {creatorStatus(creator)}.{' '}
+                <Link href={`/console/creators/${person.creatorId}`} className="sp-tap">
+                  Look at it
+                </Link>
               </dd>
             </>
           ) : account ? (
