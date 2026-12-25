@@ -137,7 +137,7 @@ export async function getReply(sql: Sql, id: string): Promise<StoredReply | null
   `;
   if (!row) return null;
   const { leadStatus, closed, ...reply } = row;
-  const from = row.creatorId ? 'creator' : row.leadId ? 'lead' : 'unknown';
+  const from: ReplySender = row.creatorId ? 'creator' : row.leadId ? 'lead' : 'unknown';
   return {
     ...{ ...reply, from },
     stage: closed ? 'closed' : from === 'creator' ? 'signed_up' : stageOf(leadStatus),

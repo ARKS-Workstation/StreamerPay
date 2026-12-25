@@ -561,10 +561,11 @@ describe('buyer support (M2.28)', () => {
       const leo = await seedStreamer(db.sql, 'leo_sells', { invitedBy: maya });
       await seedSale(db.sql, { code: maya.code, at: day(-3) });
       await seedSale(db.sql, { code: leo.code, at: day(-2) });
-      const asked = await waiting(
-        { userId: maya.userId, orderId: '' } as Buyer,
-        { about: null, topic: 'other', text: 'Is my pending total right?' },
-      );
+      const asked = await waiting({ userId: maya.userId, orderId: '' } as Buyer, {
+        about: null,
+        topic: 'other',
+        text: 'Is my pending total right?',
+      });
       const start = await letterStart({ sql: app, sealing }, asked.item, { id: ada, now: NOW });
       const shown = await shownBalances(app, maya.creatorId, NOW);
       // Her own sale, and nothing of Leo's: he is the only one of hers who sells (36.18).
@@ -787,7 +788,9 @@ describe('buyer support (M2.28)', () => {
       // A newsletter that somebody signed us up for is still a program's, and so is a bounce.
       const news = await mail('news@letter.test', 'This week', list, 'Read on');
       expect(news).toMatchObject({ status: 'stored', next: 'automatic' });
-      const away = await mail(maya.email, `Re: (#${thread.reference})`, { automatic: 'auto_reply' });
+      const away = await mail(maya.email, `Re: (#${thread.reference})`, {
+        automatic: 'auto_reply',
+      });
       expect(away).toMatchObject({ status: 'stored', next: 'automatic' });
     });
 

@@ -5,8 +5,11 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { exportCreator } from './account-export';
+import { decideQueueItem, openQueueItems } from './founder-queue';
+import { planLicenceEnd } from './licence-cases';
 import { sealReplyWords } from './reply-record';
 import { signInCreator, type PlatformSignIn } from './sign-in';
+import { sendSupportRequest } from './support';
 import { agreeToTerms } from './terms';
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 
@@ -204,7 +207,9 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
             text: 'From 1 March, version 1.1 applies.',
           },
         ],
+        support: [],
       },
+      licenceCases: [],
       takenOffPage: [
         {
           ...{ part: 'video', video: 'v1', why: 'It shows an address.', at: day(-2) },
@@ -220,6 +225,97 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
     expect(data?.milestones.map(({ what }) => what)).toContain('creator.code_issued');
     const text = JSON.stringify(data);
     for (const kept of ['ab'.repeat(32), 'steam tag', 'Not hers', 'answers@example.com', userId]) {
+      expect(text).not.toContain(kept);
+    }
+  });
+
+  it('has what they wrote to support, what they were told, and the cases about their copies', async () => {
+    const { userId } = await seedCreator(db.sql, 'wrote_to_us');
+    const { userId: founderId } = await seedCreator(db.sql, 'support_f');
+    await db.sql`INSERT INTO founders (user_id) VALUES (${founderId})`;
+    const copy = await insert('entitlements', {
+      ...{ user_id: userId, kind: 'review' },
+      game_id: (await db.sql<{ id: string }[]>`SELECT id FROM games WHERE slug = 'cozy'`)[0]?.id,
+    });
+    const queue = { send: async () => randomUUID() };
+    const ask = (about: string | null, text: string, at: Date) =>
+      sendSupportRequest(
+        app,
+        sealing,
+        { userId, topic: 'other', about, text, withDetails: about !== null, key: randomUUID() },
+        at,
+      );
+    const own = await ask(copy, 'That order was not my own purchase.', day(-5));
+    if (own.status !== 'sent') throw new Error(own.status);
+    const [item] = (await openQueueItems(app)).items;
+    const letter = { subject: `Your order (#${own.reference})`, text: 'You are right.' };
+    await decideQueueItem(app, item?.id ?? '', {
+      ...{ founderId, decision: 'answer', now: day(-4) },
+      letter: { ...letter, signature: 'Ada', accepted: [], queue, sealing, requestId: 'req-1' },
+    });
+    // One that we can open no more does not stop the rest.
+    await sendSupportRequest(
+      app,
+      keyring(),
+      {
+        ...{ userId, topic: 'refunds', about: null, text: 'Lost.', withDetails: false },
+        key: randomUUID(),
+      },
+      day(-3),
+    );
+    await planLicenceEnd(app, {
+      ...{ licenceId: copy, founderId, reason: 'Seen on a forum', signature: 'Ada', now: day(-2) },
+      ...{ queue, sealing, requestId: 'req-2', breach: 'copies', pause: true },
+      letter: () => ({ subject: 'It ends', body: 'And why.' }),
+    });
+    const other = await seedCreator(db.sql, 'wrote_as_well');
+    await sendSupportRequest(
+      app,
+      sealing,
+      {
+        ...{ userId: other.userId, topic: 'other', about: null, text: 'Somebody else’s words.' },
+        ...{ withDetails: false, key: randomUUID() },
+      },
+      day(-1),
+    );
+
+    const data = await exportCreator(app, sealing, { userId, now: NOW });
+    const said = { subject: null, withDetails: false };
+    expect(data?.messages.support).toEqual([
+      {
+        ...{ reference: own.reference, about: 'Something else', game: 'Cozy platformer' },
+        messages: [
+          {
+            ...{ ...said, at: day(-5), from: 'you', withDetails: true },
+            text: 'That order was not my own purchase.',
+          },
+          { ...said, at: day(-4), from: 'us', ...letter },
+        ],
+      },
+      {
+        ...{ reference: expect.any(String), about: 'Refunds', game: null },
+        messages: [{ ...said, at: day(-3), from: 'you', text: null }],
+      },
+      {
+        ...{ reference: expect.any(String), about: 'Your licence' },
+        game: 'Cozy platformer',
+        messages: [
+          {
+            ...{ ...said, at: day(-2), from: 'us', text: 'And why.' },
+            subject: expect.stringMatching(/^It ends \(#/),
+          },
+        ],
+      },
+    ]);
+    expect(data?.licenceCases).toEqual([
+      {
+        ...{ game: 'Cozy platformer', clause: '14.1 (a)', toldAt: day(-2), pausedAt: day(-2) },
+        ...{ endsOn: expect.any(Date), endedAt: null, outcome: null },
+      },
+    ]);
+    // Neither somebody else's words, nor what is written about them for ourselves.
+    const text = JSON.stringify(data);
+    for (const kept of ['Somebody else’s', 'Seen on a forum', 'support_f@example.com', founderId]) {
       expect(text).not.toContain(kept);
     }
   });
