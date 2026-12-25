@@ -56,6 +56,7 @@
 .who {
   display: grid;
   gap: var(--sp-space-4);
+  min-width: 140px;
 }
 
 .flags {
@@ -82,7 +83,10 @@
   color: var(--sp-warning);
 }
 
+/* On a phone the table scrolls sideways, rather than break the reason into bits. */
 .reason {
+  display: block;
+  min-width: 200px;
   max-width: 360px;
   overflow-wrap: anywhere;
 }

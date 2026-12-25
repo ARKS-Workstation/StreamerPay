@@ -165,7 +165,7 @@ test('the transfers are marked as paid, but for one that comes back', async ({ b
   const dialog = page.getByRole('dialog');
 
   // One comes back. They read why, and the money waits for the next batch.
-  await press(button(page, `Failed: ${kim}`));
+  await press(button(page, `Failed for ${kim}`));
   await dialog.getByRole('button', { name: 'Mark failed' }).click();
   await expect(dialog.getByLabel('Why')).toHaveAccessibleDescription(/Say why\. They read it\./);
   await expect(dialog.getByLabel('Why')).toBeFocused();
@@ -189,7 +189,7 @@ test('the transfers are marked as paid, but for one that comes back', async ({ b
   await expect(rows).toHaveCount(3);
 
   // One by one, or all that are left, each with the bank's reference and the passkey.
-  await button(page, `Mark paid: ${noa}`).click();
+  await button(page, `Mark paid for ${noa}`).click();
   await expect(dialog).toContainText('Mark $60.00 to Noa Berg, Sweden paid.');
   await dialog.getByRole('button', { name: 'Mark paid' }).click();
   await expect(dialog.getByLabel('Bank reference')).toHaveAccessibleDescription(
@@ -288,7 +288,7 @@ test('somebody is taken out before our bank hears of them, and never after anoth
   // Nobody has the file yet, so nothing in it can have been paid or have come back.
   await expect(button(page, 'Mark 2 transfers paid')).toHaveCount(0);
 
-  await button(page, `Take out: ${out}`).click();
+  await button(page, `Take out ${out}`).click();
   await expect(dialog).toContainText('The others go on without them.');
   await expect(dialog.getByRole('radio')).toHaveCount(0);
   await dialog.getByLabel('Why').fill('We are looking into one of your sales.');
@@ -301,7 +301,7 @@ test('somebody is taken out before our bank hears of them, and never after anoth
   await expect(button(page, 'Download the bank file')).toBeVisible();
 
   // This page stays open while another founder takes the file to the bank.
-  await button(page, `Take out: ${stays}`).click();
+  await button(page, `Take out ${stays}`).click();
   await withAdmin((sql) => takeFile(sql, batch, new Date()));
   await dialog.getByLabel('Why').fill('One more look at this one.');
   await dialog.getByRole('button', { name: 'Take out' }).click();
@@ -309,7 +309,7 @@ test('somebody is taken out before our bank hears of them, and never after anoth
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('main')).toContainText('downloaded its bank file on ');
   await expect(button(page, 'Mark 1 transfer paid')).toBeVisible();
-  await button(page, `Failed: ${stays}`).click();
+  await button(page, `Failed for ${stays}`).click();
   await dialog.getByRole('radio', { name: 'It was not sent' }).check();
   await expect(dialog).toContainText('Make sure that our bank did not make it');
   await page.context().close();
