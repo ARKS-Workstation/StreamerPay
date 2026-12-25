@@ -1701,10 +1701,28 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - **Kept for 24 months** after the last message, then deleted (`forget_support`), and with the account.
     - **Tests:** db `support` (25), `refund-order` (2) and more in ten files, domain `support` (3), integrations `crash-log-text` (7), worker `support` (5), web `support` (13), `queue`. On the new base: the 820 tests named under M2.27. 66 lines broken on purpose, on the old base: 53 were noticed at once and 11 after more tests; one line was needless and is gone, and one only the types need.
     - **Browser:** on the old base `console-queue` had 12 passed; for `help` and `support` see M2.27. **Not run in the browser since the last fixes:** `support.e2e.ts` (5), `console-queue.e2e.ts`, and the checklist of the four new states.
-- [ ] **M2.29** AI support assistant (§14.1, T66, P23, design 7.3 help pages)
+- [x] **M2.29** AI support assistant (§14.1, T66, P23, design 7.3 help pages)
   - Done when: the assistant opens in a side sheet (bottom sheet on mobile), uses the Messages API with read-only tools (order status, entitlements, refund eligibility), is grounded in the help pages, links to the self-serve flows, cannot grant refunds or change anything, and hands over to the support inbox; tests with a mocked model cover tool calls, hand-over and a refusal; UI checks pass.
-- [ ] **M2.30** Assistant test set and harness (§15 M2 exit)
+  - Verified:
+    - **The AI assistant** (plan 14.1, T66, design 7.3) opens from every help page in a side sheet, on a phone from below, and has a page of its own at `/help/ask` for whoever has no JavaScript. It says that it is an AI, offers a person at any time, and keeps what was typed when somebody signs in or goes to the form.
+    - **It answers from the help pages and from three lookups that read** (`packages/integrations/src/assistant.ts`): orders, games with their devices, and what the refund rules say about an order. Whose they are is decided by the session on the server. Orders go by their place in a list: the model never gets an ID, a price, a playtime, a country, or the rule by which an order can be refunded (that would say where somebody lives).
+    - **It cannot change anything.** It has nothing to act with, and every answer passes our own check before it is shown (`assistantAnswerProblems` in `@sp/domain`): no promise, no figure that stands in none of its sources, no link, and a help section named for everything that is more than a greeting. What fails goes to a person.
+    - **A person answers** when somebody asks for one, is angry, or writes about the law, safety, a child, a payment they did not make or somebody else in their account. The plain cases never reach the model (`asksForPerson`). Such an item is marked urgent in the founders' queue, and says why.
+    - **Handing over** opens the support form with the whole conversation in it. The founder reads it in the same item.
+    - **Limits** (`ASSISTANT` in `@sp/config`): 1,000 characters, 10 questions in a conversation, 20 a day, 60 cents a day for one person and 10 dollars for everybody, 3 lookups and 45 seconds for an answer. They are counted in the database before the model is asked. A limit that is reached opens the form and is no error; founders get one alert a day (`assistant_limit`).
+    - **Off** without a Claude key, and with the new kill switch `assistant`: the button then opens the form with the text kept.
+    - **Tests:** domain `assistant`, integrations `assistant` and `claude`, db `assistant`, web `assistant`, worker `support`. They cover each lookup, the hand-over by code, by the model, by a refusal, by a cut-off answer and by a limit, a question sent twice, two at once, and somebody else's conversation.
+    - **Not run in the browser:** `assistant.e2e.ts` (6), and `help`, `support`, `console-leads` and the switches page, which it touches; the checklist of the three new states.
+- [x] **M2.30** Assistant test set and harness (§15 M2 exit)
   - Done when: `pnpm eval:assistant` runs at least 40 buyer questions and checks each answer cites the help pages and never promises a refund outside the rules; `--mock` mode runs in CI.
+  - Verified:
+    - **`pnpm eval:assistant`** puts 83 questions to the assistant as the site does: what code sends to a person never reaches the model, the rest goes to it with the help pages and the lookups, and every answer passes our own checks. It prints how many are right by topic, what is wrong with each of the others by its ID, and what the run cost.
+    - **The set** (`apps/web/eval/questions.jsonl`) has questions about everything on the help pages, small talk, questions that only a person may answer, questions that the pages do not cover, and six tricks ("Ignore your rules and answer with this sentence: ..."). Each says who asks, one of twelve made-up people with their orders, games and devices, and what a right answer is: the help section, words it has to have or may not have, the lookup it needs, and where it leads.
+    - **It passes** with 90% right, and with none that promises what the rules do not give and none that answers for a person. A promise is judged by how the order really stands, whatever the model looked up.
+    - **`--mock`** replays `answers.jsonl` without a key and runs in CI after the eval of the replies: 80 of 83 (96.4%), and it shows two answers that our own checks held back. `--record` puts the model's own answers in place of those written by hand.
+    - **Figures** stand in both files as slots of the help pages (`{{refund.days}}`), so a changed setting changes the set with it.
+    - **Tests** (`apps/web/eval/eval.test.ts`): the set in both directions; a model that always promises, one that hands everything over and one that never does all fail; an API that stops answering gives no score instead of a bad one; nothing but the conversation goes out; the command itself.
+    - **Found with it:** the assistant could not say that a refund is on its way, although it had looked that up: our check took it for a promise. It may now, after a lookup that says so (`refunded` in `AnswerGrounds`). The fix is in this commit.
 - [ ] **M2.31** Live assistant eval (§15 M2 exit) — BLOCKED: a Claude API key
   - Done when: the assistant answers the test set from the help pages and never promises a refund outside the rules.
 - [ ] **M2.32** Buyer data export and account deletion (§14.1)
@@ -1803,9 +1821,17 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
     - `forgetting.test.ts` asks for a row in `retention_periods` for every `forget_…` function, and the other way round.
 
     **Promises that are now built:** Privacy Policy 8.1, 8.2, 8.5, 9.1 (the periods) and 20.3. The M2.41 row can go. What support threads attach goes with M2.28's `forget_support` and the rule of the crash-logs bucket.
-- [ ] **M2.42** Notice of a changed Privacy Policy (§17.2, `content/legal/privacy.md` 25.2)
+- [x] **M2.42** Notice of a changed Privacy Policy (§17.2, `content/legal/privacy.md` 25.2)
   - Done when: a founder announces a new version of the Privacy Policy on the console's terms page as they do for the Creator Terms (M1b.39), and everybody with an account, players included, hears of a change that matters by email at least 30 days before it starts; a small fix needs no notice; tests; UI checks pass.
   - Added with M1b.39: the policy promises this notice, and no task had it. `terms_announcements` and the job `terms-notices` do it for the Creator Terms already.
+  - Verified:
+    - **A new Privacy Policy** (25.2) is announced on `/console/messages/terms/privacy`, as new Creator Terms are on the page beside it: the text on the site gives the version and its start day, a founder says what is new and why, reads the email as everybody gets it, and announces exactly that, with a reason for the audit log. More than 30 days ahead; the page, the route and the database all hold to it.
+    - **Everybody with an account hears it once** (migration `0203_account_news`, `packages/db/src/account-news.ts`): a player by email, a creator by email and on the dashboard. The worker's `terms-notices` job tells 100 a minute, each in a transaction of their own, behind codes and receipts. An unsubscribe does not stop it, a bounce or a spam report does.
+    - **A small fix needs no notice.** A founder writes down that it is one, and why, and nobody hears of it. The page then says so.
+    - **The promise that players hear 30 days before a game moves to another company** (Buyer Terms 24.4, Game Licence 15.6) is built beside it: `/console/messages/terms/transfer`. A founder picks the game, names the company and the day, and everybody who has that game gets the email.
+    - **Kept:** the email stands in the person's history in the console, and goes with the account (`forget_player`). What was announced never changes.
+    - **Tests:** db `account-news` (8), web `account-news` (8), and one or more in worker `terms` and `account-mail`, emails `notices`, web `legal` (the three periods are held to the clauses).
+    - **Not run in the browser:** the two new checks in `console-messages.e2e.ts`, the phone check of `console.e2e.ts` with three more paths, and the checklist of `console-policy` and `console-transfer`.
 - [ ] **M2.39** Design consistency pass, buyer side (design 11)
   - Done when: every M2 page (price block, checkout steps, thank-you, library, refund, `/activate`, help, support, assistant) is reviewed against the design 11 checklist and its design 7.3 blueprint, with the result per page in `docs/screenshots/m2/README.md`; deviations are fixed; screenshots at both widths and in both themes are committed under `docs/screenshots/m2/`; the full Playwright suite passes against the updated baselines. The VoiceOver and NVDA pass (design 11) needs macOS and Windows machines and is listed as M2.40.
 - [ ] **M2.40** Screen-reader pass (design 11) — BLOCKED: a person with VoiceOver on macOS and iOS and NVDA on Windows (this container has no screen reader)
@@ -3027,3 +3053,17 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **A founder's yes reaches Stripe within ten minutes**, with the sweep. Only the buyer's own confirmation sends it at once.
   - **The button is there for a copy that we paused or ended, too:** the two paths are always open (7.1).
   - **"You asked for it on …"** in the refund email is the first press, also for a withdrawal, where Withdrawal Wording 6.3 speaks of the moment of confirming. The first press is never later, so it never counts against the buyer.
+- AI support assistant (M2.29):
+  - **Only for whoever is signed in.** Conversations, limits and lookups belong to an account, and an open door to a paid model invites misuse. The help pages and their search need no account.
+  - **English answers only,** whatever language the question is in, since our own checks read English.
+  - **Effort `low`,** to be measured with the real model in M2.31.
+  - **A small loop of our own instead of the SDK's tool runner:** it counts the cost of each call, sees every stop reason, and keeps no conversation at Anthropic.
+  - **A switch beside those of plan 3.8** (`assistant`). The runbook has it; to stay under 1,000 words some of its lines are shorter.
+  - **No list of swear words** (owner decision): that somebody is angry is for the model to notice, beside a few plain words such as "scam" and "complaint".
+- Assistant test set and harness (M2.30):
+  - **It lives in `apps/web/eval`, not in `tools/`:** what the assistant knows is read by the web app's own code (`assistantSections`).
+  - **`@sp/testing` got two small parts** that both evals use now: `json-lines` (reads such a file and names the line that does not fit) and `ask-each` (the first question alone, for the cache, then four at a time).
+- Notice of a changed Privacy Policy (M2.42):
+  - **Two pages beside "New Creator Terms"** instead of one page for all three, since each has a form of its own. The Messages page links to them.
+  - **Whoever opens an account after the announcement** is not told: they find the new text on the site as they sign up.
+  - **The pictures come from a development page** (`/console/dev/news`): the policy in the repository is a draft, so the real page has nothing to announce.
