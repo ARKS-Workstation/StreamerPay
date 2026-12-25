@@ -5,8 +5,8 @@ import type { ReactNode } from 'react';
 
 import chrome from '../chrome/chrome.module.css';
 import { assetUrl } from '../lib/assets';
-import type { HeldCode } from '../lib/creator-code';
-import { CodeOff, OWN_CODE, Supporting } from '../storefront/creator-code';
+import { PRICE_ID, type HeldCode } from '../lib/creator-code';
+import { CodeButton, CodeOff, OWN_CODE, Supporting } from '../storefront/creator-code';
 import { Picture } from '../storefront/picture';
 import { Price, storePrice, type StorePrice } from '../storefront/price';
 import styles from './checkout.module.css';
@@ -42,13 +42,18 @@ export function priceToPay(
   return { price, code, own: held?.own ?? false };
 }
 
-function WhatItCosts({ price, code, own }: ToPay) {
+function WhatItCosts({ price, code, own, removeCode }: ToPay & { removeCode?: ReactNode }) {
   return (
     <>
       <p>
         <Price price={price} size="t-mono-lg" />
       </p>
-      {code ? <CodeOff code={code.code} off={formatShare(storeTerms.code_discount_bps)} /> : null}
+      {code ? (
+        <div className={styles.code}>
+          <CodeOff code={code.code} off={formatShare(storeTerms.code_discount_bps)} />
+          {removeCode}
+        </div>
+      ) : null}
       {code?.source === 'link' ? <Supporting code={code.code} /> : null}
       {own ? (
         <p className="t-body-sm" data-code-note="own">
@@ -67,11 +72,14 @@ function WhatItCosts({ price, code, own }: ToPay) {
 export function Checkout({
   game,
   toPay,
+  removeCode,
   children,
 }: {
   game: StoreGamePage;
   /** Null for whoever has the game, and has nothing to pay for. */
   toPay: ToPay | null;
+  /** Where "Remove code" is posted and the page it comes back to, at the last step. */
+  removeCode?: { action: string; returnTo: string };
   children: ReactNode;
 }) {
   return (
@@ -95,9 +103,14 @@ export function Checkout({
             <span className={`t-h2 ${styles.capsuleTitle}`}>{game.title}</span>
           )}
         </div>
-        <div className={styles.what}>
+        <div className={styles.what} id={PRICE_ID}>
           <p className="t-h3">{game.title}</p>
-          {toPay ? <WhatItCosts {...toPay} /> : null}
+          {toPay ? (
+            <WhatItCosts
+              {...toPay}
+              removeCode={removeCode && <CodeButton {...removeCode}>Remove code</CodeButton>}
+            />
+          ) : null}
         </div>
       </aside>
       <div>{children}</div>

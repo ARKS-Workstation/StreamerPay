@@ -3,7 +3,7 @@ import { PlatformMark, type GamePlatform } from '@sp/ui/components';
 
 import { assetUrl } from '../lib/assets';
 import { Picture } from './picture';
-import { Price, type StorePrice } from './price';
+import { Price, type ShownPrice } from './price';
 import styles from './storefront.module.css';
 import { ComingSoon } from './tags';
 
@@ -16,7 +16,7 @@ export interface GameCardProps {
   /** Before launch: "Coming soon" and "Notify me" in place of the price. */
   preLaunch: boolean;
   /** What it costs this buyer, with their creator code when they have one. */
-  price: StorePrice;
+  price: ShownPrice;
   platforms: readonly GamePlatform[];
   /** The 3:4 capsule, title included; none until the key art arrives. */
   capsule?: GamePicture | null;

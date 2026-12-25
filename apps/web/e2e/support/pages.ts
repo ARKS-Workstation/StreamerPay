@@ -143,6 +143,9 @@ const CHECKOUT = {
   until: '[data-sign-in]',
 } as const;
 
+/** Its last step before the payment, for somebody who is signed in. */
+const SUMMARY = { ...CHECKOUT, buyer: true, until: '[data-checkout-step="summary"]' } as const;
+
 export const PAGES: readonly PageState[] = [
   { name: 'design', path: '/dev/design' },
   { name: 'home', path: '/' },
@@ -244,18 +247,20 @@ export const PAGES: readonly PageState[] = [
     paused: true,
     until: '[data-checkout-step="paused"]',
   },
-  {
-    name: 'checkout-closed',
-    ...CHECKOUT,
-    buyer: true,
-    until: '[data-checkout-step="closed"]',
-  },
   // Somebody who has bought the game (AT-27).
   {
     name: 'checkout-owned',
     ...CHECKOUT,
     creator: 'told',
     until: '[data-checkout-step="owned"]',
+  },
+  // The last step: as it opens; with the box for the EU and the UK; and without its tick.
+  { name: 'checkout-summary', ...SUMMARY },
+  { name: 'checkout-consent', ...SUMMARY, path: '/checkout/horror?lives=eu_uk' },
+  {
+    name: 'checkout-consent-missing',
+    ...SUMMARY,
+    path: '/checkout/horror?problem=consent&lives=eu_uk',
   },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {

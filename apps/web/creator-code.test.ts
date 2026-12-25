@@ -479,7 +479,8 @@ describe('the price with a code (T9, plan 5.2 step 2)', () => {
       expect(storePrice(list, 1000).toPay).toBe(toPay);
     }
     expect(storePrice(2999n, 1000).list).toBe('$29.99');
-    expect(storePrice(2999n, null)).toEqual({ toPay: '$29.99', list: null });
+    expect(storePrice(2999n, null)).toEqual({ toPay: '$29.99', cents: 2999n, list: null });
+    expect(storePrice(2999n, 1000).cents).toBe(2699n);
   });
 });
 

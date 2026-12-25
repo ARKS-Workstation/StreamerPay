@@ -158,7 +158,7 @@ describe('text fields (design 7.1, 7.2)', () => {
   it('moves focus to the first choice of a group that is invalid', () => {
     render(
       <form>
-        <RadioGroup legend="Payout method" error="Choose one.">
+        <RadioGroup legend="Payout method" note="We pay in dollars." error="Choose one.">
           <Radio name="method" value="iban" label="IBAN" />
           <Radio name="method" value="local" label="Local account" />
         </RadioGroup>
@@ -370,16 +370,29 @@ describe('checkbox, radio and switch (design 7.2)', () => {
     expect(box.checked).toBe(false);
   });
 
-  it('groups radios under a legend and announces a group error', async () => {
+  it('says under a checkbox why it has to be ticked, and takes the focus there', () => {
+    render(
+      <form>
+        <Checkbox label="I agree" note="You can change this later." error="Tick it to go on." />
+      </form>,
+    );
+    const box = screen.getByRole('checkbox', { name: 'I agree' });
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    expect(describedBy(box)).toBe('You can change this later. Tick it to go on.');
+    expect(focusFirstInvalid(document.querySelector('form') as HTMLFormElement)).toBe(true);
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('groups radios under a legend and announces a note and a group error', async () => {
     const user = userEvent.setup();
     render(
-      <RadioGroup legend="Payout method" error="Choose one.">
+      <RadioGroup legend="Payout method" note="We pay in dollars." error="Choose one.">
         <Radio name="method" value="iban" label="IBAN" />
         <Radio name="method" value="local" label="Local account" />
       </RadioGroup>,
     );
     const group = screen.getByRole('group', { name: 'Payout method' });
-    expect(describedBy(group)).toBe('Choose one.');
+    expect(describedBy(group)).toBe('We pay in dollars. Choose one.');
     await user.click(screen.getByText('Local account'));
     expect((screen.getByRole('radio', { name: 'Local account' }) as HTMLInputElement).checked).toBe(
       true,
