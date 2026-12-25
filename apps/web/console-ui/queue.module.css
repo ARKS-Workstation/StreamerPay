@@ -312,6 +312,17 @@
   gap: var(--sp-space-16);
 }
 
+/* On a phone the footer's buttons take two or three rows. */
+@media (max-width: 767.98px) {
+  .section summary,
+  .text,
+  .letter input,
+  .letter textarea,
+  .letter button {
+    scroll-margin-block-end: calc(2 * var(--sp-space-96));
+  }
+}
+
 /* Below lg: the list, or the item a founder picked. */
 @media (max-width: 1023.98px) {
   .split[data-picked='true'] .list,

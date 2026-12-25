@@ -118,7 +118,7 @@ function Links({
           onChange={(event) => onTick(link.leadId, event.target.checked)}
           note={
             <>
-              <a href={link.url} target="_blank" rel="noopener noreferrer">
+              <a href={link.url} target="_blank" rel="noopener noreferrer" className="sp-tap">
                 {link.url.replace(/^https:\/\/(www\.)?/, '')}
               </a>
               {link.byClaude ? ', from a name in their words' : ''}

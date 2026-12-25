@@ -88,6 +88,13 @@
   margin-block-end: var(--sp-space-16);
 }
 
+/* A finger needs 44px (design 5.2). */
+@media (pointer: coarse) {
+  .more summary {
+    padding-block: var(--sp-space-12);
+  }
+}
+
 .more h2 {
   display: inline;
 }
