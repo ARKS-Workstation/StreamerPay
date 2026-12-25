@@ -39,7 +39,6 @@ import { webRateLimiter, webSessionStore, webSql, webSwitches } from './db';
 import {
   helpPages,
   helpPath,
-  helpValue,
   helpValues,
   NOT_THERE_YET,
   plainLines,
