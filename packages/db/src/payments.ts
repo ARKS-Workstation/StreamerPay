@@ -346,8 +346,12 @@ async function goBack(
     const decided = await refundByItself(tx, payment, { reason: 'fraud_warning', left, now });
     if (decided) changes.push('warned');
   }
+  // The game was paid for already, so all of this payment goes back, once.
+  const tooMuch =
+    payment.secondPaymentId !== null &&
+    (await refundByItself(tx, payment, { reason: 'paid_twice', left, now }));
   // One that failed matters while its money is still with us, and does not go back some other way.
-  const stuck = left.leftCents > 0n && changes.length === 0 ? failed : [];
+  const stuck = left.leftCents > 0n && changes.length === 0 && !tooMuch ? failed : [];
   if (stuck.length > 0) changes.push('refund_failed');
   return { changes, changed, arrived, failed: stuck };
 }
@@ -465,43 +469,23 @@ async function confirm(
 
 /**
  * The buyer had paid for this game already, with another order or on another page of this one. The
- * payment gives no licence and is no sale, and the money goes back (6.4, Refund Policy 13.1).
- *
- * M2.8 refunds it by itself, with `refundByItself` where a stolen card is (`goBack`): the payments with
- * a `secondPaymentId` are these. Until then a founder does, from the queue.
+ * payment gives no licence and is no sale, and the money goes back by itself (6.4, AT-12, Refund
+ * Policy 13.1): `goBack` decides that, for every payment with a `secondPaymentId`.
  */
 async function paidTwice(
-  { tx, now }: Applying,
+  { tx }: Applying,
   order: OrderRow,
   /** The order whose payment stands. */
   standingId: string,
   facts: PaymentFacts,
 ): Promise<Arrived> {
   const { columns, ...payment } = received(facts);
-  const { paidAt, paymentIntentId, totalCents } = payment;
   // An order keeps the first payment it got, whether that one stands or not.
   if (!order.paidAt && !order.duplicateOf) {
     await tx`UPDATE orders SET ${tx(columns)}, duplicate_of = ${standingId} WHERE id = ${order.id}`;
   }
   const first = await recordSecondPayment(tx, { orderId: order.id, ...payment });
-  if (!first) return { changes: [], pages: [], sale: false };
-  await openQueueItem(tx, {
-    kind: 'reconciliation',
-    subject: `stripe:${paymentIntentId}`,
-    evidence: {
-      side: 'stripe',
-      summary: 'A buyer paid twice for the same game. Refund this payment in full at Stripe.',
-      facts: [
-        { label: 'Payment to refund', value: { code: paymentIntentId } },
-        { label: 'Amount', value: { cents: Number(totalCents) } },
-        { label: 'Paid', value: { at: paidAt.toISOString() } },
-        { label: 'Its order', value: { code: order.id } },
-        { label: 'The order that stands', value: { code: standingId } },
-      ],
-    },
-    now,
-  });
-  return { changes: ['paid_twice'], pages: [], sale: false };
+  return { changes: first ? ['paid_twice'] : [], pages: [], sale: false };
 }
 
 /** Closes the pages, and says which could not be. A second payment there would go back (6.4). */
