@@ -33,7 +33,7 @@ export interface PlayedGame {
   game: string;
   /** When it had been played for long enough to say so. */
   since: Date;
-  /** When it was last played. */
+  /** When the last minute of it was over. */
   until: Date;
 }
 
@@ -49,7 +49,7 @@ export async function playedOnStream(
           LATERAL generate_series(lower(run), upper(run) - 1) AS minute
         ORDER BY minute OFFSET ${PLAY_EVIDENCE.streamMinutes - 1} LIMIT 1
       ) * 60.0)) AS since,
-      least(${to}::timestamptz, to_timestamp(upper(played.minutes) * 60.0)) AS until
+      to_timestamp(upper(played.minutes) * 60.0) AS until
     FROM creators c CROSS JOIN games g
     CROSS JOIN LATERAL (${playedMinutes(sql, minutesFrom(sql, from, to))}) AS played
     WHERE c.id = ${creatorId}

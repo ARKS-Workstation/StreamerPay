@@ -162,12 +162,15 @@ test('streamer-safe mode hides every amount and reason, and the server sends non
   await expect(page.locator('[data-sale]')).toHaveCount(6);
   /** An amount as people read it, as it travels to the browser, and why something is on hold. */
   const PRIVATE = /\$\d|\$n-?\d|higher risk/;
-  expect(await page.content()).toMatch(PRIVATE);
+  /** What a payout takes is the same for everybody, and stays. */
+  const theirs = (html: string) => html.replaceAll('of $25.00', '');
+  expect(theirs(await page.content())).toMatch(PRIVATE);
 
   await press(page.locator('[data-streamer-safe-toggle]'));
   await expect(page.locator('[data-streamer-safe-line]')).toBeVisible();
-  expect(await page.content()).not.toMatch(PRIVATE);
-  await expect(page.getByRole('img', { name: 'Amount hidden' })).toHaveCount(4 + 6);
+  expect(theirs(await page.content())).not.toMatch(PRIVATE);
+  // Four of the balance, two of the payout bar, and one a row.
+  await expect(page.getByRole('img', { name: 'Amount hidden' })).toHaveCount(4 + 2 + 6);
   await expectNoAxeViolations(page);
 
   await expect
@@ -181,7 +184,7 @@ test('streamer-safe mode hides every amount and reason, and the server sends non
     .toHaveLength(1);
   for (const path of ['/dashboard/money', '/dashboard', '/dashboard/invite']) {
     const sent = (await (await page.goto(path))?.text()) ?? '$1';
-    expect(sent, path).not.toMatch(PRIVATE);
+    expect(theirs(sent), path).not.toMatch(PRIVATE);
   }
   // What is no amount stays: the days, the states, and that something waits for a check.
   await page.goto('/dashboard/money');
@@ -196,16 +199,16 @@ test('a figure counts up when it rose since this device last saw it, and never d
 }) => {
   const creator = await newCreator();
   const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
-  await page.goto('/dashboard');
+  await page.goto('/dashboard/money');
   const pending = page.locator('[data-waiting="pending"]');
   await expect(pending.locator('[data-money="zero"]')).toContainText('$0.00');
   const lastSeen = () =>
     page.evaluate((key) => localStorage.getItem(key), `earned:${creator.handle}:pending`);
   await expect.poll(lastSeen).toBe('0');
 
-  // Seen on Home as zero, so the Money page counts the first sale up from there.
+  // Seen as zero on the Money page, so Home counts the first sale up from there.
   const sale = await sell(creator);
-  await page.goto('/dashboard/money');
+  await page.goto('/dashboard');
   await expect(pending.locator('.sp-delta')).toHaveText('+$7.62');
   await expect(pending.locator('[data-money="amount"]')).toContainText('$7.62');
   await expect.poll(lastSeen).toBe('762');
@@ -214,7 +217,7 @@ test('a figure counts up when it rose since this device last saw it, and never d
   await expect(pending.locator('.sp-delta')).toHaveCount(0);
 
   await withAdmin((sql) => seedTakenBack(sql, sale, 'refund', new Date()));
-  await page.reload();
+  await page.goto('/dashboard/money');
   await expect(pending.locator('[data-money="zero"]')).toContainText('$0.00');
   await expect(pending.locator('.sp-delta')).toHaveCount(0);
   await page.context().close();
@@ -266,10 +269,18 @@ test.describe('the payout bar (plan 9.10, design 7.2)', () => {
   const played = (page: Page) =>
     page.evaluate(() => (window as unknown as { played: [string, string][] }).played);
 
-  /** Opens a page that keeps a list of what moves on its bar. */
-  async function watched(page: Page, path: string): Promise<void> {
+  /** Opens a page, and waits until it has put down what the device sees of the bar. */
+  async function watched(page: Page, path: string, sees: string): Promise<void> {
     await page.goto(path);
     await expect(bar(page)).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const key = Object.keys(localStorage).find((one) => one.startsWith('payout-bar:'));
+          return key && localStorage.getItem(key);
+        }),
+      )
+      .toBe(sees);
   }
   const watch = (page: Page) =>
     page.addInitScript(() => {
@@ -332,23 +343,23 @@ test.describe('the payout bar (plan 9.10, design 7.2)', () => {
     const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
     await watch(page);
     await sell(creator, 40);
-    await watched(page, '/dashboard');
+    await watched(page, '/dashboard', '30,30');
     // Seen for the first time: nothing to grow from.
     expect(await played(page)).toEqual([]);
 
     await sell(creator, 2);
-    await watched(page, '/dashboard/money');
+    await watched(page, '/dashboard/money', '30,60');
     await expect(part(page, 'pending')).toHaveAttribute('width', '60%');
     await expect
       .poll(() => played(page))
       .toEqual([['pending', '[{"transform":"scaleX(0.5)"},{"transform":"scaleX(1)"}]']]);
     // The same as last time: it stands still.
-    await watched(page, '/dashboard');
+    await watched(page, '/dashboard', '30,60');
     expect(await played(page)).toEqual([]);
 
     // Two more, and $25 is there: once it has grown, the mark pulses.
     const back = [await sell(creator, 41), await sell(creator, 42)];
-    await watched(page, '/dashboard/money');
+    await watched(page, '/dashboard/money', '91,121');
     await expect
       .poll(async () => (await played(page)).map(([name]) => name))
       .toEqual([...['cleared', 'pending', 'mark']]);
@@ -356,14 +367,14 @@ test.describe('the payout bar (plan 9.10, design 7.2)', () => {
     for (const sale of back) {
       await withAdmin((sql) => seedTakenBack(sql, sale, 'refund', new Date()));
     }
-    await watched(page, '/dashboard/money');
+    await watched(page, '/dashboard/money', '30,60');
     await expect(part(page, 'pending')).toHaveAttribute('width', '60%');
     expect(await played(page)).toEqual([]);
 
     // With less motion it is simply there.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const days of [43, 44]) await sell(creator, days);
-    await watched(page, '/dashboard/money');
+    await watched(page, '/dashboard/money', '91,121');
     await expect(part(page, 'mark')).toHaveAttribute('x', '82.6%');
     expect(await played(page)).toEqual([]);
     await page.context().close();

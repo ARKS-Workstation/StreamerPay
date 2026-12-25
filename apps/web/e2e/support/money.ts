@@ -88,9 +88,7 @@ export async function paidSales(
     ...{ code, attribution: 'self_purchase', at: on('2025-08-15'), game: 'cozy' },
   });
   for (const name of ['leo', 'ana']) {
-    const one = await seedStreamer(sql, `${name}_for_${code.toLowerCase()}`, {
-      invitedBy: creator,
-    });
+    const one = await seedStreamer(sql, `${name}_${creatorId.slice(-8)}`, { invitedBy: creator });
     await sell(sql, one, new Date());
   }
 }
