@@ -78,8 +78,8 @@ sequence, since games refuse a lower one: never delete or re-sign an old manifes
 - **Signing keys** (`LICENCE_SIGNING_KEY`, releases): docs/key-ceremony.md, "Rotation".
 - **A leaked session or a lost or stolen founder passkey**: from the console, any owner can
   - revoke the passkey (`POST /console/api/founders/<id>/passkeys/<passkey>/revoke` with a reason;
-    `GET /console/api/founders/<id>/passkeys` lists them by name). This also ends every session of
-    that founder. You cannot revoke your own last passkey: another owner does that.
+    `GET /console/api/founders/<id>/passkeys` lists them). It ends that founder's sessions too. Your
+    own last passkey takes another owner.
   - sign a founder out everywhere (`POST /console/api/founders/<id>/sign-out-everywhere` with a
     reason), yourself included.
 
@@ -99,10 +99,9 @@ Each clears itself when its condition is gone; a new one alerts again. The keys:
 
 ## Backups
 
-Managed backups and point-in-time restore, plus the weekly dump. Test a restore with
-`pnpm db:restore-drill` (docs/db.md); log each drill here.
-
-To restore one, follow docs/db.md, "Restoring a backup". The worker stays off meanwhile.
+Managed backups with point-in-time restore, and a weekly dump. Test one with
+`pnpm db:restore-drill`; log each drill here. To restore one, keep the worker off and follow
+docs/db.md, "Restoring a backup".
 
 ## Vendor contacts
 

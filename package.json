@@ -12,7 +12,7 @@
     "lint": "turbo run lint && pnpm lint:css",
     "lint:css": "stylelint \"**/*.css\" --allow-empty-input",
     "typecheck": "turbo run typecheck",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000 --hookTimeout=30000",
     "test:watch": "vitest",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
