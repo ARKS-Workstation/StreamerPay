@@ -283,7 +283,9 @@ describe('a history in words', () => {
     expect(notSentWords({ because: 'nudge_gap', kind: 'nudge' })).toContain(
       `${terms.nudge_min_gap_days} days`,
     );
-    expect(notSentWords({ because: 'paused', kind: 'nudge' })).toBe('They had paused our emails.');
+    expect(notSentWords({ because: 'paused', kind: 'nudge' })).toBe(
+      'Our emails to them were paused.',
+    );
     expect(notSentWords({ because: 'paused', kind: 'sequence' })).toBe(
       'The sequence was on hold, so it was put back.',
     );

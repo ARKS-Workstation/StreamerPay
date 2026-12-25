@@ -1038,15 +1038,19 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     }
   });
 
-  it('gives nothing while payouts are held or the account is suspended', async () => {
+  it('gives nothing while payouts are held, and pays a suspended account once its review is over', async () => {
     const maya = await book.streamer();
     await book.enoughSales(maya, 2000n);
     await book.hold({ creatorId: maya.creatorId }, 'bank_change');
     expect(await payable(maya)).toMatchObject(rollsOver);
     await book.release({ creatorId: maya.creatorId }, 'bank_change');
     expect(await payable(maya)).toMatchObject({ amountCents: 6000n });
+    // Creator Terms 27.2 and 27.10: the hold is for the review, not for the suspension.
     await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${maya.creatorId}`;
+    await book.hold({ creatorId: maya.creatorId }, 'suspension');
     expect(await payable(maya)).toMatchObject(rollsOver);
+    await book.release({ creatorId: maya.creatorId }, 'suspension');
+    expect(await payable(maya)).toMatchObject({ amountCents: 6000n });
   });
 
   it('never takes a sale and its refund, and takes one whose refund failed', async () => {

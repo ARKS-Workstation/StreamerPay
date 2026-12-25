@@ -34,6 +34,35 @@ paused wave or the switch go once it runs; one that may already have reached Res
 
 Somebody asks us to stop, by reply or any other way: "Stop emails to an address", on the same page.
 
+## A streamer's account
+
+On the streamer's page (console, Creators). Each step below tells them by email and on their
+dashboard, in words that you see before you send them, and is in the audit log.
+
+- **They break a rule** (Creator Terms 27.5): ask them to fix it. They have 14 days from when our
+  notice reaches them. When the days are over the queue says so: end the warning if they fixed it,
+  or suspend.
+- **Fraud, the law, or somebody too young** (27.6, 27.7, 3.7): suspend at once. The code stops and
+  their payouts are held.
+- **The review** has to be over in 30 days (27.12). The queue brings the case up every week, and in
+  the last days before that. If we wait for them, a bank, the card processor or an authority, say
+  so on the case: that gives it 30 more days, up to 180.
+- **When the review is over**, either the account works again, or the problem is confirmed. Both
+  let their payouts go on (27.10), so first hold the orders that were part of a fraud.
+- **Closing** takes 30 days' notice, or a review that confirmed fraud or a breach of the law
+  (30.10). Nothing closes by itself: on the day the queue asks you. When somebody writes that they
+  want to leave, close the account as they asked (30.1).
+- **An objection** (28.2, 28.3) goes to the founder who did not decide; the case names who did.
+  Answer within 14 days.
+- **They lost their Twitch or Google account, or their address** (3.8, 4.8): ask for proof before
+  you change anything. Good proof is a reply from the address that the account has, or a word of
+  yours that they put on the channel of the account, in its description or a panel. A name, a code
+  or a screenshot is none. Then "Change how they sign in" gives the account the address they name,
+  and they sign in with a Twitch or Google account that uses it.
+- **They have two accounts** (4.10): with the same proof for both, open the one they keep and close
+  the other as their second account. Its money stays theirs. If one invited the other, void that
+  referral too.
+
 ## Status banner
 
 One plain sentence under the header of every page, for an incident or maintenance (the
@@ -83,7 +112,8 @@ sequence, since games refuse a lower one: never delete or re-sign an old manifes
   "Recovery link" on their row. It is shown once; send it over a channel you trust. Registering a
   passkey through it ends the founder's other sessions. The audit log has every step.
 
-  A leaked buyer or streamer session has no console action yet; end it as the migrate login with
+  A streamer's leaked session ends with "Sign out everywhere" on their page (console, Creators). A
+  buyer's has no console action yet; end it as the migrate login with
   `UPDATE sessions SET revoked_at = now() WHERE user_id = '<id>' AND revoked_at IS NULL;`.
 
 ## Alerts

@@ -1,3 +1,4 @@
+import { CLOSING_REASONS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import { boolean, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
@@ -102,7 +103,7 @@ export const creatorClosures = pgTable('creator_closures', {
     .notNull()
     .references(() => creators.id),
   closedAt: timestamp('closed_at', { withTimezone: true }).notNull(),
-  cause: text('cause', { enum: ['unfinished', 'asked'] }).notNull(),
+  cause: text('cause', { enum: ['unfinished', 'asked', ...CLOSING_REASONS] }).notNull(),
   /** When their totals and milestones were deleted, 24 months later. */
   countsDeletedAt: timestamp('counts_deleted_at', { withTimezone: true }),
   /** It was suspended when it was closed, and is again when its owner comes back. */
@@ -111,6 +112,8 @@ export const creatorClosures = pgTable('creator_closures', {
   reopenedAt: timestamp('reopened_at', { withTimezone: true }),
   /** and the account that it was on until then, with the terms they had agreed to. */
   closedUserId: uuid('closed_user_id').references(() => users.id),
+  /** When a founder let its owner come back to an account that we closed (0103). */
+  mayReturnAt: timestamp('may_return_at', { withTimezone: true }),
 });
 
 /** What a creator set about their own dashboard (0033); no row means the defaults. */

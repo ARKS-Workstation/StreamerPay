@@ -73,6 +73,7 @@ export {
   suspensionNotice,
   termsNotice,
   warningNotice,
+  WITHHELD,
   type Closing,
   type ClosingReason,
   type Hold,
@@ -114,3 +115,13 @@ export {
   refundFailedSubject,
   type RefundFailedEmailProps,
 } from './templates/refund-failed';
+export {
+  closedNotice,
+  closingOffNotice,
+  reinstatedNotice,
+  reviewEndNotice,
+  reviewWaitNotice,
+  secondAccountNotices,
+  signInNotice,
+  warningSettledNotice,
+} from './account-notices';

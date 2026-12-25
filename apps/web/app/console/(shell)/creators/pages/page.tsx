@@ -16,8 +16,8 @@ import pages from '../../../../../console-ui/page-takedowns.module.css';
 import { requireConsoleViewer } from '../../../../../lib/console-viewer';
 import { webSql } from '../../../../../lib/db';
 import { oneParam } from '../../../../../lib/join';
-import { reportedHandle } from '../../../../../lib/page-takedowns';
 import { readerDateContext } from '../../../../../lib/reader';
+import { reportedHandle } from '../../../../../lib/reported-handle';
 
 export const metadata: Metadata = { title: 'Reported pages · Console · StreamerPay' };
 

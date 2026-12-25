@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { NoticeText } from '@sp/domain';
+import { NOTICE_KINDS, type NoticeText } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -283,6 +283,15 @@ describe('notices to a creator (Creator Terms 26.1 (d), 34.6, 34.8)', () => {
     for (const theirs of [creatorId, other.creatorId]) {
       expect(await unreadNotices(app, theirs)).toMatchObject({ kinds: ['hold'], shown: false });
     }
+  });
+
+  it('is of a kind that the database takes, each of them', async () => {
+    const [kinds] = await db.sql<{ rule: string }[]>`
+      SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint
+      WHERE conname = 'account_notices_kind_check'
+    `;
+    const taken = [...(kinds?.rule ?? '').matchAll(/'([a-z_]+)'/g)].map(([, kind]) => kind);
+    expect(taken.sort()).toEqual([...NOTICE_KINDS].sort());
   });
 
   it('is a record: the app cannot change, delete or back-date one', async () => {

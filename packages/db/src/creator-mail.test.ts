@@ -2,7 +2,12 @@ import { sendPolicy } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { creatorMail, pauseCreatorMail, saveCreatorMailChoice } from './creator-mail';
+import {
+  creatorMail,
+  pauseCreatorMail,
+  pauseForCreator,
+  saveCreatorMailChoice,
+} from './creator-mail';
 import { recipientState, unsubscribeAddress } from './suppressions';
 import { useMigratedDatabase } from './test-helpers';
 
@@ -109,5 +114,43 @@ describe('a creator’s email choices', () => {
     await expect(
       pauseCreatorMail(app, '00000000-0000-7000-8000-000000000000', true, NOW),
     ).rejects.toThrow('no such creator');
+  });
+
+  it('is paused by a founder for them, once, and logged without their address', async () => {
+    const maya = await creator();
+    const [ada] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES ('ada@group.test', 'ada@group.test')
+      RETURNING id
+    `;
+    const press = (paused: boolean, days: number) =>
+      pauseForCreator(app, {
+        ...{ creatorId: maya.id, founderId: ada?.id ?? '', paused, now: later(days) },
+        reason: 'They asked in a reply',
+      });
+    expect(await press(true, 0)).toEqual(later(30));
+    // The second of two founders: nothing changes, so nothing is written.
+    expect(await press(true, 1)).toEqual(later(30));
+    expect((await recipientState(app, maya.email, later(29))).paused).toBe(true);
+    expect(await press(false, 2)).toBeNull();
+    expect(await press(false, 3)).toBeNull();
+    expect((await creatorMail(app, maya.id, later(3))).pausedUntil).toBeNull();
+    // One that is over is none, and another can begin.
+    await press(true, 4);
+    expect(await press(true, 40)).toEqual(later(70));
+    expect((await pauses(maya.id)).map(([, source]) => source)).toEqual(Array(3).fill('console'));
+    const log = await db.sql`
+      SELECT actor, action, reason, before, after FROM audit_log
+      WHERE entity = ${`creator:${maya.id}`} ORDER BY at
+    `;
+    expect(log.map(({ action }) => action)).toEqual([
+      ...['creator.mail_pause', 'creator.mail_resume', 'creator.mail_pause', 'creator.mail_pause'],
+    ]);
+    expect(log[0]).toMatchObject({
+      ...{ actor: `founder:${ada?.id ?? ''}`, reason: 'They asked in a reply' },
+      ...{ before: { pausedUntil: null }, after: { pausedUntil: later(30).toISOString() } },
+    });
+    expect(JSON.stringify(log)).not.toContain('gmail');
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${maya.id}`;
+    await expect(press(false, 41)).rejects.toMatchObject({ code: 'closed' });
   });
 });

@@ -2,7 +2,7 @@ import { FOUNDER_DIGEST } from '@sp/config';
 import { isUuid } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { withAudit } from './audit';
+import { withAudit, writeAudit } from './audit';
 import { jsonbSafe } from './provider-events';
 import {
   QUEUE_KINDS,
@@ -344,6 +344,43 @@ export async function decideQueueItem(
       return { ...change, result: outcome };
     },
   );
+}
+
+/**
+ * Decides whatever is open about these subjects, in the transaction of something that a founder has
+ * done elsewhere in the console and that settles it.
+ */
+export async function settleQueueItems(
+  tx: postgres.TransactionSql,
+  settled: {
+    kind: FounderQueueKind;
+    subjects: readonly string[];
+    decision: string;
+    founderId: string;
+    now: Date;
+  },
+  kinds: QueueKinds = QUEUE_KINDS,
+): Promise<void> {
+  const { kind, subjects, decision, founderId, now } = settled;
+  const does = kinds[kind].decisions[decision];
+  if (!does) throw new Error(`a ${kind} item has no decision "${decision}"`);
+  const rows = await tx<ItemRow[]>`
+    SELECT ${itemColumns(tx)} FROM founder_queue_items q
+    WHERE q.kind = ${kind} AND q.subject = ANY (${[...subjects]}) AND q.status = 'open'
+    ORDER BY q.id FOR UPDATE OF q
+  `;
+  for (const item of rows.map(toItem)) {
+    const at = now > item.openedAt ? now : item.openedAt;
+    const { before, after } = await decide(
+      tx,
+      item,
+      { name: decision, does, choice: null },
+      { founderId, at },
+    );
+    const entity = `founder_queue_item:${item.id}`;
+    const actor = `founder:${founderId}`;
+    await writeAudit(tx, { actor, action: 'founder_queue.decide', entity, before, after }, at);
+  }
 }
 
 export interface RuleDecision {

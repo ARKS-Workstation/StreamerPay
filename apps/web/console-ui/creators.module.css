@@ -1,0 +1,88 @@
+/* The console's list of creators, and the page of each (plan 14.2, design 7.2). Tokens only. */
+
+/* On a phone the table scrolls sideways, rather than break a name into bits. */
+.who {
+  display: block;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  display: inline-flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* A notice before it goes out, under the fields that it is made from. */
+.notice {
+  display: grid;
+  gap: var(--sp-space-8);
+  min-width: 0;
+}
+
+.notice h3 {
+  margin: 0;
+}
+
+/* Its first line in the block: the block keeps the lines of a text, and this has its own space. */
+.subject {
+  margin: 0 0 var(--sp-space-12);
+  font-weight: 500;
+}
+
+/* What a founder wrote, with its own lines. */
+.written {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* A long one, which takes the keyboard's focus so that it can be scrolled (LongText). */
+.written[tabindex] {
+  max-height: 360px;
+  overflow: hidden auto;
+}
+
+/* Who wrote something and when, with what can be done about it at the end. */
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-16);
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* What belongs together of what a founder can change. */
+.group {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.group h3 {
+  margin: 0;
+}
+
+/* A case's facts, in a card whose headings are small already. */
+.facts p {
+  margin: 0;
+}
+
+/* The words of a notice, opened on request. */
+.said {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.said summary {
+  width: max-content;
+  max-width: 100%;
+  border-radius: var(--sp-radius-sm);
+  cursor: pointer;
+}
+
+/* A finger needs 44px (design 5.2). */
+@media (pointer: coarse) {
+  .said summary {
+    padding-block: var(--sp-space-12);
+  }
+}

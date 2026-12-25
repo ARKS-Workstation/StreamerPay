@@ -33,8 +33,10 @@ export const RETENTION_DAYS = {
   unfinishedSignups: 90,
   /** An account made for a review copy, once the copy was taken back unused. */
   reviewAccounts: 30,
-  /** What the founders decided about a case in their queue. */
+  /** What the founders decided about a case in their queue, */
   queueItems: 730,
+  /** and about a streamer's account: a warning, a suspension, a closing. */
+  accountCases: 730,
   /** The totals and milestones of a streamer's account that was closed. */
   closedCounts: 730,
 } as const;

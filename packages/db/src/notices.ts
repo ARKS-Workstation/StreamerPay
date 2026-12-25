@@ -1,4 +1,10 @@
-import { noticeStart, uuidv7, type NoticeKind, type NoticeText } from '@sp/domain';
+import {
+  noticeStart,
+  uuidv7,
+  type NoticeDelivery,
+  type NoticeKind,
+  type NoticeText,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { queueMessage, type TransactionalQueue } from './messages';
@@ -17,12 +23,20 @@ export const NOTICE_TEMPLATE_ID = 'account.notice';
  * email queued once that commits. The same `key` (`<what>:<which>`) is told once, whatever the
  * text says the second time; `told` is then false. An address our mail does not reach changes
  * nothing here: the dashboard shows the notice all the same. A closed account whose address we have
- * deleted (policy 23.1) gets the notice alone, as our record of it.
+ * deleted (policy 23.1) gets the notice alone, as our record of it, unless `to` is given: the address
+ * it had until this very transaction closed it.
  */
 export async function tellCreator(
   tx: postgres.TransactionSql,
   queue: TransactionalQueue,
-  input: { creatorId: string; notice: NoticeText; key: string; requestId: string; now: Date },
+  input: {
+    creatorId: string;
+    notice: NoticeText;
+    key: string;
+    to?: string | null;
+    requestId: string;
+    now: Date;
+  },
 ): Promise<{ id: string; told: boolean }> {
   const { creatorId, notice, key, requestId, now } = input;
   // Whoever tells the same creator at the same moment waits here, and then sees this one.
@@ -36,12 +50,13 @@ export async function tellCreator(
   `;
   if (told) return { id: told.id, told: false };
   const id = uuidv7();
+  const address = input.to ?? creator.email;
   const email =
-    creator.email === null
+    address === null
       ? null
       : await queueMessage(tx, queue, {
           kind: 'account_notice',
-          recipient: creator.email,
+          recipient: address,
           creatorId,
           templateId: NOTICE_TEMPLATE_ID,
           idempotencyKey: `notice:${id}`,
@@ -84,6 +99,28 @@ export interface AccountNotice {
   startedAt: Date | null;
 }
 
+/** How an email that carried a notice went: the columns of a `NoticeDelivery`. */
+const delivery = (sql: postgres.Sql | postgres.TransactionSql) => sql`
+  n.created_at AS "createdAt", m.sent_at AS "emailedAt",
+  (m.cancelled_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM email_harm h WHERE h.provider_id = m.provider_id AND h.reason = 'bounce'
+  )) AS undelivered,
+  n.shown_at AS "shownAt"
+`;
+
+/** How each of these notices reached whom it was for, by its ID. */
+export async function noticeDeliveries(
+  sql: postgres.Sql | postgres.TransactionSql,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, NoticeDelivery>> {
+  const rows = await sql<(NoticeDelivery & { id: string })[]>`
+    SELECT n.id, ${delivery(sql)}
+    FROM account_notices n LEFT JOIN messages m ON m.id = n.message_id
+    WHERE n.id = ANY (${[...ids]}::uuid[])
+  `;
+  return new Map(rows.map(({ id, ...reached }) => [id, reached]));
+}
+
 /** A creator's notices, the newest first. */
 export async function creatorNotices(
   sql: postgres.Sql,
@@ -91,12 +128,7 @@ export async function creatorNotices(
   now: Date,
 ): Promise<AccountNotice[]> {
   const rows = await sql<Omit<AccountNotice, 'startedAt'>[]>`
-    SELECT n.id, n.kind, n.subject, n.body, n.created_at AS "createdAt",
-           m.sent_at AS "emailedAt",
-           (m.cancelled_at IS NOT NULL OR EXISTS (
-             SELECT 1 FROM email_harm h WHERE h.provider_id = m.provider_id AND h.reason = 'bounce'
-           )) AS undelivered,
-           n.shown_at AS "shownAt", n.read_at AS "readAt"
+    SELECT n.id, n.kind, n.subject, n.body, n.read_at AS "readAt", ${delivery(sql)}
     FROM account_notices n LEFT JOIN messages m ON m.id = n.message_id
     WHERE n.creator_id = ${creatorId}
     ORDER BY n.created_at DESC, n.id DESC

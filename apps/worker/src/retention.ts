@@ -7,6 +7,7 @@ import {
   emptyClosedCreators,
   emptyDeletedAccounts,
   foldVisits,
+  forgetAccountCases,
   forgetClosedCounts,
   forgetEmailNotices,
   forgetLaunchSignups,
@@ -73,6 +74,11 @@ export const PERIODS: readonly Period[] = [
   { what: 'replies', days: RETENTION_DAYS.replies, remove: forgetReplies },
   { what: 'email notices', days: RETENTION_DAYS.notices, remove: forgetEmailNotices },
   { what: 'founder-queue items', days: RETENTION_DAYS.queueItems, remove: forgetQueueItems },
+  {
+    what: 'cases about accounts',
+    days: RETENTION_DAYS.accountCases,
+    remove: forgetAccountCases,
+  },
   {
     what: 'totals of closed accounts',
     days: RETENTION_DAYS.closedCounts,

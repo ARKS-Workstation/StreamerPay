@@ -9,7 +9,7 @@ import {
   suspensionNotice,
   termsNotice,
   warningNotice,
-  type ClosingReason,
+  type AnnouncedClosing,
   type HoldReason,
   type Notice,
   type SuspensionReason,
@@ -30,14 +30,7 @@ const HOLD_REASONS: HoldReason[] = [
   'referral',
 ];
 const SUSPENSIONS: SuspensionReason[] = ['not_fixed', 'fraud', 'law', 'age'];
-const CLOSINGS: ClosingReason[] = [
-  'program_ends',
-  'law',
-  'bank',
-  'card_processor',
-  'not_fixed',
-  'serious_case',
-];
+const CLOSINGS: AnnouncedClosing[] = ['program_ends', 'law', 'bank', 'card_processor', 'not_fixed'];
 
 /** One of every notice we can send. */
 const everyNotice: Notice<string>[] = [
@@ -128,7 +121,7 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     expect(subject).toBe('Please fix this by Mar 17, 2027');
     expect(body).toContain('Your code is on couponsite.example. Please have it taken off.');
     expect(body).toContain('You have 14 days to fix it, until Mar 17, 2027.');
-    expect(body).toMatch(/your code works, and your sales and payouts go on/);
+    expect(body).toContain('nothing changes for your code, your sales or your payouts');
     expect(body).toContain('we may suspend your account');
   });
 
@@ -152,9 +145,20 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
       expect(body).toContain('There are details we can’t tell you');
       expect(body).toMatch(/your code isn’t accepted at checkout and your payouts are on hold/);
       expect(body).toMatch(/You can still sign in to see your money and your data/);
+      if (reason === 'age') continue;
       expect(body).toMatch(/we pay you for your honest sales, whether you come back or not/);
     }
     expect(kinds.size).toBe(SUSPENSIONS.length);
+
+    // Somebody too young has no review to wait for: a parent, or a birthday (3.7).
+    const young = suspensionNotice({
+      reason: 'age',
+      facts: 'You told us.',
+      since: march(3),
+      origin,
+    });
+    expect(young.body).toContain('We pay it once a parent or guardian agrees in writing');
+    expect(young.body).not.toMatch(/review/);
   });
 
   it('a closing: the day, which reason it is, what stops, and the last payout', () => {
@@ -168,17 +172,9 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     const unfixed = closingNotice({ reason: 'not_fixed', closesOn: march(31), origin });
     expect(unfixed.body).toContain('If you fix it before that day, your account stays open.');
 
-    // Only a confirmed serious case closes at once (30.10 (b)).
-    const now = closingNotice({
-      reason: 'serious_case',
-      facts: 'Twelve orders were paid with stolen cards.',
-      closesOn: march(3),
-      origin,
-    });
-    expect(now.subject).toBe('We closed your account');
-    expect(now.body).toMatch(/^We closed your creator account on Mar 3, 2027\. Our review/);
-    expect(now.body).toContain('Twelve orders were paid with stolen cards.');
-    expect(now.body).not.toContain('before that day');
+    const law = closingNotice({ reason: 'law', facts: 'A new law.', closesOn: march(31), origin });
+    expect(law.body).toContain('A new law.');
+    expect(law.body).not.toContain('If you fix it');
 
     const first = CLOSINGS.map(
       (reason) => closingNotice({ reason, closesOn: march(31), origin }).body.split('\n\n')[0],
