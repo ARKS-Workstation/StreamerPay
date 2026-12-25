@@ -1553,8 +1553,14 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
   - Done when: the export job alone decrypts bank details, writes the file, stores only its SHA-256, writes an audit row and moves the lines to In payout; a property test proves no row is ever negative; tests.
 - [ ] **M2b.8** Mark paid and failed transfers (§7.2 step 5, §7.3, P9, §5.7, §12.7, design Appendix B 7)
   - Done when: a founder marks payouts paid with the bank reference after a passkey re-check (lines become Paid; the streamer gets a "Paid $X" Numbers email with the invite ask once unlocked and a milestone card; `creator.first_payout_paid` is recorded); marking a payout failed with the bank's reason releases its items to Cleared, flags the profile "needs update" and posts any bank return fee on `company_cost`; exported payouts unpaid after 7 days are flagged; tests; UI checks pass.
-- [ ] **M2b.9** Refunds after the referrer is paid (§5.5, T23, AT-14)
+- [x] **M2b.9** Refunds after the referrer is paid (§5.5, T23, AT-14)
   - Done when: AT-14 passes end to end through a real batch: a refund after the referrer was paid, or while the referrer's line sits in an exported batch, leaves the referrer's balance unchanged and posts `referrer_absorbed`.
+  - Verified:
+    - **AT-14 from end to end** (`packages/db/src/payout-refunds.test.ts`), with the code that sells, settles, drafts, approves, exports, marks and refunds in production, as `sp_app`. Bo invited Maya, both are paid by one batch, and Maya's sales are refunded one after the other.
+    - **While Bo's transfer is at the bank, and after it arrived:** Bo's balance does not change, and the 127 cents are the company's (`referrer_absorbed`). Maya's own 762 cents come off what she earns next, and April pays her nothing and asks for nothing.
+    - **Before the bank has the batch:** a draft is worked out again, so its old figures cannot be approved. Once approved it pays what was approved, and Bo's share is taken back from his next money.
+    - **After the bank sent Bo's transfer back:** it was not paid after all, so the next refund is taken back from Bo again.
+    - No payout is nothing or less, whatever is refunded.
 - [ ] **M2b.10** The bank's bulk-payment format (§7.2, O8) — BLOCKED: which bank and its bulk-payment file format and import process (O8), its outgoing transfer fees and its sanctions-screening requirements
   - Done when: the bank's formatter replaces the generic CSV, and the exported file is accepted by the bank's import tool or matches its published specification (M2b exit).
 - [ ] **M2b.11** Referral holds when the recruit never adds bank details (§12.3, O9) — BLOCKED: the owners decide O9
