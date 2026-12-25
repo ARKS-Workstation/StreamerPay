@@ -166,3 +166,4 @@ export { OWN_PURCHASE } from './own-purchase';
 export { REFUND_BANK_DAYS, REFUND_PERSON_DAYS } from './refunds';
 export { BUYER_MIN_AGE, GAME_KEPT, SUPPORT_DAYS } from './support';
 export { CHECKOUT_MINUTES } from './storefront';
+export { AI_PRICES, ASSISTANT } from './assistant';

@@ -453,3 +453,15 @@ export {
   type SupportStart,
   type SupportTopic,
 } from './support';
+export {
+  asksForPerson,
+  ASSISTANT_ANSWER_MAX,
+  ASSISTANT_FLOWS,
+  assistantAnswerProblems,
+  HAND_OVER_REASONS,
+  QUESTION_FOR_PERSON,
+  type AnswerGrounds,
+  type AnswerProblem,
+  type AssistantFlow,
+  type HandOverReason,
+} from './assistant';
