@@ -956,7 +956,10 @@ export {
 } from './payout-results';
 export { PAYOUT_ALERTS, payoutAlerts } from './payout-watch';
 export {
+  checkoutOrder,
+  keepPaymentPage,
   openOrder,
+  type CheckoutOrder,
   type OpenedOrder,
   type OpenOrder,
   type OrderDeps,

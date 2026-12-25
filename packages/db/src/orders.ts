@@ -302,3 +302,43 @@ async function giveAway(tx: postgres.TransactionSql, orderId: string, now: Date)
   `;
   await attributeOrder(tx, orderId);
 }
+
+/**
+ * Notes the payment page that was made for a try at paying an order. False when the order has moved
+ * on since: another tab has begun a later try, or it is paid or over. Nobody may pay on this page
+ * then, so the caller closes it.
+ */
+export async function keepPaymentPage(
+  sql: postgres.Sql,
+  { orderId, attempt, checkoutId }: { orderId: string; attempt: number; checkoutId: string },
+): Promise<boolean> {
+  const kept = await sql`
+    UPDATE orders SET stripe_checkout_session_id = ${checkoutId}
+    WHERE id = ${orderId} AND checkout_attempt = ${attempt} AND status = 'created'
+      AND stripe_checkout_session_id IS NULL
+  `;
+  return kept.count === 1;
+}
+
+/** The order that the checkout of a game tells a buyer about. */
+export interface CheckoutOrder {
+  id: string;
+  status: OrderStatus;
+  /** Stripe's payment page for it; null while there is none. */
+  checkoutId: string | null;
+}
+
+/** Their order for this game: the one that is paid, or else the latest. */
+export async function checkoutOrder(
+  sql: postgres.Sql,
+  buyerUserId: string,
+  slug: string,
+): Promise<CheckoutOrder | null> {
+  const [order] = await sql<CheckoutOrder[]>`
+    SELECT o.id, o.status, o.stripe_checkout_session_id AS "checkoutId"
+    FROM orders o JOIN games g ON g.id = o.game_id
+    WHERE o.buyer_user_id = ${buyerUserId} AND g.slug = ${slug}
+    ORDER BY o.status = ANY (${[...BOUGHT]}::text[]) DESC, o.created_at DESC, o.id DESC LIMIT 1
+  `;
+  return order ? { ...order } : null;
+}

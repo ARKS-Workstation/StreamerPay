@@ -13,6 +13,6 @@ export function webLogger(
 }
 
 /** A logger for one request: every line carries the request ID the proxy set (plan 3.8). */
-export function requestLogger(headers: Headers, logger: Logger = webLogger()): Logger {
+export function requestLogger(headers: Pick<Headers, 'get'>, logger: Logger = webLogger()): Logger {
   return logger.child({ requestId: headers.get(REQUEST_ID_HEADER) ?? undefined });
 }

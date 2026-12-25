@@ -1,38 +1,58 @@
 import { Writable } from 'node:stream';
 
-import { createSessionStore, issueConsoleInvite, migrate, setSwitch } from '@sp/db';
-import { seedOrder, seedStreamer } from '@sp/db/fixtures';
+import {
+  copyOf,
+  createRateLimiter,
+  createSessionStore,
+  issueConsoleInvite,
+  migrate,
+  setSwitch,
+} from '@sp/db';
+import { seedStreamer } from '@sp/db/fixtures';
 import {
   createLogger,
   deviceHash,
   generateKeyEntry,
   hashIp,
   parseKeyring,
+  rateLimitHash,
   readDeviceCookie,
   serializeCodeCookie,
 } from '@sp/domain';
+import { StripeStandIn } from '@sp/integrations/fixtures';
+import { stripeClient } from '@sp/integrations/stripe';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { earlierTry, payRoute, seenNow, summaryTexts, type CheckoutDeps } from './lib/checkout';
+import {
+  earlierTry,
+  paymentPage,
+  payRoute,
+  seenNow,
+  summaryTexts,
+  whyBack,
+  type CheckoutDeps,
+} from './lib/checkout';
 import { startMessageQueue, type MessageQueue } from './lib/message-queue';
 
 /**
- * The last step before the payment (plan 6.1 steps 3 and 4), through the route the form posts to: on
- * a real database and job queue, as the app role.
+ * From the summary to Stripe's payment page and back (plan 6.1 steps 3 to 6), through the route the
+ * form posts to: on a real database and job queue, as the app role, with the stand-in for Stripe.
  */
 
 const ORIGIN = 'https://streamerpay.example';
 const START = new Date('2027-05-01T18:00:00.000Z');
+const MINUTE = 60_000;
 const ADDRESS = '203.0.113.9';
 /** For a test that goes on to pay many times, on a busy machine. */
 const SLOW = { timeout: 30_000 };
 
-describe('the last step before the payment', () => {
+describe('from the summary to the payment page and back', () => {
   const db = useTestDatabase();
   const ipHash = parseKeyring(generateKeyEntry(2), { min: 32, max: 64 }, 'IP_HASH_KEYS');
   let now = START;
+  const standIn = new StripeStandIn({ clock: () => now });
   let app: postgres.Sql;
   let queue: MessageQueue;
   let logged: string[];
@@ -47,6 +67,7 @@ describe('the last step before the payment', () => {
       onnotice: () => undefined,
     });
     queue = await startMessageQueue(app, () => undefined);
+    await standIn.listen();
     await db.sql`UPDATE games SET status = 'on_sale' WHERE slug IN ('horror', 'cozy')`;
     await seedStreamer(db.sql, 'maya');
   }, DATABASE_HOOK_TIMEOUT_MS);
@@ -54,21 +75,24 @@ describe('the last step before the payment', () => {
     vi.unstubAllEnvs();
     await queue.stop();
     await app.end({ timeout: 5 });
+    await standIn.close();
   });
   beforeEach(async () => {
     now = START;
     logged = [];
+    standIn.recover();
     await db.sql`TRUNCATE rate_limit_hits`;
   });
 
   const deps = (over: Partial<CheckoutDeps> = {}): CheckoutDeps => ({
     sql: app,
     sessions: createSessionStore(app),
+    limiter: createRateLimiter(app, (scope, value) => rateLimitHash(ipHash, scope, value)),
     queue: async () => queue,
-    // It has no page of ours to close here.
-    stripe: { expireCheckout: () => Promise.reject(new Error('Stripe is not asked')) },
+    stripe: stripeClient(standIn.settings),
     ipHash: () => ipHash,
     clientIp: () => ADDRESS,
+    origin: ORIGIN,
     clock: () => now,
     logger: createLogger(
       { level: 'debug' },
@@ -140,8 +164,7 @@ describe('the last step before the payment', () => {
       setCookie: response.headers.get('set-cookie'),
     };
   };
-  /** Where the button leads for now, once the order is open. */
-  const OPENED = '/checkout/horror?problem=unavailable&lives=elsewhere';
+  const GO = '/checkout/horror/go';
 
   const ordersOf = (buyer: Buyer) => db.sql`
     SELECT * FROM orders WHERE buyer_user_id = ${buyer.id} ORDER BY created_at, id
@@ -153,11 +176,17 @@ describe('the last step before the payment', () => {
     if (!order) throw new Error('no order');
     return order;
   };
-  it('opens the order at the price on the page, and gives the browser its device ID', async () => {
+  const pageOf = async (buyer: Buyer): Promise<string> =>
+    String((await orderOf(buyer)).stripe_checkout_session_id);
+  const sessionsMade = () =>
+    standIn.calls.filter(({ call }) => call === 'POST /v1/checkout/sessions');
+
+  it('opens the order, has Stripe make its page exactly as the plan says, and leads there', async () => {
     const buyer = await newBuyer();
+    const made = sessionsMade().length;
     const { to, setCookie } = await press(buyer);
-    // There is no page to pay on yet, and nothing was charged.
-    expect(to).toBe(OPENED);
+    expect(to).toBe(GO);
+
     const order = await orderOf(buyer);
     expect(order).toMatchObject({
       status: 'created',
@@ -169,18 +198,52 @@ describe('the last step before the payment', () => {
       ip_hmac: hashIp(ipHash, ADDRESS).hash,
       ip_country: null,
     });
-    // From now on (Cookie and Device Notice 3.1). The order keeps the hash, and nobody else ever
-    // sees the ID.
+    // Plan 6.1 step 5, to the letter.
+    const [asked, ...more] = sessionsMade().slice(made);
+    expect(more).toEqual([]);
+    expect(asked?.idempotencyKey).toBe(`checkout:${order.id}:1`);
+    expect(asked?.params).toEqual({
+      mode: 'payment',
+      allowed_payment_method_types: ['card'],
+      line_items: [
+        {
+          quantity: '1',
+          price_data: {
+            currency: 'usd',
+            unit_amount: '2699',
+            tax_behavior: 'exclusive',
+            product_data: { name: 'Horror game', tax_code: 'txcd_10201000' },
+          },
+        },
+      ],
+      automatic_tax: { enabled: 'true' },
+      adaptive_pricing: { enabled: 'false' },
+      customer_email: buyer.email,
+      client_reference_id: order.id,
+      metadata: { order_id: order.id },
+      payment_intent_data: { metadata: { order_id: order.id } },
+      // 30 minutes, and one more for the clocks.
+      expires_at: String((START.getTime() + 31 * MINUTE) / 1000),
+      success_url: `${ORIGIN}/checkout/horror/thank-you`,
+      cancel_url: `${ORIGIN}/checkout/horror?back=1&lives=elsewhere`,
+    });
+
+    // The browser has a device ID from now on (Cookie and Device Notice 3.1), of which the order
+    // keeps the hash, and which nobody else ever sees.
     const device = readDeviceCookie(setCookie?.split(';')[0]);
     expect(device).toBeTruthy();
     expect(setCookie).toContain('Max-Age=7776000; HttpOnly; Secure; SameSite=Lax');
     expect(order.device_id).toBe(deviceHash(device ?? ''));
-    expect(JSON.stringify([logged, order])).not.toContain(device);
+    expect(JSON.stringify([asked, logged, order])).not.toContain(device);
     // What is logged names nobody.
     expect(logged.join()).toContain('"outcome":"open"');
     for (const secret of [buyer.email, ADDRESS, buyer.session.split('=')[1]]) {
       expect(logged.join()).not.toContain(secret);
     }
+
+    expect(await paymentPage(new Headers({ cookie: buyer.session }), 'horror', deps())).toEqual({
+      stripe: standIn.sessions.get(await pageOf(buyer))?.url,
+    });
   });
 
   it('keeps the device ID that a browser has', async () => {
@@ -196,7 +259,7 @@ describe('the last step before the payment', () => {
   it('keeps the box of a buyer in the EU or the UK, with the version of its words', async () => {
     const buyer = await newBuyer();
     expect(await press(buyer, { form: { lives: 'eu_uk', consent: 'on' } })).toMatchObject({
-      to: OPENED.replace('elsewhere', 'eu_uk'),
+      to: GO,
     });
     const order = await orderOf(buyer);
     expect(order.withdrawal_consent_at).toEqual(START);
@@ -208,6 +271,8 @@ describe('the last step before the payment', () => {
         game_licence: '0.1.0-draft',
       },
     });
+    const cancel = sessionsMade().at(-1)?.params.cancel_url;
+    expect(cancel).toBe(`${ORIGIN}/checkout/horror?back=1&lives=eu_uk`);
 
     // Ticked, and then said to live somewhere else: nobody was asked to.
     const other = await newBuyer();
@@ -227,7 +292,8 @@ describe('the last step before the payment', () => {
       `${page}?problem=consent&lives=eu_uk`,
     );
     expect(await ordersOf(buyer)).toHaveLength(0);
-    // Nothing was opened, so the browser gets no device ID.
+    // Reading the form does not count as a try, and gives no device ID.
+    expect(await db.sql`SELECT 1 FROM rate_limit_hits`).toHaveLength(0);
     expect((await press(buyer, { form: { lives: '' } })).setCookie).toBeNull();
   });
 
@@ -250,7 +316,7 @@ describe('the last step before the payment', () => {
     expect(await ordersOf(buyer)).toHaveLength(0);
     // Without a code, at the full price, it is sold.
     const full = { price: '2999', code: '' };
-    expect((await press(buyer, { cookies: [], form: full })).to).toBe(OPENED);
+    expect((await press(buyer, { cookies: [], form: full })).to).toBe(GO);
     expect(await orderOf(buyer)).toMatchObject({ price_cents: '2999', code_source: 'none' });
   });
 
@@ -264,9 +330,11 @@ describe('the last step before the payment', () => {
     expect(unknown.status).toBe(404);
     // AT-27, of a game they have.
     const owner = await newBuyer();
-    await seedOrder(db.sql, { buyer: { userId: owner.id } });
+    await press(owner);
+    standIn.pay(await pageOf(owner));
+    expect((await press(owner)).to).toBe(`${page}/thank-you`);
     expect((await press(owner)).to).toBe(page);
-    expect(await ordersOf(owner)).toHaveLength(1);
+    expect(await copyOf(app, owner.id, 'horror')).toBe('bought');
   });
 
   it('sells nothing while a founder has the sales paused', async () => {
@@ -276,26 +344,193 @@ describe('the last step before the payment', () => {
     const set = (isOn: boolean) =>
       setSwitch(app, 'checkout:horror', isOn, { founderId, reason: 'A wrong price' });
     await set(false);
+    const made = sessionsMade().length;
     expect((await press(buyer)).to).toBe('/checkout/horror?problem=paused&lives=elsewhere');
+    expect(sessionsMade()).toHaveLength(made);
     expect(await ordersOf(buyer)).toHaveLength(0);
     await set(true);
-    expect((await press(buyer)).to).toBe(OPENED);
+    expect((await press(buyer)).to).toBe(GO);
+  });
+
+  it('holds an account to ten tries an hour, and says how long to wait', SLOW, async () => {
+    const buyer = await newBuyer();
+    for (let i = 0; i < 10; i += 1) expect((await press(buyer)).to).toBe(GO);
+    now = new Date(START.getTime() + 10 * MINUTE);
+    const { to } = await press(buyer);
+    expect(to).toMatch(/^\/checkout\/horror\?problem=limit&wait=\d+&lives=elsewhere$/);
+    const query = Object.fromEntries(new URL(to, ORIGIN).searchParams);
+    expect(earlierTry(query).notice).toMatch(
+      /^Too many tries\. Wait \d+ minutes, then try again\.$/,
+    );
+    // Somebody else at the same address goes on.
+    expect((await press(await newBuyer())).to).toBe(GO);
+  });
+
+  it('says so when Stripe makes no page, and the next press takes the same order on', async () => {
+    const buyer = await newBuyer();
+    standIn.fail(500, /POST \/v1\/checkout\/sessions$/, { times: 3 });
+    expect((await press(buyer)).to).toBe('/checkout/horror?problem=unavailable&lives=elsewhere');
+    expect(await orderOf(buyer)).toMatchObject({
+      status: 'created',
+      stripe_checkout_session_id: null,
+    });
+    expect(logged.join()).toContain('"event":"checkout.failed"');
+    expect(logged.join()).not.toContain(buyer.email);
+    // Nothing to pay yet, so the way on leads back.
+    const headers = new Headers({ cookie: buyer.session });
+    expect(await paymentPage(headers, 'horror', deps())).toEqual({ ours: '/checkout/horror' });
+
+    expect((await press(buyer)).to).toBe(GO);
+    expect(await orderOf(buyer)).toMatchObject({ checkout_attempt: 2 });
+  });
+
+  it('pressed again, closes the page before, so that there is one to pay on', async () => {
+    const buyer = await newBuyer();
+    await press(buyer);
+    const first = await pageOf(buyer);
+    expect((await press(buyer)).to).toBe(GO);
+    const second = await pageOf(buyer);
+    expect(second).not.toBe(first);
+    expect(standIn.sessions.get(first)?.status).toBe('expired');
+    expect(standIn.sessions.get(second)?.status).toBe('open');
+    expect(await orderOf(buyer)).toMatchObject({ status: 'created', checkout_attempt: 2 });
+  });
+
+  it(
+    'AT-12 two tabs that go on at the same moment leave one order and one page',
+    SLOW,
+    async () => {
+      for (let i = 0; i < 3; i += 1) {
+        const buyer = await newBuyer();
+        const answers = await Promise.all([press(buyer), press(buyer)]);
+        const order = await orderOf(buyer);
+        const theirs = [...standIn.sessions.values()].filter(
+          ({ metadata }) => metadata?.order_id === order.id,
+        );
+        expect(theirs.filter(({ status }) => status === 'open').map(({ id }) => id)).toEqual([
+          order.stripe_checkout_session_id,
+        ]);
+        // One goes on. The other does as well, to the same page, or reads that it was overtaken.
+        const ways = answers.map(({ to }) => to).sort();
+        expect(ways).toContain(GO);
+        for (const way of ways) {
+          expect([GO, '/checkout/horror?problem=again&lives=elsewhere']).toContain(way);
+        }
+      }
+    },
+  );
+
+  it('tells a tab that was overtaken, and closes the page it had made', async () => {
+    const buyer = await newBuyer();
+    const stripe = stripeClient(standIn.settings);
+    let made = '';
+    // While Stripe makes the page of the first tab, the second goes on.
+    const slow: CheckoutDeps['stripe'] = {
+      ...stripe,
+      createCheckout: async (checkout) => {
+        const page = await stripe.createCheckout(checkout);
+        made = page.id;
+        expect((await press(buyer)).to).toBe(GO);
+        return page;
+      },
+    };
+    expect((await press(buyer, { over: { stripe: slow } })).to).toBe(
+      '/checkout/horror?problem=again&lives=elsewhere',
+    );
+    expect(standIn.sessions.get(made)?.status).toBe('expired');
+    expect(await pageOf(buyer)).not.toBe(made);
+  });
+
+  it('asks nobody for money who has just paid on the page they had before', async () => {
+    const buyer = await newBuyer();
+    await press(buyer);
+    standIn.pay(await pageOf(buyer));
+    // Before Stripe's event has reached us.
+    const made = sessionsMade().length;
+    expect((await press(buyer)).to).toBe('/checkout/horror/thank-you');
+    expect(sessionsMade()).toHaveLength(made);
+    expect(await orderOf(buyer)).toMatchObject({ status: 'paid' });
+    expect(await copyOf(app, buyer.id, 'horror')).toBe('bought');
+  });
+
+  describe('the way on, opened again', () => {
+    const way = (buyer: Buyer | null) =>
+      paymentPage(new Headers(buyer ? { cookie: buyer.session } : {}), 'horror', deps());
+
+    it('leads to the page of an open order, and to ours where there is none', async () => {
+      const buyer = await newBuyer();
+      expect(await way(null)).toEqual({ ours: '/checkout/horror' });
+      expect(await way(buyer)).toEqual({ ours: '/checkout/horror' });
+      await press(buyer);
+      const url = standIn.sessions.get(await pageOf(buyer))?.url;
+      expect(url).toContain(standIn.origin);
+      expect(await way(buyer)).toEqual({ stripe: url });
+
+      standIn.fail(500, /GET/, { times: 3 });
+      expect(await way(buyer)).toEqual({ ours: '/checkout/horror?problem=unavailable' });
+      expect(await way(buyer)).toEqual({ stripe: url });
+      standIn.pay(await pageOf(buyer));
+      expect(await way(buyer)).toEqual({ ours: '/checkout/horror/thank-you' });
+    });
+
+    it('says when the time to pay has run out', async () => {
+      const buyer = await newBuyer();
+      await press(buyer);
+      now = new Date(START.getTime() + 32 * MINUTE);
+      expect(await way(buyer)).toEqual({ ours: '/checkout/horror?problem=expired' });
+    });
+  });
+
+  it('knows why a buyer is back: a card that was refused, the time, or nothing', async () => {
+    const buyer = await newBuyer();
+    const back = () => whyBack(new Headers(), buyer.id, 'horror', deps());
+    expect(await back()).toBeNull();
+    await press(buyer);
+    expect(await back()).toBeNull();
+    standIn.decline(await pageOf(buyer));
+    expect(await back()).toBe('declined');
+    standIn.fail(500, /GET/, { times: 3 });
+    expect(await back()).toBeNull();
+
+    // A new page starts afresh.
+    await press(buyer);
+    expect(await back()).toBeNull();
+    now = new Date(START.getTime() + 32 * MINUTE);
+    expect(await back()).toBe('expired');
+    await db.sql`UPDATE orders SET status = 'expired' WHERE buyer_user_id = ${buyer.id}`;
+    expect(await back()).toBe('expired');
+
+    now = START;
+    const payer = await newBuyer();
+    await press(payer);
+    standIn.pay(await pageOf(payer));
+    expect(await whyBack(new Headers(), payer.id, 'horror', deps())).toBe('paid');
   });
 });
 
 describe('what the checkout’s address says', () => {
   it('is only what we would say ourselves', () => {
-    expect(earlierTry({})).toEqual({ missing: null, notice: null, lives: null });
+    expect(earlierTry({})).toEqual({ missing: null, notice: null, lives: null, back: false });
     expect(earlierTry({ problem: 'consent', lives: 'eu_uk' })).toEqual({
       missing: 'consent',
       notice: null,
       lives: 'eu_uk',
+      back: false,
     });
-    expect(earlierTry({ problem: 'unavailable' }).notice).toBe(
-      'We couldn’t open the payment page. Nothing was charged. Try again in a minute.',
-    );
+    expect(earlierTry({ problem: 'declined', back: '1' })).toMatchObject({
+      missing: null,
+      notice: 'Your payment didn’t go through. Nothing was charged. Try another card.',
+      back: true,
+    });
     for (const problem of ['toString', '__proto__', 'You won a prize', '']) {
       expect(earlierTry({ problem, lives: problem })).toMatchObject({ notice: null, lives: null });
+    }
+    const wait = (seconds: string) => earlierTry({ problem: 'limit', wait: seconds }).notice;
+    expect(wait('1380')).toBe('Too many tries. Wait 23 minutes, then try again.');
+    for (const odd of ['0', '-5', 'NaN', '1e99', 'soon']) {
+      expect(wait(odd), odd).toMatch(
+        /^Too many tries\. Wait (a minute|24 hours), then try again\.$/,
+      );
     }
   });
 

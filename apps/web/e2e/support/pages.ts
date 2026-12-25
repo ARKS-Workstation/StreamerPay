@@ -254,13 +254,19 @@ export const PAGES: readonly PageState[] = [
     creator: 'told',
     until: '[data-checkout-step="owned"]',
   },
-  // The last step: as it opens; with the box for the EU and the UK; and without its tick.
+  // The last step: as it opens; with the box for the EU and the UK, and without its tick; and
+  // after a card was refused on Stripe's page.
   { name: 'checkout-summary', ...SUMMARY },
   { name: 'checkout-consent', ...SUMMARY, path: '/checkout/horror?lives=eu_uk' },
   {
     name: 'checkout-consent-missing',
     ...SUMMARY,
     path: '/checkout/horror?problem=consent&lives=eu_uk',
+  },
+  {
+    name: 'checkout-declined',
+    ...SUMMARY,
+    path: '/checkout/horror?problem=declined&lives=elsewhere',
   },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
