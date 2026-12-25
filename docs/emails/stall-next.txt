@@ -1,0 +1,20 @@
+StreamerPay
+
+Hi,
+
+You’ve shown your viewers Horror. If you want something new, next up could be Cozy.
+
+Your code works there too, and you get 30% of each sale after sales tax and card fees.
+
+Here’s a text for your chat, with your link:
+
+Get Cozy for less with code MAYA. I earn a commission when you buy with my code.
+https://streamerpay.example/games/cozy?code=MAYA&s=chat
+
+Open your dashboard https://streamerpay.example/dashboard
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

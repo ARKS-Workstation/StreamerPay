@@ -10,6 +10,9 @@ const STEP_NAMES: Readonly<Record<string, string>> = {
   reply_sign_in: 'Sign-in reply, when they want in',
   missing_link_video: 'Missing link, on a video',
   missing_link_stream: 'Missing link, after a stream',
+  no_sale: 'Three streams without a sale, one tip in each',
+  stall_sold: 'A series that stopped, with sales',
+  stall_next: 'A series that stopped, without a sale',
   playtest_invite: 'Playtest invitation, to creators',
   launch_code: 'Launch email, with a streamer’s code',
   launch: 'Launch email, without a code',
@@ -30,9 +33,13 @@ export const exampleNote = (slots: readonly string[]): string | null =>
         ? 'The game and the day are examples. The email has the game’s key art on top.'
         : slots.includes('code')
           ? 'The game and the code are examples. The email has the game’s key art on top.'
-          : slots.includes('game')
-            ? 'The game is an example.'
-            : null;
+          : slots.includes('next_game')
+            ? 'The games and the sales are examples; each email has its streamer’s own.'
+            : slots.includes('link_check')
+              ? 'What it says of their links is an example; each email has its streamer’s own.'
+              : slots.includes('game')
+                ? 'The game is an example.'
+                : null;
 
 export const STATUS_LABEL: Readonly<Record<VariantStatus, string>> = {
   draft: 'Draft',

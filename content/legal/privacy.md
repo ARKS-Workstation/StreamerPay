@@ -408,7 +408,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **14.10** We do not record your stream, read your chat, or collect data about individual viewers from Twitch or YouTube. We do see numbers, such as followers and average viewers.
 
-**14.11** We use this data to show your results, send your recap after a stream, tell you about a missing link, unlock your invite link, avoid messages while you are live, and turn on the mode that hides money on your dashboard. We also use it to set your tier, to decide whether you count as active, to show you in the "Live now" space if you chose that, and to check whether your Code is typed in at times when you have no stream or new video (clause 12.1).
+**14.11** We use this data to show your results, send your recap after a stream, tell you about a missing link, send you other tips (clause 17.1), unlock your invite link, avoid messages while you are live, and turn on the mode that hides money on your dashboard. We also use it to set your tier, to decide whether you count as active, to show you in the "Live now" space if you chose that, and to check whether your Code is typed in at times when you have no stream or new video (clause 12.1).
 
 **14.12** To stop it, disconnect StreamerPay in your Twitch settings or close your account. We then cancel the notices and delete the monitoring data. YouTube has no such switch, because there we use only public data. Write to us instead. Without monitoring we cannot see your streams or videos, but your Code and links keep working while your account is open.
 

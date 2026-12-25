@@ -8,6 +8,7 @@ import { newAddressConfirmation } from './new-address';
 import { plannedEndNotice } from './licence-notices';
 import { suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
+import { NO_SALE_DRAFTS, STALL_NEXT_DRAFT, STALL_SOLD_DRAFT } from './nudge-drafts';
 import {
   launchEmail,
   playtestInviteWords,
@@ -30,11 +31,12 @@ import { LeadNote } from './templates/lead-note';
 import { linkFixWords } from './templates/link-fix';
 import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
-import { nudgeNote } from './templates/nudge';
+import { nudgeNote, type NudgeWords } from './templates/nudge';
 import { PayoutPaidEmail, type SentPayout } from './templates/payout-paid';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
 import { RefundFailedEmail } from './templates/refund-failed';
+import { noSaleWords, stallWords, type StallFacts } from './templates/series';
 import { SupportEmail } from './templates/support';
 
 /**
@@ -147,6 +149,41 @@ function licenceSample(origin: string): ReactElement {
   );
 }
 
+/** A nudge as it goes out. */
+const nudgeSample = (words: NudgeWords, origin: string): ReactElement => (
+  <NoteEmail
+    {...nudgeNote(words, {
+      company: SAMPLE_COMPANY,
+      origin,
+      unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+    })}
+  />
+);
+
+/** What a streamer pastes in their chat about a game, as code writes it. */
+const chatSample = (game: string, slug: string, origin: string): string =>
+  `Get ${game} for less with code MAYA. I earn a commission when you buy with my code.\n${origin}/games/${slug}?code=MAYA&s=chat`;
+
+/** The email about a series that stopped (draft): one with sales, and one without. */
+const stallSample = (facts: Pick<StallFacts, 'sales' | 'cents'>, origin: string): ReactElement =>
+  nudgeSample(
+    stallWords(
+      { ...(facts.sales > 0 ? STALL_SOLD_DRAFT : STALL_NEXT_DRAFT), signature: 'Alex' },
+      { ...facts, game: sampleGame, nextGame: 'Cozy', text: chatSample('Cozy', 'cozy', origin) },
+      { origin },
+    ),
+    origin,
+  );
+
+/** The email after three streams without a sale (draft), with the first tip. */
+const noSaleSample = (origin: string): ReactElement => {
+  const [draft] = NO_SALE_DRAFTS;
+  if (!draft) throw new Error('there is a first draft');
+  const text = chatSample(sampleGame, 'horror', origin);
+  const wording = { ...draft, signature: 'Alex' };
+  return nudgeSample(noSaleWords(wording, { checked: 3, working: 2, text }, { origin }), origin);
+};
+
 /** The email about a missing link (draft), with the text to paste as code writes it. */
 function linkFixSample(platform: LinkFixPlatform, title: string, origin: string): ReactElement {
   const id = platform === 'youtube' ? 'sample-video' : 'sample-stream';
@@ -159,15 +196,7 @@ function linkFixSample(platform: LinkFixPlatform, title: string, origin: string)
     },
     { origin, ourHosts: ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN }) },
   );
-  return (
-    <NoteEmail
-      {...nudgeNote(words, {
-        company: SAMPLE_COMPANY,
-        origin,
-        unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
-      })}
-    />
-  );
+  return nudgeSample(words, origin);
 }
 
 const sampleGame = 'Horror';
@@ -422,6 +451,25 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
         ),
         origin,
       ),
+    },
+    {
+      name: 'stall-sold',
+      description:
+        'A series that stopped (draft): what it brought the streamer, and the next game.',
+      element: stallSample({ sales: 3, cents: 2286n }, origin),
+      draft: true,
+    },
+    {
+      name: 'stall-next',
+      description: 'A series that stopped without a sale (draft): the next game alone.',
+      element: stallSample({ sales: 0, cents: 0n }, origin),
+      draft: true,
+    },
+    {
+      name: 'no-sale',
+      description: 'Three streams without a sale (draft): a look at the links, and a tip.',
+      element: noSaleSample(origin),
+      draft: true,
     },
     {
       name: 'launch-code',

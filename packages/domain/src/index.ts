@@ -561,3 +561,4 @@ export {
   type LicenceOutcome,
 } from './licence-cases';
 export { payoutBar, salesToPayout, type PayoutBar, type PayoutProgress } from './payout-bar';
+export { seriesStall, type SeriesStall, type TrackedContent } from './series';

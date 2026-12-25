@@ -55,6 +55,7 @@ import {
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { moneyNoticesJob } from './money-notices';
+import { nudgeTriggerJob } from './nudge-triggers';
 import { payoutJobs } from './payouts';
 import { playtestMailJob } from './playtest-mail';
 import { launchMailJob } from './launch-mail';
@@ -226,6 +227,7 @@ await registerJobs(
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     activationCheckJob({ sql, queue: mailQueue, origin }),
+    nudgeTriggerJob({ sql, queue: mailQueue, origin }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     supportWaitingJob({ sql, alerter, origin }),

@@ -262,6 +262,15 @@ Migration `0091_missing_links` (plan 10.4). `streams.link_status_at` and `videos
 - **It does not go** when the message gate (below) is against it, or while no wording is approved. It is read again as it is sent, and dropped when the link is there, the video is gone or a later stream speaks for this one. The look or the viewer that finds the link there again cancels the nudge that waits for the streamer, whatever that is about.
 - **The next recap** has the text of every link that is still missing and that no email told them of, or will (`linksForRecap`, for M4.6).
 
+### What a streamer has not had or done
+
+Migration `0151_nudge_triggers` (plan 11.4, T33, P24; `packages/db/src/series.ts`, the job `nudge-triggers` in `apps/worker/src/nudge-triggers.ts`). Once a day the worker looks for two more reasons to write to a streamer. Both are nudges like the one about a missing link: through the message gate, in an approved wording, and read again as they go out. Nothing is stored about them but the message.
+
+- **A series that came to a stop** (`stalledSeries`, `nudge.series_stall`). Two streams or videos of one game make a series, or one stream in which its streamer reached the game's last chapter in their creator copy (`games.last_chapter`, which the founders set on the console's Games page). It is over after 14 days without anything about our games, or after twice their usual gap if that is longer: the middle one of the gaps between the days they had something on (`seriesStall` in `@sp/domain`). The email says what that game has brought them, from `line_states` and less what is on hold, and suggests a game they have not shown yet. Without money to speak of, or once the game has left the store, it has wordings of its own (`stall_next`, not `stall_sold`); without another game there is none.
+- **Three streams or videos without a sale** (`nothingSold`, `nudge.no_sale`), each one showing a game that was on sale by then, a day after the last of them, and no Shorts. The email says on how many of the three we saw the link work, and has a tip: the approved wordings of `no_sale` are the bank, one tip in each, and they take turns.
+- **Once.** The key of the first is `stall:` and the ID of the last stream or video, so there is one for each time that a series stops. The second has the streamer's ID in its key: one ever.
+- **While the gate is against it**, it is offered again the next day, for 30 days. A streamer has one nudge waiting at a time, and the one without a sale comes first.
+
 ### What the dashboard lists
 
 `creatorContent` (`packages/db/src/content.ts`, plan 9.4) reads a streamer's `streams` and `videos` for the Content page and Home: what is on now, then the newest first. It has every row, also one whose match is uncertain, since nobody but the streamer sees it.

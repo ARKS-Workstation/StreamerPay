@@ -2,8 +2,8 @@ import type { CompanyIdentity } from '@sp/config';
 
 import { checkDraft, type DraftCheckOptions, type DraftProblem } from '../draft-check';
 import { SIGN_IN_BUTTON, type VariantText } from '../lead-drafts';
-import { LINK_FIX_SLOTS, linkFixPlatform } from '../link-fix-drafts';
-import { isLaunchStep, newsSlots, slotsNeeded } from '../news-drafts';
+import { isLaunchStep } from '../news-drafts';
+import { bodySlotsOf, leadSlotOf, ownSlotsOf } from '../nudge-drafts';
 import { fillSlots, slotsIn, type SlotValues } from '../slots';
 import { NoteEmail } from './note';
 
@@ -26,17 +26,22 @@ export interface VariantProblem {
  * Every problem with a variant before a founder can approve it: the draft validator on its
  * subject, preheader and body (plan 11.5), and the shape of its layout (design 10.2): two to five
  * paragraphs in a Note, one in a Launch. Its step says which slots it may have beside those of any
- * message, and which its body must have. An empty list means it passes.
+ * message, which its body must have, and which one its first lines. An empty list means it passes.
  */
 export function checkVariant(variant: VariantText, options: DraftCheckOptions): VariantProblem[] {
   const problems: VariantProblem[] = [];
-  const ownSlots = linkFixPlatform(variant.step) ? LINK_FIX_SLOTS : newsSlots(variant.step);
+  const ownSlots = ownSlotsOf(variant.step);
   for (const field of ['subject', 'preheader', 'body'] as const) {
     for (const problem of checkDraft(variant[field], { ownSlots, ...options })) {
       problems.push({ field, ...problem });
     }
   }
-  for (const slot of slotsNeeded(variant.step)) {
+  const lead = leadSlotOf(variant.step);
+  const firstLines = `${variant.subject} ${paragraphsOf(variant.body)[0] ?? ''}`;
+  if (lead && !slotsIn(firstLines).includes(lead)) {
+    problems.push({ field: 'subject', kind: 'missing_slot', found: `{{${lead}}}` });
+  }
+  for (const slot of bodySlotsOf(variant.step)) {
     if (slotsIn(variant.body).includes(slot)) continue;
     problems.push({ field: 'body', kind: 'missing_slot', found: `{{${slot}}}` });
   }

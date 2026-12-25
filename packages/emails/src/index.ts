@@ -193,3 +193,21 @@ export {
   type BankDetailsEmailProps,
   type WaitingMoney,
 } from './templates/bank-details';
+export {
+  NO_SALE_DRAFTS,
+  NO_SALE_SLOTS,
+  NO_SALE_STEP,
+  ownSlotsOf,
+  STALL_MONEY_SLOTS,
+  STALL_NEXT_DRAFT,
+  STALL_SLOTS,
+  STALL_SOLD_DRAFT,
+} from './nudge-drafts';
+export {
+  noSaleValues,
+  noSaleWords,
+  stallValues,
+  stallWords,
+  type LinkCheck,
+  type StallFacts,
+} from './templates/series';

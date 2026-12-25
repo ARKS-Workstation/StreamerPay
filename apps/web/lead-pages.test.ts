@@ -14,6 +14,7 @@ import {
   LINK_FIX_TEMPLATE_ID,
   MESSAGE_CANCEL_REASONS,
   migrate,
+  NO_SALE_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
@@ -26,6 +27,7 @@ import {
   SEQUENCE_TEMPLATE_IDS,
   type SessionStore,
   SIGN_IN_CODE_TEMPLATE_ID,
+  STALL_TEMPLATE_ID,
 } from '@sp/db';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -276,6 +278,8 @@ describe('a history in words', () => {
       NOTICE_TEMPLATE_ID,
       EMAIL_CHANGE_TEMPLATE_ID,
       LINK_FIX_TEMPLATE_ID,
+      NO_SALE_TEMPLATE_ID,
+      STALL_TEMPLATE_ID,
       RECEIPT_TEMPLATE,
       SIGN_IN_CODE_TEMPLATE_ID,
       PAYOUT_PAID_TEMPLATE_ID,

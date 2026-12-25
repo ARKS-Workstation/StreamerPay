@@ -53,6 +53,7 @@ describe('games routes (plan 10.1)', () => {
     igdbId: '',
     twitchCategoryId: '',
     streamNames: '',
+    lastChapter: '',
     ...settings,
   });
   const answer = async (response: Response | Promise<Response>) => {
@@ -156,16 +157,16 @@ describe('games routes (plan 10.1)', () => {
       answer(routes(deps).check(post(typed(settings)), slug));
 
     it('reads it, and says what the IDs stand for, without saving', async () => {
-      const streamNames = ' Night Shift  Dubai \r\n\nNSD\nNSD\n';
-      expect(
-        await check({ igdbId: ' 301204 ', twitchCategoryId: '1264310518', streamNames }),
-      ).toEqual({
-        status: 200,
-        igdbId: 301_204,
-        twitchCategoryId: '1264310518',
-        streamNames: ['Night Shift Dubai', 'NSD'],
-        found: { igdb: { name: SHIFT.name, year: 2027 }, category: SHIFT.name },
-      });
+      const names = { streamNames: ' Night Shift  Dubai \r\n\nNSD\nNSD\n', lastChapter: ' ch.9 ' };
+      expect(await check({ igdbId: ' 301204 ', twitchCategoryId: '1264310518', ...names })).toEqual(
+        {
+          status: 200,
+          igdbId: 301_204,
+          twitchCategoryId: '1264310518',
+          ...{ streamNames: ['Night Shift Dubai', 'NSD'], lastChapter: 'ch.9' },
+          found: { igdb: { name: SHIFT.name, year: 2027 }, category: SHIFT.name },
+        },
+      );
       // A category of something else is no error, but it is there to see.
       expect(await check({ twitchCategoryId: '509658' })).toMatchObject({
         found: { igdb: null, category: 'Just Chatting' },
@@ -185,6 +186,8 @@ describe('games routes (plan 10.1)', () => {
         { streamNames: 'ab\n'.repeat(5) + 'c0\nc1\nc2\nc3\nc4\nc5\nc6\nc7\nc8\nc9' },
         /at most 10 names/,
       ],
+      ['last_chapter', { lastChapter: 'the end' }, /A chapter ID is up to 64 letters/],
+      ['last_chapter', { lastChapter: 'c'.repeat(65) }, /A chapter ID is up to 64 letters/],
       ['igdb_unknown', { igdbId: '5' }, 'IGDB has no game with this ID.'],
       ['category_unknown', { twitchCategoryId: '5' }, 'Twitch has no category with this ID.'],
       ['igdb_taken', { igdbId: '77' }, /has this IGDB ID\.$/],
@@ -215,7 +218,7 @@ describe('games routes (plan 10.1)', () => {
     const settings = typed({
       igdbId: '301204',
       twitchCategoryId: '1264310518',
-      streamNames: 'NSD',
+      ...{ streamNames: 'NSD', lastChapter: 'ch9' },
     });
     twitch.fail(500, /./, 10);
     expect(await answer(routes().save(post(settings), 'horror'))).toMatchObject({ status: 400 });
@@ -223,7 +226,10 @@ describe('games routes (plan 10.1)', () => {
     expect(await answer(routes().save(post({ ...settings, reason }), 'horror'))).toMatchObject({
       status: 200,
     });
-    const saved = { igdbId: 301_204, twitchCategoryId: '1264310518', streamNames: ['NSD'] };
+    const saved = {
+      ...{ igdbId: 301_204, twitchCategoryId: '1264310518', streamNames: ['NSD'] },
+      lastChapter: 'ch9',
+    };
     expect(await horror()).toMatchObject(saved);
     const [audit] = await db.sql<{ reason: string; after: object }[]>`
       SELECT reason, after FROM audit_log WHERE entity = 'game:horror' ORDER BY at DESC LIMIT 1

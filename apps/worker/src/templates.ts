@@ -5,6 +5,7 @@ import {
   FIRST_SALE_CLEARED_TEMPLATE_ID,
   LAUNCH_TEMPLATE_ID,
   LINK_FIX_TEMPLATE_ID,
+  NO_SALE_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
@@ -14,6 +15,7 @@ import {
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   SIGN_IN_CODE_TEMPLATE_ID,
+  STALL_TEMPLATE_ID,
   SUPPORT_TEMPLATE_ID,
 } from '@sp/db';
 import { STORED_MESSAGE_KIND } from '@sp/domain';
@@ -26,6 +28,7 @@ import { linkFixTemplate } from './link-fix';
 import type { MessageTemplates } from './messages';
 import { bankDetailsTemplate, firstSaleClearedTemplate } from './money-notices';
 import { notifyConfirmTemplate } from './notify-templates';
+import { noSaleTemplate, stallTemplate } from './nudge-triggers';
 import {
   receiptTemplate,
   refundFailedTemplate,
@@ -43,12 +46,12 @@ import { supportTemplate } from './support-template';
  * reply job (M1b.6), a founder's answers with the answer bank (M1b.7), notices about our terms and
  * a creator's account, and the link to a new address of theirs, with the message gate (M1b.32), the
  * notify-me confirmation with its lists (M1a.31), the email about a missing link with its re-check
- * (M1b.34), the sign-in code with signing in by email (M2.1), "Paid $X" with the payout batches
- * (M2b.8), an answer to a buyer with the support inbox (M2.28), the first sale that cleared and the
- * bank details we need (M2.23), E3 and what creators hear of a playtest with telling people of one
- * (M3a.25), the launch email with putting a game on sale (LG.4), the other nudges, recaps and service
- * messages with theirs. A queued message whose template is not here is cancelled as refused, and the
- * founders are alerted.
+ * (M1b.34), the other nudges with their triggers (M4.8, M4.9), the sign-in code with signing in by
+ * email (M2.1), "Paid $X" with the payout batches (M2b.8), an answer to a buyer with the support
+ * inbox (M2.28), the first sale that cleared and the bank details we need (M2.23), E3 and what
+ * creators hear of a playtest with telling people of one (M3a.25), the launch email with putting a
+ * game on sale (LG.4), recaps and service messages with theirs. A queued message whose template is
+ * not here is cancelled as refused, and the founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
@@ -60,6 +63,8 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [NOTICE_TEMPLATE_ID]: noticeTemplate,
   [EMAIL_CHANGE_TEMPLATE_ID]: emailChangeTemplate,
   [LINK_FIX_TEMPLATE_ID]: linkFixTemplate,
+  [STALL_TEMPLATE_ID]: stallTemplate,
+  [NO_SALE_TEMPLATE_ID]: noSaleTemplate,
   [SIGN_IN_CODE_TEMPLATE_ID]: signInCodeTemplate,
   [PAYOUT_PAID_TEMPLATE_ID]: payoutPaidTemplate,
   [SUPPORT_TEMPLATE_ID]: supportTemplate,

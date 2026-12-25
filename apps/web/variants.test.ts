@@ -6,12 +6,13 @@ import {
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
+import { slotsIn } from '@sp/emails';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { variantResults } from './chrome/variant-copy';
+import { exampleNote, stepName, variantResults } from './chrome/variant-copy';
 import { FRAMEABLE_PREFIX } from './lib/security-headers';
 import { PREVIEW_POLICY, previewValues, variantRoutes } from './lib/variants';
 import nextConfig from './next.config';
@@ -308,6 +309,32 @@ describe('variant review routes (plan 11.6)', () => {
     expect(previewValues('e1').game).toBeUndefined();
   });
 
+  it('shows the emails of the two daily triggers the same way, each with its examples', async () => {
+    const steps = await db.sql<{ id: string; step: string }[]>`
+      SELECT id, step FROM message_variants WHERE status = 'draft'
+        AND step IN ('no_sale', 'stall_next', 'stall_sold') ORDER BY step, slot
+    `;
+    expect(steps.map(({ step }) => step)).toEqual([
+      ...['no_sale', 'no_sale', 'no_sale', 'stall_next', 'stall_sold'],
+    ]);
+    const shows = {
+      no_sale: ['Your link worked on 2 of your last 3 streams and videos.', '/games/horror?'],
+      stall_next: ['You’ve shown your viewers Horror.', '/games/cozy?'],
+      stall_sold: ['have brought you $22.86 so far, from 3 sales.', '/games/cozy?'],
+    };
+    for (const { id, step } of steps) {
+      const html = await (
+        await routes().preview(get(`/console/preview/variants/${id}`), id)
+      ).text();
+      for (const part of shows[step as keyof typeof shows]) expect(html).toContain(part);
+      expect(html).toContain(`href="${ORIGIN}/dashboard"`);
+      expect(html).not.toContain('{{');
+      expect(stepName(step)).not.toBe(step.replace('_', ' '));
+      expect(exampleNote(slotsIn((await getVariant(db.sql, id))?.body ?? ''))).toMatch(/example/);
+      expect((await approve(id)).status).toBe(200);
+    }
+  });
+
   it('refuses a slot that emails of its step cannot fill, since it would never be sent', async () => {
     const refusal = async (step: string, slot: string) => {
       const id = await draft(step, `About {{${slot}}} first.\n\nSecond paragraph.`);
@@ -336,6 +363,15 @@ describe('variant review routes (plan 11.6)', () => {
         problems: [
           { field: 'body', kind: 'missing_slot', found: '{{playtest_end}}' },
           { field: 'body', kind: 'one_paragraph' },
+        ],
+      },
+    });
+    // There is no money to speak of after a series without a sale, and it leads with the next game.
+    expect(await refusal('stall_next', 'series_sales')).toMatchObject({
+      error: {
+        problems: [
+          { field: 'body', kind: 'unknown_slot', found: '{{series_sales}}' },
+          { field: 'subject', kind: 'missing_slot', found: '{{next_game}}' },
         ],
       },
     });

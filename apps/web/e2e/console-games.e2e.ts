@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   await withAdmin(
     (sql) => sql`
       UPDATE games SET igdb_id = CASE slug WHEN 'cozy' THEN 88120 END,
-                       twitch_category_id = NULL, stream_names = '{}'
+                       twitch_category_id = NULL, stream_names = '{}', last_chapter = NULL
     `,
   );
   await page.setViewportSize(DESKTOP);
@@ -56,11 +56,12 @@ test('looks a game up, says what its IDs stand for, and saves them with a reason
   await expect(card.getByLabel('IGDB ID')).toHaveValue('301204');
   await expect(card.getByLabel('Twitch category ID')).toHaveValue(MOCK_GAME.categoryId);
   await card.getByLabel('Names in titles').fill('Night Shift Dubai\nNSD');
+  await card.getByLabel('Last chapter').fill('ch9');
 
   await card.getByRole('button', { name: 'Save' }).click();
   const dialog = page.getByRole('dialog', { name: 'Change how Horror game is found?' });
   await expect(dialog).toContainText(
-    'From now on, a stream counts as Horror game when it is in the Twitch category “Night Shift: Dubai” or has “Night Shift Dubai” or “NSD” in its title. Its IGDB entry is “Night Shift: Dubai (2027)”.',
+    'From now on, a stream counts as Horror game when it is in the Twitch category “Night Shift: Dubai” or has “Night Shift Dubai” or “NSD” in its title. A series of it is over once a streamer has reached “ch9” on stream. Its IGDB entry is “Night Shift: Dubai (2027)”.',
   );
   await expectNoAxeViolations(page);
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -72,6 +73,7 @@ test('looks a game up, says what its IDs stand for, and saves them with a reason
   await expect(card).toContainText('301204');
   await expect(card).toContainText(MOCK_GAME.categoryId);
   await expect(card).toContainText('“Night Shift Dubai”, “NSD”');
+  await expect(card).toContainText('ch9');
   await expect(card.getByRole('button', { name: 'Edit Horror game' })).toBeFocused();
 
   await page.goto('/console/audit-log?q=game:horror');
@@ -98,6 +100,7 @@ test('shows what is wrong on its field, and changes nothing until it is saved', 
     [igdb, '5', 'IGDB has no game with this ID.'],
     [category, '5', 'Twitch has no category with this ID.'],
     [card.getByLabel('Names in titles'), '!', '“!” is too short to look for.'],
+    [card.getByLabel('Last chapter'), 'the end', 'A chapter ID is up to 64 letters'],
   ] as const) {
     await field.fill(typed);
     await save.click();
