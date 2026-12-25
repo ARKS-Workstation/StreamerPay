@@ -166,12 +166,12 @@ export async function runMoneyChecks(
   const counted = new Map<MoneyCheck, number>();
   let orders = 0;
 
-  for (const of of ['order', 'streamer', 'payout'] as const) {
-    const checks = MONEY_CHECKS.filter((name) => moneyCheck(name).of === of);
-    const again = open.filter(({ check }) => moneyCheck(check).of === of).map(({ id }) => id);
-    for await (const ids of lotsOf(sql, of, { since, again, lot })) {
+  for (const about of ['order', 'streamer', 'payout'] as const) {
+    const checks = MONEY_CHECKS.filter((name) => moneyCheck(name).of === about);
+    const again = open.filter(({ check }) => moneyCheck(check).of === about).map(({ id }) => id);
+    for await (const ids of lotsOf(sql, about, { since, again, lot })) {
       signal?.throwIfAborted();
-      if (of === 'order') orders += ids.length;
+      if (about === 'order') orders += ids.length;
       for (const check of checks) {
         if (failed.has(check)) continue;
         try {
