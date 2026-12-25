@@ -76,7 +76,7 @@
         "account_notices_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "account_notices_creator_id_key_key: UNIQUE (creator_id, key)",
         "account_notices_key_check: CHECK (((key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text) AND (char_length(key) <= 200)))",
-        "account_notices_kind_check: CHECK (((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])) OR (kind = 'review'::text) OR (kind = 'sign_in'::text) OR (kind = 'code'::text)))",
+        "account_notices_kind_check: CHECK (((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])) OR (kind = 'review'::text) OR (kind = 'sign_in'::text) OR (kind = 'code'::text) OR (kind = 'payout'::text)))",
         "account_notices_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL",
         "account_notices_message_id_key: UNIQUE (message_id)",
         "account_notices_pkey: PRIMARY KEY (id)",
@@ -876,6 +876,7 @@
       ],
       "indexes": [
         "CREATE INDEX funnel_events_event ON public.funnel_events USING btree (event, occurred_at)",
+        "CREATE UNIQUE INDEX funnel_events_first_payout ON public.funnel_events USING btree (subject_id) WHERE (event = 'creator.first_payout_paid'::text)",
         "CREATE UNIQUE INDEX funnel_events_first_sale ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.first_sale'::text, 'creator.first_sale_cleared'::text]))",
         "CREATE UNIQUE INDEX funnel_events_once ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.link_live'::text, 'creator.activated'::text, 'referral.first_recruit_activated'::text]))",
         "CREATE UNIQUE INDEX funnel_events_pkey ON public.funnel_events USING btree (id)",
@@ -1192,6 +1193,7 @@
       "constraints": [
         "ledger_entries_account_type_check: CHECK ((account_type = ANY (ARRAY['creator'::text, 'publisher'::text, 'platform'::text, 'company_cost'::text])))",
         "ledger_entries_balanced: TRIGGER DEFERRABLE INITIALLY DEFERRED",
+        "ledger_entries_bank_return_fee: CHECK (((line <> 'bank_return_fee'::text) OR ((account_type = 'company_cost'::text) AND (order_id IS NULL) AND ((amount_cents < 0) = (reverses_entry_id IS NULL)))))",
         "ledger_entries_check: CHECK (((account_type = ANY (ARRAY['creator'::text, 'publisher'::text])) = (account_id IS NOT NULL)))",
         "ledger_entries_check1: CHECK (((line = 'referral'::text) = (source_entry_id IS NOT NULL)))",
         "ledger_entries_check2: CHECK (((reverses_entry_id IS NULL) OR (reverses_entry_id <> id)))",
@@ -1200,7 +1202,7 @@
         "ledger_entries_check5: CHECK (((line <> ALL (ARRAY['unreturned_fee'::text, 'dispute_fee'::text, 'dispute_fee_returned'::text, 'referrer_absorbed'::text])) OR (account_type = 'company_cost'::text)))",
         "ledger_entries_entry_group_id_fkey: FOREIGN KEY (entry_group_id) REFERENCES ledger_entry_groups(id)",
         "ledger_entries_entry_group_id_position_key: UNIQUE (entry_group_id, \"position\")",
-        "ledger_entries_line_check: CHECK ((line = ANY (ARRAY['commission'::text, 'referral'::text, 'platform_share'::text, 'publisher_share'::text, 'boost'::text, 'reversal'::text, 'referral_reversal'::text, 'referrer_absorbed'::text, 'unreturned_fee'::text, 'dispute_fee'::text, 'dispute_fee_returned'::text, 'void_transfer'::text])))",
+        "ledger_entries_line_check: CHECK ((line = ANY (ARRAY['commission'::text, 'referral'::text, 'platform_share'::text, 'publisher_share'::text, 'boost'::text, 'reversal'::text, 'referral_reversal'::text, 'referrer_absorbed'::text, 'unreturned_fee'::text, 'dispute_fee'::text, 'dispute_fee_returned'::text, 'void_transfer'::text, 'bank_return_fee'::text])))",
         "ledger_entries_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "ledger_entries_pkey: PRIMARY KEY (id)",
         "ledger_entries_platform_share_account: CHECK (((line <> 'platform_share'::text) OR (account_type = 'platform'::text)))",
@@ -1395,12 +1397,13 @@
         "cancel_reason text",
         "notify_signup_id uuid",
         "order_id uuid",
-        "sign_in_code_id uuid"
+        "sign_in_code_id uuid",
+        "payout_id uuid"
       ],
       "constraints": [
         "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
-        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])))",
+        "messages_cancel_reason_check: CHECK (((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])) OR (cancel_reason = 'overtaken'::text)))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
         "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL))) OR ((kind = 'service'::text) AND (sign_in_code_id IS NOT NULL))))",
@@ -1419,6 +1422,8 @@
         "messages_one_nudge_per_gap: EXCLUDE USING gist (creator_id WITH =, tstzrange(sent_at, gate_until) WITH &&) WHERE (((kind = 'nudge'::text) AND (sent_at IS NOT NULL)))",
         "messages_order: CHECK (((order_id IS NULL) OR ((kind = 'service'::text) AND (creator_id IS NULL) AND (lead_id IS NULL) AND (notify_signup_id IS NULL))))",
         "messages_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
+        "messages_payout: FOREIGN KEY (payout_id, creator_id) REFERENCES payouts(id, creator_id)",
+        "messages_payout_kind: CHECK (((payout_id IS NULL) OR ((kind = 'service'::text) AND (creator_id IS NOT NULL))))",
         "messages_pkey: PRIMARY KEY (id)",
         "messages_provider_id_key: UNIQUE (provider_id)",
         "messages_recipient_check: CHECK (((recipient = lower(recipient)) AND (recipient ~~ '%_@_%'::text)))",
@@ -1439,6 +1444,7 @@
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
         "CREATE UNIQUE INDEX messages_one_waiting_nudge ON public.messages USING btree (creator_id) WHERE ((kind = 'nudge'::text) AND (sent_at IS NULL) AND (cancelled_at IS NULL))",
         "CREATE INDEX messages_order_id ON public.messages USING btree (order_id) WHERE (order_id IS NOT NULL)",
+        "CREATE INDEX messages_payout ON public.messages USING btree (payout_id) WHERE (payout_id IS NOT NULL)",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
         "CREATE INDEX messages_sign_in_code ON public.messages USING btree (sign_in_code_id) WHERE (sign_in_code_id IS NOT NULL)",
@@ -1712,19 +1718,30 @@
         "status text not null default 'draft'::text",
         "approved_by uuid",
         "approved_at timestamptz",
-        "file_sha256 text",
+        "provider_reference text",
         "exported_at timestamptz",
         "closed_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "cutoff_at timestamptz not null default now()",
+        "provider text",
+        "file_format text",
+        "export_asked_at timestamptz",
+        "export_error text",
+        "file_taken_at timestamptz",
+        "file_taken_by uuid"
       ],
       "constraints": [
         "payout_batches_approved_by_fkey: FOREIGN KEY (approved_by) REFERENCES users(id)",
+        "payout_batches_asked: CHECK (((export_asked_at IS NULL) OR (status = ANY (ARRAY['approved'::text, 'exported'::text]))))",
+        "payout_batches_bank_file: CHECK (\nCASE\n    WHEN (provider = 'bank_file'::text) THEN ((provider_reference ~ '^[1-9][0-9]*:[0-9a-f]{64}$'::text) AND (COALESCE(file_format, ''::text) <> ''::text))\n    ELSE ((provider IS NULL) OR (file_format IS NULL))\nEND)",
         "payout_batches_check: CHECK (((status = 'draft'::text) = (approved_at IS NULL)))",
         "payout_batches_check1: CHECK (((approved_by IS NULL) = (approved_at IS NULL)))",
-        "payout_batches_check2: CHECK (((status = ANY (ARRAY['draft'::text, 'approved'::text])) = (exported_at IS NULL)))",
-        "payout_batches_check3: CHECK (((exported_at IS NULL) = (file_sha256 IS NULL)))",
         "payout_batches_check4: CHECK (((status = 'closed'::text) = (closed_at IS NOT NULL)))",
-        "payout_batches_file_sha256_check: CHECK ((file_sha256 ~ '^[0-9a-f]{64}$'::text))",
+        "payout_batches_export_error_check: CHECK ((export_error <> ''::text))",
+        "payout_batches_exported: CHECK (\nCASE status\n    WHEN 'closed'::text THEN true\n    WHEN 'exported'::text THEN (exported_at IS NOT NULL)\n    ELSE (exported_at IS NULL)\nEND)",
+        "payout_batches_file_taken: CHECK ((((file_taken_at IS NULL) = (file_taken_by IS NULL)) AND ((file_taken_at IS NULL) OR (provider = 'bank_file'::text))))",
+        "payout_batches_file_taken_by_fkey: FOREIGN KEY (file_taken_by) REFERENCES users(id)",
+        "payout_batches_handed_over: CHECK ((((exported_at IS NULL) = (provider IS NULL)) AND ((provider IS NULL) = (provider_reference IS NULL)) AND (provider <> ''::text) AND (provider_reference <> ''::text)))",
         "payout_batches_period_check: CHECK ((EXTRACT(day FROM period) = (1)::numeric))",
         "payout_batches_period_key: UNIQUE (period)",
         "payout_batches_pkey: PRIMARY KEY (id)",
@@ -1740,6 +1757,32 @@
         "CREATE TRIGGER payout_batches_new BEFORE INSERT ON public.payout_batches FOR EACH ROW EXECUTE FUNCTION payout_batches_new()"
       ]
     },
+    "payout_files": {
+      "columns": [
+        "batch_id uuid not null",
+        "format text not null",
+        "reference text not null",
+        "transfers int4 not null",
+        "file_encrypted bytea not null",
+        "key_version int2 not null",
+        "made_at timestamptz not null",
+        "expires_at timestamptz not null"
+      ],
+      "constraints": [
+        "payout_files_batch_id_fkey: FOREIGN KEY (batch_id) REFERENCES payout_batches(id)",
+        "payout_files_check: CHECK (((expires_at > made_at) AND (expires_at <= (made_at + '01:00:00'::interval))))",
+        "payout_files_file_encrypted_check: CHECK ((octet_length(file_encrypted) >= 29))",
+        "payout_files_format_check: CHECK ((format <> ''::text))",
+        "payout_files_key_version_check: CHECK ((key_version >= 1))",
+        "payout_files_pkey: PRIMARY KEY (batch_id)",
+        "payout_files_reference_check: CHECK ((reference ~ '^[1-9][0-9]*:[0-9a-f]{64}$'::text))",
+        "payout_files_transfers_check: CHECK ((transfers > 0))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX payout_files_pkey ON public.payout_files USING btree (batch_id)"
+      ],
+      "triggers": []
+    },
     "payout_items": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1751,7 +1794,7 @@
       "constraints": [
         "payout_items_amount_matches: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "payout_items_ledger_entry_id_fkey: FOREIGN KEY (ledger_entry_id) REFERENCES ledger_entries(id)",
-        "payout_items_payout_id_fkey: FOREIGN KEY (payout_id) REFERENCES payouts(id)",
+        "payout_items_payout_id_fkey: FOREIGN KEY (payout_id) REFERENCES payouts(id) ON DELETE CASCADE",
         "payout_items_payout_id_ledger_entry_id_key: UNIQUE (payout_id, ledger_entry_id)",
         "payout_items_pkey: PRIMARY KEY (id)"
       ],
@@ -1814,7 +1857,10 @@
         "failure_reason text",
         "paid_at timestamptz",
         "failed_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "exported_at timestamptz",
+        "left_at timestamptz",
+        "failure text"
       ],
       "constraints": [
         "payouts_amount_cents_check: CHECK ((amount_cents > 0))",
@@ -1823,26 +1869,33 @@
         "payouts_bank_reference_check: CHECK ((bank_reference <> ''::text))",
         "payouts_batch_id_creator_id_key: UNIQUE (batch_id, creator_id)",
         "payouts_batch_id_fkey: FOREIGN KEY (batch_id) REFERENCES payout_batches(id)",
-        "payouts_check: CHECK (((status = 'paid'::text) = (paid_at IS NOT NULL)))",
-        "payouts_check1: CHECK (((status = 'paid'::text) = (bank_reference IS NOT NULL)))",
         "payouts_check2: CHECK (((status = 'failed'::text) = (failed_at IS NOT NULL)))",
         "payouts_check3: CHECK (((status = 'failed'::text) = (failure_reason IS NOT NULL)))",
         "payouts_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "payouts_exported: CHECK (\nCASE status\n    WHEN 'included'::text THEN (exported_at IS NULL)\n    WHEN 'failed'::text THEN true\n    ELSE (exported_at IS NOT NULL)\nEND)",
+        "payouts_failure: CHECK (((status = 'failed'::text) = (failure IS NOT NULL)))",
+        "payouts_failure_check: CHECK ((failure = ANY (ARRAY['returned'::text, 'not_sent'::text])))",
         "payouts_failure_reason_check: CHECK ((failure_reason <> ''::text))",
+        "payouts_left: CHECK (((left_at IS NULL) OR (exported_at IS NOT NULL)))",
+        "payouts_of_creator: UNIQUE (id, creator_id)",
+        "payouts_paid: CHECK ((((paid_at IS NULL) = (bank_reference IS NULL)) AND ((paid_at IS NULL) OR (left_at IS NOT NULL)) AND\nCASE status\n    WHEN 'paid'::text THEN (paid_at IS NOT NULL)\n    WHEN 'failed'::text THEN true\n    ELSE (paid_at IS NULL)\nEND))",
         "payouts_pkey: PRIMARY KEY (id)",
         "payouts_profile_of_payee: FOREIGN KEY (payout_profile_id, creator_id) REFERENCES payout_profiles(id, creator_id)",
+        "payouts_returned: CHECK (((failure <> 'returned'::text) OR (left_at IS NOT NULL)))",
         "payouts_status_check: CHECK ((status = ANY (ARRAY['included'::text, 'exported'::text, 'paid'::text, 'failed'::text])))"
       ],
       "indexes": [
         "CREATE UNIQUE INDEX payouts_batch_id_creator_id_key ON public.payouts USING btree (batch_id, creator_id)",
         "CREATE INDEX payouts_creator ON public.payouts USING btree (creator_id)",
+        "CREATE UNIQUE INDEX payouts_of_creator ON public.payouts USING btree (id, creator_id)",
         "CREATE UNIQUE INDEX payouts_pkey ON public.payouts USING btree (id)"
       ],
       "triggers": [
         "CREATE CONSTRAINT TRIGGER payouts_amount_matches AFTER INSERT ON public.payouts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payouts_amount_matches()",
         "CREATE CONSTRAINT TRIGGER payouts_amount_matches_on_status AFTER UPDATE OF status ON public.payouts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payouts_amount_matches()",
-        "CREATE TRIGGER payouts_first_paid AFTER UPDATE OF status ON public.payouts FOR EACH ROW WHEN (((new.status = 'paid'::text) AND (old.status <> 'paid'::text))) EXECUTE FUNCTION payouts_first_paid()",
+        "CREATE TRIGGER payouts_first_paid AFTER UPDATE OF status ON public.payouts FOR EACH ROW WHEN (((old.status <> new.status) AND (('paid'::text = old.status) OR ('paid'::text = new.status)))) EXECUTE FUNCTION payouts_first_paid()",
         "CREATE TRIGGER payouts_forward BEFORE UPDATE ON public.payouts FOR EACH ROW EXECUTE FUNCTION payouts_forward()",
+        "CREATE TRIGGER payouts_leave_a_draft BEFORE DELETE ON public.payouts FOR EACH ROW EXECUTE FUNCTION payouts_leave_a_draft()",
         "CREATE TRIGGER payouts_new BEFORE INSERT ON public.payouts FOR EACH ROW EXECUTE FUNCTION payouts_new()"
       ]
     },
@@ -2655,16 +2708,19 @@
         "link_token_hash text",
         "created_at timestamptz not null default now()",
         "expires_at timestamptz not null",
-        "used_at timestamptz"
+        "used_at timestamptz",
+        "action text"
       ],
       "constraints": [
+        "webauthn_challenges_action: CHECK (((purpose = 'confirmation'::text) = (action IS NOT NULL)))",
+        "webauthn_challenges_action_check: CHECK ((action <> ''::text))",
         "webauthn_challenges_challenge_check: CHECK ((challenge ~ '^[A-Za-z0-9_-]{43}$'::text))",
         "webauthn_challenges_check: CHECK (((expires_at > created_at) AND (expires_at <= (created_at + '00:15:00'::interval))))",
-        "webauthn_challenges_check1: CHECK (((purpose = 'registration'::text) = (user_id IS NOT NULL)))",
+        "webauthn_challenges_check1: CHECK (((purpose = 'authentication'::text) = (user_id IS NULL)))",
         "webauthn_challenges_check2: CHECK (((link_token_hash IS NULL) OR (purpose = 'registration'::text)))",
         "webauthn_challenges_link_token_hash_fkey: FOREIGN KEY (link_token_hash) REFERENCES console_registration_links(token_hash)",
         "webauthn_challenges_pkey: PRIMARY KEY (challenge)",
-        "webauthn_challenges_purpose_check: CHECK ((purpose = ANY (ARRAY['registration'::text, 'authentication'::text])))",
+        "webauthn_challenges_purpose_check: CHECK ((purpose = ANY (ARRAY['registration'::text, 'authentication'::text, 'confirmation'::text])))",
         "webauthn_challenges_user_id_fkey: FOREIGN KEY (user_id) REFERENCES founders(user_id)"
       ],
       "indexes": [
@@ -2813,7 +2869,7 @@
     "ledger_current_xact() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=f6c81febba93b2af0bb7dbbfe4ed6ef1",
     "ledger_group_balanced() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=09aec74c50da380929e8feb7e1c7d191",
     "ledger_group_stamp() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=fc3689b7736f90c6733fca8f2be5b35c",
-    "ledger_is_fee(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=c05885803cfdf16a266f13bdc3379267",
+    "ledger_is_fee(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=69a823a05f21fa7ce4e453d194e68369",
     "ledger_line_remaining(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=7b2bf2fd1f798143900349d2f8419d8a",
     "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=4e6de071851488adacff98b29f977bdb",
     "ledger_referral_reversal_follows_payout() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cac6f64d5a5aa222cf99f3eefb6f5c1c",
@@ -2834,12 +2890,14 @@
     "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e5cc1498167aba6ffc2b708c9d7fc1a9",
     "orders_paid_locks() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f87b5cac3e10e997e7b0d46460358eea",
     "passkey_credentials_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3bc217c6f967bd11bb4fe03813df7a76",
-    "payout_batches_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d067d24855705a153bc87fe49ca471c9",
+    "payout_batches_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=74e547eef7798418175ed5a1ebab27f9",
     "payout_batches_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eba7d9665cf71bd4dcd79a1ffcd9800c",
     "payout_items_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3c447a938bdb3f5bb6c9f294203b4180",
     "payouts_amount_matches() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ccbdceb76600df5dd4f201e978fc53c2",
-    "payouts_first_paid() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=da534e68ccb047b888c79539684a512c",
-    "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f25b1559a3baa8ebde9ecf63ca0b0c91",
+    "payouts_at_the_bank(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=0a0b07e90cd45227a06d09d934207ef4",
+    "payouts_first_paid() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=c9da00e0b30f9d534451c24b733d055e",
+    "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=09ac9d9fe719710b9d9a15f1e4447870",
+    "payouts_leave_a_draft() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=4a0d8055e679e137439f6218f4f3bac7",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
     "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f21c099e33fdde48fc2245f7a41f156b",
     "playtest_copy_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=46a294c3fa3d2bec3e948c6277a28d47",
@@ -2883,6 +2941,8 @@
     "sp_app DELETE message_send_attempts",
     "sp_app DELETE oauth_identities",
     "sp_app DELETE overlay_tokens",
+    "sp_app DELETE payout_files",
+    "sp_app DELETE payouts",
     "sp_app DELETE provider_events",
     "sp_app DELETE rate_limit_hits",
     "sp_app DELETE refresh_tokens",
@@ -2973,6 +3033,7 @@
     "sp_app INSERT page_takedowns(taken_down_by)",
     "sp_app INSERT passkey_credentials",
     "sp_app INSERT payout_batches",
+    "sp_app INSERT payout_files",
     "sp_app INSERT payout_items",
     "sp_app INSERT payout_profiles",
     "sp_app INSERT payouts",
@@ -3071,6 +3132,7 @@
     "sp_app SELECT page_takedowns",
     "sp_app SELECT passkey_credentials",
     "sp_app SELECT payout_batches",
+    "sp_app SELECT payout_files",
     "sp_app SELECT payout_items",
     "sp_app SELECT payout_profiles",
     "sp_app SELECT payouts",
@@ -3247,6 +3309,7 @@
     "sp_app UPDATE passkey_credentials(revoked_at)",
     "sp_app UPDATE passkey_credentials(sign_count)",
     "sp_app UPDATE payout_batches",
+    "sp_app UPDATE payout_files",
     "sp_app UPDATE payout_items",
     "sp_app UPDATE payout_profiles(needs_update_at)",
     "sp_app UPDATE payout_profiles(sanctions_checked_at)",

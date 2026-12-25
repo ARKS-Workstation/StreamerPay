@@ -70,8 +70,16 @@ export interface LineStates {
   firstPayout: FirstPayout | null;
 }
 
-/** The states of a streamer's lines at a moment, to read as SQL. */
-export async function lineStates(sql: Sql, creatorId: string, at: Date): Promise<LineStates> {
+/**
+ * The states of a streamer's lines at a moment, to read as SQL. `asIfByHand` tells what they would be
+ * if a founder had checked the sales by hand (`acceptFewBuyers`).
+ */
+export async function lineStates(
+  sql: Sql,
+  creatorId: string,
+  at: Date,
+  { asIfByHand = false }: { asIfByHand?: boolean } = {},
+): Promise<LineStates> {
   const [payee] = await sql<{ paid: boolean; byHand: boolean }[]>`
     SELECT first_payout_at IS NOT NULL AS paid, EXISTS (
       SELECT FROM hold_events WHERE creator_id = c.id AND reason = ${BUYERS_BY_HAND}
@@ -93,7 +101,8 @@ export async function lineStates(sql: Sql, creatorId: string, at: Date): Promise
     buyers: differentBuyers(buyers, terms.first_payout_min_buyers),
     byHand: payee.byHand,
   };
-  const enough = firstPayout.byHand || firstPayout.buyers >= terms.first_payout_min_buyers;
+  const enough =
+    asIfByHand || firstPayout.byHand || firstPayout.buyers >= terms.first_payout_min_buyers;
   return { lines: linesAt(sql, creatorId, at, enough ? 'old enough' : 'none'), firstPayout };
 }
 
@@ -253,8 +262,8 @@ export interface PayableLines {
   amountCents: bigint;
   /** What the payout takes, reversals of earlier payouts included. None without a payout. */
   lines: { id: string; amountCents: bigint }[];
-  /** Whether nothing was ever paid to them, so that T25 applies instead of T26. */
-  first: boolean;
+  /** Null once a payout reached them: T26 applies instead of T25. */
+  firstPayout: FirstPayout | null;
   /** What has cleared, and what it takes. */
   clearedCents: bigint;
   minimumCents: bigint;
@@ -271,15 +280,17 @@ export interface PayableLines {
  * - Nothing goes to an account whose suspension is under review, since that is a hold on all of it.
  *   Once the review is over it is paid like any other, whether it works again or not (27.10).
  *
- * Whether there are bank details to pay to is for the caller (M2b.6). `earlier` is for tests.
+ * Whether there are bank details to pay to is for the caller (`payout-batches.ts`). `asIfByHand`
+ * tells what they would take if a founder had checked the sales by hand; `earlier` is for tests.
  */
 export async function payableLines(
   sql: Sql,
   creatorId: string,
   cutoff: Date,
-  earlier: readonly EarlierPayoutMinimums[] = EARLIER_PAYOUT_MINIMUMS,
+  options: { asIfByHand?: boolean; earlier?: readonly EarlierPayoutMinimums[] } = {},
 ): Promise<PayableLines> {
-  const { lines: states, firstPayout } = await lineStates(sql, creatorId, cutoff);
+  const { asIfByHand = false, earlier = EARLIER_PAYOUT_MINIMUMS } = options;
+  const { lines: states, firstPayout } = await lineStates(sql, creatorId, cutoff, { asIfByHand });
   const cleared = await sql<{ id: string; cents: string }[]>`
     WITH ${states} SELECT id, amount_cents::text AS cents FROM line_states
     WHERE state = 'cleared' ORDER BY id
@@ -307,7 +318,7 @@ export async function payableLines(
   return {
     amountCents: pays ? clearedCents : 0n,
     lines: pays ? lines : [],
-    first,
+    firstPayout,
     clearedCents,
     minimumCents,
   };
@@ -328,7 +339,8 @@ async function waitsForSales(sql: Sql, states: Fragment, cutoff: Date): Promise<
 /**
  * Whether a streamer's cleared balance came to `cents` at `then`, when a minimum was raised, and no
  * payout was made since: then the old minimum still applies (Creator Terms 29.6). What was held or
- * reserved at the time counts too, so a doubt is decided in the streamer's favour.
+ * reserved at the time counts too, so a doubt is decided in the streamer's favour. A payout is made
+ * when a founder approves its batch.
  */
 async function hadReached(
   sql: Sql,
@@ -338,13 +350,16 @@ async function hadReached(
 ): Promise<boolean> {
   const [row] = await sql<{ reached: boolean }[]>`
     SELECT coalesce(sum(e.amount_cents), 0) >= ${cents.toString()}::bigint AND NOT EXISTS (
-      SELECT FROM payouts WHERE creator_id = ${creatorId} AND created_at > ${then} AND status <> 'failed'
+      SELECT FROM payouts p JOIN payout_batches b ON b.id = p.batch_id
+      WHERE p.creator_id = ${creatorId} AND b.approved_at > ${then} AND p.status <> 'failed'
     ) AS reached
     FROM ledger_entries e
     WHERE e.account_type = 'creator' AND e.account_id = ${creatorId}
       AND e.available_at <= ${then} AND e.created_at <= ${then}
       AND NOT EXISTS (
-        SELECT FROM payout_items i WHERE i.ledger_entry_id = e.id AND i.created_at <= ${then}
+        SELECT FROM payout_items i
+        JOIN payouts p ON p.id = i.payout_id JOIN payout_batches b ON b.id = p.batch_id
+        WHERE i.ledger_entry_id = e.id AND b.approved_at <= ${then}
           AND (i.released_at IS NULL OR i.released_at > ${then})
       )
   `;
@@ -352,30 +367,38 @@ async function hadReached(
 }
 
 /**
+ * Of the creators `c`, those whose first payout a founder may let go without 3 different buyers by
+ * now: 90 days after their first sale cleared (Creator Terms 14.7), or once their account was closed
+ * (30.5).
+ */
+export const mayGoByHand = (sql: Sql, now: Date): Fragment => sql`(
+  c.status = 'closed' OR EXISTS (
+    SELECT FROM ledger_entries e
+    WHERE e.account_type = 'creator' AND e.account_id = c.id
+      AND e.line IN ('commission', 'referral')
+      AND e.available_at <= ${new Date(now.getTime() - BUYERS_BY_HAND_AFTER_DAYS * DAY_MS)}
+      -- One that was refunded inside its window never cleared, unless the refund failed.
+      AND NOT EXISTS (
+        SELECT FROM ledger_entries r
+        WHERE r.reverses_entry_id = e.id AND r.available_at <= e.available_at
+          AND NOT EXISTS (SELECT FROM ledger_entries b WHERE b.reverses_entry_id = r.id)
+      )
+  )
+)`;
+
+/**
  * A founder checked a streamer's sales by hand and lets their first payout go without 3 different
- * buyers. It takes 90 days since their first sale cleared (Creator Terms 14.7), or an account that
- * was closed (30.5). Everything else about the first payout still applies.
+ * buyers, once that is allowed (`mayGoByHand`). Everything else about the first payout still applies.
  */
 export async function acceptFewBuyers(
   tx: postgres.TransactionSql,
   { creatorId, founderId, now }: { creatorId: string; founderId: string; now: Date },
 ): Promise<'accepted' | 'accepted_before' | 'too_early'> {
-  const since = new Date(now.getTime() - BUYERS_BY_HAND_AFTER_DAYS * DAY_MS);
   const [payee] = await tx<{ before: boolean; ready: boolean }[]>`
     SELECT EXISTS (
         SELECT FROM hold_events WHERE creator_id = c.id AND reason = ${BUYERS_BY_HAND}
       ) AS before,
-      c.status = 'closed' OR EXISTS (
-        SELECT FROM ledger_entries e
-        WHERE e.account_type = 'creator' AND e.account_id = c.id
-          AND e.line IN ('commission', 'referral') AND e.available_at <= ${since}
-          -- One that was refunded inside its window never cleared, unless the refund failed.
-          AND NOT EXISTS (
-            SELECT FROM ledger_entries r
-            WHERE r.reverses_entry_id = e.id AND r.available_at <= e.available_at
-              AND NOT EXISTS (SELECT FROM ledger_entries b WHERE b.reverses_entry_id = r.id)
-          )
-      ) AS ready
+      ${mayGoByHand(tx, now)} AS ready
     FROM creators c WHERE c.id = ${creatorId} FOR UPDATE
   `;
   if (!payee) throw new Error('no such creator');

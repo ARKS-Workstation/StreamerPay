@@ -88,6 +88,25 @@ export function PrimaryButton({ href, children }: { href: string; children: Reac
   );
 }
 
+/** The one figure that an email is about, in mono at 32px (design 10.2 Numbers). */
+export function HeadlineFigure({ children }: { children: string }) {
+  return (
+    <Text
+      className={cls.text}
+      style={{
+        margin: '0 0 16px',
+        color: light.text,
+        fontFamily: MONO,
+        fontSize: '32px',
+        lineHeight: '40px',
+        fontWeight: 500,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
 /**
  * Text set apart in mono on surface-2: a block to paste (the Note's link fix) or the sign-in code
  * (`code`: 32px with 0.3em tracking, design 10.2 Code).
@@ -206,8 +225,8 @@ export interface FigureRow {
 }
 
 /**
- * What something cost, line by line (design 10.2 Receipt): labels on the left, figures in mono on
- * the right. The plain-text part shows it as a table too.
+ * Amounts line by line, as what something cost or what a payout is made of (design 10.2 Receipt and
+ * Numbers): labels on the left, figures in mono on the right. The plain-text part shows it as a table too.
  */
 export function Figures({ rows }: { rows: readonly FigureRow[] }) {
   return (

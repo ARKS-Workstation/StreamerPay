@@ -5,9 +5,11 @@ import {
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  PAYOUT_PAID_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
+  SIGN_IN_CODE_TEMPLATE_ID,
   type HistoryEmail,
   type HistoryReply,
   type MessageCancelReason,
@@ -30,6 +32,8 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [EMAIL_CHANGE_TEMPLATE_ID]: 'Link to confirm a new address',
   [LINK_FIX_TEMPLATE_ID]: 'Link missing on a stream or a video',
   [RECEIPT_TEMPLATE]: 'Receipt',
+  [SIGN_IN_CODE_TEMPLATE_ID]: 'Sign-in code',
+  [PAYOUT_PAID_TEMPLATE_ID]: 'Payout sent',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {
@@ -41,6 +45,7 @@ const EVENT_NAMES: Readonly<Record<string, string>> = {
   'creator.activated': 'Active: played our game, with a link that works',
   'creator.first_sale': 'First sale',
   'creator.first_sale_cleared': 'First sale cleared',
+  'creator.first_payout_paid': 'First payout sent',
   'creator.paused': 'Paused our emails',
   'referral.first_recruit_activated': 'Somebody they invited became active',
 };
@@ -57,6 +62,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   notify_confirm: 'Launch sign-up',
   activation_check: 'Activation check',
   link_check: 'Link check',
+  mark_paid: 'Payout batch',
 };
 
 /** The name we have for something, or its own. */
@@ -86,6 +92,7 @@ const NOT_SENT: Readonly<Record<MessageCancelReason, string>> = {
   switched_off: 'The kill switch for agent messages was off.',
   account_not_open: 'Their account was suspended or closed.',
   maybe_sent: 'It was stopped, but an earlier try may have arrived.',
+  overtaken: 'What it said was no longer so when its turn came.',
 };
 
 /** Why an email did not go. The waves' emails are on hold where a creator pauses the others. */

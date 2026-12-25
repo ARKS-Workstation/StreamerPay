@@ -9,10 +9,6 @@ import { fillSlots, termSlotValues } from '@sp/emails';
 export const MONEY_PITCH =
   'Get {{creator_share}} of each sale after sales tax and card fees. On our horror game that’s about {{per_sale.horror}} a copy. Free to join.';
 
-/** What a streamer gets by inviting another one, in one line (T17, T51, T52). */
-export const INVITE_PITCH =
-  'When someone buys with their code, we pay you {{referral_share}} of that sale after sales tax and card fees. It never comes out of what they earn.';
-
 /** What the page of a streamer who can invite others says to them (plan 9.9). */
 export const INVITED_PITCH =
   'Stream our games, get {{creator_share}} of each sale after sales tax and card fees.';
@@ -21,5 +17,4 @@ export const INVITED_PITCH =
 const filled = (pitch: string): string => fillSlots(pitch, termSlotValues());
 
 export const moneyPitch = (): string => filled(MONEY_PITCH);
-export const invitePitch = (): string => filled(INVITE_PITCH);
 export const invitedPitch = (): string => filled(INVITED_PITCH);

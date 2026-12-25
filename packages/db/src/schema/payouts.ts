@@ -14,7 +14,7 @@ import { bytea } from './columns';
 import { ledgerEntries } from './ledger';
 import { creators, users } from './people';
 
-/** Typed views of the payout tables created by migrations/0011_payouts_game.sql. */
+/** Typed views of the payout tables created by migrations/0011_payouts_game.sql and 0192. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const id = () =>
@@ -49,10 +49,22 @@ export const payoutBatches = pgTable('payout_batches', {
     .default('draft'),
   approvedBy: uuid('approved_by').references(() => users.id),
   approvedAt: at('approved_at'),
-  fileSha256: text('file_sha256'),
+  /** Who pays the batch (plan 7.5): 'bank_file' is a founder with our own bank. */
+  provider: text('provider'),
+  /** What the provider knows it by. For a bank file, its key's version and keyed hash. */
+  providerReference: text('provider_reference'),
+  fileFormat: text('file_format'),
+  /** Since when a founder waits for it to be handed over, or for its bank file once more. */
+  exportAskedAt: at('export_asked_at'),
+  exportError: text('export_error'),
   exportedAt: at('exported_at'),
+  /** Who took a bank file of it along last. */
+  fileTakenAt: at('file_taken_at'),
+  fileTakenBy: uuid('file_taken_by').references(() => users.id),
   closedAt: at('closed_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** It pays what had cleared by then. */
+  cutoffAt: at('cutoff_at').notNull().defaultNow(),
 });
 
 export const payouts = pgTable('payouts', {
@@ -71,7 +83,12 @@ export const payouts = pgTable('payouts', {
     .notNull()
     .default('included'),
   bankReference: text('bank_reference'),
+  /** Who stopped it: the bank, or we. */
+  failure: text('failure', { enum: ['returned', 'not_sent'] }),
   failureReason: text('failure_reason'),
+  exportedAt: at('exported_at'),
+  /** When its transfer last left our hands, in a bank file that a founder took along. */
+  leftAt: at('left_at'),
   paidAt: at('paid_at'),
   failedAt: at('failed_at'),
   createdAt: at('created_at').notNull().defaultNow(),
@@ -81,10 +98,25 @@ export const payoutItems = pgTable('payout_items', {
   id: id(),
   payoutId: uuid('payout_id')
     .notNull()
-    .references(() => payouts.id),
+    .references(() => payouts.id, { onDelete: 'cascade' }),
   ledgerEntryId: uuid('ledger_entry_id')
     .notNull()
     .references(() => ledgerEntries.id),
   releasedAt: at('released_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** A bank file on its way to a founder: sealed, and gone within the hour. */
+export const payoutFiles = pgTable('payout_files', {
+  batchId: uuid('batch_id')
+    .primaryKey()
+    .references(() => payoutBatches.id),
+  format: text('format').notNull(),
+  reference: text('reference').notNull(),
+  /** How many transfers are in it: it is given out only while just as many are still to be made. */
+  transfers: integer('transfers').notNull(),
+  fileEncrypted: bytea('file_encrypted').notNull(),
+  keyVersion: smallint('key_version').notNull(),
+  madeAt: at('made_at').notNull(),
+  expiresAt: at('expires_at').notNull(),
 });

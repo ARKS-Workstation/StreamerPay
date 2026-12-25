@@ -1,6 +1,14 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import styles from './console.module.css';
 
@@ -23,4 +31,25 @@ export function Said({ text, after }: { text: string; after: unknown }) {
       {text}
     </p>
   );
+}
+
+const SaidContext = createContext<{ text: string; say: (text: string) => void }>({
+  text: '',
+  say: () => undefined,
+});
+
+/**
+ * One such line for several parts of a page, some of which go once their work is done: it stays when they
+ * do, and always holds the newest text. Each part says something with `useSay`, and `SaidHere` is where
+ * it shows.
+ */
+export function SaidTogether({ children }: { children: ReactNode }) {
+  const [text, say] = useState('');
+  return <SaidContext value={useMemo(() => ({ text, say }), [text])}>{children}</SaidContext>;
+}
+
+export const useSay = () => useContext(SaidContext).say;
+
+export function SaidHere({ after }: { after: unknown }) {
+  return <Said text={useContext(SaidContext).text} after={after} />;
 }

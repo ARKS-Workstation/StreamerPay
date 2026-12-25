@@ -190,6 +190,9 @@
   display: flex;
   gap: var(--sp-space-12);
   align-items: center;
+  min-width: 0;
+  /* Who changed it last: an address is one long word. */
+  overflow-wrap: anywhere;
 }
 
 .buttonRow {

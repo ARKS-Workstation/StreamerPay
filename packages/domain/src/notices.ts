@@ -16,6 +16,8 @@ export const NOTICE_KINDS = [
   'sign_in',
   /** Their code is another one now (6.8). */
   'code',
+  /** A payout that did not arrive. */
+  'payout',
 ] as const;
 
 export type NoticeKind = (typeof NOTICE_KINDS)[number];

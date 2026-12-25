@@ -120,7 +120,8 @@ const registrationResponse = z.object({
   }),
 });
 
-const authenticationResponse = z.object({
+/** A passkey's answer to a challenge of ours, as the browser gives it. */
+export const passkeyAnswer = z.object({
   ...credentialFields,
   response: z.object({
     clientDataJSON: base64url(4096),
@@ -192,7 +193,7 @@ export async function parse<T>(
 }
 
 /** The challenge a WebAuthn response answers, or null for a client data blob we cannot read. */
-function answeredChallenge(clientDataJSON: string): string | null {
+export function answeredChallenge(clientDataJSON: string): string | null {
   try {
     const { challenge } = decodeClientDataJSON(clientDataJSON);
     return typeof challenge === 'string' ? challenge : null;
@@ -201,7 +202,7 @@ function answeredChallenge(clientDataJSON: string): string | null {
   }
 }
 
-const challengeUnusable = (request: Request) =>
+export const challengeUnusable = (request: Request) =>
   errorResponse(request, 400, 'challenge_unusable', 'This attempt timed out. Start again.');
 
 const linkUnusable = (request: Request) =>
@@ -250,6 +251,45 @@ export function withConsole<Context>(
   };
 }
 
+export const relyingParty = (deps: Pick<ConsoleDeps, 'origin'>) => new URL(deps.origin).hostname;
+
+/**
+ * The passkey that answered a challenge of ours, if it is a live founder's and signed for this site
+ * with its owner checked; null refuses it. Record its use (`recordPasskeyUse`) with what it was for.
+ */
+export async function verifiedPasskey(
+  deps: Pick<ConsoleDeps, 'sql' | 'origin'>,
+  answer: z.infer<typeof passkeyAnswer>,
+  challenge: string,
+): Promise<{ id: string; userId: string; newCounter: number } | null> {
+  const response = answer as AuthenticationResponseJSON;
+  const passkey = await signInPasskey(deps.sql, response.id);
+  if (!passkey || !(await liveFounder(deps.sql, passkey.userId))) return null;
+  const handle = Buffer.from(userHandle(passkey.userId)).toString('base64url');
+  if (response.response.userHandle !== undefined && response.response.userHandle !== handle) {
+    return null;
+  }
+  try {
+    const { verified, authenticationInfo } = await verifyAuthenticationResponse({
+      response,
+      expectedChallenge: challenge,
+      expectedOrigin: deps.origin,
+      expectedRPID: relyingParty(deps),
+      credential: {
+        id: passkey.id,
+        publicKey: new Uint8Array(passkey.publicKey),
+        counter: passkey.signCount,
+        transports: passkey.transports,
+      },
+      requireUserVerification: true,
+    });
+    if (!verified) return null;
+    return { id: passkey.id, userId: passkey.userId, newCounter: authenticationInfo.newCounter };
+  } catch {
+    return null;
+  }
+}
+
 const passkeyState = (count: number) => ({
   passkeys: count,
   needsAnotherPasskey: count < MIN_FOUNDER_PASSKEYS,
@@ -273,7 +313,6 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
     };
   };
   const now = (deps: ConsoleDeps) => (deps.clock ?? (() => new Date()))();
-  const rpID = (deps: ConsoleDeps) => new URL(deps.origin).hostname;
 
   return {
     /** POST: options to register a passkey, through a link or for the signed-in founder. */
@@ -300,7 +339,7 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
 
       const options = await generateRegistrationOptions({
         rpName: RP_NAME,
-        rpID: rpID(deps),
+        rpID: relyingParty(deps),
         userName: founder.email,
         userDisplayName: founder.email,
         userID: userHandle(userId),
@@ -364,7 +403,7 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
           response: body.value.response as RegistrationResponseJSON,
           expectedChallenge: challenge,
           expectedOrigin: deps.origin,
-          expectedRPID: rpID(deps),
+          expectedRPID: relyingParty(deps),
           requireUserVerification: true,
         });
       } catch {
@@ -445,7 +484,7 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
     signInOptions: limited(async () => {
       const deps = getDeps();
       const options = await generateAuthenticationOptions({
-        rpID: rpID(deps),
+        rpID: relyingParty(deps),
         challenge: randomBytes(32),
         timeout: WEBAUTHN_CHALLENGE_SECONDS * 1000,
         userVerification: 'required',
@@ -461,51 +500,23 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
     /** POST: checks the passkey's signature and starts a passkey session. */
     signIn: limited(async (request) => {
       const deps = getDeps();
-      const body = await parse(request, z.object({ response: authenticationResponse }));
+      const body = await parse(request, z.object({ response: passkeyAnswer }));
       if (!body.ok) return body.response;
       const at = now(deps);
-      const response = body.value.response as AuthenticationResponseJSON;
 
-      const challenge = answeredChallenge(response.response.clientDataJSON);
+      const challenge = answeredChallenge(body.value.response.response.clientDataJSON);
       const consumed = challenge
         ? await consumeChallenge(deps.sql, challenge, 'authentication', at)
         : null;
       if (!challenge || !consumed) return challengeUnusable(request);
 
-      const passkey = await signInPasskey(deps.sql, response.id);
-      if (!passkey || !(await liveFounder(deps.sql, passkey.userId))) {
-        return passkeyRefused(request);
-      }
-      const handle = Buffer.from(userHandle(passkey.userId)).toString('base64url');
-      if (response.response.userHandle !== undefined && response.response.userHandle !== handle) {
-        return passkeyRefused(request);
-      }
-
-      let newCounter: number;
-      try {
-        const verification = await verifyAuthenticationResponse({
-          response,
-          expectedChallenge: challenge,
-          expectedOrigin: deps.origin,
-          expectedRPID: rpID(deps),
-          credential: {
-            id: passkey.id,
-            publicKey: new Uint8Array(passkey.publicKey),
-            counter: passkey.signCount,
-            transports: passkey.transports,
-          },
-          requireUserVerification: true,
-        });
-        if (!verification.verified) return passkeyRefused(request);
-        newCounter = verification.authenticationInfo.newCounter;
-      } catch {
-        return passkeyRefused(request);
-      }
+      const passkey = await verifiedPasskey(deps, body.value.response, challenge);
+      if (!passkey) return passkeyRefused(request);
 
       let count = 0;
       try {
         await deps.sql.begin(async (tx) => {
-          if (!(await recordPasskeyUse(tx, passkey.id, newCounter, at))) {
+          if (!(await recordPasskeyUse(tx, passkey.id, passkey.newCounter, at))) {
             throw new CounterRefused();
           }
           count = (await founderPasskeys(tx, passkey.userId)).length;

@@ -3,6 +3,7 @@ import { youTubeUsage, type Alert, type Alerter } from '@sp/db';
 import { nextQuotaDay } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { keepAlerts } from './alerts';
 import { defineJob } from './jobs';
 
 /**
@@ -182,28 +183,7 @@ export async function runWatchdog(
   options: WatchdogOptions = {},
 ): Promise<{ raised: string[]; cleared: string[] }> {
   const alerts = await watchdogAlerts(sql, options);
-  const raised: string[] = [];
-  const failures: unknown[] = [];
-  for (const alert of alerts) {
-    try {
-      await alerter.raise(alert);
-      raised.push(alert.key);
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  const active = new Set(alerts.map((alert) => alert.key));
-  const cleared: string[] = [];
-  for (const incident of await alerter.open(WATCHDOG_PREFIXES)) {
-    if (active.has(incident.key)) continue;
-    try {
-      if (await alerter.clear(incident.key)) cleared.push(incident.key);
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  // A notification that could not go out fails the run; the next run tries it again.
-  if (failures.length > 0) throw new AggregateError(failures, 'an alert could not be raised');
+  const { raised, cleared } = await keepAlerts(alerter, WATCHDOG_PREFIXES, alerts);
   return { raised, cleared };
 }
 

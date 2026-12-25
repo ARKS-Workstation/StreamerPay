@@ -21,3 +21,18 @@ export interface EarlierPayoutMinimums {
  * Terms 29.6). `payouts.test.ts` fails without the entry.
  */
 export const EARLIER_PAYOUT_MINIMUMS: readonly EarlierPayoutMinimums[] = [];
+
+/** When somebody is reminded of a batch that waits (plan 5.7, 7.5; Creator Terms 15.2, 15.9). */
+export const PAYOUT_WATCH = {
+  /** The working days after the day a batch was prepared within which its money leaves our bank. */
+  leavesWithinDays: 10,
+  /** How many of them are left when the founders are reminded. */
+  remindedDaysBefore: 3,
+  /** The days after which a transfer that the bank has not confirmed is looked into. */
+  confirmedWithinDays: 7,
+  /**
+   * How many streamers one batch pays when the founders are told to bring in a payout company. By
+   * hand works up to about 50 (7.5), and it takes a while to set one up.
+   */
+  manyPayees: 40,
+} as const;

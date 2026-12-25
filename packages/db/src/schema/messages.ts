@@ -16,6 +16,7 @@ import {
 import { bytea } from './columns';
 import { orders } from './commerce';
 import { founderQueueItems, notifySignups } from './monitoring';
+import { payouts } from './payouts';
 import { creators, signInCodes, users } from './people';
 
 /** Typed views of the lead and message tables created by migrations/0009_leads_messages.sql. */
@@ -147,6 +148,7 @@ export const MESSAGE_CANCEL_REASONS = [
   'switched_off',
   'account_not_open',
   'maybe_sent',
+  'overtaken',
 ] as const;
 export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 
@@ -163,6 +165,7 @@ export const messages = pgTable('messages', {
   orderId: uuid('order_id').references(() => orders.id),
   /** 0170: the sign-in code it brings; deleting that takes it along. */
   signInCodeId: uuid('sign_in_code_id').references(() => signInCodes.id, { onDelete: 'cascade' }),
+  payoutId: uuid('payout_id').references(() => payouts.id),
   kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
   sequenceStep: smallint('sequence_step'),
   templateId: text('template_id').notNull(),

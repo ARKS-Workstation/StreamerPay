@@ -254,3 +254,77 @@ export function closingNotice(closing: Closing): Notice<'closing'> {
     objection(closing.origin),
   ]);
 }
+
+export interface PayoutFailed {
+  /** The month of its batch, as its first day: '2027-02-01'. */
+  period: string;
+  /** The bank refused it or sent it back, or we did not send it. */
+  failure: 'returned' | 'not_sent';
+  /** In the bank's words, or in a founder's. */
+  reason: string;
+  /**
+   * Whether they have to save their payout details again first, or have saved others since, which the
+   * money goes to.
+   */
+  details: 'needed' | 'newer' | null;
+  /** Whether all of their payouts are on hold, or some of the sales in this one. */
+  held: 'all' | 'some' | null;
+  /** A closed account has no dashboard to enter anything in. */
+  closed: boolean;
+  /** The day on which the next batch is prepared. */
+  next: Date;
+  origin: string;
+}
+
+const monthFormat = new Intl.DateTimeFormat(DEFAULT_LOCALE, {
+  month: 'long',
+  year: 'numeric',
+  timeZone: DEFAULT_TIME_ZONE,
+});
+
+/** What somebody has to do before their money can go out again; null for nothing. */
+function detailsFirst({ details, closed }: PayoutFailed): string | null {
+  if (details === 'newer') {
+    return 'You’ve saved other payout details since, so there’s nothing you need to do: your money goes there.';
+  }
+  if (details === null) return null;
+  // We never ask for bank details by email (16.2), and a closed account has nowhere else for them.
+  return closed
+    ? 'Your account is closed, so you can’t change your payout details yourself. Reply to this email, without any bank details in it, and we help you. We keep your money for you until then.'
+    : 'Please check your payout details in your dashboard settings and save the right ones.';
+}
+
+/** When the money goes out again. No day is promised while something is on hold (27.4). */
+function paidAgain(payout: PayoutFailed): string {
+  const { details, held } = payout;
+  const next = noticeDay(payout.next);
+  if (held === 'all') {
+    return 'Your payouts are on hold at the moment. This one goes out with the first monthly batch after the hold has ended.';
+  }
+  const rest =
+    held === 'some'
+      ? ' Some of the sales in it are on hold at the moment. They follow once that has ended.'
+      : '';
+  return details === null
+    ? `There’s nothing you need to do. Your payout goes out with the next monthly batch, which we prepare on ${next}.${rest}`
+    : `New details wait ${NOTICE_DAYS.bankChange} days before we use them. We prepare the next monthly batch on ${next}. If your details are ready by then, your payout goes out with it, and otherwise with the batch after that.${rest}`;
+}
+
+/** A payout that did not arrive, and when its money comes (15.9, 17.1, 17.2). It names no amount. */
+export function payoutFailedNotice(payout: PayoutFailed): Notice<'payout'> {
+  const { failure, reason } = payout;
+  const month = monthFormat.format(new Date(`${payout.period}T00:00:00Z`));
+  const returned = failure === 'returned';
+  return notice(
+    'payout',
+    returned ? `Your ${month} payout came back` : `Your ${month} payout wasn’t sent`,
+    [
+      returned
+        ? `The bank couldn’t deliver your ${month} payout, so the money came back to us. What the bank told us: ${reason}`
+        : `We didn’t send your ${month} payout. Here’s why: ${reason}`,
+      'The money is in your balance again. You lose nothing by this, and any fee our bank charges for it is ours to pay.',
+      [detailsFirst(payout), paidAgain(payout)].filter(Boolean).join(' '),
+      objection(payout.origin),
+    ],
+  );
+}

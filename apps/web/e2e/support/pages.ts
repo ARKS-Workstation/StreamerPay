@@ -37,6 +37,7 @@ import {
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
+import { payoutMonths } from './payouts';
 import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
@@ -342,7 +343,24 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-sign-in', path: '/console/sign-in' },
   { name: 'console-register', path: '/console/register', invite: true },
   // The section that arrives last, so this one stays as it is longest.
-  { name: 'console-section', path: '/console/payouts', founder: true },
+  { name: 'console-payouts', path: '/console/payouts', founder: true, mask: '[data-next]' },
+  {
+    name: 'console-payouts-approve',
+    path: '/console/payouts',
+    founder: true,
+    mask: '[data-next]',
+    opens: 'Approve 2 transfers',
+    firstScreen: true,
+  },
+  { name: 'console-payouts-exported', path: '/console/payouts/2025-04', founder: true },
+  {
+    name: 'console-payouts-failed',
+    path: '/console/payouts/2025-04',
+    founder: true,
+    opens: 'Failed: sam_in_the_dark',
+    firstScreen: true,
+  },
+  { name: 'console-section', path: '/console/disputes', founder: true },
   { name: 'console-queue', path: '/console/queue', founder: true },
   { name: 'console-queue-list', path: '/console/queue', founder: true, queue: 'list' },
   { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },
@@ -1004,6 +1022,7 @@ export async function preparePages(): Promise<void> {
   notifyLinks.set('listed', await signupLink(viewer(), { confirmed: true }));
   notifyLinks.set('expired', await signupLink(viewer(), { hoursAgo: 25 }));
   await withAdmin(freeCopies);
+  await withAdmin(payoutMonths);
   // The leads page says when each lead came in: on a phone `10:37 PM` can take a line more than
   // `3:20 PM`, so the pictures always have the same hour.
   await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);

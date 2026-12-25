@@ -1,6 +1,11 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 
-import { consoleRequest, LOST_QUESTION } from './console-request';
+import {
+  consoleRequest,
+  LOST_QUESTION,
+  type ConsoleAnswer,
+  type RouteError,
+} from './console-request';
 
 /**
  * The browser half of console sign-in (plan 3.4 Auth, 3.9): ask the server for options, let the
@@ -10,7 +15,7 @@ export type PasskeyResult =
   { ok: true; needsAnotherPasskey: boolean } | { ok: false; message: string };
 
 /** What a browser or authenticator refusal means to the person at the keyboard. */
-function authenticatorMessage(error: unknown, action: 'sign-in' | 'register'): string {
+function authenticatorMessage(error: unknown, action: 'sign-in' | 'register' | 'confirm'): string {
   const name = error instanceof Error ? error.name : '';
   if (name === 'InvalidStateError') {
     return 'This device already holds a passkey for your account. Use another device or security key.';
@@ -18,9 +23,11 @@ function authenticatorMessage(error: unknown, action: 'sign-in' | 'register'): s
   if (name === 'NotSupportedError' || name === 'SecurityError') {
     return 'This browser can’t use passkeys here. Try another browser or device.';
   }
-  return action === 'sign-in'
-    ? 'Sign-in didn’t finish. Try again.'
-    : 'The passkey wasn’t created. Try again.';
+  return {
+    'sign-in': 'Sign-in didn’t finish. Try again.',
+    register: 'The passkey wasn’t created. Try again.',
+    confirm: 'Nothing changed: the passkey wasn’t used. Try again.',
+  }[action];
 }
 
 /** The answer to a passkey the server took. */
@@ -66,4 +73,25 @@ export async function registerPasskey(input: {
   });
   if (!result.ok) return result;
   return { ok: true, needsAnotherPasskey: result.value.needsAnotherPasskey };
+}
+
+/**
+ * Makes a change that a founder confirms with their passkey (design 8.2). The route first refuses it
+ * and says what the passkey has to sign; once it has, the same change goes out again with the
+ * signature, which is good for nothing else (`askPasskey` on the server).
+ */
+export async function confirmedRequest<T, E extends RouteError = RouteError>(
+  path: string,
+  body: Readonly<Record<string, unknown>> = {},
+): Promise<ConsoleAnswer<T, E>> {
+  const asked = await consoleRequest<T, E & { options?: unknown }>(path, body, LOST_QUESTION);
+  if (asked.ok || asked.code !== 'passkey_needed') return asked;
+  let passkey: unknown;
+  try {
+    passkey = await startAuthentication({ optionsJSON: asked.error?.options as never });
+  } catch (error) {
+    const message = authenticatorMessage(error, 'confirm');
+    return { ok: false, code: 'passkey_not_used', message, error: null };
+  }
+  return consoleRequest<T, E>(path, { ...body, passkey });
 }

@@ -1,8 +1,8 @@
+import type { InviteTexts } from '@sp/domain';
+import { invitePitch } from '@sp/emails';
 import { CopyButton, CopyField } from '@sp/ui/components';
 import { Lock, UserPlus } from 'lucide-react';
 
-import type { Invite } from '../lib/invites';
-import { invitePitch } from '../storefront/pitch';
 import styles from './dashboard.module.css';
 
 /**
@@ -10,7 +10,7 @@ import styles from './dashboard.module.css';
  * gone live with their own link, and then with their invite link, a message to send, and what they
  * get for it.
  */
-export function InviteCard({ invite }: { invite: Pick<Invite, 'link' | 'message'> | null }) {
+export function InviteCard({ invite }: { invite: Pick<InviteTexts, 'link' | 'message'> | null }) {
   const Glyph = invite ? UserPlus : Lock;
   return (
     <section

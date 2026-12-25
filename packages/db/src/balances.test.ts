@@ -16,33 +16,12 @@ import { seedOrder, type SeededOrder } from './fixtures';
 import { placeHold, releaseHold } from './holds';
 import { insertEntryGroup, type NewLedgerLine } from './ledger';
 import type { HoldReason } from './schema/ledger';
-import {
-  asApp,
-  payOut,
-  recordReferralVoid,
-  seedCreator,
-  useMigratedDatabase,
-} from './test-helpers';
+import { books, type Sale, type Streamer } from './test-books';
+import { asApp, payOut, recordReferralVoid, useMigratedDatabase } from './test-helpers';
 
 const DAY = 86_400_000;
 const NOW = new Date('2027-03-10T12:00:00Z');
 const daysAgo = (days: number, at = NOW) => new Date(at.getTime() - days * DAY);
-
-interface Streamer {
-  creatorId: string;
-  userId: string;
-  code: string;
-  /** Who invited them. */
-  inviter?: Streamer;
-}
-
-interface Sale extends SeededOrder {
-  streamer: Streamer;
-  /** The streamer's commission line. */
-  commission: string;
-  /** The inviter's line of it. */
-  referral: string | null;
-}
 
 /** What a streamer's money comes to, with nothing in any state that is not named. */
 const money = (some: Partial<Balances> = {}) => ({
@@ -57,233 +36,9 @@ const money = (some: Partial<Balances> = {}) => ({
   ...some,
 });
 
-/** The ledger as the money handlers write it, on the tests' own clock. */
-function books(sql: () => postgres.Sql) {
-  let made = 0;
-
-  async function streamer(inviter?: Streamer): Promise<Streamer> {
-    made += 1;
-    const code = `S${made}${randomUUID().slice(0, 6).toUpperCase()}`;
-    // A referral is written in the transaction that creates the recruit's account (plan 12.1).
-    const account = await sql().begin(async (tx) => {
-      const { creatorId, userId } = await seedCreator(tx, code.toLowerCase());
-      if (inviter) {
-        await tx`
-          INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via)
-          VALUES (${creatorId}, ${inviter.creatorId}, 'invite_link')
-        `;
-      }
-      return { creatorId, userId };
-    });
-    await sql()`
-      INSERT INTO creator_codes (creator_id, code, is_primary) VALUES (${account.creatorId}, ${code}, true)
-    `;
-    return { ...account, code, ...(inviter ? { inviter } : {}) };
-  }
-
-  const post = (
-    kind: 'sale' | 'boost' | 'refund' | 'refund_failed',
-    orderId: string,
-    lines: NewLedgerLine[],
-  ) =>
-    sql().begin((tx) =>
-      insertEntryGroup(tx, { key: `${kind}:${randomUUID()}`, kind, orderId, lines }),
-    );
-
-  /** A sale that was paid so many days ago; it clears 14 days after that. */
-  async function sale(
-    by: Streamer,
-    paidDaysAgo: number,
-    {
-      cents = 762n,
-      ...order
-    }: { cents?: bigint } & Omit<Parameters<typeof seedOrder>[1] & object, 'code' | 'at'> = {},
-  ): Promise<Sale> {
-    const at = daysAgo(paidDaysAgo);
-    const seeded = await seedOrder(sql(), { feeCents: 0n, ...order, code: by.code, at });
-    const [amounts] = await sql()<{ n: string; publisher: string }[]>`
-      SELECT o.n_cents::text AS n, g.publisher_id AS publisher
-      FROM orders o JOIN games g ON g.id = o.game_id WHERE o.id = ${seeded.orderId}
-    `;
-    const n = BigInt(amounts?.n ?? '0');
-    const availableAt = new Date(at.getTime() + 14 * DAY);
-    const { entries } = await post('sale', seeded.orderId, [
-      {
-        ...{ accountType: 'creator', accountId: by.creatorId, line: 'commission' },
-        ...{ amountCents: cents, availableAt },
-      } as NewLedgerLine,
-      ...(by.inviter
-        ? [
-            {
-              ...{ accountType: 'creator', accountId: by.inviter.creatorId, line: 'referral' },
-              ...{ amountCents: 5n, availableAt, sourceIndex: 0 },
-            } as NewLedgerLine,
-          ]
-        : []),
-      {
-        ...{ accountType: 'platform', line: 'platform_share', availableAt },
-        amountCents: by.inviter ? 0n : 5n,
-      } as NewLedgerLine,
-      {
-        ...{ accountType: 'publisher', accountId: amounts?.publisher, line: 'publisher_share' },
-        ...{ amountCents: n - cents - 5n, availableAt },
-      } as NewLedgerLine,
-    ]);
-    return {
-      ...seeded,
-      streamer: by,
-      commission: entries[0]?.id ?? '',
-      referral: by.inviter ? (entries[1]?.id ?? '') : null,
-    };
-  }
-
-  /** The boost of a cleared sale (plan 5.3); the streamer's line of it. */
-  async function boost(of: Sale, slot: number, cents = 508n): Promise<string> {
-    return sql().begin(async (tx) => {
-      const [publisher] = await tx<{ id: string }[]>`
-        SELECT publisher_id AS id FROM games WHERE id = ${of.gameId}
-      `;
-      const { groupId, entries } = await insertEntryGroup(tx, {
-        key: `boost:${of.orderId}`,
-        kind: 'boost',
-        orderId: of.orderId,
-        lines: [
-          {
-            ...{ accountType: 'creator', accountId: of.streamer.creatorId, line: 'boost' },
-            ...{ amountCents: cents, availableAt: daysAgo(0.01) },
-          } as NewLedgerLine,
-          {
-            ...{ accountType: 'publisher', accountId: publisher?.id, line: 'publisher_share' },
-            ...{ amountCents: -cents, availableAt: daysAgo(0.01) },
-          } as NewLedgerLine,
-        ],
-      });
-      await tx`
-        INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id)
-        VALUES (${of.streamer.creatorId}, ${slot}, ${of.orderId}, ${groupId})
-      `;
-      return entries[0]?.id ?? '';
-    });
-  }
-
-  /**
-   * A full refund some days ago (plan 5.5): every line that stands is reversed on the later of then
-   * and its own date, and an inviter who was paid keeps theirs. Gives the lines it wrote.
-   */
-  async function refund(of: Sale, refundedDaysAgo = 0) {
-    const at = daysAgo(refundedDaysAgo);
-    const standing = await sql()<
-      {
-        id: string;
-        line: string;
-        account_type: 'creator' | 'publisher' | 'platform';
-        account_id: string | null;
-        available_at: Date;
-        remaining: string;
-        gone: boolean;
-      }[]
-    >`
-      SELECT e.id, e.line, e.account_type, e.account_id, e.available_at, x.remaining::text,
-        EXISTS (SELECT FROM payout_items i JOIN payouts p ON p.id = i.payout_id
-                WHERE i.ledger_entry_id = e.id AND p.status IN ('exported', 'paid')) AS gone
-      FROM ledger_order_originals(${of.orderId}) x JOIN ledger_entries e ON e.id = x.entry_id
-    `;
-    const { entries } = await post(
-      'refund',
-      of.orderId,
-      standing.map((e): NewLedgerLine => {
-        const absorbed = e.line === 'referral' && e.gone;
-        return {
-          accountType: absorbed ? 'company_cost' : e.account_type,
-          ...(e.account_id && !absorbed ? { accountId: e.account_id } : {}),
-          line: absorbed
-            ? 'referrer_absorbed'
-            : e.line === 'referral'
-              ? 'referral_reversal'
-              : 'reversal',
-          amountCents: -BigInt(e.remaining),
-          availableAt: new Date(Math.max(at.getTime(), e.available_at.getTime())),
-          reversesEntryId: e.id,
-        };
-      }),
-    );
-    return entries;
-  }
-
-  /** The refund did not reach the buyer (plan 5.5 step 5): what it took is put back. */
-  const refundFailed = async (
-    of: Sale,
-    taken: Awaited<ReturnType<typeof refund>>,
-    failedDaysAgo = 0,
-  ) =>
-    (
-      await post(
-        'refund_failed',
-        of.orderId,
-        taken.map((e): NewLedgerLine => {
-          const at = daysAgo(failedDaysAgo).getTime();
-          return {
-            accountType: e.accountType,
-            ...(e.accountId ? { accountId: e.accountId } : {}),
-            line: e.line,
-            amountCents: -e.amountCents,
-            availableAt: new Date(Math.max(at, e.availableAt.getTime())),
-            reversesEntryId: e.id,
-          };
-        }),
-      )
-    ).entries;
-
-  /** What the identity check found about a recruit and who invited them (M2.22). */
-  const checked = (
-    recruit: Streamer,
-    result: 'passed' | 'soft' | 'hard',
-    {
-      matches = [],
-      actor = 'system:referral-check',
-      at = NOW,
-      inviter = recruit.inviter,
-    }: { matches?: string[]; actor?: string; at?: Date; inviter?: Streamer } = {},
-  ) =>
-    sql()`
-      INSERT INTO referral_checks (referred_creator_id, referrer_creator_id, result, matches, actor, created_at)
-      VALUES (${recruit.creatorId}, ${inviter?.creatorId ?? ''}, ${result}, ${matches}, ${actor}, ${at})
-    `;
-
-  const change = (reason: HoldReason, at = NOW) => ({ reason, actor: 'system:test', now: at });
-  const hold = (of: Parameters<typeof placeHold>[1], reason: HoldReason, at = NOW) =>
-    sql().begin((tx) => placeHold(tx, of, change(reason, at)));
-  const release = (of: Parameters<typeof placeHold>[1], reason: HoldReason, at = NOW) =>
-    sql().begin((tx) => releaseHold(tx, of, change(reason, at)));
-
-  /** Three old sales of other buyers, so that the first payout's rules are met. */
-  const enoughSales = async (by: Streamer, cents = 762n) => [
-    await sale(by, 40, { cents }),
-    await sale(by, 41, { cents }),
-    await sale(by, 42, { cents }),
-  ];
-
-  /** A streamer who was paid once, for three old sales. */
-  async function paidStreamer() {
-    const by = await streamer();
-    const sales = await enoughSales(by);
-    await payOut(
-      sql(),
-      by.creatorId,
-      sales.map(({ commission }) => commission),
-    );
-    return { by, sales, paidCents: 3n * 762n };
-  }
-
-  return {
-    ...{ streamer, sale, boost, refund, refundFailed, checked, hold, release },
-    ...{ enoughSales, paidStreamer },
-  };
-}
-
 describe('balance states (plan 5.6)', () => {
   const db = useMigratedDatabase();
-  const book = books(() => db.sql);
+  const book = books(() => db.sql, NOW);
   const of = async (who: Streamer, at = NOW) => {
     const { firstPayout, ...rest } = await balances(db.sql, who.creatorId, at);
     void firstPayout;
@@ -921,22 +676,24 @@ async function byHand(sql: postgres.Sql, creatorId: string, now: Date) {
 
 describe('what a payout takes (plan 7.1, M2b.5)', () => {
   const db = useMigratedDatabase();
-  const book = books(() => db.sql);
-  const payable = (who: Streamer, cutoff = NOW, ...earlier: Parameters<typeof payableLines>[3][]) =>
-    payableLines(db.sql, who.creatorId, cutoff, ...earlier);
+  const book = books(() => db.sql, NOW);
+  const payable = (who: Streamer, cutoff = NOW, options?: Parameters<typeof payableLines>[3]) =>
+    payableLines(db.sql, who.creatorId, cutoff, options);
   const rollsOver = { amountCents: 0n, lines: [] };
+  /** A first payout that has its 3 different buyers. */
+  const FIRST = { buyers: 3, byHand: false };
 
   it('AT-16: $24.99 gives no first payout and rolls over, and $25.00 is paid', async () => {
     const maya = await book.streamer();
     await book.enoughSales(maya, 833n);
     expect(await payable(maya)).toEqual({
       ...rollsOver,
-      ...{ first: true, clearedCents: 2499n, minimumCents: 2500n },
+      ...{ firstPayout: FIRST, clearedCents: 2499n, minimumCents: 2500n },
     });
     // One more cent, on another old sale.
     await book.sale(maya, 32, { cents: 1n });
     const next = await payable(maya);
-    expect(next).toMatchObject({ amountCents: 2500n, first: true });
+    expect(next).toMatchObject({ amountCents: 2500n, firstPayout: FIRST });
     expect(next.lines).toHaveLength(4);
   });
 
@@ -945,7 +702,7 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     const old = await book.enoughSales(maya, 1000n);
     const young = await book.sale(maya, 29, { cents: 900n });
     const first = await payable(maya);
-    expect(first).toMatchObject({ amountCents: 3000n, first: true });
+    expect(first).toMatchObject({ amountCents: 3000n, firstPayout: FIRST });
     expect(first.lines.map(({ id }) => id).sort()).toEqual(old.map((s) => s.commission).sort());
     expect(await balances(db.sql, maya.creatorId, NOW)).toMatchObject({
       clearedCents: 3000n,
@@ -962,7 +719,7 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     await book.sale(maya, 20, { cents: 2500n });
     await book.sale(maya, 19, { cents: 1600n });
     const later = await payable(maya, daysAgo(-30));
-    expect(later).toMatchObject({ amountCents: 5000n, first: false });
+    expect(later).toMatchObject({ amountCents: 5000n, firstPayout: null });
     expect(later.lines.map(({ id }) => id)).toContain(young.commission);
   });
 
@@ -991,7 +748,11 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     const { by } = await book.paidStreamer();
     // Two sales of one buyer, both younger than 30 days: neither rule applies any more.
     const { buyerUserId } = await book.sale(by, 15, { cents: 2500n });
-    expect(await payable(by)).toMatchObject({ ...rollsOver, first: false, minimumCents: 5000n });
+    expect(await payable(by)).toMatchObject({
+      ...rollsOver,
+      firstPayout: null,
+      minimumCents: 5000n,
+    });
     await book.sale(by, 14, { cents: 499n, buyer: { userId: buyerUserId }, game: 'cozy' });
     await book.sale(by, 16, { cents: 2000n });
     expect(await payable(by)).toMatchObject({ ...rollsOver, clearedCents: 4999n });
@@ -1106,12 +867,15 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
       await book.sale(maya, 103.9, { cents: 2500n });
       expect(await accept(maya)).toBe('too_early');
       expect(await payable(maya)).toMatchObject(rollsOver);
+      // What it would come to is known before a founder decides.
+      expect(await payable(maya, NOW, { asIfByHand: true })).toMatchObject({
+        ...{ amountCents: 2500n, firstPayout: { buyers: 1, byHand: false } },
+      });
       expect(await accept(maya, daysAgo(-0.1))).toBe('accepted');
       expect(await accept(maya, daysAgo(-0.1))).toBe('accepted_before');
-      expect(await payable(maya)).toMatchObject({ amountCents: 2500n, first: true });
-      expect(await balances(db.sql, maya.creatorId, NOW)).toMatchObject({
-        firstPayout: { buyers: 1, byHand: true },
-      });
+      const byHand = { firstPayout: { buyers: 1, byHand: true } };
+      expect(await payable(maya)).toMatchObject({ amountCents: 2500n, ...byHand });
+      expect(await balances(db.sql, maya.creatorId, NOW)).toMatchObject(byHand);
       // The other rules of a first payout still apply.
       await book.sale(maya, 20, { cents: 100n });
       expect(await payable(maya)).toMatchObject({ amountCents: 2500n });
@@ -1148,18 +912,20 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     const at = new Date(Math.max(NOW.getTime(), soon.until.getTime() + 60 * DAY));
     const until = { ...soon, until: new Date(at.getTime() - 5 * DAY) };
     expect(await payable(first, at)).toMatchObject({ ...rollsOver, minimumCents: 2500n });
-    expect(await payable(first, at, [until])).toMatchObject({
+    expect(await payable(first, at, { earlier: [until] })).toMatchObject({
       ...{ amountCents: 2100n, minimumCents: 2000n },
     });
     // Whoever had not reached it goes by the new one.
-    expect(await payable(first, at, [longAgo])).toMatchObject({
+    expect(await payable(first, at, { earlier: [longAgo] })).toMatchObject({
       ...{ ...rollsOver, minimumCents: 2500n },
     });
-    expect(await payable(first, at, [{ ...until, firstPayoutMinCents: 2101 }])).toMatchObject(
-      rollsOver,
-    );
+    expect(
+      await payable(first, at, { earlier: [{ ...until, firstPayoutMinCents: 2101 }] }),
+    ).toMatchObject(rollsOver);
     // A minimum that was higher once never makes it harder.
-    expect(await payable(first, at, [{ ...until, firstPayoutMinCents: 9000 }])).toMatchObject({
+    expect(
+      await payable(first, at, { earlier: [{ ...until, firstPayoutMinCents: 9000 }] }),
+    ).toMatchObject({
       minimumCents: 2500n,
     });
 
@@ -1167,24 +933,27 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     const { by } = await book.paidStreamer();
     await book.sale(by, 50, { cents: 2100n });
     await book.sale(by, 50, { cents: 2100n });
-    expect(await payable(by, at, [until])).toMatchObject({
+    expect(await payable(by, at, { earlier: [until] })).toMatchObject({
       ...{ amountCents: 4200n, minimumCents: 4000n },
     });
     const since = { ...raised, until: new Date(Date.now() - 1) };
     await payOut(
       db.sql,
       by.creatorId,
-      (await payable(by, at, [until])).lines.map(({ id }) => id),
+      (await payable(by, at, { earlier: [until] })).lines.map(({ id }) => id),
     );
     await book.sale(by, 50, { cents: 2100n });
     await book.sale(by, 50, { cents: 2100n });
-    expect(await payable(by, at, [since])).toMatchObject({ ...rollsOver, minimumCents: 5000n });
+    expect(await payable(by, at, { earlier: [since] })).toMatchObject({
+      ...rollsOver,
+      minimumCents: 5000n,
+    });
   });
 });
 
 describe('holds (plan 5.6, 13)', () => {
   const db = useMigratedDatabase();
-  const book = books(() => db.sql);
+  const book = books(() => db.sql, NOW);
   const events = (orderId: string) => db.sql<{ action: string; actor: string; at: Date }[]>`
     SELECT action, actor, created_at AS at FROM hold_events WHERE order_id = ${orderId}
     ORDER BY created_at, id
@@ -1265,7 +1034,7 @@ describe('holds (plan 5.6, 13)', () => {
 
 describe('the identity check’s record (plan 12.3, P33)', () => {
   const db = useMigratedDatabase();
-  const book = books(() => db.sql);
+  const book = books(() => db.sql, NOW);
 
   it('says what matched, passes a match only by a founder, and never changes', async () => {
     const recruit = await book.streamer(await book.streamer());

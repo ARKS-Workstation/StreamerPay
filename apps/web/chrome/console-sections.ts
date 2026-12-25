@@ -24,11 +24,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     arrives: 'M2.15',
     what: 'Each dispute’s status and the evidence that was submitted.',
   },
-  payouts: {
-    label: 'Payouts',
-    arrives: 'M2b.6',
-    what: 'Draft, approve, export the bank file, mark paid with the reference, and failures.',
-  },
   reconciliation: {
     label: 'Reconciliation',
     arrives: 'M2.35',

@@ -35,6 +35,7 @@ export const LEDGER_LINES = [
   'dispute_fee',
   'dispute_fee_returned',
   'void_transfer',
+  'bank_return_fee',
 ] as const;
 
 /**

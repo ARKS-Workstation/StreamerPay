@@ -74,14 +74,14 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
     const f = await founder(`settle_${payoutId.slice(-8)}`);
     await db.sql`UPDATE payout_batches SET status = 'approved', approved_by = ${f}, approved_at = now() WHERE id = ${batchId}`;
     await db.sql.begin(async (tx) => {
-      await tx`UPDATE payouts SET status = 'exported' WHERE id = ${payoutId}`;
-      await tx`UPDATE payout_batches SET status = 'exported', exported_at = now(), file_sha256 = ${'b'.repeat(64)} WHERE id = ${batchId}`;
+      await tx`UPDATE payouts SET status = 'exported', exported_at = now(), left_at = now() WHERE id = ${payoutId}`;
+      await tx`UPDATE payout_batches SET status = 'exported', exported_at = now(), provider = 'bank_file', file_format = 'csv-1', provider_reference = ${`1:${'b'.repeat(64)}`} WHERE id = ${batchId}`;
     });
     if (outcome === 'paid') {
       await db.sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'REF' WHERE id = ${payoutId}`;
     } else {
       await db.sql.begin(async (tx) => {
-        await tx`UPDATE payouts SET status = 'failed', failed_at = now(), failure_reason = 'account closed' WHERE id = ${payoutId}`;
+        await tx`UPDATE payouts SET status = 'failed', failure = 'returned', failed_at = now(), failure_reason = 'account closed' WHERE id = ${payoutId}`;
         await tx`UPDATE payout_items SET released_at = now() WHERE payout_id = ${payoutId}`;
       });
     }
@@ -170,9 +170,9 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
         db.sql`UPDATE payout_batches SET status = 'approved', approved_by = ${nobody?.id ?? ''}, approved_at = now() WHERE id = ${june}`,
       ).rejects.toThrow(/only a founder approves a payout batch/);
       // A payout is not exported, paid or failed before its batch allows it.
-      await expect(db.sql`UPDATE payouts SET status = 'exported' WHERE id = ${id}`).rejects.toThrow(
-        /exported only from an approved batch/,
-      );
+      await expect(
+        db.sql`UPDATE payouts SET status = 'exported', exported_at = now() WHERE id = ${id}`,
+      ).rejects.toThrow(/exported only from an approved batch/);
       await db.sql`UPDATE payout_batches SET status = 'approved', approved_by = ${founderId}, approved_at = now() WHERE id = ${june}`;
       // Nothing joins a batch once a founder approved it.
       const late = await commissionLine('pay_late');
@@ -180,19 +180,30 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
         payout(db.sql, june, late.f.creatorId, await profile(late.f.creatorId), 762, [late.lineId]),
       ).rejects.toThrow(/added only to a draft batch/);
       await expect(
-        db.sql`UPDATE payout_batches SET status = 'exported', exported_at = now(), file_sha256 = ${'b'.repeat(64)} WHERE id = ${june}`,
+        db.sql`UPDATE payout_batches SET status = 'exported', exported_at = now(), provider = 'bank_file', file_format = 'csv-1', provider_reference = ${`1:${'b'.repeat(64)}`} WHERE id = ${june}`,
       ).rejects.toThrow(/every payout of a batch is exported with it/);
-      await db.sql`UPDATE payouts SET status = 'exported' WHERE id = ${id}`;
+      await db.sql`UPDATE payouts SET status = 'exported', exported_at = now() WHERE id = ${id}`;
       await expect(
         db.sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'REF1' WHERE id = ${id}`,
       ).rejects.toThrow(/marked paid or failed only in an exported batch/);
-      await db.sql`UPDATE payout_batches SET status = 'exported', exported_at = now(), file_sha256 = ${'b'.repeat(64)} WHERE id = ${june}`;
+      await db.sql`UPDATE payout_batches SET status = 'exported', exported_at = now(), provider = 'bank_file', file_format = 'csv-1', provider_reference = ${`1:${'b'.repeat(64)}`} WHERE id = ${june}`;
       await expect(
         db.sql`UPDATE payout_batches SET status = 'closed', closed_at = now() WHERE id = ${june}`,
       ).rejects.toThrow(/closes once every payout is paid or failed/);
+      // The bank pays and returns only what went to it, which it has not before somebody took the file.
+      await expect(
+        db.sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'REF1' WHERE id = ${id}`,
+      ).rejects.toThrow(/payouts_paid/);
+      await expect(
+        db.sql`UPDATE payouts SET status = 'failed', failure = 'returned', failed_at = now(), failure_reason = 'x' WHERE id = ${id}`,
+      ).rejects.toThrow(/payouts_returned/);
+      await db.sql`UPDATE payouts SET left_at = now() WHERE id = ${id}`;
+      await expect(db.sql`UPDATE payouts SET left_at = NULL WHERE id = ${id}`).rejects.toThrow(
+        /written once/,
+      );
       // Paid needs its date and the bank's reference.
       await expect(db.sql`UPDATE payouts SET status = 'paid' WHERE id = ${id}`).rejects.toThrow(
-        /payouts_check/,
+        /payouts_paid/,
       );
       await db.sql`UPDATE payouts SET status = 'paid', paid_at = now(), bank_reference = 'REF1' WHERE id = ${id}`;
       await db.sql`UPDATE payout_batches SET status = 'closed', closed_at = now() WHERE id = ${june}`;

@@ -70,6 +70,7 @@ export {
   closingNotice,
   holdNotice,
   noticeDay,
+  payoutFailedNotice,
   suspensionNotice,
   termsNotice,
   warningNotice,
@@ -79,6 +80,7 @@ export {
   type Hold,
   type HoldReason,
   type Notice,
+  type PayoutFailed,
   type Suspension,
   type SuspensionReason,
   type TermsChange,
@@ -133,3 +135,11 @@ export {
   referralVoidedNotice,
   type OnePerson,
 } from './correction-notices';
+export { INVITE_PITCH, invitePitch } from './invite';
+export { NumbersEmail, type NumbersEmailProps } from './templates/numbers';
+export {
+  PayoutPaidEmail,
+  payoutPaidSubject,
+  type PayoutPaidEmailProps,
+  type SentPayout,
+} from './templates/payout-paid';

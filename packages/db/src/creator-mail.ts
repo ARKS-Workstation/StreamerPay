@@ -20,7 +20,7 @@ export interface CreatorMail {
 }
 
 export async function creatorMail(
-  sql: postgres.Sql,
+  sql: postgres.Sql | postgres.TransactionSql,
   creatorId: string,
   now: Date,
 ): Promise<CreatorMail> {

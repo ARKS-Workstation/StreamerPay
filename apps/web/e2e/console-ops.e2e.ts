@@ -1,10 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { termSettings } from '@sp/config';
-import { issueConsoleInvite } from '@sp/db';
 
 import { expectNoAxeViolations } from './support/axe';
-import { asFounder, withAdmin } from './support/db';
-import { press } from './support/press';
+import { asFounder } from './support/db';
+import { newOwner } from './support/owner';
 
 /**
  * The console's kill switches, settings and audit log (plan 3.8, 14.2; design 7.2): a founder
@@ -14,33 +13,11 @@ import { press } from './support/press';
 
 const DESKTOP = { width: 1280, height: 900 };
 
-/** Signs a new owner in for real: an invite, a virtual passkey, registration. */
-async function signIn(page: Page): Promise<string> {
-  const email = `ops-${process.pid}-${test.info().workerIndex}-${test.info().repeatEachIndex}@example.test`;
-  const link = await withAdmin((sql) => issueConsoleInvite(sql, { email, now: new Date() }));
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable', { enableUI: false });
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  await page.goto(`/console/register#${link.token}`);
-  await press(page.getByRole('button', { name: 'Create passkey' }));
-  await expect(page).toHaveURL(/\/console\/account\?add$/);
-  return email;
-}
-
 test('signs in, pauses a switch with a reason, and finds its audit row and diff', async ({
   browser,
 }) => {
   const page = await (await browser.newContext({ viewport: DESKTOP })).newPage();
-  const email = await signIn(page);
+  const email = await newOwner(page);
 
   await page.goto('/console/switches');
   const row = page.locator('[data-switch="agent_nudges"]');

@@ -57,6 +57,8 @@ export interface QueueMessageInput {
   orderId?: string | null;
   /** The sign-in code it brings (6.1 step 2); the recipient is then where that code goes. */
   signInCodeId?: string | null;
+  /** The payout it is about; the recipient is then the creator it went to. */
+  payoutId?: string | null;
   /** E1 to E3 (T31). */
   sequenceStep?: 1 | 2 | 3 | null;
   variantId?: string | null;
@@ -98,17 +100,18 @@ export async function queueMessage(
     notify_signup_id: input.notifySignupId ?? null,
     order_id: input.orderId ?? null,
     sign_in_code_id: input.signInCodeId ?? null,
+    payout_id: input.payoutId ?? null,
     kind,
     sequence_step: input.sequenceStep ?? null,
     template_id: input.templateId,
     variant_id: input.variantId ?? null,
   };
   const [inserted] = await tx<{ id: string }[]>`
-    INSERT INTO messages (recipient, creator_id, lead_id, notify_signup_id, order_id,
+    INSERT INTO messages (recipient, creator_id, lead_id, notify_signup_id, order_id, payout_id,
                           sign_in_code_id, kind, sequence_step, template_id, variant_id,
                           idempotency_key, created_at)
     VALUES (${row.recipient}, ${row.creator_id}, ${row.lead_id}, ${row.notify_signup_id},
-            ${row.order_id}, ${row.sign_in_code_id}, ${row.kind}, ${row.sequence_step},
+            ${row.order_id}, ${row.payout_id}, ${row.sign_in_code_id}, ${row.kind}, ${row.sequence_step},
             ${row.template_id}, ${row.variant_id}, ${input.idempotencyKey},
             coalesce(${input.now ?? null}::timestamptz, now()))
     ON CONFLICT (idempotency_key) DO NOTHING
@@ -124,7 +127,7 @@ export async function queueMessage(
     return { id: inserted.id, queued: true };
   }
   const [existing] = await tx<(typeof row & { id: string })[]>`
-    SELECT id, recipient, creator_id, lead_id, notify_signup_id, order_id, sign_in_code_id, kind,
+    SELECT id, recipient, creator_id, lead_id, notify_signup_id, order_id, payout_id, sign_in_code_id, kind,
            sequence_step, template_id, variant_id
     FROM messages WHERE idempotency_key = ${input.idempotencyKey}
   `;
@@ -145,6 +148,7 @@ export interface QueuedMessage {
   notifySignupId: string | null;
   orderId: string | null;
   signInCodeId: string | null;
+  payoutId: string | null;
   sequenceStep: number | null;
   templateId: string;
   variantId: string | null;
@@ -180,7 +184,7 @@ export async function lockMessage(
 ): Promise<QueuedMessage | null> {
   const [row] = await tx<QueuedMessage[]>`
     SELECT id, recipient, kind, creator_id AS "creatorId", lead_id AS "leadId",
-           notify_signup_id AS "notifySignupId", order_id AS "orderId",
+           notify_signup_id AS "notifySignupId", order_id AS "orderId", payout_id AS "payoutId",
            sign_in_code_id AS "signInCodeId",
            sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
            idempotency_key AS "idempotencyKey", sent_at AS "sentAt",

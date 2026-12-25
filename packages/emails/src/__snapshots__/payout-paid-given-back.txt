@@ -1,0 +1,21 @@
+StreamerPay
+
+
+PAYOUT SENT.
+
+$82.00
+
+Your February payout is on its way to your bank. Banks need time, often a few days for transfers abroad.
+
+Commission, 3 sales                    $72.00
+Given back after a refund or dispute   $10.00
+Payout                                 $82.00
+
+Sent on Feb 3, 2027
+
+Bank reference
+SP-2027-02-0031
+
+Open your dashboard https://streamerpay.example/dashboard
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

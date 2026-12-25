@@ -17,6 +17,7 @@ import { linkFixWords } from './templates/link-fix';
 import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
 import { nudgeNote } from './templates/nudge';
+import { PayoutPaidEmail, type SentPayout } from './templates/payout-paid';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
 import { RefundFailedEmail } from './templates/refund-failed';
@@ -159,6 +160,25 @@ const refundSample = (origin: string, over?: Partial<RefundedOrder>): ReactEleme
     libraryUrl={`${origin}/library`}
   />
 );
+/** Twelve horror sales, the five launch boosts, five sales of somebody they invited, one refund. */
+const samplePayout: SentPayout = {
+  period: '2027-02-01',
+  amountCents: 11557n,
+  reference: 'SP-2027-02-0031',
+  paidAt: new Date('2027-02-03T10:05:00Z'),
+  sales: 12,
+  commissionCents: 9144n,
+  boostCents: 2540n,
+  referralCents: 635n,
+  takenBackCents: -762n,
+};
+
+/** What a streamer sends with their invite link; the worker takes it from the text kit. */
+const sampleInvite = (origin: string): string =>
+  `Hey, do you know StreamerPay? You play their games, and when a viewer buys one with your code you earn a commission. Joining is free, and this is my invite link:
+${origin}/join?ref=MAYA
+
+If you join with my link and people buy with your code, StreamerPay pays me 5% of each sale after sales tax and card fees. That does not reduce what you get, which is 30% of each sale after sales tax and card fees.`;
 
 /** The words of `content/legal/withdrawal.md`, cut short; the worker prints the real ones. */
 const sampleWithdrawal = (origin: string): ReceiptWithdrawal => ({
@@ -379,6 +399,51 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           origin: SAMPLE_ORIGIN,
         }),
         origin,
+      ),
+    },
+    {
+      name: 'payout-paid',
+      description: 'Numbers: a payout that was sent, and the invite for those who can.',
+      element: (
+        <PayoutPaidEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          payout={samplePayout}
+          dashboardUrl={`${origin}/dashboard`}
+          invite={{ message: sampleInvite(origin) }}
+        />
+      ),
+    },
+    {
+      name: 'payout-paid-given-back',
+      description: 'Numbers: a payout with money in it that a dispute had taken, and we won.',
+      element: (
+        <PayoutPaidEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          payout={{
+            ...samplePayout,
+            ...{ amountCents: 8200n, commissionCents: 7200n, sales: 3 },
+            ...{ boostCents: 0n, referralCents: 0n, takenBackCents: 1000n },
+          }}
+          dashboardUrl={`${origin}/dashboard`}
+        />
+      ),
+    },
+    {
+      name: 'payout-paid-plain',
+      description: 'Numbers: a first payout, for one kind of money and without an invite.',
+      element: (
+        <PayoutPaidEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          payout={{
+            ...samplePayout,
+            ...{ amountCents: 3048n, commissionCents: 3048n, sales: 4 },
+            ...{ boostCents: 0n, referralCents: 0n, takenBackCents: 0n },
+          }}
+          dashboardUrl={`${origin}/dashboard`}
+        />
       ),
     },
     {

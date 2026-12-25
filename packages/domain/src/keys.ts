@@ -252,6 +252,16 @@ export const accountMatches = (
 ): boolean => matchesWith(keyring, 'account', canonicalBankAccount(account), stored);
 
 /**
+ * What we keep of a bank file once it is gone: enough to tell that a file is the same one. Keyed,
+ * because a file with a single transfer has only an account number in it that nobody else can see, and
+ * a plain hash could be tried against every number there is.
+ */
+export const hashBankFile = (keyring: Keyring, content: string): KeyedHash =>
+  hashWith(keyring, 'bank_file', content);
+export const bankFileMatches = (keyring: Keyring, content: string, stored: KeyedHash): boolean =>
+  matchesWith(keyring, 'bank_file', content, stored);
+
+/**
  * The network a per-IP rate limit counts as one client: an IPv4 address on its own, an IPv6
  * address by its /64. Any ordinary IPv6 host can use every address in its /64, so counting each
  * address apart would let one host start afresh with every request.

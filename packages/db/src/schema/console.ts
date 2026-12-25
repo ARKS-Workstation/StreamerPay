@@ -2,7 +2,7 @@ import { bigint, boolean, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-
 
 import { bytea } from './columns';
 
-/** Typed views of the tables created by migrations/0017_console_passkeys.sql and 0070. */
+/** Typed views of the tables created by migrations/0017_console_passkeys.sql, 0070 and 0192. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -32,12 +32,14 @@ export const consoleRegistrationLinks = pgTable('console_registration_links', {
 
 export const webauthnChallenges = pgTable('webauthn_challenges', {
   challenge: text('challenge').primaryKey(),
-  purpose: text('purpose', { enum: ['registration', 'authentication'] }).notNull(),
+  purpose: text('purpose', { enum: ['registration', 'authentication', 'confirmation'] }).notNull(),
   userId: uuid('user_id'),
   linkTokenHash: text('link_token_hash'),
   createdAt: at('created_at').notNull().defaultNow(),
   expiresAt: at('expires_at').notNull(),
   usedAt: at('used_at'),
+  /** The one action that a confirmation is for. */
+  action: text('action'),
 });
 
 /** What `release-cli` signs in with (plan 8.4). */

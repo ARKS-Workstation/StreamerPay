@@ -6,6 +6,7 @@ import { checkDraft } from './draft-check';
 import {
   closingNotice,
   holdNotice,
+  payoutFailedNotice,
   suspensionNotice,
   termsNotice,
   warningNotice,
@@ -43,6 +44,18 @@ const everyNotice: Notice<string>[] = [
     suspensionNotice({ reason, facts: null, since: march(3), origin }),
   ),
   ...CLOSINGS.map((reason) => closingNotice({ reason, closesOn: march(31), origin })),
+  ...(['returned', 'not_sent'] as const).flatMap((failure) =>
+    (['needed', 'newer', null] as const).flatMap((details) =>
+      (['all', 'some', null] as const).flatMap((held) =>
+        [true, false].map((closed) =>
+          payoutFailedNotice({
+            ...{ period: '2027-02-01', failure, details, held, closed, next: march(1), origin },
+            reason: 'The account is closed.',
+          }),
+        ),
+      ),
+    ),
+  ),
 ];
 
 describe('notices about our terms and somebody’s account (Creator Terms 26 to 30)', () => {
@@ -180,6 +193,65 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
       (reason) => closingNotice({ reason, closesOn: march(31), origin }).body.split('\n\n')[0],
     );
     expect(new Set(first).size).toBe(CLOSINGS.length);
+  });
+
+  it('a payout that did not arrive: why, where the money is, and when it comes (15.9, 17)', () => {
+    const failed = {
+      ...{ period: '2027-02-01', next: march(1), origin },
+      ...{ details: null, held: null, closed: false },
+    } as const;
+    const back = payoutFailedNotice({
+      ...failed,
+      ...{ failure: 'returned', details: 'needed', reason: 'The account is closed.' },
+    });
+    expect(back).toMatchObject({ kind: 'payout', subject: 'Your February 2027 payout came back' });
+    expect(back.body).toContain('What the bank told us: The account is closed.');
+    expect(back.body).toContain('The money is in your balance again.');
+    expect(back.body).toMatch(/any fee our bank charges for it is ours to pay/);
+    expect(back.body).toMatch(/check your payout details in your dashboard settings/);
+    expect(back.body).toContain(`wait ${NOTICE_DAYS.bankChange} days`);
+    expect(back.body).toContain('the next monthly batch on Mar 1, 2027');
+
+    const stopped = payoutFailedNotice({
+      ...failed,
+      ...{ failure: 'not_sent', reason: 'Our bank was down that day.' },
+    });
+    expect(stopped.subject).toBe('Your February 2027 payout wasn’t sent');
+    expect(stopped.body).toContain('Here’s why: Our bank was down that day.');
+    expect(stopped.body).toContain('There’s nothing you need to do.');
+    expect(stopped.body).toContain('which we prepare on Mar 1, 2027');
+    expect(stopped.body).not.toMatch(/check your payout details/);
+    // Emails and the dashboard are on screen while people stream.
+    for (const { subject, body } of [back, stopped]) expect(subject + body).not.toMatch(/[$€£]/);
+  });
+
+  it('a payout that did not arrive promises only what is so for whoever reads it', () => {
+    const about = (more: Partial<Parameters<typeof payoutFailedNotice>[0]>) =>
+      payoutFailedNotice({
+        ...{ period: '2027-02-01', failure: 'returned', reason: 'x', next: march(1), origin },
+        ...{ details: null, held: null, closed: false },
+        ...more,
+      }).body;
+    // Saved again, new details would only wait 7 days more.
+    const newer = about({ details: 'newer' });
+    expect(newer).toContain('saved other payout details since, so there’s nothing you need to do');
+    expect(newer).toContain(`wait ${NOTICE_DAYS.bankChange} days`);
+    expect(newer).not.toMatch(/check your payout details/);
+
+    // On hold, no day is promised (27.4), whatever else is so.
+    for (const details of ['needed', 'newer', null] as const) {
+      const held = about({ details, held: 'all' });
+      expect(held).toContain('Your payouts are on hold at the moment.');
+      expect(held).toContain('after the hold has ended');
+      expect(held).not.toContain('Mar 1, 2027');
+    }
+    expect(about({ held: 'some' })).toMatch(/on Mar 1, 2027\. Some of the sales in it are on hold/);
+
+    // A closed account cannot open its dashboard, and nobody sends bank details by email (16.2).
+    const closed = about({ details: 'needed', closed: true });
+    expect(closed).not.toContain('dashboard');
+    expect(closed).toContain('Reply to this email, without any bank details in it');
+    expect(about({ closed: true })).toContain('There’s nothing you need to do.');
   });
 
   it('every decision says how to object, free of charge, and when we answer (28)', () => {

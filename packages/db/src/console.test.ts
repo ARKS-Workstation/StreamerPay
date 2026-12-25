@@ -158,11 +158,29 @@ describe('ops-console sign-in records (plan 3.4 Auth, 3.9)', () => {
     await storeChallenge(app, { challenge: signIn, purpose: 'authentication', now: at });
     expect(await consumeChallenge(app, signIn, 'registration', at)).toBeNull();
     expect(await consumeChallenge(app, signIn, 'authentication', at)).toEqual({
-      purpose: 'authentication',
-      userId: null,
-      linkTokenHash: null,
+      ...{ purpose: 'authentication', userId: null, linkTokenHash: null, action: null },
     });
     expect(await consumeChallenge(app, signIn, 'authentication', at)).toBeNull();
+
+    // One that confirms a change says which, and the database takes no other with a change.
+    const confirming = {
+      challenge: challenge(),
+      purpose: 'confirmation' as const,
+      userId,
+      now: at,
+    };
+    await storeChallenge(app, { ...confirming, action: 'payout_batch.approve:1' });
+    expect(await consumeChallenge(app, confirming.challenge, 'authentication', at)).toBeNull();
+    expect(await consumeChallenge(app, confirming.challenge, 'confirmation', at)).toMatchObject({
+      ...{ purpose: 'confirmation', userId, action: 'payout_batch.approve:1' },
+    });
+    for (const wrong of [
+      { ...confirming, challenge: challenge() },
+      { ...confirming, challenge: challenge(), action: 'x', userId: null },
+      { challenge: challenge(), purpose: 'authentication' as const, action: 'x', now: at },
+    ]) {
+      await expect(storeChallenge(app, wrong)).rejects.toMatchObject({ code: '23514' });
+    }
 
     const late = challenge();
     await storeChallenge(app, { challenge: late, purpose: 'registration', userId, now: at });

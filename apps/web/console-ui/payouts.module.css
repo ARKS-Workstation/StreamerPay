@@ -1,0 +1,88 @@
+/* Payout batches in the console (plan 7.2; design 7.2 Payout batch stepper). Tokens only (2.5). */
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-24);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text-3);
+}
+
+.step[data-state='done'] {
+  color: var(--sp-text-2);
+}
+
+.step[data-state='done'] svg {
+  color: var(--sp-success);
+}
+
+.step[data-state='current'] {
+  color: var(--sp-text);
+  font-weight: 600;
+}
+
+.step svg {
+  flex: none;
+}
+
+.when {
+  font-weight: 400;
+}
+
+/* What can be done with the batch now, and what it means. */
+.doing {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+.doing > p {
+  max-width: 72ch;
+}
+
+/* A streamer over the name that the transfer goes to. */
+.who {
+  display: grid;
+  gap: var(--sp-space-4);
+}
+
+.flags {
+  display: grid;
+  gap: var(--sp-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flag {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.flag svg {
+  flex: none;
+  color: var(--sp-text-3);
+}
+
+.flag[data-serious='true'] svg {
+  color: var(--sp-warning);
+}
+
+.reason {
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}

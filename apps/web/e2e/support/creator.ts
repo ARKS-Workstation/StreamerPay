@@ -68,7 +68,7 @@ export async function newInviter(name?: string): Promise<E2eCreator> {
 /** A page signed in as `creator`, allowed to read what it copies. */
 export async function dashboardOf(
   browser: Browser,
-  creator: E2eCreator,
+  creator: Pick<E2eCreator, 'userId'>,
   options: BrowserContextOptions & { cookies?: Record<string, string> } = {},
 ): Promise<Page> {
   const context = await signedIn(browser, creator.userId, 'twitch', {

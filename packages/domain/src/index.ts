@@ -70,7 +70,9 @@ export {
   canonicalIban,
   canonicalIp,
   generateKeyEntry,
+  bankFileMatches,
   hashAccount,
+  hashBankFile,
   hashIp,
   ipHashCandidates,
   ipMatches,
@@ -220,7 +222,14 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
-export { inviteMessage, offerText, textKit, type TextKit, type TextKitFor } from './text-kit';
+export {
+  inviteTexts,
+  offerText,
+  textKit,
+  type InviteTexts,
+  type TextKit,
+  type TextKitFor,
+} from './text-kit';
 export {
   clearCodeCookie,
   CODE_COOKIE_NAME,
@@ -367,7 +376,7 @@ export {
   type ReplyingLead,
   type ReplyToRead,
 } from './reply-import';
-export { disclosureLines, inviteDisclosure, type DisclosureLines } from './disclosure';
+export { disclosureLines, writtenShares, type DisclosureLines } from './disclosure';
 export { isAwaited } from './send-policy';
 export { videoPictureUrl } from './avatars';
 export {
@@ -466,3 +475,35 @@ export {
   type ReviewWait,
   type SuspensionReason,
 } from './account-cases';
+export {
+  accountEnding,
+  bankAccountOf,
+  mentionsAccount,
+  bankDetailsSchema,
+  batchName,
+  openBankDetails,
+  sealBankDetails,
+  type BankDetails,
+  type PayoutBatchRef,
+  type PayoutInstruction,
+  type PayoutProfileRef,
+  type PayoutProvider,
+  type PayoutStatus,
+  type ProviderBatchRef,
+} from './payouts';
+export {
+  BANK_FILE_FORMATS,
+  csvFormat,
+  ManualBankFile,
+  type BankFile,
+  type BankFileFormat,
+  type BankFileStore,
+} from './bank-file';
+export {
+  addWorkingDays,
+  isWorkingDay,
+  nextPayoutDay,
+  payoutDay,
+  payoutPeriod,
+  workingDaysSince,
+} from './payout-days';

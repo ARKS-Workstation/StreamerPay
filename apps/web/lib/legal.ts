@@ -7,9 +7,9 @@ import {
   disclosureLines,
   GAME_LICENCE_PATH,
   WITHDRAWAL_PATH,
+  writtenShares,
   type DisclosureLines,
 } from '@sp/domain';
-import { formatShare } from '@sp/emails';
 
 import { webCompany, webPublicOrigin } from './env';
 import {
@@ -140,10 +140,7 @@ function lineSlots(origin: string, reader: CodeAndPage | null): ReadonlyMap<stri
   const lines = disclosureLines({
     code,
     link: `${origin}${creatorPagePath(handle)}`,
-    shares: {
-      commission: formatShare(terms.creator_bps),
-      referral: formatShare(terms.referral_bps),
-    },
+    shares: writtenShares(terms),
   });
   const note = reader
     ? 'Your code and the link to your page are already in these lines.'

@@ -59,10 +59,15 @@ export interface NewPasskey {
   name: string;
 }
 
+/** What a challenge is answered for: a new passkey, a sign-in, or one change that needs a passkey. */
+export type ChallengePurpose = 'registration' | 'authentication' | 'confirmation';
+
 export interface ConsumedChallenge {
-  purpose: 'registration' | 'authentication';
+  purpose: ChallengePurpose;
   userId: string | null;
   linkTokenHash: string | null;
+  /** The change that a `confirmation` is for, and no other. */
+  action: string | null;
 }
 
 /** Where a registration link sends a founder; the token stays in the fragment, out of logs. */
@@ -160,16 +165,18 @@ export async function storeChallenge(
   sql: Sql,
   input: {
     challenge: string;
-    purpose: 'registration' | 'authentication';
+    purpose: ChallengePurpose;
     userId?: string | null;
     linkTokenHash?: string | null;
+    action?: string | null;
     now: Date;
   },
 ): Promise<void> {
   await sql`
-    INSERT INTO webauthn_challenges (challenge, purpose, user_id, link_token_hash, created_at, expires_at)
+    INSERT INTO webauthn_challenges
+      (challenge, purpose, user_id, link_token_hash, action, created_at, expires_at)
     VALUES (${input.challenge}, ${input.purpose}, ${input.userId ?? null},
-            ${input.linkTokenHash ?? null}, ${input.now},
+            ${input.linkTokenHash ?? null}, ${input.action ?? null}, ${input.now},
             ${addSeconds(input.now, WEBAUTHN_CHALLENGE_SECONDS)})
   `;
 }
@@ -181,17 +188,17 @@ export async function storeChallenge(
 export async function consumeChallenge(
   sql: Sql,
   challenge: string,
-  purpose: 'registration' | 'authentication',
+  purpose: ChallengePurpose,
   now: Date,
 ): Promise<ConsumedChallenge | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) return null;
-  const [row] = await sql<{ user_id: string | null; link_token_hash: string | null }[]>`
+  const [row] = await sql<Omit<ConsumedChallenge, 'purpose'>[]>`
     UPDATE webauthn_challenges SET used_at = ${now}
     WHERE challenge = ${challenge} AND purpose = ${purpose} AND used_at IS NULL
       AND expires_at > ${now}
-    RETURNING user_id, link_token_hash
+    RETURNING user_id AS "userId", link_token_hash AS "linkTokenHash", action
   `;
-  return row ? { purpose, userId: row.user_id, linkTokenHash: row.link_token_hash } : null;
+  return row ? { purpose, ...row } : null;
 }
 
 interface PasskeyRow {
