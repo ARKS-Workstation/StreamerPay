@@ -226,3 +226,9 @@ export {
   type RecapLink,
   type RecapPart,
 } from './templates/recap';
+export {
+  RefundDeclinedEmail,
+  refundDeclinedSubject,
+  type DeclinedRefund,
+  type RefundDeclinedEmailProps,
+} from './templates/refund-declined';

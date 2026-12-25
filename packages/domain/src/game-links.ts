@@ -28,6 +28,9 @@ const HANDLE = /^[a-z0-9_]{3,20}$/;
 /** Where a buyer finds the games they have (plan 6.5): their receipt leads there. */
 export const LIBRARY_PATH = '/library';
 
+/** The contract with a buyer. Its section 23 says who else can help somebody who disagrees with us. */
+export const BUYER_TERMS_PATH = '/terms/buyer';
+
 /** What we tell buyers in the EU and the UK about their right to withdraw: receipts link to it. */
 export const WITHDRAWAL_PATH = '/terms/withdrawal';
 

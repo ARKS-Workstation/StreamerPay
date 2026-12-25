@@ -11,6 +11,7 @@ import {
   PAYOUT_PAID_TEMPLATE_ID,
   RECAP_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
+  REFUND_DECLINED_TEMPLATE,
   REFUND_FAILED_TEMPLATE,
   REFUND_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
@@ -32,6 +33,7 @@ import { notifyConfirmTemplate } from './notify-templates';
 import { noSaleTemplate, stallTemplate } from './nudge-triggers';
 import {
   receiptTemplate,
+  refundDeclinedTemplate,
   refundFailedTemplate,
   refundTemplate,
   type OrderMailSettings,
@@ -83,6 +85,7 @@ export const messageTemplates = (orders: OrderMailSettings): MessageTemplates =>
   [RECEIPT_TEMPLATE]: receiptTemplate(orders),
   [REFUND_TEMPLATE]: refundTemplate(orders),
   [REFUND_FAILED_TEMPLATE]: refundFailedTemplate(orders),
+  [REFUND_DECLINED_TEMPLATE]: refundDeclinedTemplate(orders),
 });
 
 /**

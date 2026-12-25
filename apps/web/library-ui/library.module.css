@@ -165,6 +165,64 @@
   color: var(--sp-text-2);
 }
 
+/* The refund stands under everything else: the button, and what it takes. */
+.refund {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+/* Its first letter stands where the lines above begin. */
+.refund > button {
+  margin-inline-start: calc(-1 * var(--sp-space-16));
+}
+
+/* In the dialog: what was said, then what can be done. */
+.flow {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.flow p,
+.wrong,
+.paths p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.paths {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paths li {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+.wrong {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--sp-space-8);
+  align-items: baseline;
+  color: var(--sp-danger);
+}
+
+.wrong svg {
+  translate: 0 2px;
+}
+
+/* The focus comes here to have the answer read, or when the button is gone. */
+.refund:focus,
+.flow:focus {
+  outline: none;
+  box-shadow: none;
+}
+
 /* The focus comes here when a row is gone; it is a place to read from, not a control. */
 .said:focus {
   outline: none;

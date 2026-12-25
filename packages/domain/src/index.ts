@@ -164,6 +164,7 @@ export {
   creatorAvatarPath,
   creatorHandleOf,
   creatorPagePath,
+  BUYER_TERMS_PATH,
   creatorPreviewPath,
   gamePath,
   gamePreviewPath,
@@ -447,7 +448,12 @@ export {
   type StripeFeeFacts,
 } from './payments';
 export { BADGE_DISCLOSURE } from './disclosure';
-export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
+export {
+  refundEligibility,
+  refundWindowEnds,
+  type RefundEligibility,
+  type RefundOrder,
+} from './refund-eligibility';
 export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';
 export { differentBuyers, salesToDifferentBuyers, sameBuyer, type BuyerTraits } from './buyers';
 export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';

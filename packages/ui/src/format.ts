@@ -94,12 +94,16 @@ export function localeFromAcceptLanguage(header: string | null | undefined): str
   return DEFAULT_LOCALE;
 }
 
-/** The time zone a `tz` cookie names, if it is a real IANA zone; else UTC. */
-export function timeZoneFromCookie(value: string | null | undefined): string {
-  if (!value || value.length > 64 || !/^[A-Za-z0-9_+/-]+$/.test(value)) return DEFAULT_TIME_ZONE;
+/** The time zone a `tz` cookie names, if it is a real IANA zone; else null. */
+export function knownTimeZone(value: string | null | undefined): string | null {
+  if (!value || value.length > 64 || !/^[A-Za-z0-9_+/-]+$/.test(value)) return null;
   try {
     return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
   } catch {
-    return DEFAULT_TIME_ZONE;
+    return null;
   }
 }
+
+/** The same to show dates in, which need some zone: UTC when the cookie names none. */
+export const timeZoneFromCookie = (value: string | null | undefined): string =>
+  knownTimeZone(value) ?? DEFAULT_TIME_ZONE;

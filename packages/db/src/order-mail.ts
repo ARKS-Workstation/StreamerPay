@@ -87,6 +87,35 @@ export async function refundMail(
   };
 }
 
+/** A request for a refund that a person declined, read from its row as the email goes. */
+export interface DeclinedMail {
+  /** The order's. */
+  id: string;
+  /** The game's name, and its store picture once it has one. */
+  game: string;
+  capsule: GamePicture | null;
+  askedAt: Date;
+  /** Why, in the words of the founder who decided. */
+  why: string;
+}
+
+/** The request that a message is about: the message's key is `refund_declined:` with our ID of it. */
+export async function declinedMail(
+  sql: postgres.Sql | postgres.TransactionSql,
+  messageId: string,
+): Promise<DeclinedMail | null> {
+  const [row] = await sql<DeclinedMail[]>`
+    SELECT o.id, g.title AS game, ${capsuleOf(sql)} AS capsule, r.created_at AS "askedAt",
+           r.reason AS why
+    FROM messages m
+    JOIN orders o ON o.id = m.order_id
+    JOIN games g ON g.id = o.game_id
+    JOIN refunds r ON r.order_id = o.id AND m.idempotency_key = 'refund_declined:' || r.id::text
+    WHERE m.id = ${messageId} AND r.status = 'declined' AND r.reason IS NOT NULL
+  `;
+  return row ?? null;
+}
+
 /** Of `games g`: its store picture. */
 const capsuleOf = (sql: postgres.Sql | postgres.TransactionSql) => sql`(
   SELECT jsonb_build_object('file', p.file, 'alt', p.alt) FROM game_media p

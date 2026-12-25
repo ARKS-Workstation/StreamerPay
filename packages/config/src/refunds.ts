@@ -12,6 +12,8 @@ export const REFUND_RULES = {
   openDays: 7,
   /** What they play after they asked does not count. More than this ends the request. */
   playAfterAskingMinutes: 120,
+  /** Somebody who does not agree with a no gets another answer within this long. */
+  secondLookDays: 14,
 } as const;
 
 /**

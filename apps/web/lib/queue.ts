@@ -124,6 +124,8 @@ export interface DecisionView {
   says: string;
   destructive: boolean;
   reason: 'required' | 'optional';
+  /** Who else reads the reason than whoever reads the audit log. */
+  reasonGoesTo: 'buyer' | null;
   choice: {
     label: string;
     options: readonly { value: string; label: string; says: string }[];
@@ -214,6 +216,7 @@ export function queueItemView(
               : 'This records your decision and closes the item.',
             destructive: decision.destructive ?? false,
             reason: decision.reason,
+            reasonGoesTo: decision.reasonGoesTo ?? null,
             choice: decision.choice
               ? {
                   label: decision.choice.label,
