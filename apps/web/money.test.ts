@@ -33,6 +33,7 @@ import {
   ownPurchasesView,
   payoutBarView,
   saleRowView,
+  seenView,
   type CreatorMoney,
   type MoneyReader,
 } from './lib/money';
@@ -55,9 +56,10 @@ const markup = (part: ReactNode) => renderToStaticMarkup(part).replace(/<svg.*?<
 /** The Money page's parts. `safe`: with streamer-safe mode on in the browser. */
 function page(money: CreatorMoney, reader = OPEN, safe = reader === SAFE): string {
   const invited = invitedView(money, reader);
+  const whose = { handle: 'maya', seen: seenView(money.seen, reader) };
   const parts: ReactNode[] = [
-    createElement(BalanceSummary, { balance: balanceView(money.balances, reader), handle: 'maya' }),
-    createElement(PayoutBar, { bar: payoutBarView(money, reader), handle: 'maya' }),
+    createElement(BalanceSummary, { balance: balanceView(money.balances, reader), ...whose }),
+    createElement(PayoutBar, { bar: payoutBarView(money, reader), ...whose }),
     createElement(HoldList, { holds: holdsView(money.balances, reader) }),
     createElement(SaleList, {
       rows: money.sales.rows.map((row) => saleRowView(row, reader)),
@@ -86,7 +88,8 @@ const cells = (html: string) =>
   );
 
 const SOLD: SaleRow = {
-  ...{ kind: 'sale', about: 'sale', takenBackBy: null, state: 'cleared', cents: 762n },
+  ...{ kind: 'sale', about: 'sale', takenBackBy: null, givenBackBy: null },
+  ...{ state: 'cleared', cents: 762n },
   ...{ game: { slug: 'horror', title: 'Night Shift' }, at: new Date('2027-01-12T23:30:00Z') },
   ...{ clears: null, held: null, payout: null },
 };
@@ -196,6 +199,28 @@ describe('a row of the sale list, in words', () => {
     }
   });
 
+  it('says of a sale that was paid out, disputed and won that it still counts', () => {
+    // The sale itself is paid. These two came after that, and together they are nothing.
+    for (const [taken, given, short, long] of [
+      ['refund', 'refund_failed', 'The buyer got a refund', 'The refund didn’t go through'],
+      [
+        ...(['dispute_withdrawn', 'dispute_reinstated'] as const),
+        ...(['The buyer disputed the payment', 'We won the dispute'] as const),
+      ],
+    ] as const) {
+      const pair = { state: 'reversed', givenBackBy: given } as const;
+      const off = view({ ...pair, kind: taken, cents: -762n });
+      const on = view({ ...pair, kind: given });
+      expect([off.note?.full, on.note?.full]).toEqual([
+        short,
+        `${long}, so this sale counts again`,
+      ]);
+      const words = `${long}, so this sale still counts. Both lines stay here so the math adds up.`;
+      expect([off.meaning, on.meaning]).toEqual(Array(2).fill({ safe: words, full: words }));
+      expect(copyProblems(words)).toEqual([]);
+    }
+  });
+
   it('says of a pending refund why, and not that it clears', () => {
     // It was followed by one of the two rows above, so the sale is on its way again.
     const clears = { at: new Date('2027-03-14T10:00:00Z'), windowDays: 14 };
@@ -269,6 +294,7 @@ const NOTHING: CreatorMoney = {
   invited: { signedUp: 0, active: 0 },
   own: [],
   recap: null,
+  seen: { clearedCents: null, pendingCents: null, reservedCents: null, bar: null },
 };
 const with_ = (some: Partial<CreatorMoney['balances']>, more: Partial<CreatorMoney> = {}) => ({
   ...NOTHING,
@@ -317,6 +343,13 @@ describe('the balance summary', () => {
       ],
     });
     expect(holdsView(all, SAFE)).toBeNull();
+    // What they last saw is an amount as well. How full the bar was is none.
+    const seen = {
+      ...{ clearedCents: 7n, pendingCents: 0n, reservedCents: null },
+      bar: { cleared: 30, total: 73 },
+    };
+    expect(seenView(seen, OPEN)).toEqual(seen);
+    expect(seenView(seen, SAFE)).toEqual({ ...NOTHING.seen, bar: { cleared: 30, total: 73 } });
   });
 
   it('explains a balance below zero, and calls nothing ready then', () => {
@@ -420,7 +453,9 @@ describe('the payout bar (plan 9.10)', () => {
     const mark = (html: string) => /<rect x="([\d.]+%)"[^>]*data-bar="mark"/.exec(html)?.[1];
     const drawn = (some: Partial<CreatorMoney['progress']>) => {
       const html = renderToStaticMarkup(
-        createElement(PayoutBar, { bar: payoutBarView(with$(some), OPEN), handle: 'maya' }),
+        createElement(PayoutBar, {
+          ...{ bar: payoutBarView(with$(some), OPEN), handle: 'maya', seen: NOTHING.seen },
+        }),
       );
       return [...widths(html), ['mark', mark(html)]];
     };

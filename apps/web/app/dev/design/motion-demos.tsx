@@ -257,7 +257,7 @@ export function MotionDemos() {
           </span>
         </Demo>
         <Demo name="count" title="Earnings count-up">
-          <CountUp key={run} cents={1262n} storageKey="dev-design:count-up" className="t-mono-lg" />
+          <CountUp key={run} cents={1262n} seen={run > 0 ? 500n : null} className="t-mono-lg" />
         </Demo>
         <Demo name="overlay" title="Overlay alert and counter">
           {/* The overlay always uses the dark tokens, whatever the page theme (design 8.3). */}

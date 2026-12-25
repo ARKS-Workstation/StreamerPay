@@ -834,6 +834,13 @@
       "when": 1798294000000,
       "tag": "0221_ledger_export",
       "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0250_seen_money",
+      "breakpoints": true
     }
   ]
 }

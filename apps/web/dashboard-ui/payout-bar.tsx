@@ -1,54 +1,43 @@
 'use client';
 
+import type { SeenMoney } from '@sp/db';
 import { PAYOUT_DETAILS_PATH } from '@sp/domain/links';
 import { ButtonLink, Icon, Money, useStreamerSafe } from '@sp/ui/components';
 import { growSegment, pulseOnce } from '@sp/ui/motion';
 import { CirclePause } from 'lucide-react';
 import Link from 'next/link';
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { PayoutBarView } from '../lib/money';
 import styles from './payout-bar.module.css';
-
-/** What this device last saw, in whole percents of what a payout takes. */
-function lastSeen(key: string): { cleared: number; total: number } | null {
-  try {
-    const [, cleared, total] = /^(\d{1,9}),(\d{1,9})$/.exec(localStorage.getItem(key) ?? '') ?? [];
-    return cleared && total ? { cleared: Number(cleared), total: Number(total) } : null;
-  } catch {
-    return null;
-  }
-}
-
-function remember(key: string, { cleared, total }: { cleared: number; total: number }): void {
-  try {
-    localStorage.setItem(key, `${cleared},${total}`);
-  } catch {
-    // Private mode or storage full: the next visit simply shows the bar as it is.
-  }
-}
+import { lastSeen, saw } from './seen-money';
 
 /**
  * How far a creator is from their next payout (plan 9.10, design 7.2 Payout bar). The words above it
  * and beside the amounts say everything that the bar shows, so it is a picture and no more. It grows
- * from what this device last saw, and its mark pulses when a payout is reached (6.2); it never moves
- * back. Streamer-safe mode hides the amounts and nothing else (8.1).
+ * from what they last saw, and its mark pulses when a payout is reached (6.2); it never moves back.
+ * Streamer-safe mode hides the amounts and nothing else (8.1).
  */
 export function PayoutBar({
   bar: { label, facts, cleared, total, cents, held, bankDetails },
   handle,
+  seen,
 }: {
   bar: PayoutBarView;
+  /** Whose it is. */
   handle: string;
+  /** What they last saw of it when the page was made. */
+  seen: SeenMoney;
 }) {
   const { on: safe } = useStreamerSafe();
   const clearedPart = useRef<SVGRectElement>(null);
   const totalPart = useRef<SVGRectElement>(null);
   const mark = useRef<SVGRectElement>(null);
-  const key = `payout-bar:${handle}`;
+  const [atFirst] = useState(() => lastSeen(handle, seen).bar);
+  const drawn = useRef<SeenMoney['bar']>(null);
   useLayoutEffect(() => {
-    const before = lastSeen(key);
-    remember(key, { cleared, total });
+    const before = drawn.current ?? atFirst;
+    drawn.current = { cleared, total };
     if (!before) return;
     const grow = (part: SVGRectElement | null, from: number, to: number) =>
       part && from < to ? growSegment(part, from / to, 1) : [];
@@ -60,7 +49,10 @@ export function PayoutBar({
     void Promise.allSettled(played.map(({ finished }) => finished)).then(() => {
       if (mark.current) pulseOnce(mark.current);
     });
-  }, [key, cleared, total]);
+  }, [atFirst, cleared, total]);
+  useEffect(() => {
+    saw(handle, seen, { bar: { cleared, total } });
+  }, [handle, seen, cleared, total]);
 
   // The whole track is what a payout takes, or what there is when that is more.
   const track = Math.max(100, total);

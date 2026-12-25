@@ -4,13 +4,16 @@ import {
   ownPurchases,
   payoutProgress,
   saleRows,
+  seenMoney,
   shownBalances,
+  type GivenBackBy,
   type HeldReason,
   type InvitedStreamers,
   type LineState,
   type Recap,
   type SaleRow,
   type SaleRowKind,
+  type SeenMoney,
   type ShownBalances,
 } from '@sp/db';
 import { payoutBar, payoutDay, type PayoutBar, type PayoutProgress } from '@sp/domain';
@@ -45,6 +48,8 @@ export interface CreatorMoney {
   own: Awaited<ReturnType<typeof ownPurchases>>;
   /** Null when there is none, or none was asked for. */
   recap: Recap | null;
+  /** What they last saw of it. */
+  seen: SeenMoney;
 }
 
 interface Books {
@@ -72,6 +77,7 @@ export function creatorMoney(
       invited: await invitedStreamers(tx, creatorId),
       own: await ownPurchases(tx, creatorId),
       recap: recap ? await latestRecap(tx, { creatorId, now }) : null,
+      seen: await seenMoney(tx, creatorId),
     };
   });
 }
@@ -187,6 +193,15 @@ const BECAUSE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> 
 
 const BOTH_STAY = 'Both lines stay here so the math adds up.';
 
+/**
+ * What the two lines mean that took a sale back after its payout and gave it back. Together they come
+ * to nothing, so nothing comes off a payout.
+ */
+const STANDS: Readonly<Record<GivenBackBy, string>> = {
+  refund_failed: `The refund didn’t go through, so this sale still counts. ${BOTH_STAY}`,
+  dispute_reinstated: `We won the dispute, so this sale still counts. ${BOTH_STAY}`,
+};
+
 /** What the state of a sale that came to nothing means, by what took it back. */
 const GONE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> = {
   refund: `The buyer got a refund, so this sale was cancelled. ${BOTH_STAY}`,
@@ -237,6 +252,7 @@ function meaning(row: SaleRow, dates: DateContext, safe: boolean): string {
       ? 'It comes off your next payout. We never take money from your bank.'
       : 'Yours. It goes out with your next payout.';
   }
+  if (row.givenBackBy) return STANDS[row.givenBackBy];
   const by = row.takenBackBy ?? row.kind;
   if (safe || by === 'sale' || by === 'boost') return `This sale was cancelled. ${BOTH_STAY}`;
   return GONE[by];
@@ -304,6 +320,14 @@ export function balanceView(balances: ShownBalances, { hide }: MoneyReader): Bal
       .map(({ state, cents }) => ({ state, cents: hide(cents) })),
   };
 }
+
+/** What they last saw, for a figure that has risen since then to count up from (design 6.2). */
+export const seenView = (seen: SeenMoney, { hide }: MoneyReader): SeenMoney => ({
+  clearedCents: hide(seen.clearedCents),
+  pendingCents: hide(seen.pendingCents),
+  reservedCents: hide(seen.reservedCents),
+  bar: seen.bar,
+});
 
 export const holdsView = ({ holds }: ShownBalances, { dates, hide }: MoneyReader): HoldsView =>
   hide(
