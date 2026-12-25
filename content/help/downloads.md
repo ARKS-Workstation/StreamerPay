@@ -18,7 +18,7 @@ You need an internet connection and enough free space. [System requirements](/he
 
 ## The download stops, or the link doesn't work
 
-> [SEARCH] broken link, expired link, download failed, slow, interrupted, error, corrupt, stuck, resume
+> [SEARCH] broken link, expired link, download failed, keeps failing, slow, interrupted, error, corrupt, stuck, resume
 
 You can start a download link for {{download.link}}. After that, press Download in your library again. A fresh link is free.
 
@@ -29,6 +29,14 @@ If a download breaks off again and again:
 - turn off a VPN or a download manager while it runs.
 
 Still stuck? [Write to us](/contact) with the game, your system and the words you see on the screen.
+
+## Your computer warns you about the file
+
+> [SEARCH] virus, antivirus, malware, trojan, unsafe, windows protected your pc, smartscreen, unknown publisher, blocked file, is it safe
+
+Windows can show a warning before it opens a file that few people have downloaded yet. Check that you got the file from [your library](/library) on this site, and from nowhere else.
+
+If a virus scanner says it has found something, don't open the file. [Write to us](/contact) with the exact words of the message.
 
 ## You've started too many downloads
 
@@ -62,6 +70,14 @@ If none of these fits, [write to us](/contact) with the order ID from your recei
 A game looks for a newer version when it's online. If there is one, it tells you what's new and opens the download in your browser. Updates are free, and nothing is installed unless you choose it.
 
 Some updates are required, for example to repair a serious fault. Then the game asks you to install the new version before you play on. It's in your library too.
+
+## Remove a game from your computer
+
+> [SEARCH] uninstall, delete the game, free up space, get rid of
+
+Uninstall it like any other program. It stays in your library, so you can download it again. Some of its own files can stay behind, such as settings and logs. You can delete that folder yourself.
+
+The computer keeps its place among your devices until you [remove it there](/help/devices#make-room-for-another-device).
 
 ## Your saved games
 

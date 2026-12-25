@@ -53,11 +53,17 @@ export function sameWord(a: string, b: string): boolean {
 
 /** How much a word is worth where it stands. */
 const WORTH = { title: 8, search: 6, page: 4, text: 2 } as const;
+/** Another form of the word is worth a part of that: "chargeback" is not quite "charge". */
+const OTHER_FORM = 0.7;
+/** What each word is worth of a phrase that people look for a section by, like "too many devices". */
+const IN_PHRASE = 6;
 
 interface Entry {
   find: Omit<HelpFind, 'excerpt'>;
   sentences: string[];
   words: Record<keyof typeof WORTH, string[]>;
+  /** The words of each phrase in its search words. */
+  phrases: string[][];
 }
 
 /** A section's sentences. One that leads to a list ("if both of these are true:") goes with it. */
@@ -94,6 +100,7 @@ function entriesOf(pages: readonly HelpPage[]): Entry[] {
           page: wordsOf(`${page.title} ${page.summary}`),
           text: sentences.flatMap(wordsOf),
         },
+        phrases: (section.search ?? '').split(',').map(wordsOf),
       };
     }),
   );
@@ -102,9 +109,26 @@ function entriesOf(pages: readonly HelpPage[]): Entry[] {
 /** What one word finds in a section: its worth where it stands best, and a little for more. */
 function worthOf(word: string, { words }: Entry): number {
   const places = Object.keys(WORTH) as (keyof typeof WORTH)[];
-  const found = places.filter((place) => words[place].some((other) => sameWord(word, other)));
-  const [best] = found;
-  return best ? WORTH[best] + (found.length - 1) / 2 : 0;
+  const found = places
+    .map((place) => {
+      if (words[place].includes(word)) return WORTH[place];
+      return words[place].some((other) => sameWord(word, other)) ? WORTH[place] * OTHER_FORM : 0;
+    })
+    .filter((worth) => worth > 0);
+  return found.length > 0 ? Math.max(...found) + (found.length - 1) / 2 : 0;
+}
+
+/** How many words the longest of a section's phrases has that stands in the question. */
+function longestPhrase(asked: readonly string[], { phrases }: Entry): number {
+  const said = phrases.filter((phrase) =>
+    asked.some((_, at) =>
+      phrase.every((word, next) => {
+        const other = asked[at + next];
+        return other !== undefined && sameWord(word, other);
+      }),
+    ),
+  );
+  return Math.max(0, ...said.filter((p) => p.length > 1).map((p) => p.length));
 }
 
 /** A word says more the fewer sections have it, down to this many: a chance find is no answer. */
@@ -115,8 +139,8 @@ const RARE = 3;
  * before one with some of them, and one that is far behind the best is left out.
  */
 export function searchHelp(query: string, pages: readonly HelpPage[] = helpPages()): HelpFind[] {
-  const typed = new Set(wordsOf(query.slice(0, HELP_SEARCH.maxLength)));
-  const words = [...typed].filter((word) => !COMMON.has(word));
+  const asked = wordsOf(query.slice(0, HELP_SEARCH.maxLength));
+  const words = [...new Set(asked)].filter((word) => !COMMON.has(word));
   if (words.length === 0) return [];
   const entries = entriesOf(pages);
   const weights = words.map((word) => {
@@ -127,7 +151,8 @@ export function searchHelp(query: string, pages: readonly HelpPage[] = helpPages
     const worth = words.map((word, at) => worthOf(word, entry) * (weights[at] ?? 0));
     const found = worth.filter((value) => value > 0).length;
     const total = worth.reduce((sum, value) => sum + value, 0);
-    return { entry, score: total * (found / words.length) };
+    const phrase = longestPhrase(asked, entry) * IN_PHRASE;
+    return { entry, score: total * (found / words.length) + (found > 0 ? phrase : 0) };
   });
   const best = Math.max(...scored.map(({ score }) => score));
   if (best === 0) return [];

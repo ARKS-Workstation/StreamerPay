@@ -69,15 +69,21 @@ Did a child buy a game without permission? A parent or guardian can [write to us
 
 ## What's in a game
 
-> [SEARCH] content, violence, scary, horror, gore, blood, jumpscare, rating, pegi, esrb, trigger warning, suitable for children
+> [SEARCH] content, violence, scary, horror, gore, blood, jumpscare, age rating, pegi, esrb, trigger warning, suitable for children
 
 A game with difficult content says so near the top of its page, and again before its trailer can play. Read that notice before you buy, above all if the game is for someone younger.
 
 Our horror game is made to frighten. It has scenes that can upset people, and it's not for children.
 
+## Languages, controllers and multiplayer
+
+> [SEARCH] language, translation, subtitles, controller, gamepad, keyboard, co-op, online, single player, accessibility, color blind, how long is the game, features
+
+A game's own page lists what it has. If something isn't there, don't count on it. If you need a certain language, controller or setting to play, [ask us](/contact) before you buy.
+
 ## Before a game is out
 
-> [SEARCH] release date, launch, coming soon, pre-order, preorder, when can i buy, wishlist, notify me, early access
+> [SEARCH] release date, launch, coming soon, come out, pre-order, preorder, when can i buy, wishlist, notify me, early access
 
 You can't buy or pre-order a game before its launch, and we don't promise a date before it's fixed.
 

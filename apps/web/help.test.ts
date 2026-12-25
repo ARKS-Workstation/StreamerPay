@@ -248,3 +248,146 @@ describe('the pages in content/help (plan 14.1)', () => {
     }
   });
 });
+
+describe('the search of the help pages (design 7.3)', () => {
+  const found = (query: string) => searchHelp(query).map((find) => find.href.replace('/help/', ''));
+
+  it.each([
+    ['how do i download my game', 'downloads#download-your-game'],
+    ['download link expired', 'downloads#the-download-stops-or-the-link-doesnt-work'],
+    ['my download keeps failing', 'downloads#the-download-stops-or-the-link-doesnt-work'],
+    ['is it a virus', 'downloads#your-computer-warns-you-about-the-file'],
+    ['reinstall', 'downloads#download-it-again-or-on-a-new-computer'],
+    ['uninstall', 'downloads#remove-a-game-from-your-computer'],
+    ['game missing from library', 'downloads#a-game-isnt-in-your-library'],
+    ['update', 'downloads#update-a-game'],
+    ['save files', 'downloads#your-saved-games'],
+    ['how do i activate', 'activation#activate-a-computer'],
+    ['activation code', 'activation#activate-a-computer'],
+    ['code expired', 'activation#the-code-has-expired-or-doesnt-work'],
+    ['someone asked me to type a code', 'activation#someone-sent-you-a-code'],
+    ['Can I play offline?', 'activation#play-without-internet'],
+    ['how many devices can i use', 'devices#how-many-devices-you-can-have'],
+    ['it says too many devices', 'devices#make-room-for-another-device'],
+    ['new computer', 'devices#a-new-sold-or-stolen-computer'],
+    ['my laptop was stolen', 'devices#a-new-sold-or-stolen-computer'],
+    ['share with my brother', 'devices#family-and-friends'],
+    ['REFUND', 'refunds#when-you-get-a-refund'],
+    ['i want my money back', 'refunds#when-you-get-a-refund'],
+    ['refund after 3 weeks', 'refunds#past-the-limits'],
+    ['refund denied', 'refunds#past-the-limits'],
+    ['how long does a refund take', 'refunds#when-the-money-arrives'],
+    ['my refund has not arrived', 'refunds#when-the-money-arrives'],
+    ['refund to another card', 'refunds#when-the-money-arrives'],
+    ['chargeback', 'refunds#if-you-dispute-the-payment-with-your-bank'],
+    ['charged twice', 'refunds#you-paid-twice-or-dont-know-a-payment'],
+    ['can i run it', 'system-requirements#what-each-game-needs'],
+    ['will it run on a mac', 'system-requirements#mac-linux-consoles-and-phones'],
+    ['steam deck', 'system-requirements#mac-linux-consoles-and-phones'],
+    ['the game crashes', 'game-doesnt-work#try-these-first'],
+    ['won’t start', 'game-doesnt-work#try-these-first'],
+    ['what is in a crash log', 'game-doesnt-work#what-a-crash-log-is'],
+    ['epilepsy', 'game-doesnt-work#flashing-lights-and-feeling-unwell'],
+    ['do i need an account', 'buying#how-to-buy'],
+    ['paypal', 'buying#how-you-can-pay'],
+    ['card declined', 'buying#your-card-was-declined'],
+    ['invoice', 'buying#your-receipt-and-order-id'],
+    ['why was i charged tax', 'buying#prices-and-tax'],
+    ['price dropped after i bought', 'buying#prices-and-tax'],
+    ['gift for a friend', 'buying#gifts-and-keys'],
+    ['steam key', 'buying#gifts-and-keys'],
+    ['my son bought a game', 'buying#how-old-you-have-to-be'],
+    ['is it scary', 'buying#whats-in-a-game'],
+    ['controller', 'buying#languages-controllers-and-multiplayer'],
+    ['when does it come out', 'buying#before-a-game-is-out'],
+    ['where do i enter a creator code', 'creator-codes#use-a-code'],
+    ['forgot the code', 'creator-codes#you-forgot-to-use-a-code'],
+    ['how much does the streamer get', 'creator-codes#what-the-streamer-gets'],
+    ['does the streamer see my name', 'creator-codes#what-the-streamer-sees'],
+    ['forgot password', 'account#sign-in'],
+    ['did not get the sign-in code', 'account#the-sign-in-code-doesnt-arrive'],
+    ['change my email', 'account#change-your-email-address'],
+    ['delete my account', 'account#delete-your-account'],
+    ['export my data', 'account#get-a-copy-of-your-data'],
+    ['what data does the game send', 'account#what-a-game-sends-us'],
+    ['unsubscribe', 'account#emails-from-us'],
+    ['talk to a human', 'support#write-to-a-person'],
+    ['complaint', 'support#if-youre-not-happy-with-our-answer'],
+    ['can i stream the game on twitch', 'streaming#you-may-stream-and-record-them'],
+    ['dmca', 'streaming#your-video-was-claimed-muted-or-blocked'],
+    ['when do i get paid', 'streamers#when-youre-paid'],
+  ])('answers "%s" first with the section on it', (query, section) => {
+    expect(found(query)[0]).toBe(section);
+  });
+
+  it('gives at most eight answers, each a section that is there, with a line of it', () => {
+    const places = new Set(
+      helpPages().flatMap((one) => one.sections.map((s) => `${one.name}#${s.id}`)),
+    );
+    for (const query of ['game', 'refund', 'code', 'account', 'computer']) {
+      const finds = searchHelp(query);
+      expect(finds.length, query).toBeGreaterThan(1);
+      expect(finds.length, query).toBeLessThanOrEqual(HELP_SEARCH.finds);
+      for (const find of finds) {
+        expect(places.has(find.href.replace('/help/', '')), find.href).toBe(true);
+        expect(said(find.page).join(' '), find.excerpt).toContain(
+          find.excerpt.replace(/…$/, '').split(': ').at(-1),
+        );
+        expect(find.excerpt.length).toBeLessThanOrEqual(HELP_SEARCH.excerpt + 1);
+      }
+    }
+  });
+
+  it('finds nothing for words that no page has, or that every question has', () => {
+    for (const query of [
+      '',
+      '   ',
+      'the',
+      'how do i',
+      'xyzzy',
+      '%',
+      '<script>',
+      '🎮',
+      'constructor',
+      'x'.repeat(5_000),
+    ]) {
+      expect(searchHelp(query), query.slice(0, 20)).toEqual([]);
+    }
+    // What stands past the field's length is not read.
+    expect(searchHelp(`${' '.repeat(HELP_SEARCH.maxLength)}refund`)).toEqual([]);
+  });
+
+  it('knows the forms of a word from another word', () => {
+    expect(wordsOf('Can’t my café’s PC run it?')).toEqual([
+      'cant',
+      'my',
+      'cafes',
+      'pc',
+      'run',
+      'it',
+    ]);
+    for (const [a, b] of [
+      ['crash', 'crashes'],
+      ['crash', 'crashing'],
+      ['activate', 'activation'],
+      ['refund', 'refunded'],
+      ['device', 'devices'],
+      ['install', 'installation'],
+      ['pay', 'pay'],
+      ['key', 'keys'],
+    ] as const) {
+      expect(sameWord(a, b), `${a} ${b}`).toBe(true);
+      expect(sameWord(b, a), `${b} ${a}`).toBe(true);
+    }
+    for (const [a, b] of [
+      ['play', 'place'],
+      ['pay', 'paypal'],
+      ['mac', 'machine'],
+      ['code', 'coming'],
+      ['card', 'care'],
+      ['game', 'gave'],
+    ] as const) {
+      expect(sameWord(a, b), `${a} ${b}`).toBe(false);
+    }
+  });
+});

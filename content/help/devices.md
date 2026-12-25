@@ -6,7 +6,7 @@ summary: How many computers can have a game, and how to change which ones.
 
 ## How many devices you can have
 
-> [SEARCH] limit, maximum, how many computers, install on, second pc, laptop and desktop
+> [SEARCH] limit, maximum, how many computers, how many devices, install on, second pc, laptop and desktop
 
 Each game can be active on up to {{devices.max}} at a time.
 
@@ -21,7 +21,7 @@ Remove one that you no longer use. You can do that whenever you like, in either 
 - in [your library](/library), under **Manage devices**;
 - on the page where you approve a new device, when there's no place left.
 
-You don't need the old computer for it.
+You don't need the old computer for it. Uninstalling a game there isn't enough.
 
 ## What happens to a device you remove
 

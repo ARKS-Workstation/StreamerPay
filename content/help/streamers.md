@@ -34,7 +34,7 @@ A new sale is pending while its buyer can still change their mind, {{refund.days
 
 ## When you're paid
 
-> [SEARCH] payout, bank details, bank transfer, paypal, minimum, monthly, threshold, taxes
+> [SEARCH] payout, get paid, bank details, bank transfer, paypal, minimum, monthly, threshold, taxes
 
 We pay once a month by bank transfer, in US dollars. Your first payout needs {{payout.first}} from sales that are at least {{payout.first_age}} old, from {{payout.first_buyers}} or more. After that, we pay you in every month in which your cleared balance is at least {{payout.minimum}}. A smaller balance waits for the next month and never expires.
 

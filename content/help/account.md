@@ -6,7 +6,7 @@ summary: Sign in, keep your account safe, and take your data with you or delete 
 
 ## Sign in
 
-> [SEARCH] log in, login, password, forgot password, no password, sign in code, logged out
+> [SEARCH] log in, login, password, forgot password, no password, logged out, how do i sign in
 
 There's no password. Type your email address, and we send you a code. It works once, for {{signin.minutes}}.
 
@@ -14,7 +14,7 @@ You stay signed in on a device for {{signin.days}}, or until you haven't used th
 
 ## The sign-in code doesn't arrive
 
-> [SEARCH] no email, didn't receive, code not received, verification, not getting emails, spam folder
+> [SEARCH] no email, didn't get the code, didn't receive, code not received, verification, not getting emails, spam folder
 
 1. Wait a minute, then look in your spam folder.
 2. Check the address you typed.

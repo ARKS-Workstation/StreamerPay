@@ -6,7 +6,7 @@ summary: Quick things to try, how to tell us, and what you can ask for.
 
 ## Try these first
 
-> [SEARCH] crash, crashes, freeze, black screen, won't start, not launching, error, bug, glitch, stutter, fix, not working, broken
+> [SEARCH] crash, game crashes, freeze, black screen, won't start, not launching, error, bug, glitch, stutter, fix, not working, broken
 
 1. Restart your computer and start the game again.
 2. Get the newest version from [your library](/library) and install it.
