@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -75,5 +76,23 @@ describe('reading a crash log (plan 6.6)', () => {
     const text = await read('bomb.log.gz', bomb);
     expect(text).toMatch(/aaaa\n\n\(The log could not be read any further\.\)$/);
     expect(text?.length).toBeLessThan(CRASH_LOG_SHOWN + 100);
+  });
+
+  it('reads 64 MB of one at most, however much there is', async () => {
+    let read = 0;
+    async function* endless() {
+      while (read < 200) {
+        read += 1;
+        yield Buffer.alloc(1024 * 1024, 'b');
+        await Promise.resolve();
+      }
+    }
+    const reader = crashLogReader({
+      read: () => Promise.resolve(Readable.from(endless())),
+      sizeOf: () => Promise.resolve(1),
+    });
+    expect(await reader.readEnd('horror/endless.log')).toMatch(/could not be read any further/);
+    // A few more than are used wait in the stream.
+    expect(read).toBeLessThan(100);
   });
 });

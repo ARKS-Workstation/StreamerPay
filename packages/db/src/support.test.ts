@@ -518,8 +518,11 @@ describe('buyer support (M2.28)', () => {
       await expect(pretend(thread.item.id)).rejects.toThrow('only when a founder sends it');
       await decideQueueItem(app, thread.item.id, { founderId: ada, decision: 'close', now: NOW });
       await expect(pretend(thread.item.id)).rejects.toThrow('only when a founder sends it');
+      // An item about another conversation, which the same founder did answer.
+      const other = await waiting(maya);
+      const { support_message_id: said } = await answer(other);
+      await expect(pretend(other.item.id)).rejects.toThrow('only when a founder sends it');
       // To somebody else's address.
-      const { support_message_id: said } = await answer(await waiting(maya));
       await db.sql`DELETE FROM messages WHERE support_message_id = ${said}`;
       await expect(app.begin((tx) => email(tx, said, 'bo@buyer.test'))).rejects.toThrow(
         'only when a founder sends it',
@@ -752,8 +755,23 @@ describe('buyer support (M2.28)', () => {
         VALUES (${maya.email}, 'bounce', 'test')
       `;
       const subject = `Re: (#${thread.reference})`;
-      await mail(maya.email, subject, { senderCheck: 'none' });
+      const unproven = await mail(maya.email, subject, { senderCheck: 'none' });
       await expect(answer(thread)).rejects.toThrow(/bounces/);
+      // Nor does the database let the app lift it for that one, or for somebody else's.
+      const others = await mail((await buyer()).email, 'Hello');
+      for (const wrong of [unproven, others]) {
+        if (wrong.status !== 'support') throw new Error(wrong.status);
+        const lifting = app.begin(async (tx) => {
+          await tx`
+            INSERT INTO audit_log (actor, action, entity, after)
+            SELECT 'system:replies', 'email.unblock', 'suppression:' || id,
+                   ${tx.json({ support_message: wrong.id })}
+            FROM suppressions WHERE email_normalized = ${maya.email}
+          `;
+          await tx`DELETE FROM suppressions WHERE email_normalized = ${maya.email}`;
+        });
+        await expect(lifting).rejects.toThrow('a block is lifted only on record');
+      }
       const taken = await mail(maya.email, subject);
       await answer({ ...thread, item: await itemOf(thread.threadId) });
       if (taken.status !== 'support') throw new Error(taken.status);

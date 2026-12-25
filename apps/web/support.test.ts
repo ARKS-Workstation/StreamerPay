@@ -183,8 +183,11 @@ describe('support on the site and in the console (M2.28)', () => {
     it('works when the browser sends it by itself', async () => {
       const maya = await buyer();
       const form = { ...{ key: randomUUID(), topic: 'refunds', about: '' }, text: 'Hello' };
-      const answer = await submit(maya.cookie, form);
+      // About no game there is nothing to go along, whatever the box says.
+      const answer = await submit(maya.cookie, { ...form, details: 'on' });
       const [thread] = await threads(maya.userId);
+      const [first] = (await supportMessages(app, sealing, thread?.id ?? '', 5)).messages;
+      expect(first?.withDetails).toBe(false);
       expect(answer.status).toBe(303);
       expect(answer.headers.get('location')).toBe(`/help/contact?sent=${thread?.reference}`);
       // The box is there only while it is ticked.

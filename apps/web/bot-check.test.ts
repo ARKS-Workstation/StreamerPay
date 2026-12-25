@@ -179,6 +179,23 @@ describe('the policy of a page with a form that the bot check protects', () => {
     }
   });
 
+  it('is why a link to such a page is a plain one: inside another it had that one’s policy', async () => {
+    const { hasOwnPolicy } = await import('./lib/own-policy');
+    for (const path of [
+      ...['/games/horror', '/games/Horror/?code=MAYA', '/c/maya', '/c/maya#games'],
+      ...['/checkout/horror', '/activate', '/activate?sent=x'],
+      ...['/help/contact', '/help/contact?sent=x', '/help/contact/not-working?about=x'],
+    ]) {
+      expect(hasOwnPolicy(path), path).toBe(true);
+    }
+    for (const path of [
+      ...['/', '/games', '/#games', '/games/horror/preview', '/c/maya/avatar', '/join', '/library'],
+      ...['/help', '/help/refunds', '/help/contacts', '/contact', '/terms', '/activate/find'],
+    ]) {
+      expect(hasOwnPolicy(path), path).toBe(false);
+    }
+  });
+
   it('stays closed with no keys, and when the database does not answer', async () => {
     const without = await server({ TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' });
     for (const path of ['/games/horror', '/checkout/horror', '/activate']) {

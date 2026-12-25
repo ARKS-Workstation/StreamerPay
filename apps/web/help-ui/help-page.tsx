@@ -2,6 +2,7 @@ import { isPreLaunch, listGameNeeds } from '@sp/db';
 import { gamePath } from '@sp/domain';
 import Link from 'next/link';
 
+import { SiteLink } from '../chrome/site-link';
 import { BlockView, type Fill } from '../legal-ui/legal-text';
 import layout from '../legal-ui/legal.module.css';
 import { OnThisPage } from '../legal-ui/on-this-page';
@@ -26,9 +27,9 @@ async function EveryGameNeeds() {
       {games.map((game) => (
         <div key={game.slug} className={styles.game} data-game-needs={game.slug}>
           <h3 className="t-h3">
-            <Link href={gamePath(game.slug)} className="sp-tap">
+            <SiteLink href={gamePath(game.slug)} className="sp-tap">
               {game.title}
-            </Link>
+            </SiteLink>
           </h3>
           <Requirements requirements={game.requirements} preLaunch={isPreLaunch(game)} />
         </div>

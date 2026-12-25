@@ -1,8 +1,8 @@
 import { Banner, CopyBlock } from '@sp/ui/components';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
 
+import { SiteLink } from '../chrome/site-link';
 import {
   LEGAL_PLACES,
   legalText,
@@ -47,9 +47,9 @@ function Text({ parts, fill }: { parts: readonly Inline[]; fill: Fill }) {
     }
     if (part.kind === 'link') {
       return part.href.startsWith('/') ? (
-        <Link key={key} href={part.href} className={tap}>
+        <SiteLink key={key} href={part.href} className={tap}>
           {part.text}
-        </Link>
+        </SiteLink>
       ) : (
         <a key={key} href={part.href} className={tap}>
           {part.text}

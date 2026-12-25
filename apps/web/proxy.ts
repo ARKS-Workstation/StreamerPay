@@ -19,6 +19,7 @@ import { followCodeLink } from './lib/creator-code';
 import { webPublicOrigin } from './lib/env';
 import { creatorPagePlayer } from './lib/live-player';
 import { requestLogger } from './lib/log';
+import { hasOwnPolicy } from './lib/own-policy';
 import {
   contentSecurityPolicy,
   FRAMEABLE_PREFIX,
@@ -39,6 +40,8 @@ async function policyOpening({
   headers,
   nextUrl: { pathname },
 }: Pick<NextRequest, 'headers' | 'nextUrl'>): Promise<PolicyOpening> {
+  // What links go by as well: the router never opens such a page inside another.
+  if (!hasOwnPolicy(pathname)) return {};
   const slug = gameSlugOf(pathname);
   if (slug) return { media: assetsOrigin(), botCheck: await gamePageBotCheck(slug) };
   const handle = creatorHandleOf(pathname);

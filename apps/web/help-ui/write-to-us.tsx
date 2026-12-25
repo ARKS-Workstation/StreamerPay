@@ -1,5 +1,4 @@
-import Link from 'next/link';
-
+import { SiteLink } from '../chrome/site-link';
 import { helpValue, helpValues } from '../lib/help';
 import { CONTACT_PATH } from '../lib/paths';
 import styles from './help.module.css';
@@ -12,8 +11,8 @@ export function WriteToUs() {
         Didn’t find it?
       </h2>
       <p className="t-body">
-        <Link href={CONTACT_PATH}>Write to us</Link>. A person reads it, and we aim to answer within{' '}
-        {helpValue(helpValues(), 'support.answer')}.
+        <SiteLink href={CONTACT_PATH}>Write to us</SiteLink>. A person reads it, and we aim to
+        answer within {helpValue(helpValues(), 'support.answer')}.
       </p>
     </aside>
   );

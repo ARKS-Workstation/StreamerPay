@@ -149,7 +149,7 @@ describe('support in the worker (M2.28)', () => {
     expect(await shop.post()).toEqual([]);
   });
 
-  it('refuses to send an answer with a foreign link, or one that no founder wrote', async () => {
+  it('refuses to send an answer with a foreign link', async () => {
     const maya = await buyer();
     await answer(await write(maya), 'Look at https://evil.example/now');
     expect(await shop.post()).toMatchObject([
