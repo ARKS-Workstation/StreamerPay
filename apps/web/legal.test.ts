@@ -404,6 +404,9 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
         ['eula', '14.3', `We answer with our reasons within ${objection} days`],
         ['buyer', '18.5', `give you ${NOTICE_DAYS.licence} days to answer`],
         ['buyer', '18.6', `answers within ${objection} days`],
+        ['privacy', '25.2', `at least ${change} days before it starts`],
+        ['buyer', '24.4', `We tell you at least ${change} days before`],
+        ['eula', '15.6', `We tell you at least ${change} days before that happens`],
       ];
     // The breaches that our notices about a licence name, each by its point and in the clause's words.
     const [, ...points] = wholeClause('eula', '14.1').split('\n');

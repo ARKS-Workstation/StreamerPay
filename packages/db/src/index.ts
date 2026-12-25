@@ -1197,3 +1197,16 @@ export {
   type AssistantTalk,
   type AssistantTurn,
 } from './assistant';
+export {
+  accountNews,
+  AccountNewsError,
+  announceNews,
+  NEWS_AT_ONCE,
+  NEWS_TEMPLATE_ID,
+  newsAudience,
+  newsMail,
+  tellAboutNews,
+  type AccountNews,
+  type AccountNewsProblem,
+  type NewsSubject,
+} from './account-news';

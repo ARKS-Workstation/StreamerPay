@@ -610,6 +610,9 @@ export const PAGES: readonly PageState[] = [
   // While there are new terms to announce, and once they are: the text on the site is a draft.
   { name: 'console-terms', path: '/console/dev/terms?state=ready', founder: true },
   { name: 'console-terms-announced', path: '/console/dev/terms?state=announced', founder: true },
+  // A new Privacy Policy, and a game that moves to another company (M2.42).
+  { name: 'console-policy', path: '/console/dev/news?state=ready', founder: true },
+  { name: 'console-transfer', path: '/console/dev/news?state=transfer', founder: true },
   {
     name: 'console-leads',
     path: '/console/leads',
