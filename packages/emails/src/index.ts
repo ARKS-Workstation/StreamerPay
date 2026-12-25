@@ -62,6 +62,8 @@ export { formatShare } from '@sp/config';
 export {
   checkNudge,
   nudgeNote,
+  wordingProblems,
+  type FilledWords,
   type NudgeCheck,
   type NudgeLead,
   type NudgeWords,
@@ -103,3 +105,25 @@ export {
   type LinkFixPlatform,
 } from './link-fix-drafts';
 export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix';
+export {
+  E3_PLAYTEST_DRAFT,
+  isLaunchStep,
+  PLAYTEST_INVITE_DRAFT,
+  playtestSlots,
+} from './playtest-drafts';
+export {
+  launchEmail,
+  playtestInviteWords,
+  playtestMoment,
+  playtestMovedWords,
+  playtestOverWords,
+  playtestValues,
+  type LaunchWords,
+  type Playtest,
+} from './playtest';
+export {
+  emailPictureUrl,
+  LaunchEmail,
+  type EmailPicture,
+  type LaunchEmailProps,
+} from './templates/launch';

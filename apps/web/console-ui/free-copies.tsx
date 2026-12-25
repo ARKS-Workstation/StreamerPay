@@ -1,5 +1,6 @@
 'use client';
 
+import type { NoE3 } from '@sp/db';
 import {
   Button,
   DataTable,
@@ -11,7 +12,7 @@ import {
 } from '@sp/ui/components';
 import { CircleCheck, CircleDashed, CircleSlash, Clock, FlaskConical, Store } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import styles from './console.module.css';
 import copies from './free-copies.module.css';
@@ -131,6 +132,18 @@ function FormDialog<Field extends string>({
   );
 }
 
+/** Whether people hear of a playtest that runs (T36). */
+export type PlaytestNews =
+  /** Creators who know when it ends, and leads whose E3 was about it. */
+  | { told: true; creators: number; leads: number }
+  | {
+      told: false;
+      /** What has to be there first. */
+      missing: 'build' | 'wording' | null;
+      /** How many leads would get E3 about it now, or why none does. */
+      leads: number | NoE3;
+    };
+
 /** A game with its free copies, as the page loads it. */
 export interface GameCopiesRow {
   slug: string;
@@ -138,6 +151,8 @@ export interface GameCopiesRow {
   status: 'announced' | 'playtest' | 'on_sale';
   /** When its playtest ends, or when the last one ended: for the reader, and as a time. */
   end: { label: string; at: string } | null;
+  /** Null without a playtest. */
+  news: PlaytestNews | null;
   creator: number;
   playtest: number;
   review: number;
@@ -151,44 +166,68 @@ const STATE = {
 
 /**
  * Each game's playtest and how many free copies it has (plan 9.2, T36): a founder opens a playtest
- * until a date, moves that date, or ends it now, with a reason.
+ * until a date, has us tell people of it, moves that date, or ends it now, with a reason.
  */
 export function PlaytestList({
   games,
   playtesters,
   maxDays,
+  leadsAnHour,
 }: {
   games: readonly GameCopiesRow[];
   /** How many creators get a playtest copy when one opens now. */
   playtesters: number;
   maxDays: number;
+  /** How many leads get E3 in an hour. */
+  leadsAnHour: number;
 }) {
   return (
     <ul className={copies.list}>
       {games.map((game) => (
         <li key={game.slug}>
-          <GameCard game={game} playtesters={playtesters} maxDays={maxDays} />
+          <GameCard
+            game={game}
+            playtesters={playtesters}
+            maxDays={maxDays}
+            leadsAnHour={leadsAnHour}
+          />
         </li>
       ))}
     </ul>
   );
 }
 
+const MISSING = {
+  build: 'Publish a build to its playtest channel first, under Releases.',
+  wording: 'Approve the wording of the invitation first, under Messages.',
+} as const;
+
 function GameCard({
   game,
   playtesters,
   maxDays,
+  leadsAnHour,
 }: {
   game: GameCopiesRow;
   playtesters: number;
   maxDays: number;
+  leadsAnHour: number;
 }) {
   const router = useRouter();
-  const [doing, setDoing] = useState<'open' | 'end' | null>(null);
+  const card = useRef<HTMLElement>(null);
+  const [doing, setDoing] = useState<'open' | 'tell' | 'end' | null>(null);
+  const [sent, setSent] = useState(false);
   const titleId = `copies-${game.slug}`;
   const running = game.status === 'playtest';
+  const { news } = game;
+  // The button that was pressed goes away with the refresh, so the keyboard moves to the next one.
+  useEffect(() => {
+    if (sent && news?.told && document.activeElement === document.body) {
+      card.current?.querySelector('button')?.focus();
+    }
+  }, [sent, news]);
   return (
-    <section className={styles.entry} aria-labelledby={titleId} data-copies={game.slug}>
+    <section ref={card} className={styles.entry} aria-labelledby={titleId} data-copies={game.slug}>
       <div className={copies.header}>
         <div className={copies.heading}>
           <h3 className="t-h4" id={titleId}>
@@ -198,6 +237,16 @@ function GameCard({
         </div>
         {game.status === 'on_sale' ? null : (
           <div className={styles.buttonRow}>
+            {news && !news.told ? (
+              <Button
+                size="sm"
+                aria-label={`Send the invitations: ${game.title}`}
+                onClick={() => setDoing('tell')}
+                {...(news.missing ? { disabledReason: MISSING[news.missing] } : {})}
+              >
+                Send the invitations
+              </Button>
+            ) : null}
             <Button
               size="sm"
               aria-label={`${running ? 'Move the end' : 'Open a playtest'}: ${game.title}`}
@@ -224,6 +273,16 @@ function GameCard({
             <dd data-when="">{game.end.label}</dd>
           </>
         ) : null}
+        {news?.told ? (
+          <>
+            <dt>Creators told</dt>
+            <dd data-count="">
+              {news.creators} of {game.playtest}
+            </dd>
+            <dt>Leads told</dt>
+            <dd data-count="">{news.leads}</dd>
+          </>
+        ) : null}
         <dt>Creator copies</dt>
         <dd data-count="">{game.creator}</dd>
         <dt>Playtest copies</dt>
@@ -231,6 +290,9 @@ function GameCard({
         <dt>Review copies</dt>
         <dd data-count="">{game.review}</dd>
       </dl>
+      <span className="sp-visually-hidden" role="status">
+        {sent ? `The invitations to the playtest of ${game.title} are going out.` : ''}
+      </span>
       {doing === 'open' ? (
         <PlaytestDialog
           game={game}
@@ -240,12 +302,31 @@ function GameCard({
         />
       ) : null}
       <ReasonDialog
+        open={doing === 'tell'}
+        onOpenChange={(open) => {
+          if (!open) setDoing(null);
+        }}
+        title={`Tell people of the playtest of ${game.title}?`}
+        restatement={whoIsTold(game, leadsAnHour)}
+        confirmLabel="Send the invitations"
+        onConfirm={async (reason) => {
+          const problem = await consolePost(`${playtestPath(game)}/tell`, { reason });
+          if (!problem) setSent(true);
+          router.refresh();
+          return problem;
+        }}
+      />
+      <ReasonDialog
         open={doing === 'end'}
         onOpenChange={(open) => {
           if (!open) setDoing(null);
         }}
         title={`End the playtest of ${game.title}?`}
-        restatement={`${whoLoses(game)} Creators keep their own copy of the game.`}
+        restatement={[
+          whoLoses(game),
+          'Creators keep their own copy of the game.',
+          ...(knowTheEnd(game) > 0 ? [`${whoKnows(game)} an email about it.`] : []),
+        ].join(' ')}
         confirmLabel="End the playtest"
         destructive
         onConfirm={async (reason) => {
@@ -263,6 +344,34 @@ function whoLoses({ playtest, end }: GameCopiesRow): string {
   if (playtest === 0) return 'Nobody has a playtest copy of it.';
   const copies = playtest === 1 ? '1 playtest copy ends' : `${playtest} playtest copies end`;
   return `${copies} now instead of ${end?.label ?? 'later'}.`;
+}
+
+/** How many creators were told the day on which it ends now. */
+const knowTheEnd = ({ news }: GameCopiesRow): number => (news?.told ? news.creators : 0);
+const whoKnows = (game: GameCopiesRow): string =>
+  knowTheEnd(game) === 1
+    ? '1 creator who was told that day gets'
+    : `${knowTheEnd(game)} creators who were told that day get`;
+
+const NO_E3: Readonly<Record<NoE3, string>> = {
+  no_wording: 'Leads hear nothing until you approve a wording of E3.',
+  ends_soon:
+    'Leads hear nothing of it, because it ends too soon: their one E3 waits for more news.',
+  other_playtest: 'Leads get E3 about another playtest, which people were told of first.',
+};
+
+/** Who gets an email when a founder sends the invitations. */
+function whoIsTold({ playtest, end, news }: GameCopiesRow, leadsAnHour: number): string {
+  const day = end?.label ?? 'later';
+  const creators =
+    playtest === 0
+      ? `Nobody has a playtest copy yet. Whoever gets one while it runs gets an invitation, which names its end: ${day}.`
+      : `${ofThem(playtest, 'creator')} with a playtest copy ${playtest === 1 ? 'gets' : 'get'} an invitation, which names its end: ${day}. So does whoever gets a copy while it runs.`;
+  const leads = news?.told === false ? news.leads : 0;
+  if (typeof leads === 'string') return `${creators} ${NO_E3[leads]}`;
+  return leads === 0
+    ? `${creators} Leads get E3 about it once they have had E1 and E2.`
+    : `${creators} ${ofThem(leads, 'lead')} who had E1 and E2 ${leads === 1 ? 'gets' : 'get'} E3 about it, ${leadsAnHour} an hour at most, and others as their turn comes.`;
 }
 
 const playtestPath = ({ slug }: GameCopiesRow) =>
@@ -307,7 +416,7 @@ function PlaytestDialog({
       title={running ? 'Move the end of the playtest?' : `Open a playtest of ${game.title}?`}
       description={
         running
-          ? `The playtest of ${game.title} and every copy for it end ${game.end?.label ?? 'later'}. Creators who have been told that date need to hear the new one.`
+          ? `The playtest of ${game.title} and every copy for it end ${game.end?.label ?? 'later'}. ${knowTheEnd(game) > 0 ? `${whoKnows(game)} an email with the new one.` : 'Nobody has been told that day yet.'}`
           : `${who} All of these copies end with the playtest.`
       }
       submitLabel={running ? 'Move the end' : 'Open the playtest'}

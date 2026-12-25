@@ -7,11 +7,20 @@ import { LINK_FIX_DRAFTS, type LinkFixPlatform } from './link-fix-drafts';
 import { newAddressConfirmation } from './new-address';
 import { suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
-import { fillSlots, recipientSlotValues, termSlotValues } from './slots';
+import {
+  launchEmail,
+  playtestInviteWords,
+  playtestMovedWords,
+  playtestOverWords,
+  type LaunchWords,
+} from './playtest';
+import { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
+import { fillSlots, recipientSlotValues, termSlotValues, type SlotValues } from './slots';
 import { AnswerEmail } from './templates/answer';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
 import { FounderDigestEmail } from './templates/digest';
+import { LaunchEmail } from './templates/launch';
 import { LeadNote } from './templates/lead-note';
 import { linkFixWords } from './templates/link-fix';
 import { NoteEmail } from './templates/note';
@@ -45,11 +54,12 @@ export interface EmailSample {
  * day, so the preview never changes with the calendar) and an example founder's first name; the
  * real one is the approving founder's (M1a.16).
  */
-function leadSample(draft: VariantText, origin: string): ReactElement {
+function leadSample(draft: VariantText, origin: string, own: SlotValues = {}): ReactElement {
   return (
     <LeadNote
       variant={{ ...draft, signature: 'Alex' }}
       values={{
+        ...own,
         ...termSlotValues(),
         ...recipientSlotValues({
           formDate: new Date('2026-11-12T00:00:00Z'),
@@ -107,6 +117,33 @@ function linkFixSample(platform: LinkFixPlatform, title: string, origin: string)
         origin,
         unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
       })}
+    />
+  );
+}
+
+const samplePlaytest = { game: 'Horror', endsAt: new Date('2027-03-21T18:00:00Z') };
+const sampleMoment = (origin: string) => ({
+  now: new Date('2027-03-01T09:00:00Z'),
+  libraryUrl: `${origin}/library`,
+});
+
+/** An email about a playtest; a game has no picture of its own until its art is there. */
+function playtestSample(words: LaunchWords, origin: string, picture = false): ReactElement {
+  const keyArt = picture
+    ? // Any picture of ours: a game's own is in the `assets` bucket.
+      { url: `${origin}/apple-icon.png`, alt: 'Horror: a hall with one lamp' }
+    : null;
+  return (
+    <LaunchEmail
+      {...launchEmail(
+        words,
+        { game: samplePlaytest.game, keyArt },
+        {
+          company: SAMPLE_COMPANY,
+          origin,
+          unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+        },
+      )}
     />
   );
 }
@@ -195,6 +232,12 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       draft: true,
     },
     {
+      name: 'lead-e3',
+      description: 'E3, the third and last lead email, at the first playtest (draft), as a Note.',
+      element: leadSample(E3_PLAYTEST_DRAFT, origin, { game: samplePlaytest.game }),
+      draft: true,
+    },
+    {
       name: 'lead-reply',
       description: 'The answer to a lead who wants in (draft), as a Note.',
       element: leadSample(REPLY_SIGN_IN_DRAFT, origin),
@@ -239,6 +282,42 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       description: 'A stream whose link nobody used (draft), as a Note with the text to paste.',
       element: linkFixSample('twitch', 'First night in the Horror game', origin),
       draft: true,
+    },
+    {
+      name: 'playtest-invite',
+      description: 'Launch: a playtest that a creator has the build of (draft).',
+      element: playtestSample(
+        playtestInviteWords(PLAYTEST_INVITE_DRAFT, samplePlaytest, sampleMoment(origin)),
+        origin,
+      ),
+      draft: true,
+    },
+    {
+      name: 'playtest-moved',
+      description: 'Launch: the end of a playtest has moved, with the game’s key art.',
+      element: playtestSample(
+        playtestMovedWords(
+          {
+            game: samplePlaytest.game,
+            endsAt: new Date('2027-03-28T18:00:00Z'),
+            toldEnd: samplePlaytest.endsAt,
+          },
+          sampleMoment(origin),
+        ),
+        origin,
+        true,
+      ),
+    },
+    {
+      name: 'playtest-over',
+      description: 'Launch: a playtest that ended sooner than its creators were told.',
+      element: playtestSample(
+        playtestOverWords(
+          { game: samplePlaytest.game, endsAt: new Date('2027-03-10T09:30:00Z') },
+          sampleMoment(origin),
+        ),
+        origin,
+      ),
     },
     {
       name: 'code',

@@ -38,6 +38,7 @@ const HELD: Readonly<Record<Held, string>> = {
   switch: 'It waits: the kill switch for lead waves is off.',
   wave: 'It waits: the wave is paused.',
   reply: 'It waits until a founder settles what they wrote.',
+  news: 'It waits: the playtest it was about is over.',
 };
 
 /** What a lead gets next, in a sentence or two; `date` is how the founder reads a moment. */

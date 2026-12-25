@@ -30,6 +30,17 @@ const GAP_MS = terms.nudge_min_gap_days * 24 * HOUR_MS;
  */
 export const NUDGE_WAIT_HOURS = 24;
 
+/**
+ * Whether an email that we start ourselves waits for the creator's stream to end. An invitation to a
+ * playtest does too, though it is no nudge and does not come to this gate (Creator Terms 26.3 (d)).
+ */
+export const waitsForStream = ({
+  live,
+  queuedAt,
+  now,
+}: Pick<NudgeRecipientFacts, 'live' | 'queuedAt' | 'now'>): boolean =>
+  live && now.getTime() - queuedAt.getTime() < NUDGE_WAIT_HOURS * HOUR_MS;
+
 /** What the gate knows about the creator. */
 export interface NudgeRecipientFacts {
   kind: NudgeKind;
@@ -91,10 +102,7 @@ export function mayNudge(facts: NudgeRecipientFacts): NudgeDecision {
   if (!policy.send) return never(policy.reason);
   if (lastActionAt && lastActionAt > queuedAt) return never('streamer_action');
   if (lastNudgeAt && now.getTime() - lastNudgeAt.getTime() < GAP_MS) return never('nudge_gap');
-  const waited = now.getTime() - queuedAt.getTime();
-  if (facts.live && waited < NUDGE_WAIT_HOURS * HOUR_MS) {
-    return { send: false, reason: 'live', wait: true };
-  }
+  if (waitsForStream(facts)) return { send: false, reason: 'live', wait: true };
   return { send: true };
 }
 

@@ -1,0 +1,12 @@
+StreamerPay
+
+
+HORROR
+
+Your playtest build is in your library. Play it, stream it, and reply to this email when something breaks. It works until March 21 at 18:00 UTC, when the playtest ends.
+
+Get the playtest build https://streamerpay.example/library
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

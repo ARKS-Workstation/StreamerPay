@@ -280,6 +280,34 @@ describe('variant review routes (plan 11.6)', () => {
     }
   });
 
+  it('shows E3 and the invitation to a playtest, each in its own layout', async () => {
+    const seeded = async (step: string) => {
+      const [row] = await db.sql<{ id: string }[]>`
+        SELECT id FROM message_variants WHERE step = ${step} AND status = 'draft'
+      `;
+      const id = row?.id ?? '';
+      const preview = await routes().preview(get(`/console/preview/variants/${id}`), id);
+      const html = await preview.text();
+      expect(html).not.toContain('{{');
+      expect((await approve(id)).status).toBe(200);
+      return html;
+    };
+    const e3 = await seeded('e3_playtest');
+    expect(e3).toContain('Horror is in playtest.');
+    expect(e3).toContain('Sign in with Twitch or YouTube');
+    expect(e3).toContain('/join?t=preview');
+    const invitation = await seeded('playtest_invite');
+    expect(invitation).toContain('It works until March 19, 2035 at 18:00 UTC');
+    expect(invitation).toMatch(/<h1\b[^>]*>Horror<\/h1>/);
+    expect(invitation).toContain(`href="${ORIGIN}/library"`);
+    expect(previewValues('playtest_invite').playtest_end).toBe('March 19, 2035 at 18:00 UTC');
+    // A draft with a paragraph too many shows as well; the check says what is wrong.
+    const long = await draft('playtest_invite', 'Play {{game}}.\n\nIt ends {{playtest_end}}.');
+    const shown = await routes().preview(get(`/console/preview/variants/${long}`), long);
+    expect(await shown.text()).toContain('Play Horror. It ends March 19, 2035 at 18:00 UTC.');
+    expect(previewValues('e1').game).toBeUndefined();
+  });
+
   it('refuses a slot that emails of its step cannot fill, since it would never be sent', async () => {
     const refusal = async (step: string, slot: string) => {
       const id = await draft(step, `About {{${slot}}} first.\n\nSecond paragraph.`);
@@ -296,6 +324,21 @@ describe('variant review routes (plan 11.6)', () => {
     expect(await refusal('missing_link_video', 'form_date')).toMatchObject(unknown('form_date'));
     expect(await refusal('e2', 'form_date')).toBeNull();
     expect(await refusal('e2', 'title')).toMatchObject(unknown('title'));
+    expect(await refusal('e3_playtest', 'game')).toBeNull();
+    expect(await refusal('e3_playtest', 'playtest_end')).toMatchObject(unknown('playtest_end'));
+    // The layout of an invitation has room for one paragraph.
+    expect(await refusal('playtest_invite', 'playtest_end')).toMatchObject({
+      error: { problems: [{ field: 'body', kind: 'one_paragraph', found: '2 paragraphs' }] },
+    });
+    // And it has to say when the playtest ends.
+    expect(await refusal('playtest_invite', 'game')).toMatchObject({
+      error: {
+        problems: [
+          { field: 'body', kind: 'missing_slot', found: '{{playtest_end}}' },
+          { field: 'body', kind: 'one_paragraph' },
+        ],
+      },
+    });
   });
 
   it('lets only the preview be framed: the proxy leaves its policy alone, and no other page frames', async () => {

@@ -1,6 +1,21 @@
-import { leadFormDate, REPLY_SIGN_IN_STEP, sequenceVariant } from '@sp/db';
+import {
+  E3_PLAYTEST_STEP,
+  leadFormDate,
+  playtestGameOf,
+  REPLY_SIGN_IN_STEP,
+  sequenceVariant,
+  type QueuedMessage,
+} from '@sp/db';
 import { joinUrl, leadToken } from '@sp/domain';
-import { fillSlots, LeadNote, recipientSlotValues, renderEmail, termSlotValues } from '@sp/emails';
+import {
+  fillSlots,
+  LeadNote,
+  recipientSlotValues,
+  renderEmail,
+  termSlotValues,
+  type SlotValues,
+} from '@sp/emails';
+import type postgres from 'postgres';
 import { createElement } from 'react';
 
 import { RenderRefused, type MessageTemplate } from './messages';
@@ -16,7 +31,12 @@ import { RenderRefused, type MessageTemplate } from './messages';
 function leadTemplate(
   name: string,
   kind: 'lead' | 'lead_reply',
-  sequenceStep: 1 | 2 | null,
+  sequenceStep: 1 | 2 | 3 | null,
+  /** What fills the slots that only this email has. */
+  own: (
+    message: QueuedMessage,
+    sql: postgres.TransactionSql,
+  ) => Promise<SlotValues> = async () => ({}),
 ): MessageTemplate {
   return {
     kind,
@@ -39,6 +59,7 @@ function leadTemplate(
       }
       const formDate = await leadFormDate(context.sql, leadId);
       const values = {
+        ...(await own(message, context.sql)),
         ...termSlotValues(),
         ...recipientSlotValues({
           formDate: formDate ? new Date(`${formDate}T00:00:00Z`) : null,
@@ -70,6 +91,18 @@ function leadTemplate(
 /** E1 and E2 (plan 11.2), with the variant the sequence job chose. */
 export const sequenceTemplate = (step: 1 | 2): MessageTemplate =>
   leadTemplate(`e${step}`, 'lead', step);
+
+/** E3 (plan 11.2), about the playtest that the sequence job noted with it. */
+export const playtestE3Template = leadTemplate(
+  E3_PLAYTEST_STEP,
+  'lead',
+  3,
+  async (message, sql) => {
+    const game = await playtestGameOf(sql, message.id);
+    if (!game) throw new RenderRefused('an E3 that is about no playtest');
+    return { game };
+  },
+);
 
 /** The answer to a lead who writes that they want in (plan 11.3 step 5). */
 export const signInReplyTemplate = leadTemplate(REPLY_SIGN_IN_STEP, 'lead_reply', null);

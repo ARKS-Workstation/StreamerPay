@@ -42,17 +42,23 @@ function leadFilled({ leadsWith, leadSlot, subject, paragraphs, paste, values }:
   return leadsWith === 'money' ? /[1-9]/.test(value) : value.trim() !== '';
 }
 
+/** The words of an email that code fills and lays out. */
+export type FilledWords = Pick<
+  NudgeWords,
+  'subject' | 'preheader' | 'paragraphs' | 'paste' | 'button' | 'values'
+>;
+
 /**
- * Checks a nudge's words for the message gate (`canSendNudge` in @sp/domain): what it leads with,
- * every figure in a slot, every link ours. The values and the text to paste are code's, so figures
- * may stand there, but no link of somebody else: a value can hold what a stranger wrote, such as
- * the title of a stream. Throws a `SlotError` for a slot that code gave no value.
+ * The rules of plan 11.5 that the words of an email break: every figure in a slot, every link ours.
+ * The values and the text to paste are code's, so figures may stand there, but no link of somebody
+ * else: a value can hold what a stranger wrote, such as the title of a stream. Throws a `SlotError`
+ * for a slot that code gave no value.
  */
-export function checkNudge(
-  words: NudgeWords,
+export function wordingProblems(
+  words: FilledWords,
   /** PUBLIC_ORIGIN, and every host that is ours. */
   { origin, ourHosts }: { origin: string; ourHosts: readonly string[] },
-): NudgeCheck {
+): DraftProblemKind[] {
   const { subject, preheader, paragraphs, paste = '', button, values } = words;
   const written = [subject, preheader, ...paragraphs, button.label];
   // Every slot that code has given a value is one that this message may have.
@@ -71,8 +77,17 @@ export function checkNudge(
     );
     if (foreign || new URL(button.href).origin !== site) problems.add('link');
   }
-  return { leadFilled: leadFilled(words), problems: [...problems] };
+  return [...problems];
 }
+
+/**
+ * Checks a nudge's words for the message gate (`canSendNudge` in @sp/domain): what it leads with,
+ * and the rules above.
+ */
+export const checkNudge = (
+  words: NudgeWords,
+  hosts: { origin: string; ourHosts: readonly string[] },
+): NudgeCheck => ({ leadFilled: leadFilled(words), problems: wordingProblems(words, hosts) });
 
 /** A nudge as a Note (design 10.2), its slots filled. */
 export function nudgeNote(

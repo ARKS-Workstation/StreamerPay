@@ -15,6 +15,21 @@ export type SequenceStepName = keyof typeof SEQUENCE_STEPS;
 /** Days from E1 to E2 (P21: "E2 on day 4"). */
 export const E2_AFTER_E1_DAYS = 4;
 
+/** Days from E2 to E3 at the least, when the news is there already: no two emails in a row. */
+export const E3_AFTER_E2_DAYS = 4;
+
+/**
+ * E3 is due to the leads of many waves at once, as soon as there is news. So that the lead-mail
+ * subdomain keeps its reputation, it goes to this many an hour at most (plan 15, Launch gate).
+ */
+export const E3_PER_HOUR = 100;
+
+/**
+ * A playtest must run for this many days more for an E3 about it. A lead gets E3 once: one about a
+ * playtest that is nearly over would be wasted, and theirs waits for better news.
+ */
+export const E3_NEEDS_DAYS_LEFT = 3;
+
 /**
  * Waves (P21): weekly waves of 100 to 300 leads from the lead-mail subdomain, so the new domain's
  * reputation grows and each wave's results inform the next. A wave of fewer than 100 is allowed

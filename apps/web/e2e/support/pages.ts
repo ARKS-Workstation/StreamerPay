@@ -99,6 +99,8 @@ export interface PageState {
   metrics?: boolean;
   /** With a release in every state (`support/releases.ts`). */
   releases?: boolean;
+  /** With a build in the cozy game's playtest, which people can be told of, or were. */
+  playtest?: 'ready' | 'told';
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -350,6 +352,21 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
   { name: 'console-copies', path: '/console/games/copies', founder: true },
+  {
+    name: 'console-copies-tell',
+    path: '/console/games/copies',
+    founder: true,
+    playtest: 'ready',
+    opens: 'Send the invitations: Cozy platformer',
+    firstScreen: true,
+  },
+  {
+    name: 'console-copies-told',
+    path: '/console/games/copies',
+    founder: true,
+    playtest: 'told',
+    only: '[data-copies="cozy"]',
+  },
   {
     name: 'console-reported',
     path: '/console/creators/pages?page=mayalive',
@@ -851,6 +868,38 @@ export async function closePage(page: Page, state: PageState): Promise<void> {
   await page.context().close();
   if (state.queue) await emptyQueue();
   if (state.releases) await removeReleases();
+  if (state.playtest) await untellPlaytest();
+}
+
+/** A build that the cozy game's playtest has, words for the invitation, and since when it is told. */
+async function tellPlaytest(told: boolean): Promise<void> {
+  await untellPlaytest();
+  await addReleases([
+    {
+      ...{ game: 'cozy', channel: 'playtest', version: '0.9.0', manifestSeq: 1 },
+      published: '2025-09-02',
+    },
+  ]);
+  await withAdmin(async (sql) => {
+    await sql`
+      INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template,
+                                    signature, status, approved_by, approved_at)
+      SELECT step, 3, subject_template, preheader_template, body_template, 'Ada', 'approved',
+             ${e2eState().founderUserId}, now()
+      FROM message_variants WHERE step = 'playtest_invite' LIMIT 1
+    `;
+    if (told) {
+      await sql`UPDATE games SET playtest_told_at = '2025-09-03 09:00Z' WHERE slug = 'cozy'`;
+    }
+  });
+}
+
+async function untellPlaytest(): Promise<void> {
+  await removeReleases();
+  await withAdmin(async (sql) => {
+    await sql`DELETE FROM message_variants WHERE step = 'playtest_invite' AND slot = 3`;
+    await sql`UPDATE games SET playtest_told_at = NULL`;
+  });
 }
 
 /** A playtest that runs, one that is over, and a review copy in each state (plan 9.2, T36). */
@@ -903,7 +952,7 @@ let personId = '';
  */
 export async function preparePages(): Promise<void> {
   await emptyQueue();
-  await removeReleases();
+  await untellPlaytest();
   replies.legal = await storeLeadReply({
     subject: 'Re: About the revenue from your streams',
     text: 'Hi Alex,\n\nSounds good, but my lawyer wants to see a contract before I sell anything on stream. Can you send me one?\n\nMy channel is twitch.tv/maya_plays.\n\nMaya',
@@ -1075,6 +1124,7 @@ async function openInState(
     await removeReleases();
     await addReleases(releasesInEveryState);
   }
+  if (state.playtest) await tellPlaytest(state.playtest === 'told');
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
   const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}`;

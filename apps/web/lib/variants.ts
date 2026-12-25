@@ -6,15 +6,22 @@ import {
   VariantStateError,
   type Variant,
 } from '@sp/db';
-import { offerText } from '@sp/domain';
+import { LIBRARY_PATH, offerText } from '@sp/domain';
 import {
   checkVariant,
+  isLaunchStep,
+  LaunchEmail,
+  launchEmail,
   LeadNote,
   linkFixPlatform,
   linkFixValues,
   linkFixWords,
   NoteEmail,
   nudgeNote,
+  paragraphsOf,
+  playtestInviteWords,
+  playtestSlots,
+  playtestValues,
   recipientSlotValues,
   renderEmail,
   slotKeys,
@@ -67,23 +74,41 @@ export function variantProblems(v: Variant): VariantProblem[] {
 export const PREVIEW_FORM_DATE = new Date('2025-11-12T00:00:00Z');
 /** The example of a stream's or a video's title. */
 export const PREVIEW_TITLE = 'Horror, part 1: the first night';
+/** The example of a playtest: its year is one that shows, like the form date's. */
+const PREVIEW_PLAYTEST = { game: 'Horror', endsAt: new Date('2035-03-19T18:00:00Z') };
 
 /** What a preview fills the slots of a step with: the terms in force, and an example of the rest. */
 export function previewValues(step: string, now: Date = new Date()): SlotValues {
   const platform = linkFixPlatform(step);
   if (platform) return linkFixValues({ platform, title: PREVIEW_TITLE }, webOurHosts());
-  return { ...termSlotValues(), ...recipientSlotValues({ formDate: PREVIEW_FORM_DATE, now }) };
+  if (isLaunchStep(step)) return playtestValues(PREVIEW_PLAYTEST, now);
+  return {
+    ...(playtestSlots(step).includes('game') ? { game: PREVIEW_PLAYTEST.game } : {}),
+    ...termSlotValues(),
+    ...recipientSlotValues({ formDate: PREVIEW_FORM_DATE, now }),
+  };
 }
 
 /** A founder's first name: letters (any Latin, accents included), spaces, dots, hyphens, apostrophes. */
 export const SIGNATURE = /^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .'-]{0,39}$/u;
 
-/** The email of a variant with the examples in it: to a lead, or about a missing link (10.4). */
+/**
+ * The email of a variant with the examples in it: to a lead, about a missing link (10.4), or the
+ * invitation to a playtest, without a picture, since that is the game's.
+ */
 function previewEmail(v: Variant, origin: string): ReactElement {
   const variant = { ...variantText(v), signature: v.signature ?? 'First name' };
   const unsubscribeUrl = `${origin}/unsubscribe?t=preview`;
   const frame = { company: webCompany(), origin, unsubscribeUrl };
   const platform = linkFixPlatform(v.step);
+  if (isLaunchStep(v.step)) {
+    const moment = { now: new Date(), libraryUrl: `${origin}${LIBRARY_PATH}` };
+    // A draft may have paragraphs too many, which the check says. Its preview shows them as one.
+    const body = paragraphsOf(variant.body).join(' ');
+    const words = playtestInviteWords({ ...variant, body }, PREVIEW_PLAYTEST, moment);
+    const about = { game: PREVIEW_PLAYTEST.game, keyArt: null };
+    return createElement(LaunchEmail, launchEmail(words, about, frame));
+  }
   if (!platform) {
     return createElement(LeadNote, {
       ...{ ...frame, variant },
