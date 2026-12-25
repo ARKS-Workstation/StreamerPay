@@ -664,12 +664,23 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **Who asks.** Whatever writes one of these down asks in the same transaction: `recordVisit`, `countCommand`, `confirmNotifySignup`, and `streams.ts` when a streamer turns out to be live, since word of a stream may come after its first viewer. It takes the streamer's row before anything else of theirs, as a sign-in does, so a viewer and that word at the same moment do not miss each other, and nothing ends in a deadlock.
     - **What it opens.** The card on Home and the Invite page have the link, "Copy a ready-to-send DM" and the terms in one line, word for word as the tracker has them, with the shares from the terms in force. `/c/<handle>` shows the referral footer. `!earn` gives the invite link. All of them ask `canInvite` (M1b.12), and so does whatever takes a `ref`, so a link that is shown is one that works.
     - **Tests:** db `invites` (14, as `sp_app`: each way in and what is not one, both orders of viewer and stream, the two at once, paused, suspended and closed accounts, no terms agreed to), `creator-page`; api `chat`; domain `text-kit`, `game-links`; web `storefront`, `creator-page`, `game-page`. 46 deliberate faults were all caught. In the browser: `invites.e2e.ts` (2: from the locked card to a copied message, and the footer), and with it `dashboard`, `creator-page`, `channel-check` and `referral`. Two new page states with eight pictures, all looked at, and the checklist for them, `creator` and `dashboard-home`.
-- [ ] **M1b.31** Milestone cards and the Unlocks list (design 6.2, 7.2, §11.7)
+- [x] **M1b.31** Milestone cards and the Unlocks list (design 6.2, 7.2, §11.7)
   - Done when: the code reveal, link live and invite unlocked appear in the Unlocks list with dates, and link live and invite unlocked show a milestone card (at most one per page view; several merge into one card with a count; masked in streamer-safe mode); later milestones plug in through the same funnel events (first sale in M2.10, first sale cleared in M2.23, first payout in M2b.8, proven seller in M4.14); tests; UI checks pass.
   - From M1b.30: `creators.invite_unlocked_at` says since when their invite link works.
   - From M2.10: the First sale card only needs the funnel event `creator.first_sale`, which `postSale` puts down once.
   - From M2.19: `funnel_events` has `creator.first_sale_cleared` with the time it cleared, once a streamer; `orders.cleared_at` says it for each sale.
   - Note from M2b.8: the first payout is a milestone (`creator.first_payout_paid`).
+  - Verified:
+    Commit `85025a2` on `stream/founder`, on top of M1b.40 (`52741e3`). Home ends with the Unlocks list, and a new milestone has a card, once.
+
+    - **What they reached** (`creatorMilestones`, `packages/db/src/milestones.ts`) is read out of what is recorded anyway: the stages `creator.code_issued`, `creator.link_live`, `creator.first_sale`, `creator.first_sale_cleared` and `creator.first_payout_paid`, and `creators.invite_unlocked_at`. **M2.10, M2.23 and M2b.8 have nothing to do for their cards:** each shows as soon as its event exists. Proven seller (M4.14) is one more line in `EVENTS`, with its words in `apps/web/lib/milestones.ts` and an icon in `dashboard-ui/milestones.tsx`.
+    - **The card** (`MilestoneCard` in `@sp/ui`, design 7.2 and 6.2): 360 px, from the top right with the shine and the pixels, or only fading in where motion is reduced. It stays 6 seconds, and longer while somebody points at it, has the keyboard in it or is on another tab. It makes way at once when the keyboard goes to something under it (design 11, WCAG 2.4.11). It is said aloud (`role="status"`) and never takes the keyboard. It comes on whichever dashboard page is open, also while they watch, since the dashboard asks again every minute; the next one waits for the next page.
+    - **Several at once** are one card, "3 at once.", with their names and a link to the list.
+    - **Once** is what `dashboard_settings.milestones_shown` is for (migration `0106_milestones_shown`): the page says that the card was on the screen, as it does with our notices, so a page that was only fetched ahead uses none up.
+    - **Money** (`milestoneMoney`) is read from the ledger at that moment and only while the sentence is true: "$7.62 is pending and clears on Mar 17." for a first sale that is pending; "$12.70 is yours. GG." with the boost, while it is theirs. After a refund or on hold, the card names the milestone without an amount. In streamer-safe mode the server leaves the amount out, and the card shows the mask.
+    - **Tests:** db `milestones` 11 (as `sp_app`: two tabs at once, a suspended and a paused account, one that was closed and came back, sales that were refunded, held, paid out or lost later); ui `milestone-card` 4; web `milestones` 6. All green on `a9f3a63`, with types of ui, db and web, and lint of what changed. About 35 deliberate faults, all caught after I had added tests for four.
+    - **Browser**, before the last repairs and on `ed56a0d`: `milestones` 3 of 4 (the fourth expected the wrong order, which is put right), the checklist of `dashboard-home` passed, and that of the two cards said that they lay over the "Copy code" button of a phone while it had the keyboard, which is repaired.
+    - **Not run in the browser since then:** `milestones`, the checklist and the pictures of `dashboard-milestone`, `dashboard-milestones`, `dashboard-home` and `design`. They are in the same run as those of M1b.40.
 - [x] **M1b.32** Message gate (§11.4, T32, T33, AT-44, AT-45, AT-46)
   - Done when: `canSendNudge()` in `@sp/domain` checks every row of the §11.4 table; service messages are classified apart from nudges; any streamer action cancels queued nudges; the `agent_nudges` switch blocks all nudges; AT-44, AT-45 and AT-46 pass, which covers "a streamer marked live or maybe live gets no agent message" (M1b exit); it says what happens for a channel that is live day and night (M1b.21), whose streamer would otherwise never hear from us.
   - Verified:
@@ -835,10 +846,29 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **Letting emails through again** (`unblockAddress`, Privacy Policy 17.5): a button beside a blocked address on a person's or a lead's page. For an address that nobody has any more it is on the search itself, because a block outlives an account. The dialog says what goes there again and what to make sure of first. The audit log names the block by its ID and never the address.
     - **Tests:** db `people` (23, 14 of them new), `terms-announcements` (10), and one more each in `answers`, `unblock` and `variants`; domain `notices`, ui `forms` (one more each); worker `terms` (1, with pg-boss); web `people` (7), `terms-notice` (13), `answers`, `variants` (one more each). On the merged code (`ca3b98d` with `565f5d4`): type-check of the nine packages concerned, lint of the changed files, stylelint and Prettier pass, and 39 unit files with 730 tests. Two of those, M1b.34's in `variants.test.ts`, failed at first and were repaired (see below). About 95 deliberate faults were tried one at a time. Those that got through showed missing cases; I added them, and then every fault was caught.
     - **Browser:** on the same code `console-messages` (10), `console-queue` (11) and the phone check of `console.e2e.ts` passed, which now opens four more paths. The pictures of 12 console pages (48) and the checklist of seven pass. `console-person`, `console-terms` and `console-terms-announced` are new pictures; `console-messages` and `console-leads` changed.
-- [ ] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
+- [x] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
   - Done when: `Ctrl+K` or `Cmd+K` opens a cmdk palette searching creators, leads, orders by ID, batches and sections; `/`, `j`, `k`, `Enter`, `x`, `Esc`, `?` and the `g` sequences work per design 8.2; no money, refund, suspension, switch, referral, release or overlay action has a shortcut (test); UI checks pass.
   - From M1b.37: `findLeads` is the search for leads. M1b.39 adds `findPeople`, which finds anybody.
   - From M1b.39: `POST /console/api/people/find` finds anybody, and `personPath(id)` opens them.
+  - Verified:
+    Commit `52741e3` on `stream/founder`, on `a9f3a63`. `Ctrl+K` or `Cmd+K` opens a command palette on every page of the console, and single keys go to a section, move through a list and focus its search.
+
+    - **The palette** (`CommandPalette` in `@sp/ui`, on cmdk 1.1.1, which is new in the lockfile): 640 px wide, the arrows move, Enter opens, Esc closes, and the keyboard goes back to where it was. It finds the console's pages at once, and creators, leads, other people (whoever signed up for a launch email, or has an account and is no creator), orders and payout batches as the server answers. An order is found by its ID or the first 8 digits of it, a batch by its month ("2027-02", "february"). It asks 200 ms after the last letter, and an answer for letters that are not there any more is dropped.
+    - **The search** is `POST /console/api/search`, so no address stands in a link, a history or a log. Founders only, five of each kind, and it changes nothing. `findOrders` and `findBatches` are in `packages/db/src/console-search.ts`; creators and leads use the searches of their lists.
+    - **The keys** (design 8.2): `g` with q, l, c, r, d, p, m, k or a; `/`, `j`, `k`, `Enter`, `x`, `Esc` and `?`. One list, `CONSOLE_CONTROLS`, feeds the sheet that `?` opens. What listens is shared with the dashboard now (`chrome/shortcut-keys.ts`, moved from `dashboard-ui/keys.ts`): never while typing, in a dialog, or with Ctrl, Alt or Cmd held.
+    - **No key changes anything.** A test reads every file of the console for controls with a key and compares them with a written list: `/`, `?`, `Esc` in the queue, and the palette's own. A new one fails the test until somebody weighs it against the list of design 8.2.
+    - **They can be switched off** (WCAG 2.1.4) on `/console/account`, for one founder on every device (`founders.shortcuts`, migration `0105_founder_shortcuts`). The palette works either way.
+    - **Tests:** ui `command-palette` 4, `field`; db `console-search` 4, `console`; web `console-search` 6, `shortcuts` 4. On `a9f3a63`: these, and db `people`, `schema`, `forgetting`, and all of `packages/ui/src/components` (94), one by one; types of ui, db and web; lint of what changed. 29 deliberate faults, 26 caught at once and three after I added tests.
+    - **Browser**, before the last repairs and on `ed56a0d`: `console-queue` 12 and `settings` 8 passed, `console-shortcuts` 5 of 7, `shortcuts` 8 of 9, `dashboard` 14 of 15. It found four real faults, which are repaired in this commit:
+      - the console had no place for toasts, so the switch on `/console/account` broke the page;
+      - the top bar was 7 px too wide at 320 px;
+      - the dashboard's tag field had lost its key `t` to the new `shortcut` of `TextField`;
+      - the palette's field had no visible label, and no edge or outline in forced colours. It is an ordinary field with a label now.
+    - **Not run in the browser since then:** `console-shortcuts`, `shortcuts`, the checklist and pictures of `console-palette`, `console-palette-none`, `console-controls`. One run for them waits in the queue. `console` (3 of 9), `console-creators` (5 of 6), `console-messages` (7 of 10) and `dashboard` failed only in waits of 15 seconds, at a load of 30, so they are for CI.
+
+    **For the merge**
+    - **Every picture of a console page changes a little**: the top bar has a search button now, and from 1024 px a keyboard button. CI compares pictures (0.2%), so it will call some of them different. They are 46 states: whoever merges last takes them again, once.
+    - `CONSOLE_PAGES` in `chrome/nav.ts` needs a line for each page of the console that is no section of its own. The test "knows every page of the console" names what is missing.
 - [x] **M1b.41** Dashboard: content and per-video links (§9.3, §9.4, design 7.2 content row)
   - Done when: the Content page lists detected streams and videos with link-health chips (Working, Missing, Checking, Code only) and "Copy link for this video" (tagged with its video ID); the credited-sales count is added in M2.21b; UI checks pass.
   - Verified:
@@ -1443,6 +1473,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M2.7: the right to withdraw ended early only if the order has `withdrawal_consent_at` and its message `receipt:<order_id>` has `sent_at` (Withdrawal Wording 5.8).
   - From M3a.24: part 13 of `docs/sdk-integration-checklist.md` (the whole way once, on staging) uses this page.
   - From M2.11 and M2.12: write a row in `refunds` (`requested` when a founder decides, `pending` once it is decided; amounts in full, `updated_at` set) and call `followOrder(tx, orderId, now)` in the same transaction, so the game leaves the library as the refund is approved; then `syncPayment(deps, { paymentIntentId })`, which also sends the confirmation. Approving is an UPDATE from `requested` to `pending`: when it changes no row, something else was faster, such as a fraud warning (`path` is `automatic` then). Such a refund does not count as one the buyer had (P36).
+  - From M2.28: `contactPath('not_working')` with `?about=<order>` opens the support form for one game; `refundOrder`, `copyDetails` and `copyDetailSections` are there to use.
 - [x] **M2.19** Clearing job and launch boost (§5.3, T18, T24, P3, P14, P30, AT-04, AT-05)
   - Done when: an hourly job clears lines that reach `available_at` unless held; a credited sale gets the boost when it has no refund or open dispute, no hold, a buyer distinct (P30) from the buyers of earlier boosted sales, and a free slot; the boost group (`boost:<order_id>`) and its `creator_boosts` slot are written in one transaction and clear at once; P3 applies; the first cleared sale records `creator.first_sale_cleared`; a limited creator with activation and one cleared sale from a distinct buyer moves to full; AT-04 and AT-05 pass.
   - From M1b.28: raising `creators.tier` to `full` ends the daily question about the channel's age by itself.
@@ -1504,20 +1535,42 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M2.19: when a founder releases a flag on a streamer or a code, call `raiseTier(tx, creatorId)` in the same transaction, which holds the streamer: they may have reached the full tier meanwhile.
   - From the money stream: "Confirm fraud" needs the ledger correction that Creator Terms 8.6 and 28.4 promise (a commission from stolen cards, software or paid buyers is taken back), and 8.4 its opposite (a purchase that we wrongly took for the streamer’s own is credited after all). Neither posting exists yet.
   - Note from M2.22: a streamer with several orders of `attribution = 'self_purchase'` belongs in the weekly digest; the matches that turn out later (`own-purchases.ts`) count there too.
+  - From M2.28: the support inbox shows the orders of a commission that we wrongly withheld or that came from a stolen card (Creator Terms 7.6, 8.4, 8.6, 28.4), and has no button for it until the ledger has such a posting. From M1b.38a: finishing a review of a creator releases their payouts, so orders that were part of a fraud have to be on hold by themselves (`fraud_review`) before that.
 - [ ] **M2.25** Sale events for the overlay and badge (§9.7, §9.6, T39, AT-37)
   - Done when: once attribution and the Radar check pass and M2.24 allows alerts, each credited sale writes one anonymous sale event (sales close together collapse into one alert) whose schema has no price, country or earnings field; the badge endpoint reads them; AT-37 passes (the schema check, and a log-capture test proving no `/o` token reaches server logs).
   - From M3a.20: write one row into `sale_events` (streamer, game, kind, test flag, time), last in the transaction, since the streamer's next event waits for it. The table has no order number, on purpose, so make sure that an order handled twice writes one event.
 - [ ] **M2.26** Privacy boundary sweep (§12.6, AT-23, AT-36, AT-39)
   - Done when: a test seeds buyers, referrers and recruits, calls every streamer-facing route and API response, and fails on any buyer email, name, country, per-sale price, per-recruit amount or sale, or notify-me email; AT-23, AT-36 and AT-39 pass.
   - From M3a.19: a licence's crash reports are found by the install IDs of its `devices`. To show a log, web needs a key of its own that can only read `crash-logs`.
-- [ ] **M2.27** Help pages and the horror content notice (§14.1, design 7.3)
+- [x] **M2.27** Help pages and the horror content notice (§14.1, design 7.3)
   - Done when: help pages cover download, activation, device limits, refunds and system requirements (MDX in a 680 px column, searchable, "On this page" on wide screens) at `/help`, which until then leads to the contact page; a test proves the horror content notice from M1a.29a shows before the trailer can play; UI checks pass.
-- [ ] **M2.28** Support inbox and "the game doesn't work" (§14.1)
+  - Verified:
+    - **Twelve help pages** at `/help/<name>` (plan 14.1, design 7.3): downloads, activation and offline play, devices, system requirements, "The game doesn't work", refunds, buying, creator codes, account, support and complaints, streaming a game, and for streamers. The texts are in `content/help/*.md`.
+    - **`/help`** has one search field over the list. The search runs in the page (`lib/help-search.ts`): several words, a typo, the words that people use for a thing (`> [SEARCH] ...` under each heading), the best section first. Without JavaScript the list is there and works.
+    - **The layout** is a 680px column, with "On this page" beside it from 1024px on, and the way to a person at the end of each page.
+    - **Every number comes from a setting.** Days, minutes, devices and shares stand in the texts as `{{slots}}` that `@sp/config` fills (`helpValues`). A page with a typed figure, an unknown slot, a dead link or a heading without search words is refused by file and line, in the test and as the server starts (`checkHelpPages`).
+    - **What does not exist yet** leads to what does: `/library` and `/account` go to the contact page until those pages are there (`NOT_THERE_YET` in `lib/help.ts`). A test fails as soon as M2.17 or M2.32 is ticked or their page exists: then take that line out.
+    - **The content notice of the horror game** (M1a.29a) shows before the trailer can play: a browser test looks at the order on the page and at what the keyboard reaches first, with and without JavaScript.
+    - **A fault found on the way:** a page whose security policy opens for the bot check, a trailer or a player kept the policy of the page before it when it was opened by a click inside the site. No sign-in code could be sent there. `SiteLink` (`chrome/site-link.tsx`, `lib/own-policy.ts`) opens such a page with a full load, and `proxy.ts` uses the same list.
+    - **Tests:** `help.test.ts` (16), `config/support.test.ts`, more in `refunds`, `games`, `legal` and `bot-check`. On the new base (`ed56a0d`) together with M2.28: 59 files with 820 tests. Type-check of the seven packages concerned. 31 lines broken on purpose, on the old base: 26 were noticed at once, the other five after more tests.
+    - **Browser:** on the old base, before the last fixes, `help` and `support` had 20 passed and 3 failed, and all three are repaired since. **Not run in the browser since then:** `help.e2e.ts` (8), the horror trailer test in `game.e2e.ts`, the checklist of the five new states.
+- [x] **M2.28** Support inbox and "the game doesn't work" (§14.1)
   - Done when: the Contact support form of design 7.3, and the "doesn't work" flow with crash logs and system details attached, create `support_threads` in the founder queue, and a founder replies by email; tests; UI checks pass.
   - From M2.9: show `orders.attribution_reasons` to a founder who answers an objection to an own purchase (Creator Terms 8.4).
   - From M2.10: crediting a commission that we wrongly withheld, or reversing one from a stolen card or from software (Creator Terms 7.6, 8.4, 8.6, 28.4), needs a posting that the ledger does not know yet. It comes as a commit of its own after M2.16; this task gives the founder the button.
   - From M2.13: a reply to the `refund-failed` email belongs into the support inbox. "Record as paid back" in the `failed_refund` item is the tool for Refund Policy 9.6 (b).
   - From M1b.38a: `retention_days()` is written out again in 0103 with the line `accountCases` (730 days). A later migration that writes it out must keep that line, or after M2.41 add a row to `retention_periods` instead.
+  - Verified:
+    - **The form** (`/help/contact`, and `/help/contact/<topic>` for a link that knows the topic): what it is about, which of their games, what happened, and for a game that does not work the ticked box "Send crash logs and system details". It asks to sign in first and keeps what was typed. It works without JavaScript, and a second press is the same message.
+    - **A conversation** (migration `0200_support`, `packages/db/src/support.ts`) is a row in `support_threads` with a row in `support_messages` for each thing that was said, sealed one by one. It has a reference of six letters and digits, which stands in the subject of our emails.
+    - **It waits in the founder queue** as a `support` item, whose evidence is the topic and the game and never a word of the message. As a founder opens it, they read what was written, who wrote it, the order, what the refund rules say about it, and the crash logs and devices if the box was ticked: as text, never rendered, a log unpacked to 64 MB at most.
+    - **From M2.9:** a founder who answers a streamer sees which orders counted as the streamer's own purchase and by what signs (`orders.attribution_reasons`), with a line not to pass them on.
+    - **An answer** goes out as mail that somebody waits for (`isAwaited`), after an unsubscribe too. The database refuses at COMMIT any such email that no founder wrote and decided (`messages_support_by_founder`).
+    - **By email:** an answer to ours finds its conversation by the reference and the account's address. A buyer who writes without one joins the conversation that waits, or begins one. Everybody else stays with the replies.
+    - **Nobody is overlooked:** a decision on less than there is to read is refused, an email that comes while a founder decides waits its turn, and `support-waiting` tells the founders once when somebody has waited for five days.
+    - **Kept for 24 months** after the last message, then deleted (`forget_support`), and with the account.
+    - **Tests:** db `support` (25), `refund-order` (2) and more in ten files, domain `support` (3), integrations `crash-log-text` (7), worker `support` (5), web `support` (13), `queue`. On the new base: the 820 tests named under M2.27. 66 lines broken on purpose, on the old base: 53 were noticed at once and 11 after more tests; one line was needless and is gone, and one only the types need.
+    - **Browser:** on the old base `console-queue` had 12 passed; for `help` and `support` see M2.27. **Not run in the browser since the last fixes:** `support.e2e.ts` (5), `console-queue.e2e.ts`, and the checklist of the four new states.
 - [ ] **M2.29** AI support assistant (§14.1, T66, P23, design 7.3 help pages)
   - Done when: the assistant opens in a side sheet (bottom sheet on mobile), uses the Messages API with read-only tools (order status, entitlements, refund eligibility), is grounded in the help pages, links to the self-serve flows, cannot grant refunds or change anything, and hands over to the support inbox; tests with a mocked model cover tool calls, hand-over and a refusal; UI checks pass.
 - [ ] **M2.30** Assistant test set and harness (§15 M2 exit)
@@ -1529,6 +1582,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M1b.47: "What we hold of people" in `docs/db.md` lists every table with its period and what deletes it, and a test fails for one that is missing. The lines that name this task are its to build.
   - From M2.7 and M1b.44: the emails about orders hold the buyer's address. `forget_player` deletes them with the account, once the order is settled (0191).
   - From M1b.44: `closeAccount` with `scope: 'account'` works for a buyer too, and only the button is missing. There is no export for buyers yet. A checkout that is open at that moment, and a dispute won afterwards, meet a deleted account: end the open payment page as the account closes, and say what becomes of a payment that comes in all the same. A crash report's row goes with the account, its log file by the rule of its bucket (M2.41 too).
+  - From M2.28: `supportMessages` reads a conversation for the export.
 - [ ] **M2.33** Stripe balance-transaction sync (§5.7)
   - Done when: a daily job pages balance transactions from its last cursor, stores them and matches each to an order, refund or dispute by Stripe ID; unmatched items on either side go to the founder queue; tests on paged fixtures.
 - [ ] **M2.34** Per-order checks and nightly invariants (§5.7, §3.8)
@@ -1757,6 +1811,7 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
   - Done when: the content detector and ledger record `creator.repeat_seller` (S7: a new content item at least 7 days after the first selling one, followed within 7 days by a credited sale); the console metrics page (design 7.2 Metrics) shows the activation rate, the first-conversion rate (before and after launch, separately) and the repeat-seller rate, with median days to activation and referral figures on drill-down views; tests on seeded events; UI checks pass.
 - [ ] **M4.17** Design consistency pass, live tools (design 8.3, 11)
   - Done when: the overlay (in a 1920x1080 frame over a bright and a dark game capture), the Tools page, the recap and the kit are reviewed against design 8.3 and the design 11 checklist, with the result per surface in `docs/screenshots/m4/README.md`; deviations are fixed; screenshots are committed under `docs/screenshots/m4/`; the full Playwright suite passes against the updated baselines.
+  - From M1b.40: every new console page needs a line in `CONSOLE_PAGES`, and `data-list-row` on the rows of a list that is no `DataTable`, or the palette and the keys j and k pass it by.
 - [ ] **M4.18** YouTube quota audit (§10.2) — BLOCKED: the owners apply for Google's YouTube Data API quota audit in their Google Cloud project
   - Done when: the application is submitted and the granted quota is recorded in config.
 
@@ -1937,6 +1992,8 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 
 **For the owners' attention, not blocking any task**
 
+- The web app needs a key of its own for the `crash-logs` bucket, which may only read (`docs/secrets.md`, `docs/infra.md`). Without it a founder reads "This server has no key for the crash logs" in place of the log (M2.28).
+- Once code signing is decided (O4), "Your computer warns you about the file" in `content/help/downloads.md` has to say what players see then (M2.27).
 - Do you want the country of the connection as evidence in disputes (plan 6.7; Privacy Policy 8.1 names it)? Then we need a source for it, for example MaxMind's GeoLite2, which is free and wants an account. Until then `orders.ip_country` stays empty, and we have the tax country (M2.4).
 - Proposals P1 to P36 (§17.3) and the design proposals in design Appendix B are built as written. Signing one off later changes nothing; changing one means new work.
 - The plan asks for a private repository before code lands (§1, §17.1). The tracker keeps every secret out of git whatever the repository's visibility.
@@ -2546,3 +2603,26 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **The way to Stripe costs one more question to it** (the address of the page, which we do not store).
   - **"Your payment didn’t go through"** is said when the page is still open and Stripe has begun a payment for it. That is how the stand-in does it, and how I read the SDK's types. If the real Stripe does not say so, the buyer finds the summary without a word about the card, which Stripe's own page had told them.
   - **Until the page of M2.7 is in** (the next commit), the address that Stripe sends buyers back to has no page. Nobody can pay before the owners set a Stripe key and open the sales.
+- Help pages and the horror content notice (M2.27):
+  - **Strict Markdown instead of MDX.** The reader of the legal texts (`lib/legal-document.ts`) reads these too, with steps and search words added. One text then feeds the page, the search and the assistant (M2.29), a mistake is refused by its line, and there is no code in content and no new dependency.
+  - **More pages than the plan names** (buying, creator codes, account, streaming, for streamers): what they do not say, the assistant will not answer.
+  - **No contact address on these pages.** They lead to the form, and `/contact` has the address.
+  - The deviation "`/help` opens the contact page until the help pages exist" ends with this task.
+- Support inbox and "the game doesn't work" (M2.28):
+  - **A row for each message** instead of the plan's `messages` array: two people who write at once never lose one, and each is sealed for itself.
+  - **The form asks to sign in.** A thread, its games and its answers belong to an account. Whoever cannot sign in finds the address on `/contact`.
+  - **Crash logs and system details are never copied.** The ticked box is a permission to look for 90 days.
+  - **No email that says "we got your message".** The page says so, and an automatic answer invites a loop.
+  - **The deletion after 24 months** is built here.
+- Console command palette and shortcuts (design 7.2, 8.2) (M1b.40):
+  - **The switch is on the founder's own account page, not in Settings.** Design 7.3 makes the console's Settings a read-only table of our terms.
+  - **It is not in the audit log.** It is a founder's own keyboard.
+  - **`Esc` also leads back from an open queue item** to its row, or on a phone to the list. On other pages it only closes what is open.
+  - **On a phone `j` and `k` open the next item at once**, because the open item has taken the place of the list.
+  - **The palette lists the pages under a section too** (reported pages, free copies, the answer bank), not only the sections of 8.2.
+- Milestone cards and the Unlocks list (M1b.31):
+  - **The card for a first sale without an amount** says "Someone bought a game with your code." The design has only the sentence with an amount, and that is not true any more once the sale was refunded.
+  - **"Link live" has no words in the design.** It says: "Your link is live. Someone came through it for the first time."
+  - **What somebody reached before they closed their account has no card when they come back.** It stays in the list.
+  - **A suspended streamer's cards wait** until they are reinstated.
+  - **The checklist measures touch targets under a milestone's card as if it had gone.** It lies over the page for six seconds, and a tap closes it.

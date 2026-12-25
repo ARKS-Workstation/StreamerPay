@@ -4,3 +4,9 @@
  * in `playwright.config.ts`.
  */
 export const CHANGES_GAMES = '@changes-games';
+
+/**
+ * The tag of a check that puts something in the founder queue and needs it to stay there. There is one
+ * queue, and the checks of its page empty it before each of theirs, so these run with those above.
+ */
+export const NEEDS_QUEUE = '@needs-queue';

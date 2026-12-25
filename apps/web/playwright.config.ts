@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 import { serverEnvironment } from './e2e/support/server-env';
-import { CHANGES_GAMES } from './e2e/support/tags';
+import { CHANGES_GAMES, NEEDS_QUEUE } from './e2e/support/tags';
 
 /**
  * UI checks (design 12.7) against the dev server, where the `/dev/...` previews exist. The server
@@ -11,14 +11,15 @@ import { CHANGES_GAMES } from './e2e/support/tags';
  *
  * The status-banner checks change a setting every layout reads, so they run as their own project
  * after the others, where the banner they show cannot land in another check's page. So do checks
- * that change a game (`games`): there are only three, and every store page shows them. Screenshots
- * (`visual`) run in a Chromium set up to draw the same pixels on any machine.
+ * that change a game (`games`): there are only three, and every store page shows them. With those run
+ * the ones that need the founder queue to themselves. Screenshots (`visual`) run in a Chromium set up
+ * to draw the same pixels on any machine.
  */
 // E2E_PORT lets several checkouts run their checks side by side, 100 apart (the stand-ins use
 // port + 50 to + 55).
 const port = Number(process.env.E2E_PORT ?? 3100);
 const shared = { browserName: 'chromium' } as const;
-const changesGames = new RegExp(CHANGES_GAMES);
+const oneAtATime = new RegExp(`${CHANGES_GAMES}|${NEEDS_QUEUE}`);
 
 export default defineConfig({
   testDir: './e2e',
@@ -42,14 +43,14 @@ export default defineConfig({
         '**/signups.e2e.ts',
         '**/visual.e2e.ts',
       ],
-      grepInvert: changesGames,
+      grepInvert: oneAtATime,
       dependencies: ['checklist'],
     },
-    // One at a time: two of them may change the same game.
+    // One at a time: two of them may change the same game, or empty the same queue.
     {
       name: 'games',
       use: shared,
-      grep: changesGames,
+      grep: oneAtATime,
       workers: 1,
       dependencies: ['chromium'],
     },
