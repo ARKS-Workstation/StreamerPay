@@ -37,7 +37,10 @@ export async function dueFollowerCounts(
   return due.map(({ id }) => id);
 }
 
-/** What a platform said at `at`: the followers of each channel, null when it keeps them to itself. */
+/**
+ * What a platform said at `at`: the followers of each channel, null when it keeps them to itself. A
+ * channel that is being changed is passed over: the next look says it again.
+ */
 export async function recordFollowers(
   sql: Sql,
   {
@@ -52,10 +55,17 @@ export async function recordFollowers(
 ): Promise<void> {
   if (channels.length === 0) return;
   await sql`
-    UPDATE channels ch SET followers = told.followers, followers_at = ${at}
-    FROM unnest(${channels.map(({ id }) => id)}::text[],
-                ${channels.map(({ followers }) => followers)}::int[]) AS told (id, followers)
-    WHERE ch.platform = ${platform} AND ch.platform_channel_id = told.id
+    WITH free AS (
+      SELECT ch.id, told.followers
+      FROM channels ch
+      JOIN unnest(${channels.map(({ id }) => id)}::text[],
+                  ${channels.map(({ followers }) => followers)}::int[]) AS told (id, followers)
+        ON told.id = ch.platform_channel_id
+      WHERE ch.platform = ${platform}
+      FOR NO KEY UPDATE OF ch SKIP LOCKED
+    )
+    UPDATE channels ch SET followers = free.followers, followers_at = ${at}
+    FROM free WHERE ch.id = free.id
   `;
 }
 

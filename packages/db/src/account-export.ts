@@ -42,6 +42,8 @@ export interface CreatorExport {
     name: string | null;
     displayName: string | null;
     picture: string | null;
+    /** On Twitch, or subscribers on YouTube, when it last told us. */
+    followers: number | null;
     provedAt: Date;
   }[];
   content: {
@@ -53,6 +55,7 @@ export interface CreatorExport {
       game: string | null;
       startedAt: Date;
       endedAt: Date | null;
+      averageViewers: number | null;
       gameLink: string;
     }[];
     videos: {
@@ -168,7 +171,7 @@ export async function exportCreator(
       `,
       channels: await tx<CreatorExport['channels']>`
         SELECT platform, platform_channel_id AS id, login AS name, display_name AS "displayName",
-               avatar_url AS picture, verified_at AS "provedAt"
+               avatar_url AS picture, followers, verified_at AS "provedAt"
         FROM channels WHERE creator_id = ${creatorId} ORDER BY verified_at, id
       `,
       content: {
@@ -178,7 +181,8 @@ export async function exportCreator(
         `,
         streams: await tx<CreatorExport['content']['streams']>`
           SELECT s.platform, s.platform_stream_id AS id, s.title, g.title AS game,
-                 s.started_at AS "startedAt", s.ended_at AS "endedAt", s.link_status AS "gameLink"
+                 s.started_at AS "startedAt", s.ended_at AS "endedAt", s.link_status AS "gameLink",
+                 round(s.viewers_seen::numeric / nullif(s.viewer_looks, 0))::int AS "averageViewers"
           FROM streams s LEFT JOIN games g ON g.id = s.game_id
           WHERE s.creator_id = ${creatorId} ORDER BY s.started_at, s.id
         `,

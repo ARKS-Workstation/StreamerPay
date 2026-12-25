@@ -242,11 +242,15 @@
         "avatar_url text",
         "login text",
         "tier_due_at timestamptz default now()",
-        "tier_waiting_since timestamptz"
+        "tier_waiting_since timestamptz",
+        "followers int4",
+        "followers_at timestamptz"
       ],
       "constraints": [
         "channels_avatar_url_check: CHECK ((avatar_url ~ '^https?://'::text))",
         "channels_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "channels_followers_check: CHECK ((followers >= 0))",
+        "channels_followers_told: CHECK (((followers IS NULL) OR (followers_at IS NOT NULL)))",
         "channels_login: CHECK (((login IS NULL) OR ((platform = 'twitch'::text) AND (login ~ '^[a-z0-9_]{1,25}$'::text))))",
         "channels_pkey: PRIMARY KEY (id)",
         "channels_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
@@ -453,7 +457,8 @@
         "shortcuts bool not null default true",
         "streamer_safe bool not null default false",
         "streamer_safe_auto bool not null default true",
-        "updated_at timestamptz not null default now()"
+        "updated_at timestamptz not null default now()",
+        "call_offer bool not null default true"
       ],
       "constraints": [
         "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
@@ -2257,7 +2262,9 @@
         "link_status text not null default 'unknown'::text",
         "refreshed_at timestamptz not null default now()",
         "platform_channel_id text not null",
-        "link_status_at timestamptz"
+        "link_status_at timestamptz",
+        "viewers_seen int8 not null default 0",
+        "viewer_looks int4 not null default 0"
       ],
       "constraints": [
         "streams_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
@@ -2269,7 +2276,10 @@
         "streams_platform_channel_id_check: CHECK ((platform_channel_id <> ''::text))",
         "streams_platform_check: CHECK ((platform = 'twitch'::text))",
         "streams_platform_platform_stream_id_key: UNIQUE (platform, platform_stream_id)",
-        "streams_platform_stream_id_check: CHECK ((platform_stream_id <> ''::text))"
+        "streams_platform_stream_id_check: CHECK ((platform_stream_id <> ''::text))",
+        "streams_viewer_looks_check: CHECK ((viewer_looks >= 0))",
+        "streams_viewers_seen: CHECK (((viewer_looks > 0) OR (viewers_seen = 0)))",
+        "streams_viewers_seen_check: CHECK ((viewers_seen >= 0))"
       ],
       "indexes": [
         "CREATE INDEX streams_creator ON public.streams USING btree (creator_id, started_at)",

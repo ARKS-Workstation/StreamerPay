@@ -261,7 +261,7 @@ describe('YouTube uploads (plan 10.2)', () => {
       {
         ...{ id: ID, title: 'Maya Plays', handle: 'mayaplays', description: '' },
         ...{ avatarUrl: 'https://yt3.ggpht.com/fixture=s240', uploads: 'UU_x5XG1OV2P6uZZ5FSM9Ttw' },
-        createdAt: new Date('2019-05-02T09:30:00Z'),
+        ...{ createdAt: new Date('2019-05-02T09:30:00Z'), subscribers: 120 },
       },
     ]);
     expect(youTube.calls).toEqual([`channels.list ${ID},${OTHER}`]);
@@ -270,6 +270,18 @@ describe('YouTube uploads (plan 10.2)', () => {
     expect((await api.channels(ids)).map(({ id }) => id)).toEqual(ids);
     expect(youTube.calls).toHaveLength(3);
     expect(await api.channels([])).toEqual([]);
+  });
+
+  it('gives the number of subscribers, unless the channel keeps it to itself', async () => {
+    const { youTube, api } = world();
+    const subscribers = async (number: number | null) => {
+      youTube.channels.set(ID, { subscribers: number });
+      return (await api.channels([ID]))[0]?.subscribers;
+    };
+    expect(await subscribers(1240)).toBe(1240);
+    expect(await subscribers(0)).toBe(0);
+    // YouTube says 0 for these, and that it is hidden.
+    expect(await subscribers(null)).toBeNull();
   });
 
   it('lists the latest uploads that everyone can see, newest first, in one call', async () => {

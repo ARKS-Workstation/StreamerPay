@@ -2,6 +2,7 @@ import { YOUTUBE_REFRESH_DAYS } from '@sp/config';
 import {
   agedChannels,
   agedVideos,
+  recordFollowers,
   recordVideo,
   refreshChannel,
   videoGone,
@@ -100,6 +101,8 @@ export async function refreshYouTube(
       const face = { channelId: id, displayName: title, avatarUrl: channelAvatarUrl(avatarUrl) };
       await refreshChannel(sql, face, at);
     }
+    const subscribers = shown.map(({ id, subscribers: followers }) => ({ id, followers }));
+    await recordFollowers(sql, { platform: 'youtube', channels: subscribers, at });
     result.channels += shown.length;
     result.channelsNotShown += lot.length - shown.length;
   });

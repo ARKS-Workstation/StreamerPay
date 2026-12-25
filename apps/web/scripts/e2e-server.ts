@@ -218,6 +218,7 @@ const next = spawn(
       YOUTUBE_API_KEY: MOCK_YOUTUBE_KEY,
       YOUTUBE_API_ORIGIN: youtube.origin,
       ASSETS_ORIGIN: assets.origin,
+      FOUNDER_CALL_URL: 'https://calls.example.com/founder',
       E2E_LOCAL_ASSETS: '1',
       E2E_NO_DEV_BADGE: '1',
       TURNSTILE_SITE_KEY: MOCK_TURNSTILE.siteKey,

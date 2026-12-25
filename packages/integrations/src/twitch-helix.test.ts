@@ -343,8 +343,28 @@ describe('Get Videos (plan 9.2)', () => {
   });
 });
 
+describe('Get Channel Followers (P35)', () => {
+  it('says how many follow a channel, and nothing about who', async () => {
+    const t = twitch([HELIX.followers]);
+    expect(await t.client.followers('141981764')).toBe(1240);
+    expect(t.calls().map(({ url }) => url.toString())).toEqual([
+      'https://api.twitch.tv/helix/channels/followers?broadcaster_id=141981764&first=1',
+    ]);
+  });
+
+  it('takes nothing for a number that is none, and no ID that is not one', async () => {
+    for (const total of [undefined, null, '1240', -1, 12.5]) {
+      const t = twitch([{ ...HELIX.followers, body: { total, data: [], pagination: {} } }]);
+      await expect(t.client.followers('141981764'), String(total)).rejects.toThrow(/no number/);
+    }
+    const t = twitch([HELIX.followers]);
+    await expect(t.client.followers('1&first=9')).rejects.toBeInstanceOf(TypeError);
+    expect(t.calls()).toEqual([]);
+  });
+});
+
 describe('Get Streams (T43)', () => {
-  it('says which of the given channels are live, with category, title and start', async () => {
+  it('says which of the given channels are live, with category, title, start and viewers', async () => {
     const t = twitch([HELIX.streamsByUser]);
     expect(await t.client.streamsByUser(['141981764', '98765'])).toEqual([
       {
@@ -353,8 +373,18 @@ describe('Get Streams (T43)', () => {
         gameId: '900001',
         title: 'Night one, lights off',
         startedAt: new Date('2026-12-24T18:04:21Z'),
+        viewers: 312,
       },
     ]);
+  });
+
+  it('gives a stream without its viewers when Twitch does not say how many there are', async () => {
+    const [stream] = HELIX.streamsByUser.body.data;
+    for (const viewer_count of [undefined, '312', -1]) {
+      const body = { data: [{ ...stream, viewer_count }], pagination: {} };
+      const t = twitch([{ ...HELIX.streamsByUser, body }]);
+      expect(await t.client.streamsByUser(['141981764'])).toMatchObject([{ viewers: null }]);
+    }
   });
 
   it('gives an empty list while Twitch has nothing yet', async () => {
