@@ -363,6 +363,27 @@ export async function assistantOrders(
   });
 }
 
+/** A game somebody has, as the assistant is told about it. */
+export interface AssistantGame {
+  game: string;
+  kind: 'purchase' | 'creator' | 'playtest' | 'review';
+  /** On hold, for example while a payment is in dispute. */
+  onHold: boolean;
+  /** How many devices it is active on. */
+  devices: number;
+}
+
+/** The games that somebody has now. */
+export const assistantGames = (sql: Sql, userId: string): Promise<AssistantGame[]> => sql<
+  AssistantGame[]
+>`
+  SELECT g.title AS game, e.kind, e.status = 'suspended' AS "onHold",
+         (SELECT count(*)::int FROM devices d WHERE d.entitlement_id = e.id) AS devices
+  FROM entitlements e JOIN games g ON g.id = e.game_id
+  WHERE e.user_id = ${userId} AND e.status <> 'revoked'
+  ORDER BY e.created_at DESC, e.id DESC LIMIT 20
+`;
+
 /** What the refund rules say about an order, in words that give away nothing else. */
 export async function assistantRefund(
   sql: Sql,

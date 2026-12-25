@@ -893,6 +893,7 @@ export { forgetSupport } from './forgetting';
 export {
   askAssistant,
   assistantCost,
+  assistantGames,
   assistantOrders,
   assistantRefund,
   assistantSpent,
@@ -900,6 +901,7 @@ export {
   endAssistantQuestion,
   type AskedAssistant,
   type AssistantEnd,
+  type AssistantGame,
   type AssistantOrder,
   type AssistantTalk,
   type AssistantTurn,

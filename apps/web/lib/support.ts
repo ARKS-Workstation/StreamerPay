@@ -151,7 +151,7 @@ const message = z.strictObject({
 });
 
 /** Something that can be seen. */
-const SHOWS = /[^\s\p{Default_Ignorable_Code_Point}]/u;
+export const SHOWS = /[^\s\p{Default_Ignorable_Code_Point}]/u;
 
 /** Four bytes a character at the most, and the rest of the form. */
 const BODY_MAX = 4 * (SUPPORT_MESSAGE_MAX + 1_000) + 2_000;

@@ -88,6 +88,12 @@ export const ROUTE_LIMITS = {
   },
   'crash.licensed': { account: { limit: 30, windowSeconds: 3600 } },
   // A message to support (14.1). Each new one is an item for the founders to read.
+  // A question to the AI assistant (14.1). What a person and everybody may ask in a day is counted
+  // with the questions themselves (`ASSISTANT`); this only slows a script down.
+  'assistant.ask': {
+    ip: { limit: 60, windowSeconds: 900 },
+    account: { limit: 10, windowSeconds: 60 },
+  },
   'support.send': {
     ip: { limit: 30, windowSeconds: 86_400 },
     account: { limit: 10, windowSeconds: 86_400 },

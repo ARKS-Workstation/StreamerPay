@@ -304,7 +304,8 @@ export function plainLines(block: Block, values: ReadonlyMap<string, string>): s
         .map((part) => {
           if (part.kind !== 'slot') return part.text;
           // The table is each game's own, and a search finds its section by other words.
-          return part.name === REQUIREMENTS_SLOT ? '' : helpValue(values, part.name);
+          if (part.name === REQUIREMENTS_SLOT) return values.get(part.name) ?? '';
+          return helpValue(values, part.name);
         })
         .join(''),
     );
