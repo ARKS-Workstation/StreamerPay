@@ -30,6 +30,7 @@ export {
   buildObjectKey,
   buildType,
   buildTypes,
+  checkStoredManifest,
   isBuildObjectKey,
   loadReleaseKeys,
   manifestObjectKey,
@@ -40,5 +41,7 @@ export {
   type RegisteredRelease,
   type ReleaseKeys,
   type ReleaseListing,
+  type ReleaseProblem,
   type ReleaseRegistration,
+  type StoredManifest,
 } from './releases';

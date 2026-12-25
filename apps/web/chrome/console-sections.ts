@@ -22,11 +22,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     what: 'Profile, tier, codes, channels, referral with the correction form, notes, pause and suspend.',
     ready: { href: '/console/creators/pages', label: 'Reported pages' },
   },
-  releases: {
-    label: 'Releases',
-    arrives: 'M3a.15',
-    what: 'Builds uploaded by the release tool: publish to stable, playtest or early, mark required, roll back.',
-  },
   disputes: {
     label: 'Disputes',
     arrives: 'M2.15',
