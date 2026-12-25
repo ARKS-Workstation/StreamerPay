@@ -309,6 +309,7 @@ export function worldSuite(
         expect(second.body.refresh_token).not.toBe(lost.body.refresh_token);
         expect((await renew(game, second.body.refresh_token)).said).toBe('200');
         // Now somebody uses a token that was replaced, so somebody has a copy. All of them end.
+        expect((await renew(game, old)).said).toBe('400 refresh_token_reused');
         expect((await renew(game, old)).said).toBe('400 invalid_grant');
         expect((await renew(game, second.body.refresh_token)).said).toBe('400 invalid_grant');
         expect((await game.ask('getManifest', WINDOWS)).said).toBe('401 licence_revoked');
@@ -319,7 +320,7 @@ export function worldSuite(
         const [one, two] = [await renew(game), await renew(game)];
         expect((await renew(game, one.body.refresh_token)).said).toBe('200');
         // From here on the other one counts as a copy.
-        expect((await renew(game, two.body.refresh_token)).said).toBe('400 invalid_grant');
+        expect((await renew(game, two.body.refresh_token)).said).toBe('400 refresh_token_reused');
       });
 
       it('takes a refresh token only from its own install, and only its own', async () => {
@@ -341,6 +342,20 @@ export function worldSuite(
         await another.activate();
         await next.endLicence();
         expect((await renew(another)).said).toBe('403 licence_ended');
+        // The refund did not get through.
+        await next.restoreLicence();
+        expect((await renew(another)).said).toBe('200');
+      });
+
+      it('gives the place back when a copy of a token was used', async () => {
+        const { world, game } = await activated();
+        const old = game.refreshToken;
+        await renew(game, (await renew(game)).body.refresh_token);
+        expect((await renew(game, old)).said).toBe('400 refresh_token_reused');
+        for (let more = 0; more < 3; more += 1) await game.beside();
+        const fourth = new Caller(world);
+        const codes = (await fourth.ask('createDeviceCode', { body: fourth.wantsCode() })).body;
+        await expect(world.approve(codes.user_code)).rejects.toThrow();
       });
 
       it('ends the tokens of an earlier activation of the same install', async () => {

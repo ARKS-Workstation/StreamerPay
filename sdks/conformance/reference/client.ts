@@ -26,7 +26,7 @@ export class GameClient {
   constructor(config: GameConfig, engine: Engine) {
     const background = this.#background;
     const store = new Store(engine);
-    const licence = new Licence(config, engine, background);
+    const licence = new Licence(config, engine, background, () => this.#playtime.playing);
     this.#licence = licence;
     this.#updates = new Updates(config, engine, background, licence, store);
     this.#playtime = new Playtime(config, engine, background, licence, store);
@@ -98,7 +98,7 @@ export class GameClient {
 
   /** What the player sees. */
   screen(): Omit<Screen, 'opened'> {
-    const { claims, eula, userCode, goOnline } = this.#licence;
+    const { claims, eula, userCode, goOnline, over } = this.#licence;
     const badge = this.#badge.shown(this.#playtime.playing);
     return {
       may_play: this.mayPlay,
@@ -106,6 +106,7 @@ export class GameClient {
       eula,
       activation: userCode,
       go_online: goOnline,
+      licence_over: over,
       update: this.#updates.offer,
       asks_for_crash_log: this.#crashes.asks,
       badge: badge && { text: badge.text, tag: badge.tag, flashed: this.#badge.takeFlash() },

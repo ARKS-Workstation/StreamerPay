@@ -24,7 +24,7 @@ type Step =
       devices: DeviceView[];
       error?: string;
     }
-  | { at: 'no_copy'; activation: ActivationView; finish: string | null }
+  | { at: 'no_copy'; activation: ActivationView; finish: string | null; limited: boolean }
   | { at: 'other_account' }
   | { at: 'on_hold'; activation: ActivationView }
   | { at: 'approved' }
@@ -119,7 +119,7 @@ export function Activation({
         setStep({ at: 'devices', activation, limit: reply.limit, devices: reply.devices });
         return;
       case 'no_copy':
-        setStep({ at: 'no_copy', activation, finish: reply.finish });
+        setStep({ at: 'no_copy', activation, finish: reply.finish, limited: reply.limited });
         return;
       case 'on_hold':
         setStep({ at: 'on_hold', activation });
@@ -300,14 +300,17 @@ export function Activation({
     }
 
     case 'no_copy': {
-      const { activation, finish } = step;
+      const { activation, finish, limited } = step;
+      const elsewhere = 'Sign in with the account that has it, then type the code again.';
       return (
         <section className={styles.step} aria-labelledby="activate-title">
           {title(`This account doesn’t have ${activation.game}`)}
           <p className={`t-body ${styles.quiet}`}>
             {finish
-              ? 'Your sign-up isn’t finished, and your free copy comes with its last step.'
-              : 'Sign in with the account that has it, then type the code again.'}
+              ? 'Your sign-up isn’t finished. Free copies come after its last step, for channels on the full tier.'
+              : limited
+                ? `Free copies come with the full tier, and your channel isn’t there yet. ${elsewhere}`
+                : elsewhere}
           </p>
           <div className={styles.actions}>
             {finish ? (

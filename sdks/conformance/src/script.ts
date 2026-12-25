@@ -41,6 +41,7 @@ export const MOCK_COMMANDS = {
   turn_down: command('Turn it down.', { user_code: UserCode }),
   remove_device: command('Remove the device from the licence.', {}),
   end_licence: command('End the licence, as a refund does.', {}),
+  restore_licence: command('Bring it back, as when the bank sends the refund back.', {}),
   change_eula: command('Bring another licence agreement (EULA) into force.', {
     version: EulaVersion,
   }),
@@ -157,6 +158,7 @@ const HANDLERS: {
   turn_down: ({ world }, { user_code }) => world.turnDown(user_code),
   remove_device: ({ world }) => world.removeDevice(),
   end_licence: ({ world }) => world.endLicence(),
+  restore_licence: ({ world }) => world.restoreLicence(),
   change_eula: ({ world }, { version }) => world.changeEula(version),
   publish: ({ world }, { version, manifest_seq, min_supported, required, notes }) =>
     world.publish({

@@ -75,6 +75,9 @@ The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `p
 - [ ] **Let people play without a connection.**
   - Check: quit, turn off the network and start the game: you can play. Quit, set the date of the computer 29 days ahead and start again: you can play, and the game asks you to go online once. Scenario `offline-token`.
 
+- [ ] **Say it when the licence is over, and let the player finish.** After a refund, or when somebody has removed the device, the session that is running is the last one: the next start asks for an activation. Say so in a menu, such as "This copy has ended. You can play until you quit."
+  - Check: play, and send `{"do": "end_licence"}`. Within a few minutes the menu says it, and you can play on. Quit and start again: the game asks for an activation. Then send `{"do": "restore_licence"}` and start it once more: you can play. Scenario `licence-ends`.
+
 ## 4. Licence agreement
 
 - [ ] **Show it before the code**, and let the player accept it. If you build the text into the game, take it from the address in `eula.url`, word for word.

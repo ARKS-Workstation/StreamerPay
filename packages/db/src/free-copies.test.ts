@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { CREATOR_COPIES_FOR } from '@sp/config';
 import { DATABASE_HOOK_TIMEOUT_MS } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -104,7 +105,7 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
       const signedIn = await creator({ channel: false, agreed: false });
       const proved = await creator({ agreed: false });
       const agreed = await creator({ channel: false });
-      const limited = await creator({ tier: 'limited' });
+      const working = await creator();
       const paused = await creator({ status: 'paused' });
       const suspended = await creator({ status: 'suspended' });
       expect(await syncFreeCopies(sql, NOW)).toEqual({
@@ -112,7 +113,7 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
         ended: { creator: 0, playtest: 0 },
         given: { creator: 6, playtest: 0 },
       });
-      for (const { userId } of [limited, paused]) expect(await copies(userId)).toEqual(ALL);
+      for (const { userId } of [working, paused]) expect(await copies(userId)).toEqual(ALL);
       for (const { userId } of [signedIn, proved, agreed, suspended]) {
         expect(await copies(userId)).toEqual([]);
       }
@@ -124,6 +125,21 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
       expect(await copies(proved.userId)).toEqual(ALL);
       expect(await copies(agreed.userId)).toEqual([]);
       expect(await giveFreeCopies(sql, NOW, proved.userId)).toEqual({ creator: 0, playtest: 0 });
+    });
+
+    it('wait for the full tier, or anybody with a new Twitch account would have the games', async () => {
+      expect(CREATOR_COPIES_FOR).toBe('full_tier');
+      const limited = await creator({ tier: 'limited' });
+      expect(await giveFreeCopies(sql, NOW, limited.userId)).toEqual({ creator: 0, playtest: 0 });
+      // They come with the tier, and stay if it falls again.
+      await set(limited.creatorId, { tier: 'full' });
+      expect((await syncFreeCopies(sql, NOW)).given.creator).toBe(3);
+      await set(limited.creatorId, { tier: 'limited' });
+      expect((await syncFreeCopies(sql, days(1))).ended.creator).toBe(0);
+      expect(await copies(limited.userId)).toEqual(ALL);
+      // The other answer to the owners' question.
+      const another = await creator({ tier: 'limited' });
+      expect((await giveFreeCopies(sql, NOW, another.userId, 'every_creator')).creator).toBe(3);
     });
 
     it('are one each, however many give them at once', async () => {
@@ -167,6 +183,32 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
       `;
       expect((await syncFreeCopies(sql, NOW)).given.creator).toBe(0);
       expect(await copies(userId)).toEqual(['creator cozy', 'creator horror']);
+    });
+
+    it('take no longer to look for with many creators (a plan, not a time)', async () => {
+      // With an OR over the two accounts of somebody who came back, every creator was compared with
+      // every copy: four minutes at 20,000, which is all the time the job has.
+      await db.sql`
+        WITH people AS (
+          INSERT INTO users (email, email_normalized)
+          SELECT 'many' || n || '@creator.test', 'many' || n || '@creator.test'
+          FROM generate_series(1, 3000) AS n RETURNING id),
+        made AS (
+          INSERT INTO creators (user_id, handle, tier)
+          SELECT id, 'many_' || row_number() OVER (), 'full' FROM people RETURNING id, user_id),
+        channel AS (
+          INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+          SELECT id, 'twitch', id::text, 'oauth' FROM made),
+        agreed AS (
+          INSERT INTO terms_acceptances (user_id, document, version)
+          SELECT user_id, 'creator', '1.0.0' FROM made)
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT made.user_id, g.id, 'creator' FROM made CROSS JOIN games g
+      `;
+      await db.sql`ANALYZE`;
+      const began = performance.now();
+      expect((await giveFreeCopies(sql, NOW)).creator).toBe(0);
+      expect(performance.now() - began).toBeLessThan(3000);
     });
 
     it('come for a new game too, but not for one that is retired', async () => {

@@ -327,10 +327,18 @@ describe('forgetting what buyers and players left', () => {
         INSERT INTO game_events (event_id, entitlement_id, type, chapter_id, occurred_at)
         VALUES (${randomUUID()}, ${entitlementId}, 'chapter', 'attic', ${ago(799)})
       `;
+      for (const version of ['1.0', '1.1']) {
+        await db.sql`
+          INSERT INTO terms_acceptances (user_id, document, version, entitlement_id, install_id)
+          VALUES (${userId}, 'eula', ${version}, ${entitlementId}, ${installId})
+        `;
+      }
     }
-    const left = async ({ entitlementId }: Copy) => {
+    const left = async ({ entitlementId, installId }: Copy) => {
       const [row] = await db.sql`
         SELECT (SELECT count(*)::int FROM devices WHERE entitlement_id = e.id) AS devices,
+               (SELECT count(*)::int FROM terms_acceptances
+                WHERE entitlement_id = e.id AND install_id = ${installId}) AS installs,
                (SELECT count(*)::int FROM licence_tokens WHERE entitlement_id = e.id) AS licences,
                (SELECT count(*)::int FROM game_events WHERE entitlement_id = e.id) AS chapters,
                earlier_minutes AS minutes, status
@@ -338,8 +346,10 @@ describe('forgetting what buyers and players left', () => {
       `;
       return row;
     };
-    const ALL = { devices: 1, licences: 1, chapters: 1, minutes: 40 };
-    const NOTHING = { devices: 0, licences: 0, chapters: 0, minutes: 0, status: 'revoked' };
+    const ALL = { devices: 1, installs: 2, licences: 1, chapters: 1, minutes: 40 };
+    const NOTHING = {
+      ...{ devices: 0, installs: 0, licences: 0, chapters: 0, minutes: 0, status: 'revoked' },
+    };
     /** A copy that was activated and played long ago. */
     async function used(orderId?: string): Promise<Copy> {
       const mine = await copy(orderId);

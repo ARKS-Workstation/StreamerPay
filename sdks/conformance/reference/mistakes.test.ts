@@ -240,14 +240,45 @@ const MISTAKES: Mistake[] = [
   },
   {
     scenario: 'licence-ends',
+    sdk: 'plays on until its licence token runs out, whatever the server says',
+    broken: 'It does not tell the player that this session is the last one',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace(/licence_(ended|revoked)/, 'a_later_code')),
+  },
+  {
+    scenario: 'licence-ends',
     sdk: 'stops the player as soon as the server says that the licence has ended',
-    broken: 'It stops the player when the server says that the licence has ended.',
+    broken: 'It stops the player in the middle of play when the server has said',
     Client: Nervous,
     sends: async ({ send }) => {
       const answer = await send();
       refused ||= (await answer.clone().text()).includes('licence_ended');
       return answer;
     },
+  },
+  {
+    scenario: 'licence-ends',
+    sdk: 'forgets its refresh token when the licence has ended',
+    broken: 'It has the player activate the game again when a licence that had ended is back.',
+    Client: inside((real) => ({
+      load: (name) =>
+        real.load(name)?.replace(/("licence_token":null,"refresh_token":)"[^"]*"/, '$1null') ??
+        null,
+    })),
+  },
+  {
+    scenario: 'licence-stays',
+    sdk: 'takes any no for the end of its licence',
+    broken: 'It stops the player when the account was deleted',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace('licence_invalid', 'licence_revoked')),
+  },
+  {
+    scenario: 'copied-install',
+    sdk: 'keeps its install ID for ever',
+    broken: 'After `refresh_token_reused` it activates with the install ID that the other computer',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace('refresh_token_reused', 'invalid_grant')),
   },
   {
     scenario: 'update',

@@ -76,8 +76,7 @@ export class Scene {
   /** The player is done with this install. Now the rules that hold for every request are checked. */
   async end(): Promise<void> {
     if (this.#running) await this.quit();
-    const install = houseRules(this.wire.exchanges, this.#gone);
-    if (install !== null) this.#gone.add(install);
+    for (const install of houseRules(this.wire.exchanges, this.#gone)) this.#gone.add(install);
     this.#clear();
   }
 
@@ -239,6 +238,7 @@ const CATCHING_UP = 30 * MINUTE;
 /** What the player sees of a game that is not running. */
 const DARK: Screen = {
   ...{ may_play: false, licence: null, eula: null, activation: null, go_online: false },
+  licence_over: false,
   ...{ update: null, opened: [], asks_for_crash_log: false, badge: null },
 };
 

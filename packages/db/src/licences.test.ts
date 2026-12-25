@@ -68,17 +68,24 @@ describe('licence and refresh tokens (plan 8.3, P11)', () => {
       WHERE id = ${id}
     `;
 
-  /** An activation that someone has approved, ready for the game's next poll. */
-  async function approved({ userId }: Player, installId: string = randomUUID()) {
-    const codes = await sql.begin((tx) =>
+  const askForCodes = (installId: string) =>
+    sql.begin((tx) =>
       startActivation(tx, { game: 'horror', installId, platform: 'windows', deviceName: 'PC' }),
     );
+  const waitingUnder = async (userCode: string) => {
     const [row] = await db.sql<{ id: string }[]>`
-      SELECT id FROM device_codes WHERE user_code = ${codes?.userCode ?? ''} AND status = 'pending'
+      SELECT id FROM device_codes WHERE user_code = ${userCode} AND status = 'pending'
     `;
-    expect(await approveActivation(sql, { activationId: row?.id ?? '', userId })).toEqual({
-      status: 'approved',
-    });
+    return row?.id ?? '';
+  };
+  /** An activation that waits for somebody to approve it. */
+  const started = async (installId: string) =>
+    waitingUnder((await askForCodes(installId))?.userCode ?? '');
+  /** An activation that someone has approved, ready for the game's next poll. */
+  async function approved({ userId }: Player, installId: string = randomUUID()) {
+    const codes = await askForCodes(installId);
+    const activationId = await waitingUnder(codes?.userCode ?? '');
+    expect(await approveActivation(sql, { activationId, userId })).toEqual({ status: 'approved' });
     return { deviceCode: codes?.deviceCode ?? '', installId };
   }
   const exchange = (
@@ -245,12 +252,35 @@ describe('licence and refresh tokens (plan 8.3, P11)', () => {
         expect(await statusOf(token)).toBe('revoked');
         expect(await refresh(token)).toEqual({ status: 'refused' });
       }
-      // The player's other device plays on, and this one has kept its place.
+      // The player's other device plays on. This one has given its place back: whichever of the two
+      // is activated again takes one, and perhaps under another install ID.
       expect(await statusOf(elsewhere)).toBe('active');
       expect(await refresh(elsewhere)).toMatchObject({ status: 'given' });
-      expect((await deviceOf(stolen.installId)).removed_at).toBeNull();
+      expect((await deviceOf(stolen.installId)).removed_at).not.toBeNull();
       const back = await activate(who, stolen.installId);
       expect(await refresh(back)).toMatchObject({ status: 'given' });
+    });
+
+    it('lets two computers with one install become two devices', async () => {
+      const who = await player();
+      const before = await activate(who);
+      // The new computer has a copy of everything, and goes on with it.
+      const second = given(await refresh(before));
+      const third = given(await refresh(second));
+      const old = await refresh(before);
+      expect(old).toMatchObject({ status: 'stolen' });
+      // The game on the old one takes a new install ID after that, and nobody logs anybody out.
+      const oldAgain = await activate(who);
+      expect(await refresh(third)).toEqual({ status: 'refused' });
+      const newAgain = await activate(who, before.installId);
+      expect(await statusOf(oldAgain)).toBe('active');
+      expect(await refresh(oldAgain)).toMatchObject({ status: 'given' });
+      expect(await refresh(newAgain)).toMatchObject({ status: 'given' });
+      const [places] = await db.sql<{ taken: number }[]>`
+        SELECT count(*)::int AS taken FROM devices
+        WHERE entitlement_id = ${who.entitlementId} AND removed_at IS NULL
+      `;
+      expect(places?.taken).toBe(2);
     });
 
     it('catches a thief who refreshes before the game does', async () => {
@@ -309,6 +339,105 @@ describe('licence and refresh tokens (plan 8.3, P11)', () => {
       await setStatus(sql, who.entitlementId, 'active');
       expect(await statusOf(first)).toBe('active');
       expect(await refresh(first)).toMatchObject({ status: 'given' });
+    });
+
+    describe('when the player has another copy of the game', () => {
+      /** Another copy of theirs. A creator's needs no creator here: the table does not ask. */
+      const copyOf = async ({ userId }: Player, kind: 'creator' | 'purchase' | 'review') => {
+        const [order] =
+          kind === 'purchase'
+            ? await db.sql<{ id: string }[]>`
+                INSERT INTO orders (buyer_user_id, game_id, status, list_price_cents,
+                                    discount_cents, price_cents, snapshot, tax_cents, total_cents,
+                                    fee_cents, n_cents, attribution, paid_at)
+                SELECT ${userId}, id, 'paid', 2999, 0, 2999, '{}', 0, 2999, 159, 2840, 'no_code',
+                       now()
+                FROM games WHERE slug = 'horror' RETURNING id
+              `
+            : [];
+        const [made] = await db.sql<{ id: string }[]>`
+          INSERT INTO entitlements (user_id, game_id, kind, order_id)
+          SELECT ${userId}, id, ${kind}, ${order?.id ?? null} FROM games WHERE slug = 'horror'
+          RETURNING id
+        `;
+        return made?.id ?? '';
+      };
+
+      it('goes on with that one, by the order in which copies are activated', async () => {
+        const who = await player();
+        const first = await activate(who);
+        await sql`
+          INSERT INTO terms_acceptances (user_id, document, version, entitlement_id, install_id)
+          VALUES (${who.userId}, 'eula', '1.2.0', ${who.entitlementId}, ${first.installId})
+        `;
+        const bought = await copyOf(who, 'purchase');
+        const creators = await copyOf(who, 'creator');
+        await setStatus(sql, who.entitlementId, 'revoked');
+        // The game hears of the end at any request, and then asks for the next token.
+        expect(await statusOf(first)).toBe('ended');
+        const second = given(await refresh(first));
+        expect(second).toMatchObject({
+          ...{ entitlementId: creators, kind: 'creator', installId: first.installId },
+        });
+        expect(await statusOf(second)).toBe('active');
+        await setStatus(sql, creators, 'revoked');
+        const third = given(await refresh(second));
+        expect(third).toMatchObject({ entitlementId: bought, kind: 'purchase' });
+        // It is the same device, in one place, and what was accepted on it holds for each copy.
+        const devices = await db.sql`
+          SELECT entitlement_id, removed_at FROM devices WHERE install_id = ${first.installId}
+        `;
+        expect([...devices]).toEqual([{ entitlement_id: bought, removed_at: null }]);
+        const agreed = await db.sql<{ entitlement_id: string }[]>`
+          SELECT entitlement_id FROM terms_acceptances
+          WHERE install_id = ${first.installId} AND document = 'eula'
+        `;
+        expect(agreed.map((row) => row.entitlement_id).sort()).toEqual(
+          [who.entitlementId, creators, bought].sort(),
+        );
+        await setStatus(sql, bought, 'revoked');
+        expect(await refresh(third)).toEqual({ status: 'ended' });
+      });
+
+      it('needs a place there, a copy that works, and a refresh token that does', async () => {
+        const who = await player();
+        const [first, old] = [await activate(who), await activate(who)];
+        const bought = await copyOf(who, 'purchase');
+        await setStatus(sql, who.entitlementId, 'revoked');
+        await setStatus(sql, bought, 'suspended');
+        expect(await refresh(first)).toEqual({ status: 'ended' });
+        await setStatus(sql, bought, 'active');
+        // A token that was replaced moves nothing.
+        const again = given(await refresh(old));
+        expect(await refresh(old)).toEqual({ status: 'refused' });
+        expect(again.entitlementId).toBe(bought);
+        for (let more = 0; more < 2; more += 1) await activate(who);
+        // Now it has its three.
+        expect(await refresh(first)).toEqual({ status: 'ended' });
+        const { id } = await deviceOf(old.installId);
+        await removeDevice(sql, { deviceId: id, userId: who.userId });
+        expect(given(await refresh(first)).entitlementId).toBe(bought);
+        // Nor does a stranger's copy help anybody.
+        const stranger = await player();
+        const theirs = await activate(stranger);
+        await setStatus(sql, stranger.entitlementId, 'revoked');
+        expect(await refresh(theirs)).toEqual({ status: 'ended' });
+      });
+
+      it('and never locks up with an approval for the same copies', async () => {
+        const who = await player();
+        const devices = [await activate(who), await activate(who)];
+        await copyOf(who, 'purchase');
+        const codes = await Promise.all(devices.map(({ installId }) => started(installId)));
+        await setStatus(sql, who.entitlementId, 'revoked');
+        const answers = await Promise.allSettled([
+          ...devices.map((device) => refresh(device)),
+          ...codes.map((activationId) =>
+            approveActivation(other, { activationId, userId: who.userId }),
+          ),
+        ]);
+        expect(answers.filter(({ status }) => status === 'rejected')).toEqual([]);
+      });
     });
 
     it('takes the tokens of a removed device, and only those', async () => {

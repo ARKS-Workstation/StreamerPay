@@ -26,10 +26,10 @@ const body = (change: object) => {
   const all = { game, install_id, platform, device_name, ...change };
   return request({ body: JSON.parse(JSON.stringify(all)) as unknown });
 };
-/** What the rules say about these requests, or the install ID when they say nothing. */
+/** What the rules say about these requests, or the last install ID when they say nothing. */
 const verdict = (exchanges: Exchange[], earlier: string[] = []): string | null => {
   try {
-    return houseRules(exchanges, new Set(earlier));
+    return houseRules(exchanges, new Set(earlier)).at(-1) ?? null;
   } catch (error) {
     return (error as Error).message;
   }
@@ -142,5 +142,34 @@ describe('what holds for every request', () => {
     expect(verdict([with_('7f9c24e8-3b1a-5c7d-9e52-0a6b8c4d1f30')])).toMatch(/is no random UUID/);
     expect(verdict([with_(INSTALL)], [INSTALL])).toMatch(/of an earlier install on this device/);
     expect(verdict([with_(INSTALL)], [randomUUID()])).toBe(INSTALL);
+  });
+
+  it('wants another one, once, when another computer has the same install', () => {
+    const with_ = (install_id: string) => body({ install_id });
+    const refreshed = request({
+      ...{ asked: 'refreshLicence', path: '/v1/game/token/refresh' },
+      body: { refresh_token: 'x'.repeat(16), install_id: INSTALL },
+    });
+    const reused = { ...refreshed, code: 'refresh_token_reused' };
+    const [other, third] = [randomUUID(), randomUUID()];
+    expect(verdict([with_(INSTALL), reused, with_(other)])).toBe(other);
+    expect(houseRules([with_(INSTALL), reused, with_(other)], new Set())).toEqual([INSTALL, other]);
+    for (const wrong of [
+      [with_(INSTALL), { ...refreshed, code: 'invalid_grant' }, with_(other)],
+      [with_(INSTALL), reused, with_(other), with_(third)],
+      [with_(INSTALL), reused, with_(other), with_(INSTALL)],
+    ]) {
+      expect(verdict(wrong)).toMatch(/^It changes its install ID/);
+    }
+    // What crashed before that is still that install's.
+    const crash = request({
+      ...{ asked: 'reportCrash', path: '/v1/game/crashes' },
+      body: {
+        ...{ crash_id: randomUUID(), game: 'horror', install_id: INSTALL, version: '1.2.0' },
+        ...{ platform: 'windows', occurred_at: '2027-03-01T08:00:00Z' },
+        signature_hash: 'c0'.repeat(32),
+      },
+    });
+    expect(verdict([with_(INSTALL), reused, with_(other), crash])).toBe(other);
   });
 });

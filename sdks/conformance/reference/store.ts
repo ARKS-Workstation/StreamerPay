@@ -67,13 +67,18 @@ export interface LicenceFile {
   eula: string | null;
   licence_token: string | null;
   refresh_token: string | null;
+  /** Another computer has a copy of this install, so the next activation takes a new install ID. */
+  copied: boolean;
 }
 
 /** Read anew each time: another window of the game may have renewed the licence. */
 export function readLicence(engine: Engine): LicenceFile {
   const saved = engine.load('licence');
   if (saved) return JSON.parse(saved) as LicenceFile;
-  const file = { install_id: randomUUID(), eula: null, licence_token: null, refresh_token: null };
+  const file = {
+    ...{ install_id: randomUUID(), eula: null, licence_token: null, refresh_token: null },
+    copied: false,
+  };
   engine.save('licence', JSON.stringify(file));
   return file;
 }

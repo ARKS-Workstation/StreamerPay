@@ -98,7 +98,7 @@ export class Updates {
   /** The player chose "Download". The browser gets the file, and the system checks it there. */
   download(): void {
     const { offer } = this;
-    if (!offer || !this.#latest) return;
+    if (!offer || !this.#latest || !this.#licence.holds) return;
     const { channel } = this.#latest;
     const { api, game, platform } = this.#config;
     this.#background.run(async () => {

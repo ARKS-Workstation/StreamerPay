@@ -234,6 +234,10 @@ export class MockWorld implements World {
     this.#licence.status = 'ended';
   }
 
+  async restoreLicence(): Promise<void> {
+    this.#licence.status = 'active';
+  }
+
   async changeEula(version: string): Promise<void> {
     this.#eula = eulaOf(version);
   }
@@ -424,14 +428,15 @@ export class MockWorld implements World {
       const installId = body.install_id.toLowerCase();
       const token = this.#refreshTokens.get(body.refresh_token);
       if (!token || token.installId !== installId) throw new Refusal('invalid_grant');
-      if (this.#licence.status === 'ended') throw new Refusal('licence_ended');
       if (token.revoked || this.now.getTime() >= token.until || !this.#devices.has(installId)) {
         throw new Refusal('invalid_grant');
       }
       if (token.superseded) {
         this.#endTokens(installId);
-        throw new Refusal('invalid_grant');
+        this.#devices.delete(installId);
+        throw new Refusal('refresh_token_reused');
       }
+      if (this.#licence.status === 'ended') throw new Refusal('licence_ended');
       if (!token.used) {
         for (const other of this.#refreshTokens.values()) {
           if (other !== token && other.installId === installId) other.superseded = true;

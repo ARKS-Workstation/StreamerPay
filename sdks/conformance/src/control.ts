@@ -158,6 +158,12 @@ export const Screen = Type.Object({
   go_online: Type.Boolean({
     description: 'Whether it asks the player to go online once, because the licence runs out.',
   }),
+  licence_over: Type.Boolean({
+    description:
+      'Whether it says that this licence has ended, or that the device was removed, while the ' +
+      'player finishes their session: from the next start on it asks for an activation. It says so ' +
+      'in a menu, never during play.',
+  }),
   update: nullable(
     Type.Object(
       { version: Version, required: Type.Boolean(), notes: Type.String() },

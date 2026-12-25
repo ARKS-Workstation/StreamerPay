@@ -127,7 +127,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **5.3** Both tiers have a working Code and links, and both earn exactly the same Commission, launch boost and payouts.
 
-**5.4** On the limited tier you do not get playtest builds or the "Live now" place on game pages.
+**5.4** On the limited tier you do not get free Creator copies of our Games (clause 22.1), playtest builds or the "Live now" place on game pages. A Creator copy that you have already stays yours.
 
 **5.5** You move from limited to full automatically after both of these:
 
@@ -581,7 +581,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **22.1** We may give you free access to a Game. It is your choice whether to use it, and we do not have to give it to you. There are four kinds:
 
-- (a) A Creator copy is for playing the Game on your channel. It can show the badge with your Code.
+- (a) A Creator copy is for playing the Game on your channel. It can show the badge with your Code. Creators on the full tier (clause 5.2) get one of every Game.
 - (b) A review copy is for writing or talking about the Game. It has no badge.
 - (c) A playtest build is an unfinished version before launch.
 - (d) An early build is a new version before everyone else gets it. It comes with your Creator copy.

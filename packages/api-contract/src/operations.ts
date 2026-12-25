@@ -183,19 +183,27 @@ export const GAME_OPERATIONS = {
       '- Each refresh gives a new refresh token. Store it, then forget the old one. The old one ' +
         'still works until the new one is used, so a lost answer costs nothing.',
       '- An old refresh token used after that means someone has a copy. The server then ends ' +
-        'every token of this device, and the game has to be activated again.',
+        'every token of this device and answers `refresh_token_reused`, and the game has to be ' +
+        'activated again, under a new install ID.',
       '- So read the refresh token from where it is stored right before you send it: another ' +
         'window of the game on the same device may have replaced it.',
       `- A refresh token that nobody uses for ${REFRESH_TOKEN_DAYS} days expires.`,
-      '- Any failure leaves the licence token the game already holds as it is: the player can ' +
-        'play until it expires.',
+      '- **When it is over.** `licence_ended` means that the copy was refunded or withdrawn. ' +
+        '`invalid_grant` means that the device was removed, if the licence token gets ' +
+        '`licence_revoked`. Never stop anybody in the middle of play for it: let the session that ' +
+        'is running finish, and say in a menu that the game will ask for an activation. Then ' +
+        'forget the licence token, so that the next start does.',
+      '- Any other failure leaves the licence token the game already holds as it is: the player ' +
+        'can play until it expires. So it is while a payment is disputed (`licence_suspended`), ' +
+        'after an account was deleted (`licence_invalid`, then `invalid_grant`), for a code you do ' +
+        'not know, and whenever nobody answers.',
       '- A newer EULA never stops a refresh. A player who does not accept it goes on under the ' +
         'one they accepted.',
     ].join('\n'),
     auth: 'none',
     body: TokenRefreshRequest,
     response: TokenResponse,
-    errors: ['invalid_grant', 'licence_suspended', 'licence_ended'],
+    errors: ['invalid_grant', 'refresh_token_reused', 'licence_suspended', 'licence_ended'],
     example: {
       body: { refresh_token: EXAMPLE.refresh, install_id: EXAMPLE.install },
       response: {

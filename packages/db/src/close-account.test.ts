@@ -87,8 +87,12 @@ describe('closing an account because its owner asks (M1b.44)', () => {
     await agreeToTerms(app, {
       ...{ userId: made.userId, document: 'creator', version: '1.0', now: NOW },
     });
+    await fullTier(made.creatorId);
     return { ...made, person, email: person.email };
   };
+  /** The tier with the free copies. It goes with the channel when an account closes. */
+  const fullTier = (creatorId: string) =>
+    db.sql`UPDATE creators SET tier = 'full' WHERE id = ${creatorId}`;
   const close = (userId: string, scope: ClosingScope = 'account', now = NOW) =>
     closeAccount(app, { userId, scope, now });
   const state = async (creatorId: string) => {
@@ -152,6 +156,11 @@ describe('closing an account because its owner asks (M1b.44)', () => {
     await insert('downloads', { ...entitlement, release_id: release?.id ?? '' });
     await insert('crash_reports', {
       ...{ ...install, game_id: gameId, version: '1.0.0', signature_hash: HASH },
+    });
+    // The licence agreement, accepted in the game.
+    await insert('terms_acceptances', {
+      ...{ ...entitlement, user_id: userId, install_id: install.install_id },
+      ...{ document: 'eula', version: '1.0' },
     });
     return { copy, installId: install.install_id };
   };
@@ -482,6 +491,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       // The game, its device and the address are still theirs. Their session ended.
       expect(await holding([installId])).toEqual([
         ...['crash_reports', 'device_codes', 'devices', 'licence_tokens', 'play_sessions'],
+        'terms_acceptances',
       ]);
       expect(await holding([email])).toEqual(['users']);
       expect(await holding(['kim live', 'kim.png'])).toEqual([]);
@@ -495,7 +505,8 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       // What they agreed to as a streamer went with that account, and the sign-in ID.
       const [moved] = await db.sql`
         SELECT (SELECT count(*)::int FROM terms_acceptances WHERE user_id = ${nobody}) AS agreed,
-               (SELECT count(*)::int FROM terms_acceptances WHERE user_id = ${userId}) AS left,
+               (SELECT count(*)::int FROM terms_acceptances
+                WHERE user_id = ${userId} AND document = 'creator') AS left,
                (SELECT user_id FROM oauth_identities WHERE provider_subject = ${kim.person.subject})
                  AS signs_in
       `;
@@ -597,6 +608,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await addressAfter(buyer, 1)).toBe('buys@buyer.test');
       const theirs = [
         ...['crash_reports', 'device_codes', 'devices', 'licence_tokens', 'play_sessions'],
+        'terms_acceptances',
       ];
       expect(await holding([installId])).toEqual(theirs);
       expect(await holding([buyer])).toContain('support_threads');
@@ -839,6 +851,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect((await signInCreator(app, again)).reopened).toBe(false);
       await agree(back.userId, day(41));
       expect(await usableCodes(app, [String(code)])).toHaveLength(1);
+      await fullTier(creatorId);
       expect(await giveFreeCopies(app, day(41), back.userId)).toEqual({ creator: 3, playtest: 0 });
 
       // The inviter's share: not while they were away, nor before they had agreed again.
@@ -981,6 +994,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
         await had(25.5),
         await had(26),
       ]).toEqual([true, false, true, false, true]);
+      await fullTier(kai.creatorId);
       expect(await giveFreeCopies(app, day(26), userId)).toEqual({ creator: 3, playtest: 0 });
     });
 

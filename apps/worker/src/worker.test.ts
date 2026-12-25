@@ -205,7 +205,8 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
         INSERT INTO terms_acceptances (user_id, document, version)
         SELECT id, 'creator', '1.0' FROM person
       ), creator AS (
-        INSERT INTO creators (user_id, handle) SELECT id, 'copies' FROM person RETURNING id
+        INSERT INTO creators (user_id, handle, tier)
+        SELECT id, 'copies', 'full' FROM person RETURNING id
       )
       INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
       SELECT id, 'twitch', '4417', 'oauth' FROM creator

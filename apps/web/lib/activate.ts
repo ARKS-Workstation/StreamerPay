@@ -50,8 +50,11 @@ export type ActivateAnswer =
   | { status: 'denied' }
   | { status: 'expired' }
   | { status: 'not_found' }
-  /** Nothing on this account to play it with. `finish` leads on in a sign-up that is not done. */
-  | { status: 'no_copy'; finish: string | null }
+  /**
+   * Nothing on this account to play it with. `finish` leads on in a sign-up that is not done, and
+   * `limited` is a streamer whose tier comes without free copies.
+   */
+  | { status: 'no_copy'; finish: string | null; limited: boolean }
   | { status: 'on_hold' }
   | { status: 'device_limit'; limit: number; devices: DeviceView[] }
   | { status: 'removed' }
@@ -88,6 +91,19 @@ const deviceView = ({ id, name, platform, lastSeenAt }: ActiveDevice): DeviceVie
   platform: PLATFORM[platform],
   lastSeen: lastSeenAt.toISOString(),
 });
+
+/** Whether a streamer never had free copies because of their tier (`CREATOR_COPIES_FOR`). */
+async function waitsForTier(
+  sql: postgres.Sql,
+  { creatorId, userId }: { creatorId: string; userId: string },
+): Promise<boolean> {
+  const [row] = await sql<{ waits: boolean }[]>`
+    SELECT tier = 'limited' AND NOT EXISTS (
+      SELECT FROM entitlements WHERE user_id = ${userId} AND kind = 'creator') AS waits
+    FROM creators WHERE id = ${creatorId}
+  `;
+  return row?.waits ?? false;
+}
 
 export function activateRoutes(getDeps: () => ActivateDeps = webDeps) {
   /**
@@ -144,7 +160,9 @@ export function activateRoutes(getDeps: () => ActivateDeps = webDeps) {
           case 'no_licence': {
             const creator = await currentCreator(request.headers, deps);
             const step = creator ? nextStep(creator) : DASHBOARD_PATH;
-            return { status: 'no_copy', finish: step === DASHBOARD_PATH ? null : step };
+            const finish = step === DASHBOARD_PATH ? null : step;
+            const limited = creator !== null && !finish && (await waitsForTier(deps.sql, creator));
+            return { status: 'no_copy', finish, limited };
           }
           case 'licence_suspended':
             return { status: 'on_hold' };

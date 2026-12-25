@@ -3133,14 +3133,14 @@
     "forget_closed_creator(uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=5bc8caf3872b4efdc0c80135f25d2fd6",
     "forget_downloads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=91f6e9241cc6b44bbc50d9293ef608ef",
     "forget_email_notices(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d466ef52ee95a43a6e19bb7b50167f3b",
-    "forget_gone_games(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=5881d821de6c338371b41a486f9a4d44",
+    "forget_gone_games(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e54d3b022dfea07daffb712247817423",
     "forget_launch_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=61a07dee79a00ff624ff4f90c9604be2",
     "forget_leads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=3216b3ab9b831e70f05d6015db3ac45f",
     "forget_order_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f9c8417bcc87d7a8a53f75c9f3bd5dec",
     "forget_order_traces(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=06ca61c4497d911088971a5275ec8aa1",
     "forget_payment_messages(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=2e4ae0c15f284bbf42123b02e0e70c74",
     "forget_play_sessions(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4a38396f2212435c960e8c68ae6815a7",
-    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=26352640cde690ac0f2f564161586311",
+    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d7e9509607e53a25827728528ae89804",
     "forget_queue_items(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b3071be7f9e7915584aa3bb8848813b1",
     "forget_replies(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=47bb734fe5ad0f65bb3ef7ee432f1b08",
     "forget_sightings(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e2bab3e6903a6377ca9f2e0f6de12dc4",
@@ -3834,6 +3834,7 @@
     "sp_definer UPDATE referrals(corrected_at)",
     "sp_definer UPDATE referrals(correction_reason)",
     "sp_definer UPDATE referrals(referrer_creator_id)",
+    "sp_definer UPDATE terms_acceptances(install_id)",
     "sp_definer UPDATE terms_acceptances(user_id)"
   ]
 }

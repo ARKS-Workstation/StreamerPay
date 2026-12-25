@@ -11,6 +11,7 @@ const keys = await readTestKeys();
 
 const NOTHING: Screen = {
   ...{ may_play: false, licence: null, eula: null, activation: null, go_online: false },
+  licence_over: false,
   ...{ update: null, opened: [], asks_for_crash_log: false, badge: null },
 };
 
