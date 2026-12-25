@@ -1,11 +1,28 @@
+import { createHash } from 'node:crypto';
+
 import { TypeBoxValidatorCompiler } from '@fastify/type-provider-typebox';
-import { OVERLAY_TICKET_MINUTES } from '@sp/config';
-import { overlayOfTicket, overlayOfToken, type OverlayPass } from '@sp/db';
+import { OVERLAY_ANSWER_SECONDS, OVERLAY_TICKET_MINUTES } from '@sp/config';
+import {
+  overlayOfTicket,
+  overlayOfToken,
+  overlayState,
+  type OverlayPass,
+  type OverlayState,
+} from '@sp/db';
 import { overlayTicket, readOverlayTicket, type Keyring } from '@sp/domain';
-import { TicketAnswer, TicketRequest, type OverlayPage } from '@sp/overlay';
+import {
+  EventsAnswer,
+  EventsQuery,
+  TicketAnswer,
+  TicketRequest,
+  type Alert,
+  type OverlayPage,
+} from '@sp/overlay';
+import type { FastifyReply } from 'fastify';
 import type postgres from 'postgres';
 
 import { ApiError } from './errors';
+import { keepAnswers } from './kept';
 import { rateLimited } from './rate-limit';
 import type { ApiServer } from './server';
 
@@ -15,7 +32,12 @@ export interface OverlayDeps {
   sealing: Keyring;
   page: OverlayPage;
   clock?: () => Date;
+  /** Counts the milliseconds an answer is kept for; `performance.now` unless a test sets it. */
+  elapsed?: () => number;
 }
+
+/** How many streamers' answers are kept at once: far more than will ever be live together. */
+const STREAMERS_KEPT = 20_000;
 
 /** Headers of everything under `/o`: nobody's search result, and no address given away. */
 const HEADERS = {
@@ -37,6 +59,29 @@ export function overlayScope(register: (scope: ApiServer) => void) {
   };
 }
 
+const cursorOf = (number: number): string => `c${number}`;
+
+/**
+ * Where to go on from. A cursor that has not come yet is none of this streamer's, or from before the
+ * database was restored: then it is from now on.
+ */
+const after = (since: string | undefined, last: number): number => {
+  const read = since === undefined ? last : Number(since.slice(1));
+  return read > last ? last : read;
+};
+
+/** Events of the same kind for the same game as one alert, in the order of the first of each. */
+function alertsOf(events: OverlayState['events'], from: number): Alert[] {
+  const alerts = new Map<string, Alert>();
+  for (const { number, kind, game, isTest } of events) {
+    if (number <= from) continue;
+    const same = `${kind} ${isTest} ${game}`;
+    const alert = alerts.get(same) ?? { kind, game, count: 0, test: isTest };
+    alerts.set(same, { ...alert, count: alert.count + 1 });
+  }
+  return [...alerts.values()];
+}
+
 /** The overlay's address was changed, or it never was one. */
 const closed = () => new ApiError(401, 'overlay_closed', 'This overlay address does not work.');
 
@@ -45,8 +90,24 @@ const closed = () => new ApiError(401, 'overlay_closed', 'This overlay address d
  * whose it is stands behind the `#` of its address, which no browser sends. `POST /o/ticket` takes
  * that token once, in a body, and gives a ticket for it and where the streamer wants things. A
  * ticket is good for a while and for a new one later, but only while the token it came from is.
+ *
+ * `GET /o/events` says what is new, every few seconds and to every overlay there is. So a streamer
+ * is looked up once a second at most, however many ask, and nothing else on the way needs the
+ * database: the ticket says whose it is, and the look says whether its token is still live. An answer
+ * that would say what the overlay knows already is a 304. The overlay tells us what it has by the
+ * `ETag` it got, since nothing on the way may keep an answer.
  */
-export function overlayRoutes({ sql, sealing, page, clock = () => new Date() }: OverlayDeps) {
+export function overlayRoutes({
+  sql,
+  sealing,
+  page,
+  clock = () => new Date(),
+  elapsed,
+}: OverlayDeps) {
+  const kept = keepAnswers<OverlayState>(OVERLAY_ANSWER_SECONDS, {
+    most: STREAMERS_KEPT,
+    ...(elapsed ? { clock: elapsed } : {}),
+  });
   /** Whom a request's token or ticket stands for. */
   const passOf = async ({ token, ticket }: TicketRequest, now: Date): Promise<OverlayPass> => {
     if (token !== undefined) return (await overlayOfToken(sql, token)) ?? refuse();
@@ -90,6 +151,42 @@ export function overlayRoutes({ sql, sealing, page, clock = () => new Date() }: 
           renew_after: (OVERLAY_TICKET_MINUTES * 60) / 2,
           layout: { alert: alertAt, counter: counterAt, calm, version },
         };
+      },
+    );
+
+    scope.get(
+      '/events',
+      {
+        // Every overlay asks every few seconds. The log has what goes wrong, and not each of those.
+        logLevel: 'warn',
+        schema: { querystring: EventsQuery, response: { 200: EventsAnswer } },
+      },
+      async (request, reply) => {
+        const now = clock();
+        const [, ticket = ''] = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '') ?? [];
+        const read = readOverlayTicket(sealing, ticket, now);
+        if (!read?.asks) throw closed();
+        const { creatorId, tokenId } = read;
+        const state = await kept(creatorId, () => overlayState(sql, creatorId, now));
+        if (state.tokenId !== tokenId) throw closed();
+        const { switches } = request.server;
+        if (!switches)
+          throw new Error('the overlay needs the kill switches: give buildServer them');
+        const { code, last, counter, version } = state;
+        // What comes in while alerts are paused is never shown, not even afterwards.
+        const quiet = code === null || (await switches.isPaused('overlay_alerts'));
+        const answer: EventsAnswer = {
+          cursor: cursorOf(last),
+          code,
+          alerts: quiet ? [] : alertsOf(state.events, after(request.query.since, last)),
+          counter: code === null ? null : counter,
+          layout: version,
+        };
+        const tag = `"${createHash('sha256').update(JSON.stringify(answer)).digest('base64url').slice(0, 22)}"`;
+        reply.headers({ 'cache-control': 'no-store', etag: tag });
+        if (request.headers['if-none-match'] === tag)
+          return (reply as FastifyReply).code(304).send();
+        return answer;
       },
     );
   };

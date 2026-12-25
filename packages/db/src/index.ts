@@ -15,6 +15,7 @@ export {
   dashboardSettings,
   isCreatorLive,
   saveDashboardSetting,
+  saveTimeZone,
   type DashboardSettings,
   type SeenLive,
 } from './dashboard-settings';
@@ -1064,8 +1065,13 @@ export {
   overlayAddressToken,
   overlayOfTicket,
   overlayOfToken,
+  overlayState,
   renewOverlayAddress,
+  resetOverlayCount,
+  sendTestAlert,
+  type OverlayEvent,
   type OverlayLayout,
   type OverlayPass,
   type OverlaySettings,
+  type OverlayState,
 } from './overlay';

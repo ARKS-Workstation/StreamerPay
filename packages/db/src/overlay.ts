@@ -1,13 +1,17 @@
+import { OVERLAY_FRESH_SECONDS } from '@sp/config';
 import {
   overlayToken,
   readOverlayToken,
   sameHash,
   uuidv7,
   type Keyring,
+  type OverlayAlertKind,
+  type OverlayCounter,
   type OverlayTicket,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { listStoreGames } from './games';
 import type { overlaySettings as settingsTable } from './schema/monitoring';
 
 /**
@@ -150,4 +154,133 @@ export async function overlayOfTicket(
   if (!found) return null;
   const { hash: _, ...pass } = found;
   return pass;
+}
+
+/** Something that an overlay has an alert for. */
+export interface OverlayEvent {
+  /** 1 for the streamer's first, and so on. */
+  number: number;
+  kind: OverlayAlertKind;
+  /** The game's name. */
+  game: string;
+  /** The streamer sent it, to see what it looks like. */
+  isTest: boolean;
+}
+
+/** All that an overlay can learn about its streamer at one moment. */
+export interface OverlayState {
+  /** The row of the token that is live. A ticket that came from another one is closed. */
+  tokenId: string | null;
+  /** The code that works in the store. Without one, the overlay shows nothing. */
+  code: string | null;
+  /** The version of the layout. */
+  version: number;
+  /** The number of the last event there is. */
+  last: number;
+  /** The events that are news still, the oldest first. */
+  events: OverlayEvent[];
+  counter: { kind: OverlayCounter; value: number } | null;
+}
+
+/** The most events that count as news at once: more than anybody could tell apart. */
+const EVENTS_AT_ONCE = 1000;
+
+/**
+ * What the overlays of a streamer may show now: one look at the database, whatever they show.
+ *
+ * The code is the one that the store takes, as on the badge: none while the streamer is suspended.
+ * Test alerts are shown and never counted. "This stream" is since we saw them go live, or since they
+ * pressed "Reset" if that was later. While we do not see them live, it is since their last stream
+ * ended, so that one we know nothing of counts as well.
+ */
+export async function overlayState(sql: Sql, creatorId: string, now: Date): Promise<OverlayState> {
+  const sales = (since: postgres.PendingQuery<postgres.Row[]>) => sql`
+    (SELECT count(*) FROM sale_events e
+     WHERE e.creator_id = c.id AND e.kind = 'sale' AND NOT e.is_test AND e.created_at >= ${since})
+  `;
+  const [row] = await sql<
+    (Omit<OverlayState, 'counter'> & { counting: OverlayCounter | null; value: number | null })[]
+  >`
+    SELECT t.id AS "tokenId", k.code, coalesce(s.version, ${OVERLAY_DEFAULTS.version}) AS version,
+           coalesce((SELECT max(number) FROM sale_events e WHERE e.creator_id = c.id), 0) AS last,
+           coalesce(
+             (SELECT json_agg(json_build_object(
+                       'number', e.number, 'game', g.title, 'isTest', e.is_test,
+                       'kind', CASE e.kind WHEN 'sale' THEN 'sale' ELSE 'signup' END
+                     ) ORDER BY e.number)
+              FROM (SELECT * FROM sale_events e WHERE e.creator_id = c.id
+                    ORDER BY e.number DESC LIMIT ${EVENTS_AT_ONCE}) e
+              JOIN games g ON g.id = e.game_id
+              WHERE e.created_at > ${now}::timestamptz - make_interval(secs => ${OVERLAY_FRESH_SECONDS})),
+             '[]'
+           ) AS events,
+           counts.counting,
+           (CASE counts.counting
+              WHEN 'stream' THEN ${sales(sql`coalesce(greatest(
+                (SELECT CASE WHEN bool_or(l.is_live) THEN min(l.since) FILTER (WHERE l.is_live)
+                             ELSE max(l.since) END
+                 FROM live_status l WHERE l.creator_id = c.id),
+                s.counted_from
+              ), '-infinity')`)}
+              WHEN 'today' THEN ${sales(
+                sql`date_trunc('day', ${now}::timestamptz, coalesce(d.time_zone, 'UTC'))`,
+              )}
+              WHEN 'all_time' THEN ${sales(sql`'-infinity'`)}
+              WHEN 'signups' THEN (
+                SELECT count(*)
+                FROM notify_signups n
+                JOIN creator_codes o ON o.id = n.creator_code_id AND o.creator_id = c.id
+                JOIN games g ON g.id = n.game_id AND g.status IN ('announced', 'playtest')
+                WHERE n.confirmed_at IS NOT NULL AND n.uncounted IS NULL
+              )
+            END)::int AS value
+    FROM creators c
+    LEFT JOIN overlay_tokens t ON t.creator_id = c.id AND t.revoked_at IS NULL
+    LEFT JOIN creator_codes k ON k.creator_id = c.id AND k.is_primary
+      AND c.status IN ('active', 'paused')
+    LEFT JOIN overlay_settings s ON s.creator_id = c.id
+    LEFT JOIN dashboard_settings d ON d.creator_id = c.id
+    CROSS JOIN LATERAL (
+      SELECT count(*) FILTER (WHERE status = 'on_sale') AS sold,
+             count(*) FILTER (WHERE status IN ('announced', 'playtest')) AS coming
+      FROM games
+    ) store
+    CROSS JOIN LATERAL (
+      SELECT CASE
+               WHEN s.counter = 'off' THEN NULL
+               -- Until they choose, sign-ups for as long as nothing is sold. Without a launch to
+               -- come there are none to count, whatever they chose.
+               WHEN coalesce(s.counter, CASE WHEN store.sold = 0 THEN 'signups' END) = 'signups'
+                 THEN CASE WHEN store.coming > 0 THEN 'signups' ELSE 'stream' END
+               ELSE coalesce(s.counter, 'stream')
+             END AS counting
+    ) counts
+    WHERE c.id = ${creatorId}
+  `;
+  if (!row) return { tokenId: null, code: null, version: 0, last: 0, events: [], counter: null };
+  const { counting, value, ...state } = row;
+  return { ...state, counter: counting && { kind: counting, value: value ?? 0 } };
+}
+
+/** "This stream" counts from now on (plan 9.7). */
+export async function resetOverlayCount(sql: Sql, creatorId: string, now: Date): Promise<void> {
+  await sql`
+    INSERT INTO overlay_settings (creator_id, counted_from, updated_at)
+    VALUES (${creatorId}, ${now}, ${now})
+    ON CONFLICT (creator_id) DO UPDATE
+    SET counted_from = excluded.counted_from, updated_at = excluded.updated_at
+  `;
+}
+
+/**
+ * Shows an alert marked TEST on the streamer's overlay, for the first game in the store. It counts
+ * nowhere (plan 9.7).
+ */
+export async function sendTestAlert(sql: Sql, creatorId: string, now: Date): Promise<void> {
+  const [game] = await listStoreGames(sql);
+  if (!game) throw new Error('there is no game to show an alert for');
+  await sql`
+    INSERT INTO sale_events (creator_id, game_id, kind, is_test, created_at)
+    SELECT ${creatorId}, id, 'sale', true, ${now} FROM games WHERE slug = ${game.slug}
+  `;
 }

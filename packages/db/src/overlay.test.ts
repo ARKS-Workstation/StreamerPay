@@ -12,12 +12,16 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { saveTimeZone } from './dashboard-settings';
 import { migrate } from './migrate';
 import {
   overlayAddressToken,
   overlayOfTicket,
   overlayOfToken,
+  overlayState,
   renewOverlayAddress,
+  resetOverlayCount,
+  sendTestAlert,
 } from './overlay';
 import { atOnce, seedCreator } from './test-helpers';
 
@@ -153,6 +157,229 @@ describe('the stream overlay', () => {
       expect(await overlayOfTicket(sql, ticket)).toMatchObject(ticket);
       await renew(maya);
       expect(await overlayOfTicket(sql, ticket)).toBeNull();
+    });
+  });
+
+  describe('what it can learn', () => {
+    const MINUTE = 60_000;
+    const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE);
+    /** A streamer with a code, and an address. */
+    async function withCode() {
+      const creatorId = await streamer();
+      const code = `OVERLAY_${made}`;
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO creator_codes (creator_id, code, is_primary)
+        VALUES (${creatorId}, ${code}, true) RETURNING id
+      `;
+      return { creatorId, code, codeId: row?.id ?? '' };
+    }
+    const happens = (
+      creatorId: string,
+      change: { kind?: string; game?: string; test?: boolean; at?: Date } = {},
+    ) => sql`
+      INSERT INTO sale_events (creator_id, game_id, kind, is_test, created_at)
+      SELECT ${creatorId}, id, ${change.kind ?? 'sale'}, ${change.test ?? false}, ${change.at ?? NOW}
+      FROM games WHERE slug = ${change.game ?? 'horror'}
+    `;
+    const set = (creatorId: string, change: Record<string, string | Date | boolean>) => sql`
+      INSERT INTO overlay_settings ${sql({ creator_id: creatorId, ...change })}
+      ON CONFLICT (creator_id) DO UPDATE SET ${sql(change)}
+    `;
+    const status = (slug: string, now: string) =>
+      db.sql`UPDATE games SET status = ${now} WHERE slug = ${slug}`;
+    const count = async (creatorId: string, now = NOW) =>
+      (await overlayState(sql, creatorId, now)).counter;
+
+    it('of a streamer without a sale: their code, and nothing to show', async () => {
+      const { creatorId, code } = await withCode();
+      const tokenId = readOverlayToken((await address(creatorId)) ?? '')?.id;
+      expect(await overlayState(sql, creatorId, NOW)).toEqual({
+        ...{ tokenId, code, version: 0, last: 0, events: [] },
+        counter: { kind: 'signups', value: 0 },
+      });
+      // Somebody who is not there, or has no code yet.
+      expect(await overlayState(sql, randomUUID(), NOW)).toMatchObject({
+        code: null,
+        counter: null,
+      });
+      expect(await overlayState(sql, await streamer(), NOW)).toMatchObject({
+        ...{ code: null, tokenId: null },
+      });
+    });
+
+    it('of what happened in the last two minutes, in its order, and no more', async () => {
+      const { creatorId } = await withCode();
+      const other = await withCode();
+      await happens(creatorId, { at: ago(3) });
+      await happens(creatorId, { at: new Date(NOW.getTime() - 119_000), game: 'cozy' });
+      await happens(other.creatorId);
+      await happens(creatorId, { kind: 'notify_signup', game: 'szr' });
+      await happens(creatorId, { test: true });
+      const { last, events } = await overlayState(sql, creatorId, NOW);
+      const titles = await db.sql<{ slug: string; title: string }[]>`SELECT slug, title FROM games`;
+      const title = (slug: string) => titles.find((game) => game.slug === slug)?.title;
+      expect(last).toBe(4);
+      expect(events).toEqual([
+        { number: 2, kind: 'sale', game: title('cozy'), isTest: false },
+        { number: 3, kind: 'signup', game: title('szr'), isTest: false },
+        { number: 4, kind: 'sale', game: title('horror'), isTest: true },
+      ]);
+      expect(
+        (await overlayState(sql, creatorId, new Date(NOW.getTime() + 121_000))).events,
+      ).toEqual([]);
+    });
+
+    it('nothing while the streamer has no code that works', async () => {
+      const { creatorId, code } = await withCode();
+      for (const [now, shown] of [
+        ['suspended', null],
+        ['paused', code],
+        ['active', code],
+      ] as const) {
+        await db.sql`UPDATE creators SET status = ${now} WHERE id = ${creatorId}`;
+        expect((await overlayState(sql, creatorId, NOW)).code).toBe(shown);
+      }
+      await db.sql`UPDATE creator_codes SET is_primary = false WHERE creator_id = ${creatorId}`;
+      expect((await overlayState(sql, creatorId, NOW)).code).toBeNull();
+    });
+
+    describe('of the counter', () => {
+      it('counts sales ever, and today where the streamer is, but no test and no sign-up', async () => {
+        const { creatorId } = await withCode();
+        // 10:00 UTC on March 1 is 11:00 in Stockholm, midnight in Honolulu, and 23:00 on the day
+        // before in Pago Pago.
+        for (const at of ['2027-02-28T09:59:59Z', '2027-02-28T10:00:00Z', '2027-02-28T22:59:59Z']) {
+          await happens(creatorId, { at: new Date(at) });
+        }
+        for (const at of ['2027-02-28T23:00:00Z', '2027-03-01T00:00:00Z', '2027-03-01T09:00:00Z']) {
+          await happens(creatorId, { at: new Date(at), game: 'cozy' });
+        }
+        await happens(creatorId, { test: true });
+        await happens(creatorId, { kind: 'notify_signup' });
+        await set(creatorId, { counter: 'all_time' });
+        expect(await count(creatorId)).toEqual({ kind: 'all_time', value: 6 });
+        await set(creatorId, { counter: 'today' });
+        expect(await count(creatorId)).toEqual({ kind: 'today', value: 2 });
+        for (const [zone, value] of [
+          ['Europe/Stockholm', 3],
+          ['Pacific/Honolulu', 0],
+          ['Pacific/Pago_Pago', 4],
+          ['UTC', 2],
+        ] as const) {
+          await saveTimeZone(sql, creatorId, zone, NOW);
+          expect([zone, (await count(creatorId))?.value]).toEqual([zone, value]);
+        }
+      });
+
+      it('counts "this stream" from when it began, on whichever platform it began first', async () => {
+        const { creatorId } = await withCode();
+        await set(creatorId, { counter: 'stream' });
+        for (const minutes of [300, 200, 100, 50, 10])
+          await happens(creatorId, { at: ago(minutes) });
+        const live = (platform: string, isLive: boolean, since: Date) => db.sql`
+          INSERT INTO live_status (creator_id, platform, is_live, since)
+          VALUES (${creatorId}, ${platform}, ${isLive}, ${since})
+          ON CONFLICT (creator_id, platform) DO UPDATE
+          SET is_live = excluded.is_live, since = excluded.since
+        `;
+        const value = async () => (await count(creatorId))?.value;
+        // We never saw them live: everything there is.
+        expect(await value()).toBe(5);
+        await live('twitch', true, ago(120));
+        expect(await value()).toBe(3);
+        await live('youtube', true, ago(60));
+        expect(await value()).toBe(3);
+        await live('twitch', false, ago(20));
+        expect(await value()).toBe(2);
+        // Over on both: a stream that we do not see would have begun after that.
+        await live('youtube', false, ago(30));
+        expect(await value()).toBe(1);
+      });
+
+      it('starts again at "Reset", until the next stream begins', async () => {
+        const { creatorId } = await withCode();
+        await set(creatorId, { counter: 'stream', counter_at: 'top_left' });
+        await db.sql`
+          INSERT INTO live_status (creator_id, platform, is_live, since)
+          VALUES (${creatorId}, 'twitch', true, ${ago(120)})
+        `;
+        for (const minutes of [100, 10]) await happens(creatorId, { at: ago(minutes) });
+        await resetOverlayCount(sql, creatorId, ago(50));
+        expect(await count(creatorId)).toEqual({ kind: 'stream', value: 1 });
+        // What the streamer set stays, and the overlay has no layout to read again.
+        expect(await overlayState(sql, creatorId, NOW)).toMatchObject({ version: 1 });
+        await db.sql`UPDATE live_status SET since = ${ago(5)} WHERE creator_id = ${creatorId}`;
+        expect((await count(creatorId))?.value).toBe(0);
+        // Also for somebody who has changed nothing else.
+        const other = await withCode();
+        await resetOverlayCount(sql, other.creatorId, NOW);
+        expect(
+          await db.sql`
+          SELECT counted_from FROM overlay_settings WHERE creator_id = ${other.creatorId}
+        `,
+        ).toEqual([{ counted_from: NOW }]);
+      });
+
+      it('counts sign-ups for a launch to come, the ones that count for the streamer', async () => {
+        const { creatorId, codeId } = await withCode();
+        const other = await withCode();
+        const signUp = (
+          game: string,
+          { code = codeId, confirmed = true, uncounted = null as string | null } = {},
+        ) => {
+          const email = `${randomUUID()}@example.test`;
+          return db.sql`
+            INSERT INTO notify_signups (game_id, email, email_normalized, creator_code_id,
+                                        confirm_token_hash, consent_version, confirmed_at, uncounted)
+            SELECT id, ${email}, ${email}, ${code}, ${randomUUID().replaceAll('-', '').repeat(2)}, 1,
+                   ${confirmed ? NOW : null}, ${uncounted}
+            FROM games WHERE slug = ${game}
+          `;
+        };
+        await signUp('horror');
+        await signUp('cozy');
+        // Another streamer's, one that nobody confirmed, and one that does not count (T57).
+        await signUp('horror', { code: other.codeId });
+        await signUp('horror', { confirmed: false });
+        await signUp('horror', { uncounted: 'disposable' });
+        expect(await count(creatorId)).toEqual({ kind: 'signups', value: 2 });
+        // A game that is out has no launch to wait for.
+        await set(creatorId, { counter: 'signups' });
+        await status('cozy', 'on_sale');
+        expect(await count(creatorId)).toEqual({ kind: 'signups', value: 1 });
+        await status('cozy', 'announced');
+      });
+
+      it('is what the streamer chose; until then sign-ups, and sales once a game is out', async () => {
+        const { creatorId } = await withCode();
+        await happens(creatorId);
+        const kind = async () => (await count(creatorId))?.kind ?? null;
+        try {
+          expect(await kind()).toBe('signups');
+          await status('horror', 'on_sale');
+          expect(await kind()).toBe('stream');
+          // Two launches are still to come.
+          await set(creatorId, { counter: 'signups' });
+          expect(await kind()).toBe('signups');
+          await status('cozy', 'on_sale');
+          await status('szr', 'on_sale');
+          expect(await kind()).toBe('stream');
+          await set(creatorId, { counter: 'off' });
+          expect(await kind()).toBeNull();
+        } finally {
+          await db.sql`UPDATE games SET status = 'announced'`;
+        }
+      });
+    });
+
+    it('of a test alert: that it is one, and no count of it', async () => {
+      const { creatorId } = await withCode();
+      await set(creatorId, { counter: 'all_time' });
+      await sendTestAlert(sql, creatorId, NOW);
+      const { events, counter } = await overlayState(sql, creatorId, NOW);
+      const [horror] = await db.sql`SELECT title FROM games WHERE slug = 'horror'`;
+      expect(events).toEqual([{ number: 1, kind: 'sale', game: horror?.title, isTest: true }]);
+      expect(counter?.value).toBe(0);
     });
   });
 

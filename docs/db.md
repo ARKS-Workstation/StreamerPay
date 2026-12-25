@@ -799,7 +799,11 @@ Migration `0130_overlay` (plan 9.7, T39, design 8.3; `packages/db/src/overlay.ts
 - **One press makes a new address** (`renewOverlayAddress`) and ends the one before. Everything that asks for a streamer's address holds a lock on them, so two presses at once leave one.
 - **The page** posts its token once, in a body, to `/o/ticket`, and lives on tickets from then on. A ticket is sealed, names the row of its token, lets the page ask for half an hour and gets it a new one for 30 days. It is good only while its token is live, so an address that was changed takes its tickets with it.
 - **`overlay_settings`** has what the streamer changed: where the alert and the counter stand, what the counter counts, calm alerts, and from when "this stream" counts. No row means the defaults, `OVERLAY_DEFAULTS`. `version` goes up with every change.
-- **`dashboard_settings.time_zone`** is the zone their browser named last, for the overlay's "today". The database takes only a name that is on its own list.
+- **`dashboard_settings.time_zone`** is the zone their browser named last, for the overlay's "today". It is saved beside each visit to the dashboard, and the database takes only a name that is on its own list.
+- **What is new** comes from `GET /o/events?since=c12`, every 5 to 10 seconds for each overlay. `overlayState` is one look at the database: the live token, the code that works, the last number in `sale_events`, the events of the last two minutes, and the counter. The api keeps it for a second for each streamer, and answers 304 when an overlay knows it all.
+- **Never late.** An alert says that somebody "just got" a game, so nothing older than two minutes (`OVERLAY_FRESH_SECONDS`) is shown. An overlay that was offline counts what it missed.
+- **The counter.** "This stream" is since we saw them go live, or since "Reset" if that was later; between two streams, since the last one ended. "Today" is since midnight in their zone. Test alerts count nowhere. Until they choose, it counts launch sign-ups while no game is sold, and this stream after that.
+- **Launch sign-ups** are events too. `confirmNotifySignup` writes one, last in its transaction, for a sign-up that counts for the streamer.
 
 ## The founder queue
 

@@ -262,6 +262,29 @@ describe('notify-me lists (plan 9.5)', () => {
     expect(await counted('maya')).toEqual(before);
   });
 
+  it("tells the streamer's overlay of each one that counts, once, and of nobody's address", async () => {
+    const events = () => db.sql`
+      SELECT e.kind, g.slug, e.is_test, e.created_at
+      FROM sale_events e JOIN games g ON g.id = e.game_id
+      WHERE e.creator_id = ${streamers.alex.creatorId} ORDER BY e.number
+    `;
+    const before = await events();
+    const { codeId } = streamers.alex;
+    const token = await signUp('overlay@example.test', { gameSlug: 'szr', codeId });
+    expect(await events()).toEqual(before);
+    await confirmNotifySignup(app, token, later(60));
+    await confirmNotifySignup(app, token, later(61));
+    // Somebody whose sign-up does not count, and somebody who came by themselves.
+    for (const change of [{ codeId, uncounted: 'ip_burst' as const }, {}]) {
+      const other = await signUp(`overlay.${made}@example.test`, change);
+      await confirmNotifySignup(app, other, later(62));
+    }
+    const now = await events();
+    expect(now.slice(before.length)).toEqual([
+      { kind: 'notify_signup', slug: 'szr', is_test: false, created_at: later(60) },
+    ]);
+  });
+
   it('lets a link work for 24 hours from when its email went', async () => {
     const token = await signUp('slow@example.test');
     const day = CONFIRM_LINK_SECONDS;

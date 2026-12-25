@@ -1,4 +1,4 @@
-import { OVERLAY_PLACES } from '@sp/domain/overlay';
+import { OVERLAY_ALERT_KINDS, OVERLAY_COUNTERS, OVERLAY_PLACES } from '@sp/domain/overlay';
 import { Type, type Static } from 'typebox';
 
 /**
@@ -45,3 +45,51 @@ export const TicketAnswer = Type.Object(
   closed,
 );
 export type TicketAnswer = Static<typeof TicketAnswer>;
+
+/** What an overlay says when it asks what is new: how far it has read. */
+export const EventsQuery = Type.Object(
+  { since: Type.Optional(Type.String({ pattern: '^c\\d{1,10}$' })) },
+  closed,
+);
+
+/** What an alert says: that somebody got a game, or wants to hear of its launch. */
+export const Alert = Type.Object(
+  {
+    kind: Type.Enum([...OVERLAY_ALERT_KINDS], { type: 'string' }),
+    /** The game's name. */
+    game: Type.String(),
+    /** How many of the same there were since the last time the overlay asked. */
+    count: Type.Integer(),
+    /** The streamer sent it, to see what it looks like. */
+    test: Type.Boolean(),
+  },
+  closed,
+);
+export type Alert = Static<typeof Alert>;
+
+export const Counter = Type.Object(
+  {
+    kind: Type.Enum([...OVERLAY_COUNTERS], { type: 'string' }),
+    value: Type.Integer(),
+  },
+  closed,
+);
+export type Counter = Static<typeof Counter>;
+
+/**
+ * What is new for an overlay, and what its counter shows. The first time it asks, only where to
+ * start, so that no overlay ever shows what was before it. Without a code there is nothing to show.
+ */
+export const EventsAnswer = Type.Object(
+  {
+    /** What to ask with the next time. */
+    cursor: Type.String(),
+    code: Type.Union([Type.String(), Type.Null()]),
+    alerts: Type.Array(Alert),
+    counter: Type.Union([Counter, Type.Null()]),
+    /** The version of the layout. When it is another than the page has, the page gets a new ticket. */
+    layout: Type.Integer(),
+  },
+  closed,
+);
+export type EventsAnswer = Static<typeof EventsAnswer>;

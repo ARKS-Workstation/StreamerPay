@@ -56,6 +56,33 @@ export async function saveDashboardSetting(
   }
 }
 
+/** Not a time zone that the database knows. */
+const isUnknownZone = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === '22023';
+
+/**
+ * Keeps the time zone that a creator's browser named last, for what we count by their day (design
+ * 4.3). One that the database does not know changes nothing: its list may be older than theirs.
+ */
+export async function saveTimeZone(
+  sql: postgres.Sql,
+  creatorId: string,
+  timeZone: string,
+  now: Date,
+): Promise<void> {
+  try {
+    await sql`
+      INSERT INTO dashboard_settings AS s (creator_id, time_zone, updated_at)
+      VALUES (${creatorId}, ${timeZone}, ${now})
+      ON CONFLICT (creator_id) DO UPDATE
+      SET time_zone = excluded.time_zone, updated_at = excluded.updated_at
+      WHERE s.time_zone IS DISTINCT FROM excluded.time_zone
+    `;
+  } catch (error) {
+    if (!isUnknownZone(error)) throw error;
+  }
+}
+
 /** Whether we see a creator live, on either platform, or maybe live on YouTube (plan 10.1, 10.2). */
 export type SeenLive = 'live' | 'maybe' | null;
 

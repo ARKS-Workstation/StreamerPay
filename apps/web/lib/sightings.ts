@@ -1,16 +1,18 @@
 import { DEVICE_COOKIE_SECONDS } from '@sp/config';
-import { recordSighting, type SessionStore } from '@sp/db';
+import { recordSighting, saveTimeZone, type SessionStore } from '@sp/db';
 import {
   deviceHash,
   hashIp,
   isPrefetch,
   newDeviceId,
   readDeviceCookie,
+  readHostCookie,
   readSessionCookie,
   serializeDeviceCookie,
   type Keyring,
   type Logger,
 } from '@sp/domain';
+import { TIME_ZONE_COOKIE, timeZoneFromCookie } from '@sp/ui/format';
 import type { NextRequest } from 'next/server';
 import type postgres from 'postgres';
 
@@ -40,6 +42,8 @@ const isDashboard = (path: string): boolean =>
  * creator with a dashboard is signed in on it: the Cookie and Device Notice says we never set it
  * for someone who only looks around. Null for everybody else. When it cannot be written, the note
  * is lost and the page is not.
+ *
+ * With it goes the time zone that their browser names (design 4.3): the overlay counts "today" by it.
  */
 export async function noteSighting(
   request: Pick<NextRequest, 'headers' | 'method' | 'nextUrl'>,
@@ -74,9 +78,15 @@ export async function noteSighting(
       ip: ip === null ? null : hashIp(deps.ipHash(), ip),
       deviceHash: deviceHash(device),
     });
+    const zone = readHostCookie(cookies, TIME_ZONE_COOKIE);
+    const zoned = zone
+      ? saveTimeZone(deps.sql(), creator.creatorId, timeZoneFromCookie(zone), now)
+      : null;
     return {
       setCookie: known ? null : serializeDeviceCookie(device, DEVICE_COOKIE_SECONDS),
-      done: written.then(() => undefined, lost).then(() => undefined),
+      done: Promise.all([written, zoned])
+        .then(() => undefined, lost)
+        .then(() => undefined),
     };
   } catch (error) {
     return lost(error);

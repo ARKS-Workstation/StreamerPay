@@ -219,6 +219,12 @@ export async function confirmNotifySignup(
         const { creatorId } = credited;
         await unlockInvites(tx, { creatorId, now });
         await recordLinkLive(tx, { creatorId, at: now, source: 'notify_confirm' });
+        // For their overlay (9.7). Last, since the streamer's next event waits for this one.
+        await tx`
+          INSERT INTO sale_events (creator_id, game_id, kind, created_at)
+          SELECT ${creatorId}, game_id, 'notify_signup', ${now}
+          FROM notify_signups WHERE id = ${found.row.id}
+        `;
       }
     }
     return { ...found.link, state: 'listed' as const };
