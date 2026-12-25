@@ -336,7 +336,7 @@ interface Desk {
   /** What players of the channel have now and had before, as the console says. */
   had(): OurRelease[];
   published(): OurRelease | undefined;
-  /** The bucket has a file under this key that was found to be another one. */
+  /** The bucket has a file under this key that was found to be another one, and nobody mended it. */
   spoilt(objectKey: string): boolean;
   /** Signs the next manifest of the channel, runs `before`, and registers the release. */
   release(draft: Draft, objectKey: string, before?: () => Promise<void>): Promise<void>;
@@ -404,10 +404,10 @@ async function openDesk(
     releases: known.releases,
     had,
     published: () => had()[0],
+    // The newest release that names the file: one from before keeps its failure, and since then
+    // somebody has sent the right one.
     spoilt: (objectKey) =>
-      known.releases.some(
-        (release) => release.objectKey === objectKey && release.failure === 'different',
-      ),
+      known.releases.find((release) => release.objectKey === objectKey)?.failure === 'different',
     async release(draft, objectKey, before) {
       let signed = await sign(draft);
       await before?.();

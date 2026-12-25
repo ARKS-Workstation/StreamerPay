@@ -196,7 +196,12 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
   });
 
   it('alerts for a release that players have once its file is another one (plan 6.5)', async () => {
-    const run = () => runWatchdog(app, alerter, { maxConnections: 1000 });
+    /** What a run says of the files of releases that players have. */
+    const run = async () => {
+      const { raised, cleared } = await runWatchdog(app, alerter, { maxConnections: 1000 });
+      const files = (keys: string[]) => keys.filter((key) => key.startsWith('release_file:'));
+      return { raised: files(raised), cleared: files(cleared) };
+    };
     await run();
     const [release] = await db.sql<{ id: string }[]>`
       INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,

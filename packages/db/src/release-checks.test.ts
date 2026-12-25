@@ -45,11 +45,13 @@ describe('checking stored builds, and publishing (plan 8.4)', () => {
   });
 
   /** Each release gets a channel to itself, and a version that no other build has. */
-  const places = ['horror', 'cozy', 'szr'].flatMap((game) =>
-    (['windows', 'macos'] as const).flatMap((platform) =>
-      (['stable', 'playtest', 'early'] as const).map((channel) => ({ game, platform, channel })),
-    ),
-  );
+  const everyPlace = () =>
+    ['horror', 'cozy', 'szr'].flatMap((game) =>
+      (['windows', 'macos'] as const).flatMap((platform) =>
+        (['stable', 'playtest', 'early'] as const).map((channel) => ({ game, platform, channel })),
+      ),
+    );
+  let places = everyPlace();
   const place = () => {
     const version = `1.${places.length}.0`;
     const next = places.shift();
@@ -351,6 +353,12 @@ describe('checking stored builds, and publishing (plan 8.4)', () => {
   });
 
   describe('publishing', () => {
+    // The channels are used up by now.
+    beforeAll(async () => {
+      await db.sql`DELETE FROM releases`;
+      places = everyPlace();
+    });
+
     it('AT-34 is refused until the stored file is the one that the manifest names', async () => {
       const release = await add(place());
       const refused = { status: 'not_verified', failure: null };

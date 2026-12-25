@@ -320,6 +320,9 @@ describe('checking stored builds (plan 8.4)', () => {
       writings.push(randomBytes(1000));
       await run({ builds: versioned });
       expect(await current()).toMatchObject({ id: release.id, fileVersion: 'v1' });
+      // Whoever comes next has the bucket without versions, which is another one to the worker.
+      await run();
+      expect(await current()).toMatchObject({ id: release.id, fileVersion: null });
     });
   });
 
