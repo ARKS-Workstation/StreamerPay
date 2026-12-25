@@ -81,7 +81,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   await expect(page.getByRole('table', { name: 'Your passkeys' })).toContainText('Laptop');
   await expect(page.getByLabel('Name for the new passkey (optional)')).toBeFocused();
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/console\/sign-in$/);
   await page.goto('/console/queue');
   await expect(page).toHaveURL(/\/console\/sign-in$/);
@@ -106,7 +106,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   await expect(page.locator('[data-passkey-notice]')).toHaveCount(0);
 
   // With two passkeys, sign-in goes straight to the queue.
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/console\/sign-in$/);
   await press(page.getByRole('button', { name: 'Sign in with a passkey' }));
   await expect(page).toHaveURL(/\/console\/queue$/);
@@ -454,7 +454,7 @@ test('no console page is wider than a phone', async ({ browser }) => {
   for (const path of paths) {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(path);
-    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Account, / })).toBeVisible();
     // The second is a page at 400% on a desktop screen (WCAG 1.4.10).
     for (const screen of [375, 320]) {

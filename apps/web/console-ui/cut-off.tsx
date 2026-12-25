@@ -41,9 +41,14 @@ export function RevokePasskey({
   const whose = owner.you ? 'you’re' : 'they’re';
   return (
     <>
-      <Button variant="secondary" size="sm" icon={KeyRound} onClick={() => setAsking(true)}>
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={KeyRound}
+        aria-label={`${label}: ${owner.you ? first.name : owner.email}`}
+        onClick={() => setAsking(true)}
+      >
         {label}
-        <span className="sp-visually-hidden">: {others.length ? owner.email : first.name}</span>
       </Button>
       {asking ? (
         <FormDialog
@@ -83,9 +88,14 @@ export function SignOutEverywhere({ owner }: { owner: CutOffOwner }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <Button variant="secondary" size="sm" icon={LogOut} onClick={() => setAsking(true)}>
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={LogOut}
+        aria-label={`Sign out everywhere: ${owner.email}`}
+        onClick={() => setAsking(true)}
+      >
         Sign out everywhere
-        <span className="sp-visually-hidden">: {owner.email}</span>
       </Button>
       {asking ? (
         <FormDialog
