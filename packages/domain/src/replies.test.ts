@@ -158,6 +158,8 @@ describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
       from: 'lead',
       senderCheck: 'pass',
       quotesUs: true,
+      namesSupport: false,
+      waits: false,
       ...more,
     });
 
@@ -280,6 +282,33 @@ describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
         });
       }
     }
+  });
+
+  it('shows a founder whatever comes from somebody whose money is still on its way (policy 23.1)', () => {
+    for (const category of REPLY_CATEGORIES) {
+      for (const from of ['creator', 'unknown'] as const) {
+        const reply = { from, waits: true, quotesUs: false };
+        expect({ category, from, ...after(category, reply) }).toMatchObject({
+          founder: 'They closed their account, and something is still on its way to them',
+          stop: category === 'unsubscribe',
+          ...{ invite: false, close: false },
+        });
+        // What needs a founder for a reason of its own says so.
+        expect(after(category, { ...reply, topics: ['legal'] }).founder).toContain('legal');
+      }
+    }
+  });
+
+  it('files no email unread that names a conversation with support', () => {
+    const stranger = { from: 'unknown', quotesUs: false } as const;
+    expect(after('other', stranger).founder).toBeNull();
+    expect(after('other', { ...stranger, namesSupport: true }).founder).toContain(
+      'names a conversation with support',
+    );
+    // Whoever we know is brought to a founder for what they are.
+    expect(after('other', { from: 'creator', namesSupport: true }).founder).toBe(
+      'It fits no category',
+    );
   });
 
   it('leaves no reply of a person without something done for them or a founder who reads it', () => {

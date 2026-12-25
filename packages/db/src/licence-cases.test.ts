@@ -14,6 +14,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { approveActivation, startActivation } from './activation';
+import { askAssistant } from './assistant';
 import { closeAccount } from './closing';
 import { DecisionRefused } from './decision-refused';
 import { seedOrder, type OrderToSeed } from './fixtures';
@@ -44,8 +45,9 @@ import { personOf } from './people';
 import { personHistory } from './person-history';
 import type { EvidenceSection } from './queue-kinds';
 import { storeReply } from './replies';
-import { supportMessages } from './support';
+import { sendSupportRequest, supportMessages } from './support';
 import { supportMail } from './support-answers';
+import type { SuppressionReason } from './suppressions';
 import { asApp, atOnce, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-03-02T10:00:00Z');
@@ -189,8 +191,36 @@ describe('ending a licence (Game Licence 14)', () => {
     text,
     rows: Object.fromEntries((rows ?? []).map(({ label, value }) => [label, value])),
   });
-  /** An answer to our email, by its reference. */
-  const writes = async (who: Buyer, text: string, at: Date) => {
+  /** Why nothing reaches somebody by email. */
+  const stopMail = ({ email }: Buyer, reason: SuppressionReason) => db.sql`
+    INSERT INTO suppressions (email_normalized, reason, source) VALUES (${email}, ${reason}, 'test')
+  `;
+  /** What the send job does with an email of ours that may not go out: the last one, or the one so named. */
+  const givenUp = async (who: Buyer, reason: SuppressionReason, subject = '') => {
+    const { threadId } = await caseOf(who);
+    const { messages } = await supportMessages(app, sealing, threadId, 50);
+    const id = messages.findLast(({ words }) => words?.subject?.startsWith(subject))?.id ?? '';
+    const cancelled = await db.sql`
+      UPDATE messages SET cancelled_at = ${day(3)}, cancel_reason = ${reason}
+      WHERE support_message_id = ${id}
+    `;
+    expect(cancelled.count).toBe(1);
+  };
+  /** What somebody sends on the form, about no game at all. */
+  const form = async ({ userId }: Buyer, text: string, at: Date) => {
+    const result = await sendSupportRequest(
+      app,
+      sealing,
+      {
+        ...{ userId, topic: 'other', about: null, text, withDetails: false, key: randomUUID() },
+      },
+      at,
+    );
+    if (result.status !== 'sent') throw new Error(result.status);
+    return result;
+  };
+  /** An answer to our email, by its reference, or an email with another subject. */
+  const writes = async (who: Buyer, text: string, at: Date, subject?: string) => {
     const [thread] = await db.sql<{ reference: string }[]>`
       SELECT reference FROM support_threads WHERE buyer_user_id = ${who.userId}
       ORDER BY created_at DESC, id DESC LIMIT 1
@@ -201,7 +231,7 @@ describe('ending a licence (Game Licence 14)', () => {
       {
         ...{ providerMessageId: `test:${randomUUID()}`, sender: who.email, senderCheck: 'pass' },
         words: {
-          ...{ subject: `Re: It ends (#${thread?.reference ?? ''})`, text },
+          ...{ subject: subject ?? `Re: It ends (#${thread?.reference ?? ''})`, text },
           ...{ whole: false, attachments: 0, quotedFor: [] },
         },
         ...{ automatic: null, receivedAt: at },
@@ -283,20 +313,41 @@ describe('ending a licence (Game Licence 14)', () => {
 
     it('is refused where no email reaches them, so that nobody loses a game unheard', async () => {
       const who = await buyer();
-      await db.sql`
-        INSERT INTO suppressions (email_normalized, reason, source)
-        VALUES (${who.email}, 'bounce', 'test')
-      `;
-      await expect(plan(who, { pause: true })).rejects.toBeInstanceOf(DecisionRefused);
-      expect(await licenceOf(who)).toMatchObject({ status: 'active', case: null, thread: null });
+      await stopMail(who, 'bounce');
+      for (const breach of LICENCE_BREACHES) {
+        const why = await plan(who, { breach }).catch((error: unknown) => error);
+        expect(why).toBeInstanceOf(DecisionRefused);
+        expect(String(why)).toContain('A licence ends only after an email that reached them.');
+        expect(String(why).includes('you can still pause the copy')).toBe(mayPauseLicence(breach));
+      }
+      expect(await licenceOf(who)).toMatchObject({
+        ...{ status: 'active', case: null, thread: null, mailStopped: 'bounce' },
+      });
       // Whoever has turned our mail off still hears about their own purchase.
       const off = await buyer();
-      await db.sql`
-        INSERT INTO suppressions (email_normalized, reason, source)
-        VALUES (${off.email}, 'unsubscribe', 'test')
-      `;
+      await stopMail(off, 'unsubscribe');
       await plan(off);
       expect(await emails(off.userId)).toHaveLength(1);
+      expect((await licenceOf(off)).mailStopped).toBeNull();
+    });
+
+    it('is no reason to let somebody go on: the copy is paused at once all the same (14.4)', async () => {
+      // Whoever hands out copies reports our receipt as spam, and no email reaches them any more.
+      const who = await buyer();
+      await stopMail(who, 'complaint');
+      await plan(who, { pause: true });
+      expect(await licenceOf(who)).toMatchObject({ status: 'suspended', stopped: 'paused' });
+      // What we would have sent is on record in the conversation, and the job gives the email up.
+      expect(await said(who)).toEqual([
+        ['founder', expect.stringMatching(/^It ends: /), expect.stringContaining('Bought: true.')],
+      ]);
+      expect(sent).toHaveLength(1);
+      await givenUp(who, 'complaint');
+      expect((await caseOf(who)).about.undelivered).toBe(true);
+      // It has told them nothing, so the licence does not end by it.
+      await expect(end(who)).rejects.toEqual(refused('not_told'));
+      await keep(who, day(20), 'wrong');
+      expect(await licenceOf(who)).toMatchObject({ status: 'active', stopped: null });
     });
 
     it('two founders at once: one case and one email', async () => {
@@ -330,6 +381,27 @@ describe('ending a licence (Game Licence 14)', () => {
         ...{ status: 'revoked', stopped: 'ended', endedAt: over },
         case: { ended: { at: over, outcome: 'ended' } },
       });
+    });
+
+    it('goes on for whoever has been told, though they stop our mail then', async () => {
+      const who = await buyer();
+      await plan(who);
+      await stopMail(who, 'complaint');
+      const { caseId } = await caseOf(who);
+      await pauseLicence(app, { ...change(who.copy, day(2)), caseId, letter: says('Paused') });
+      expect(await licenceOf(who)).toMatchObject({ status: 'suspended', stopped: 'paused' });
+      await givenUp(who, 'complaint', 'Paused');
+      // The first email reached them, and that is the one that counts.
+      expect((await caseOf(who)).about.undelivered).toBe(false);
+      await end(who);
+      expect(await licenceOf(who)).toMatchObject({ status: 'revoked', stopped: 'ended' });
+      // Nor does it keep us from putting right what we got wrong, or from what they ask for.
+      await giveBack(who);
+      await giveUp(who, day(31));
+      expect((await said(who)).map(([, subject]) => subject.replace(/ \(#.+$/, ''))).toEqual([
+        'You gave it up',
+      ]);
+      expect(await licenceOf(who)).toMatchObject({ status: 'revoked' });
     });
 
     it('can be paused later, once, with an email of its own', async () => {
@@ -476,6 +548,118 @@ describe('ending a licence (Game Licence 14)', () => {
       );
       await end(who);
       expect(await licenceOf(who)).toMatchObject({ status: 'revoked' });
+    });
+
+    it('counts wherever they write: on the form that our email names, about whatever they pick', async () => {
+      const who = await buyer({ game: 'horror' });
+      await plan(who);
+      const { threadId } = await form(who, 'I never handed out a copy.', day(3));
+      await openLicenceItems(app, OVER);
+      const { caseId, about } = await caseOf(who);
+      const objection = only(await itemsAbout(threadId));
+      expect(about.elsewhere).toEqual({
+        ...{ messages: 1, waitingSince: day(3), itemId: objection.id },
+      });
+
+      // Each of the two items says so of the other.
+      const [seen] = await evidence(only(await itemsAbout(caseId)));
+      expect(seen?.text).toContain('Read that first');
+      expect(seen?.rows['They wrote since']).toEqual({
+        text: '1 message, in another conversation',
+      });
+      const beside = (await evidence(objection)).filter(({ heading }) =>
+        heading.includes('licence'),
+      );
+      expect(beside).toEqual([
+        {
+          heading: 'We plan to end a licence of theirs',
+          text: expect.stringContaining('within 14 days'),
+          rows: expect.objectContaining({
+            Game: { text: 'Horror game' },
+            Clause: { text: BREACH_CLAUSES.copies },
+            'Our email named': { at: about.endsOn.toISOString() },
+          }),
+        },
+      ]);
+
+      await expect(end(who)).rejects.toEqual(refused('waits_elsewhere'));
+      expect(await licenceOf(who)).toMatchObject({ status: 'active', case: { ended: null } });
+      // It may be kept, and a copy may be paused: neither has to wait for an answer.
+      const other = await buyer();
+      await plan(other);
+      await form(other, 'It was me, sorry. It is down.', day(1));
+      await keep(other);
+      expect(await licenceOf(other)).toMatchObject({ case: { ended: { outcome: 'kept' } } });
+
+      // Once a founder has dealt with it, it is still something they said: they get our reasons.
+      await decideQueueItem(app, objection.id, {
+        ...{ founderId: ada, decision: 'close', now: OVER },
+      });
+      const { read } = await caseOf(who);
+      const now = { ...change(who.copy, OVER), caseId, read, letter: says('It has ended') };
+      await expect(endLicence(app, { ...now, reasons: false })).rejects.toEqual(
+        refused('reasons_needed'),
+      );
+      await endLicence(app, { ...now, reasons: true });
+      expect(await licenceOf(who)).toMatchObject({ status: 'revoked' });
+    });
+
+    it('counts by email without its number too, also from a streamer', async () => {
+      const bought = await buyer();
+      const { userId } = await seedCreator(db.sql, 'flo_plays');
+      const [copy] = await db.sql<{ id: string }[]>`
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT ${userId}, id, 'review' FROM games WHERE slug = 'cozy' RETURNING id
+      `;
+      const given = { ...bought, userId, copy: copy?.id ?? '', email: 'flo_plays@example.com' };
+      for (const who of [bought, given]) {
+        await plan(who);
+        expect(await writes(who, 'I never did that.', day(4), 'Your email')).toMatchObject({
+          status: 'support',
+        });
+        expect((await caseOf(who)).about.elsewhere).toMatchObject({ messages: 1 });
+        await expect(end(who)).rejects.toEqual(refused('waits_elsewhere'));
+        await keep(who, OVER, 'wrong');
+      }
+      // With no case any more, a streamer's mail is a reply like before.
+      expect(await writes(given, 'Thanks!', day(20), 'Your email')).toMatchObject({
+        ...{ status: 'stored', from: 'creator' },
+      });
+    });
+
+    it('leaves out what came before our email, and what only the assistant was asked', async () => {
+      const who = await buyer();
+      const before = await form(who, 'It stops at the menu.', day(-1));
+      await plan(who);
+      const asked = await askAssistant(
+        app,
+        sealing,
+        { userId: who.userId, threadId: null, key: randomUUID(), text: 'Why does it end?' },
+        day(1),
+      );
+      expect(asked.status).toBe('ask');
+      expect((await caseOf(who)).about.elsewhere).toEqual({
+        ...{ messages: 0, waitingSince: null, itemId: null },
+      });
+      expect(only(await itemsAbout(before.threadId))).toBeDefined();
+      await end(who);
+      expect(await licenceOf(who)).toMatchObject({ status: 'revoked' });
+    });
+
+    it('a form that is sent as a founder decides is seen first', async () => {
+      const who = await buyer();
+      await plan(who);
+      let objection: Promise<unknown> = Promise.resolve();
+      let decision: Promise<unknown> = Promise.resolve();
+      await db.sql.begin(async (tx) => {
+        await tx`SELECT FROM users WHERE id = ${who.userId} FOR UPDATE`;
+        objection = form(who, 'Wait!', day(15));
+        await someoneWaits(db.sql);
+        decision = end(who).catch((error: unknown) => error);
+        await someoneWaits(db.sql, 2);
+      });
+      await objection;
+      expect(await decision).toEqual(refused('waits_elsewhere'));
     });
 
     it('takes turns with a decision: whichever is second sees the first', async () => {

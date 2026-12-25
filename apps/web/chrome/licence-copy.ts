@@ -16,6 +16,13 @@ import type { StatusTone } from '@sp/ui/components';
 /** Writes a day or a moment the way the founder reads it. */
 type Written = (at: Date) => string;
 
+/** Why nothing can be sent to somebody, as the rest of a sentence. */
+export const MAIL_STOPPED: Readonly<Record<NonNullable<PersonLicence['mailStopped']>, string>> = {
+  bounce: 'their address doesn’t work',
+  complaint: 'they marked an email of ours as spam',
+  manual: 'a founder stopped our emails to them',
+};
+
 export const COPY_KINDS: Readonly<Record<PersonLicence['kind'], string>> = {
   purchase: 'Bought',
   creator: 'Creator copy',
@@ -80,11 +87,15 @@ export function caseWords(
   if (about.ended) return `${OUTCOMES[about.ended.outcome]} on ${day(about.ended.at)}.`;
   if (status === 'revoked') return 'The copy is gone, so there is nothing left to decide.';
   const told = `We wrote to them on ${day(about.openedAt)} that it ends on ${day(about.endsOn)}.`;
-  if (thread?.waitingSince) {
-    return `${told} They have answered: tell them what you decide by ${day(objectionDue(thread.waitingSince))} (Game Licence 14.3).`;
+  const decideBy = (since: Date) =>
+    `tell them what you decide by ${day(objectionDue(since))} (Game Licence 14.3).`;
+  const { waitingSince } = about.elsewhere;
+  if (waitingSince) {
+    return `${told} They have written to us in another conversation since, and nobody has answered. Read that first. If it is about this, ${decideBy(waitingSince)}`;
   }
+  if (thread?.waitingSince) return `${told} They have answered: ${decideBy(thread.waitingSince)}`;
   if (about.undelivered) {
-    return 'Our email to them came back, so they have never heard of it. Keep the licence, and begin again once you have an address that works.';
+    return 'Our email about it never reached them, so the licence can’t end by it. Keep the licence, and begin again once our emails to them arrive.';
   }
   return licenceMayEnd(about.endsOn) <= now
     ? `${told} That day has come. Look whether they have put it right, and then keep the licence or end it.`
@@ -112,7 +123,12 @@ export const LICENCE_PROBLEMS: Readonly<
   not_told: {
     status: 409,
     message:
-      'Our email to them came back, so they never heard of it. Keep the licence, and begin again once you have an address that works.',
+      'Our email about it never reached them. Keep the licence, and begin again once our emails to them arrive.',
+  },
+  waits_elsewhere: {
+    status: 409,
+    message:
+      'They’ve written to us in another conversation since, and nobody has answered. Read it in the queue first.',
   },
   reasons_needed: {
     status: 422,

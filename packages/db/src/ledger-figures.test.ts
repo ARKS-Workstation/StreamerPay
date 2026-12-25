@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  creatorLedgerFigures,
   insertEntryGroup,
   type LedgerGroupInput,
   type NewLedgerLine,
   type StoredLedgerLine,
 } from './ledger';
+import { creatorLedgerFigures, shownBalances } from './shown-money';
 import { type PaidOrderFixture, seedPaidOrder, useMigratedDatabase } from './test-helpers';
 
 const DAY = 86_400_000;
@@ -86,15 +86,32 @@ describe("a streamer's ledger figures for message slots (plan 11.5, 5.6)", () =>
       pendingCents: 762n,
       salesCount: 2,
     });
-    // The referrer's share follows the sale; a referrer has no sales of their own here.
-    expect(await creatorLedgerFigures(db.sql, first.referrerId, now)).toEqual({
-      pendingCents: 127n,
-      salesCount: 0,
-    });
     // Once every window has passed, nothing is pending.
     expect(
       await creatorLedgerFigures(db.sql, first.creatorId, new Date(now.getTime() + 30 * DAY)),
     ).toEqual({ pendingCents: 0n, salesCount: 2 });
+  });
+
+  it('says no more of the sales of those they invited than their own pages do (36.18)', async () => {
+    const now = new Date();
+    const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const leo = await seedPaidOrder(db.sql, 'figures_leo');
+    await post(sale(leo, later(14 * 24 * 60)));
+    const inviter = leo.referrerId;
+    // Only one of them sells, so a total that is up to date would tell when, and which game.
+    expect(await creatorLedgerFigures(db.sql, inviter, later(1))).toEqual({
+      ...{ pendingCents: 0n, salesCount: 0 },
+    });
+    // With the next monthly batch it stands on their pages, and may stand in an answer.
+    await db.sql`
+      INSERT INTO payout_batches (period, created_at, cutoff_at)
+      VALUES ('2027-03-01', ${later(2)}, ${later(2)})
+    `;
+    for (const at of [later(1), later(3)]) {
+      const { pendingCents } = await creatorLedgerFigures(db.sql, inviter, at);
+      expect(pendingCents).toBe((await shownBalances(db.sql, inviter, at)).pendingCents);
+      expect(pendingCents).toBe(at > later(2) ? 127n : 0n);
+    }
   });
 
   it('is zero for a streamer with no ledger lines', async () => {

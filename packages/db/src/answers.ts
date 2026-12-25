@@ -12,7 +12,6 @@ import {
 import type postgres from 'postgres';
 
 import { DecisionRefused } from './decision-refused';
-import { creatorLedgerFigures } from './ledger';
 import { queueMessage, type TransactionalQueue } from './messages';
 import type {
   DetailSources,
@@ -31,6 +30,7 @@ import {
 } from './reply-record';
 import type { MessageCancelReason, ReplyDraftOutcome } from './schema/messages';
 import { leadFormDate } from './sequence';
+import { creatorLedgerFigures } from './shown-money';
 import { lastSignature } from './signatures';
 import { recipientState } from './suppressions';
 
@@ -327,7 +327,9 @@ export async function whyNoAnswer(
   now: Date,
 ): Promise<string | null> {
   if (reply.from === 'unknown') {
-    return 'We don’t know this address, and from here we write only to people who left us theirs. Answer from your own mailbox.';
+    return reply.waits
+      ? 'They have deleted their account, so nothing goes to them from here. Answer from your own mailbox.'
+      : 'We don’t know this address, and from here we write only to people who left us theirs. Answer from your own mailbox.';
   }
   // By what they wrote, whatever the clocks of two servers make of when they wrote it.
   const words = wordsOf(sealing, reply);

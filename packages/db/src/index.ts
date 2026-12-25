@@ -27,11 +27,9 @@ export {
   type CreatorMail,
 } from './creator-mail';
 export {
-  creatorLedgerFigures,
   IdempotencyConflictError,
   insertEntryGroup,
   type LedgerAccountType,
-  type CreatorLedgerFigures,
   type LedgerGroupInput,
   type LedgerGroupKind,
   type LedgerGroupResult,
@@ -878,7 +876,14 @@ export {
 export { HOLD_REASONS, type HoldReason } from './schema/ledger';
 export { REFERRAL_MATCHES } from './schema/people';
 export { sameBuyer } from './buyers';
-export { exportCreator, type CreatorExport } from './account-export';
+export {
+  exportCreator,
+  licenceCaseRecords,
+  supportConversations,
+  type CreatorExport,
+  type LicenceCaseRecord,
+  type SupportConversation,
+} from './account-export';
 export { findLeads, getLead, type LeadDetail } from './leads';
 export { leadNextStep, type LeadNext } from './sequence';
 export {
@@ -1225,10 +1230,12 @@ export {
 } from './licence-cases';
 export { lastSignature } from './signatures';
 export {
+  creatorLedgerFigures,
   ownPurchases,
   saleRows,
   shownBalances,
   type GivenBackBy,
+  type CreatorLedgerFigures,
   type SaleRow,
   type SaleRowKind,
   type ShownBalances,

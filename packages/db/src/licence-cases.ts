@@ -73,6 +73,8 @@ export type LicenceProblem =
   | 'not_told'
   /** They have written to us, so they get our reasons (14.3). */
   | 'reasons_needed'
+  /** They have written to us in another conversation since, and nobody has answered. */
+  | 'waits_elsewhere'
   /** They have written since the founder looked. */
   | 'more_to_read';
 
@@ -186,6 +188,10 @@ const newThread = (tx: postgres.TransactionSql, { licence, userId }: Held, now: 
  * Tells its owner what was decided, in their conversation. What they had written before it is answered
  * by that, so what the queue held about it is done. Returns the message, which the audit row
  * names: without that row no email about it goes out (migration 0202).
+ *
+ * Nobody keeps a founder from deciding by stopping our mail, or by an address that does not work: what
+ * we wrote then stays in the conversation, and the job gives the email up. It has not told them, so
+ * a licence that was not announced before cannot end by it (`undelivered`).
  */
 async function tell(
   tx: postgres.TransactionSql,
@@ -195,8 +201,6 @@ async function tell(
   caseId: string | null,
 ): Promise<string> {
   const { founderId, signature, now } = change;
-  const why = await whyNoAnswer(tx, thread, now);
-  if (why) throw new DecisionRefused(why);
   const { said } = await sayInThread(
     tx,
     thread,
@@ -271,6 +275,13 @@ export function planLicenceEnd(
     if (open || licence.status === 'revoked') throw new LicenceError('changed');
     if (pause && !mayPauseLicence(breach)) throw new LicenceError('may_not_pause');
     const thread = await newThread(tx, held, now);
+    // Their days begin with an email that reaches them (14.2). A pause waits for nothing (14.4).
+    const why = pause ? null : await whyNoAnswer(tx, thread, now);
+    if (why) {
+      throw new DecisionRefused(
+        `${why} A licence ends only after an email that reached them.${mayPauseLicence(breach) ? ' If waiting would do serious harm, you can still pause the copy at once.' : ''}`,
+      );
+    }
     const endsOn = licenceEndsOn(now);
     const letter = change.letter({
       ...{ endsOn, game: licence.game, bought: licence.order !== null },
@@ -366,10 +377,14 @@ export function endLicence(
     const { licence } = held;
     if (licenceMayEnd(open.endsOn) > now) throw new LicenceError('too_early');
     await readAll(tx, thread, change.read);
-    const theyWrote = (licence.thread?.theirs ?? 0) > 0;
+    const { undelivered, elsewhere } = open;
+    if (elsewhere.waitingSince) throw new LicenceError('waits_elsewhere');
+    const answered = (licence.thread?.theirs ?? 0) > 0;
     // One who answered our email has read it, whatever became of the address since.
-    if (open.undelivered && !theyWrote) throw new LicenceError('not_told');
-    if (theyWrote && !change.reasons) throw new LicenceError('reasons_needed');
+    if (undelivered && !answered) throw new LicenceError('not_told');
+    if ((answered || elsewhere.messages > 0) && !change.reasons) {
+      throw new LicenceError('reasons_needed');
+    }
     const letter = change.letter({
       ...{ game: licence.game, breach: open.breach, toldAt: open.openedAt },
       bought: licence.order !== null,

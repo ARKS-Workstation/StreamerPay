@@ -10,7 +10,7 @@ import {
   type LineState,
   type MoneyByState,
 } from './balances';
-import type { LedgerGroupKind } from './ledger';
+import { creditedSales, type LedgerGroupKind } from './ledger';
 
 /**
  * What a streamer may see of their money (plan 9.4, 12.6; Creator Terms 13): the one place that
@@ -104,6 +104,28 @@ export async function hasShownMoney(sql: Sql, creatorId: string, now: Date): Pro
 /** What of somebody's money no payout has taken along yet, on hold or not. */
 export const stillWithUs = (money: MoneyByState): bigint =>
   money.pendingCents + money.heldCents + money.reservedCents + money.clearedCents;
+
+/** A streamer's figures for message slots (`{{pending_total}}`, `{{sales_count}}`; plan 11.5). */
+export interface CreatorLedgerFigures {
+  /** What their own pages show as pending. */
+  pendingCents: bigint;
+  /** Their credited sales, less those whose commission was reversed in full. */
+  salesCount: number;
+}
+
+/**
+ * The figures that a founder can put into an answer. They are what the streamer's own pages show at
+ * that moment, and never more: the total of the ledger would tell them what the only one they
+ * invited has just sold (36.18, 36.37).
+ */
+export async function creatorLedgerFigures(
+  sql: Sql,
+  creatorId: string,
+  now: Date,
+): Promise<CreatorLedgerFigures> {
+  const { pendingCents } = await shownBalances(sql, creatorId, now);
+  return { pendingCents, salesCount: await creditedSales(sql, creatorId) };
+}
 
 /** What wrote a line of the sale list: the sale itself, its launch boost, or what became of them. */
 export type SaleRowKind = Exclude<LedgerGroupKind, 'void' | 'cost'>;

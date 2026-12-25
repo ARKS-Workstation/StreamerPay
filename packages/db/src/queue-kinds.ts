@@ -22,8 +22,7 @@ import { caseForQueue, markCaseLooked } from './case-record';
 import type { CrashLogReader } from './copy-details';
 import { DecisionRefused } from './decision-refused';
 import { confirmFlag, flagDetail, releaseFlag } from './flag-decisions';
-import type { CreatorLedgerFigures } from './ledger';
-import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
+import { licenceCaseForQueue, markLicenceLooked, type PersonLicence } from './licence-record';
 import type { TransactionalQueue } from './messages';
 import { faultNow } from './money-checks';
 import { followOrder } from './order-state';
@@ -57,6 +56,7 @@ import {
 } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
 import { REFERRAL_MATCHES } from './schema/people';
+import type { CreatorLedgerFigures } from './shown-money';
 import { matchedByNow } from './stripe-balance';
 import { supportAddress } from './support';
 import {
@@ -460,6 +460,15 @@ const IDENTITY_MATCH = {
   device: 'Same device',
   ip: 'Same IP address within 30 days',
 } as const;
+
+/** What the owner of a copy has written since we told them that its licence will end. */
+function wroteSince({ thread, case: about }: PersonLicence): string {
+  const [here, elsewhere] = [thread?.theirs ?? 0, about?.elsewhere.messages ?? 0];
+  if (here + elsewhere === 0) return 'Nothing';
+  const messages = `${here + elsewhere} ${here + elsewhere === 1 ? 'message' : 'messages'}`;
+  if (elsewhere === 0) return messages;
+  return `${messages}, ${here === 0 ? '' : `${elsewhere} of them `}in another conversation`;
+}
 
 /** Names from code as a line to read: `money_dispute` and `payouts` are 'Money dispute, payouts'. */
 function namesLine(names: readonly string[]): string {
@@ -884,8 +893,8 @@ export const QUEUE_KINDS = {
         : topics.includes('press')
           ? 'Reply from the press'
           : why,
-    detail: async ({ sql, sealing }, replyId) => [
-      ...(await replyEvidence(sql, sealing, replyId)),
+    detail: async ({ sql, sealing, now }, replyId) => [
+      ...(await replyEvidence(sql, sealing, replyId, now)),
       ...(await answerEvidence(sql, sealing, replyId)),
     ],
     show: ({ why, category, topics }) => [
@@ -960,7 +969,7 @@ export const QUEUE_KINDS = {
       category: z.enum(REPLY_CATEGORIES),
     }),
     title: ({ category }) => `Claude filed a reply under “${REPLY_CATEGORY_NAMES[category]}”`,
-    detail: ({ sql, sealing }, replyId) => replyEvidence(sql, sealing, replyId),
+    detail: ({ sql, sealing, now }, replyId) => replyEvidence(sql, sealing, replyId, now),
     show: ({ category }) => [
       {
         heading: 'Why it is here',
@@ -1441,12 +1450,17 @@ export const QUEUE_KINDS = {
             ...(about.pausedAt
               ? [{ label: 'Paused', value: { at: about.pausedAt.toISOString() } }]
               : []),
+            { label: 'They wrote since', value: { text: wroteSince(licence) } },
           ],
           ...(about.ended
             ? { text: 'It is over: decided on their page, or the copy went another way.' }
-            : about.undelivered
-              ? { text: 'Our email to them came back, so they never read it.' }
-              : {}),
+            : about.elsewhere.waitingSince
+              ? {
+                  text: 'They have written to us in another conversation, and nobody has answered. Read that first: their page leads to it, and the licence cannot end before.',
+                }
+              : about.undelivered
+                ? { text: 'Our email to them never arrived, so they have not read it.' }
+                : {}),
         },
       ];
     },

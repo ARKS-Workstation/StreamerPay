@@ -680,7 +680,9 @@ const leftBehind = (sql: Sql, before: Date) => sql`
     OR EXISTS (
       SELECT FROM inbound_replies r
       JOIN creator_closures x ON x.creator_id = r.creator_id AND x.reopened_at IS NULL
-      WHERE r.creator_id = c.id AND (r.settled_at IS NOT NULL OR x.closed_at < ${before})
+      WHERE r.creator_id = c.id
+        AND CASE WHEN r.received_at > x.closed_at THEN r.settled_at < ${before}
+                 ELSE r.settled_at IS NOT NULL OR x.closed_at < ${before} END
         AND NOT EXISTS (SELECT FROM reply_answers a WHERE a.reply_id = r.id)
     )
     OR EXISTS (SELECT FROM account_sightings s WHERE s.user_id = c.user_id)
@@ -693,7 +695,8 @@ const leftBehind = (sql: Sql, before: Date) => sql`
 /**
  * Deletes what closed accounts of streamers left behind (policy 23.1): the emails that had to go
  * out after the closing, what somebody wrote before it once it is answered or too late to answer,
- * and what was saved in the very moment of the closing.
+ * what they wrote after it, about their last payout, once that was dealt with, and what was saved
+ * in the very moment of the closing.
  */
 export async function emptyClosedCreators(
   sql: postgres.Sql,

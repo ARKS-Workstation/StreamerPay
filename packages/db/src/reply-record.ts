@@ -14,6 +14,7 @@ import {
 import type postgres from 'postgres';
 
 import { recordLeadEngagedWithin } from './engagement';
+import { keptAccounts, keptEvidence } from './kept-accounts';
 import type { EvidenceRow, EvidenceSection } from './queue-kinds';
 import { recordReaction } from './reactions';
 import type { LEAD_STATUSES, MessageCancelReason } from './schema/messages';
@@ -76,6 +77,11 @@ export interface StoredReply extends SealedReply {
   answerTo: string;
   /** Where the sender stands with us now. */
   stage: ReplyStage;
+  /**
+   * They closed their account, and we have kept this address while something is on its way to them
+   * (`kept-accounts.ts`).
+   */
+  waits: boolean;
   receivedAt: Date;
   classification: ReplyClassification | null;
   /** What sorted it: a model, or `headers`, `keywords` or a day's limit (`replies.ts`). */
@@ -99,20 +105,26 @@ const STAGE: Readonly<Record<(typeof LEAD_STATUSES)[number], ReplyStage>> = {
   not_a_streamer: 'closed',
 };
 
+const stageOf = (lead: keyof typeof STAGE | null): ReplyStage => (lead ? STAGE[lead] : 'stranger');
+
 /** A stored reply, or null. */
 export async function getReply(sql: Sql, id: string): Promise<StoredReply | null> {
   if (!isUuid(id)) return null;
   const [row] = await sql<
-    (Omit<StoredReply, 'from' | 'stage'> & { leadStatus: keyof typeof STAGE | null })[]
+    (Omit<StoredReply, 'from' | 'stage' | 'waits'> & {
+      leadStatus: keyof typeof STAGE | null;
+      closed: boolean | null;
+    })[]
   >`
     SELECT r.id, r.sender, r.sender_check AS "senderCheck", r.lead_id AS "leadId",
            r.creator_id AS "creatorId", coalesce(l.email, r.sender) AS "answerTo",
-           l.status AS "leadStatus", r.received_at AS "receivedAt",
+           l.status AS "leadStatus", c.status = 'closed' AS closed, r.received_at AS "receivedAt",
            r.classification, r.model, r.human_label AS label, r.body_encrypted,
            r.body_key_version, items.founder AS "founderId",
            r.settled_at IS NOT NULL OR (items.opened AND r.human_label IS NULL) AS done
     FROM inbound_replies r
     LEFT JOIN leads l ON l.id = r.lead_id
+    LEFT JOIN creators c ON c.id = r.creator_id
     CROSS JOIN LATERAL (
       SELECT count(*) > 0 AS opened,
              (array_agg(q.resolved_by ORDER BY q.resolved_at DESC, q.id DESC)
@@ -124,11 +136,13 @@ export async function getReply(sql: Sql, id: string): Promise<StoredReply | null
     WHERE r.id = ${id}
   `;
   if (!row) return null;
-  const { leadStatus, ...reply } = row;
+  const { leadStatus, closed, ...reply } = row;
+  const from: ReplySender = row.creatorId ? 'creator' : row.leadId ? 'lead' : 'unknown';
   return {
-    ...reply,
-    from: row.creatorId ? 'creator' : row.leadId ? 'lead' : 'unknown',
-    stage: row.creatorId ? 'signed_up' : leadStatus ? STAGE[leadStatus] : 'stranger',
+    ...{ ...reply, from },
+    stage: closed ? 'closed' : from === 'creator' ? 'signed_up' : stageOf(leadStatus),
+    waits:
+      (closed === true || from === 'unknown') && (await keptAccounts(sql, row.sender)).length > 0,
   };
 }
 
@@ -367,6 +381,7 @@ export async function replyEvidence(
   sql: postgres.Sql,
   sealing: Keyring,
   id: string,
+  now: Date = new Date(),
 ): Promise<EvidenceSection[]> {
   const reply = await getReply(sql, id);
   if (!reply) return [{ heading: 'What they wrote', text: 'This reply is no longer here.' }];
@@ -396,7 +411,7 @@ export async function replyEvidence(
       heading: 'The email',
       rows: [
         row('From', reply.sender),
-        row('Who', FROM[reply.from]),
+        row('Who', reply.waits ? 'Somebody who closed their account' : FROM[reply.from]),
         ...(words ? [row('Subject', words.subject || 'None')] : []),
         { label: 'Received', value: { at: reply.receivedAt.toISOString() } },
         row('Address check', CHECKED[reply.senderCheck]),
@@ -415,6 +430,7 @@ export async function replyEvidence(
           : []),
       ],
     },
+    ...(reply.waits ? await keptEvidence(sql, reply.sender, now) : []),
     ...(byClaude
       ? [
           {
