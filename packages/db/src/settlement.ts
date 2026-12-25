@@ -1,18 +1,21 @@
-import type { PaymentRef } from '@sp/domain';
+import type { PaymentFacts, PaymentRef } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { attributeOrder, type Attribution } from './attribution';
-import { syncPayment, type PaymentDeps, type PaymentOutcome } from './payments';
+import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
+import { postSale, type SalePosting } from './sale';
 
 /**
- * What a payment means for everybody but its buyer (plan 5, 6.2): whose sale it is. It follows the
- * buyer's side (`syncPayment`), in a transaction of its own: whatever may be wrong here, a buyer who
- * paid has their game.
+ * What a payment means for everybody but its buyer (plan 5, 6.2): whose sale it is, and who gets
+ * what of it. It follows the buyer's side (`syncPayment`), in a transaction of its own: whatever may
+ * be wrong here, a buyer who paid has their game.
  */
 
 export interface Settlement {
   /** Whose sale it is, if that was decided just now. */
   attributed: Attribution | null;
+  /** What became of the sale just now; null when that was settled before, or nobody has paid. */
+  sale: SalePosting | null;
 }
 
 export type FollowedPayment =
@@ -28,32 +31,51 @@ export async function followPayment(
   ref: PaymentRef,
   requestId: string,
 ): Promise<FollowedPayment> {
-  const outcome = await syncPayment(deps, ref, requestId);
+  const { outcome, facts } = await syncWithFacts(deps, ref, requestId);
   if (outcome.result !== 'synced') return outcome;
-  return { ...outcome, ...(await settleOrder(deps, outcome.orderId)) };
+  return { ...outcome, ...(await settleOrder(deps, outcome.orderId, facts?.charge ?? null)) };
 }
 
 /**
- * Settles a paid order, in one transaction. Everything it does follows from what the order says by
- * now, so a run that died half way, a repeat and two at once all end the same.
+ * Settles a paid order, in one transaction. What there is to do follows from what the order says by
+ * now, so a run that died half way, a repeat and two at once all end the same. Of `charge`, which may
+ * be older than that, it takes only what never changes: the fee, once there is one.
  */
 export function settleOrder(
   { sql, clock = () => new Date() }: Pick<PaymentDeps, 'sql' | 'clock'>,
   orderId: string,
+  charge: PaymentFacts['charge'],
 ): Promise<Settlement> {
   return sql.begin(async (tx) => {
+    const now = clock();
     // One at a time: whoever comes second waits here, and then finds it done.
     const [order] = await tx<
-      { status: string; paidAt: Date | null; attribution: Attribution | null }[]
+      {
+        status: string;
+        paidAt: Date | null;
+        attribution: Attribution | null;
+        nCents: string | null;
+        chargeId: string | null;
+      }[]
     >`
-      SELECT status, paid_at AS "paidAt", attribution FROM orders WHERE id = ${orderId}
-      FOR NO KEY UPDATE
+      SELECT status, paid_at AS "paidAt", attribution, n_cents AS "nCents",
+        stripe_charge_id AS "chargeId"
+      FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE
     `;
-    if (!order?.paidAt || order.attribution) return { attributed: null };
-    const attributed = await attributeOrder(tx, orderId);
+    const settlement: Settlement = { attributed: null, sale: null };
+    if (!order?.paidAt) return settlement;
+
+    if (!order.attribution) settlement.attributed = await attributeOrder(tx, orderId);
+    if (order.nCents === null) {
+      // Another payment may name this order too, when a buyer paid twice. Its fee is not ours.
+      const transaction = charge?.id === order.chargeId ? charge.transaction : null;
+      settlement.sale = await postSale(tx, { orderId, transaction, now });
+    }
     // A sale that was given back before we heard of it is no news any more.
-    if (attributed === 'credited' && order.status === 'paid') await announce(tx, orderId, clock());
-    return { attributed };
+    if (settlement.attributed === 'credited' && order.status === 'paid') {
+      await announce(tx, orderId, now);
+    }
+    return settlement;
   });
 }
 

@@ -260,6 +260,9 @@ importers:
       '@sp/domain':
         specifier: workspace:*
         version: link:../domain
+      '@sp/ledger':
+        specifier: workspace:*
+        version: link:../ledger
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@4.2.0)

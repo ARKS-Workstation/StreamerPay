@@ -24,11 +24,15 @@ export interface OrderToSeed {
   code?: string;
   codeSource?: 'link' | 'typed';
   trackingTag?: string;
-  /** Sales tax on top of the price; none unless said. */
+  /** Sales tax on top of the price, or found in it; none unless said. */
   taxCents?: bigint;
+  taxInPrice?: boolean;
   /** What Stripe took; the plan's estimate (5.4) unless said, and null while it is not known yet. */
   feeCents?: bigint | null;
-  /** Who the sale is credited to; by the code unless said, and null while nobody has decided. */
+  /**
+   * Who the sale is credited to; by the code unless said, and null while nobody has decided. That
+   * comes first, so an order without it has no card fee yet either.
+   */
   attribution?: 'credited' | 'self_purchase' | 'no_code' | null;
   cardFingerprint?: string;
   /** `deviceHash` of the buyer's device. */
@@ -36,6 +40,8 @@ export interface OrderToSeed {
   /** `ipHashCandidates` of the buyer's address: under the current key, and under earlier ones. */
   ip?: readonly KeyedHash[];
   withdrawal?: OrderSnapshot['withdrawal'];
+  /** What this order was placed under, where that differs from the terms of today. */
+  terms?: Partial<Pick<OrderSnapshot, 'rates' | 'boostSales' | 'refundWindowDays'>>;
   /** When it was placed, and paid; now unless said. */
   at?: Date;
 }
@@ -80,31 +86,30 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
 
     const [code] = wanted.code
       ? await tx<{ id: string; code: string; creator_id: string; referrer: string | null }[]>`
-          SELECT c.id, c.code, c.creator_id, r.referrer_creator_id AS referrer
-          FROM creator_codes c
-          LEFT JOIN referrals r ON r.referred_creator_id = c.creator_id
-            AND NOT EXISTS (
-              SELECT 1 FROM referral_voids v WHERE v.referred_creator_id = r.referred_creator_id
-            )
-          WHERE c.code = ${wanted.code}
+          SELECT c.id, c.code, c.creator_id, sale_referrer(c.creator_id, ${at}) AS referrer
+          FROM creator_codes c WHERE c.code = ${wanted.code}
         `
       : [];
     if (wanted.code && !code) throw new Error(`no code ${wanted.code}`);
     const source = wanted.codeSource ?? 'link';
-    const placed = newOrderSnapshot({
-      terms: snapshot(slug),
-      code: code ? { id: code.id, code: code.code, creatorId: code.creator_id, source } : null,
-      trackingTag: wanted.trackingTag ?? null,
-      referrerCreatorId: code?.referrer ?? null,
-      legal: { buyerTerms: '1.0', refundPolicy: '1.0', gameLicence: '1.0' },
-      withdrawal: wanted.withdrawal ?? null,
-    });
+    const placed: OrderSnapshot = {
+      ...newOrderSnapshot({
+        terms: snapshot(slug),
+        code: code ? { id: code.id, code: code.code, creatorId: code.creator_id, source } : null,
+        trackingTag: wanted.trackingTag ?? null,
+        referrerCreatorId: code?.referrer ?? null,
+        legal: { buyerTerms: '1.0', refundPolicy: '1.0', gameLicence: '1.0' },
+        withdrawal: wanted.withdrawal ?? null,
+      }),
+      ...wanted.terms,
+    };
 
     const tax = wanted.taxCents ?? 0n;
-    const total = placed.priceCents + tax;
-    const fee = wanted.feeCents === undefined ? estimatedCardFee(total) : wanted.feeCents;
+    const total = placed.priceCents + (wanted.taxInPrice ? 0n : tax);
     const attribution =
       wanted.attribution === undefined ? (code ? 'credited' : 'no_code') : wanted.attribution;
+    const known = wanted.feeCents === undefined ? estimatedCardFee(total) : wanted.feeCents;
+    const fee = attribution === null ? null : known;
     const reasons = attribution === 'self_purchase' ? ['account'] : null;
     const [ip, ...earlierIps] = wanted.ip ?? [];
     const checkoutId = `cs_test_${tag}`;
@@ -204,8 +209,10 @@ export async function seedStreamer(
         VALUES (${creatorId}, ${invitedBy.creatorId}, 'invite_link')
       `;
     }
+    // Long ago: whoever invited them earns on their sales since both had agreed (`sale_referrer`).
     await tx`
-      INSERT INTO terms_acceptances (user_id, document, version) VALUES (${userId}, 'creator', '1.0')
+      INSERT INTO terms_acceptances (user_id, document, version, accepted_at)
+      VALUES (${userId}, 'creator', '1.0', ${new Date('2026-01-01T00:00:00Z')})
     `;
     await tx`
       INSERT INTO creator_codes (creator_id, code, is_primary) VALUES (${creatorId}, ${code}, true)

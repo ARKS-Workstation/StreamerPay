@@ -2,9 +2,9 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { seedOrder, seedStreamer } from './fixtures';
-import { unsettledPages } from './payments';
+import { unsettledPage, unsettledPages } from './payments';
 import { settleOrder } from './settlement';
-import { atOnce, useMigratedDatabase } from './test-helpers';
+import { atOnce, settledCharge, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-03-04T20:00:00Z');
 
@@ -19,7 +19,11 @@ describe('settling a paid order (plan 5, 6.2)', () => {
 
   let made = 0;
   const streamer = () => seedStreamer(db.sql, `settles_${(made += 1)}`);
-  const settle = (orderId: string) => settleOrder({ sql: app, clock: () => NOW }, orderId);
+  /** Stripe has not said the card fee yet: `sale.test.ts` has what comes with it. */
+  const settle = async (orderId: string) => {
+    const { attributed } = await settleOrder({ sql: app, clock: () => NOW }, orderId, null);
+    return attributed;
+  };
   const eventsOf = (creatorId: string) => db.sql`
     SELECT s.number, g.slug, s.kind, s.is_test, s.created_at
     FROM sale_events s JOIN games g ON g.id = s.game_id WHERE s.creator_id = ${creatorId}
@@ -29,8 +33,8 @@ describe('settling a paid order (plan 5, 6.2)', () => {
   it('decides whose sale it is, once, and tells the streamer’s overlay of it', async () => {
     const { code, creatorId } = await streamer();
     const { orderId } = await seedOrder(db.sql, { code, game: 'cozy', attribution: null });
-    expect(await settle(orderId)).toEqual({ attributed: 'credited' });
-    expect(await settle(orderId)).toEqual({ attributed: null });
+    expect(await settle(orderId)).toBe('credited');
+    expect(await settle(orderId)).toBeNull();
     expect(await eventsOf(creatorId)).toEqual([
       { number: 1, slug: 'cozy', kind: 'sale', is_test: false, created_at: NOW },
     ]);
@@ -44,7 +48,7 @@ describe('settling a paid order (plan 5, 6.2)', () => {
       (tx) => tx`SELECT FROM orders WHERE id = ${orderId} FOR UPDATE`,
       [1, 2, 3, 4].map(() => () => settle(orderId)),
     );
-    expect(settled.filter(({ attributed }) => attributed !== null)).toHaveLength(1);
+    expect(settled.filter(Boolean)).toEqual(['credited']);
     expect(await eventsOf(creatorId)).toHaveLength(1);
   });
 
@@ -64,9 +68,9 @@ describe('settling a paid order (plan 5, 6.2)', () => {
     const own = await seedOrder(db.sql, { code, attribution: null, buyer: { userId } });
     const without = await seedOrder(db.sql, { attribution: null });
     const refunded = await seedOrder(db.sql, { code, attribution: null, status: 'refunded' });
-    expect(await settle(own.orderId)).toEqual({ attributed: 'self_purchase' });
-    expect(await settle(without.orderId)).toEqual({ attributed: 'no_code' });
-    expect(await settle(refunded.orderId)).toEqual({ attributed: 'credited' });
+    expect(await settle(own.orderId)).toBe('self_purchase');
+    expect(await settle(without.orderId)).toBe('no_code');
+    expect(await settle(refunded.orderId)).toBe('credited');
     expect(await eventsOf(creatorId)).toEqual([]);
   });
 
@@ -75,8 +79,7 @@ describe('settling a paid order (plan 5, 6.2)', () => {
     const settledFor = async ({ code, creatorId }: typeof closed, status: string) => {
       const { orderId } = await seedOrder(db.sql, { code, attribution: null });
       await db.sql`UPDATE creators SET status = ${status} WHERE id = ${creatorId}`;
-      const { attributed } = await settle(orderId);
-      return [attributed, (await eventsOf(creatorId)).length];
+      return [await settle(orderId), (await eventsOf(creatorId)).length];
     };
     expect(await settledFor(suspended, 'suspended')).toEqual(['credited', 1]);
     expect(await settledFor(closed, 'closed')).toEqual(['credited', 0]);
@@ -96,32 +99,41 @@ describe('settling a paid order (plan 5, 6.2)', () => {
     `;
     const open = await seedOrder(db.sql, { code, status: 'created' });
     for (const { orderId } of [twice, open]) {
-      expect(await settle(orderId)).toEqual({ attributed: null });
+      expect(await settle(orderId)).toBeNull();
       expect(await db.sql`SELECT attribution FROM orders WHERE id = ${orderId}`).toEqual([
         { attribution: null },
       ]);
     }
-    expect(await settle('018f0000-0000-7000-8000-000000000000')).toEqual({ attributed: null });
+    expect(await settle('018f0000-0000-7000-8000-000000000000')).toBeNull();
   });
 
   it('finds the paid orders that nobody has settled, the longest paid first', async () => {
     const at = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
-    await db.sql`UPDATE orders SET attribution = 'no_code' WHERE attribution IS NULL AND paid_at IS NOT NULL`;
-    const [young, old, older] = [
-      await seedOrder(db.sql, { attribution: null, at: at(4) }),
-      await seedOrder(db.sql, { attribution: null, at: at(20) }),
-      await seedOrder(db.sql, { attribution: null, at: at(30) }),
-    ];
-    await seedOrder(db.sql, { at: at(30) });
-    await seedOrder(db.sql, { status: 'created', at: at(30) });
+    await db.sql`
+      UPDATE orders SET fee_cents = 0, n_cents = total_cents - tax_cents
+      WHERE paid_at IS NOT NULL AND n_cents IS NULL
+    `;
+    const young = await seedOrder(db.sql, { attribution: null, at: at(4) });
+    // Whoever was at it died, or got as far as the card fee, which Stripe has not said yet.
+    const old = await seedOrder(db.sql, { attribution: null, at: at(20) });
+    const older = await seedOrder(db.sql, { feeCents: null, at: at(30) });
+    const settled = await seedOrder(db.sql, { at: at(30) });
+    const open = await seedOrder(db.sql, { status: 'created', at: at(30) });
     const found = (limit: number) => unsettledPages(app, at(5), limit);
     expect(await found(10)).toEqual([
       { orderId: older.orderId, checkoutId: older.checkoutId },
       { orderId: old.orderId, checkoutId: old.checkoutId },
     ]);
     expect(await found(1)).toHaveLength(1);
-    await settle(older.orderId);
+    const pages = [young, old, older, settled, open].map(({ orderId }) =>
+      unsettledPage(app, orderId),
+    );
+    expect(await Promise.all(pages)).toEqual([
+      ...[young.checkoutId, old.checkoutId, older.checkoutId, null, null],
+    ]);
+    const charge = settledCharge(older, 159n);
+    await settleOrder({ sql: app, clock: () => NOW }, older.orderId, charge);
     expect((await found(10)).map(({ orderId }) => orderId)).toEqual([old.orderId]);
-    expect(young.orderId).toEqual(expect.any(String));
+    expect(await unsettledPage(app, older.orderId)).toBeNull();
   });
 });

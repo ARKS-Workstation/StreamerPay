@@ -789,6 +789,7 @@
       ],
       "indexes": [
         "CREATE INDEX funnel_events_event ON public.funnel_events USING btree (event, occurred_at)",
+        "CREATE UNIQUE INDEX funnel_events_first_sale ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.first_sale'::text, 'creator.first_sale_cleared'::text]))",
         "CREATE UNIQUE INDEX funnel_events_once ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.link_live'::text, 'creator.activated'::text, 'referral.first_recruit_activated'::text]))",
         "CREATE UNIQUE INDEX funnel_events_pkey ON public.funnel_events USING btree (id)",
         "CREATE INDEX funnel_events_subject ON public.funnel_events USING btree (subject_id, occurred_at)"
@@ -1518,7 +1519,8 @@
         "CREATE UNIQUE INDEX orders_stripe_charge_id_key ON public.orders USING btree (stripe_charge_id)",
         "CREATE UNIQUE INDEX orders_stripe_checkout_session_id_key ON public.orders USING btree (stripe_checkout_session_id)",
         "CREATE UNIQUE INDEX orders_stripe_payment_intent_id_key ON public.orders USING btree (stripe_payment_intent_id)",
-        "CREATE INDEX orders_unpaid ON public.orders USING btree (created_at) WHERE (status = 'created'::text)"
+        "CREATE INDEX orders_unpaid ON public.orders USING btree (created_at) WHERE (status = 'created'::text)",
+        "CREATE INDEX orders_unsettled ON public.orders USING btree (paid_at) WHERE ((paid_at IS NOT NULL) AND (n_cents IS NULL))"
       ],
       "triggers": [
         "CREATE TRIGGER orders_amounts_once BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION orders_amounts_written_once()",
@@ -2645,7 +2647,7 @@
     "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b9b21af2a355ae3ea9b07bb344eade8b",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eb8fdb370b7740ce4b13a1a7f9693153",
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
-    "order_is_open(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=78fdcf47989f505c768de0b18d4c725c",
+    "order_is_open(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=6b76a5881b046b2165104c7651778963",
     "orders_amounts_written_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=daf315b837428c77e65453f8c9781364",
     "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b9ea9605e50f720461a594ea43d79c",
     "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e5cc1498167aba6ffc2b708c9d7fc1a9",

@@ -100,6 +100,18 @@ export async function syncPayment(
   ref: PaymentRef,
   requestId: string,
 ): Promise<PaymentOutcome> {
+  return (await syncWithFacts(deps, ref, requestId)).outcome;
+}
+
+/**
+ * `syncPayment`, with what Stripe said of the payment: its settlement needs the card fee. The two
+ * stay apart because an outcome goes into the log, and Stripe's facts never do.
+ */
+export async function syncWithFacts(
+  deps: PaymentDeps,
+  ref: PaymentRef,
+  requestId: string,
+): Promise<{ outcome: PaymentOutcome; facts: PaymentFacts | null }> {
   const { sql, stripe } = deps;
   let known = await orderOf(sql, ref);
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
@@ -107,23 +119,20 @@ export async function syncPayment(
     // was applied up to `known.syncSeq`. `apply` sees whether something was applied since.
     const facts = await stripe.payment(ref);
     const orderId = facts?.checkout.orderId;
-    if (!facts || !orderId) return { result: 'not_ours' };
+    if (!facts || !orderId) return { outcome: { result: 'not_ours' }, facts };
     if (known?.id !== orderId) {
       known = await orderById(sql, orderId);
-      if (!known) return { result: 'unknown_order', orderId };
+      if (!known) return { outcome: { result: 'unknown_order', orderId }, facts };
       continue;
     }
     const applied = await apply(deps, known, facts, requestId);
     if (applied) {
-      return {
-        result: 'synced',
-        orderId,
-        changes: applied.changes,
-        leftOpen: await closePages(stripe, applied.pages),
-      };
+      const { changes, pages } = applied;
+      const leftOpen = await closePages(stripe, pages);
+      return { outcome: { result: 'synced', orderId, changes, leftOpen }, facts };
     }
     known = await orderById(sql, orderId);
-    if (!known) return { result: 'unknown_order', orderId };
+    if (!known) return { outcome: { result: 'unknown_order', orderId }, facts };
   }
   throw new Error('an order kept changing while its payment was looked at');
 }
@@ -375,8 +384,8 @@ export async function unpaidPages(
 }
 
 /**
- * The payment pages of the orders that were paid before `before` and that nobody has settled: what
- * was to follow broke off, or cannot go on. The longest paid comes first.
+ * The payment pages of the orders that were paid before `before` and have no N: Stripe has not said
+ * the card fee yet, or whoever was to settle them stopped half way. The longest paid comes first.
  */
 export async function unsettledPages(
   sql: postgres.Sql,
@@ -385,9 +394,18 @@ export async function unsettledPages(
 ): Promise<{ orderId: string; checkoutId: string }[]> {
   return sql<{ orderId: string; checkoutId: string }[]>`
     SELECT id AS "orderId", stripe_checkout_session_id AS "checkoutId" FROM orders
-    WHERE paid_at < ${before} AND attribution IS NULL AND stripe_checkout_session_id IS NOT NULL
+    WHERE paid_at < ${before} AND n_cents IS NULL AND stripe_checkout_session_id IS NOT NULL
     ORDER BY paid_at LIMIT ${limit}
   `;
+}
+
+/** The page a paid order was paid on, as long as it has no N; null once it is settled. */
+export async function unsettledPage(sql: postgres.Sql, orderId: string): Promise<string | null> {
+  const [order] = await sql<{ checkoutId: string | null }[]>`
+    SELECT stripe_checkout_session_id AS "checkoutId" FROM orders
+    WHERE id = ${orderId} AND paid_at IS NOT NULL AND n_cents IS NULL
+  `;
+  return order?.checkoutId ?? null;
 }
 
 /**

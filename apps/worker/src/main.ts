@@ -188,7 +188,7 @@ await registerJobs(
       ourHosts: ourHosts(backupEnv),
     }),
     ...stripeJobs({
-      ...{ env: stripeEnv, origin, sql, alerter, log },
+      ...{ env: stripeEnv, origin, sql, boss, alerter, log },
       queue: transactionalQueue(boss, [sendJob]),
     }),
     // Before the jobs that queue it.

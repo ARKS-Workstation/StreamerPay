@@ -7,7 +7,9 @@ import {
   STRIPE_EVENT_JOB,
   STRIPE_EVENT_POLICY,
   unpaidPages,
+  unsettledPage,
   unsettledPages,
+  type Alerter,
   type FollowedPayment,
   type PaymentDeps,
 } from '@sp/db';
@@ -22,6 +24,12 @@ import { defineJob } from './jobs';
  * its order there and settles it.
  */
 
+export interface PaymentJobDeps extends PaymentDeps {
+  alerter: Alerter;
+  /** Queues the job that looks for a card fee, `seconds` from now. */
+  lookAgain: (look: CardFeeLook, requestId: string, seconds: number) => Promise<unknown>;
+}
+
 /** Payments looked at together: at a big streamer's launch a buyer should still wait seconds. */
 const AT_ONCE = 4;
 
@@ -29,9 +37,34 @@ const AT_ONCE = 4;
 const logged = (outcome: FollowedPayment) =>
   outcome.result === 'synced' ? { ...outcome, leftOpen: outcome.leftOpen.length } : outcome;
 
+export interface CardFeeLook {
+  orderId: string;
+  /** 1 for the first look after the one at the payment itself. */
+  nth: number;
+}
+
+/** From each look to the next, in seconds. After the last one the sweep goes on by itself. */
+const NEXT_LOOK_SECONDS = [5, 15, 60, 300];
+
+/**
+ * Stripe may say what it took for the card a little after the payment. The sale cannot be posted
+ * without it, so the payment is soon looked at again (plan 6.4). Its buyer has the game already.
+ */
+async function lookAgainForFee(
+  { lookAgain }: PaymentJobDeps,
+  outcome: FollowedPayment | null,
+  looked: number,
+  requestId: string,
+): Promise<void> {
+  if (outcome?.result !== 'synced' || outcome.sale !== 'waits_for_fee') return;
+  const seconds = NEXT_LOOK_SECONDS[looked];
+  if (seconds === undefined) return;
+  await lookAgain({ orderId: outcome.orderId, nth: looked + 1 }, requestId, seconds);
+}
+
 /** Does what one stored event asks for. A repeat, or an event that somebody else handled, is left. */
 export async function handleStripeEvent(
-  deps: PaymentDeps,
+  deps: PaymentJobDeps,
   eventId: string,
   { requestId, log }: { requestId: string; log: Logger },
 ): Promise<FollowedPayment | null> {
@@ -47,7 +80,8 @@ export async function handleStripeEvent(
   if (!outcome) log.warn(about, 'a Stripe event names no payment');
   else if (outcome.result === 'unknown_order') log.warn(about, 'a payment for an order we lack');
   else log.info(about, 'handled a Stripe event');
-  // After the order: dying in between only means that the same facts are looked at once more.
+  await lookAgainForFee(deps, outcome, 0, requestId);
+  // Last: dying before only means that the same facts are looked at once more.
   await finishStripeEvent(sql, eventId, clock());
   return outcome;
 }
@@ -56,7 +90,7 @@ export async function handleStripeEvent(
  * Handles a stored event. When Stripe gives no answer, or one that cannot be, the job fails and
  * tries again for a day; the founders hear of an event that is 15 minutes late (plan 3.8).
  */
-export const stripeEventJob = (deps: PaymentDeps) =>
+export const stripeEventJob = (deps: PaymentJobDeps) =>
   defineJob<{ eventId: string }>({
     name: STRIPE_EVENT_JOB,
     ...STRIPE_EVENT_POLICY,
@@ -66,10 +100,39 @@ export const stripeEventJob = (deps: PaymentDeps) =>
     },
   });
 
+/** Looks again at a payment that had no card fee yet, unless its order has been settled since. */
+export async function checkCardFee(
+  deps: PaymentJobDeps,
+  { orderId, nth }: CardFeeLook,
+  { requestId, log }: { requestId: string; log: Logger },
+): Promise<FollowedPayment | null> {
+  const checkoutId = await unsettledPage(deps.sql, orderId);
+  if (!checkoutId) return null;
+  const outcome = await followPayment(deps, { checkoutId }, requestId);
+  log.info(logged(outcome), 'looked again for a card fee');
+  await lookAgainForFee(deps, outcome, nth, requestId);
+  return outcome;
+}
+
+/** Queued by the job of an event, so that job's queue has to be there first. */
+export const cardFeeJob = (deps: PaymentJobDeps) =>
+  defineJob<CardFeeLook>({
+    name: 'card-fee',
+    retryLimit: 3,
+    retryDelaySeconds: 30,
+    concurrency: AT_ONCE,
+    handler: async (look, { requestId, log }) => {
+      await checkCardFee(deps, look, { requestId, log });
+    },
+  });
+
 /** A payment page is open for 31 minutes; Stripe's word that it closed comes within seconds. */
 const LATE_AFTER_MINUTES = 35;
 /** An order is settled right after it is paid. By now, whoever was at it is not coming back. */
 const UNSETTLED_AFTER_MINUTES = 5;
+/** Stripe is seldom this slow. The founders are told, since a streamer waits to see their sale. */
+const UNSETTLED_TOO_LONG_HOURS = 24;
+const UNSETTLED_ALERT = 'sales_unsettled';
 /** When the job of an event has used up its own tries, which take a day. */
 const GIVEN_UP_AFTER_HOURS = 26;
 /** The most of either in one run; the next run takes the rest. */
@@ -82,8 +145,10 @@ export interface PaymentSweep {
   changed: number;
   /** Orders given up: they never had a payment page, or one that Stripe does not know. */
   abandoned: number;
-  /** Paid orders whose own job had stopped before it was known whose sale they are. */
+  /** Paid orders without a sale that have one now: their job had died, or had no card fee yet. */
   settled: number;
+  /** Paid orders whose card fee Stripe still has not said. */
+  waiting: number;
   /** Events handled after their own job had given up on them. */
   events: number;
   /** What Stripe gave no answer about; the next run asks again. */
@@ -95,14 +160,15 @@ export interface PaymentSweep {
  * and an order that nobody paid for stops standing in the way of their next one.
  */
 export async function sweepPayments(
-  deps: PaymentDeps,
+  deps: PaymentJobDeps,
   context: { requestId: string; log: Logger; signal?: AbortSignal },
 ): Promise<PaymentSweep> {
-  const { sql, clock = () => new Date() } = deps;
+  const { sql, alerter, clock = () => new Date() } = deps;
   const { requestId, log, signal } = context;
   const now = clock();
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
-  const sweep = { asked: 0, changed: 0, abandoned: 0, settled: 0, events: 0, failed: 0 };
+  const nothing = { asked: 0, changed: 0, abandoned: 0, settled: 0, waiting: 0 };
+  const sweep: PaymentSweep = { ...nothing, events: 0, failed: 0 };
   /** One that fails must not keep the others waiting. */
   const each = async <T>(items: readonly T[], work: (item: T) => Promise<void>) => {
     for (const item of items) {
@@ -131,18 +197,33 @@ export async function sweepPayments(
   sweep.abandoned = await expireAbandonedOrders(sql, now, unknown);
   const unsettled = await unsettledPages(sql, ago(UNSETTLED_AFTER_MINUTES), MOST);
   await each(unsettled, async ({ checkoutId }) => {
-    await followPayment(deps, { checkoutId }, requestId);
-    sweep.settled += 1;
+    const outcome = await followPayment(deps, { checkoutId }, requestId);
+    if (outcome.result !== 'synced') return;
+    if (outcome.sale === 'waits_for_fee') sweep.waiting += 1;
+    else sweep.settled += 1;
   });
   await each(await overdueStripeEvents(sql, ago(GIVEN_UP_AFTER_HOURS * 60), MOST), async (id) => {
     await handleStripeEvent(deps, id, context);
     sweep.events += 1;
   });
+
+  const late = await unsettledPages(sql, ago(UNSETTLED_TOO_LONG_HOURS * 60), 20);
+  if (late.length === 0) await alerter.clear(UNSETTLED_ALERT);
+  else {
+    await alerter.raise({
+      key: UNSETTLED_ALERT,
+      title: 'Orders that were paid over a day ago are not in the ledger',
+      detail: {
+        orders: late.map(({ orderId }) => orderId),
+        fix: 'Their buyers have the game, and nobody earns on them yet. In Stripe, open the payment of one: if its balance transaction names no fee, ask Stripe why. If it does, the log of payment-sweep says why the order could not be settled.',
+      },
+    });
+  }
   return sweep;
 }
 
 /** Every ten minutes: a buyer whose payment we never heard of is waiting for their game. */
-export const paymentSweepJob = (deps: PaymentDeps) =>
+export const paymentSweepJob = (deps: PaymentJobDeps) =>
   defineJob({
     name: 'payment-sweep',
     cron: '*/10 * * * *',

@@ -3,13 +3,12 @@ import {
   storeStripeEvent,
   syncPayment,
   unpaidPages,
-  type PaymentDeps,
   type PaymentSource,
 } from '@sp/db';
 import { StripeApiError, stripeClient } from '@sp/integrations/stripe';
 import { describe, expect, it } from 'vitest';
 
-import { handleStripeEvent, sweepPayments } from './payments';
+import { handleStripeEvent, sweepPayments, type PaymentJobDeps } from './payments';
 import { useShop, type ShopOrder } from './test-shop';
 
 /** The order as it stands, in the few words the tests are about. */
@@ -42,6 +41,7 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
         changes: ['paid'],
         leftOpen: [],
         attributed: 'no_code',
+        sale: 'posted',
       },
     ]);
     expect(await shop.row(order.orderId)).toMatchObject({
@@ -472,7 +472,7 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
 
 describe('payments that no webhook told us about', () => {
   const shop = useShop();
-  const sweep = (deps: PaymentDeps = shop.deps) => sweepPayments(deps, shop.context);
+  const sweep = (deps: PaymentJobDeps = shop.deps) => sweepPayments(deps, shop.context);
   const status = async ({ orderId }: ShopOrder) => String((await shop.row(orderId)).status);
 
   it('are found within minutes: the paid ones, those that ran out and no other', async () => {
@@ -490,6 +490,7 @@ describe('payments that no webhook told us about', () => {
       changed: 2,
       abandoned: 0,
       settled: 0,
+      waiting: 0,
       events: 0,
       failed: 0,
     });
