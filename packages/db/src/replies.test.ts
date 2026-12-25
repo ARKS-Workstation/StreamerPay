@@ -319,7 +319,8 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
       for (const { text, stopped, told } of await send(NO_STOP, 'stays')) {
         expect({ text, stopped, told }).toEqual({ text, stopped: false, told: false });
       }
-    });
+      // Some 250 replies, each stored in a transaction of its own.
+    }, 20_000);
 
     it('files a bare request as read, and leaves the rest of a longer one to be read', async () => {
       const leadId = await lead('bare@streams.example');
