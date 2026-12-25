@@ -898,3 +898,4 @@ export {
   type NothingSold,
   type StalledSeries,
 } from './series';
+export { recordRepeatSellers } from './repeat-sellers';
