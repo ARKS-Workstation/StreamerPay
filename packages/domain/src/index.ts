@@ -578,3 +578,4 @@ export {
   type LedgerRow,
   type LedgerTotal,
 } from './ledger-file';
+export { recapText, type RecapFacts, type RecapText } from './recap';

@@ -2214,6 +2214,37 @@
       ],
       "triggers": []
     },
+    "recaps": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "stream_id uuid",
+        "video_id uuid",
+        "made_at timestamptz not null",
+        "mail_until timestamptz",
+        "message_id uuid"
+      ],
+      "constraints": [
+        "recaps_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "recaps_mail_settled: CHECK (((message_id IS NULL) OR (mail_until IS NULL)))",
+        "recaps_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL",
+        "recaps_of_one: CHECK ((num_nonnulls(stream_id, video_id) = 1))",
+        "recaps_pkey: PRIMARY KEY (id)",
+        "recaps_stream_id_fkey: FOREIGN KEY (stream_id) REFERENCES streams(id) ON DELETE CASCADE",
+        "recaps_stream_id_key: UNIQUE (stream_id)",
+        "recaps_video_id_fkey: FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE",
+        "recaps_video_id_key: UNIQUE (video_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX recaps_creator ON public.recaps USING btree (creator_id, made_at)",
+        "CREATE INDEX recaps_message ON public.recaps USING btree (message_id) WHERE (message_id IS NOT NULL)",
+        "CREATE UNIQUE INDEX recaps_pkey ON public.recaps USING btree (id)",
+        "CREATE UNIQUE INDEX recaps_stream_id_key ON public.recaps USING btree (stream_id)",
+        "CREATE INDEX recaps_to_mail ON public.recaps USING btree (creator_id) WHERE (mail_until IS NOT NULL)",
+        "CREATE UNIQUE INDEX recaps_video_id_key ON public.recaps USING btree (video_id)"
+      ],
+      "triggers": []
+    },
     "referral_checks": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -3308,6 +3339,7 @@
     "sp_app DELETE payouts",
     "sp_app DELETE provider_events",
     "sp_app DELETE rate_limit_hits",
+    "sp_app DELETE recaps",
     "sp_app DELETE refresh_tokens",
     "sp_app DELETE sessions",
     "sp_app DELETE streams",
@@ -3409,6 +3441,7 @@
     "sp_app INSERT provider_events",
     "sp_app INSERT publishers",
     "sp_app INSERT rate_limit_hits",
+    "sp_app INSERT recaps",
     "sp_app INSERT referral_checks",
     "sp_app INSERT referrals",
     "sp_app INSERT refresh_tokens",
@@ -3528,6 +3561,7 @@
     "sp_app SELECT provider_events",
     "sp_app SELECT publishers",
     "sp_app SELECT rate_limit_hits",
+    "sp_app SELECT recaps",
     "sp_app SELECT referral_checks",
     "sp_app SELECT referral_voids",
     "sp_app SELECT referrals",
@@ -3731,6 +3765,7 @@
     "sp_app UPDATE provider_events(processed_at)",
     "sp_app UPDATE publishers(name)",
     "sp_app UPDATE rate_limit_hits",
+    "sp_app UPDATE recaps",
     "sp_app UPDATE refresh_tokens(revoked_at)",
     "sp_app UPDATE refresh_tokens(superseded_at)",
     "sp_app UPDATE refresh_tokens(used_at)",

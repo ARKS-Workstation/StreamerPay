@@ -237,6 +237,7 @@ describe('the funnel’s metrics (plan 11.8, P32)', () => {
         }
         await tx`DELETE FROM ledger_entries`;
         await tx`DELETE FROM ledger_entry_groups`;
+        await tx`DELETE FROM referral_voids`;
         await tx`DELETE FROM referrals`;
         await tx`
           UPDATE games SET status = 'announced', notify_closed_at = NULL, launched_at = NULL,
@@ -293,7 +294,13 @@ describe('the funnel’s metrics (plan 11.8, P32)', () => {
       // By their own code: in time, too late, and before there was a build at all.
       await streamer({ code_issued: '02-10T00:00:00', activated: '03-11T23:59:59' });
       await streamer({ code_issued: '02-10T00:00:00', activated: '03-12T00:00:00' });
-      await streamer({ code_issued: '01-02T00:00:00', activated: '01-03T00:00:00' });
+      const early = { code_issued: '01-02T00:00:00', activated: '01-03T00:00:00' };
+      const { creatorId } = await streamer(early);
+      // Another code, after their channel was renamed, begins nothing.
+      await db.sql`
+        INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+        VALUES (${creatorId}, 'creator.code_issued', ${at('02-20T00:00:00')}, 'test')
+      `;
       const january = month('01', [4, 2, 4, 2], at('02-24T12:00:00'));
       const february = month('02', [2, 1, 2, 1], at('03-12T00:00:00'));
       expect(await activationByMonth(app, by('03-12T00:00:00'))).toEqual([february, january]);
@@ -309,12 +316,13 @@ describe('the funnel’s metrics (plan 11.8, P32)', () => {
 
     it('2. says how many days half of them took, by month and together', async () => {
       await buildOut(at('01-05T00:00:00'));
+      // Active before there was a build of ours: no days at all, and not less than none.
+      await streamer({ code_issued: '01-01T00:00:00', activated: '01-02T00:00:00' });
+      expect((await activationPace(app, by('03-20T00:00:00'))).all.medianDays).toBe(0);
       await streamer({ code_issued: '01-10T00:00:00', activated: '01-12T00:00:00' });
       await streamer({ code_issued: '01-10T00:00:00', activated: '01-20T00:00:00' });
       await streamer({ code_issued: '01-10T00:00:00', activated: '03-10T00:00:00' });
       await streamer({ code_issued: '01-10T00:00:00' });
-      // Active before there was a build of ours: no days at all.
-      await streamer({ code_issued: '01-01T00:00:00', activated: '01-02T00:00:00' });
       await streamer({ code_issued: '02-01T00:00:00' });
       const pace = await activationPace(app, by('03-20T00:00:00'));
       expect(pace.months).toEqual([
@@ -414,12 +422,21 @@ describe('the funnel’s metrics (plan 11.8, P32)', () => {
       );
       await streamer({ code_issued: '02-20T00:00:00' }, maya);
       await streamer({ code_issued: '02-20T00:00:00' }, alex);
+      // A founder found these two to be one person.
+      const { creatorId: twin } = await streamer({ code_issued: '02-21T00:00:00' }, seller);
+      await db.sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO referral_voids (referred_creator_id, reason, confirmed_by)
+          VALUES (${twin}, 'The same person', ${maya.userId})
+        `;
+      });
       await seedSale(db.sql, { code: seller.code, at: at('02-11T00:00:00') });
       const back = await seedSale(db.sql, { code: seller.code, at: at('02-12T00:00:00') });
       await seedTakenBack(db.sql, back, 'refund', at('02-13T00:00:00'));
       expect(await referralFigures(app, by('03-01T00:00:00'))).toEqual({
         months: [
-          { from: at('02-01T00:00:00'), joined: 3, invited: 3, active: 1, sold: 1 },
+          { from: at('02-01T00:00:00'), joined: 4, invited: 3, active: 1, sold: 1 },
           { from: at('01-01T00:00:00'), joined: 2, invited: 0, active: 0, sold: 0 },
         ],
         ...{ inviters: 2, withActive: 1, sales: 1, shareCents: 127n },
