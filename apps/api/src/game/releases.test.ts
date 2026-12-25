@@ -71,6 +71,7 @@ const apiWith = (store: BuildStore | null) =>
       publicOrigin: 'https://streamerpay.example',
       eula: { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' },
       builds: store,
+      crashLogs: null,
       keys,
     }),
   });

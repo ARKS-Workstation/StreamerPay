@@ -417,9 +417,10 @@ export const GAME_OPERATIONS = {
     tag: 'Crashes',
     summary: 'Report a crash',
     description:
-      'Call it at the first launch after a crash. If the answer has an `upload`, send the log ' +
-      'there with `PUT`. Before the game is activated, leave out the licence token: the install ' +
-      'ID is enough, and a stricter limit applies.',
+      'At the first launch after a crash, ask the player, and call it only after a yes. If the ' +
+      'answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the ' +
+      'game is activated, or when its licence token does not hold, leave the token out: the ' +
+      'install ID is enough, and a stricter limit applies.',
     auth: 'licence_optional',
     body: CrashReportRequest,
     response: CrashReportResponse,
@@ -440,7 +441,11 @@ export const GAME_OPERATIONS = {
         upload: {
           method: 'PUT',
           url: 'https://crash-logs.streamerpay.example/horror/crash.log',
-          headers: { 'Content-Length': '48213', 'Content-Type': 'text/plain' },
+          headers: {
+            'Content-Length': '48213',
+            'Content-Type': 'text/plain',
+            'x-amz-acl': 'private',
+          },
           expires_at: '2027-03-01T19:27:20Z',
         },
       },

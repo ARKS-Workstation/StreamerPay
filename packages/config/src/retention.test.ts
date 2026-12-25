@@ -19,6 +19,7 @@ const rows = policy
 /** What the policy says of each period: the start of the row, and the words of its last cell. */
 const PROMISED: Record<keyof typeof RETENTION_DAYS, readonly (readonly [string, string])[]> = {
   visits: [['A visit through a Creator', '{} days. After that we keep totals with no IP hash']],
+  crashReports: [['Crash reports: the version, platform, install ID', '{} days']],
   youTube: [
     ['Your YouTube channel: its ID, its name', 'Refreshed or deleted within {} days'],
     ['Streams and videos of our Games', 'Videos: refreshed or deleted within {} days'],
@@ -37,6 +38,21 @@ describe('how long things are kept (plan 10.6, P20)', () => {
       }
     },
   );
+
+  it('is what the rule of the crash-logs bucket says, for everything in it', () => {
+    const file = fileURLToPath(
+      new URL('../../../infra/crash-logs-lifecycle.json', import.meta.url),
+    );
+    const { Rules } = JSON.parse(readFileSync(file, 'utf8')) as { Rules: object[] };
+    expect(Rules).toEqual([
+      {
+        ID: expect.any(String) as string,
+        Prefix: '',
+        Status: 'Enabled',
+        Expiration: { Days: RETENTION_DAYS.crashReports },
+      },
+    ]);
+  });
 
   it('leaves YouTube more than a week to answer before its data goes', () => {
     expect(RETENTION_DAYS.youTube - YOUTUBE_REFRESH_DAYS).toBeGreaterThan(7);

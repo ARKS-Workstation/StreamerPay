@@ -70,7 +70,13 @@ export const ROUTE_LIMITS = {
     ip: { limit: 20, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 3600 },
   },
-  'crash.upload': { ip: { limit: 30, windowSeconds: 3600 } },
+  // Crash reports before the game is activated, when nobody vouches for the install: the account is
+  // its ID. The second is for an activated device.
+  'crash.upload': {
+    ip: { limit: 30, windowSeconds: 3600 },
+    account: { limit: 10, windowSeconds: 3600 },
+  },
+  'crash.licensed': { account: { limit: 30, windowSeconds: 3600 } },
   'visit.log': { ip: { limit: 120, windowSeconds: 60 } },
   // A creator code typed in the store. Codes are public and a whole audience may share an address,
   // so it only stops a flood.

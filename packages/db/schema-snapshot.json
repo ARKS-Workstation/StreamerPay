@@ -261,7 +261,8 @@
         "platform text not null",
         "signature_hash text not null",
         "log_object_key text",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "occurred_at timestamptz not null default now()"
       ],
       "constraints": [
         "crash_reports_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
@@ -272,6 +273,8 @@
         "crash_reports_version_check: CHECK ((version <> ''::text))"
       ],
       "indexes": [
+        "CREATE INDEX crash_reports_created ON public.crash_reports USING btree (created_at)",
+        "CREATE INDEX crash_reports_install ON public.crash_reports USING btree (install_id, created_at)",
         "CREATE UNIQUE INDEX crash_reports_pkey ON public.crash_reports USING btree (id)",
         "CREATE INDEX crash_reports_signature ON public.crash_reports USING btree (game_id, signature_hash)"
       ],
@@ -2462,6 +2465,7 @@
     "sp_app DELETE api_idempotency",
     "sp_app DELETE channel_checks",
     "sp_app DELETE channels",
+    "sp_app DELETE crash_reports",
     "sp_app DELETE creators",
     "sp_app DELETE dashboard_settings",
     "sp_app DELETE device_codes",

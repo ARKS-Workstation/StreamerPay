@@ -248,6 +248,16 @@ services:
       - key: BUILDS_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
+      # Where games send their crash logs (plan 8.2). The key can write to this bucket only.
+      - key: CRASH_LOGS_BUCKET
+        value: streamerpay-staging-crash-logs
+        scope: RUN_TIME
+      - key: CRASH_LOGS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: CRASH_LOGS_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
 workers:
   - name: worker
     github:

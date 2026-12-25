@@ -96,6 +96,25 @@ describe('the retention job', () => {
     expect(all).toEqual({ n: 5 });
   });
 
+  it('deletes crash reports 90 days after they came', async () => {
+    const reported = (at: Date) => sql`
+      INSERT INTO crash_reports (game_id, install_id, version, platform, signature_hash,
+                                 log_object_key, created_at)
+      SELECT id, 'c0ffee00-0000-4000-8000-000000000001', '1.0.0', 'windows', repeat('5c', 32),
+             'horror/5c5c5c.log', ${at}
+      FROM games WHERE slug = 'horror'
+    `;
+    await reported(days(-90 - MINUTE));
+    await reported(days(-90 + MINUTE));
+    const log = await run();
+    expect(log).toContain('"crash reports":1');
+    expect(log).not.toMatch(/c0ffee|5c5c/);
+    const left = await db.sql`SELECT created_at AS at FROM crash_reports`;
+    expect(left.map(({ at }) => at as Date)).toEqual([days(-90 + MINUTE)]);
+    await run(days(1));
+    expect(await tablesHolding(db.sql, ['c0ffee00-', '5c5c5c'])).toEqual([]);
+  });
+
   it('keeps nothing of a channel that YouTube has not told us of within 30 days', async () => {
     const channelId = 'UCretentionJ0b7Q4w9ZxTmL';
     const words = [channelId, 'Mossy and the Rooks', 'yt3.ggpht.com/mossy', 'k3ptTooLong'];

@@ -648,6 +648,39 @@ export const buildsEnvironmentSchema = z
 
 export type BuildsEnvironment = z.infer<typeof buildsEnvironmentSchema>;
 
+/**
+ * The private `crash-logs` bucket (plan 3.1, 8.2), for which the api signs uploads. Without a key it
+ * is off, and a game keeps its crash logs until there is one.
+ */
+export const crashLogsEnvironmentSchema = z
+  .object({
+    APP_ENV: appEnv,
+    SPACES_ENDPOINT: backupEnvironmentSchema.shape.SPACES_ENDPOINT,
+    SPACES_REGION: backupEnvironmentSchema.shape.SPACES_REGION,
+    CRASH_LOGS_BUCKET: backupEnvironmentSchema.shape.BACKUPS_BUCKET,
+    CRASH_LOGS_ACCESS_KEY_ID: backupEnvironmentSchema.shape.BACKUPS_ACCESS_KEY_ID,
+    CRASH_LOGS_SECRET_KEY: backupEnvironmentSchema.shape.BACKUPS_SECRET_KEY,
+    LOCAL_STORAGE_DIR: backupEnvironmentSchema.shape.LOCAL_STORAGE_DIR,
+  })
+  .superRefine((env, context) => {
+    if (!env.CRASH_LOGS_ACCESS_KEY_ID && !env.CRASH_LOGS_SECRET_KEY) return;
+    for (const name of [
+      'SPACES_ENDPOINT',
+      'CRASH_LOGS_BUCKET',
+      'CRASH_LOGS_ACCESS_KEY_ID',
+      'CRASH_LOGS_SECRET_KEY',
+    ] as const) {
+      if (env[name]) continue;
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: 'required with a key for the crash logs bucket',
+      });
+    }
+  });
+
+export type CrashLogsEnvironment = z.infer<typeof crashLogsEnvironmentSchema>;
+
 const isThisComputer = (origin: string): boolean =>
   URL.canParse(origin) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
 

@@ -6,6 +6,8 @@
 export const RETENTION_DAYS = {
   /** Each visit through a streamer's link. How many there were is kept (`visit_totals`). */
   visits: 90,
+  /** A crash report, with its log: the bucket's own rule deletes that (docs/infra.md). */
+  crashReports: 90,
   /** What YouTube said of a channel or a video, since it last said so. */
   youTube: 30,
 } as const;

@@ -1,10 +1,11 @@
 import type { Eula } from '@sp/api-contract';
-import type { BuildStore } from '@sp/db';
+import type { BuildStore, CrashLogStore } from '@sp/db';
 import type { Keyring } from '@sp/domain';
 import type { LicenceKeys } from '@sp/domain/game';
 import type postgres from 'postgres';
 
 import { activationOperations } from './activation';
+import { crashOperations } from './crashes';
 import { firstTokens, licenceOperations, licenceReader } from './licences';
 import { playOperations } from './play';
 import { releaseOperations } from './releases';
@@ -20,6 +21,8 @@ export interface GameApiOptions {
   eula: Eula;
   /** The `builds` bucket, with a key that can only read; null until there is one. */
   builds: BuildStore | null;
+  /** The `crash-logs` bucket, with a key that can write; null until there is one. */
+  crashLogs: CrashLogStore | null;
   keys: LicenceKeys;
   /** The current time; tests move it. */
   clock?: () => Date;
@@ -32,6 +35,7 @@ export function gameApi({
   publicOrigin,
   eula,
   builds,
+  crashLogs,
   ...licences
 }: GameApiOptions): GameScopeOptions {
   const operations = [
@@ -39,6 +43,7 @@ export function gameApi({
     licenceOperations({ ...licences, eula }),
     releaseOperations({ ...licences, builds }),
     playOperations(licences),
+    crashOperations({ ...licences, crashLogs }),
   ];
   return {
     sql,

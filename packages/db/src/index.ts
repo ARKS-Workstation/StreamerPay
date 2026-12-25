@@ -683,3 +683,11 @@ export {
 } from './page-takedowns';
 export { refreshTwitchChannels, type TwitchChannelFacts } from './twitch-channels';
 export { chatReply, countCommand, type ChatReply, type CommandHit } from './chat';
+export {
+  dropCrashReports,
+  reportCrash,
+  type CrashLogStore,
+  type CrashLogUpload,
+  type CrashReport,
+  type CrashReportResult,
+} from './crashes';

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { SECRET_ENV_NAMES } from '@sp/domain';
 import { describe, expect, it } from 'vitest';
 
 import { checkRepository, checkSpec, connectionBudget, CONNECTION_LIMIT } from './check';
@@ -121,6 +122,17 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
       '      - key: LOG_LEVEL\n        value: info\n      - key: OUR_HOSTS\n        value: streamerpay.gg\n',
     );
     expect(checkSpec(hosts, 'staging')).toEqual([]);
+  });
+
+  it('declare no key that the logs would not take out', () => {
+    for (const spec of [staging, production]) {
+      const secrets = [...spec.matchAll(/- key: (\w+(?:SECRET|KEYS?))\n +type: SECRET/g)];
+      const keys = new Set(secrets.map(([, key]) => key ?? ''));
+      // Every page shows this one to the browser.
+      keys.delete('TURNSTILE_SITE_KEY');
+      expect(keys.size).toBeGreaterThan(5);
+      expect([...keys].filter((key) => !SECRET_ENV_NAMES.includes(key))).toEqual([]);
+    }
   });
 
   it('declare the optional Claude key for web and worker, to be filled in as a secret', () => {

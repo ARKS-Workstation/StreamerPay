@@ -75,6 +75,9 @@ export const MANIFEST_VALID_DAYS = 365;
 /** The largest crash log the server takes; the plan asks for a cap and names no size (8.2). */
 export const CRASH_LOG_MAX_BYTES = 5 * 1024 * 1024;
 
+/** How long a game has to start sending a crash log once it has the URL, as for a download (P7). */
+export const CRASH_UPLOAD_MINUTES = 15;
+
 /** How often a badge asks for new sale events (plan 8.2: "every 30 seconds (default)"). */
 export const BADGE_POLL_SECONDS = 30;
 

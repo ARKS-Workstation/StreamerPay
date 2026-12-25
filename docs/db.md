@@ -240,6 +240,7 @@ Migration `0059_channel_tiers` (plan 9.2, P14). Everyone signs up as `limited`, 
 `RETENTION_DAYS` in `@sp/config` has the periods, and a test compares them with the Privacy Policy. The worker's **`retention`** job (daily at 04:53 UTC) goes through its list, `PERIODS` in `apps/worker/src/retention.ts`: a thousand of each at a time, in turns, and one that fails stops none of the others. To give something else a period, add it to both, and to the test.
 
 - **Visits** are deleted 90 days after they were made (P20). `foldVisits` adds them to `visit_totals` (migration `0057_retention`: how many for each code, tag, game and UTC day) in the statement that deletes them, so a visit is always in one of the two. Whatever shows a number of visits reads the view `visit_counts`, which has both. `sp_app` cannot delete a total.
+- **Crash reports** are deleted 90 days after they came (`dropCrashReports`). Their logs go as fast by the rule of their bucket (docs/infra.md).
 - **What YouTube told us** is refreshed or deleted within 30 days (10.2; policy 15.6). `channels.refreshed_at` (`verified_at` until the first refresh) and `videos.refreshed_at` say when it last told us.
   - **`youtube-refresh`** (worker, hourly) asks again about what is 20 days old: fifty channels or videos cost one unit. A video it does not show loses its row. A channel it does not show stays until its time is over, since one that was taken down by mistake is often back within days.
   - **At 28 days** the `retention` job deletes what is left, two days early because a run may fail: a channel with its videos, streams and live status, and the hub is asked to stop (`forgetYouTubeChannel`). The account, its code and its money stay, and the streamer can prove a channel again.
@@ -502,6 +503,15 @@ Migration `0075_offline_play` (plan 8.5, AT-29, AT-30). Without a connection a g
 
 - **Creator copies only.** The api refuses any other kind of copy before it reads the body, because the Game Licence (9.3) promises that no other copy sends chapters.
 - **The time is the device's,** unless it cannot be right: later than now, or longer ago than a game keeps its queue. Then it is the time we got it.
+
+### Crash reports
+
+`crash_reports` has one row for each crash that a player agreed to report (plan 8.2, 8.6; `packages/db/src/crashes.ts`). Its `id` is the one the game made for the crash, so a report that is sent again counts once. `reportCrash` keeps the report and signs a URL for the log, good for 15 minutes. The game sends the log to the bucket itself, and the api never sees it.
+
+- **The URL takes one private file** of the size and type the game declared, at most 5 MiB, and nothing else: all of that is signed.
+- **A second report of the same crash** gives another URL for the same log, for 30 days. If the ID is another install's, there is nothing to send, so nobody can replace that log.
+- **It works before activation,** with the install ID alone and a stricter limit. With a licence token the token says which install it is. To find the crashes behind a refund request, go from the licence to its `devices`, and from their `install_id` to the reports.
+- **Whether a log came** is not known here. The game sends it to the bucket, so ask the bucket for `log_object_key`.
 
 ## The founder queue
 

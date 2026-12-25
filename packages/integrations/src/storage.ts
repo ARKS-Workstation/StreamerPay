@@ -38,6 +38,22 @@ export interface PresignOptions {
   downloadName?: string;
 }
 
+export interface PresignPutOptions {
+  expiresInSeconds: number;
+  /** When it starts to work, in whole seconds; now if not given. */
+  from?: Date;
+  /** What will be sent, to the byte. */
+  contentLength: number;
+  contentType: string;
+}
+
+/** Permission to send one object. */
+export interface PresignedPut {
+  url: string;
+  /** The URL is signed for these, so whoever sends the object sends them as they are. */
+  headers: Record<string, string>;
+}
+
 export interface ObjectStorage {
   readonly bucket: string;
   put(key: string, body: Buffer, options?: { contentType?: string }): Promise<void>;
@@ -63,6 +79,11 @@ export interface ObjectStorage {
    * or the file could still be had there afterwards.
    */
   presignGet(key: string, options: PresignOptions): Promise<string>;
+  /**
+   * A PUT URL for one private object of exactly this size and type, which works until it expires.
+   * Sent again, the object takes the place of the first.
+   */
+  presignPut(key: string, options: PresignPutOptions): Promise<PresignedPut>;
 }
 
 /** Thrown for a key that is not a plain relative object name. */
@@ -241,6 +262,34 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
       );
       return config.cdn ? atCdn(url) : url;
     },
+    async presignPut(key, { expiresInSeconds, from, contentLength, contentType }) {
+      assertKey(key);
+      assertExpiry(expiresInSeconds);
+      const headers = {
+        'Content-Length': String(contentLength),
+        'Content-Type': contentType,
+        // Named so that it is signed: nobody can add one that makes the object public.
+        'x-amz-acl': 'private',
+      };
+      const url = await getSignedUrl(
+        client,
+        new PutObjectCommand({
+          Bucket,
+          Key: key,
+          ContentLength: contentLength,
+          ContentType: contentType,
+          ACL: 'private',
+        }),
+        {
+          expiresIn: expiresInSeconds,
+          ...(from ? { signingDate: from } : {}),
+          // Left alone, the SDK does not sign the type, and moves the ACL into the query.
+          signableHeaders: new Set(['content-type']),
+          unhoistableHeaders: new Set(['x-amz-acl']),
+        },
+      );
+      return { url, headers };
+    },
   };
 }
 
@@ -257,8 +306,11 @@ export function localDirectoryStorage(
   root: string,
   options: LocalStorageOptions = {},
 ): ObjectStorage & {
-  /** True if a URL from `presignGet` is genuine and unexpired. */
-  verifyPresigned(url: string): boolean;
+  /**
+   * True if a URL from `presignGet` is genuine and unexpired, or one from `presignPut` that is used
+   * to send this.
+   */
+  verifyPresigned(url: string, sent?: { contentLength: number; contentType: string }): boolean;
 } {
   const secret = options.secret ?? createHmac('sha256', String(Math.random())).digest('hex');
   const clock = options.clock ?? (() => new Date());
@@ -267,8 +319,28 @@ export function localDirectoryStorage(
     assertKey(key);
     return join(root, ...key.split('/'));
   };
-  const sign = (key: string, expires: number) =>
-    createHmac('sha256', secret).update(`${key}\n${expires}`).digest('base64url');
+  const sign = (
+    key: string,
+    expires: number,
+    sent?: { contentLength: number; contentType: string },
+  ) =>
+    createHmac('sha256', secret)
+      .update([key, ...(sent ? [sent.contentLength, sent.contentType] : []), expires].join('\n'))
+      .digest('base64url');
+  const signedUrl = (
+    key: string,
+    { from = clock(), expiresInSeconds, downloadName }: PresignOptions,
+    sent?: { contentLength: number; contentType: string },
+  ) => {
+    assertKey(key);
+    assertExpiry(expiresInSeconds);
+    const expires = Math.floor(from.getTime() / 1000) + expiresInSeconds;
+    const url = new URL(`${baseUrl}/${key}`);
+    url.searchParams.set('expires', String(expires));
+    if (downloadName) url.searchParams.set('download', downloadName);
+    url.searchParams.set('signature', sign(key, expires, sent));
+    return url.toString();
+  };
 
   return {
     bucket: root,
@@ -356,17 +428,15 @@ export function localDirectoryStorage(
       await rm(pathOf(key), { force: true });
     },
     async presignGet(key, presign) {
-      assertKey(key);
-      assertExpiry(presign.expiresInSeconds);
-      const from = presign.from ?? clock();
-      const expires = Math.floor(from.getTime() / 1000) + presign.expiresInSeconds;
-      const url = new URL(`${baseUrl}/${key}`);
-      url.searchParams.set('expires', String(expires));
-      if (presign.downloadName) url.searchParams.set('download', presign.downloadName);
-      url.searchParams.set('signature', sign(key, expires));
-      return url.toString();
+      return signedUrl(key, presign);
     },
-    verifyPresigned(value) {
+    async presignPut(key, { contentLength, contentType, ...presign }) {
+      return {
+        url: signedUrl(key, presign, { contentLength, contentType }),
+        headers: { 'Content-Length': String(contentLength), 'Content-Type': contentType },
+      };
+    },
+    verifyPresigned(value, sent) {
       if (!URL.canParse(value)) return false;
       const url = new URL(value);
       const prefix = `${new URL(baseUrl).pathname}/`;
@@ -374,7 +444,7 @@ export function localDirectoryStorage(
       const key = decodeURIComponent(url.pathname.slice(prefix.length));
       const expires = Number(url.searchParams.get('expires'));
       const given = Buffer.from(url.searchParams.get('signature') ?? '');
-      const expected = Buffer.from(sign(key, expires));
+      const expected = Buffer.from(sign(key, expires, sent));
       return (
         Number.isInteger(expires) &&
         expires > Math.floor(clock().getTime() / 1000) &&
@@ -422,6 +492,44 @@ export function buildsStorage(env: {
   }
   if (env.LOCAL_STORAGE_DIR && (env.APP_ENV === 'development' || env.APP_ENV === 'test')) {
     return localDirectoryStorage(join(env.LOCAL_STORAGE_DIR, 'builds'));
+  }
+  return null;
+}
+
+/**
+ * The `crash-logs` bucket for this environment (plan 3.1, 8.2), or, in development and tests only,
+ * LOCAL_STORAGE_DIR/crash-logs. Null when there is no key for the one and no directory.
+ */
+export function crashLogsStorage(env: {
+  APP_ENV: 'development' | 'test' | 'staging' | 'production';
+  SPACES_ENDPOINT?: string | undefined;
+  SPACES_REGION?: string | undefined;
+  CRASH_LOGS_BUCKET?: string | undefined;
+  CRASH_LOGS_ACCESS_KEY_ID?: string | undefined;
+  CRASH_LOGS_SECRET_KEY?: string | undefined;
+  LOCAL_STORAGE_DIR?: string | undefined;
+}): ObjectStorage | null {
+  if (env.CRASH_LOGS_ACCESS_KEY_ID || env.CRASH_LOGS_SECRET_KEY) {
+    if (
+      !env.SPACES_ENDPOINT ||
+      !env.CRASH_LOGS_BUCKET ||
+      !env.CRASH_LOGS_ACCESS_KEY_ID ||
+      !env.CRASH_LOGS_SECRET_KEY
+    ) {
+      throw new Error(
+        'the crash logs bucket needs SPACES_ENDPOINT, CRASH_LOGS_BUCKET, CRASH_LOGS_ACCESS_KEY_ID and CRASH_LOGS_SECRET_KEY',
+      );
+    }
+    return spacesStorage({
+      endpoint: env.SPACES_ENDPOINT,
+      region: env.SPACES_REGION ?? 'us-east-1',
+      bucket: env.CRASH_LOGS_BUCKET,
+      accessKeyId: env.CRASH_LOGS_ACCESS_KEY_ID,
+      secretAccessKey: env.CRASH_LOGS_SECRET_KEY,
+    });
+  }
+  if (env.LOCAL_STORAGE_DIR && (env.APP_ENV === 'development' || env.APP_ENV === 'test')) {
+    return localDirectoryStorage(join(env.LOCAL_STORAGE_DIR, 'crash-logs'));
   }
   return null;
 }

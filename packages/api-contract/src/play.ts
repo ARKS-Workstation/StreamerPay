@@ -1,4 +1,9 @@
-import { CRASH_LOG_MAX_BYTES, HEARTBEAT_SECONDS, OFFLINE_QUEUE_DAYS } from '@sp/config';
+import {
+  CRASH_LOG_MAX_BYTES,
+  CRASH_UPLOAD_MINUTES,
+  HEARTBEAT_SECONDS,
+  OFFLINE_QUEUE_DAYS,
+} from '@sp/config';
 import { Type, type Static } from 'typebox';
 
 import {
@@ -216,10 +221,17 @@ export const CrashReportRequest = Type.Object(
       'A random UUID the game makes for this crash. A crash reported twice counts once.',
     ),
     game: described(GameId, 'The game that crashed. With a licence token, the same game as its.'),
-    install_id: InstallId,
+    install_id: described(
+      InstallId,
+      'The install that crashed. With a licence token, the token says it and this is not read.',
+    ),
     version: described(Version, 'The version that crashed.'),
     platform: Platform,
-    occurred_at: Timestamp,
+    occurred_at: described(
+      Timestamp,
+      "By the device's clock. A time that cannot be right, later than now or more than " +
+        `${OFFLINE_QUEUE_DAYS} days ago, is taken as now.`,
+    ),
     signature_hash: described(
       Sha256,
       'Groups the same crash across players: the SHA-256 of the error line, or of the top of the ' +
@@ -250,15 +262,22 @@ export type CrashReportRequest = Static<typeof CrashReportRequest>;
 export const CrashUpload = Type.Object(
   {
     method: Type.Literal('PUT'),
-    url: Type.String({ format: 'uri', description: 'Where to send the log. It works once.' }),
+    url: Type.String({ format: 'uri', description: 'Where to send the log, until `expires_at`.' }),
     headers: Type.Object(
       {},
       {
         additionalProperties: Type.String(),
-        description: 'Send exactly these headers: the URL is signed for them.',
+        description:
+          'Send exactly these headers: the URL is signed for them. Most HTTP libraries set ' +
+          '`Content-Length` themselves, from the body.',
       },
     ),
-    expires_at: Timestamp,
+    expires_at: described(
+      Timestamp,
+      `When the URL stops working, ${CRASH_UPLOAD_MINUTES} minutes after it was made. If the log ` +
+        'could not be sent by then, report the crash again, with the same `crash_id` and a new ' +
+        '`Idempotency-Key`: that gives another URL.',
+    ),
   },
   { title: 'CrashUpload' },
 );
@@ -271,7 +290,9 @@ export const CrashReportResponse = Type.Object(
   },
   {
     title: 'CrashReportResponse',
-    description: '`upload` is null when the report has no log, or its log was already received.',
+    description:
+      '`upload` is null when there is nothing to send: the report has no log, or the crash is so ' +
+      'old that its log is no longer wanted. Then delete the log on the device.',
   },
 );
 export type CrashReportResponse = Static<typeof CrashReportResponse>;

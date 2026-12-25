@@ -15,4 +15,9 @@ export {
   type TestDatabase,
 } from './database';
 export { useTlsCluster, type TlsCluster } from './tls';
-export { answerPresignedGet } from './presigned';
+export {
+  answerPresigned,
+  answerPresignedGet,
+  type BucketOptions,
+  type PresignedRequest,
+} from './presigned';

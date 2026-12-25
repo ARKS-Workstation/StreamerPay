@@ -448,7 +448,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -570,7 +570,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1254,7 +1254,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1301,7 +1301,7 @@
           "Crashes"
         ],
         "summary": "Report a crash",
-        "description": "Call it at the first launch after a crash. If the answer has an `upload`, send the log there with `PUT`. Before the game is activated, leave out the licence token: the install ID is enough, and a stricter limit applies.",
+        "description": "At the first launch after a crash, ask the player, and call it only after a yes. If the answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the game is activated, or when its licence token does not hold, leave the token out: the install ID is enough, and a stricter limit applies.",
         "security": [
           {
             "licenceToken": []
@@ -1356,7 +1356,8 @@
                     "url": "https://crash-logs.streamerpay.example/horror/crash.log",
                     "headers": {
                       "Content-Length": "48213",
-                      "Content-Type": "text/plain"
+                      "Content-Type": "text/plain",
+                      "x-amz-acl": "private"
                     },
                     "expires_at": "2027-03-01T19:27:20Z"
                   }
@@ -1500,7 +1501,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1607,7 +1608,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -2038,7 +2039,8 @@
             "description": "The game that crashed. With a licence token, the same game as its."
           },
           "install_id": {
-            "$ref": "#/components/schemas/InstallId"
+            "$ref": "#/components/schemas/InstallId",
+            "description": "The install that crashed. With a licence token, the token says it and this is not read."
           },
           "version": {
             "$ref": "#/components/schemas/Version",
@@ -2048,7 +2050,8 @@
             "$ref": "#/components/schemas/Platform"
           },
           "occurred_at": {
-            "$ref": "#/components/schemas/Timestamp"
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "By the device's clock. A time that cannot be right, later than now or more than 30 days ago, is taken as now."
           },
           "signature_hash": {
             "$ref": "#/components/schemas/Sha256",
@@ -2101,7 +2104,7 @@
             ]
           }
         },
-        "description": "`upload` is null when the report has no log, or its log was already received."
+        "description": "`upload` is null when there is nothing to send: the report has no log, or the crash is so old that its log is no longer wanted. Then delete the log on the device."
       },
       "CrashUpload": {
         "type": "object",
@@ -2119,7 +2122,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Where to send the log. It works once."
+            "description": "Where to send the log, until `expires_at`."
           },
           "headers": {
             "type": "object",
@@ -2127,10 +2130,11 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Send exactly these headers: the URL is signed for them."
+            "description": "Send exactly these headers: the URL is signed for them. Most HTTP libraries set `Content-Length` themselves, from the body."
           },
           "expires_at": {
-            "$ref": "#/components/schemas/Timestamp"
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the URL stops working, 15 minutes after it was made. If the log could not be sent by then, report the crash again, with the same `crash_id` and a new `Idempotency-Key`: that gives another URL."
           }
         }
       },
@@ -2291,7 +2295,7 @@
           "internal_error"
         ],
         "type": "string",
-        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. There are no new tokens for it. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it. |\n| `eula_outdated` | 403 | The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or another version has taken the place of the one asked for. Keep the version that is running, and ask for the manifest again. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
+        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. There are no new tokens for it. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it. |\n| `eula_outdated` | 403 | The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or another version has taken the place of the one asked for. Keep the version that is running, and ask for the manifest again. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
       },
       "ErrorResponse": {
         "type": "object",

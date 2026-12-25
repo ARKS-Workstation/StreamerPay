@@ -1,6 +1,7 @@
 import {
   baseEnvironmentSchema,
   buildsEnvironmentSchema,
+  crashLogsEnvironmentSchema,
   licenceEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
@@ -22,7 +23,13 @@ import {
 } from '@sp/db';
 import { createLogger, loadKeyrings, rateLimitHash } from '@sp/domain';
 import { loadLicenceKeys } from '@sp/domain/game';
-import { buildsStorage, isSvixSecret, reportError, startSentry } from '@sp/integrations';
+import {
+  buildsStorage,
+  crashLogsStorage,
+  isSvixSecret,
+  reportError,
+  startSentry,
+} from '@sp/integrations';
 import postgres from 'postgres';
 import { z } from 'zod';
 
@@ -63,6 +70,7 @@ const keyrings = loadKeyrings();
 const licenceKeys = loadLicenceKeys(loadEnvironment(licenceEnvironmentSchema));
 const eula = currentEula(publicOrigin(env));
 const builds = buildsStorage(loadEnvironment(buildsEnvironmentSchema));
+const crashLogs = crashLogsStorage(loadEnvironment(crashLogsEnvironmentSchema));
 // Through App Platform's connection pool (PgBouncer, transaction mode): no prepared statements (3.6).
 // TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
 const sql = postgres(env.DATABASE_URL, {
@@ -117,6 +125,7 @@ const app = buildServer({
           publicOrigin: publicOrigin(env),
           eula,
           builds,
+          crashLogs,
           keys: licenceKeys,
         }),
       }
@@ -126,6 +135,7 @@ const app = buildServer({
 if (licenceKeys) {
   app.log.info({ licenceKey: licenceKeys.key.kid, eula: eula.version }, 'serving the game API');
   if (!builds) app.log.warn('BUILDS_ACCESS_KEY_ID is not set: games cannot get a download');
+  if (!crashLogs) app.log.warn('CRASH_LOGS_ACCESS_KEY_ID is not set: games keep their crash logs');
 } else {
   app.log.warn('LICENCE_SIGNING_KEY is not set: the game API is off (docs/key-ceremony.md)');
 }

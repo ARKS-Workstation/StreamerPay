@@ -77,13 +77,24 @@ anything, so such a deploy fails without a half-applied migration.
 
 Private Spaces, each with access keys of its own, so that a key opens one bucket only.
 
-| Bucket  | Holds                                                    | Written by                                                       | Read by                                                                                                           |
-| ------- | -------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| backups | The weekly dumps                                         | the worker (`BACKUPS_*`)                                         | the worker                                                                                                        |
-| builds  | Game builds and their signed manifests, under their hash | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
+| Bucket     | Holds                                                    | Written by                                                       | Read by                                                                                                           |
+| ---------- | -------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| backups    | The weekly dumps                                         | the worker (`BACKUPS_*`)                                         | the worker                                                                                                        |
+| crash-logs | The logs that games send after a crash, for 90 days      | the games, through links that the api signs (`CRASH_LOGS_*`)     | nobody yet                                                                                                        |
+| builds     | Game builds and their signed manifests, under their hash | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
 
 - The builds bucket has two keys. No service ever gets the one that may write (docs/secrets.md, "Game builds").
 - Give the builds bucket a lifecycle rule that aborts multipart uploads left unfinished for 7 days. `release-cli` clears away an upload that fails or is stopped, but not one whose computer lost power, and its parts cost money until they go.
+- Put the rule in `infra/crash-logs-lifecycle.json` on the crash-logs bucket. It deletes each log 90 days after it came, as the Privacy Policy promises (16.6), and nothing else does. Then read it back, and look again after 90 days that the oldest logs are gone:
+
+  ```sh
+  aws s3api put-bucket-lifecycle-configuration --endpoint-url https://ams3.digitaloceanspaces.com \
+    --bucket streamerpay-production-crash-logs \
+    --lifecycle-configuration file://infra/crash-logs-lifecycle.json
+  aws s3api get-bucket-lifecycle-configuration --endpoint-url https://ams3.digitaloceanspaces.com \
+    --bucket streamerpay-production-crash-logs
+  ```
+
 - Turn the CDN on for the builds bucket: download links name its CDN hostname (plan 3.6). The CDN only passes a signed request on to the bucket, so PROPOSED P34 is to name the bucket itself. Once the owners agree, set `BUILDS_AT_CDN` in `@sp/config` to false and turn the CDN off.
 
 ## Uptime checks (M0.36)

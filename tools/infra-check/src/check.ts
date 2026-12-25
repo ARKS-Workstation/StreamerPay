@@ -35,6 +35,7 @@ const PLAIN_SETTINGS = new Set([
   'SPACES_REGION',
   'BACKUPS_BUCKET',
   'BUILDS_BUCKET',
+  'CRASH_LOGS_BUCKET',
   'PG_BIN_DIR',
 ]);
 

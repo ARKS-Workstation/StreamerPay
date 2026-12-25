@@ -1,0 +1,10 @@
+{
+  "Rules": [
+    {
+      "ID": "delete-after-90-days",
+      "Prefix": "",
+      "Status": "Enabled",
+      "Expiration": { "Days": 90 }
+    }
+  ]
+}

@@ -113,6 +113,17 @@ The worker reads the same bucket to check each stored build, and web and api sig
 
 The command signs in to the console with a release token, which is not a setting: a founder makes one under Account after signing in with a passkey, and types it when asked. It works for 8 hours (`RELEASE_TOKEN_HOURS`), can list and register releases and nothing else, and is stored as a hash. Making another, signing out everywhere or revoking a passkey ends it.
 
+## Crash logs
+
+The api reads these (`crashLogsEnvironmentSchema` in `@sp/config`, plan 8.2) to sign the links through which games send their logs. Until there is a key, a game that has a log gets an error and keeps it, for up to 30 days. The api says so when it starts.
+
+| Variable                                            | Meaning                                                                                         |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `SPACES_ENDPOINT`, `SPACES_REGION`                  | As for backups.                                                                                 |
+| `CRASH_LOGS_BUCKET`                                 | The private bucket for the logs (3.1). Its rule deletes each one after 90 days (docs/infra.md). |
+| `CRASH_LOGS_ACCESS_KEY_ID`, `CRASH_LOGS_SECRET_KEY` | A key that may write to that bucket and opens no other. The secret is redacted from logs.       |
+| `LOCAL_STORAGE_DIR`                                 | Development and tests only: a directory standing in for the bucket.                             |
+
 ## Keyed hashes and sealing
 
 | Variable            | Holds                                                                           | Key size       | Rotation                                                                                                                                                                                                                                                                                                                     |

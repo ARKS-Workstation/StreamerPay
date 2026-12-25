@@ -552,9 +552,9 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
       await expect(asApp(db.sql, (tx) => tx`UPDATE game_events SET type = 'x'`)).rejects.toThrow(
         /permission denied/,
       );
-      await expect(asApp(db.sql, (tx) => tx`DELETE FROM crash_reports`)).rejects.toThrow(
-        /permission denied/,
-      );
+      await expect(
+        asApp(db.sql, (tx) => tx`UPDATE crash_reports SET log_object_key = 'x'`),
+      ).rejects.toThrow(/permission denied/);
     });
   });
 });

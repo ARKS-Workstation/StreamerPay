@@ -6,13 +6,14 @@ import { Readable } from 'node:stream';
 
 import { HttpResponse, type HttpRequest } from '@smithy/protocol-http';
 import { BUILDS_AT_CDN } from '@sp/config';
-import { answerPresignedGet } from '@sp/testing';
+import { answerPresigned, answerPresignedGet, type PresignedRequest } from '@sp/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   assertKey,
   backupStorage,
   buildsStorage,
+  crashLogsStorage,
   FileChangedError,
   localDirectoryStorage,
   spacesStorage,
@@ -131,6 +132,18 @@ describe('object storage (plan 3.1, 3.9)', () => {
     await expect(storage.presignGet('a', { expiresInSeconds: 8 * 24 * 3600 })).rejects.toThrow(
       /between 1 second and 7 days/,
     );
+
+    const log = { contentLength: 48_213, contentType: 'text/plain' };
+    const put = await storage.presignPut('horror/crash.log', {
+      ...log,
+      from,
+      expiresInSeconds: 60,
+    });
+    expect(put.headers).toEqual({ 'Content-Length': '48213', 'Content-Type': 'text/plain' });
+    expect(storage.verifyPresigned(put.url, log)).toBe(true);
+    expect(storage.verifyPresigned(put.url, { ...log, contentLength: 48_214 })).toBe(false);
+    expect(storage.verifyPresigned(put.url, { ...log, contentType: 'text/html' })).toBe(false);
+    expect(storage.verifyPresigned(put.url)).toBe(false);
   });
 
   describe('Spaces', () => {
@@ -251,6 +264,46 @@ describe('object storage (plan 3.1, 3.9)', () => {
       expect(answer(url, 0, `${FAKE_SECRET}2`)).toBe(403);
     });
 
+    it('signs a URL for sending one private file, of one size and type', async () => {
+      const [before, from] = [requests.length, new Date('2027-12-01T10:00:00Z')];
+      const { url, headers } = await spaces().presignPut('horror/crash.log', {
+        from,
+        expiresInSeconds: 900,
+        contentLength: 48_213,
+        contentType: 'text/plain',
+      });
+      expect(requests).toHaveLength(before);
+      expect(new URL(url).host).toBe('sp-backups.ams3.digitaloceanspaces.com');
+      expect(headers).toEqual({
+        'Content-Length': '48213',
+        'Content-Type': 'text/plain',
+        'x-amz-acl': 'private',
+      });
+      const answer = (change: Partial<PresignedRequest> = {}, seconds = 0) =>
+        answerPresigned(
+          { method: 'PUT', url, headers, ...change },
+          { secretAccessKey: FAKE_SECRET, now: new Date(from.getTime() + seconds * 1000) },
+        );
+      expect([0, 899, 900].map((seconds) => answer({}, seconds))).toEqual([200, 200, 403]);
+      for (const [name, value] of [
+        ['Content-Length', '48214'],
+        ['Content-Type', 'text/html'],
+        ['x-amz-acl', 'public-read'],
+        ['x-amz-website-redirect-location', 'https://elsewhere.example'],
+      ] as const) {
+        expect(answer({ headers: { ...headers, [name]: value } }), name).toBe(403);
+      }
+      const { 'x-amz-acl': _, ...withoutAcl } = headers;
+      expect(answer({ headers: withoutAcl })).toBe(403);
+      expect(answer({ url: url.replace('/horror/', '/cozy/') })).toBe(403);
+      expect(answer({ method: 'GET' })).toBe(403);
+      await expect(
+        spaces().presignPut('../crash.log', {
+          ...{ expiresInSeconds: 900, contentLength: 1, contentType: 'text/plain' },
+        }),
+      ).rejects.toThrow('not a valid object key');
+    });
+
     it('moves a URL to the CDN hostname, signed for the bucket’s own (P34)', async () => {
       const from = new Date('2027-12-01T10:00:00Z');
       const options = { from, expiresInSeconds: 900 };
@@ -292,6 +345,27 @@ describe('object storage (plan 3.1, 3.9)', () => {
     expect(BUILDS_AT_CDN).toBe(true);
     const url = await builds?.presignGet('builds/horror/game.zip', { expiresInSeconds: 900 });
     expect(new URL(url ?? '').host).toBe('sp-builds.ams3.cdn.digitaloceanspaces.com');
+  });
+
+  it('picks the crash logs bucket by environment', async () => {
+    expect(crashLogsStorage({ APP_ENV: 'production', CRASH_LOGS_BUCKET: 'sp-crashes' })).toBeNull();
+    expect(crashLogsStorage({ APP_ENV: 'staging', LOCAL_STORAGE_DIR: '/tmp/x' })).toBeNull();
+    expect(crashLogsStorage({ APP_ENV: 'development', LOCAL_STORAGE_DIR: '/tmp/x' })?.bucket).toBe(
+      '/tmp/x/crash-logs',
+    );
+    const key = { CRASH_LOGS_ACCESS_KEY_ID: FAKE_KEY_ID, CRASH_LOGS_SECRET_KEY: FAKE_SECRET };
+    expect(() => crashLogsStorage({ APP_ENV: 'staging', ...key })).toThrow(/needs SPACES_ENDPOINT/);
+    const logs = crashLogsStorage({
+      APP_ENV: 'staging',
+      CRASH_LOGS_BUCKET: 'sp-crashes',
+      SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
+      ...key,
+    });
+    const put = await logs?.presignPut('horror/crash.log', {
+      ...{ expiresInSeconds: 900, contentLength: 1, contentType: 'text/plain' },
+    });
+    // At the bucket itself: nothing is sent through a CDN.
+    expect(new URL(put?.url ?? '').host).toBe('sp-crashes.ams3.digitaloceanspaces.com');
   });
 
   it('picks the backups target by environment', () => {

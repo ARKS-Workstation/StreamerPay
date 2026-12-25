@@ -13,6 +13,7 @@ import {
   TERMS_VERSION,
   baseEnvironmentSchema,
   buildsEnvironmentSchema,
+  crashLogsEnvironmentSchema,
   gameTerms,
   licenceEnvironmentSchema,
   loadEnvironment,
@@ -510,33 +511,29 @@ describe('the settings of release-cli (plan 8.4)', () => {
   });
 });
 
-describe('the builds bucket of a service (plan 6.5, 8.4)', () => {
+describe.each([
+  ['BUILDS', 'the builds bucket of a service (plan 6.5, 8.4)', buildsEnvironmentSchema],
+  ['CRASH_LOGS', 'the crash logs bucket of the api (plan 8.2)', crashLogsEnvironmentSchema],
+] as const)('%s_*, %s', (name, _what, schema) => {
+  const [bucket, id, secret] = [`${name}_BUCKET`, `${name}_ACCESS_KEY_ID`, `${name}_SECRET_KEY`];
   const env = {
     APP_ENV: 'production',
     SPACES_ENDPOINT: 'https://ams3.digitaloceanspaces.com',
-    BUILDS_BUCKET: 'sp-builds',
-    BUILDS_ACCESS_KEY_ID: 'A'.repeat(20),
-    BUILDS_SECRET_KEY: 's'.repeat(43),
+    [bucket]: 'sp-bucket',
+    [id]: 'A'.repeat(20),
+    [secret]: 's'.repeat(43),
   };
-  const load = (change: Record<string, string>) =>
-    loadEnvironment(buildsEnvironmentSchema, { ...env, ...change });
+  const load = (change: Record<string, string>) => loadEnvironment(schema, { ...env, ...change });
 
   it('is off until it has a key, and then whole', () => {
     expect(load({})).toMatchObject({ ...env, SPACES_REGION: 'us-east-1' });
-    expect(load({ BUILDS_ACCESS_KEY_ID: '', BUILDS_SECRET_KEY: '' })).toMatchObject({
-      BUILDS_BUCKET: 'sp-builds',
-    });
-    expect(loadEnvironment(buildsEnvironmentSchema, { APP_ENV: 'production' })).toEqual({
+    expect(load({ [id]: '', [secret]: '' })).toMatchObject({ [bucket]: 'sp-bucket' });
+    expect(loadEnvironment(schema, { APP_ENV: 'production' })).toEqual({
       APP_ENV: 'production',
       SPACES_REGION: 'us-east-1',
     });
-    for (const name of [
-      'SPACES_ENDPOINT',
-      'BUILDS_BUCKET',
-      'BUILDS_ACCESS_KEY_ID',
-      'BUILDS_SECRET_KEY',
-    ]) {
-      expect(() => load({ [name]: '' })).toThrow(new RegExp(`:\n- ${name} is missing$`));
+    for (const missing of ['SPACES_ENDPOINT', bucket, id, secret]) {
+      expect(() => load({ [missing]: '' })).toThrow(new RegExp(`:\\n- ${missing} is missing$`));
     }
   });
 });

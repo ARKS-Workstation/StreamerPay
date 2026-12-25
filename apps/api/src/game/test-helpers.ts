@@ -4,6 +4,7 @@ import type { GameErrorCode, LicenceKind } from '@sp/api-contract';
 import { createRateLimiter, giveFirstLicence, migrate } from '@sp/db';
 import { Keyring, rateLimitHash, SigningKey, signingKeyId, TrustedKeys } from '@sp/domain';
 import { signLicenceToken, type LicenceKeys } from '@sp/domain/game';
+import { spacesStorage } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll } from 'vitest';
@@ -32,6 +33,16 @@ export interface TestProcess {
   /** Its connections, as the application role. */
   sql: postgres.Sql;
 }
+
+/** Signs URLs for the `crash-logs` bucket, which the tests never talk to. */
+export const CRASH_LOGS_SECRET = 'not-a-real-secret-key-for-the-tests-only';
+const crashLogs = spacesStorage({
+  endpoint: 'https://ams3.digitaloceanspaces.com',
+  region: 'us-east-1',
+  bucket: 'sp-crash-logs',
+  accessKeyId: 'NOTAREALKEYID',
+  secretAccessKey: CRASH_LOGS_SECRET,
+});
 
 /**
  * The game API for the calling test file: a database of its own, two api processes on it, and one
@@ -65,6 +76,7 @@ export function useGameApi() {
         publicOrigin: 'https://streamerpay.example',
         eula: { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' },
         builds: null,
+        crashLogs,
         keys,
         clock: () => clock.now,
       }),
@@ -161,7 +173,7 @@ export function useGameApi() {
     from: TestDevice | null,
     path: string,
     payload: object,
-    { key: name, at }: { key?: string; at?: 0 | 1 } = {},
+    { key: name, at, ip }: { key?: string; at?: 0 | 1; ip?: string } = {},
   ) =>
     process(at).app.inject({
       method: 'POST',
@@ -170,6 +182,7 @@ export function useGameApi() {
       headers: {
         ...(from ? { authorization: `Bearer ${from.token}` } : {}),
         ...(name ? { 'idempotency-key': name } : {}),
+        ...(ip ? { 'do-connecting-ip': ip } : {}),
       },
     });
 

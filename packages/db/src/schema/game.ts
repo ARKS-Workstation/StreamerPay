@@ -153,6 +153,7 @@ export const gameEvents = pgTable('game_events', {
 });
 
 export const crashReports = pgTable('crash_reports', {
+  /** The game's own ID for the crash. */
   id: id(),
   gameId: uuid('game_id')
     .notNull()
@@ -163,4 +164,5 @@ export const crashReports = pgTable('crash_reports', {
   signatureHash: text('signature_hash').notNull(),
   logObjectKey: text('log_object_key'),
   createdAt: at('created_at').notNull().defaultNow(),
+  occurredAt: at('occurred_at').notNull().defaultNow(),
 });

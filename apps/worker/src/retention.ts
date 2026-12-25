@@ -1,5 +1,5 @@
 import { RETENTION_DAYS } from '@sp/config';
-import { dropAgedChannels, dropAgedVideos, foldVisits } from '@sp/db';
+import { dropAgedChannels, dropAgedVideos, dropCrashReports, foldVisits } from '@sp/db';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
@@ -25,6 +25,7 @@ const YOUTUBE_DAYS = RETENTION_DAYS.youTube - 2;
 
 export const PERIODS: readonly Period[] = [
   { what: 'visits', days: RETENTION_DAYS.visits, remove: foldVisits },
+  { what: 'crash reports', days: RETENTION_DAYS.crashReports, remove: dropCrashReports },
   { what: 'YouTube channels', days: YOUTUBE_DAYS, remove: dropAgedChannels },
   { what: 'YouTube videos', days: YOUTUBE_DAYS, remove: dropAgedVideos },
 ];

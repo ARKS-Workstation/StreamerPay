@@ -89,8 +89,9 @@ export const GAME_ERRORS = {
     status: 403,
     message: 'This licence does not include that.',
     meaning:
-      'The licence is of the wrong kind: the badge needs a `creator` licence, the `playtest` ' +
-      'channel a `playtest` one, and the `early` channel a proven seller who asked for it.',
+      'The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the ' +
+      '`playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for ' +
+      'it.',
   },
   eula_required: {
     status: 403,
