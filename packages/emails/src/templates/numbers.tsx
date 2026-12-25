@@ -32,12 +32,15 @@ export interface NumbersEmailProps {
   button: { label: string; href: string };
   /** For a streamer whose invites are unlocked (plan 12.7): what to send, their link in it. */
   invite?: { message: string } | null;
+  /** For a recap, which they can turn off. */
+  unsubscribeUrl?: string;
 }
 
 /**
  * Numbers (design 10.2): what a streamer's money did, as one figure and the lines it is made of. Every
- * amount is the ledger's, never worked out here. It is not commercial mail, so it has no unsubscribe
- * link; the invite that rides along asks for nothing but a message that the streamer sends themselves.
+ * amount is the ledger's, never worked out here. It is not commercial mail, so but for the recap it has
+ * no unsubscribe link; the invite that rides along asks for nothing but a message that the streamer
+ * sends themselves.
  */
 export function NumbersEmail({
   company,
@@ -51,6 +54,7 @@ export function NumbersEmail({
   children,
   button,
   invite,
+  unsubscribeUrl,
 }: NumbersEmailProps) {
   return (
     <BaseLayout
@@ -58,6 +62,7 @@ export function NumbersEmail({
       preheader={preheader}
       company={company}
       {...(origin ? { origin } : {})}
+      {...(unsubscribeUrl ? { unsubscribeUrl } : {})}
     >
       <Title>{title}</Title>
       <HeadlineFigure>{figure}</HeadlineFigure>

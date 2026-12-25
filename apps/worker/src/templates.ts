@@ -10,6 +10,7 @@ import {
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
+  RECAP_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
   REFUND_DECLINED_TEMPLATE,
   REFUND_FAILED_TEMPLATE,
@@ -40,6 +41,7 @@ import {
 } from './order-templates';
 import { payoutPaidTemplate } from './payout-templates';
 import { playtestTemplates } from './playtest-mail';
+import { recapTemplate } from './recaps';
 import { signInCodeTemplate } from './sign-in-templates';
 import { supportTemplate } from './support-template';
 
@@ -54,8 +56,8 @@ import { supportTemplate } from './support-template';
  * inbox (M2.28), the first sale that cleared and the bank details we need (M2.23), E3 and what
  * creators hear of a playtest with telling people of one (M3a.25), the launch email with putting a
  * game on sale (LG.4), what everybody with an account hears of a new Privacy Policy or a game that
- * moves (M2.42), recaps and service messages with theirs. A queued message whose template is not
- * here is cancelled as refused, and the founders are alerted.
+ * moves (M2.42), the recaps (M4.7). A queued message whose template is not here is cancelled as
+ * refused, and the founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
@@ -75,6 +77,7 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SUPPORT_TEMPLATE_ID]: supportTemplate,
   [FIRST_SALE_CLEARED_TEMPLATE_ID]: firstSaleClearedTemplate,
   [BANK_DETAILS_TEMPLATE_ID]: bankDetailsTemplate,
+  [RECAP_TEMPLATE_ID]: recapTemplate,
 };
 
 /** All of them: the ones above, and those that also need a setting of the worker's. */

@@ -92,3 +92,31 @@ export async function paidSales(
     await sell(sql, one, new Date());
   }
 }
+
+/**
+ * Two streams that are over, with their recaps: the first sold one game, and the last one two. The
+ * days are of this week, since what they brought is pending. It is one sale short of a payout, or the
+ * card would name the day of the next batch, which is another one every month.
+ */
+export async function recapped(sql: Sql, creator: Seller): Promise<void> {
+  if (await hasSales(sql, creator)) return;
+  for (const { daysBack, title, sales } of [
+    { daysBack: 3, title: 'NIGHT SHIFT blind, part 1', sales: 1 },
+    { daysBack: 1, title: 'NIGHT SHIFT, the attic with the lights off', sales: 2 },
+  ]) {
+    const at = daysAgo(daysBack);
+    const later = (hours: number) => new Date(at.getTime() + hours * 3_600_000);
+    await sql`
+      WITH stream AS (
+        INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
+                             title, started_at, ended_at, evidence, link_status, link_status_at)
+        SELECT ${creator.creatorId}, 'twitch', '4711', ${`${creator.code}-${daysBack}`}, id, ${title},
+               ${at}, ${later(3)}, '{}', 'ok', ${later(3)}
+        FROM games WHERE slug = 'horror' RETURNING id, creator_id
+      )
+      INSERT INTO recaps (creator_id, stream_id, made_at)
+      SELECT creator_id, id, ${later(4)} FROM stream
+    `;
+    for (let n = 1; n <= sales; n += 1) await sell(sql, creator, later(n / 2));
+  }
+}

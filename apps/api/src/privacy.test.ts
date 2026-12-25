@@ -2,13 +2,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { GAME_OPERATIONS } from '@sp/api-contract';
+import { createSwitchReader, overlayAddressToken } from '@sp/db';
 import { seedStreamer } from '@sp/db/fixtures';
 import { seedSale } from '@sp/db/money-fixtures';
-import { CHAT_COMMANDS } from '@sp/domain';
+import { CHAT_COMMANDS, generateKeyEntry, parseKeyring } from '@sp/domain';
+import { overlayPage } from '@sp/overlay/page';
 import { describe, expect, it } from 'vitest';
 
 import { chatCommands } from './chat';
 import { useGameApi } from './game/test-helpers';
+import { overlayRoutes } from './overlay';
 import { buildServer } from './server';
 
 /**
@@ -33,7 +36,7 @@ describe('what the API tells a streamer', () => {
     const server = readFileSync(fileURLToPath(new URL('./server.ts', import.meta.url)), 'utf8');
     const scopes = [...server.matchAll(/prefix: '([^']+)'/g)].map(([, prefix]) => prefix);
     // The webhooks answer Twitch, YouTube, Stripe and Resend. What is new has to be asked below.
-    expect(scopes.sort()).toEqual(['/chat', '/v1/game', '/webhooks']);
+    expect(scopes.sort()).toEqual(['/chat', '/o', '/v1/game', '/webhooks']);
     const theirs = Object.entries(GAME_OPERATIONS)
       .filter(([, { auth }]) => auth === 'creator_licence')
       .map(([id]) => id);
@@ -100,21 +103,35 @@ describe('what the API tells a streamer', () => {
         occurred_at: at.toISOString(),
       })),
     ]);
-    const chat = buildServer({
+    const api = game.process().sql;
+    const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
+    const others = buildServer({
       logLevel: 'silent',
       rateLimiter: { check: async () => ({ allowed: true }) },
-      chat: chatCommands({ sql: game.process().sql, publicOrigin: 'https://streamerpay.example' }),
+      switches: createSwitchReader(api, { ttlMs: 0 }),
+      chat: chatCommands({ sql: api, publicOrigin: 'https://streamerpay.example' }),
+      overlay: overlayRoutes({ sql: api, sealing, page: overlayPage, clock: () => at }),
     });
-    const lines = [];
+    const asked = [];
     for (const command of CHAT_COMMANDS) {
-      const answer = await chat.inject({ url: `/chat/${creator.code}/${command}` });
-      expect([command, answer.statusCode]).toEqual([command, 200]);
-      lines.push(answer);
+      asked.push(await others.inject({ url: `/chat/${creator.code}/${command}` }));
     }
-    await chat.close();
-    for (const { body, headers } of [await badge(''), events, ...lines]) {
+    const token = await overlayAddressToken(api, { ...creator, sealing, now: at });
+    const ticket = await others.inject({ method: 'POST', url: '/o/ticket', payload: { token } });
+    const news = await others.inject({
+      url: '/o/events?since=c0',
+      headers: { authorization: `Bearer ${ticket.json<{ ticket: string }>().ticket}` },
+    });
+    asked.push(ticket, news);
+    expect(asked.map(({ statusCode }) => statusCode)).toEqual(asked.map(() => 200));
+    // On the stream, too, there is their own sale alone.
+    expect(news.json<{ alerts: object[] }>().alerts).toEqual([
+      { kind: 'sale', game: 'Horror game', count: 1, test: false },
+    ]);
+    await others.close();
+    for (const { body, headers } of [await badge(''), events, ...asked]) {
       const said = `${JSON.stringify(headers)} ${body}`;
-      for (const secret of [buyer, 'secret', 'VU', own.orderId, own.buyerUserId, one.creatorId]) {
+      for (const secret of [buyer, 'secret', '"VU"', own.orderId, own.buyerUserId, one.creatorId]) {
         expect(said).not.toContain(secret);
       }
       // What was paid, what it brought and what is shared, in dollars and in cents.

@@ -15,7 +15,7 @@ import {
 
 import { bytea } from './columns';
 import { entitlements, games, orders } from './commerce';
-import { founderQueueItems, notifySignups, supportMessages } from './monitoring';
+import { founderQueueItems, notifySignups, streams, supportMessages, videos } from './monitoring';
 import { payouts } from './payouts';
 import { creators, signInCodes, users } from './people';
 
@@ -339,4 +339,22 @@ export const messageSendAttempts = pgTable('message_send_attempts', {
   messageId: uuid('message_id').notNull(),
   startedAt: at('started_at').notNull(),
   withdrawn: boolean('withdrawn').notNull().default(false),
+});
+
+/** That there is a recap of a stream or a video, and which email told of it (0153). */
+export const recaps = pgTable('recaps', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  streamId: uuid('stream_id')
+    .unique()
+    .references(() => streams.id, { onDelete: 'cascade' }),
+  videoId: uuid('video_id')
+    .unique()
+    .references(() => videos.id, { onDelete: 'cascade' }),
+  madeAt: at('made_at').notNull(),
+  /** Until when an email may still tell of it; null once that is settled. */
+  mailUntil: at('mail_until'),
+  messageId: uuid('message_id').references(() => messages.id, { onDelete: 'set null' }),
 });

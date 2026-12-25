@@ -108,9 +108,11 @@ const ASKS: Readonly<Record<string, (who: E2eCreator) => Ask>> = {
     at: '/dashboard/settings/save',
     send: { json: { setting: 'streamerSafe', on: false } },
   }),
+  // Their emails arrive, so there is nothing to change.
   '/dashboard/settings/email/ask': ({ email }) => ({
     at: '/dashboard/settings/email/ask',
     send: { json: { email } },
+    status: 409,
   }),
   '/dashboard/settings/email/confirm': () => ({
     at: '/dashboard/settings/email/confirm',

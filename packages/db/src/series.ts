@@ -4,7 +4,7 @@ import type postgres from 'postgres';
 
 import { isShare, lineStates } from './balances';
 import { PLAYED } from './creator-activation';
-import { isOnSale, listStoreGames, type StoreGame } from './games';
+import { couldSell, isOnSale, listStoreGames, type StoreGame } from './games';
 import { isDoubtful } from './videos';
 
 /**
@@ -45,11 +45,7 @@ export async function ownContent(
   sql: Sql,
   { creatorId, now }: { creatorId: string; now: Date },
 ): Promise<OwnContent[]> {
-  /** Without a game of its own, it goes by the first that went on sale. */
-  const onSale = (at: string) => sql`EXISTS (
-    SELECT FROM games sold WHERE sold.status = 'on_sale' AND sold.notify_closed_at <= ${sql(at)}
-      AND (g.id IS NULL OR sold.id = g.id)
-  )`;
+  const onSale = (at: string) => couldSell(sql, { gameId: 'g.id', at });
   const seenBy = (evidence: string, reasons: readonly string[]) => sql`EXISTS (
     SELECT FROM jsonb_array_elements(${sql(evidence)}->'seen') AS reason
     WHERE reason->>'by' = ANY (${reasons as string[]})
