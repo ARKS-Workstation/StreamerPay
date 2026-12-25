@@ -252,7 +252,8 @@ export async function sweepPayments(
 
 /**
  * Closes the payment pages of whoever has deleted their account since they opened one (Buyer Terms
- * 21.2). One that was paid just before gives no game, and `syncPayment` sends its money back.
+ * 21.2). One that was paid just before gives no game, and `syncPayment` sends its money back. Nobody
+ * can pay on a page that Stripe does not know, and the sweep ends its order.
  */
 export async function closePagesOfDeleted(
   deps: PaymentJobDeps,
@@ -266,6 +267,7 @@ export async function closePagesOfDeleted(
       await followPayment(deps, { checkoutId }, requestId);
       done.closed += 1;
     } catch (error) {
+      if (error instanceof StripeApiError && error.status === 404) continue;
       done.failed += 1;
       log.error({ err: error }, 'a payment page of a deleted account could not be closed');
     }

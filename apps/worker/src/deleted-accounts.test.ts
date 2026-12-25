@@ -2,7 +2,7 @@ import { closeAccount, emptyDeletedAccounts } from '@sp/db';
 import { seedStreamer } from '@sp/db/fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { closePagesOfDeleted } from './payments';
+import { closePagesOfDeleted, sweepPayments } from './payments';
 import { useShop, type ShopOrder } from './test-shop';
 
 /**
@@ -117,5 +117,17 @@ describe('a checkout whose buyer has deleted their account', () => {
     expect([page(first), page(second)]).toEqual(['open', 'expired']);
     expect(await closePages()).toEqual({ closed: 1, failed: 0 });
     expect(page(first)).toBe('expired');
+  });
+
+  it('has nothing to close where Stripe does not know the page', async () => {
+    const order = await shop.order();
+    await leave(order);
+    shop.standIn.sessions.delete(order.checkoutId);
+    expect(await closePages()).toEqual({ closed: 0, failed: 0 });
+    expect(await shop.row(order.orderId)).toMatchObject({ status: 'created' });
+    // The sweep gives such an order up after a day.
+    shop.later(1, 1);
+    await sweepPayments(shop.deps, shop.context);
+    expect(await shop.row(order.orderId)).toMatchObject({ status: 'expired' });
   });
 });
