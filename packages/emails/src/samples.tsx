@@ -731,6 +731,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       element: refundSample(origin, { cause: 'fraud_warning' }),
     },
     {
+      name: 'refund-account-deleted',
+      description: 'Refund: the payment came after the buyer had deleted their account.',
+      element: refundSample(origin, { cause: 'account_deleted' }),
+    },
+    {
       name: 'refund-failed',
       description: 'Refund: the buyer’s bank sent it back.',
       element: (

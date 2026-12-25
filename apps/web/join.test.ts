@@ -90,6 +90,8 @@ describe('/join/start (plan 11.2)', () => {
   it('names the page that asked for the sign-in, when it is one of ours', async () => {
     const response = await press({ provider: 'google', back: 'activate' });
     expect(response.headers.get('location')).toBe('/join/go?provider=google&back=activate');
+    const account = await press({ provider: 'twitch', back: 'account' });
+    expect(account.headers.get('location')).toBe('/join/go?provider=twitch&back=account');
     const elsewhere = await press({ provider: 'google', back: 'https://evil.example' });
     expect(elsewhere.headers.get('location')).toBe('/join/go?provider=google');
     expect(signInStart('google', { token: null, ref: null, returnTo: 'activate' })).toBe(

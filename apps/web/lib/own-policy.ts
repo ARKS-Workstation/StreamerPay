@@ -1,4 +1,10 @@
-import { ACTIVATE_PATH, checkoutSlugOf, creatorHandleOf, gameSlugOf } from '@sp/domain';
+import {
+  ACCOUNT_PATH,
+  ACTIVATE_PATH,
+  checkoutSlugOf,
+  creatorHandleOf,
+  gameSlugOf,
+} from '@sp/domain';
 
 import { CONTACT_PATH } from './paths';
 
@@ -11,6 +17,7 @@ import { CONTACT_PATH } from './paths';
 export function hasOwnPolicy(href: string): boolean {
   const [path = ''] = href.split(/[?#]/, 1);
   return (
+    path === ACCOUNT_PATH ||
     path === ACTIVATE_PATH ||
     path === CONTACT_PATH ||
     path.startsWith(`${CONTACT_PATH}/`) ||

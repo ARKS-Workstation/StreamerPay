@@ -1,0 +1,22 @@
+/* The page of somebody's account (design 7.3): the dashboard's list of settings. Tokens only (2.5). */
+
+.account {
+  display: grid;
+  gap: var(--sp-space-32);
+  padding-block: var(--sp-space-32) var(--sp-space-64);
+}
+
+.account h1,
+.account h2,
+.account p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* One field and its button, as at the checkout. */
+.signIn {
+  display: grid;
+  grid-template-columns: minmax(0, 480px);
+  justify-content: center;
+  padding-block: var(--sp-space-32) var(--sp-space-64);
+}

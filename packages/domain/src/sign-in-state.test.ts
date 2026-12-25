@@ -61,6 +61,7 @@ describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
       })?.returnTo;
     expect(opened('activate')).toBe('activate');
     expect(opened('new_address')).toBe('new_address');
+    expect(opened('account')).toBe('account');
     for (const other of ['https://evil.example', '/activate', '//evil.example', 7, undefined]) {
       expect(opened(other)).toBeNull();
       expect(signInReturn(other)).toBeNull();

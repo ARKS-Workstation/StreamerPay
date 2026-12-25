@@ -487,7 +487,8 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (a) we erase your personal details, apart from the records in clause 21.3;
 - (b) your library closes, and you can no longer download or activate your Games;
 - (c) a device that is already activated can keep playing until its offline licence runs out, which is 30 days at most;
-- (d) you cannot get your Games back, even if you open a new account with the same address.
+- (d) you cannot get your Games back, even if you open a new account with the same address;
+- (e) an Order that you have not paid ends, and if a payment for it still reaches us, we refund it at once.
 
 **21.3** We keep Order, refund and payment records after you delete your account, for as long as tax and accounting rules require. Sections 20 and 23 of the Privacy Policy say more.
 

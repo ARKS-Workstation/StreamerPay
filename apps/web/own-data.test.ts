@@ -4,6 +4,7 @@ import {
   agreeToTerms,
   createSessionStore,
   migrate,
+  type BuyerExport,
   type CreatorExport,
   type SessionStore,
 } from '@sp/db';
@@ -12,10 +13,16 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { closeAccountRoute, exportDataRoute, type Closed } from './lib/own-data';
+import {
+  closeAccountRoute,
+  deleteAccountRoute,
+  exportAccountRoute,
+  exportDataRoute,
+  type Closed,
+} from './lib/own-data';
 
 /** The export and the end of an account (plan 9.4), on a real database as the app role. */
-describe('a streamer’s own data', () => {
+describe('somebody’s own data', () => {
   const db = useTestDatabase();
   const NOW = new Date('2027-01-10T12:00:00Z');
   const sealing = parseKeyring(
@@ -162,5 +169,78 @@ describe('a streamer’s own data', () => {
     expect(await refusal(refused)).toEqual([409, 'founder']);
     expect(await account(maya.userId)).toEqual({ status: 'active', gone: false });
     expect((await get(maya.cookie)).status).toBe(200);
+  });
+
+  describe('of somebody who bought a game (plan 14.1)', () => {
+    const take = (cookie: string | null) =>
+      exportAccountRoute(deps)(
+        new Request('https://streamerpay.example/account/export', {
+          headers: cookie ? { cookie } : {},
+        }),
+      );
+    const remove = (cookie: string | null) =>
+      deleteAccountRoute(deps)(
+        new Request('https://streamerpay.example/account/delete', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+          body: '{}',
+        }),
+      );
+
+    it('is a file too, for anybody who is signed in', async () => {
+      const robin = await someone('buyer');
+      const response = await take(robin.cookie);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-disposition')).toBe(
+        'attachment; filename="streamerpay-data-2027-01-10.json"',
+      );
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const data = (await response.json()) as BuyerExport & { exportedAt: string };
+      expect(data).toMatchObject({
+        exportedAt: '2027-01-10T12:00:00.000Z',
+        account: { email: robin.email },
+        orders: [],
+      });
+      // A streamer can have games as well.
+      expect((await take((await someone()).cookie)).status).toBe(200);
+      const signedOut = await take(null);
+      expect([signedOut.status, signedOut.headers.get('location')]).toEqual([303, '/account']);
+    });
+
+    it('goes with the account, and they are signed out everywhere', async () => {
+      const robin = await someone('buyer');
+      const elsewhere = await robin.signIn();
+      const response = await remove(robin.cookie);
+      expect((await response.json()) as Closed).toEqual({ next: '/goodbye?closed=buyer' });
+      expect(response.headers.get('set-cookie')).toContain('Max-Age=0');
+      expect(await account(robin.userId)).toEqual({ status: null, gone: true });
+      for (const cookie of [robin.cookie, elsewhere, null]) {
+        expect(await refusal(await remove(cookie))).toEqual([401, 'signed_out']);
+        expect((await take(cookie)).status).toBe(303);
+      }
+    });
+
+    it('goes in the dashboard for a streamer, and here for one who never finished', async () => {
+      const maya = await someone();
+      await db.sql`
+        INSERT INTO creator_codes (creator_id, code, is_primary)
+        SELECT id, 'LEAVESHERE', true FROM creators WHERE user_id = ${maya.userId}
+      `;
+      expect(await refusal(await remove(maya.cookie))).toEqual([409, 'creator']);
+      expect(await account(maya.userId)).toEqual({ status: 'active', gone: false });
+      const halfway = await someone('buyer');
+      await db.sql`INSERT INTO creators (user_id, handle) VALUES (${halfway.userId}, 'half_way')`;
+      expect((await remove(halfway.cookie)).status).toBe(200);
+      expect(await account(halfway.userId)).toEqual({ status: 'closed', gone: true });
+    });
+
+    it('stays while the console opens with it', async () => {
+      const ada = await someone('buyer');
+      await db.sql`INSERT INTO founders (user_id) VALUES (${ada.userId})`;
+      const refused = await remove(ada.cookie);
+      expect(refused.headers.get('set-cookie')).toBeNull();
+      expect(await refusal(refused)).toEqual([409, 'founder']);
+      expect(await account(ada.userId)).toEqual({ status: null, gone: false });
+    });
   });
 });

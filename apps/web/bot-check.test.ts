@@ -145,12 +145,14 @@ describe('the policy of a page with a form that the bot check protects', () => {
       // Somebody who is signed in can change accounts here.
       expect(await policy('/activate')).toBe(opened);
       expect(await policy('/activate', 'GET', signedIn)).toBe(opened);
-      // Writing to support, whatever it is about.
-      for (const path of ['/help/contact', '/help/contact/not-working?about=x']) {
+      // Their own account, and writing to support, whatever it is about.
+      for (const path of [
+        ...['/account', '/account?sent=x', '/help/contact', '/help/contact/not-working?about=x'],
+      ]) {
         expect(await policy(path), path).toBe(opened);
         expect(await policy(path, 'GET', signedIn), path).toBe(plain);
       }
-      for (const path of ['/help', '/help/refunds', '/help/contacts', '/contact']) {
+      for (const path of ['/help', '/help/refunds', '/help/contacts', '/contact', '/accounts']) {
         expect(await policy(path), path).toBe(plain);
       }
 
@@ -183,7 +185,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
     const { hasOwnPolicy } = await import('./lib/own-policy');
     for (const path of [
       ...['/games/horror', '/games/Horror/?code=MAYA', '/c/maya', '/c/maya#games'],
-      ...['/checkout/horror', '/activate', '/activate?sent=x'],
+      ...['/checkout/horror', '/activate', '/activate?sent=x', '/account', '/account?sent=x'],
       ...['/help/contact', '/help/contact?sent=x', '/help/contact/not-working?about=x'],
     ]) {
       expect(hasOwnPolicy(path), path).toBe(true);
@@ -191,6 +193,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
     for (const path of [
       ...['/', '/games', '/#games', '/games/horror/preview', '/c/maya/avatar', '/join', '/library'],
       ...['/help', '/help/refunds', '/help/contacts', '/contact', '/terms', '/activate/find'],
+      ...['/account/export', '/accounts'],
     ]) {
       expect(hasOwnPolicy(path), path).toBe(false);
     }

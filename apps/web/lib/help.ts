@@ -89,7 +89,6 @@ export interface HelpPage {
  */
 export const NOT_THERE_YET: Readonly<Record<string, { task: string; until: string }>> = {
   [LIBRARY_PATH]: { task: 'M2.17', until: CONTACT_PATH },
-  '/account': { task: 'M2.32', until: CONTACT_PATH },
 };
 
 const SETTINGS = ['page', 'title', 'summary'] as const;

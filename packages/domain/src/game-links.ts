@@ -28,6 +28,9 @@ const HANDLE = /^[a-z0-9_]{3,20}$/;
 /** Where a buyer finds the games they have (plan 6.5): their receipt leads there. */
 export const LIBRARY_PATH = '/library';
 
+/** Where somebody takes their data along, or deletes their account (plan 14.1, design 7.3). */
+export const ACCOUNT_PATH = '/account';
+
 /** What we tell buyers in the EU and the UK about their right to withdraw: receipts link to it. */
 export const WITHDRAWAL_PATH = '/terms/withdrawal';
 

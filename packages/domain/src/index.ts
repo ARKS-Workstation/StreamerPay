@@ -170,6 +170,7 @@ export {
   gameSlugOf,
   invitePath,
   JOIN_PATH,
+  ACCOUNT_PATH,
   LIBRARY_PATH,
   readCreatorHandle,
   readGameSlug,

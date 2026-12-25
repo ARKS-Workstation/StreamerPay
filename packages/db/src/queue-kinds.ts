@@ -403,6 +403,7 @@ const REFUND_CAUSE = {
   asked: 'The buyer asked for it',
   paid_twice: 'They had paid for the game before',
   fraud_warning: 'A card network called the card stolen',
+  account_deleted: 'They had deleted their account before the payment came',
   other: 'Made by hand at Stripe',
 } as const;
 
@@ -908,7 +909,7 @@ export const QUEUE_KINDS = {
     evidence: z.strictObject({
       order_id: uuid,
       game: evidenceLine(80),
-      cause: z.enum(['asked', 'paid_twice', 'fraud_warning', 'other']),
+      cause: z.enum(['asked', 'paid_twice', 'fraud_warning', 'account_deleted', 'other']),
       amount_cents: z.int().positive(),
       total_cents: z.int().positive(),
       /** Why the bank could not accept it, in Stripe's word. */
@@ -942,7 +943,9 @@ export const QUEUE_KINDS = {
           `You have sent the buyer ${format.money(e.amount_cents)} some other way. ${
             e.cause === 'paid_twice'
               ? 'Their other payment and the game stay as they are.'
-              : `Once they have all of the ${format.money(e.total_cents)} back, the sale is taken back and ${e.game} leaves their library.`
+              : e.cause === 'account_deleted'
+                ? 'The sale is taken back. They never had the game.'
+                : `Once they have all of the ${format.money(e.total_cents)} back, the sale is taken back and ${e.game} leaves their library.`
           }`,
         reason: 'required',
         apply: async ({ tx, subjectId, now }) => {
@@ -954,7 +957,10 @@ export const QUEUE_KINDS = {
       leave: {
         label: 'Leave it',
         done: 'Left as it is',
-        says: () => 'No money goes back, the sale stands and the buyer keeps the game.',
+        says: ({ cause }) =>
+          cause === 'account_deleted'
+            ? 'No money goes back, and the sale stands. They have no account to have the game in.'
+            : 'No money goes back, the sale stands and the buyer keeps the game.',
         reason: 'required',
       },
     },
