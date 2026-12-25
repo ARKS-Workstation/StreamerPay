@@ -179,7 +179,7 @@ describe('the perks of a proven seller (plan 9.11, T45)', () => {
 
   it('early builds come with their creator copy, until they switch them off', async () => {
     const maya = await sales.streamer();
-    const copy = async (kind: 'creator' | 'purchase' | 'review' | 'playtest') => {
+    const copy = async (kind: 'creator' | 'review') => {
       const [row] = await sales.sql<{ id: string }[]>`
         INSERT INTO entitlements (user_id, game_id, kind)
         SELECT ${maya.userId}, id, ${kind} FROM games WHERE slug = 'horror' RETURNING id
@@ -187,7 +187,7 @@ describe('the perks of a proven seller (plan 9.11, T45)', () => {
       return { entitlementId: row?.id ?? '', kind };
     };
     const [creators, reviewers] = [await copy('creator'), await copy('review')];
-    const early = (licence: { entitlementId: string; kind: 'creator' | 'review' }) =>
+    const early = (licence: Awaited<ReturnType<typeof copy>>) =>
       followsChannel(sales.app, licence, 'early');
     expect(await followsChannel(sales.app, creators, 'stable')).toBe(true);
     expect(await followsChannel(sales.app, creators, 'playtest')).toBe(false);
