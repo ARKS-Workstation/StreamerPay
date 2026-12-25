@@ -119,6 +119,17 @@ describe('the sale list (plan 9.4)', () => {
     );
   });
 
+  it('gives a sale the day it was paid, however late it reached the ledger', async () => {
+    const maya = await streamer();
+    const { orderId } = await sale(maya, 5);
+    await sale(maya, 4);
+    await db.sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE ledger_entries SET created_at = ${daysAgo(1)} WHERE order_id = ${orderId}`;
+    });
+    expect((await rows(maya)).map(({ at }) => at)).toEqual([daysAgo(4), daysAgo(5)]);
+  });
+
   it('says of each state what a streamer needs to know, and nothing else', async () => {
     const maya = await streamer();
     await paid(maya, '2027-02-01', new Date('2027-02-01T08:00:00Z'));
@@ -435,6 +446,27 @@ describe('what streamers they invited bring them (plan 12.6, Creator Terms 36.18
     expect(await shown(inviter)).toMatchObject({
       ...money({ paidCents: before, inPayoutCents: REFERRAL }),
       shares: money({ inPayoutCents: REFERRAL }),
+    });
+  });
+
+  it('does not move when a hidden share clears, or gets old enough for the first payout', async () => {
+    const inviter = await streamer();
+    const recruit = await streamer(inviter);
+    await checked(recruit, inviter, 'passed', daysAgo(60));
+    // 24 and 4 days old when the batch was prepared; 34 and 14 now.
+    await sale(recruit, 34);
+    await sale(recruit, 14);
+    const prepared = daysAgo(10);
+    await batch('2027-05-01', prepared);
+    const shares = money({ reservedCents: REFERRAL, pendingCents: REFERRAL });
+    expect(await shown(inviter)).toEqual({
+      ...shares,
+      ...{ holds: [], firstPayout: { buyers: 0, byHand: false } },
+      shares: { ...shares, asOf: prepared },
+    });
+    expect(await balances(db.sql, inviter.creatorId, NOW)).toMatchObject({
+      ...money({ reservedCents: 2n * REFERRAL }),
+      firstPayout: { buyers: 1 },
     });
   });
 
