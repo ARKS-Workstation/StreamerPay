@@ -11,6 +11,7 @@ import { creatorChannels } from './channels';
 import { issueCreatorCode } from './codes';
 import { recordLeadEngaged } from './engagement';
 import { watchTwitchChannel } from './eventsub';
+import { recordReaction } from './reactions';
 import { recordReferral } from './referrals';
 import { watchYouTubeChannel } from './websub';
 
@@ -99,6 +100,7 @@ export class ChannelTakenError extends Error {
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
  *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence; a token's
  *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34);
+ * - the sign-in itself, as a fast signal for the last email they had from us (11.6);
  * - who invited them, when this sign-in makes the creator and only then (12.1): somebody who has an
  *   account already cannot be referred, and a lead can (T17).
  * While sign-ups are closed, only someone who is a creator already can sign in.
@@ -119,7 +121,9 @@ export async function signInCreator(
       if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
       await proveChannel(tx, creatorId, input.channel, 'oauth', input.now);
     }
-    await linkLead(tx, creatorId, input.lead?.leadId ?? null, emailNormalized);
+    const leadId = input.lead?.leadId ?? null;
+    await linkLead(tx, creatorId, leadId, emailNormalized);
+    await recordReaction(tx, { creatorId, leadId }, 'signed_in', { at: input.now });
     if (input.channel?.platform === 'twitch') {
       const twitchUserId = input.channel.platformChannelId;
       await watchTwitchChannel(tx, { creatorId, twitchUserId, now: input.now });

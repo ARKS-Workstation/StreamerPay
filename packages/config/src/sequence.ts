@@ -33,3 +33,9 @@ export const WAVE_PAUSE_BPS = { bounce: 300, complaint: 10 } as const;
 
 /** How far ahead a wave may be scheduled, in days (a guard against a mistyped year). */
 export const WAVE_AHEAD_DAYS = 56;
+
+/**
+ * When a wording does harm (P25): after at least this many emails, people unsubscribe or report
+ * spam, or pause our emails, more than this many times as often as its step on average.
+ */
+export const VARIANT_HARM = { sends: 30, times: 2 } as const;

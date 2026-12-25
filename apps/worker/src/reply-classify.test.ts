@@ -303,6 +303,87 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       now,
     });
 
+  describe('what it says of the email that it answers (11.6, T34)', () => {
+    /** An E1 to them, two days before they wrote, and what is written down against it. */
+    const emailed = async (to: { id: string; email: string }) => {
+      const [row] = await db.sql<{ id: string }[]>`
+        INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, variant_id,
+                              idempotency_key, sent_at)
+        SELECT ${to.email}, ${to.id}, 'sequence', 1, 'lead.e1', id, ${`sequence:e1:${to.id}`},
+               ${new Date(WROTE.getTime() - 48 * HOUR)}
+        FROM message_variants WHERE step = 'e1' RETURNING id
+      `;
+      return async () =>
+        (
+          await db.sql<{ reaction: string; at: Date }[]>`
+            SELECT reaction, at FROM message_reactions WHERE message_id = ${row?.id ?? ''}
+            ORDER BY reaction
+          `
+        ).map(({ reaction, at }) => [reaction, at] as const);
+    };
+
+    it('is an answer as Claude sorts it, whatever a person wrote, from when they wrote it', async () => {
+      const expected: Record<ReplyCategory, string[]> = {
+        interested: ['replied'],
+        question: ['replied'],
+        sent_channel_link: ['replied'],
+        not_a_streamer: ['replied'],
+        // They left because of it, and that is what it counts for.
+        unsubscribe: ['replied', 'unsubscribed'],
+        hostile: ['replied'],
+        other: ['replied'],
+        auto_reply: [],
+      };
+      for (const category of REPLY_CATEGORIES) {
+        const to = await lead();
+        const reactions = await emailed(to);
+        const id = await store(to.email, { text: LEAVE_ME, quotedFor: [] });
+        expect(await reactions()).toEqual([]);
+        now = new Date(NOW.getTime() + HOUR);
+        await classifyStoredReply(says({ category }), id, first);
+        expect({ category, seen: await reactions() }).toEqual({
+          category,
+          seen: expected[category].map((reaction) => [reaction, WROTE]),
+        });
+      }
+    });
+
+    it('is none while Claude is in doubt or the sender may be forged, until a founder says so', async () => {
+      const cases: [SaidAboutReply, Partial<IncomingReply>][] = [
+        [{ category: 'interested', confidence: 'low' }, {}],
+        [{ category: 'interested' }, { senderCheck: 'fail' }],
+      ];
+      for (const [said, reply] of cases) {
+        const to = await lead();
+        const reactions = await emailed(to);
+        const id = await store(to.email, {}, reply);
+        expect(await classifyStoredReply(says(said), id, first)).toBe('founder');
+        expect(await reactions()).toEqual([]);
+        await decide(id, 'other', 'done');
+        expect(await reactions()).toEqual([['replied', WROTE]]);
+      }
+    });
+
+    it('is an answer of a streamer who has signed up since, by the lead they were', async () => {
+      const to = await lead();
+      const reactions = await emailed(to);
+      const [creator] = await db.sql<{ id: string }[]>`
+        WITH account AS (
+          INSERT INTO users (email, email_normalized)
+          VALUES ('another@address.example', 'another@address.example') RETURNING id
+        )
+        INSERT INTO creators (user_id, handle) SELECT id, 'since_then' FROM account RETURNING id
+      `;
+      await db.sql`
+        UPDATE leads SET status = 'signed_up', creator_id = ${creator?.id ?? ''} WHERE id = ${to.id}
+      `;
+      const id = await store('another@address.example');
+      const claude = says({ category: 'question', question_topics: ['payouts'] });
+      expect(await classifyStoredReply(claude, id, first)).toBe('founder');
+      expect(await reactions()).toEqual([['replied', WROTE]]);
+    });
+  });
+
   describe('each category (11.3 step 5)', () => {
     it('unsubscribe: stops our mail when the words alone did not say so', async () => {
       const { id: leadId, email } = await lead();

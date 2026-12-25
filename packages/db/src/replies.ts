@@ -212,7 +212,7 @@ export async function storeReply(
   const { subject, text, whole, quotedFor } = words;
   const stop = stopRequest({ subject, text, whole, automatic });
   if (stop) {
-    const input = { source: 'reply_filter', now: context.now };
+    const input = { source: 'reply_filter', now: context.now, askedAt: reply.receivedAt };
     await sql.begin((tx) => stopWriting(tx, [reply.sender, ...quotedFor], input));
   }
   const read = stop && (stop.only || automatic) ? BY_KEYWORDS : automatic ? BY_HEADERS : null;

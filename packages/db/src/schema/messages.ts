@@ -173,6 +173,22 @@ export const messages = pgTable('messages', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
+/** What somebody did after an email written from a variant (11.6, T34). */
+export const MESSAGE_REACTIONS = ['replied', 'signed_in', 'unsubscribed', 'paused'] as const;
+
+/** 0068: each reaction to an email, once; it goes with its message. */
+export const messageReactions = pgTable(
+  'message_reactions',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    reaction: text('reaction', { enum: MESSAGE_REACTIONS }).notNull(),
+    at: at('at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.reaction] })],
+);
+
 export const inboundReplies = pgTable('inbound_replies', {
   id: id(),
   sender: text('sender').notNull(),

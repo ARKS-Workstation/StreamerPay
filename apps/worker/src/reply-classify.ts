@@ -115,11 +115,10 @@ export async function actOnReply(
       await stopWriting(tx, [reply.sender, ...(words?.quotedFor ?? [])], {
         source: label ? `founder:${reply.founderId ?? 'unknown'}` : 'reply_classifier',
         now,
+        askedAt: reply.receivedAt,
       });
     }
-    if (leadId && actions.engaged) {
-      await recordReplyEngaged(tx, { leadId, receivedAt: reply.receivedAt }, now);
-    }
+    if (actions.engaged) await recordReplyEngaged(tx, reply, now);
     if (leadId && actions.close) await closeLead(tx, leadId);
     else if (leadId && label && classification?.category === 'not_a_streamer') {
       await reopenLead(tx, leadId);

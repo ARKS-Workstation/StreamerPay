@@ -421,3 +421,4 @@ export {
 } from './payments';
 export { BADGE_DISCLOSURE } from './disclosure';
 export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
+export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';

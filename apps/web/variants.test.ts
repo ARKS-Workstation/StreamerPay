@@ -10,6 +10,7 @@ import { NextRequest } from 'next/server';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { variantResults } from './chrome/variant-copy';
 import { FRAMEABLE_PREFIX } from './lib/security-headers';
 import { PREVIEW_POLICY, variantRoutes } from './lib/variants';
 import nextConfig from './next.config';
@@ -178,6 +179,14 @@ describe('variant review routes (plan 11.6)', () => {
     expect(await again.json()).toMatchObject({ status: 'approved', slot: 1 });
   });
 
+  it('retires a draft that nobody approved, once', async () => {
+    const id = await draft('unwanted', 'First.\n\nSecond.');
+    const retire = () =>
+      routes().retire(post(`/console/api/variants/${id}/retire`, { reason: 'Not this one' }), id);
+    expect(await (await retire()).json()).toEqual({ id, status: 'retired', slot: 1 });
+    expect((await retire()).status).toBe(409);
+  });
+
   it('saves a rewrite as a new draft of the same step, and edits only drafts', async () => {
     const approved = await e1();
     const rewrite = await routes().saveDraft(
@@ -246,4 +255,16 @@ describe('variant review routes (plan 11.6)', () => {
     expect(pattern.test('/console/messages')).toBe(true);
     expect(pattern.test('/console/preview/variants/abc')).toBe(false);
   });
+});
+
+it('says what the emails of a variant led to, and a pause rate only where people paused', () => {
+  const results = { sends: 42, fastSignals: 5, harms: 1, pauses: 0 };
+  expect(variantResults(results)).toBe('42 sends · 12% fast signals · 2% harm');
+  expect(variantResults({ ...results, pauses: 3 })).toBe(
+    '42 sends · 12% fast signals · 2% harm · 7% paused',
+  );
+  expect(variantResults({ sends: 1, fastSignals: 1, harms: 0, pauses: 0 })).toBe(
+    '1 send · 100% fast signals · 0% harm',
+  );
+  expect(variantResults({ sends: 0, fastSignals: 0, harms: 0, pauses: 0 })).toBeNull();
 });

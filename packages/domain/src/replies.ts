@@ -175,7 +175,7 @@ export interface SortedReply {
 export interface ReplyActions {
   /** Stop writing to them. */
   stop: boolean;
-  /** A person who is a lead wrote to us: `lead.engaged` (11.7), which ends their sequence. */
+  /** A person wrote to us: a fast signal (T34), which ends a lead's sequence (11.7). */
   engaged: boolean;
   /** Keep the channel they sent with the lead. */
   channel: boolean;
@@ -240,18 +240,15 @@ export function replyActions(reply: SortedReply): ReplyActions {
   const topic = FOUNDER_TOPICS.find(([name]) => topics.includes(name));
   const founder = topic?.[1] ?? (doubt ? FOUNDER_REASONS[doubt] : leftToFounder(reply));
   // A guess at the category is also a guess at whether a person wrote it.
-  const engaged =
-    from === 'lead' &&
-    category !== 'auto_reply' &&
-    doubt !== 'low_confidence' &&
-    senderCheck !== 'fail';
+  const engaged = category !== 'auto_reply' && doubt !== 'low_confidence' && senderCheck !== 'fail';
+  const lead = engaged && from === 'lead';
   const wantsIn = category === 'interested' || category === 'sent_channel_link';
   return {
     stop: category === 'unsubscribe',
     engaged,
-    channel: engaged && (wantsIn || category === 'question'),
-    invite: engaged && wantsIn && founder === null,
-    close: engaged && category === 'not_a_streamer' && founder === null,
+    channel: lead && (wantsIn || category === 'question'),
+    invite: lead && wantsIn && founder === null,
+    close: lead && category === 'not_a_streamer' && founder === null,
     founder,
   };
 }

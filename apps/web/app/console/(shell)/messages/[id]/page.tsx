@@ -13,6 +13,7 @@ import {
   FULL_REASON,
   STATUS_LABEL,
   stepName,
+  variantResults,
 } from '../../../../../chrome/variant-copy';
 import styles from '../../../../../console-ui/console.module.css';
 import { EmailFrame } from '../../../../../console-ui/email-frame';
@@ -90,12 +91,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
               ? `Approved ${formatDate(variant.approvedAt, dates)}, slot ${variant.slot}, signed ${variant.signature ?? ''}`
               : `Written ${formatDate(variant.createdAt, dates)}`}
           </span>
-          {variant.sends > 0 ? (
-            <span className="t-mono-sm">
-              {variant.sends} sends · {Math.round((variant.fastSignals / variant.sends) * 100)}%
-              fast signals · {Math.round((variant.harms / variant.sends) * 100)}% harm
-            </span>
-          ) : null}
+          {variant.sends > 0 ? <span className="t-mono-sm">{variantResults(variant)}</span> : null}
         </p>
         <div>
           <VariantEditor

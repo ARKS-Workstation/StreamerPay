@@ -1,5 +1,12 @@
 import { REFUND_REVIEW_DAYS } from '@sp/config';
-import { REPLY_CATEGORIES, type Keyring, type ReplyCategory } from '@sp/domain';
+import {
+  REPLY_CATEGORIES,
+  VARIANT_HARMS,
+  type Keyring,
+  type ReplyCategory,
+  type VariantHarm,
+  type VariantResults,
+} from '@sp/domain';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
@@ -15,6 +22,7 @@ import {
   replyEvidence,
 } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
+import { getVariant, retireVariantWithin, variantEvidence } from './variants';
 
 /**
  * What can be in the founder queue (plan 14.2, P36), one definition per kind: the evidence it must
@@ -387,6 +395,30 @@ const CATEGORY_CHOICE = {
     says: SORTED_AS[category],
   })),
 };
+
+/** What people did after emails from one wording, or from several. */
+const variantResults = z.strictObject({
+  sends: z.int().positive(),
+  harmed: z.int().nonnegative(),
+  paused: z.int().nonnegative(),
+});
+
+const HARM_WORDS: Readonly<Record<VariantHarm, { title: string; what: string; row: string }>> = {
+  harmed: {
+    title: 'More people leave after',
+    what: 'unsubscribe or report spam',
+    row: 'Unsubscribed or reported spam',
+  },
+  paused: {
+    title: 'More people pause our emails after',
+    what: 'pause our emails',
+    row: 'Paused our emails',
+  },
+};
+
+/** '5 of 42 (11.9%)' */
+const shareOf = (harm: VariantHarm, results: VariantResults) =>
+  `${results[harm]} of ${results.sends} (${Math.round((results[harm] * 1000) / results.sends) / 10}%)`;
 
 /** Every kind of item, by the names `founder_queue_items.kind` accepts. */
 export const QUEUE_KINDS = {
@@ -859,10 +891,83 @@ export const QUEUE_KINDS = {
     },
   }),
 
-  /** Something else the system wants a founder to look at, such as a message that does harm. */
+  /**
+   * A wording after which people leave, or pause our emails, more than twice as often as after the
+   * step's others (P25, `reportHarmfulVariants`). Nothing happens to it by itself, since with 30
+   * emails one person is enough to bring it here: it keeps its turn until a founder decides.
+   */
+  variant_harm: queueKind({
+    label: 'Harmful wording',
+    subjects: ['message_variant'],
+    once: false,
+    evidence: z.strictObject({
+      /** Its subject line. */
+      subject: evidenceLine(),
+      what: z.array(z.enum(VARIANT_HARMS)).min(1).max(VARIANT_HARMS.length).readonly(),
+      own: variantResults,
+      /** The step's other wordings together, those retired since too. */
+      others: variantResults,
+      /** Counted were the emails sent after `since`, when a founder has kept it before. */
+      since: z.iso.datetime({ offset: true }).nullable(),
+      /** What came later has not had its 72 hours yet. The next count starts from here. */
+      until: z.iso.datetime({ offset: true }),
+    }),
+    title: ({ subject, what }) =>
+      what.length > 1
+        ? `More people leave or pause our emails after “${subject}”`
+        : `${HARM_WORDS[what[0] ?? 'harmed'].title} “${subject}”`,
+    detail: ({ sql }, variantId) => variantEvidence(sql, variantId),
+    show: ({ what, own, others, since, until }) => [
+      {
+        heading: 'Why it is here',
+        text: `After this email people ${what.map((harm) => HARM_WORDS[harm].what).join(', and ')} more than twice as often as after the others of its step. When the numbers are small, it can be chance.`,
+        rows: [
+          ...VARIANT_HARMS.map((harm) => ({
+            label: HARM_WORDS[harm].row,
+            value: { text: `${shareOf(harm, own)}, after the others ${shareOf(harm, others)}` },
+          })),
+          ...(since ? [{ label: 'Sent after', value: { at: since } }] : []),
+          { label: 'Sent by', value: { at: until } },
+        ],
+      },
+    ],
+    decisions: {
+      retire: {
+        label: 'Retire this wording',
+        done: 'Retired',
+        says: () =>
+          'It is never sent again, and the other approved ones of its step take its turns. If there are none, the emails of that step wait until you approve one.',
+        destructive: true,
+        reason: 'optional',
+        apply: async ({ tx, subjectId, itemId, founderId, now }) => {
+          if (!founderId) throw new Error('a founder retires a variant');
+          const reason = `It did harm, as founder_queue_item:${itemId} says`;
+          await retireVariantWithin(tx, subjectId, { founderId, reason, now });
+          return undefined;
+        },
+      },
+      keep: {
+        label: 'Keep it',
+        done: 'Kept',
+        says: () =>
+          'It keeps its turn, and the count starts again: only emails that are not in this one can bring it back here.',
+        reason: 'required',
+        apply: async ({ tx, subjectId }) => {
+          if ((await getVariant(tx, subjectId))?.status !== 'approved') {
+            throw new DecisionRefused(
+              'It has been retired since. Choose “Retire this wording” to close this.',
+            );
+          }
+          return undefined;
+        },
+      },
+    },
+  }),
+
+  /** Something else the system wants a founder to look at. */
   alert: queueKind({
     label: 'Notice',
-    subjects: ['message_variant', 'alert'],
+    subjects: ['alert'],
     once: false,
     evidence: z.strictObject({ summary: evidenceLine(), facts }),
     title: ({ summary }) => summary,

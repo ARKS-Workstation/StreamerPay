@@ -1,7 +1,9 @@
 import { terms } from '@sp/config';
+import { isUuid } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { withAudit } from './audit';
+import { withAudit, writeAudit } from './audit';
+import type { EvidenceSection } from './queue-kinds';
 
 /**
  * Message variants and their approval (plan 11.6, T34, P25; design 7.2 Variant review): up to
@@ -9,6 +11,8 @@ import { withAudit } from './audit';
  * reason and an audit row. What a variant may say is checked before approval by `checkVariant` in
  * @sp/emails; the database holds the shape (migrations 0010, 0026).
  */
+
+type Sql = postgres.Sql | postgres.TransactionSql;
 
 export type VariantStatus = 'draft' | 'approved' | 'retired';
 
@@ -26,10 +30,12 @@ export interface Variant {
   createdAt: Date;
   /** Sent messages that used it. */
   sends: number;
-  /** Of those, how many got a fast signal (T34): engagement or a code within the window. */
+  /** Of those, how many got a fast signal (T34), a reply or a sign-in, and did no harm. */
   fastSignals: number;
-  /** Of those, how many led to an unsubscribe or a complaint within the window (P25 harm). */
+  /** Of those, how many led to an unsubscribe or a complaint (P25 harm). */
   harms: number;
+  /** Of those, how many led a creator to pause our emails (P25). */
+  pauses: number;
 }
 
 interface VariantRowDb {
@@ -44,12 +50,16 @@ interface VariantRowDb {
   approved_by: string | null;
   approved_at: Date | null;
   created_at: Date;
+}
+
+interface VariantResultsDb extends VariantRowDb {
   sends: number;
   fast_signals: number;
   harms: number;
+  pauses: number;
 }
 
-const toVariant = (row: VariantRowDb): Variant => ({
+const toVariant = (row: VariantResultsDb): Variant => ({
   id: row.id,
   step: row.step,
   slot: row.slot,
@@ -64,48 +74,50 @@ const toVariant = (row: VariantRowDb): Variant => ({
   sends: row.sends,
   fastSignals: row.fast_signals,
   harms: row.harms,
+  pauses: row.pauses,
 });
 
 /**
- * Every variant with its results, or one by ID. A send counts toward the fast-signal rate when its
- * lead or creator engaged or got a code within `fast_signal_hours` of it (T34), and toward the harm
- * rate when its recipient unsubscribed or complained in that window (P25).
+ * What became of the emails sent from variants, a row for each (11.6): it did harm, a creator
+ * paused our emails after it, or it was answered, by a reply or a sign-in. A complaint names its
+ * email; the rest was written down against it within the 72 hours that it counts for (T34,
+ * `recordReaction`).
  */
-async function selectVariants(
-  sql: postgres.Sql | postgres.TransactionSql,
-  id: string | null,
-  windowHours: number,
-): Promise<Variant[]> {
-  const rows = await sql<VariantRowDb[]>`
-    WITH sent AS (
-      SELECT m.id, m.variant_id, m.sent_at, m.lead_id, m.creator_id,
-             coalesce(l.email_normalized, u.email_normalized, m.recipient) AS email_normalized
-      FROM messages m
-      LEFT JOIN leads l ON l.id = m.lead_id
-      LEFT JOIN creators c ON c.id = m.creator_id
-      LEFT JOIN users u ON u.id = c.user_id
-      WHERE m.sent_at IS NOT NULL AND m.variant_id IS NOT NULL
-        AND (${id}::uuid IS NULL OR m.variant_id = ${id}::uuid)
-    )
+export const variantEmails = (sql: Sql) => sql`
+  SELECT m.variant_id, m.sent_at,
+         EXISTS (
+           SELECT 1 FROM message_reactions r
+           WHERE r.message_id = m.id AND r.reaction = 'unsubscribed'
+         ) OR EXISTS (
+           SELECT 1 FROM email_harm h
+           WHERE h.provider_id = m.provider_id AND h.reason = 'complaint'
+         ) AS harmed,
+         EXISTS (
+           SELECT 1 FROM message_reactions r
+           WHERE r.message_id = m.id AND r.reaction = 'paused'
+         ) AS paused,
+         EXISTS (
+           SELECT 1 FROM message_reactions r
+           WHERE r.message_id = m.id AND r.reaction IN ('replied', 'signed_in')
+         ) AS answered
+  FROM messages m
+  WHERE m.variant_id IS NOT NULL AND m.sent_at IS NOT NULL
+`;
+
+/**
+ * Every variant with its results, or one by ID. An answer that came with a request to stop is no
+ * success: that email counts as harm alone.
+ */
+async function selectVariants(sql: Sql, id: string | null): Promise<Variant[]> {
+  const rows = await sql<VariantResultsDb[]>`
     SELECT v.id, v.step, v.slot, v.subject_template, v.preheader_template, v.body_template,
            v.signature, v.status, v.approved_by, v.approved_at, v.created_at,
-           count(s.id)::int AS sends,
-           count(s.id) FILTER (WHERE EXISTS (
-             SELECT 1 FROM funnel_events f
-             WHERE f.subject_id IN (s.lead_id, s.creator_id)
-               AND f.event IN ('lead.engaged', 'creator.code_issued')
-               AND f.occurred_at >= s.sent_at
-               AND f.occurred_at < s.sent_at + make_interval(hours => ${windowHours})
-           ))::int AS fast_signals,
-           count(s.id) FILTER (WHERE EXISTS (
-             SELECT 1 FROM suppressions x
-             WHERE x.email_normalized = s.email_normalized
-               AND x.reason IN ('unsubscribe', 'complaint')
-               AND x.created_at >= s.sent_at
-               AND x.created_at < s.sent_at + make_interval(hours => ${windowHours})
-           ))::int AS harms
+           count(e.variant_id)::int AS sends,
+           count(*) FILTER (WHERE e.answered AND NOT e.harmed)::int AS fast_signals,
+           count(*) FILTER (WHERE e.harmed)::int AS harms,
+           count(*) FILTER (WHERE e.paused)::int AS pauses
     FROM message_variants v
-    LEFT JOIN sent s ON s.variant_id = v.id
+    LEFT JOIN (${variantEmails(sql)}) e ON e.variant_id = v.id
     WHERE ${id}::uuid IS NULL OR v.id = ${id}::uuid
     GROUP BY v.id
     ORDER BY v.step, v.created_at, v.id
@@ -114,21 +126,34 @@ async function selectVariants(
 }
 
 /** Every variant, by step and age, with its results (design 7.2 Variant review). */
-export function listVariants(
-  sql: postgres.Sql,
-  windowHours: number = terms.fast_signal_hours,
-): Promise<Variant[]> {
-  return selectVariants(sql, null, windowHours);
-}
+export const listVariants = (sql: postgres.Sql): Promise<Variant[]> => selectVariants(sql, null);
 
 /** One variant with its results, or null. */
-export async function getVariant(
-  sql: postgres.Sql | postgres.TransactionSql,
-  id: string,
-  windowHours: number = terms.fast_signal_hours,
-): Promise<Variant | null> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-  return (await selectVariants(sql, id, windowHours))[0] ?? null;
+export async function getVariant(sql: Sql, id: string): Promise<Variant | null> {
+  return isUuid(id) ? ((await selectVariants(sql, id))[0] ?? null) : null;
+}
+
+/** A variant's wording as the founder queue shows it, and whether it still goes out. */
+export async function variantEvidence(sql: Sql, id: string): Promise<EvidenceSection[]> {
+  const variant = await getVariant(sql, id);
+  if (!variant) return [{ heading: 'The email', text: 'It is no longer here.' }];
+  const { step, slot, status, subject, preheader, signature, body } = variant;
+  return [
+    {
+      heading: 'The email',
+      rows: [
+        { label: 'Step', value: { code: step } },
+        {
+          label: 'Status',
+          value: { text: status === 'approved' ? `Approved, slot ${slot}` : 'Retired' },
+        },
+        { label: 'Subject', value: { text: subject } },
+        { label: 'Preheader', value: { text: preheader ?? 'None' } },
+        { label: 'Signed', value: { text: signature ?? 'Nobody' } },
+      ],
+      text: body,
+    },
+  ];
 }
 
 /** A change a variant's state does not allow. */
@@ -198,14 +223,14 @@ export async function saveVariantDraft(
           INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template)
           VALUES (${input.step}, 1, ${input.subject}, ${input.preheader}, ${input.body})
           RETURNING id, step, slot, subject_template, preheader_template, body_template, signature,
-                    status, approved_by, approved_at, created_at, 0 AS sends, 0 AS fast_signals, 0 AS harms
+                    status, approved_by, approved_at, created_at
         `;
         if (!row) throw new Error('the draft was not written');
         return { before: null, after: audited(row), result: row.id };
       }
       const [before] = await tx<VariantRowDb[]>`
         SELECT id, step, slot, subject_template, preheader_template, body_template, signature,
-               status, approved_by, approved_at, created_at, 0 AS sends, 0 AS fast_signals, 0 AS harms
+               status, approved_by, approved_at, created_at
         FROM message_variants WHERE id = ${input.id} FOR UPDATE
       `;
       if (!before) throw new VariantStateError('not_found', 'There is no such variant.');
@@ -221,7 +246,7 @@ export async function saveVariantDraft(
             body_template = ${input.body}
         WHERE id = ${input.id}
         RETURNING id, step, slot, subject_template, preheader_template, body_template, signature,
-                  status, approved_by, approved_at, created_at, 0 AS sends, 0 AS fast_signals, 0 AS harms
+                  status, approved_by, approved_at, created_at
       `;
       if (!after) throw new Error('the draft was not written');
       return { before: audited(before), after: audited(after), result: after.id };
@@ -259,7 +284,7 @@ export async function approveVariant(
       await lockStep(tx, found.step);
       const [before] = await tx<VariantRowDb[]>`
         SELECT id, step, slot, subject_template, preheader_template, body_template, signature,
-               status, approved_by, approved_at, created_at, 0 AS sends, 0 AS fast_signals, 0 AS harms
+               status, approved_by, approved_at, created_at
         FROM message_variants WHERE id = ${id} FOR UPDATE
       `;
       if (!before) throw new VariantStateError('not_found', 'There is no such variant.');
@@ -285,7 +310,7 @@ export async function approveVariant(
             approved_by = ${change.founderId}, approved_at = ${now}
         WHERE id = ${id}
         RETURNING id, step, slot, subject_template, preheader_template, body_template, signature,
-                  status, approved_by, approved_at, created_at, 0 AS sends, 0 AS fast_signals, 0 AS harms
+                  status, approved_by, approved_at, created_at
       `;
       if (!after) throw new Error('the approval was not written');
       return { before: audited(before), after: audited(after), result: id };
@@ -294,6 +319,35 @@ export async function approveVariant(
   const approved = await getVariant(sql, id);
   if (!approved) throw new Error('the approved variant is gone');
   return approved;
+}
+
+/** Retires a variant and says what changed, or null when it was retired before. */
+async function retire(tx: postgres.TransactionSql, id: string) {
+  const [before] = await tx<VariantRowDb[]>`
+    SELECT id, step, slot, subject_template, preheader_template, body_template, signature,
+           status, approved_by, approved_at, created_at
+    FROM message_variants WHERE id = ${id} FOR UPDATE
+  `;
+  if (!before) throw new VariantStateError('not_found', 'There is no such variant.');
+  if (before.status === 'retired') return null;
+  await tx`UPDATE message_variants SET status = 'retired' WHERE id = ${id}`;
+  return { before: audited(before), after: { ...audited(before), status: 'retired' } };
+}
+
+/**
+ * Retires a variant for a founder who decides so in the queue (P25), in the transaction of that
+ * decision. One that was retired meanwhile stays so.
+ */
+export async function retireVariantWithin(
+  tx: postgres.TransactionSql,
+  id: string,
+  { founderId, reason, now }: VariantChange & { now: Date },
+): Promise<void> {
+  const change = await retire(tx, id);
+  if (!change) return;
+  const actor = `founder:${founderId}`;
+  const entity = `message_variant:${id}`;
+  await writeAudit(tx, { actor, action: 'message_variant.retire', entity, ...change, reason }, now);
 }
 
 /** Retires a draft or an approved variant; it is never sent again and stays as a record. */
@@ -312,21 +366,9 @@ export async function retireVariant(
       ...(change.now ? { now: change.now } : {}),
     },
     async (tx) => {
-      const [before] = await tx<VariantRowDb[]>`
-        SELECT id, step, slot, subject_template, preheader_template, body_template, signature,
-               status, approved_by, approved_at, created_at, 0 AS sends, 0 AS fast_signals, 0 AS harms
-        FROM message_variants WHERE id = ${id} FOR UPDATE
-      `;
-      if (!before) throw new VariantStateError('not_found', 'There is no such variant.');
-      if (before.status === 'retired') {
-        throw new VariantStateError('retired', 'This variant is already retired.');
-      }
-      await tx`UPDATE message_variants SET status = 'retired' WHERE id = ${id}`;
-      return {
-        before: audited(before),
-        after: { ...audited(before), status: 'retired' },
-        result: id,
-      };
+      const retired = await retire(tx, id);
+      if (!retired) throw new VariantStateError('retired', 'This variant is already retired.');
+      return { ...retired, result: id };
     },
   );
   const retired = await getVariant(sql, id);

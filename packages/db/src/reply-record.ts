@@ -15,8 +15,14 @@ import type postgres from 'postgres';
 
 import { recordLeadEngagedWithin } from './engagement';
 import type { EvidenceRow, EvidenceSection } from './queue-kinds';
+import { recordReaction } from './reactions';
 import type { LEAD_STATUSES, MessageCancelReason } from './schema/messages';
-import { suppressionReason, unsubscribeWithin, type SuppressionReason } from './suppressions';
+import {
+  suppressionReason,
+  unsubscribeWithin,
+  type SuppressionReason,
+  type Unsubscribe,
+} from './suppressions';
 
 /**
  * A stored reply (plan 4.1 `inbound_replies`, 11.3): its sealed words, what was found out about it,
@@ -177,23 +183,27 @@ export async function labelReply(
 }
 
 /**
- * Records that a lead wrote to us: `lead.engaged` (plan 11.7), at the time their reply arrived,
- * credited to the last email they had had by then (T34's fast signal).
+ * Records that a person wrote to us, at the time their reply arrived: a fast signal for the last
+ * email that they had had by then (T34) and, for a lead, `lead.engaged` (plan 11.7).
  */
 export async function recordReplyEngaged(
   tx: postgres.TransactionSql,
-  reply: { leadId: string; receivedAt: Date },
+  reply: { leadId: string | null; creatorId: string | null; receivedAt: Date },
   now: Date,
 ): Promise<void> {
+  const { leadId, creatorId, receivedAt } = reply;
+  // The receiving server's clock may be ahead of ours.
+  const at = receivedAt < now ? receivedAt : now;
+  await recordReaction(tx, { leadId, creatorId }, 'replied', { at });
+  if (!leadId) return;
   const [email] = await tx<{ id: string }[]>`
-    SELECT id FROM messages WHERE lead_id = ${reply.leadId} AND sent_at <= ${reply.receivedAt}
+    SELECT id FROM messages WHERE lead_id = ${leadId} AND sent_at <= ${receivedAt}
     ORDER BY sent_at DESC, id DESC LIMIT 1
   `;
   await recordLeadEngagedWithin(tx, {
-    leadId: reply.leadId,
+    leadId,
     messageId: email?.id ?? null,
-    // The receiving server's clock may be ahead of ours.
-    now: reply.receivedAt < now ? reply.receivedAt : now,
+    now: at,
     source: 'reply_classifier',
   });
 }
@@ -207,12 +217,11 @@ export async function closeReply(
   id: string,
   now: Date,
 ): Promise<void> {
-  const [reply] = await tx<{ lead_id: string | null; received_at: Date }[]>`
+  const [reply] = await tx<{ leadId: string | null; creatorId: string | null; receivedAt: Date }[]>`
     UPDATE inbound_replies SET settled_at = ${now} WHERE id = ${id}
-    RETURNING lead_id, received_at
+    RETURNING lead_id AS "leadId", creator_id AS "creatorId", received_at AS "receivedAt"
   `;
-  if (!reply?.lead_id) return;
-  await recordReplyEngaged(tx, { leadId: reply.lead_id, receivedAt: reply.received_at }, now);
+  if (reply) await recordReplyEngaged(tx, reply, now);
 }
 
 /** Closes a lead who does not stream (11.3): it gets nothing more of the sequence. */
@@ -245,7 +254,7 @@ export async function keepChannel(
 export async function stopWriting(
   tx: postgres.TransactionSql,
   addresses: readonly string[],
-  input: { source: string; now: Date },
+  input: Unsubscribe,
 ): Promise<string[]> {
   const known = new Set<string>();
   for (const address of addresses) {

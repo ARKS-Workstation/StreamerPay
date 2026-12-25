@@ -332,6 +332,8 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
         '17.1',
         `1 every ${gap} days, and not while you are live unless it has waited ${NUDGE_WAIT_HOURS} hours`,
       ],
+      ['privacy', '6.3', `in the ${terms.fast_signal_hours / 24} days after one of our emails`],
+      ['privacy', '7.8', `in the ${terms.fast_signal_hours / 24} days after one of our emails`],
       ['creator', '26.4', `for ${EMAIL_PAUSE_DAYS} days with one click`],
       [
         'creator',

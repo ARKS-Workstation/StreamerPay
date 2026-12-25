@@ -67,7 +67,8 @@ export async function importReplies(
     `;
     if (stopping.length > 0) {
       const addresses = stopping.map(({ email }) => email);
-      await stopWriting(tx, addresses, { source: 'reply_import', now: batch.now });
+      // They answered the form's email, and none of ours.
+      await stopWriting(tx, addresses, { source: 'reply_import', now: batch.now, askedAt: null });
     }
     const linked = await tx`
       UPDATE leads l SET channel_url_hint = v.url

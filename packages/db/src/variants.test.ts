@@ -134,46 +134,70 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('counts sends, fast signals and harm within the window (T34, P25)', async () => {
-    const f = await founder('metrics');
+  it('retires a draft that nobody approved, for good', async () => {
+    const f = await founder('clearing');
+    const id = await draft('unwanted');
+    const change = { founderId: f, reason: 'We say it better elsewhere' };
+    expect(await retireVariant(db.sql, id, change)).toMatchObject({
+      ...{ status: 'retired', approvedBy: null, signature: null },
+    });
+    await expect(retireVariant(db.sql, id, change)).rejects.toMatchObject({ code: 'retired' });
+    await expect(
+      approveVariant(db.sql, id, { ...change, signature: 'Alex' }),
+    ).rejects.toMatchObject({ code: 'not_draft' });
+  });
+
+  it('counts what became of its emails (T34, P25)', async () => {
     const id = await draft('metrics');
-    await approveVariant(db.sql, id, { founderId: f, signature: 'Alex', reason: 'Go' });
-    const sentAt = new Date('2027-03-01T10:00:00Z');
-    const lead = async (email: string) =>
-      (
-        await db.sql<{ id: string }[]>`
+    /** Sends one, and writes down what somebody did after it. */
+    const send = async (name: string, reactions: readonly string[], complained = false) => {
+      const email = `${name}@example.test`;
+      const providerId = `resend-${name}`;
+      await db.sql`
+        WITH person AS (
           INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok)
-          VALUES (${email}, ${email}, '01900000-0000-7000-8000-0000000000b1', true) RETURNING id
-        `
-      )[0]?.id ?? '';
-    const send = async (leadId: string, email: string, n: number) => db.sql`
+          VALUES (${email}, ${email}, gen_random_uuid(), true) RETURNING id
+        ), email AS (
+          INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, variant_id,
+                                idempotency_key, sent_at, provider_id)
+          SELECT ${email}, id, 'sequence', 1, 'e1', ${id}, ${`sequence:metrics:${name}`}, now(),
+                 ${providerId}
+          FROM person RETURNING id
+        )
+        INSERT INTO message_reactions (message_id, reaction, at)
+        SELECT id, reaction, now() FROM email, unnest(${[...reactions]}::text[]) AS reaction
+      `;
+      if (complained) {
+        await db.sql`INSERT INTO email_harm VALUES (${providerId}, 'complaint', now())`;
+      }
+    };
+    await send('quiet', []);
+    await send('wrote', ['replied']);
+    await send('joined', ['replied', 'signed_in']);
+    await send('paused', ['signed_in', 'paused']);
+    // An answer that comes with a goodbye is none, and whoever does both left once.
+    await send('stop', ['replied', 'unsubscribed']);
+    await send('spam', ['unsubscribed'], true);
+    // A complaint counts by the email it names, also when the address had been stopped before.
+    await send('spam_later', [], true);
+    // That an email bounced says nothing about its wording.
+    await send('bounced', []);
+    await db.sql`INSERT INTO email_harm VALUES ('resend-bounced', 'bounce', now())`;
+    // One that waits for its job is no send yet, and one that never went is none at all.
+    await db.sql`
       INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, variant_id,
-                            idempotency_key, sent_at)
-      VALUES (${email}, ${leadId}, 'sequence', 1, 'e1', ${id}, ${`sequence:metrics:${n}`}, ${sentAt})
+                            idempotency_key, cancelled_at, cancel_reason)
+      SELECT recipient, lead_id, kind, 2, 'e2', variant_id, 'sequence:e2:' || id::text,
+             CASE WHEN recipient LIKE 'wrote@%' THEN now() END,
+             CASE WHEN recipient LIKE 'wrote@%' THEN 'streamer_action' END
+      FROM messages WHERE variant_id = ${id} AND recipient IN ('wrote@example.test', 'quiet@example.test')
     `;
-    const engaged = await lead('engaged@example.test');
-    const late = await lead('late@example.test');
-    const harmed = await lead('harmed@example.test');
-    const quiet = await lead('quiet@example.test');
-    for (const [i, [leadId, email]] of [
-      [engaged, 'engaged@example.test'],
-      [late, 'late@example.test'],
-      [harmed, 'harmed@example.test'],
-      [quiet, 'quiet@example.test'],
-    ].entries()) {
-      await send(leadId ?? '', email ?? '', i);
-    }
-    const hours = (h: number) => new Date(sentAt.getTime() + h * 3_600_000);
-    await db.sql`
-      INSERT INTO funnel_events (subject_id, event, occurred_at, source)
-      VALUES (${engaged}, 'lead.engaged', ${hours(5)}, 'oauth_callback'),
-             (${late}, 'lead.engaged', ${hours(100)}, 'oauth_callback')
-    `;
-    await db.sql`
-      INSERT INTO suppressions (email_normalized, reason, source, created_at)
-      VALUES ('harmed@example.test', 'complaint', 'resend:evt', ${hours(2)})
-    `;
-    expect(await getVariant(db.sql, id)).toMatchObject({ sends: 4, fastSignals: 1, harms: 1 });
+    const expected = { sends: 8, fastSignals: 3, harms: 3, pauses: 1 };
+    expect(await getVariant(db.sql, id)).toMatchObject(expected);
+    expect((await listVariants(db.sql)).find((v) => v.id === id)).toMatchObject(expected);
+    expect(await getVariant(db.sql, await draft('unsent'))).toMatchObject({
+      ...{ sends: 0, fastSignals: 0, harms: 0, pauses: 0 },
+    });
     expect(await getVariant(db.sql, 'not-a-uuid')).toBeNull();
   });
 });

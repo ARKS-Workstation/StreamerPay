@@ -5,7 +5,7 @@ import { CircleCheck, CircleDashed, CircleSlash } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { STATUS_LABEL, stepName, stepOrder } from '../../../../chrome/variant-copy';
+import { STATUS_LABEL, stepName, stepOrder, variantResults } from '../../../../chrome/variant-copy';
 import styles from '../../../../console-ui/console.module.css';
 import variants from '../../../../console-ui/variants.module.css';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
@@ -17,9 +17,6 @@ export const metadata: Metadata = { title: 'Messages · Console · StreamerPay' 
 const STATUS_ICON = { draft: CircleDashed, approved: CircleCheck, retired: CircleSlash } as const;
 const STATUS_TONE = { draft: 'info', approved: 'success', retired: 'warning' } as const;
 const STATUS_ORDER = { approved: 0, draft: 1, retired: 2 } as const;
-
-/** A rate as a whole percent of sends, for the variant's results line. */
-const rate = (count: number, sends: number) => `${Math.round((count / sends) * 100)}%`;
 
 /**
  * Messages (plan 14.2): the variant approval queue for now (plan 11.6, design 7.2). Each step
@@ -74,10 +71,7 @@ export default async function MessagesPage() {
                             : `Written ${formatDate(v.createdAt, dates)}`}
                         </span>
                         {v.sends > 0 ? (
-                          <span className="t-mono-sm">
-                            {v.sends} sends · {rate(v.fastSignals, v.sends)} fast signals ·{' '}
-                            {rate(v.harms, v.sends)} harm
-                          </span>
+                          <span className="t-mono-sm">{variantResults(v)}</span>
                         ) : null}
                       </span>
                     </Link>

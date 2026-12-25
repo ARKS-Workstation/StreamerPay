@@ -430,6 +430,13 @@
       "breakpoints": true
     },
     {
+      "idx": 68,
+      "version": "7",
+      "when": 1797809300000,
+      "tag": "0068_message_reactions",
+      "breakpoints": true
+    },
+    {
       "idx": 70,
       "version": "7",
       "when": 1797810000000,

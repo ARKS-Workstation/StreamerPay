@@ -78,7 +78,8 @@ export async function liftBlock(
   `;
   // As of then and not of now: what they have just written still gets its answer.
   if (because === 'complaint') {
-    await unsubscribeWithin(tx, address, { source: 'unblocked', now: off?.at ?? block.at });
+    const as = { source: 'unblocked', now: off?.at ?? block.at, askedAt: null };
+    await unsubscribeWithin(tx, address, as);
   } else if (off) {
     // The switches are off already, and a launch list that they joined since is theirs to leave.
     await tx`

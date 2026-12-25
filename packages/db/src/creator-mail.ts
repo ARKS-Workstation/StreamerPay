@@ -1,6 +1,7 @@
 import { pauseEnd, type PreferenceCategory } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { PAUSED_KINDS, recordReaction } from './reactions';
 import {
   recipientState,
   saveEmailPreferences,
@@ -54,7 +55,7 @@ export async function saveCreatorMailChoice(
 /**
  * Pauses our emails to a creator for 30 days from `now` (T32), or ends their pause. What is
  * queued meanwhile is cancelled when its turn comes (`sendPolicy`). A pause that begins is an
- * event of its own, `creator.paused`: pauses count against the variant that led to them (11.6).
+ * event of its own, `creator.paused`, and counts against the variant that led to it (11.6).
  */
 export async function pauseCreatorMail(
   sql: postgres.Sql,
@@ -76,6 +77,7 @@ export async function pauseCreatorMail(
         INSERT INTO funnel_events (subject_id, event, occurred_at, source)
         VALUES (${creatorId}, 'creator.paused', ${now}, 'dashboard')
       `;
+      await recordReaction(tx, { creatorId }, 'paused', { at: now, kinds: PAUSED_KINDS });
     }
   });
 }

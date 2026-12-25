@@ -55,6 +55,7 @@ import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
 import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
 import { twitchJobs } from './twitch';
+import { variantHarmJob } from './variants';
 import { watchdogJob } from './watchdog';
 import { youTubeJobs } from './youtube';
 
@@ -189,6 +190,7 @@ await registerJobs(
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),
+    variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget

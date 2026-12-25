@@ -218,7 +218,7 @@ describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
             close: false,
             stop: category === 'unsubscribe',
             // A guess may be an automatic reply after all; a person who needs a person is one.
-            engaged: from === 'lead' && doubt === 'needs_human' && category !== 'auto_reply',
+            engaged: doubt === 'needs_human' && category !== 'auto_reply',
           });
         }
       }
@@ -252,6 +252,7 @@ describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
         category,
         ...NOTHING,
         stop: category === 'unsubscribe',
+        engaged: category !== 'auto_reply',
         founder: undefined,
       });
       expect(founder === null).toBe(category === 'unsubscribe' || category === 'auto_reply');
@@ -264,7 +265,7 @@ describe('what a sorted reply leads to (plan 11.3 step 5)', () => {
         const actions = after(category, { from: 'unknown', quotesUs });
         expect({ category, ...actions }).toMatchObject({
           stop: category === 'unsubscribe',
-          engaged: false,
+          engaged: category !== 'auto_reply',
           channel: false,
           invite: false,
           close: false,

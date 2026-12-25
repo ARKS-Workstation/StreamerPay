@@ -1,4 +1,4 @@
-import type { VariantStatus } from '@sp/db';
+import type { Variant, VariantStatus } from '@sp/db';
 import type { VariantProblem } from '@sp/emails';
 
 /** What each step is, in the order the console lists them (plan 11.2 to 11.4). */
@@ -19,6 +19,22 @@ export const STATUS_LABEL: Readonly<Record<VariantStatus, string>> = {
   approved: 'Approved',
   retired: 'Retired',
 };
+
+/** What its emails led to (plan 11.6): "42 sends · 12% fast signals · 5% harm", or null before any. */
+export function variantResults(
+  variant: Pick<Variant, 'sends' | 'fastSignals' | 'harms' | 'pauses'>,
+): string | null {
+  const { sends, fastSignals, harms, pauses } = variant;
+  if (sends === 0) return null;
+  const share = (count: number) => `${Math.round((count / sends) * 100)}%`;
+  return [
+    `${sends} ${sends === 1 ? 'send' : 'sends'}`,
+    `${share(fastSignals)} fast signals`,
+    `${share(harms)} harm`,
+    // Only a creator can pause, and most steps go to leads.
+    ...(pauses > 0 ? [`${share(pauses)} paused`] : []),
+  ].join(' · ');
+}
 
 /** What the draft check found, in words that follow "a slot name: " or start a line. */
 export const PROBLEM_WORDS: Readonly<Record<VariantProblem['kind'], string>> = {

@@ -730,7 +730,7 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text])))",
+        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
@@ -1210,6 +1210,22 @@
         "CREATE TRIGGER live_status_streamer_safe AFTER INSERT OR UPDATE ON public.live_status FOR EACH ROW EXECUTE FUNCTION streamer_safe_when_live()"
       ]
     },
+    "message_reactions": {
+      "columns": [
+        "message_id uuid not null",
+        "reaction text not null",
+        "at timestamptz not null"
+      ],
+      "constraints": [
+        "message_reactions_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE",
+        "message_reactions_pkey: PRIMARY KEY (message_id, reaction)",
+        "message_reactions_reaction_check: CHECK ((reaction = ANY (ARRAY['replied'::text, 'signed_in'::text, 'unsubscribed'::text, 'paused'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX message_reactions_pkey ON public.message_reactions USING btree (message_id, reaction)"
+      ],
+      "triggers": []
+    },
     "message_send_attempts": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1241,10 +1257,10 @@
         "signature text"
       ],
       "constraints": [
+        "message_variants_approval: CHECK (((status = 'retired'::text) OR ((status = 'approved'::text) = (approved_by IS NOT NULL))))",
         "message_variants_approved_by_fkey: FOREIGN KEY (approved_by) REFERENCES users(id)",
         "message_variants_approved_complete: CHECK (((approved_by IS NULL) OR ((preheader_template IS NOT NULL) AND (signature IS NOT NULL))))",
         "message_variants_body_template_check: CHECK ((body_template <> ''::text))",
-        "message_variants_check: CHECK (((status = 'draft'::text) = (approved_by IS NULL)))",
         "message_variants_check1: CHECK (((approved_by IS NULL) = (approved_at IS NULL)))",
         "message_variants_pkey: PRIMARY KEY (id)",
         "message_variants_preheader_template_check: CHECK ((preheader_template <> ''::text))",
@@ -2684,6 +2700,7 @@
     "sp_app INSERT ledger_entry_groups",
     "sp_app INSERT licence_tokens",
     "sp_app INSERT live_status",
+    "sp_app INSERT message_reactions",
     "sp_app INSERT message_send_attempts",
     "sp_app INSERT message_variants",
     "sp_app INSERT messages",
@@ -2786,6 +2803,7 @@
     "sp_app SELECT ledger_entry_groups",
     "sp_app SELECT licence_tokens",
     "sp_app SELECT live_status",
+    "sp_app SELECT message_reactions",
     "sp_app SELECT message_send_attempts",
     "sp_app SELECT message_variants",
     "sp_app SELECT messages",

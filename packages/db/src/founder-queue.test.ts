@@ -96,9 +96,20 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: 'invariant:one_group_per_order',
     evidence: { summary: 'A paid order has two groups', facts: FACTS },
   },
-  alert: {
+  variant_harm: {
     subject: `message_variant:${ORDER}`,
-    evidence: { summary: 'E1 variant 2 loses twice as many people as the rest', facts: [] },
+    evidence: {
+      subject: 'Your code is ready',
+      what: ['harmed'],
+      own: { sends: 42, harmed: 5, paused: 0 },
+      others: { sends: 120, harmed: 3, paused: 1 },
+      since: null,
+      until: '2027-02-26T09:00:00.000Z',
+    },
+  },
+  alert: {
+    subject: 'alert:sending_domain',
+    evidence: { summary: 'The sending domain has a new owner', facts: [] },
   },
 };
 const KINDS = Object.keys(SAMPLES) as FounderQueueKind[];
@@ -126,6 +137,12 @@ describe('the founder queue (plan 14.2, P36)', () => {
     });
     ({ userId: ada } = await issueConsoleInvite(db.sql, { email: 'ada@example.test', now: now() }));
     ({ userId: bo } = await issueConsoleInvite(db.sql, { email: 'bo@example.test', now: now() }));
+    // The wording that the sample of its kind is about: retiring it needs it to be there.
+    await db.sql`
+      INSERT INTO message_variants (id, step, slot, subject_template, preheader_template,
+                                    body_template)
+      VALUES (${ORDER}, 'sample', 1, 'Your code is ready', 'It is inside.', 'First.')
+    `;
   });
   afterAll(async () => {
     await app.end({ timeout: 5 });

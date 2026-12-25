@@ -1,5 +1,7 @@
-import { normalizeEmail, type PreferenceCategory } from '@sp/domain';
+import { normalizeEmail, PREFERENCE_CATEGORIES, type PreferenceCategory } from '@sp/domain';
 import type postgres from 'postgres';
+
+import { kindsUnder, recordReaction } from './reactions';
 
 /** Why an address gets no mail (0010): set by bounces, complaints, unsubscribes and founders. */
 export type SuppressionReason = 'unsubscribe' | 'bounce' | 'complaint' | 'manual';
@@ -153,6 +155,17 @@ export async function unsubscribeAddress(
   await sql.begin((tx) => unsubscribeWithin(tx, email, input));
 }
 
+/** An unsubscribe, and who or what it came through. */
+export interface Unsubscribe {
+  source: string;
+  now: Date;
+  /**
+   * When they asked for it, if that was not now: it counts against the last email that they had
+   * had by then (11.6). Null when no email of ours made them ask.
+   */
+  askedAt?: Date | null;
+}
+
 /**
  * `unsubscribeAddress` as part of the caller's transaction. False when all of it was off already,
  * also if somebody else turned it off a moment ago.
@@ -160,7 +173,7 @@ export async function unsubscribeAddress(
 export async function unsubscribeWithin(
   tx: postgres.TransactionSql,
   email: string,
-  input: { source: string; now: Date },
+  input: Unsubscribe,
 ): Promise<boolean> {
   const normalized = normalizeEmail(email);
   const changes = [
@@ -186,13 +199,20 @@ export async function unsubscribeWithin(
   await tx`
     UPDATE email_preferences SET updated_at = ${input.now} WHERE email_normalized = ${normalized}
   `;
+  const { now, askedAt = now } = input;
+  if (askedAt) {
+    // A mail server's clock may be ahead of ours.
+    const at = askedAt < now ? askedAt : now;
+    await recordReaction(tx, { email }, 'unsubscribed', { at });
+  }
   return changes.some(({ count }) => count > 0);
 }
 
 /**
  * Saves the switches somebody changed, on the preferences page or in their dashboard; true turns a
  * kind back on, and the switches not named stay as they are. "News and invitations" takes the
- * address off its notify-me lists or puts it back; the other switches leave those alone.
+ * address off its notify-me lists or puts it back; the other switches leave those alone. Turning a
+ * kind off counts against the last email of that kind (11.6).
  */
 export async function saveEmailPreferences(
   sql: postgres.Sql,
@@ -200,10 +220,17 @@ export async function saveEmailPreferences(
   changed: Partial<Record<PreferenceCategory, boolean>>,
   now: Date,
 ): Promise<void> {
-  await sql.begin((tx) => savePreferencesWithin(tx, email, changed, now));
+  await sql.begin(async (tx) => {
+    await savePreferencesWithin(tx, email, changed, now);
+    for (const category of PREFERENCE_CATEGORIES) {
+      if (changed[category] !== false) continue;
+      const kinds = kindsUnder(category);
+      await recordReaction(tx, { email }, 'unsubscribed', { at: now, kinds });
+    }
+  });
 }
 
-/** `saveEmailPreferences` as part of the caller's transaction. */
+/** The switches alone, as part of the caller's transaction. */
 export async function savePreferencesWithin(
   tx: postgres.TransactionSql,
   email: string,
