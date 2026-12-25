@@ -219,3 +219,9 @@ export {
   type NoSale,
 } from './correction-notices';
 export { disputeHoldEndedNotice, flagsClearedNotice, limitedTierNotice } from './account-notices';
+export {
+  RefundDeclinedEmail,
+  refundDeclinedSubject,
+  type DeclinedRefund,
+  type RefundDeclinedEmailProps,
+} from './templates/refund-declined';

@@ -32,6 +32,7 @@ function item(game: Partial<LibraryGame>): { html: string; text: string } {
   const html = renderToStaticMarkup(
     createElement(LibraryItem, {
       game: { ...GAME, ...game },
+      refund: null,
       system: 'windows',
       dates: { locale: 'en-US', timeZone: 'UTC', now: new Date('2027-02-01T12:00:00Z') },
     }),

@@ -25,6 +25,8 @@ import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
 import type { TransactionalQueue } from './messages';
 import { followOrder } from './order-state';
 import { acceptMatches, caseEvidence, mayBeAsked, voidInvitation } from './referral-cases';
+import { approveRequest, declineRequest } from './refund-decisions';
+import { refundEvidenceOfCopy } from './refund-evidence';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
 import {
   closeReply,
@@ -161,6 +163,8 @@ export interface DecisionContext<E> {
   founderId: string | null;
   /** What the founder wrote, for a decision that sends it. */
   letter: LetterToSend | null;
+  /** Why, in the founder's words; null when they gave none, or the rule decided. */
+  reason: string | null;
   now: Date;
 }
 
@@ -188,6 +192,8 @@ export interface QueueDecision<E> {
   elsewhere?: boolean;
   /** Whether the founder must say why; whatever they say is kept in the audit log. */
   reason: 'required' | 'optional';
+  /** Who else reads it, word for word. The console says so where it is written. */
+  reasonGoesTo?: 'buyer';
   choice?: DecisionChoice<E>;
   /**
    * It sends an email that the founder writes: what they start from, read as they open the item.
@@ -337,6 +343,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
               destructive: decision.destructive ?? false,
               elsewhere: decision.elsewhere ?? false,
               reason: decision.reason,
+              ...(decision.reasonGoesTo ? { reasonGoesTo: decision.reasonGoesTo } : {}),
               ...(choice
                 ? {
                     choice: {
@@ -573,6 +580,8 @@ export const QUEUE_KINDS = {
       flagged: z.boolean(),
       /** The buyer's own words, if they wrote any. */
       message: evidenceText().nullable(),
+      /** They let us look at the crash logs and system details that the game sent (Refund Policy 7.4). */
+      with_details: z.boolean().optional(),
       /** Crash logs and system details (6.6). */
       attached: z
         .array(z.strictObject({ heading: evidenceLine(80), text: evidenceText() }))
@@ -580,6 +589,7 @@ export const QUEUE_KINDS = {
         .readonly(),
     }),
     title: ({ game, path }) => `${game}: ${REVIEW_PATH[path].toLowerCase()}`,
+    detail: ({ sql, crashLogs = null }, refundId) => refundEvidenceOfCopy(sql, refundId, crashLogs),
     show: (e) => [
       {
         heading: 'The request',
@@ -603,16 +613,21 @@ export const QUEUE_KINDS = {
     rule: {
       decision: 'approve',
       days: (e) => (e.earlier_refunds > 0 || e.flagged ? null : REFUND_REVIEW_DAYS),
-      // Three days is time for either to have changed.
+      // Three days is time for any of it to have changed. A payment that went back because it was one
+      // too many is no refund that somebody asked for.
       blocked: async (sql, refundId) => {
-        const [now] = await sql<{ refunded: boolean; flagged: boolean }[]>`
+        const [now] = await sql<
+          { waits: boolean; disputed: boolean; refunded: boolean; flagged: boolean }[]
+        >`
           SELECT
+            request.status = 'requested' AS waits,
+            bought.status = 'disputed' AS disputed,
             EXISTS (
               SELECT 1 FROM refunds r JOIN orders o ON o.id = r.order_id
               WHERE o.buyer_user_id = bought.buyer_user_id AND r.id <> request.id
-                AND r.status IN ('pending', 'succeeded')
+                AND r.second_payment_id IS NULL AND r.status IN ('pending', 'succeeded')
             ) AS refunded,
-            EXISTS (
+            bought.fraud_warned_at IS NOT NULL OR EXISTS (
               SELECT 1 FROM founder_queue_items q
               WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || request.order_id::text
                 AND (q.status = 'open' OR q.resolution = 'confirm')
@@ -621,6 +636,9 @@ export const QUEUE_KINDS = {
           WHERE request.id::text = ${refundId}
         `;
         if (!now) return 'the request is gone';
+        // Settled some other way: approving it sends nothing, and closes it.
+        if (!now.waits) return null;
+        if (now.disputed) return 'the buyer’s bank has the money of a disputed payment';
         if (now.refunded) return 'the buyer has had another refund';
         return now.flagged ? 'the order carries a fraud flag' : null;
       },
@@ -632,17 +650,27 @@ export const QUEUE_KINDS = {
         says: (e, format) =>
           `The buyer gets ${format.money(e.amount_cents)} back on their card, and ${e.game} leaves their library.`,
         reason: 'optional',
+        apply: async ({ tx, subjectId, founderId, now }) => {
+          const path = founderId ? 'review' : 'auto_approved';
+          const { cents } = await approveRequest(tx, subjectId, { path, reason: null, now });
+          return { refunded_cents: Number(cents) };
+        },
       },
       decline: {
         label: 'Decline refund',
         done: 'Refund declined',
         says: (e, format) =>
-          `The buyer keeps ${e.game} and gets nothing back. They can still dispute the ${format.money(e.amount_cents)} with their bank.`,
+          `The buyer keeps ${e.game} and gets an email with the reason you write here. They can still dispute the ${format.money(e.amount_cents)} with their bank.`,
         destructive: true,
         reason: 'required',
+        reasonGoesTo: 'buyer',
+        apply: async ({ tx, subjectId, reason, now }) => {
+          if (!reason) throw new Error('a refund is declined with a reason');
+          await declineRequest(tx, subjectId, reason, now);
+          return undefined;
+        },
       },
     },
-    effectIn: 'M2.18',
   }),
 
   /**

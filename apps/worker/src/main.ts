@@ -62,6 +62,7 @@ import { playtestMailJob } from './playtest-mail';
 import { launchMailJob } from './launch-mail';
 import { createBoss, stopGracefully } from './queue';
 import { followReferralsJob, identityChecksJob } from './referrals';
+import { refundRequestsJob } from './refund-requests';
 import { releaseCheckJob } from './release-check';
 import { repeatSellerJob } from './repeat-sellers';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
@@ -234,6 +235,7 @@ await registerJobs(
     nudgeTriggerJob({ sql, queue: mailQueue, origin }),
     repeatSellerJob(sql),
     queueRulesJob(sql),
+    refundRequestsJob({ sql, queue: mailQueue }),
     urgentQueueJob({ sql, alerter, origin }),
     supportWaitingJob({ sql, alerter, origin }),
     replyChecksJob(sql),

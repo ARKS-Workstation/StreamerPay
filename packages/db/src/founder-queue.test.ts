@@ -380,6 +380,7 @@ describe('the founder queue (plan 14.2, P36)', () => {
     it('marks legal and press replies urgent, and no other replies', async () => {
       const opened: string[] = [];
       for (const topics of [['legal'], ['press', 'tax'], ['money_dispute'], []]) {
+        later(1);
         const { id } = await open('reply', { subject: fresh('reply'), evidence: { topics } });
         opened.push(id);
       }
@@ -692,7 +693,13 @@ describe('the founder queue (plan 14.2, P36)', () => {
           actor: 'system:founder_queue',
           action: 'founder_queue.default',
           before: { status: 'open' },
-          after: { status: 'defaulted', kind: 'review_refund', subject, decision: 'approve' },
+          after: {
+            status: 'defaulted',
+            kind: 'review_refund',
+            subject,
+            decision: 'approve',
+            refunded_cents: 2699,
+          },
           reason: `No founder decided by ${deadline.toISOString()}`,
         },
       ]);
@@ -975,20 +982,27 @@ describe('the founder queue (plan 14.2, P36)', () => {
     });
 
     it('counts what waits, what the rules decide next and what they decided', async () => {
-      // Everything opened so far is decided, so the counts are this test's own.
+      // Everything opened so far is decided, so the counts are this test's own. Most refund requests
+      // in this file are made up, and there is no money behind them to give back.
+      const { review_refund: refund } = QUEUE_KINDS;
+      const { approve } = refund.decisions;
+      if (!approve) throw new Error('a refund can be approved');
+      const onPaper = { ...refund, decisions: { approve: { ...approve, apply: undefined } } };
+      const kinds: QueueKinds = { ...QUEUE_KINDS, review_refund: onPaper };
       for (const item of (await openQueueItems(app, { limit: 1000 })).items) {
         const offered = Object.entries(QUEUE_KINDS[item.kind].decisions).filter(
           ([, { letter, elsewhere }]) => !letter && !elsewhere,
         );
         // One that only closes the item, where there is one: not every subject here is real.
         const [name = '', decision] = offered.find(([, { apply }]) => !apply) ?? offered[0] ?? [];
-        await decideQueueItem(app, item.id, {
+        const clear = {
           founderId: ada,
           decision: name,
           choice: decision?.choice?.options[0]?.value ?? null,
           reason: 'Clearing up',
           now: now(),
-        });
+        };
+        await decideQueueItem(app, item.id, clear, kinds);
       }
       const since = later(1000);
       const empty = await queueDigest(app, since);

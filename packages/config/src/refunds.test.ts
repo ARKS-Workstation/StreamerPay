@@ -26,6 +26,7 @@ describe('the numbers of the refund rules (plan 6.6, P29)', () => {
 
   it('are the ones the Refund Policy promises', () => {
     const { syncedWithinHours, reviewAfterHours, openDays, playAfterAskingMinutes } = REFUND_RULES;
+    const { secondLookDays } = REFUND_RULES;
     expect(policy).toContain(
       `every device with a licence for offline play has been in contact with us in the last ${syncedWithinHours} hours`,
     );
@@ -34,6 +35,7 @@ describe('the numbers of the refund rules (plan 6.6, P29)', () => {
     );
     expect(clause(policy, '3.4')).toContain(`stays open for ${openDays} days. Then it ends`);
     expect(clause(policy, '4.7')).toContain(`up to ${playAfterAskingMinutes / 60} more hours`);
+    expect(clause(policy, '8.8')).toContain(`answers within ${secondLookDays} days`);
   });
 
   it('are the days in which a person decides, and in which the money arrives', () => {
