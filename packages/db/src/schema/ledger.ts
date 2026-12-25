@@ -4,7 +4,7 @@ import { bigint, pgTable, primaryKey, smallint, text, timestamp, uuid } from 'dr
 import { orders } from './commerce';
 import { creators } from './people';
 
-/** Typed views of the append-only tables created by migrations/0003_ledger.sql. */
+/** Typed views of the append-only tables created by migrations/0003_ledger.sql and 0190. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -36,6 +36,30 @@ export const LEDGER_LINES = [
   'dispute_fee_returned',
   'void_transfer',
 ] as const;
+
+/**
+ * Why money is held (Creator Terms 27.2). The dashboard says the reason in words, so a new one gets
+ * words there, and its place in `hold_events_reason_check`.
+ */
+export const HOLD_REASONS = [
+  // One order.
+  'radar_elevated',
+  'partial_refund',
+  'partial_dispute',
+  // The sales in question, or a streamer's payouts.
+  'fraud_review',
+  // A streamer's payouts.
+  'dispute_rate',
+  'bank_change',
+  'sanctions_match',
+  'tax_information',
+  'suspension',
+] as const;
+
+export type HoldReason = (typeof HOLD_REASONS)[number];
+
+/** Not a hold: a founder lets a first payout go without 3 different buyers (Creator Terms 14.7). */
+export const BUYERS_BY_HAND = 'first_payout_buyers';
 
 export const ledgerEntryGroups = pgTable('ledger_entry_groups', {
   id: uuid('id')
@@ -96,7 +120,7 @@ export const holdEvents = pgTable('hold_events', {
   creatorId: uuid('creator_id').references(() => creators.id),
   orderId: uuid('order_id').references(() => orders.id),
   action: text('action', { enum: ['place', 'release'] }).notNull(),
-  reason: text('reason').notNull(),
+  reason: text('reason', { enum: [...HOLD_REASONS, BUYERS_BY_HAND] }).notNull(),
   actor: text('actor').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
 });

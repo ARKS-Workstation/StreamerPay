@@ -244,15 +244,15 @@ describe('the append-only ledger (plan 4.1 Ledger, 4.2)', () => {
     await asApp(db.sql, async (tx) => {
       await tx`
         INSERT INTO hold_events (order_id, action, reason, actor)
-        VALUES (${f.orderId}, 'place', 'elevated radar risk', 'system:clearing')
+        VALUES (${f.orderId}, 'place', 'radar_elevated', 'system:clearing')
       `;
     });
     await db.sql`
       INSERT INTO hold_events (creator_id, action, reason, actor)
-      VALUES (${f.creatorId}, 'place', 'dispute rate over 1%', 'system:fraud')
+      VALUES (${f.creatorId}, 'place', 'dispute_rate', 'system:fraud')
     `;
     await expect(
-      db.sql`INSERT INTO hold_events (action, reason, actor) VALUES ('place', 'x', 'system:x')`,
+      db.sql`INSERT INTO hold_events (action, reason, actor) VALUES ('place', 'fraud_review', 'system:x')`,
     ).rejects.toThrow(/hold_events_check/);
     await expect(db.sql`UPDATE hold_events SET reason = 'changed'`).rejects.toThrow(/append-only/);
     await expect(asApp(db.sql, (tx) => tx`DELETE FROM hold_events`)).rejects.toThrow(

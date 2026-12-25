@@ -175,6 +175,24 @@ export const referralVoids = pgTable('referral_voids', {
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** What a recruit and who invited them can have in common, never the value itself (plan 12.3). */
+export const REFERRAL_MATCHES = ['bank_account', 'card', 'payout_name', 'device', 'ip'] as const;
+
+/** Whether the two are different people: append-only, the newest row of a pair counts (0190). */
+export const referralChecks = pgTable('referral_checks', {
+  id: id(),
+  referredCreatorId: uuid('referred_creator_id')
+    .notNull()
+    .references(() => referrals.referredCreatorId),
+  referrerCreatorId: uuid('referrer_creator_id')
+    .notNull()
+    .references(() => creators.id),
+  result: text('result', { enum: ['passed', 'soft', 'hard'] }).notNull(),
+  matches: text('matches', { enum: REFERRAL_MATCHES }).array().notNull().default([]),
+  actor: text('actor').notNull(),
+  createdAt: createdAt(),
+});
+
 /** Who may act as a founder in the definer functions (migrations/0007_definer_functions.sql). */
 export const founders = pgTable('founders', {
   userId: uuid('user_id')

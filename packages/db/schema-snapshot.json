@@ -943,12 +943,15 @@
       "constraints": [
         "hold_events_action_check: CHECK ((action = ANY (ARRAY['place'::text, 'release'::text])))",
         "hold_events_actor_check: CHECK ((actor ~ '^(system|founder):.+$'::text))",
+        "hold_events_buyers_by_hand: CHECK (((reason <> 'first_payout_buyers'::text) OR ((action = 'release'::text) AND (actor ~~ 'founder:%'::text))))",
         "hold_events_check: CHECK ((num_nonnulls(ledger_entry_id, creator_id, order_id) >= 1))",
         "hold_events_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "hold_events_ledger_entry_id_fkey: FOREIGN KEY (ledger_entry_id) REFERENCES ledger_entries(id)",
         "hold_events_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "hold_events_pkey: PRIMARY KEY (id)",
-        "hold_events_reason_check: CHECK ((reason <> ''::text))"
+        "hold_events_reason_check: CHECK ((reason = ANY (ARRAY['radar_elevated'::text, 'partial_refund'::text, 'partial_dispute'::text, 'fraud_review'::text, 'dispute_rate'::text, 'bank_change'::text, 'sanctions_match'::text, 'tax_information'::text, 'suspension'::text, 'first_payout_buyers'::text])))",
+        "hold_events_reason_subject: CHECK (\nCASE\n    WHEN (reason = ANY (ARRAY['radar_elevated'::text, 'partial_refund'::text, 'partial_dispute'::text])) THEN (order_id IS NOT NULL)\n    WHEN (reason = 'fraud_review'::text) THEN true\n    ELSE ((creator_id IS NOT NULL) AND (order_id IS NULL))\nEND)",
+        "hold_events_subject: CHECK (((ledger_entry_id IS NULL) OR (num_nonnulls(order_id, creator_id) = 0)))"
       ],
       "indexes": [
         "CREATE INDEX hold_events_creator ON public.hold_events USING btree (creator_id) WHERE (creator_id IS NOT NULL)",
@@ -1734,6 +1737,7 @@
       "triggers": [
         "CREATE CONSTRAINT TRIGGER payouts_amount_matches AFTER INSERT ON public.payouts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payouts_amount_matches()",
         "CREATE CONSTRAINT TRIGGER payouts_amount_matches_on_status AFTER UPDATE OF status ON public.payouts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payouts_amount_matches()",
+        "CREATE TRIGGER payouts_first_paid AFTER UPDATE OF status ON public.payouts FOR EACH ROW WHEN (((new.status = 'paid'::text) AND (old.status <> 'paid'::text))) EXECUTE FUNCTION payouts_first_paid()",
         "CREATE TRIGGER payouts_forward BEFORE UPDATE ON public.payouts FOR EACH ROW EXECUTE FUNCTION payouts_forward()",
         "CREATE TRIGGER payouts_new BEFORE INSERT ON public.payouts FOR EACH ROW EXECUTE FUNCTION payouts_new()"
       ]
@@ -1829,6 +1833,35 @@
         "CREATE INDEX rate_limit_hits_window ON public.rate_limit_hits USING btree (window_start)"
       ],
       "triggers": []
+    },
+    "referral_checks": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "referred_creator_id uuid not null",
+        "referrer_creator_id uuid not null",
+        "result text not null",
+        "matches _text not null default '{}'::text[]",
+        "actor text not null",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "referral_checks_actor_check: CHECK ((actor ~ '^(system|founder):.+$'::text))",
+        "referral_checks_check: CHECK ((referrer_creator_id <> referred_creator_id))",
+        "referral_checks_matches: CHECK (((array_position(matches, NULL::text) IS NULL) AND (matches <@ ARRAY['bank_account'::text, 'card'::text, 'payout_name'::text, 'device'::text, 'ip'::text])))",
+        "referral_checks_pkey: PRIMARY KEY (id)",
+        "referral_checks_referred_creator_id_fkey: FOREIGN KEY (referred_creator_id) REFERENCES referrals(referred_creator_id)",
+        "referral_checks_referrer_creator_id_fkey: FOREIGN KEY (referrer_creator_id) REFERENCES creators(id)",
+        "referral_checks_result: CHECK (\nCASE result\n    WHEN 'passed'::text THEN ((matches = '{}'::text[]) OR (actor ~~ 'founder:%'::text))\n    WHEN 'hard'::text THEN (matches && ARRAY['bank_account'::text, 'card'::text])\n    ELSE ((matches <> '{}'::text[]) AND (NOT (matches && ARRAY['bank_account'::text, 'card'::text])))\nEND)",
+        "referral_checks_result_check: CHECK ((result = ANY (ARRAY['passed'::text, 'soft'::text, 'hard'::text])))"
+      ],
+      "indexes": [
+        "CREATE INDEX referral_checks_pair ON public.referral_checks USING btree (referrer_creator_id, referred_creator_id, created_at DESC, id DESC)",
+        "CREATE UNIQUE INDEX referral_checks_pkey ON public.referral_checks USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER referral_checks_append_only BEFORE DELETE OR UPDATE ON public.referral_checks FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
+        "CREATE TRIGGER referral_checks_no_truncate BEFORE TRUNCATE ON public.referral_checks FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()"
+      ]
     },
     "referral_voids": {
       "columns": [
@@ -2611,6 +2644,7 @@
     "payout_batches_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eba7d9665cf71bd4dcd79a1ffcd9800c",
     "payout_items_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3c447a938bdb3f5bb6c9f294203b4180",
     "payouts_amount_matches() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ccbdceb76600df5dd4f201e978fc53c2",
+    "payouts_first_paid() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=da534e68ccb047b888c79539684a512c",
     "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f25b1559a3baa8ebde9ecf63ca0b0c91",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
     "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f21c099e33fdde48fc2245f7a41f156b",
@@ -2746,6 +2780,7 @@
     "sp_app INSERT provider_events",
     "sp_app INSERT publishers",
     "sp_app INSERT rate_limit_hits",
+    "sp_app INSERT referral_checks",
     "sp_app INSERT referrals",
     "sp_app INSERT refresh_tokens",
     "sp_app INSERT refunds",
@@ -2834,6 +2869,7 @@
     "sp_app SELECT provider_events",
     "sp_app SELECT publishers",
     "sp_app SELECT rate_limit_hits",
+    "sp_app SELECT referral_checks",
     "sp_app SELECT referral_voids",
     "sp_app SELECT referrals",
     "sp_app SELECT refresh_tokens",
