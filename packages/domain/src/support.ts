@@ -9,11 +9,16 @@ import { randomInt } from 'node:crypto';
 export const SUPPORT_TOPICS = ['not_working', 'refunds', 'activation', 'other'] as const;
 export type SupportTopic = (typeof SUPPORT_TOPICS)[number];
 
-export const SUPPORT_TOPIC_NAMES: Readonly<Record<SupportTopic, string>> = {
+/** What a conversation can be about: the form's topics, and a licence that we write about first. */
+export const THREAD_TOPICS = [...SUPPORT_TOPICS, 'licence'] as const;
+export type ThreadTopic = (typeof THREAD_TOPICS)[number];
+
+export const SUPPORT_TOPIC_NAMES: Readonly<Record<ThreadTopic, string>> = {
   not_working: 'The game doesn’t work',
   refunds: 'Refunds',
   activation: 'Activation and devices',
   other: 'Something else',
+  licence: 'Your licence',
 };
 
 export const isSupportTopic = (value: unknown): value is SupportTopic =>
@@ -23,8 +28,8 @@ export const isSupportTopic = (value: unknown): value is SupportTopic =>
 export const SUPPORT_AUTHORS = ['buyer', 'assistant', 'founder'] as const;
 export type SupportAuthor = (typeof SUPPORT_AUTHORS)[number];
 
-/** Where a conversation began: on the form, with the assistant, or with an email to us. */
-export const SUPPORT_STARTS = ['form', 'assistant', 'email'] as const;
+/** Where a conversation began: on the form, with the assistant, with an email to us, or one of ours. */
+export const SUPPORT_STARTS = ['form', 'assistant', 'email', 'founder'] as const;
 export type SupportStart = (typeof SUPPORT_STARTS)[number];
 
 /** The most of one message on the form: a page and a half of text. */
@@ -41,9 +46,13 @@ export const newSupportReference = (): string =>
     () => REFERENCE_LETTERS[randomInt(REFERENCE_LETTERS.length)],
   ).join('');
 
+/** A subject with the name of its conversation, by which what comes back finds it. */
+export const withReference = (subject: string, reference: string): string =>
+  `${subject} (#${reference})`;
+
 /** The subject of an answer: "Refunds (#K7Q2MD)". */
-export const supportSubject = (topic: SupportTopic, reference: string): string =>
-  `${SUPPORT_TOPIC_NAMES[topic]} (#${reference})`;
+export const supportSubject = (topic: ThreadTopic, reference: string): string =>
+  withReference(SUPPORT_TOPIC_NAMES[topic], reference);
 
 const REFERENCE = new RegExp(
   `(?:^|[^0-9A-Z])#([${REFERENCE_LETTERS}]{${REFERENCE_LENGTH}})(?![0-9A-Z])`,

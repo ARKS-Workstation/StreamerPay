@@ -18,6 +18,8 @@ export interface SupportEmailProps {
   ourHosts: readonly string[];
   /** What it answers, if they wrote it on our own pages. */
   answers: string | null;
+  /** It tells them of a decision, such as one about their licence, and answers nothing. */
+  notice?: boolean;
 }
 
 /** The most of their own words that is repeated: enough to know what they had asked. */
@@ -41,6 +43,7 @@ export function SupportEmail({
   signature,
   ourHosts,
   answers,
+  notice = false,
 }: SupportEmailProps) {
   return (
     <BaseLayout
@@ -52,7 +55,7 @@ export function SupportEmail({
       <PlainText text={text} ourHosts={ourHosts} />
       <Paragraph>{signature}</Paragraph>
       <SmallPrint>
-        Not solved? Answer this email and leave its subject as it is. A person reads it.
+        {`${notice ? '' : 'Not solved? '}Answer this email and leave its subject as it is. A person reads it.`}
       </SmallPrint>
       {answers ? (
         <>

@@ -47,7 +47,7 @@ import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
 import { OUR_SITE } from './server-env';
 import type { UnsubscribeAddress } from './state';
-import { supportBuyer, writeToSupport } from './support';
+import { personWithGames, supportBuyer, writeToSupport } from './support';
 
 /**
  * Every page built so far, in each state that looks different, and how to open it. Both the
@@ -83,9 +83,10 @@ export interface PageState {
   lead?: boolean;
   /**
    * The page of a creator who was a lead at another address, which our emails do not reach any more
-   * (`/console/messages/people/<id>`).
+   * (`/console/messages/people/<id>`); `games`: of somebody with three copies, one of which we plan
+   * to end.
    */
-  person?: boolean;
+  person?: true | 'games';
   /** The page of a creator whose account stands like this (`/console/creators/<id>`). */
   account?: 'works' | 'suspended' | 'fresh';
   /** The page of a dispute that is with the bank, or waits for a founder (`/console/disputes/<id>`). */
@@ -539,6 +540,22 @@ export const PAGES: readonly PageState[] = [
     mask: '[data-when], [data-terms]',
   },
   { name: 'console-person', path: '/console/messages/people/', founder: true, person: true },
+  {
+    name: 'console-person-games',
+    path: '/console/messages/people/',
+    founder: true,
+    person: 'games',
+    only: 'section[aria-labelledby="games"]',
+  },
+  {
+    name: 'console-person-licence',
+    path: '/console/messages/people/',
+    founder: true,
+    person: 'games',
+    opens: 'Pause the copy',
+    fills: { 'What we think happened': 'It was uploaded again on October 4.', 'Signed by': 'Alex' },
+    firstScreen: true,
+  },
   {
     name: 'console-answers',
     path: '/console/messages/answers',
@@ -1127,6 +1144,7 @@ const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
 let leadId = '';
 let personId = '';
+let playerId = '';
 let accounts: Awaited<ReturnType<typeof creatorsWithHistory>> | null = null;
 let disputes: Awaited<ReturnType<typeof picturedDisputes>> | null = null;
 
@@ -1231,6 +1249,7 @@ export async function preparePages(): Promise<void> {
   await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);
   leadId = await leadWithHistory();
   personId = await personWithHistory();
+  playerId = await personWithGames(e2eState().founderUserId);
   accounts = await creatorsWithHistory();
   disputes = await picturedDisputes();
   inviteToken = (
@@ -1337,7 +1356,8 @@ async function openInState(
   if (state.after) await page.goto(state.after);
   const account = state.account ? accounts?.[state.account] : '';
   const dispute = state.dispute ? disputes?.[state.dispute] : '';
-  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}${account ?? ''}${dispute ?? ''}`;
+  const shown = state.person === 'games' ? playerId : state.person ? personId : '';
+  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${shown}${account ?? ''}${dispute ?? ''}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??

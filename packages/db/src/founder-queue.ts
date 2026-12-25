@@ -333,7 +333,9 @@ export async function decideQueueItem(
       }
       const { decisions } = kinds[item.kind];
       const does = Object.hasOwn(decisions, input.decision) ? decisions[input.decision] : undefined;
-      if (!does) throw new QueueError('unknown_decision', 'this item offers no such decision');
+      if (!does || does.elsewhere) {
+        throw new QueueError('unknown_decision', 'this item offers no such decision');
+      }
       if (does.reason === 'required' && !reason) {
         throw new QueueError('reason_needed', 'this decision needs a reason');
       }

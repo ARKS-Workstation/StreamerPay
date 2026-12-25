@@ -233,6 +233,8 @@ export const entitlements = pgTable('entitlements', {
     .default('active'),
   createdAt: at('created_at').notNull().defaultNow(),
   revokedAt: at('revoked_at'),
+  /** 0202: a founder paused it or ended it, and it stays so whatever becomes of its order. */
+  stopped: text('stopped', { enum: ['paused', 'ended'] }),
   /** 0210: minutes played in the sessions that are deleted by now. */
   earlierMinutes: integer('earlier_minutes').notNull().default(0),
 });

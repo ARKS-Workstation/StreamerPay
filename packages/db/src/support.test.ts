@@ -165,7 +165,7 @@ describe('buyer support (M2.28)', () => {
     Object.fromEntries(
       (section(sections, heading)?.rows ?? []).map(({ label, value }) => [
         label,
-        Object.values(value)[0],
+        'person' in value ? value.text : Object.values(value)[0],
       ]),
     );
 
@@ -462,7 +462,7 @@ describe('buyer support (M2.28)', () => {
       ]);
       expect(await supportMail(app, sealing, email.support_message_id)).toEqual({
         ...{ subject: `The game doesn’t work (#${thread.reference})`, signature: 'Ada' },
-        ...{ text: 'Try the newest version.', answers: 'It stops at the menu.' },
+        ...{ text: 'Try the newest version.', answers: 'It stops at the menu.', notice: false },
       });
       // What the buyer wrote is no email of ours.
       const [theirs] = await db.sql<{ id: string }[]>`

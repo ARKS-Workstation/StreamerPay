@@ -1,10 +1,13 @@
+import { NOTICE_DAYS } from '@sp/config';
 import {
+  BREACH_CLAUSES,
   isUuid,
   refundEligibility,
   sendPolicy,
   supportReferenceIn,
   supportSubject,
   type Keyring,
+  type LicenceOutcome,
   type SendDecision,
 } from '@sp/domain';
 import type postgres from 'postgres';
@@ -12,6 +15,7 @@ import type postgres from 'postgres';
 import { copyDetails, copyDetailSections } from './copy-details';
 import { DecisionRefused } from './decision-refused';
 import { creatorLedgerFigures } from './ledger';
+import { licenceOfThread, type PersonLicence } from './licence-record';
 import { queueMessage } from './messages';
 import type {
   DetailSources,
@@ -115,6 +119,7 @@ export async function supportEvidence(
   return [
     ...waiting.map(messageSection),
     from,
+    ...licenceSection(await licenceOfThread(sql, threadId)),
     ...about,
     ...(await ownPurchaseSection(sql, thread.userId)),
     ...answered.map(messageSection),
@@ -160,7 +165,7 @@ async function writerSection(sql: Sql, thread: SupportThread, now: Date): Promis
     heading: 'Who wrote it',
     rows: [
       thread.email
-        ? { label: 'Address', value: { code: thread.email } }
+        ? { label: 'Address', value: { person: thread.userId, text: thread.email } }
         : row('Address', 'None: the account was deleted'),
       ...(suppression ? [row('Our emails', STOPPED[suppression])] : []),
       ...(who
@@ -277,6 +282,35 @@ async function copySection(sql: Sql, entitlementId: string): Promise<EvidenceSec
   ];
 }
 
+/** Of a conversation about ending a licence: where it stands, and that it is decided elsewhere. */
+function licenceSection(licence: PersonLicence | null): EvidenceSection[] {
+  const about = licence?.case;
+  if (!licence || !about) return [];
+  return [
+    {
+      heading: 'Their licence',
+      text: about.ended
+        ? 'This is decided. If they are right after all, give the licence back on their page.'
+        : `We owe them an answer, with our reasons, within ${NOTICE_DAYS.objection} days (Game Licence 14.3). Keep the licence or end it on their page, and they read that in an email. An answer from here decides nothing.`,
+      rows: [
+        row('Clause', BREACH_CLAUSES[about.breach]),
+        ...(about.openedBy ? [row('Opened by', about.openedBy)] : []),
+        at('We wrote to them', about.openedAt),
+        at('Our email named', about.endsOn),
+        ...(about.pausedAt ? [at('Paused', about.pausedAt)] : []),
+        ...(about.ended ? [at(OUTCOMES[about.ended.outcome], about.ended.at)] : []),
+      ],
+    },
+  ];
+}
+
+const OUTCOMES: Readonly<Record<LicenceOutcome, string>> = {
+  ended: 'Ended',
+  kept: 'Kept',
+  given_up: 'Given up',
+  gone: 'Gone another way',
+};
+
 const SIGNS: Readonly<Record<string, string>> = {
   account: 'bought from the streamer’s own account',
   card: 'paid with a card that the streamer uses',
@@ -367,7 +401,11 @@ const NO_MAIL: Readonly<Record<Extract<SendDecision, { send: false }>['reason'],
 };
 
 /** Why a conversation cannot be answered from here, for the founder; null when it can. */
-async function whyNoAnswer(sql: Sql, thread: SupportThread, now: Date): Promise<string | null> {
+export async function whyNoAnswer(
+  sql: Sql,
+  thread: SupportThread,
+  now: Date,
+): Promise<string | null> {
   if (!thread.email || thread.deleted) {
     return 'They have deleted their account, so there is nobody to write to.';
   }
@@ -430,12 +468,28 @@ export async function sendSupportAnswer(
       `Put (#${thread.reference}) back into the subject: without it, what they write back does not find this conversation.`,
     );
   }
+  const { message } = await sayInThread(tx, thread, letter, decision);
+  return { message };
+}
+
+/**
+ * Writes what a founder says into a conversation that the caller holds, and queues the email that it goes
+ * out in. `itemId` is the item that it decides, and null for a decision that is made elsewhere in
+ * the console: the database sends neither without the record of who decided it (0200, 0202).
+ */
+export async function sayInThread(
+  tx: postgres.TransactionSql,
+  thread: SupportThread,
+  letter: Omit<LetterToSend, 'accepted'>,
+  { founderId, itemId, now }: { founderId: string; itemId: string | null; now: Date },
+): Promise<{ said: string; message: string }> {
   const { subject, text, signature } = letter;
+  if (!thread.email) throw new Error('there is nobody to write to');
   const said = await writeSupportMessage(tx, letter.sealing, {
-    threadId,
+    threadId: thread.id,
     author: 'founder',
     words: { subject, text, attachments: 0 },
-    founder: { id: decision.founderId, signature, queueItemId: decision.itemId },
+    founder: { id: founderId, signature, queueItemId: itemId },
     now,
   });
   if (!said) throw new Error('the answer was not written');
@@ -451,9 +505,9 @@ export async function sendSupportAnswer(
   await tx`
     UPDATE support_threads
     SET status = 'answered', answered_by = 'founder', waiting_since = NULL, updated_at = ${now}
-    WHERE id = ${threadId}
+    WHERE id = ${thread.id}
   `;
-  return { message: message.id };
+  return { said, message: message.id };
 }
 
 /** A founder ends a conversation without an answer. Whoever writes again opens it again. */
@@ -472,6 +526,8 @@ export const supportReadUpTo = async (sql: Sql, threadId: string): Promise<strin
 export interface SupportMail extends Letter {
   /** The last that they had written on our own pages, which nobody else can have written. */
   answers: string | null;
+  /** It tells of a decision that was made elsewhere in the console, and is no answer from the inbox. */
+  notice: boolean;
 }
 
 /** The answer that an email carries; null when no founder wrote one. */
@@ -481,8 +537,8 @@ export async function supportMail(
   supportMessageId: string,
 ): Promise<SupportMail | null> {
   if (!isUuid(supportMessageId)) return null;
-  const [said] = await sql<{ threadId: string }[]>`
-    SELECT thread_id AS "threadId" FROM support_messages
+  const [said] = await sql<{ threadId: string; notice: boolean }[]>`
+    SELECT thread_id AS "threadId", queue_item_id IS NULL AS notice FROM support_messages
     WHERE id = ${supportMessageId} AND author = 'founder'
   `;
   if (!said) return null;
@@ -496,5 +552,6 @@ export async function supportMail(
     text: letter.words.text,
     signature: letter.signature ?? '',
     answers: before?.senderCheck === null ? (before.words?.text ?? null) : null,
+    notice: said.notice,
   };
 }

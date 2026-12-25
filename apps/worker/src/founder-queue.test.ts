@@ -350,7 +350,7 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
       await db.sql`SELECT subject, urgent FROM founder_queue_items WHERE kind = 'account_case'`,
     ).toEqual([{ subject: `account_case:${found?.id ?? ''}`, urgent: false }]);
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ level: 30, opened: 1 });
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ level: 30, accounts: 1, licences: 0 });
     expect(lines.join('')).not.toMatch(/kim|card/);
   });
 });

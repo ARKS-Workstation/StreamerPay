@@ -1,9 +1,11 @@
 import { NOTICE_DAYS, REFUND_REVIEW_DAYS } from '@sp/config';
 import {
+  BREACH_CLAUSES,
+  LICENCE_BREACHES,
   REPLY_CATEGORIES,
   stepDay,
   SUPPORT_TOPIC_NAMES,
-  SUPPORT_TOPICS,
+  THREAD_TOPICS,
   VARIANT_HARMS,
   type Keyring,
   type ReplyCategory,
@@ -18,6 +20,7 @@ import { caseForQueue, markCaseLooked } from './case-record';
 import type { CrashLogReader } from './copy-details';
 import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
+import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
 import type { TransactionalQueue } from './messages';
 import { followOrder } from './order-state';
 import { acceptMatches, caseEvidence, mayBeAsked, voidInvitation } from './referral-cases';
@@ -65,7 +68,9 @@ export type EvidenceValue =
   /** A moment (ISO 8601), shown in the reader's time zone. */
   | { at: string }
   /** A streamer by their ID, shown as `text` with a link to their profile: in a `detail` only. */
-  | { creator: string; text: string };
+  | { creator: string; text: string }
+  /** Anybody with an account, by its ID, shown as `text` with a link to their page: in a `detail` only. */
+  | { person: string; text: string };
 
 export interface EvidenceRow {
   label: string;
@@ -175,6 +180,11 @@ export interface QueueDecision<E> {
   says: (evidence: E, format: EvidenceFormat) => string;
   /** It refuses, stops or takes something back: a danger button. */
   destructive?: boolean;
+  /**
+   * It is made elsewhere in the console, by something that settles the item (`settleQueueItems`): no
+   * button offers it here, and nobody can make it here.
+   */
+  elsewhere?: boolean;
   /** Whether the founder must say why; whatever they say is kept in the audit log. */
   reason: 'required' | 'optional';
   choice?: DecisionChoice<E>;
@@ -324,6 +334,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
               done: decision.done,
               says: (evidence, format) => decision.says(read(evidence), format),
               destructive: decision.destructive ?? false,
+              elsewhere: decision.elsewhere ?? false,
               reason: decision.reason,
               ...(choice
                 ? {
@@ -959,14 +970,16 @@ export const QUEUE_KINDS = {
     subjects: ['support_thread'],
     once: false,
     evidence: z.strictObject({
-      topic: z.enum(SUPPORT_TOPICS),
+      topic: z.enum(THREAD_TOPICS),
       /** The game it is about, by its name. */
       game: evidenceLine(80).nullable(),
       /** They had written before: they answer an answer, or add to what waited. */
       again: z.boolean(),
     }),
     title: ({ topic, game, again }) =>
-      `${again ? 'Wrote again: ' : ''}${SUPPORT_TOPIC_NAMES[topic]}${game ? `, ${game}` : ''}`,
+      `${again ? 'Wrote again: ' : ''}${
+        topic === 'licence' ? 'About their licence' : SUPPORT_TOPIC_NAMES[topic]
+      }${game ? `, ${game}` : ''}`,
     detail: (sources, threadId) => supportEvidence(sources, threadId),
     readUpTo: supportReadUpTo,
     // The title has all of it.
@@ -994,6 +1007,70 @@ export const QUEUE_KINDS = {
         reason: 'optional',
         apply: async ({ tx, subjectId }) => {
           await closeSupport(tx, subjectId);
+          return undefined;
+        },
+      },
+      settled: {
+        label: 'Answer with a decision about the licence',
+        done: 'Answered with a decision about the licence',
+        says: () => 'They read what was decided about their licence.',
+        reason: 'optional',
+        elsewhere: true,
+      },
+    },
+  }),
+
+  /**
+   * The days are over that we gave somebody before their licence ends (Game Licence 14.2). It never
+   * ends by itself: a founder looks whether they have put it right, and decides on their page.
+   */
+  licence_case: queueKind({
+    label: 'Licence',
+    subjects: ['licence_case'],
+    once: false,
+    evidence: z.strictObject({ game: evidenceLine(80), breach: z.enum(LICENCE_BREACHES) }),
+    title: ({ game }) => `Time to decide about a licence, ${game}`,
+    show: ({ breach }) => [
+      {
+        heading: 'What to do',
+        text: `Look whether they have put it right. Then keep the licence or end it, on their page. Nothing happens until one of us does. It is about clause ${BREACH_CLAUSES[breach]} of the Game Licence.`,
+      },
+    ],
+    detail: async ({ sql }, id) => {
+      const found = await licenceCaseForQueue(sql, id);
+      const about = found?.licence.case;
+      if (!found || !about) {
+        return [{ heading: 'The case', text: 'It is over, and its conversation is deleted.' }];
+      }
+      const { userId, email, licence } = found;
+      return [
+        {
+          heading: 'The case',
+          rows: [
+            { label: 'Player', value: { person: userId, text: email ?? 'Their account is gone' } },
+            { label: 'Game', value: { text: licence.game } },
+            { label: 'We wrote to them', value: { at: about.openedAt.toISOString() } },
+            { label: 'Our email named', value: { at: about.endsOn.toISOString() } },
+            ...(about.pausedAt
+              ? [{ label: 'Paused', value: { at: about.pausedAt.toISOString() } }]
+              : []),
+          ],
+          ...(about.ended
+            ? { text: 'It is over: decided on their page, or the copy went another way.' }
+            : about.undelivered
+              ? { text: 'Our email to them came back, so they never read it.' }
+              : {}),
+        },
+      ];
+    },
+    decisions: {
+      looked: {
+        label: 'Mark as looked at',
+        done: 'Looked at',
+        says: () => 'Nothing changes for them. It comes back in a week.',
+        reason: 'optional',
+        apply: async ({ tx, subjectId, now }) => {
+          await markLicenceLooked(tx, subjectId, now);
           return undefined;
         },
       },

@@ -95,7 +95,8 @@ export async function giveFreeCopies(
       AND NOT EXISTS (
         SELECT FROM entitlements e
         WHERE e.user_id = c.user_id AND e.game_id = g.id AND e.kind = 'playtest'
-          AND e.status <> 'revoked')
+          -- One that a founder ended for a breach does not come back by itself either.
+          AND (e.status <> 'revoked' OR e.stopped = 'ended'))
     ORDER BY c.user_id, g.id
     FOR SHARE OF c
     ON CONFLICT (user_id, game_id, kind) WHERE kind <> 'purchase' AND status <> 'revoked'

@@ -1,21 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  decideQueueItem,
-  issueConsoleInvite,
-  openQueueItem,
-  storeReply,
-  type QueueEvidence,
-} from '@sp/db';
+import { decideQueueItem, issueConsoleInvite, openQueueItem, type QueueEvidence } from '@sp/db';
 
 import { expectNoAxeViolations } from './support/axe';
 import { signedIn, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
 import { press } from './support/press';
-import { askDraft, endDraft, openReplyItem, sealing, storeLeadReply } from './support/replies';
+import { askDraft, endDraft, openReplyItem, storeLeadReply } from './support/replies';
 import { JOIN_LEADS } from './support/state';
-import { supportBuyer } from './support/support';
+import { supportBuyer, writeAgain } from './support/support';
 
 /**
  * The founder queue in the console (plan 14.2, P36; design 7.2 Queue split view): a founder reads
@@ -62,26 +56,6 @@ function openRefund(
     return id;
   });
 }
-
-/** An email of the buyer's to a conversation, as the reply intake takes it in. */
-const writeAgain = (reference: string, text: string) =>
-  withAdmin(async (sql) => {
-    const [buyer] = await sql<{ email: string }[]>`
-      SELECT u.email FROM users u JOIN support_threads t ON t.buyer_user_id = u.id
-      WHERE t.reference = ${reference}
-    `;
-    const words = { subject: `Re: (#${reference})`, text, whole: false, attachments: 0 };
-    await storeReply(
-      sql,
-      { queue: { send: async () => null }, sealing: sealing() },
-      {
-        ...{ providerMessageId: `e2e:${randomUUID()}`, sender: buyer?.email ?? '' },
-        ...{ senderCheck: 'pass', automatic: null, receivedAt: new Date() },
-        words: { ...words, quotedFor: [] },
-      },
-      { requestId: 'e2e', now: new Date() },
-    );
-  });
 
 const clearQueue = () =>
   withAdmin((sql) => sql`DELETE FROM founder_queue_items WHERE status = 'open'`);

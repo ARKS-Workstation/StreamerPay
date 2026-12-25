@@ -169,3 +169,14 @@ export {
   type LaunchEmailProps,
 } from './templates/launch';
 export { SupportEmail, type SupportEmailProps } from './templates/support';
+export {
+  BREACH_IS,
+  endedNotice,
+  gaveUpNotice,
+  givenBackNotice,
+  keptNotice,
+  pausedNotice,
+  plannedEndNotice,
+  type Breach,
+  type LicenceNotice,
+} from './licence-notices';

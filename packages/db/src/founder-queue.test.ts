@@ -123,6 +123,10 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: `account_case:${ORDER}`,
     evidence: { page: '@maya', waits: 'fix_over' },
   },
+  licence_case: {
+    subject: `licence_case:${ORDER}`,
+    evidence: { game: 'Horror game', breach: 'copies' },
+  },
   alert: {
     subject: 'alert:sending_domain',
     evidence: { summary: 'The sending domain has a new owner', facts: [] },
@@ -974,7 +978,7 @@ describe('the founder queue (plan 14.2, P36)', () => {
       // Everything opened so far is decided, so the counts are this test's own.
       for (const item of (await openQueueItems(app, { limit: 1000 })).items) {
         const offered = Object.entries(QUEUE_KINDS[item.kind].decisions).filter(
-          ([, { letter }]) => !letter,
+          ([, { letter, elsewhere }]) => !letter && !elsewhere,
         );
         // One that only closes the item, where there is one: not every subject here is real.
         const [name = '', decision] = offered.find(([, { apply }]) => !apply) ?? offered[0] ?? [];

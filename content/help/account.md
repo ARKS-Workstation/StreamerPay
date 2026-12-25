@@ -62,6 +62,12 @@ You can do that at the bottom of [your account page](/account), whenever you lik
 
 If you may want a refund, ask for it first. Deleting your account doesn't ask for one.
 
+## Give up one game for good
+
+> [SEARCH] remove a game, delete a game, give up licence, give back a game, hide from library
+
+You don't have to do anything to stop playing: uninstall the game, and it stays in your library for later. If you want to give it up for good, [write to us](/help/contact/other) and we end its licence. That isn't a refund.
+
 ## Emails from us
 
 > [SEARCH] unsubscribe, stop emails, newsletter, notifications, mail, opt out

@@ -3,7 +3,7 @@ document: privacy
 title: Privacy Policy
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-24'
+updated: '2026-12-25'
 summary: What data StreamerPay holds about visitors, notify-me sign-ups, streamers, buyers and players, why we hold it, who receives it, how long we keep it, and how to see or delete it.
 ---
 
@@ -251,10 +251,11 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **8.6** Support:
 
-| Data                                                                | Where it comes from | Why we use it                     | Reason in law | Who receives it                                                                  | How long we keep it              |
-| ------------------------------------------------------------------- | ------------------- | --------------------------------- | ------------- | -------------------------------------------------------------------------------- | -------------------------------- |
-| Your messages to support, the Order they are about, and our answers | You and us          | To help you                       | Contract      | Anthropic, when the AI assistant answers (section 13). Resend, when we email you | 24 months after the last message |
-| Crash logs and system details, if you attach them                   | You                 | To see why the Game does not work | Contract      | DigitalOcean                                                                     | 90 days                          |
+| Data                                                                                                                                         | Where it comes from                  | Why we use it                                     | Reason in law                        | Who receives it                                                                  | How long we keep it                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Your messages to support, the Order they are about, and our answers                                                                          | You and us                           | To help you                                       | Contract                             | Anthropic, when the AI assistant answers (section 13). Resend, when we email you | 24 months after the last message                                             |
+| Crash logs and system details, if you attach them                                                                                            | You                                  | To see why the Game does not work                 | Contract                             | DigitalOcean                                                                     | 90 days                                                                      |
+| A case about your licence: which clause of the Game Licence we think you broke, when we told you, when we paused your copy, and how it ended | Us, you, your Order and your devices | To decide about your licence, and to tell you why | Our interest: acting on broken rules | Resend, when we email you                                                        | 24 months after the last message, or until the case is over if that is later |
 
 **8.7** When you buy with a Code, the Creator's stream can show an alert within about a minute. It says that someone just got the Game with that Code. It never shows your name, email, country or price. If you tell the chat that you just bought the Game, people may guess that the alert is yours.
 

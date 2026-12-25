@@ -11,6 +11,7 @@ import {
   type SupportAuthor,
   type SupportStart,
   type SupportTopic,
+  type ThreadTopic,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -75,7 +76,7 @@ export interface SupportThread {
   /** The game of either, by its name. */
   game: string | null;
   reference: string;
-  topic: SupportTopic;
+  topic: ThreadTopic;
   began: SupportStart;
   status: (typeof SUPPORT_STATUSES)[number];
   waitingSince: Date | null;
@@ -177,7 +178,8 @@ export interface NewSupportMessage {
   /** The form's own key for it. */
   formKey?: string;
   email?: { providerMessageId: string; senderCheck: SenderCheck };
-  founder?: { id: string; signature: string; queueItemId: string };
+  /** `queueItemId` is the item that it decided, if it was one. */
+  founder?: { id: string; signature: string; queueItemId: string | null };
 }
 
 /** Writes a message, and says what it is called; null when it was there already. */
@@ -214,7 +216,7 @@ const lockOpenItem = (tx: postgres.TransactionSql, threadId: string) => tx`
 `;
 
 /** Holds an account that is open, so that nothing is written for one that closes at this moment. */
-async function lockAccount(tx: postgres.TransactionSql, userId: string): Promise<boolean> {
+export async function lockAccount(tx: postgres.TransactionSql, userId: string): Promise<boolean> {
   const held = await tx`
     SELECT 1 FROM users WHERE id = ${userId} AND deleted_at IS NULL FOR NO KEY UPDATE
   `;
@@ -349,11 +351,11 @@ export async function sendSupportRequest(
 }
 
 /** A new conversation, under a reference that no other has. */
-async function beginThread(
+export async function beginThread(
   tx: postgres.TransactionSql,
   start: {
     userId: string;
-    topic: SupportTopic;
+    topic: ThreadTopic;
     began: SupportStart;
     game: Pick<SupportGame, 'orderId' | 'entitlementId'> | null;
     now: Date;

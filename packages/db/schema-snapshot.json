@@ -754,6 +754,7 @@
         "status text not null default 'active'::text",
         "created_at timestamptz not null default now()",
         "revoked_at timestamptz",
+        "stopped text",
         "earlier_minutes int4 not null default 0"
       ],
       "constraints": [
@@ -765,6 +766,8 @@
         "entitlements_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "entitlements_pkey: PRIMARY KEY (id)",
         "entitlements_status_check: CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text, 'revoked'::text])))",
+        "entitlements_stopped: CHECK (((stopped IS NULL) OR (status = 'revoked'::text) OR ((stopped = 'paused'::text) AND (status = 'suspended'::text))))",
+        "entitlements_stopped_check: CHECK ((stopped = ANY (ARRAY['paused'::text, 'ended'::text])))",
         "entitlements_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
       ],
       "indexes": [
@@ -860,7 +863,7 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text)))",
+        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text) OR (kind = 'licence_case'::text)))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
@@ -1322,6 +1325,42 @@
         "CREATE TRIGGER ledger_entry_groups_no_truncate BEFORE TRUNCATE ON public.ledger_entry_groups FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()",
         "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'refund_failed'::text, 'dispute_reinstated'::text, 'void'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
         "CREATE TRIGGER ledger_entry_groups_stamp BEFORE INSERT ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION ledger_group_stamp()"
+      ]
+    },
+    "licence_cases": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "entitlement_id uuid not null",
+        "thread_id uuid not null",
+        "breach text not null",
+        "opened_at timestamptz not null",
+        "opened_by uuid not null",
+        "ends_on timestamptz not null",
+        "paused_at timestamptz",
+        "looked_at timestamptz not null",
+        "ended_at timestamptz",
+        "outcome text"
+      ],
+      "constraints": [
+        "licence_cases_breach_check: CHECK ((breach = ANY (ARRAY['copies'::text, 'bypass'::text, 'attack'::text, 'fraud'::text, 'repeated'::text])))",
+        "licence_cases_ended: CHECK ((((ended_at IS NULL) = (outcome IS NULL)) AND (ended_at >= opened_at)))",
+        "licence_cases_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
+        "licence_cases_notice: CHECK ((ends_on >= (opened_at + '14 days'::interval)))",
+        "licence_cases_opened_by_fkey: FOREIGN KEY (opened_by) REFERENCES users(id)",
+        "licence_cases_outcome_check: CHECK ((outcome = ANY (ARRAY['ended'::text, 'kept'::text, 'given_up'::text, 'gone'::text])))",
+        "licence_cases_paused: CHECK (((paused_at IS NULL) OR (breach = ANY (ARRAY['copies'::text, 'attack'::text, 'fraud'::text]))))",
+        "licence_cases_pkey: PRIMARY KEY (id)",
+        "licence_cases_thread_id_fkey: FOREIGN KEY (thread_id) REFERENCES support_threads(id) ON DELETE CASCADE",
+        "licence_cases_thread_id_key: UNIQUE (thread_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX licence_cases_copy ON public.licence_cases USING btree (entitlement_id, opened_at DESC, id DESC)",
+        "CREATE UNIQUE INDEX licence_cases_one_open ON public.licence_cases USING btree (entitlement_id) WHERE (ended_at IS NULL)",
+        "CREATE UNIQUE INDEX licence_cases_pkey ON public.licence_cases USING btree (id)",
+        "CREATE UNIQUE INDEX licence_cases_thread_id_key ON public.licence_cases USING btree (thread_id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER licence_cases_decided_once BEFORE UPDATE ON public.licence_cases FOR EACH ROW EXECUTE FUNCTION licence_cases_decided_once()"
       ]
     },
     "licence_tokens": {
@@ -2716,7 +2755,7 @@
       ],
       "constraints": [
         "support_threads_answered_by_check: CHECK ((answered_by = ANY (ARRAY['assistant'::text, 'founder'::text])))",
-        "support_threads_began_check: CHECK ((began = ANY (ARRAY['form'::text, 'assistant'::text, 'email'::text])))",
+        "support_threads_began_check: CHECK ((began = ANY (ARRAY['form'::text, 'assistant'::text, 'email'::text, 'founder'::text])))",
         "support_threads_buyer_user_id_fkey: FOREIGN KEY (buyer_user_id) REFERENCES users(id)",
         "support_threads_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
         "support_threads_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
@@ -2724,7 +2763,7 @@
         "support_threads_reference_check: CHECK ((reference ~ '^[2-9A-HJKMNP-TV-Z]{6}$'::text))",
         "support_threads_reference_key: UNIQUE (reference)",
         "support_threads_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'answered'::text, 'escalated'::text, 'closed'::text])))",
-        "support_threads_topic_check: CHECK ((topic = ANY (ARRAY['not_working'::text, 'refunds'::text, 'activation'::text, 'other'::text])))",
+        "support_threads_topic_check: CHECK ((topic = ANY (ARRAY['not_working'::text, 'refunds'::text, 'activation'::text, 'other'::text, 'licence'::text])))",
         "support_threads_waiting: CHECK (((status = 'escalated'::text) = (waiting_since IS NOT NULL)))"
       ],
       "indexes": [
@@ -3099,7 +3138,7 @@
     "forget_sightings(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e2bab3e6903a6377ca9f2e0f6de12dc4",
     "forget_sign_in_codes() owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=43bdb87db3a5227437cb22f051fc161c",
     "forget_signup_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f62b6d4f739a6d5d88e734c02531a74e",
-    "forget_support(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=c96568963bf5c53218107c45ebd85e94",
+    "forget_support(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=a48cb2db9c08d3e2f322574cf49b8a90",
     "forget_unconfirmed_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b4664a7d60dab8f395dbf38f435427a0",
     "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=adb1025f564e3fb1b9ff4b81ab582415",
     "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a75d71af148b29d99bdbf32234228845",
@@ -3121,6 +3160,7 @@
     "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=4e6de071851488adacff98b29f977bdb",
     "ledger_referral_reversal_follows_payout() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cac6f64d5a5aa222cf99f3eefb6f5c1c",
     "ledger_referrals_followed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=565e111a32f4618de62ff92e44f2074f",
+    "licence_cases_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5f50a5b60567003db99e102278f3a654",
     "licence_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b7b5b41bf1a989a2832b943fe990d0",
     "message_variants_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7f4c84030cb78c25fdbe6637d3f73b1d",
     "messages_answer_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=466c60641af489db8e76f54b4d2c9c27",
@@ -3129,7 +3169,7 @@
     "messages_order_recipient() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=636159460bb47b629e998f88bd0408a5",
     "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b9b21af2a355ae3ea9b07bb344eade8b",
     "messages_sign_in_code_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=241814e3b68984525af0be0958229494",
-    "messages_support_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=0e437b5ba0a3fb0869d40cc04d6be915",
+    "messages_support_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=be5041caa6d1920fa3cb4f09918061f5",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eb8fdb370b7740ce4b13a1a7f9693153",
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
     "order_is_open(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=6b76a5881b046b2165104c7651778963",
@@ -3255,6 +3295,7 @@
     "sp_app INSERT leads",
     "sp_app INSERT ledger_entries",
     "sp_app INSERT ledger_entry_groups",
+    "sp_app INSERT licence_cases",
     "sp_app INSERT licence_tokens",
     "sp_app INSERT live_status",
     "sp_app INSERT message_reactions",
@@ -3386,6 +3427,7 @@
     "sp_app SELECT leads",
     "sp_app SELECT ledger_entries",
     "sp_app SELECT ledger_entry_groups",
+    "sp_app SELECT licence_cases",
     "sp_app SELECT licence_tokens",
     "sp_app SELECT live_status",
     "sp_app SELECT message_reactions",
@@ -3499,6 +3541,7 @@
     "sp_app UPDATE email_preferences",
     "sp_app UPDATE entitlements(revoked_at)",
     "sp_app UPDATE entitlements(status)",
+    "sp_app UPDATE entitlements(stopped)",
     "sp_app UPDATE eventsub_subscriptions(attempts)",
     "sp_app UPDATE eventsub_subscriptions(confirmed_at)",
     "sp_app UPDATE eventsub_subscriptions(creator_id)",
@@ -3544,6 +3587,10 @@
     "sp_app UPDATE leads(name)",
     "sp_app UPDATE leads(status)",
     "sp_app UPDATE leads(wave_id)",
+    "sp_app UPDATE licence_cases(ended_at)",
+    "sp_app UPDATE licence_cases(looked_at)",
+    "sp_app UPDATE licence_cases(outcome)",
+    "sp_app UPDATE licence_cases(paused_at)",
     "sp_app UPDATE licence_tokens(revoked_at)",
     "sp_app UPDATE live_status",
     "sp_app UPDATE message_send_attempts",
@@ -3734,6 +3781,7 @@
     "sp_definer SELECT leads",
     "sp_definer SELECT ledger_entries",
     "sp_definer SELECT ledger_entry_groups",
+    "sp_definer SELECT licence_cases",
     "sp_definer SELECT licence_tokens",
     "sp_definer SELECT message_send_attempts",
     "sp_definer SELECT messages",

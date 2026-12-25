@@ -1128,3 +1128,23 @@ export {
   type GivenAnswer,
   type ListedDispute,
 } from './dispute-list';
+export {
+  mayGiveBack,
+  personLicences,
+  type LicenceCase,
+  type PersonLicence,
+} from './licence-record';
+export {
+  endLicence,
+  giveLicenceBack,
+  giveUpLicence,
+  keepLicence,
+  LicenceError,
+  openLicenceItems,
+  pauseLicence,
+  planLicenceEnd,
+  type LicenceChange,
+  type LicenceLetter,
+  type LicenceProblem,
+} from './licence-cases';
+export { lastSignature } from './signatures';

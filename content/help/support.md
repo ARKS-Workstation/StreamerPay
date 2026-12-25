@@ -26,6 +26,16 @@ Write to us again and say that it's a complaint. A person looks at the whole mat
 
 You can also ask a consumer organization or a public consumer authority in your country for help, or go to court. [Section 23 of the Buyer Terms](/terms/buyer#s23) has the details.
 
+## We paused your game or want to end it
+
+> [SEARCH] paused, suspended, banned, ban, blocked, revoked, license ended, licence ended, taken away, breach, broke the rules, appeal, object
+
+We do that only for a serious breach of the [Game Licence](/terms/game-licence#s14), for example when somebody hands out copies or pays with a stolen card. Our email says what we think happened, how you can put it right, and until when. You have at least {{licence.days}}.
+
+If you think we're wrong, reply to that email. A person reads it and decides, and you get an answer with our reasons within {{licence.answer}}. If we were wrong, you get the game back.
+
+A game is also on hold while [its payment is in dispute at your bank](/help/refunds#if-you-dispute-the-payment-with-your-bank).
+
 ## Report something on this site
 
 > [SEARCH] report, abuse, offensive, hate, copyright, my picture, impersonation, spam, scam streamer, wrong information, security, vulnerability, bug on the website

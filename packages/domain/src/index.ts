@@ -519,9 +519,12 @@ export {
   SUPPORT_TOPICS,
   supportReferenceIn,
   supportSubject,
+  THREAD_TOPICS,
+  withReference,
   type SupportAuthor,
   type SupportStart,
   type SupportTopic,
+  type ThreadTopic,
 } from './support';
 export * from './overlay';
 export {
@@ -546,3 +549,14 @@ export {
   type DisputeStage,
 } from './disputes';
 export { disputeEvidence } from './dispute-evidence';
+export {
+  BREACH_CLAUSES,
+  LICENCE_BREACHES,
+  LICENCE_OUTCOMES,
+  licenceEndsOn,
+  licenceMayEnd,
+  mayPauseLicence,
+  objectionDue,
+  type LicenceBreach,
+  type LicenceOutcome,
+} from './licence-cases';

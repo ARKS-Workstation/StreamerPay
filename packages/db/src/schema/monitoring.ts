@@ -1,4 +1,11 @@
-import { SENDER_CHECKS, SUPPORT_AUTHORS, SUPPORT_STARTS, SUPPORT_TOPICS } from '@sp/domain';
+import {
+  LICENCE_BREACHES,
+  LICENCE_OUTCOMES,
+  SENDER_CHECKS,
+  SUPPORT_AUTHORS,
+  SUPPORT_STARTS,
+  THREAD_TOPICS,
+} from '@sp/domain';
 import { OVERLAY_COUNTERS, OVERLAY_PLACES } from '@sp/domain/overlay';
 import { sql } from 'drizzle-orm';
 import {
@@ -202,7 +209,7 @@ export const supportThreads = pgTable('support_threads', {
   updatedAt: at('updated_at').notNull().defaultNow(),
   /** 0200: its short name in the subject of our emails. */
   reference: text('reference').notNull().unique(),
-  topic: text('topic', { enum: SUPPORT_TOPICS }).notNull(),
+  topic: text('topic', { enum: THREAD_TOPICS }).notNull(),
   began: text('began', { enum: SUPPORT_STARTS }).notNull(),
   /** The copy it is about. */
   entitlementId: uuid('entitlement_id').references(() => entitlements.id),
@@ -234,6 +241,30 @@ export const supportMessages = pgTable('support_messages', {
   createdAt: at('created_at').notNull(),
 });
 
+/** 0202: ending the licence of a copy, from the email that says so (Game Licence 14). */
+export const licenceCases = pgTable('licence_cases', {
+  id: id(),
+  entitlementId: uuid('entitlement_id')
+    .notNull()
+    .references(() => entitlements.id),
+  threadId: uuid('thread_id')
+    .notNull()
+    .unique()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  breach: text('breach', { enum: LICENCE_BREACHES }).notNull(),
+  openedAt: at('opened_at').notNull(),
+  openedBy: uuid('opened_by')
+    .notNull()
+    .references(() => users.id),
+  /** The day that the email names, by its beginning in UTC. */
+  endsOn: at('ends_on').notNull(),
+  pausedAt: at('paused_at'),
+  /** When a founder last did something about it, or looked at it. */
+  lookedAt: at('looked_at').notNull(),
+  endedAt: at('ended_at'),
+  outcome: text('outcome', { enum: LICENCE_OUTCOMES }),
+});
+
 export const runtimeSwitches = pgTable('runtime_switches', {
   name: text('name').primaryKey(),
   isOn: boolean('is_on').notNull().default(true),
@@ -260,6 +291,7 @@ export const FOUNDER_QUEUE_KINDS = [
   'variant_harm',
   'failed_refund',
   'account_case',
+  'licence_case',
 ] as const;
 
 export const founderQueueItems = pgTable('founder_queue_items', {

@@ -3,6 +3,7 @@ import {
   digestWeek,
   foundersAwaitingDigest,
   openCaseItems,
+  openLicenceItems,
   openReplyChecks,
   queueDigest,
   queueItemTitle,
@@ -173,8 +174,9 @@ export const replyChecksJob = (sql: postgres.Sql, clock: () => Date = () => new 
   });
 
 /**
- * Daily at 05:37 UTC: puts the cases about streamers' accounts that wait for a founder into the
- * queue (Creator Terms 27.3, 27.12), on a Monday before the digest goes out at 07:00.
+ * Daily at 05:37 UTC: puts the cases that wait for a founder into the queue, on a Monday before the
+ * digest goes out at 07:00: those about streamers' accounts (Creator Terms 27.3, 27.12), and those
+ * about a licence whose days are over (Game Licence 14.2).
  */
 export const accountCasesJob = (sql: postgres.Sql, clock: () => Date = () => new Date()) =>
   defineJob<Record<string, never>>({
@@ -184,7 +186,10 @@ export const accountCasesJob = (sql: postgres.Sql, clock: () => Date = () => new
     retryDelaySeconds: 60,
     expireInSeconds: 60,
     handler: async (_payload, context) => {
-      const opened = await openCaseItems(sql, clock());
-      if (opened > 0) context.log.info({ opened }, 'cases about accounts are in the queue');
+      const accounts = await openCaseItems(sql, clock());
+      const licences = await openLicenceItems(sql, clock());
+      if (accounts + licences > 0) {
+        context.log.info({ accounts, licences }, 'cases that wait for a founder are in the queue');
+      }
     },
   });

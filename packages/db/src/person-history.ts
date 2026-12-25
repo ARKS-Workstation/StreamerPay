@@ -3,7 +3,7 @@ import {
   type Keyring,
   type ReplyCategory,
   type SenderCheck,
-  type SupportTopic,
+  type ThreadTopic,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -72,7 +72,7 @@ export interface HistorySupport {
   at: Date;
   /** The name of the conversation, as it stands in our emails. */
   reference: string;
-  topic: SupportTopic;
+  topic: ThreadTopic;
   /** For one that came by email. */
   senderCheck: SenderCheck | null;
   words: SupportWords | 'sealed';

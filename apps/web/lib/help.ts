@@ -15,6 +15,7 @@ import {
   MAX_ACTIVE_DEVICES,
   PRICE_TAX_BEHAVIOR,
   REFUND_BANK_DAYS,
+  NOTICE_DAYS,
   REFUND_PERSON_DAYS,
   REFUND_REVIEW_DAYS,
   REFUND_RULES,
@@ -285,6 +286,8 @@ export function helpValues(terms: Readonly<Terms> = agreedTerms): ReadonlyMap<st
     ['payout.minimum', formatMoney(BigInt(terms.payout_min_cents))],
     ['support.answer', count(SUPPORT_DAYS.answer, 'day')],
     ['support.complaint', count(SUPPORT_DAYS.complaint, 'day')],
+    ['licence.days', count(NOTICE_DAYS.licence, 'day')],
+    ['licence.answer', count(NOTICE_DAYS.objection, 'day')],
   ]);
 }
 

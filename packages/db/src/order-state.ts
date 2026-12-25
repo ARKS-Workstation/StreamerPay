@@ -74,12 +74,13 @@ export async function followOrder(
     {
       status: OrderStatus;
       licence: Standing['licence'] | null;
+      stopped: 'paused' | 'ended' | null;
       deleted: boolean;
       buyerId: string;
       gameId: string;
     }[]
   >`
-    SELECT o.status, e.status AS licence, u.deleted_at IS NOT NULL AS deleted,
+    SELECT o.status, e.status AS licence, e.stopped, u.deleted_at IS NOT NULL AS deleted,
       o.buyer_user_id AS "buyerId", o.game_id AS "gameId"
     FROM orders o JOIN users u ON u.id = o.buyer_user_id
     LEFT JOIN entitlements e ON e.order_id = o.id
@@ -97,8 +98,14 @@ export async function followOrder(
     ...{ open: disputes?.open ?? false, lost: disputes?.lost ?? false },
   });
   const status = should.status ?? order.status;
-  // What was ended with somebody's account stays so.
-  const licence = order.deleted && order.licence === 'revoked' ? 'revoked' : should.licence;
+  // What was ended with somebody's account stays so, and so does what a founder ended or paused
+  // (Game Licence 14): the money has no say in that.
+  const licence =
+    order.stopped === 'ended' || (order.deleted && order.licence === 'revoked')
+      ? 'revoked'
+      : order.stopped === 'paused' && should.licence === 'active'
+        ? 'suspended'
+        : should.licence;
   const revives = order.licence === 'revoked' && licence !== 'revoked';
 
   const pages: string[] = [];

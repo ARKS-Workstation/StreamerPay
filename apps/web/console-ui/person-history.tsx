@@ -128,7 +128,11 @@ function Support({ said, date }: Pick<Reading, 'date'> & { said: HistorySupport 
     <>
       <div className={styles.head}>
         <h3 className="t-body-lg">They wrote to support</h3>
-        <StatusChip tone="info" label={SUPPORT_TOPIC_NAMES[topic]} icon={Tag} />
+        <StatusChip
+          tone="info"
+          label={topic === 'licence' ? 'Licence' : SUPPORT_TOPIC_NAMES[topic]}
+          icon={Tag}
+        />
         {item?.open ? <StatusChip tone="warning" label="Waits for a founder" icon={Clock} /> : null}
       </div>
       {words !== 'sealed' && words.subject ? (

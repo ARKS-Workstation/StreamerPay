@@ -5,6 +5,7 @@ import { ANSWER_DRAFTS } from './answer-drafts';
 import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lead-drafts';
 import { LINK_FIX_DRAFTS, type LinkFixPlatform } from './link-fix-drafts';
 import { newAddressConfirmation } from './new-address';
+import { plannedEndNotice } from './licence-notices';
 import { suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
 import {
@@ -119,6 +120,27 @@ function supportSample(origin: string): ReactElement {
       signature="Alex"
       ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
       answers={'It stops at the loading screen, every time.\nWindows 11, GeForce GTX 1060.'}
+    />
+  );
+}
+
+/** That we plan to end somebody's licence, as a founder sends it from their page. */
+function licenceSample(origin: string): ReactElement {
+  const { subject, body } = plannedEndNotice({
+    ...{ game: 'Horror', breach: 'copies', paused: false, bought: true, origin: SAMPLE_ORIGIN },
+    facts: 'The copy with your order number was uploaded to a file site on March 1.',
+    endsOn: new Date('2027-03-17T00:00:00Z'),
+  });
+  return (
+    <SupportEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      subject={`${subject} (#K7Q2MD)`}
+      text={body}
+      signature="Alex"
+      ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+      answers={null}
+      notice
     />
   );
 }
@@ -322,6 +344,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'support',
       description: 'A founder’s answer to somebody who wrote to support.',
       element: supportSample(origin),
+    },
+    {
+      name: 'licence-planned-end',
+      description: 'We plan to end a licence: why, how to put it right, and until when.',
+      element: licenceSample(origin),
     },
     {
       name: 'note-lead',

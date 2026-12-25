@@ -19,6 +19,7 @@ import {
   queueRow,
   type QueueItemView,
 } from '../lib/queue';
+import { personPath } from '../lib/paths';
 import { readerDateContext } from '../lib/reader';
 import shared from './console.module.css';
 import { LongText } from './long-text';
@@ -42,6 +43,13 @@ function Value({ value, format }: { value: EvidenceValue; format: EvidenceFormat
   if ('creator' in value) {
     return (
       <Link href={`/console/creators/${value.creator}`} className="sp-tap">
+        <bdi>{value.text}</bdi>
+      </Link>
+    );
+  }
+  if ('person' in value) {
+    return (
+      <Link href={personPath(value.person)} className="sp-tap">
         <bdi>{value.text}</bdi>
       </Link>
     );

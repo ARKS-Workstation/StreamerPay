@@ -201,7 +201,7 @@ export function queueItemView(
     decisions: outcome
       ? []
       : Object.entries(kind.decisions)
-          .filter(([, decision]) => readable || !decision.apply)
+          .filter(([, decision]) => !decision.elsewhere && (readable || !decision.apply))
           .map(([name, decision]) => ({
             name,
             label: decision.label,
