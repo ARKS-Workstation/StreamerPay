@@ -387,6 +387,7 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
     refundedCents: 2915n,
     taxCents: 216n,
     cause: 'asked',
+    to: 'card',
     at: new Date('2027-12-31T23:59:30Z'),
     keepsGame: false,
   };
@@ -435,6 +436,23 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
     expect(text).not.toContain('Tax');
     // Nobody asked for it, so it does not say so.
     expect(text).toContain('Refunded on Dec 31, 2027, 23:59 UTC');
+  });
+
+  it('says nothing of the card when a founder paid it back some other way (9.6)', async () => {
+    const { html, text, plain } = await refund({ cause: 'other', to: 'another_way' });
+    expect(text).toContain('We paid you back another way.');
+    expect(plain).toContain(
+      'We refunded your order for Horror in full. Your card’s bank could not accept the money, so we sent it the way we agreed on with you.',
+    );
+    expect(plain).toContain('The game has left your library.');
+    expect(`${html} ${plain}`).not.toMatch(/on its way|to the card|5 to 10 days/);
+    // The day is the one on which it was paid, whoever had asked for it before.
+    const asked = await refund({ cause: 'asked', to: 'another_way' });
+    expect(asked.text).toContain('Refunded on Dec 31, 2027, 23:59 UTC');
+    // Their payment for a game that they had already: the game stays, and so do the words for it.
+    const second = await refund({ cause: 'paid_twice', to: 'another_way', keepsGame: true });
+    expect(second.plain).toContain('so we refunded the later payment in full. Your card’s bank');
+    expect(second.plain).toContain('You keep the game.');
   });
 
   it('says which payment went back when there were two, and that the game stays', async () => {

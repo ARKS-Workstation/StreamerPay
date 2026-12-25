@@ -99,6 +99,7 @@ const HOLDS: Readonly<Record<HoldReason, string>> = {
   radar_elevated: 'a payment looked risky',
   partial_refund: 'part of a payment was refunded',
   partial_dispute: 'part of a payment is disputed',
+  refund_pending: 'a payment is being refunded',
   fraud_review: 'we look into signs of fraud',
   dispute_rate: 'too many of their sales were disputed',
   bank_change: 'they changed their bank details',

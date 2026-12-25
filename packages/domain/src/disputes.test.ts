@@ -128,10 +128,14 @@ describe('the evidence a bank reads (Refund Policy 14.4, Privacy Policy 8.4)', (
     expect(all.uncategorizedText.split('\n').slice(0, 4)).toEqual([
       'We have refunded this payment in full:',
       '$10.00 on 2027-03-06 10:00 UTC (Stripe refund re_1)',
-      '$19.69 on 2027-03-07 10:00 UTC',
+      '$19.69 on 2027-03-07 10:00 UTC, another way, since the card’s bank had sent our refund back to us',
       '',
     ]);
     expect(all.accessActivityLog).toContain('2027-03-06 10:00  Refunded $10.00 to the card.');
+    // The bank sees no such credit on the card, so it reads how the buyer got it.
+    expect(all.accessActivityLog).toContain(
+      '2027-03-07 10:00  Refunded $19.69 another way, since the card’s bank had sent our refund back to us.',
+    );
     const part = disputeEvidence({ ...RECORDS, refunds: refunds.slice(0, 1) });
     expect(part.uncategorizedText).toMatch(/^We have refunded \$10\.00 of this payment:\n/);
   });

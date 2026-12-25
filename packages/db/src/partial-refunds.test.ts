@@ -91,6 +91,50 @@ describe('AT-06 a part of the money goes back (P4)', () => {
     expect(await holds(order)).toEqual([PLACED]);
   });
 
+  it('holds it while all of the money is on its way too, and until it is there or came back', async () => {
+    const [bo, WAY] = [await sales.streamer(), 'refund_pending system:settlement'];
+    const { code, creatorId } = await sales.streamer(bo);
+    const sold = { arrives: await sales.sale({ code }), fails: await sales.sale({ code }) };
+    sales.later(15);
+    expect(await money(creatorId)).toEqual([0n, 1524n, 0n, []]);
+    const refunds = {
+      arrives: await sales.refund(sold.arrives, { status: 'pending' }),
+      fails: await sales.refund(sold.fails, { status: 'pending' }),
+    };
+    for (const order of Object.values(sold)) {
+      expect(await sales.settle(order)).toMatchObject({ moved: null, held: true });
+      expect(await sales.settle(order)).toMatchObject({ moved: null, held: null });
+      expect(await holds(order)).toEqual([`place ${WAY}`]);
+      // There is nothing for a founder to decide.
+      expect(await items(order)).toEqual([]);
+    }
+    // Whoever is paid now is paid without them, their inviter as well.
+    expect(await money(creatorId)).toEqual([0n, 0n, 1524n, ['refund_pending']]);
+
+    await sales.sentBack(refunds.arrives, 'succeeded');
+    expect(await sales.settle(sold.arrives)).toMatchObject({ moved: 'taken_back', held: false });
+    await sales.sentBack(refunds.fails);
+    expect(await sales.settle(sold.fails)).toMatchObject({ moved: null, held: false });
+    for (const order of Object.values(sold)) {
+      expect(await holds(order)).toEqual([`place ${WAY}`, `release ${WAY}`]);
+    }
+    expect(await money(creatorId)).toEqual([0n, 762n, 0n, []]);
+  });
+
+  it('goes on holding it when the rest is on its way: only the reason is another one', async () => {
+    const { code, creatorId } = await sales.streamer();
+    const order = await sales.sale({ code });
+    await sales.refund(order, { cents: 500n });
+    await sales.settle(order);
+    sales.later(15);
+    const rest = await sales.refund(order, { cents: 2199n, status: 'pending' });
+    expect(await sales.settle(order)).toMatchObject({ moved: null, held: true });
+    expect(await money(creatorId)).toEqual([0n, 0n, 762n, ['refund_pending']]);
+    await sales.sentBack(rest, 'succeeded');
+    expect(await sales.settle(order)).toMatchObject({ moved: 'taken_back', held: false });
+    expect(await money(creatorId)).toEqual([0n, 0n, 0n, []]);
+  });
+
   it('lets go once the rest goes back too: there is nothing to hold any more', async () => {
     const { code, creatorId } = await sales.streamer();
     const order = await sales.sale({ code });

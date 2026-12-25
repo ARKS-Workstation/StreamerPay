@@ -2,6 +2,7 @@ import {
   answerDisputes,
   followPayment,
   openDisputes,
+  openRefunds,
   unansweredDisputes,
   type Alerter,
   type DisputeDeps,
@@ -49,8 +50,9 @@ export const disputeAnswersJob = (deps: DisputeJobDeps) =>
   });
 
 /**
- * Every night: asks Stripe about each dispute that is not decided, in case it decided one and we never
- * heard. A buyer whose bank has found for us would wait for their game else.
+ * Every night: asks Stripe about each dispute and each refund that is not over, in case one is and we
+ * never heard. A buyer whose bank has found for us would wait for their game else, a streamer for their
+ * commission, and a buyer whose bank sent a refund back for their money.
  */
 export const openDisputesJob = (deps: DisputeJobDeps) =>
   defineJob({
@@ -60,14 +62,15 @@ export const openDisputesJob = (deps: DisputeJobDeps) =>
     retryDelaySeconds: 600,
     handler: async (_payload, { log, requestId }) => {
       let failed = 0;
-      for (const payment of await openDisputes(deps.sql)) {
+      const open = [...(await openDisputes(deps.sql)), ...(await openRefunds(deps.sql))];
+      for (const paymentIntentId of new Set(open.map((payment) => payment.paymentIntentId))) {
         try {
-          await followPayment(deps, payment, requestId);
+          await followPayment(deps, { paymentIntentId }, requestId);
         } catch (error) {
           failed += 1;
-          log.error({ err: error }, 'a disputed payment could not be looked at');
+          log.error({ err: error }, 'a disputed or refunded payment could not be looked at');
         }
       }
-      if (failed > 0) throw new Error(`${failed} disputed payments could not be looked at`);
+      if (failed > 0) throw new Error(`${failed} payments could not be looked at`);
     },
   });

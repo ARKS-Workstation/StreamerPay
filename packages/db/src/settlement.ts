@@ -26,8 +26,8 @@ export interface Settlement {
   /** What the ledger did because the money went back; null when there was nothing to do. */
   moved: SaleMove | null;
   /**
-   * Whether what everybody earns on the order waits from now on, since a part of the money went back,
-   * or no longer does; null when that is as it was.
+   * Whether what everybody earns on the order waits from now on, since a part of the money went back
+   * or all of it is on its way, or no longer does; null when that is as it was.
    */
   held: boolean | null;
   /** Whether the ledger has all of it. False while Stripe has not said what a card cost. */
@@ -135,8 +135,10 @@ const PART_HELD = { refund: 'partial_refund', dispute: 'partial_dispute' } as co
 /**
  * Holds what everybody earns on an order when only a part of its money goes to the buyer, and brings it
  * to the founders: what that does to each line is worked out later (P4, M5.3). Nothing is posted until
- * then. It ends when the rest goes too, or the part comes back. Says what it changed, as
- * `Settlement.held`.
+ * then. It ends when the rest goes too, or the part comes back.
+ *
+ * While all of it is on its way, nobody is paid from it either: that ends when the buyer has it, and
+ * the sale is taken back, or when it comes back to us. Says what it changed, as `Settlement.held`.
  */
 async function followPart(
   tx: postgres.TransactionSql,
@@ -162,7 +164,10 @@ async function followPart(
     const change = parts.length > 0 ? placeHold : releaseHold;
     if (await change(tx, { orderId }, hold)) changed = true;
   }
-  return changed ? state === 'part' : null;
+  const hold = { reason: 'refund_pending', actor: 'system:settlement', now } as const;
+  const change = state === 'leaving' ? placeHold : releaseHold;
+  if (await change(tx, { orderId }, hold)) changed = true;
+  return changed ? state === 'part' || state === 'leaving' : null;
 }
 
 /**

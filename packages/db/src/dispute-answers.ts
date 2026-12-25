@@ -170,12 +170,16 @@ async function markSent(
   }
 }
 
-/** The payments with a dispute that is not decided yet. */
+/**
+ * The payments with a dispute that is not over: it is not decided yet, or we won it and the bank still
+ * has the money, which comes back some time after its word.
+ */
 export async function openDisputes(sql: postgres.Sql): Promise<{ paymentIntentId: string }[]> {
   return sql<{ paymentIntentId: string }[]>`
     SELECT DISTINCT coalesce(d.second_payment_id, o.stripe_payment_intent_id) AS "paymentIntentId"
     FROM disputes d JOIN orders o ON o.id = d.order_id
     WHERE d.status NOT IN ('won', 'lost', 'prevented', 'warning_closed')
+      OR (d.status = 'won' AND d.taken_cents > 0)
   `;
 }
 

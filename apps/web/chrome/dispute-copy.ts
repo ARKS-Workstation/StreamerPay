@@ -1,4 +1,4 @@
-import type { GivenAnswer, ListedDispute } from '@sp/db';
+import type { DisputeDetail, GivenAnswer } from '@sp/db';
 import type { DisputeReason, DisputeStage } from '@sp/domain';
 import type { StatusTone } from '@sp/ui/components';
 
@@ -94,15 +94,15 @@ export function sentWords(
 }
 
 /** What the dispute means for the buyer and for whoever earns on the sale. */
-export function effectWords(
-  standing: DisputeStanding,
-  dispute: ListedDispute & { second?: boolean },
-) {
+export function effectWords(standing: DisputeStanding, dispute: DisputeDetail) {
   if (dispute.second) {
     return 'It is about a second payment for a game that the buyer has. Their game and the sale are not part of it.';
   }
-  if (standing === 'won')
-    return 'The buyer has the game again, and everybody has their share of the sale.';
+  if (standing === 'won') {
+    return dispute.takenCents > 0n
+      ? 'The buyer has the game again. Everybody has their share of the sale once the bank has sent the money back.'
+      : 'The buyer has the game again, and everybody has their share of the sale.';
+  }
   if (standing === 'lost')
     return 'The buyer has the money, and no longer the game. Nobody earns on the sale.';
   if (standing === 'settled') return 'The buyer keeps the game, and the sale stands.';

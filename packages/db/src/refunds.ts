@@ -1,4 +1,5 @@
 import {
+  allOfPayment,
   isUuid,
   takenCents,
   type NewRefund,
@@ -19,7 +20,7 @@ import type { EvidenceSection } from './queue-kinds';
  * - `requested`: waits for a founder, or for more from the buyer.
  * - `pending`: decided. Stripe has it once `stripe_refund_id` is there.
  * - `succeeded`, `failed`, `canceled`: what became of it there. One that never went to Stripe ends as
- *   `canceled` too, when the money had gone some other way.
+ *   `canceled` too, when the money had gone some other way or the bank had it (`called_off`).
  * - `declined`: a founder said no.
  */
 
@@ -48,10 +49,16 @@ export interface LeftOfPayment {
 export interface FollowedRefunds extends LeftOfPayment {
   /** Whether a row is not what it was. */
   changed: boolean;
-  /** Our IDs of the refunds that the buyer's card has got since the last time. */
+  /**
+   * Our IDs of the refunds that the buyer has got since the last time, and of all that a founder paid
+   * some other way.
+   */
   arrived: string[];
-  /** Those that the bank could not accept, since the last time, and why, in Stripe's word. */
-  failed: { id: string; why: string | null }[];
+  /**
+   * Those that the bank could not accept, and why, in Stripe's word: each whose money is with us now
+   * and that no founder has heard of, whenever it came back.
+   */
+  failed: { id: string; why: string | null; at: Date }[];
 }
 
 /** How a refund ends at Stripe. Until then it is on its way, whatever Stripe calls that. */
@@ -80,7 +87,6 @@ export async function followRefunds(
 
   let changed = false;
   const arrived: string[] = [];
-  const failed: FollowedRefunds['failed'] = [];
   let back = 0n;
   const inOrder = [...refunds].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1),
@@ -119,25 +125,92 @@ export async function followRefunds(
       changed = true;
     }
     if (status === 'succeeded' && row?.status !== status) arrived.push(id);
-    if (status === 'failed' && row?.status !== status) failed.push({ id, why: refund.failure });
   }
 
   // What a founder paid back some other way is gone as well, and Stripe knows nothing of it.
-  const [byHand] = await tx<{ cents: string }[]>`
-    SELECT coalesce(sum(amount_cents), 0) AS cents FROM refunds
+  const byHand = await tx<{ id: string; cents: string }[]>`
+    SELECT id, amount_cents AS cents FROM refunds
     WHERE ${of(tx, payment)} AND status = 'succeeded' AND stripe_refund_id IS NULL
+    ORDER BY created_at, id
   `;
-  back += BigInt(byHand?.cents ?? 0);
+  for (const { id, cents } of byHand) {
+    back += BigInt(cents);
+    arrived.push(id);
+  }
   // What the bank took for a dispute is not ours to give back, and Stripe would refuse to.
   const left = disputes.some((dispute) => takenCents(dispute) > 0n) ? 0n : totalCents - back;
   if (left <= 0n) {
     const dropped = await tx`
-      UPDATE refunds SET status = 'canceled', updated_at = ${now}
+      UPDATE refunds SET status = 'canceled', called_off = true, updated_at = ${now}
       WHERE ${of(tx, payment)} AND status = 'pending' AND stripe_refund_id IS NULL
     `;
     changed ||= dropped.count > 0;
   }
+  const failed = (left > 0n ? owing(await decidedRefunds(tx, payment), left) : [])
+    .filter(({ refund, cents }) => refund.status === 'failed' && !refund.told && cents > 0n)
+    .map(({ refund: { id, stripeId, at } }) => {
+      return { id, why: refunds.find((one) => one.id === stripeId)?.failure ?? null, at };
+    });
   return { leftCents: left, leftTaxCents: taxCents - taxIn(back), changed, arrived, failed };
+}
+
+/** A refund that was decided, and what became of it. */
+export interface DecidedRefund {
+  id: string;
+  /** Null for one that never went to Stripe. */
+  stripeId: string | null;
+  /** Ours is always of all that was left; at Stripe itself a founder can give back a part. */
+  ours: boolean;
+  /** `canceled` for one that we called off before Stripe had it, since the bank had the money. */
+  status: 'pending' | 'succeeded' | 'failed' | 'canceled';
+  cents: bigint;
+  /** When it came to that. */
+  at: Date;
+  /** Whether it came to the founders after the bank had sent it back. */
+  told: boolean;
+  /** Whether a founder decided then that nothing goes back for it ("Leave it"). */
+  dropped: boolean;
+}
+
+/** The refunds of a payment that were decided, the first one first. */
+export async function decidedRefunds(
+  sql: postgres.Sql | postgres.TransactionSql,
+  { orderId, secondPaymentId }: PaymentOfOrder,
+): Promise<DecidedRefund[]> {
+  const rows = await sql<(Omit<DecidedRefund, 'cents'> & { cents: string })[]>`
+    SELECT r.id, r.stripe_refund_id AS "stripeId", r.path <> 'external' AS ours, r.status,
+      r.amount_cents AS cents, r.updated_at AS at, q.id IS NOT NULL AS told,
+      coalesce(q.resolution = 'leave', false) AS dropped
+    FROM refunds r
+    LEFT JOIN founder_queue_items q ON q.kind = 'failed_refund' AND q.subject = 'refund:' || r.id
+    WHERE r.order_id = ${orderId} AND r.second_payment_id IS NOT DISTINCT FROM ${secondPaymentId}
+      AND (r.status IN ('pending', 'succeeded', 'failed') OR r.called_off)
+    ORDER BY r.created_at, r.id
+  `;
+  return rows.map(({ cents, ...row }) => ({ ...row, cents: BigInt(cents) }));
+}
+
+/**
+ * What we owe the buyer of a payment for each refund that was decided and did not reach them, while
+ * `leftCents` of the payment is not theirs: less what went back since, and nothing for one that a
+ * founder has dropped.
+ */
+export function owing(
+  refunds: readonly DecidedRefund[],
+  leftCents: bigint,
+): { refund: DecidedRefund; cents: bigint }[] {
+  return refunds.map((refund, i) => {
+    const since = refunds.slice(i + 1);
+    // One of ours that was made after it was of all that was left, and stands for it.
+    const again = since.some(({ ours, status }) => ours && status !== 'canceled');
+    if (refund.status === 'succeeded' || refund.dropped || again) return { refund, cents: 0n };
+    if (refund.ours) return { refund, cents: leftCents };
+    const gone = since
+      .filter(({ status }) => status === 'pending' || status === 'succeeded')
+      .reduce((sum, { cents }) => sum + cents, 0n);
+    const cents = refund.cents - gone;
+    return { refund, cents: cents < 0n ? 0n : cents < leftCents ? cents : leftCents };
+  });
 }
 
 /** Money of a sale that goes to its buyer. */
@@ -189,7 +262,14 @@ export async function saleMoney(tx: postgres.TransactionSql, orderId: string): P
   `;
   const out = rows.map(({ by, id, cents, arrived }) => ({ by, id, cents: BigInt(cents), arrived }));
   const totalCents = BigInt(rows[0]?.total ?? 0);
-  const all = (some: MoneyOut[]) => some.reduce((sum, { cents }) => sum + cents, 0n) >= totalCents;
+  const sum = (by: MoneyOut['by'], some: MoneyOut[]) =>
+    some.reduce((cents, one) => (one.by === by ? cents + one.cents : cents), 0n);
+  const all = (some: MoneyOut[]) =>
+    allOfPayment({
+      totalCents,
+      refundedCents: sum('refund', some),
+      takenCents: sum('dispute', some),
+    });
   const state =
     out.length === 0
       ? 'here'
@@ -235,20 +315,53 @@ export async function refundByItself(
   return true;
 }
 
+/**
+ * The payments of the refunds that are not over: Stripe has one and has not said that it arrived, or
+ * it has, and by our own copy of its balance (5.7) the money came back.
+ */
+export async function openRefunds(sql: postgres.Sql): Promise<{ paymentIntentId: string }[]> {
+  return sql<{ paymentIntentId: string }[]>`
+    SELECT DISTINCT coalesce(r.second_payment_id, o.stripe_payment_intent_id) AS "paymentIntentId"
+    FROM refunds r JOIN orders o ON o.id = r.order_id
+    WHERE r.stripe_refund_id IS NOT NULL AND (
+      r.status = 'pending' OR (r.status = 'succeeded' AND EXISTS (
+        SELECT FROM stripe_balance_transactions t
+        WHERE t.source_id = r.stripe_refund_id AND t.amount > 0
+      ))
+    )
+  `;
+}
+
+/** The refunds that Stripe has had since before `before` and that wait there, the oldest first. */
+export async function waitingRefunds(
+  sql: postgres.Sql,
+  before: Date,
+  limit: number,
+): Promise<{ refundId: string; paymentIntentId: string }[]> {
+  return sql<{ refundId: string; paymentIntentId: string }[]>`
+    SELECT r.id AS "refundId",
+      coalesce(r.second_payment_id, o.stripe_payment_intent_id) AS "paymentIntentId"
+    FROM refunds r JOIN orders o ON o.id = r.order_id
+    WHERE r.status = 'pending' AND r.stripe_refund_id IS NOT NULL AND r.updated_at < ${before}
+    ORDER BY r.updated_at LIMIT ${limit}
+  `;
+}
+
 /** The refund of a payment that was decided and that Stripe does not have yet. */
 export async function refundToSend(
   tx: postgres.TransactionSql,
   payment: PaymentOfOrder,
   paymentIntentId: string,
 ): Promise<NewRefund | null> {
-  const [row] = await tx<{ id: string; path: string; reason: string | null }[]>`
-    SELECT id, path, reason FROM refunds
+  const [row] = await tx<{ id: string; path: string; reason: string | null; tries: number }[]>`
+    SELECT id, path, reason, tries FROM refunds
     WHERE ${of(tx, payment)} AND status = 'pending' AND stripe_refund_id IS NULL
   `;
   if (!row) return null;
   const byItself = row.reason === 'paid_twice' ? 'duplicate' : null;
   return {
     refundId: row.id,
+    tries: row.tries,
     orderId: payment.orderId,
     paymentIntentId,
     reason: row.path === 'automatic' ? byItself : 'requested_by_customer',
@@ -358,26 +471,66 @@ export async function partEvidence(
   ];
 }
 
+/**
+ * Why nobody is to pay this money back any more, or not now, though the refund failed: another one has
+ * gone out since, or the buyer's bank has the money. Null while it is with us.
+ */
+async function goneSince(
+  sql: postgres.Sql | postgres.TransactionSql,
+  { orderId, secondPaymentId, amountCents, totalCents }: RefundOfOrder,
+): Promise<string | null> {
+  const [gone] = await sql<{ refunded: string; taken: string; open: boolean | null }[]>`
+    SELECT
+      (SELECT coalesce(sum(r.amount_cents), 0) FROM refunds r
+       WHERE r.order_id = ${orderId} AND r.second_payment_id IS NOT DISTINCT FROM ${secondPaymentId}
+         AND r.status IN ('pending', 'succeeded')) AS refunded,
+      coalesce(sum(d.taken_cents), 0) AS taken, bool_or(d.outcome IS DISTINCT FROM 'lost') AS open
+    FROM disputes d
+    WHERE d.order_id = ${orderId} AND d.second_payment_id IS NOT DISTINCT FROM ${secondPaymentId}
+      AND d.taken_cents > 0
+  `;
+  const taken = BigInt(gone?.taken ?? 0);
+  if (BigInt(gone?.refunded ?? 0) + taken + amountCents <= totalCents) return null;
+  if (gone?.open) {
+    return 'The buyer disputes this payment, and their bank has the money for now. Do not pay it back meanwhile, or they get it twice. If the bank finds for us, the money comes back, and you can pay it then.';
+  }
+  return `${
+    taken > 0n
+      ? 'The buyer has this money since: their bank gave it back to them for a dispute.'
+      : 'This money has gone back since, with another refund.'
+  } Nothing is left to pay. Choose “Leave it” to close this.`;
+}
+
 /** Whom a refund is for and what they have, as a founder opens what is to be done about it. */
 export async function refundEvidence(
   sql: postgres.Sql | postgres.TransactionSql,
   refundId: string,
 ): Promise<EvidenceSection[]> {
-  const [buyer] = await sql<{ email: string | null; hasGame: boolean }[]>`
+  const refund = await readRefund(sql, refundId);
+  const [buyer] = await sql<{ email: string | null; hasGame: boolean; askedAt: Date | null }[]>`
     SELECT u.email, EXISTS (
       SELECT 1 FROM entitlements e
       WHERE e.user_id = o.buyer_user_id AND e.game_id = o.game_id AND e.status <> 'revoked'
-    ) AS "hasGame"
+    ) AS "hasGame",
+    (SELECT m.sent_at FROM messages m WHERE m.idempotency_key = 'refund_failed:' || r.id::text)
+      AS "askedAt"
     FROM refunds r JOIN orders o ON o.id = r.order_id JOIN users u ON u.id = o.buyer_user_id
     WHERE r.id = ${refundId}
   `;
-  if (!buyer) return [];
+  if (!refund || !buyer) return [];
+  const since = await goneSince(sql, refund);
+  const { email, hasGame, askedAt } = buyer;
   return [
+    ...(since ? [{ heading: 'Since then', text: since }] : []),
     {
       heading: 'The buyer',
       rows: [
-        { label: 'Email', value: { text: buyer.email ?? 'None: they deleted their account' } },
-        { label: 'Has the game', value: { text: buyer.hasGame ? 'Yes' : 'No' } },
+        { label: 'Email', value: { text: email ?? 'None: they deleted their account' } },
+        {
+          label: 'Asked how else to pay them',
+          value: askedAt ? { at: askedAt.toISOString() } : { text: 'No email went out' },
+        },
+        { label: 'Has the game', value: { text: hasGame ? 'Yes' : 'No' } },
       ],
     },
   ];
@@ -395,17 +548,10 @@ export async function refundByHand(
 ): Promise<{ orderId: string }> {
   const refund = await readRefund(tx, refundId);
   if (!refund) throw new Error(`no refund ${refundId}`);
-  const { orderId, secondPaymentId, amountCents, taxCents, totalCents } = refund;
+  const { orderId, secondPaymentId, amountCents, taxCents } = refund;
   await tx`SELECT FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
-  const [gone] = await tx<{ cents: string }[]>`
-    SELECT coalesce(sum(amount_cents), 0) AS cents FROM refunds
-    WHERE ${of(tx, { orderId, secondPaymentId })} AND status IN ('pending', 'succeeded')
-  `;
-  if (BigInt(gone?.cents ?? 0) + amountCents > totalCents) {
-    throw new DecisionRefused(
-      'This money has gone back since, with another refund. Choose “Leave it” to close this.',
-    );
-  }
+  const since = await goneSince(tx, refund);
+  if (since) throw new DecisionRefused(since);
   await tx`
     INSERT INTO refunds ${tx({
       ...{ order_id: orderId, second_payment_id: secondPaymentId, path: 'external' },

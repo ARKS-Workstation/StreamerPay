@@ -8,7 +8,7 @@ import type { RefundedOrder } from './refund';
 export interface RefundFailedEmailProps {
   company: CompanyIdentity;
   origin?: string;
-  refund: Omit<RefundedOrder, 'at' | 'taxCents'>;
+  refund: Omit<RefundedOrder, 'at' | 'taxCents' | 'to'>;
   libraryUrl: string;
 }
 

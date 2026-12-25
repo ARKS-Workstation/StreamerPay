@@ -26,7 +26,9 @@ export interface RefundedOrder {
     | 'account_deleted'
     /** A founder did it at Stripe. */
     | 'other';
-  /** When it was asked for, or else when it was made. */
+  /** Where the money went: some other way once the card's bank had sent it back (Refund Policy 9.6). */
+  to: 'card' | 'another_way';
+  /** When it was asked for, or else when it was made or paid some other way. */
   at: Date;
   keepsGame: boolean;
 }
@@ -72,26 +74,40 @@ function whatNow({ cause, keepsGame }: RefundedOrder): string[] {
   return cause === 'paid_twice' || cause === 'account_deleted' ? [] : [gone];
 }
 
+/** How the money gets to them, by where it went. */
+const ON_ITS_WAY: Readonly<
+  Record<RefundedOrder['to'], { preheader: string; title: string; how: string }>
+> = {
+  card: {
+    preheader: 'goes back to the card you paid with.',
+    title: 'Your refund is on its way.',
+    how: 'The money goes back to the card it came from. Banks usually take 5 to 10 days to show it.',
+  },
+  another_way: {
+    preheader: 'goes back to you another way than to your card.',
+    title: 'We paid you back another way.',
+    how: 'Your card’s bank could not accept the money, so we sent it the way we agreed on with you. If it does not arrive, reply to this email.',
+  },
+};
+
 /**
- * Refund confirmation, in the layout of the receipt (design 10.2): what goes back to the buyer's card
- * and why, the order's ID, and what became of the game (Refund Policy 9.7, 11 and 13; Withdrawal
- * Wording 6.3).
+ * Refund confirmation, in the layout of the receipt (design 10.2): what goes back to the buyer, how and
+ * why, the order's ID, and what became of the game (Refund Policy 9.7, 11 and 13; Withdrawal Wording
+ * 6.3).
  */
 export function RefundEmail({ company, origin, refund, libraryUrl }: RefundEmailProps) {
-  const { id, game, capsuleUrl, paidCents, refundedCents, taxCents, cause, at } = refund;
+  const { id, game, capsuleUrl, paidCents, refundedCents, taxCents, cause, to, at } = refund;
+  const { preheader, title, how } = ON_ITS_WAY[to];
   return (
     <BaseLayout
       subject={refundSubject(refund)}
-      preheader={`${formatMoney(refundedCents)} goes back to the card you paid with.`}
+      preheader={`${formatMoney(refundedCents)} ${preheader}`}
       company={company}
       {...(origin ? { origin } : {})}
     >
       {capsuleUrl ? <Capsule src={capsuleUrl} game={game} /> : null}
-      <Title>Your refund is on its way.</Title>
-      <Paragraph>
-        {whatHappened(refund)} The money goes back to the card it came from. Banks usually take 5 to
-        10 days to show it.
-      </Paragraph>
+      <Title>{title}</Title>
+      <Paragraph>{`${whatHappened(refund)} ${how}`}</Paragraph>
       {whatNow(refund).map((words) => (
         <Paragraph key={words}>{words}</Paragraph>
       ))}
@@ -104,7 +120,7 @@ export function RefundEmail({ company, origin, refund, libraryUrl }: RefundEmail
         ]}
       />
       <SmallPrint>
-        {cause === 'asked' ? 'You asked for it on' : 'Refunded on'} {utc(at)}
+        {cause === 'asked' && to === 'card' ? 'You asked for it on' : 'Refunded on'} {utc(at)}
       </SmallPrint>
       <OrderId id={id} />
       {refund.cause === 'account_deleted' ? null : (
