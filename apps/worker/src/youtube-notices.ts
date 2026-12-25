@@ -1,6 +1,5 @@
 import {
   finishEvent,
-  otherPendingEvents,
   pendingEvent,
   pruneEvents,
   recordVideo,
@@ -18,7 +17,7 @@ import {
 } from '@sp/integrations';
 import type postgres from 'postgres';
 
-import { defineJob } from './jobs';
+import { defineBatchJob, defineJob, type BatchedJob } from './jobs';
 
 const MINUTE = 60_000;
 
@@ -33,6 +32,13 @@ const QUOTA_WAIT_MINUTES = 60;
 
 /** The videos that one call gives, for one unit of the quota. */
 const A_CALL = 50;
+
+/**
+ * How often the notices that came in are handled, together. Whoever edits all of their videos at once
+ * has YouTube send one for each, and a call for each would use up the day's quota for everybody. Like
+ * this they cost a unit for every fifty, and even if they trickle in all day, less than a third of it.
+ */
+const EVERY_SECONDS = 30;
 
 export interface YouTubeNoticeDeps {
   sql: postgres.Sql;
@@ -62,52 +68,60 @@ export interface NoticeWaits {
 /** What became of a notice: null when its channel is no longer watched. */
 type Handled = NoticeOutcome | NoticeWaits | { failed: unknown } | null;
 
+/** A notice, and which of its videos YouTube is asked about: null when its channel is not watched. */
+interface Look extends WaitingNotice {
+  asked: YouTubeNotice['videos'] | null;
+}
+
+/** What YouTube says of these videos, fifty in a call, as far as it answers. */
+async function lookUp(
+  { youTube }: YouTubeNoticeDeps,
+  ids: readonly string[],
+  signal?: AbortSignal,
+): Promise<{ shown: Map<string, YouTubeVideo>; open: Set<string>; refusal: unknown }> {
+  const shown = new Map<string, YouTubeVideo>();
+  const open = new Set(ids);
+  for (let from = 0; from < ids.length; from += A_CALL) {
+    const call = ids.slice(from, from + A_CALL);
+    try {
+      for (const video of await youTube.videos(call, { signal })) shown.set(video.id, video);
+    } catch (refusal) {
+      // The next call would hardly fare better.
+      return { shown, open, refusal };
+    }
+    for (const id of call) open.delete(id);
+  }
+  return { shown, open, refusal: null };
+}
+
 /**
- * Looks up the videos these notices name, in one `videos.list` call (plan 10.2), and puts down what
- * YouTube says of them now. So notices may come late, twice or in any order: each leaves what is
- * true when it is handled. A video that is not about our games leaves nothing (10.6), but that its
- * streamer is live, while it is.
- *
- * Gives what became of each, in their order. There are fewer when one call cannot ask about all of
- * their videos: the first one is always among them, and the rest are for the next call.
+ * Looks up the videos that these notices name, together (plan 10.2), and puts down what YouTube says
+ * of them now. So notices may come late, twice or in any order: each leaves what is true when it is
+ * handled. A video that is not about our games leaves nothing (10.6), but that its streamer is live,
+ * while it is. Gives what became of each notice, in their order.
  */
 export async function handleNotices(
   deps: YouTubeNoticeDeps,
   waiting: readonly WaitingNotice[],
   signal?: AbortSignal,
 ): Promise<Handled[]> {
-  const { sql, youTube } = deps;
+  const { sql } = deps;
   const at = (deps.clock ?? (() => new Date()))();
-  const ids = new Set<string>();
-  const looks: {
-    notice: YouTubeNotice;
-    receivedAt: Date;
-    asked: YouTubeNotice['videos'] | null;
-  }[] = [];
+  const looks: Look[] = [];
   for (const { notice, receivedAt } of waiting) {
     const { channelId, videos } = notice;
     const videoIds = videos.map(({ videoId }) => videoId);
     const known = await videosOnRecord(sql, { channelId, videoIds });
     // That a video is gone which was not ours is nothing to us.
     const asked = known && videos.filter(({ videoId, gone }) => !gone || known.includes(videoId));
-    const all = new Set([...ids, ...(asked ?? []).map(({ videoId }) => videoId)]);
-    if (looks.length > 0 && all.size > A_CALL) break;
-    for (const id of all) ids.add(id);
     looks.push({ notice, receivedAt, asked });
   }
+  const ids = new Set(looks.flatMap(({ asked }) => (asked ?? []).map(({ videoId }) => videoId)));
+  const { shown, open, refusal } = await lookUp(deps, [...ids], signal);
 
-  let found: YouTubeVideo[] = [];
-  let usedUp = false;
-  try {
-    if (ids.size > 0) found = await youTube.videos([...ids], { signal });
-  } catch (error) {
-    if (!(error instanceof YouTubeApiError) || !error.quotaUsedUp) throw error;
-    usedUp = true;
-  }
-  const shown = new Map(found.map((video) => [video.id, video]));
   /** What became of a video. Several notices may be about one. */
   const became = new Map<string, keyof NoticeOutcome>();
-  const look = async (channelId: string, videoId: string): Promise<keyof NoticeOutcome> => {
+  const putDown = async (channelId: string, videoId: string): Promise<keyof NoticeOutcome> => {
     const video = shown.get(videoId);
     if (video) {
       return (await recordVideo(sql, video, at, { edited: true })) === 'ours' ? 'ours' : 'other';
@@ -115,34 +129,30 @@ export async function handleNotices(
     await videoGone(sql, { channelId, videoId, at });
     return 'gone';
   };
-
-  const handled: Handled[] = [];
-  for (const { notice, receivedAt, asked } of looks) {
+  const handle = async ({ notice, receivedAt, asked }: Look): Promise<Handled> => {
     const { channelId, videos } = notice;
-    if (!asked) {
-      handled.push(null);
-      continue;
-    }
-    if (usedUp && asked.length > 0) {
-      handled.push({ again: QUOTA_WAIT_MINUTES * 60, why: 'the day’s quota is used up' });
-      continue;
+    if (!asked) return null;
+    if (asked.some(({ videoId }) => open.has(videoId))) {
+      if (!(refusal instanceof YouTubeApiError) || !refusal.quotaUsedUp) return { failed: refusal };
+      return { again: QUOTA_WAIT_MINUTES * 60, why: 'the day’s quota is used up' };
     }
     const early = at.getTime() - receivedAt.getTime() < SECOND_LOOK_MINUTES * MINUTE;
     if (early && asked.some(({ videoId, gone }) => !gone && !shown.has(videoId))) {
-      handled.push({ again: SECOND_LOOK_MINUTES * 60, why: 'YouTube does not show it yet' });
-      continue;
+      return { again: SECOND_LOOK_MINUTES * 60, why: 'YouTube does not show it yet' };
     }
     const outcome: NoticeOutcome = { ours: 0, other: videos.length - asked.length, gone: 0 };
-    try {
-      for (const { videoId } of asked) {
-        const what = became.get(videoId) ?? (await look(channelId, videoId));
-        became.set(videoId, what);
-        outcome[what] += 1;
-      }
-      handled.push(outcome);
-    } catch (error) {
-      handled.push({ failed: error });
+    for (const { videoId } of asked) {
+      const what = became.get(videoId) ?? (await putDown(channelId, videoId));
+      became.set(videoId, what);
+      outcome[what] += 1;
     }
+    return outcome;
+  };
+
+  const handled: Handled[] = [];
+  for (const look of looks) {
+    // One that cannot be put down stops no other.
+    handled.push(await handle(look).catch((failed: unknown) => ({ failed })));
   }
   return handled;
 }
@@ -160,82 +170,55 @@ export async function handleNotice(
 }
 
 /**
- * Handles a notice the api stored (plan 3.3), then marks it handled and empties it: of a video that
- * is not ours, not even its ID stays (10.6). When YouTube does not answer, the job is tried again.
- *
- * Whatever else waits goes along, as far as one call reaches. When somebody edits all of their
- * videos at once, YouTube sends a notice for each, and one call for each of those would use up the
- * day's quota for everybody.
+ * Handles the notices the api stored (plan 3.3), then marks each handled and empties it: of a video
+ * that is not ours, not even its ID stays (10.6). One that YouTube does not answer about is tried
+ * again.
  */
 export const youTubeNoticeJob = (
   deps: YouTubeNoticeDeps & {
     /** Queues this job again, `seconds` from now. */
     again: (payload: { eventId: string }, requestId: string, seconds: number) => Promise<unknown>;
   },
-) => {
-  /**
-   * What was asked about without an end: the notice's own job sees to it, and nobody else asks
-   * again, or one video that YouTube does not show yet would cost a call in every job that follows.
-   */
-  const left = new Set<string>();
-  return defineJob<{ eventId: string }>({
+) =>
+  defineBatchJob<{ eventId: string }>({
     name: YOUTUBE_NOTICE_JOB,
     ...YOUTUBE_NOTICE_POLICY,
-    // One after another: two at once would take the same notices along.
-    concurrency: 1,
-    handler: async ({ eventId }, context) => {
+    ...{ size: A_CALL, everySeconds: EVERY_SECONDS },
+    handler: async (jobs) => {
       const { sql } = deps;
-      left.delete(eventId);
-      const own = await pendingEvent(sql, 'youtube', eventId);
-      const events = [
-        ...(own ? [{ eventId, ...own }] : []),
-        ...(await otherPendingEvents(sql, 'youtube', {
-          besides: [eventId, ...left],
-          limit: A_CALL,
-        })),
-      ];
-      if (events.length === 0) {
-        context.log.info({ eventId }, 'no YouTube notice to handle');
-        return;
-      }
-      const finish = (id: string) =>
-        finishEvent(sql, 'youtube', id, (deps.clock ?? (() => new Date()))());
-      const waiting: (WaitingNotice & { id: string })[] = [];
-      for (const { eventId: id, payload, receivedAt } of events) {
-        const notice = readStoredNotice(payload);
-        if (notice) waiting.push({ id, notice, receivedAt });
-        else await finish(id);
+      const finish = (eventId: string) =>
+        finishEvent(sql, 'youtube', eventId, (deps.clock ?? (() => new Date()))());
+      const failures: unknown[] = jobs.map(() => null);
+      const waiting: (WaitingNotice & { job: number })[] = [];
+      for (const [job, { payload, context }] of jobs.entries()) {
+        const { eventId } = payload;
+        const stored = await pendingEvent(sql, 'youtube', eventId);
+        const notice = stored && readStoredNotice(stored.payload);
+        if (notice) waiting.push({ job, notice, receivedAt: stored.receivedAt });
+        else {
+          if (stored) await finish(eventId);
+          context.log.info({ eventId }, 'no YouTube notice to handle');
+        }
       }
 
-      const handled = await handleNotices(deps, waiting, context.signal).catch((error: unknown) => {
-        for (const { id } of waiting) left.add(id);
-        throw error;
-      });
-      const outcome = { notices: 0, ours: 0, other: 0, gone: 0 };
-      let broken: { failed: unknown } | null = null;
-      for (const [n, what] of handled.entries()) {
-        const id = waiting[n]?.id ?? '';
-        if (what && 'failed' in what) {
-          left.add(id);
-          if (id === eventId) broken = what;
-          else context.log.error({ err: what.failed, eventId: id }, 'a YouTube notice failed');
-        } else if (what && 'again' in what) {
-          left.add(id);
-          if (id !== eventId) continue;
+      const handled = await handleNotices(deps, waiting, jobs[0]?.context.signal);
+      for (const [n, { job }] of waiting.entries()) {
+        const { payload, context } = jobs[job] as BatchedJob<{ eventId: string }>;
+        const { eventId } = payload;
+        const what = handled[n] ?? null;
+        if (what && 'failed' in what) failures[job] = what.failed;
+        else if (what && 'again' in what) {
           // By a new job rather than a retry: nothing has failed.
           await deps.again({ eventId }, context.requestId, what.again);
           context.log.info({ eventId, outcome: what.why }, 'a YouTube notice waits');
         } else {
-          await finish(id);
-          outcome.notices += 1;
-          for (const key of ['ours', 'other', 'gone'] as const) outcome[key] += what?.[key] ?? 0;
+          await finish(eventId);
+          context.log.info({ eventId, ...what }, 'handled a YouTube notice');
         }
       }
-      if (outcome.notices > 0) context.log.info({ eventId, ...outcome }, 'handled YouTube notices');
-      if (broken) throw broken.failed;
+      return failures;
     },
   });
-};
 
 /** Deletes YouTube's notices that are three days old, at 33 minutes past each hour. */
 export const youTubeNoticePruneJob = (sql: postgres.Sql, clock: () => Date = () => new Date()) =>

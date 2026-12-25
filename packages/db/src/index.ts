@@ -540,7 +540,6 @@ export {
 export {
   EVENT_RETENTION_HOURS,
   finishEvent,
-  otherPendingEvents,
   pendingEvent,
   pruneEvents,
   type ChannelProvider,

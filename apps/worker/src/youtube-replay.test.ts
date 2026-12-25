@@ -474,26 +474,29 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
       ).map(({ channel, address }) => [channel, `/webhooks/youtube/${address}`]),
     );
 
-    /** Four at a time, until there are none: the queue is looked at every two seconds. */
+    /** All that are there, as many together as in production. */
     const runJobs = async (): Promise<void> => {
+      const { batch } = noticeJob;
+      if (!batch) throw new Error('notices are not handled together');
       const jobs = await boss.fetch<JobEnvelope<{ eventId: string }>>(YOUTUBE_NOTICE_JOB, {
-        batchSize: 4,
+        batchSize: batch.size,
       });
       if (jobs.length === 0) return;
-      await Promise.all(
-        jobs.map(async (job) => {
-          const { requestId, payload } = job.data;
-          const context = { requestId, log } as unknown as JobContext;
-          try {
-            await noticeJob.handler(payload, context);
-            await boss.complete(YOUTUBE_NOTICE_JOB, job.id);
-          } catch (error) {
-            log.error({ err: error }, 'job failed');
-            await boss.fail(YOUTUBE_NOTICE_JOB, job.id, error as object);
-            waiting.push({ id: job.id, at: minute + 1 });
-          }
-        }),
+      const failures = await batch.handler(
+        jobs.map(({ data: { requestId, payload } }) => ({
+          ...{ payload, context: { requestId, log } as unknown as JobContext },
+        })),
       );
+      for (const [n, { id }] of jobs.entries()) {
+        const failed = failures[n];
+        if (!failed) {
+          await boss.complete(YOUTUBE_NOTICE_JOB, id);
+          continue;
+        }
+        log.error({ err: failed }, 'job failed');
+        await boss.fail(YOUTUBE_NOTICE_JOB, id, failed as object);
+        waiting.push({ id, at: minute + 1 });
+      }
       return runJobs();
     };
     /** What runs by the clock. A run that fails is not tried again: the next one is near. */
@@ -692,7 +695,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     expect([...resources].sort()).toEqual(['channels', 'playlistItems', 'videos']);
 
     const logged = lines.join('');
-    expect(logged).toContain('handled YouTube notices');
+    expect(logged).toContain('handled a YouTube notice');
     expect(logged).toContain('looked at the links under videos');
     const titles = VIDEOS.flatMap(({ changes }) =>
       changes.flatMap((change) => ('title' in change && change.title ? [change.title] : [])),

@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 
-import { migrate } from '@sp/db';
+import { migrate, pgBossPolicy } from '@sp/db';
 import { acceptRequestId, createLogger } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import type { PgBoss } from 'pg-boss';
@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
-import { defineJob, enqueue, registerJobs, type JobContext } from './jobs';
+import { defineBatchJob, defineJob, enqueue, registerJobs, type JobContext } from './jobs';
 import {
   deviceCodePruneJob,
   idempotencyPruneJob,
@@ -93,6 +93,40 @@ describe('worker (plan 3.1, 3.3, 3.8)', () => {
     const [first, second, third] = attempts as [number, number, number];
     expect(second - first).toBeGreaterThanOrEqual(900);
     expect(third - second).toBeGreaterThan(second - first);
+  }, 40_000);
+
+  it('takes several jobs together where that is asked for, and tries only what failed again', async () => {
+    const runs: { jobs: string[]; at: number }[] = [];
+    const job = defineBatchJob<{ n: number }>({
+      name: 'test-together',
+      ...{ retryLimit: 1, retryDelaySeconds: 1, size: 3, everySeconds: 5 },
+      handler: async (jobs) => {
+        const seen = jobs.map(({ payload, context }) => `${payload.n}, try ${context.retryCount}`);
+        // The queue gives those of one run in no order.
+        runs.push({ jobs: seen.sort(), at: Date.now() });
+        return jobs.map(({ payload, context }) =>
+          payload.n === 2 && context.retryCount === 0 ? new Error('not this one') : null,
+        );
+      },
+    });
+    await boss.createQueue(job.name, pgBossPolicy(job));
+    for (const n of [1, 2, 3, 4, 5]) await enqueue(boss, job, { n }, `req_together_0${n}`);
+    await registerJobs(boss, [job as never], log);
+    await waitFor(() => runs.length === 3, 25_000);
+    expect(runs.map(({ jobs }) => jobs)).toEqual([
+      ['1, try 0', '2, try 0', '3, try 0'],
+      ['4, try 0', '5, try 0'],
+      ['2, try 1'],
+    ]);
+    // More were waiting, so the second run did not.
+    expect((runs[1]?.at ?? 0) - (runs[0]?.at ?? 0)).toBeLessThan(3_000);
+    const failed = lines.filter((line) => line.includes('not this one'));
+    expect(failed.map((line) => (JSON.parse(line) as { requestId: string }).requestId)).toEqual([
+      'req_together_02',
+    ]);
+    // One alone fails as any other job does.
+    const alone = { retryCount: 0 } as JobContext;
+    await expect(job.handler({ n: 2 }, alone)).rejects.toThrow('not this one');
   }, 40_000);
 
   it('writes a heartbeat and schedules it every minute', async () => {

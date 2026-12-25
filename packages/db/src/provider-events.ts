@@ -201,20 +201,6 @@ export async function pendingEvent(
   return event ?? null;
 }
 
-/** The events of a provider that wait to be handled besides these, the oldest first. */
-export async function otherPendingEvents(
-  sql: postgres.Sql | postgres.TransactionSql,
-  provider: ChannelProvider,
-  { besides, limit }: { besides: readonly string[]; limit: number },
-): Promise<(PendingEvent & { eventId: string })[]> {
-  const events = await sql<(PendingEvent & { eventId: string })[]>`
-    SELECT event_id AS "eventId", type, payload, received_at AS "receivedAt" FROM provider_events
-    WHERE provider = ${provider} AND event_id <> ALL (${[...besides]}) AND processed_at IS NULL
-    ORDER BY received_at, event_id LIMIT ${limit}
-  `;
-  return [...events];
-}
-
 /**
  * Marks an event handled and forgets what it said (10.6). The row stays for its message ID alone,
  * so a repeat is still known for one.
