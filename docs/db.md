@@ -568,6 +568,14 @@ Plan 5.7 (`packages/db/src/ledger-export.ts`, `packages/domain/src/ledger-file.t
 - **Long ranges** are read a day at a time and sent as they are read, so neither the memory nor a connection is held by a slow download. If it goes wrong half-way the download breaks off, so that nobody takes a part for the whole.
 - **Every text cell** goes through `csvCell` (`packages/domain/src/csv.ts`), which a spreadsheet cannot run or split. Amounts are written by us from whole cents, and are numbers.
 
+### A simulated month
+
+`pnpm sim:month --fixtures` (`tools/sim`, plan 15) runs a month of sales, refunds, disputes and fraud signals, and the five weeks in which they come to their end, in a database of its own. The checkout's route, Stripe's webhook and the worker's jobs are the real ones, as `sp_app`; Stripe is the stand-in, and the clock jumps from one event to the next. Only what happens at Stripe changes an order, never the simulation. The same `--seed` and `--from` give the same month.
+
+- **What people do** is a list of stories (`stories.ts`). A month of under 1,000 sales has at least one of each, so a fault in a rare one shows in every run; a larger one has them as often as the rates say (`rates.ts`, each with its place in the plan, or marked as a guess).
+- **The comparison** (`reconcile.ts`) works everything out anew from the stand-in's payments, refunds, disputes and movements, with the plan's rules and none of our own functions: each order's money, status and licence, each posting, each boost, each streamer's balance, and one sum from the ledger to the balance at Stripe. What does not match is a sentence, and the command ends with 1.
+- **Our own checks** run after it. A new one joins `OWN_CHECKS` in the same file.
+
 ## The job queue
 
 The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss`). The schema is created by a privileged migration, owned by `sp_migrator`, from pg-boss's own construction plan with its BEGIN and COMMIT removed; `sp_app` can read and write it and create nothing, and the worker starts pg-boss with `migrate: false`. To upgrade pg-boss, add a migration from `getMigrationPlans('pgboss', <installed version>)` the same way; never let the worker migrate its own schema.
