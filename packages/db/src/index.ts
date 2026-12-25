@@ -967,3 +967,4 @@ export {
   type ClosedAccount,
   type ClosedAgain,
 } from './closed-accounts';
+export { stopAgain, stopsOnRecord, type StopOnRecord } from './stopped-addresses';

@@ -831,8 +831,10 @@ Besides the managed backups and point-in-time restore (plan 3.9), the worker's `
 - `pnpm db:dump` makes one now; `pnpm db:restore-drill [--keep]` restores the latest finished dump into a new scratch database (`pg_restore --no-owner --no-privileges`), compares every table's count with the manifest, prints the result, drops the scratch database and exits 1 on any difference.
 - Both read `BACKUP_DATABASE_URL` (a direct connection, not the pool, whose role can read every table and create databases), the backups target (`BACKUPS_BUCKET` on Spaces with its own credentials, or `LOCAL_STORAGE_DIR` in development) and optionally `PG_BIN_DIR`. The worker's image needs `pg_dump` and `pg_restore` 16 (M0.30).
 - **A dump is kept for 90 days at most** (`BACKUP_DAYS`; policy 20.3): each new one deletes those that would be older before the next.
-- **Which accounts were closed is listed beside the dumps**, since a backup from before that still has them open. The worker's `closed-accounts` job (every five minutes, `apps/worker/src/closed-accounts.ts`) writes one object for each, `closed/<time>-<number>.json`, with the account's number and the time, and nothing else. The number is that of the `users` row, of the `creators` row, or one of each. It takes whoever came back off the list, and whatever is 97 days old. It never removes an account because its database does not know that it was closed: a restored one does not. What closes by itself, such as a sign-up that nobody finished, is not listed, because the `retention` job does it again.
-- `pnpm db:close-again` closes them again in a restored database (below), with `DATABASE_URL` as the worker's login and the backups target. Run twice, it changes nothing more.
+- **What a restored backup must not undo is listed beside the dumps**, by the worker's `restore-lists` job (every five minutes, `apps/worker/src/restore-lists.ts`), for 97 days. One object for each, named after when it was. A list never loses an entry because its database does not know of it: a restored one does not.
+  - **Which accounts were closed:** `closed/<time>-<number>.json`, with the account's number and the time, and nothing else. The number is that of the `users` row, of the `creators` row, or one of each. Whoever came back is taken off. What closes by itself, such as a sign-up that nobody finished, is not listed, because the `retention` job does it again.
+  - **Who must not get our emails:** `stopped/<time>-<name>.json`, one for each block or unsubscribe (`suppressions`) and one for each choice of switches (`email_preferences`), with the simplified address, the reason and the time. The name is the number of the row, or a hash, and never the address. A block that was lifted is taken off.
+- `pnpm db:close-again` applies both to a restored database (below), with `DATABASE_URL` as the worker's login and the backups target. It never weakens a block that the database has, nor changes a choice that is from later. Run twice, it changes nothing more.
 - Object storage is `ObjectStorage` in `@sp/integrations`: `spacesStorage` (the S3 API, presigned GETs of at most 7 days, Content-Disposition for downloads) and `localDirectoryStorage` (development and tests, with signed local URLs).
 
 ### Restoring a backup
@@ -841,9 +843,10 @@ Take the point-in-time restore if you can: it loses minutes, and the weekly dump
 
 1. **Stop the worker** (App Platform, 0 instances), so that the restored database writes to nobody.
 2. **Restore** into a new database, with the logins of docs/infra.md, and point the services to it.
-3. **Close again whoever left since then.** We promise it (Privacy Policy 20.3). On your computer, with `DATABASE_URL` as the worker has it and the worker's `BACKUPS_*` values, run `pnpm db:close-again`. It closes every account in the list, and names those that you have to look at: an account with an open case, and a founder's own. If it stops half-way, run it again.
-4. **After a weekly dump, turn `lead_waves` and `agent_nudges` off.** Whoever unsubscribed since the dump is not on our list any more, nothing outside the database knows who they are, and we promised never to write to them again. Resend's log says who got an email since the dump. Stop emails to all of them (console, Leads) before you turn the two on.
-5. **Start the worker.** What else was old enough to be deleted goes by itself within a day.
+3. **Put back what must not be undone** (Privacy Policy 20.3): who asked us to stop writing to them, and who closed their account. On your computer, with `DATABASE_URL` as the worker has it and the worker's `BACKUPS_*` values, run `pnpm db:close-again`. It names the accounts that you have to look at yourself: one with an open case, and a founder's own. If it stops half-way, run it again.
+4. **Start the worker.** What else was old enough to be deleted goes by itself within a day.
+
+If the worker has to run before step 3 is done, turn `lead_waves` and `agent_nudges` off until then: people who unsubscribed since the backup are not on the list in it.
 
 ## The expand-then-contract rule
 
