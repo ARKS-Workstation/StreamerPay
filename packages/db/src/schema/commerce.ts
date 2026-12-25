@@ -189,9 +189,25 @@ export const orders = pgTable('orders', {
   duplicateOf: uuid('duplicate_of').references((): AnyPgColumn => orders.id),
   /** When a card network first said that the card was probably stolen (0114). */
   fraudWarnedAt: at('fraud_warned_at'),
+  /** Since when the ledger lacks something that we know of the order's money (0115). */
+  unsettledSince: at('unsettled_since'),
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+/** Money for a game that its buyer had already paid for: no sale, and on its way back (0115). */
+export const secondPayments = pgTable('second_payments', {
+  paymentIntentId: text('payment_intent_id').primaryKey(),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id),
+  chargeId: text('charge_id').notNull(),
+  totalCents: cents('total_cents').notNull(),
+  taxCents: cents('tax_cents').notNull(),
+  feeCents: cents('fee_cents'),
+  paidAt: at('paid_at').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
 });
 
 export const entitlements = pgTable('entitlements', {
@@ -216,8 +232,8 @@ export const refunds = pgTable('refunds', {
   orderId: uuid('order_id')
     .notNull()
     .references(() => orders.id),
-  /** The payment it gives back, when the buyer paid twice and it is not the order's own (0114). */
-  secondPaymentId: text('second_payment_id'),
+  /** The payment it gives back, when that is not the one that the sale is of (0114, 0115). */
+  secondPaymentId: text('second_payment_id').references(() => secondPayments.paymentIntentId),
   stripeRefundId: text('stripe_refund_id'),
   amountCents: cents('amount_cents').notNull(),
   taxCents: cents('tax_cents'),

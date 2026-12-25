@@ -126,7 +126,7 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
         ip_hmac, ip_key_version, ip_hmac_earlier, withdrawal_consent_at, created_at,
         tax_cents, total_cents, fee_cents, n_cents, stripe_payment_intent_id, stripe_charge_id,
         stripe_balance_transaction_id, radar_risk_level, card_fingerprint, attribution,
-        attribution_reasons, paid_at)
+        attribution_reasons, paid_at, unsettled_since)
       VALUES (${buyerUserId}, ${game.id}, ${code?.id ?? null}, ${code ? source : 'none'},
         ${placed.trackingTag}, ${status}, ${placed.listPriceCents}, ${placed.discountCents},
         ${placed.priceCents}, ${tx.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)},
@@ -136,7 +136,7 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
         ${paymentIntentId}, ${chargeId}, ${once(fee === null ? null : `txn_${tag}`)},
         ${once(wanted.risk ?? 'normal')},
         ${once(wanted.cardFingerprint ?? `fp${tag}`)}, ${once(attribution)},
-        ${once(reasons)}::text[], ${once(at)})
+        ${once(reasons)}::text[], ${once(at)}, ${once(fee === null ? at : null)})
       RETURNING id
     `;
     const orderId = order?.id ?? '';

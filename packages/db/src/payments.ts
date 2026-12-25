@@ -10,8 +10,10 @@ import type postgres from 'postgres';
 
 import { openQueueItem } from './founder-queue';
 import { queueMessage, type TransactionalQueue } from './messages';
-import { followRefunds, refundByItself, refundToSend } from './refunds';
+import { followOrder } from './order-state';
+import { followRefunds, refundByItself, refundToSend, type PaymentOfOrder } from './refunds';
 import type { ORDER_STATUSES } from './schema/commerce';
+import { recordSecondPayment } from './second-payments';
 
 /**
  * What a payment does to its order (plan 6.1 step 6, 6.4, 6.5). A webhook only says that something
@@ -45,6 +47,8 @@ export interface PaymentDeps {
 
 /** The template of the receipt, and its message's key is `receipt:<order_id>`. */
 export const RECEIPT_TEMPLATE = 'receipt';
+/** The template that confirms a refund. Its message's key is `refund:<our ID of the refund>`. */
+export const REFUND_TEMPLATE = 'refund';
 
 export type PaymentChange =
   /** The money is there: the buyer has the game and a receipt on its way. */
@@ -56,7 +60,9 @@ export type PaymentChange =
   /** Money for a game that the buyer had already paid for with another order (or with this one). */
   | 'paid_twice'
   /** A card network says that the card was probably stolen, so the money goes back (13). */
-  | 'warned';
+  | 'warned'
+  /** The buyer has all of their money again. The game was gone from their library before. */
+  | 'refunded';
 
 export type PaymentOutcome =
   /** Not a payment from our checkout: one that somebody made by hand at Stripe. */
@@ -244,12 +250,7 @@ async function applyFacts(
   const { tx } = applying;
   const { checkout } = facts;
   const nothing: Applied = { changes: [], pages: [], refund: null };
-
-  if (checkout.paymentStatus === 'paid') {
-    const { changes, pages } = await arrive(applying, order, others, facts);
-    const after = await goBack(applying, order, facts);
-    return { changes: [...changes, ...after.changes], pages, refund: after.refund };
-  }
+  if (checkout.paymentStatus === 'paid') return applyPaid(applying, order, others, facts);
 
   // Nobody paid on this page. That ends the order only while it is the order's own page: an earlier
   // one was closed by us, to make way for the page the buyer is on now.
@@ -260,7 +261,41 @@ async function applyFacts(
   return { ...nothing, changes: [status] };
 }
 
-type Arrived = Omit<Applied, 'refund'>;
+/** The money was there. It may have gone back since, and all of that is news in one transaction. */
+async function applyPaid(
+  applying: Applying,
+  order: OrderRow,
+  others: OrderRow[],
+  facts: PaymentFacts,
+): Promise<Applied> {
+  const { tx, now } = applying;
+  const { changes, pages, sale } = await arrive(applying, order, others, facts);
+  const { paymentIntentId } = received(facts);
+  const payment = { orderId: order.id, secondPaymentId: sale ? null : paymentIntentId };
+  const back = await goBack(applying, payment, facts);
+  changes.push(...back.changes);
+  const { leaving, refunded } = await followOrder(tx, order.id, now);
+  if (refunded) changes.push('refunded');
+
+  const mails = back.arrived.map((id) => ({ templateId: REFUND_TEMPLATE, key: `refund:${id}` }));
+  // Whoever had their money back before we heard of the payment never had the game.
+  if (changes.includes('paid') && !leaving) {
+    mails.unshift({ templateId: RECEIPT_TEMPLATE, key: `receipt:${order.id}` });
+  }
+  await mailBuyer(applying, order.id, mails);
+  if (changes.length > 0 || back.changed) {
+    // The ledger does not know yet: `settleOrder` comes next, or the sweep if it does not.
+    await tx`
+      UPDATE orders SET unsettled_since = coalesce(unsettled_since, ${now}) WHERE id = ${order.id}
+    `;
+  }
+  return { changes, pages, refund: await refundToSend(tx, payment, paymentIntentId) };
+}
+
+interface Arrived extends Omit<Applied, 'refund'> {
+  /** Whether this is the payment that the order's sale is of, and no second one. */
+  sale: boolean;
+}
 
 /** The money of a payment is there. An order has one payment: another one is money too much. */
 async function arrive(
@@ -269,10 +304,11 @@ async function arrive(
   others: OrderRow[],
   facts: PaymentFacts,
 ): Promise<Arrived> {
+  if (order.paidAt && order.paymentIntentId === facts.checkout.paymentIntentId) {
+    return { changes: [], pages: [], sale: true };
+  }
   if (order.paidAt || order.duplicateOf) {
-    return order.paymentIntentId === facts.checkout.paymentIntentId
-      ? { changes: [], pages: [] }
-      : paidTwice(applying, order, order.duplicateOf ?? order.id, facts);
+    return paidTwice(applying, order, order.duplicateOf ?? order.id, facts);
   }
   const open = others.find(({ status }) => OPEN.has(status));
   if (open && open.status !== 'created') return paidTwice(applying, order, open.id, facts);
@@ -285,27 +321,44 @@ async function arrive(
  */
 async function goBack(
   { tx, now }: Applying,
-  order: OrderRow,
+  payment: PaymentOfOrder,
   facts: PaymentFacts,
-): Promise<Pick<Applied, 'changes' | 'refund'>> {
-  const { paymentIntentId } = received(facts);
-  // An order that had no payment until now has this one.
-  const own = (order.paymentIntentId ?? paymentIntentId) === paymentIntentId;
-  const payment = { orderId: order.id, secondPaymentId: own ? null : paymentIntentId };
-  const left = await followRefunds(tx, payment, facts, now);
+): Promise<{ changes: PaymentChange[]; changed: boolean; arrived: string[] }> {
+  const { changed, arrived, ...left } = await followRefunds(tx, payment, facts, now);
 
   const changes: PaymentChange[] = [];
   const [warned] = facts.warnings.map(({ createdAt }) => createdAt).sort((a, b) => +a - +b);
-  if (warned && own) {
+  if (warned && payment.secondPaymentId === null) {
     await tx`
-      UPDATE orders SET fraud_warned_at = ${warned} WHERE id = ${order.id} AND fraud_warned_at IS NULL
+      UPDATE orders SET fraud_warned_at = ${warned}
+      WHERE id = ${payment.orderId} AND fraud_warned_at IS NULL
     `;
   }
   if (facts.warnings.some(({ actionable }) => actionable)) {
     const decided = await refundByItself(tx, payment, { reason: 'fraud_warning', left, now });
     if (decided) changes.push('warned');
   }
-  return { changes, refund: await refundToSend(tx, payment, paymentIntentId) };
+  return { changes, changed, arrived };
+}
+
+/** Queues emails to the buyer of an order, each once, for as long as we have their address. */
+async function mailBuyer(
+  { tx, queue, requestId }: Applying,
+  orderId: string,
+  mails: { templateId: string; key: string }[],
+): Promise<void> {
+  if (mails.length === 0) return;
+  // Whoever deleted their account in between gets them too: their address stays until all is settled.
+  const [buyer] = await tx<{ email: string | null }[]>`
+    SELECT u.email FROM orders o JOIN users u ON u.id = o.buyer_user_id WHERE o.id = ${orderId}
+  `;
+  if (!buyer?.email) return;
+  for (const { templateId, key } of mails) {
+    await queueMessage(tx, queue, {
+      ...{ kind: 'receipt', recipient: buyer.email, templateId },
+      ...{ idempotencyKey: key, orderId, requestId },
+    });
+  }
 }
 
 /** What Stripe says about money that arrived, checked for everything an order needs to keep. */
@@ -320,7 +373,10 @@ function received(facts: PaymentFacts) {
   }
   return {
     paymentIntentId,
+    chargeId: charge.id,
     paidAt: charge.createdAt,
+    totalCents,
+    taxCents,
     columns: {
       stripe_checkout_session_id: checkout.id,
       stripe_payment_intent_id: paymentIntentId,
@@ -340,7 +396,7 @@ function received(facts: PaymentFacts) {
  * is queued (6.5). What the sale pays to whom comes after, and never holds this up.
  */
 async function confirm(
-  { tx, queue, requestId }: Applying,
+  { tx }: Applying,
   order: OrderRow,
   /** Another order the same buyer has open for this game, which nobody paid for. */
   open: OrderRow | null,
@@ -348,29 +404,16 @@ async function confirm(
 ): Promise<Arrived> {
   const { paidAt, columns } = received(facts);
   if (open) await tx`UPDATE orders SET status = 'expired' WHERE id = ${open.id}`;
-  const [buyer] = await tx<{ email: string | null }[]>`
-    UPDATE orders o SET ${tx(columns)}, status = 'paid', paid_at = ${paidAt}
-    FROM users u
-    WHERE o.id = ${order.id} AND u.id = o.buyer_user_id
-    RETURNING u.email
+  await tx`
+    UPDATE orders SET ${tx(columns)}, status = 'paid', paid_at = ${paidAt} WHERE id = ${order.id}
   `;
   await tx`
     INSERT INTO entitlements (user_id, game_id, kind, order_id)
     SELECT buyer_user_id, game_id, 'purchase', id FROM orders WHERE id = ${order.id}
   `;
-  // Whoever deleted their account in between gets it too: their address stays until this is settled.
-  if (buyer?.email) {
-    await queueMessage(tx, queue, {
-      kind: 'receipt',
-      recipient: buyer.email,
-      templateId: RECEIPT_TEMPLATE,
-      idempotencyKey: `receipt:${order.id}`,
-      orderId: order.id,
-      requestId,
-    });
-  }
   return {
     changes: ['paid'],
+    sale: true,
     // The buyer is done: no other page of theirs for this game may take money.
     pages: [order.checkoutId, open?.checkoutId ?? null].filter(
       (page): page is string => page !== null && page !== facts.checkout.id,
@@ -382,8 +425,8 @@ async function confirm(
  * The buyer had paid for this game already, with another order or on another page of this one. The
  * payment gives no licence and is no sale, and the money goes back (6.4, Refund Policy 13.1).
  *
- * M2.8 refunds it by itself, with `refundByItself` where a stolen card is (`goBack`). Until then a
- * founder does, from the queue.
+ * M2.8 refunds it by itself, with `refundByItself` where a stolen card is (`goBack`): the payments with
+ * a `secondPaymentId` are these. Until then a founder does, from the queue.
  */
 async function paidTwice(
   { tx, now }: Applying,
@@ -392,12 +435,15 @@ async function paidTwice(
   standingId: string,
   facts: PaymentFacts,
 ): Promise<Arrived> {
-  const { paidAt, paymentIntentId, columns } = received(facts);
+  const { columns, ...payment } = received(facts);
+  const { paidAt, paymentIntentId, totalCents } = payment;
   // An order keeps the first payment it got, whether that one stands or not.
   if (!order.paidAt && !order.duplicateOf) {
     await tx`UPDATE orders SET ${tx(columns)}, duplicate_of = ${standingId} WHERE id = ${order.id}`;
   }
-  const { opened } = await openQueueItem(tx, {
+  const first = await recordSecondPayment(tx, { orderId: order.id, ...payment });
+  if (!first) return { changes: [], pages: [], sale: false };
+  await openQueueItem(tx, {
     kind: 'reconciliation',
     subject: `stripe:${paymentIntentId}`,
     evidence: {
@@ -405,7 +451,7 @@ async function paidTwice(
       summary: 'A buyer paid twice for the same game. Refund this payment in full at Stripe.',
       facts: [
         { label: 'Payment to refund', value: { code: paymentIntentId } },
-        { label: 'Amount', value: { cents: Number(columns.total_cents) } },
+        { label: 'Amount', value: { cents: Number(totalCents) } },
         { label: 'Paid', value: { at: paidAt.toISOString() } },
         { label: 'Its order', value: { code: order.id } },
         { label: 'The order that stands', value: { code: standingId } },
@@ -413,7 +459,7 @@ async function paidTwice(
     },
     now,
   });
-  return { changes: opened ? ['paid_twice'] : [], pages: [] };
+  return { changes: ['paid_twice'], pages: [], sale: false };
 }
 
 /** Closes the pages, and says which could not be. A second payment there would go back (6.4). */
@@ -467,18 +513,24 @@ export async function unpaidPages(
 }
 
 /**
- * The payment pages of the orders that were paid before `before` and have no N: Stripe has not said
- * the card fee yet, or whoever was to settle them stopped half way. The longest paid comes first.
+ * The payments of the orders of which the ledger has lacked something since before `before`: Stripe
+ * has not said a card fee yet, or whoever was to settle the order stopped half way. The order that has
+ * waited longest comes first, with each of its payments.
  */
-export async function unsettledPages(
+export async function unsettledPayments(
   sql: postgres.Sql,
   before: Date,
   limit: number,
-): Promise<{ orderId: string; checkoutId: string }[]> {
-  return sql<{ orderId: string; checkoutId: string }[]>`
-    SELECT id AS "orderId", stripe_checkout_session_id AS "checkoutId" FROM orders
-    WHERE paid_at < ${before} AND n_cents IS NULL AND stripe_checkout_session_id IS NOT NULL
-    ORDER BY paid_at LIMIT ${limit}
+): Promise<{ orderId: string; paymentIntentId: string }[]> {
+  return sql<{ orderId: string; paymentIntentId: string }[]>`
+    SELECT o.id AS "orderId", p.id AS "paymentIntentId"
+    FROM orders o CROSS JOIN LATERAL (
+      SELECT o.stripe_payment_intent_id AS id, o.paid_at AS at WHERE o.paid_at IS NOT NULL
+      UNION ALL
+      SELECT s.payment_intent_id, s.paid_at FROM second_payments s WHERE s.order_id = o.id
+    ) p
+    WHERE o.unsettled_since < ${before}
+    ORDER BY o.unsettled_since, o.id, p.at LIMIT ${limit}
   `;
 }
 

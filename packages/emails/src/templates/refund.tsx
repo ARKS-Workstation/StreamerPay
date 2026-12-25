@@ -1,0 +1,109 @@
+import type { CompanyIdentity } from '@sp/config';
+import { formatMoney } from '@sp/ui/format';
+
+import { BaseLayout } from '../base-layout';
+import { utc } from '../dates';
+import { Capsule, Figures, OrderId, Paragraph, PrimaryButton, SmallPrint, Title } from '../parts';
+
+/** What went back to a buyer: amounts from our record of the refund, never worked out here. */
+export interface RefundedOrder {
+  id: string;
+  /** The game's name. */
+  game: string;
+  /** Its store picture's address; null when there is none, or none we can show. */
+  capsuleUrl: string | null;
+  paidCents: bigint;
+  refundedCents: bigint;
+  /** The sales tax in what went back. */
+  taxCents: bigint;
+  cause:
+    | 'asked'
+    /** They had paid for the game before. */
+    | 'paid_twice'
+    /** A card network said that the card was probably stolen. */
+    | 'fraud_warning'
+    /** A founder did it at Stripe. */
+    | 'other';
+  /** When it was asked for, or else when it was made. */
+  at: Date;
+  keepsGame: boolean;
+}
+
+export interface RefundEmailProps {
+  company: CompanyIdentity;
+  origin?: string;
+  refund: RefundedOrder;
+  libraryUrl: string;
+}
+
+export const refundSubject = ({ game }: Pick<RefundedOrder, 'game'>): string =>
+  `Your refund for ${game}`;
+
+/** What was refunded and why: all of a payment, unless somebody gave back a part of it by hand. */
+function whatHappened({ cause, game, paidCents, refundedCents }: RefundedOrder): string {
+  const all = refundedCents >= paidCents;
+  const refunded = formatMoney(refundedCents);
+  switch (cause) {
+    case 'fraud_warning':
+      return `A card network told us that this payment for ${game} was probably made with a stolen card, so we refunded it.`;
+    case 'paid_twice':
+      return `You had already paid for ${game}, so we refunded ${all ? 'the later payment in full' : `${refunded} of the later payment`}.`;
+    default:
+      return all
+        ? `We refunded your order for ${game} in full.`
+        : `We refunded ${refunded} of the ${formatMoney(paidCents)} that you paid for ${game}.`;
+  }
+}
+
+/** What became of the game, and what somebody can do whose own payment looked like a thief's. */
+function whatNow({ cause, keepsGame }: RefundedOrder): string[] {
+  const theirs = 'If it was your own payment, reply to this email.';
+  if (keepsGame) {
+    const stays = 'You keep the game. It’s in your library.';
+    return cause === 'fraud_warning' ? [stays, theirs] : [stays];
+  }
+  const gone = 'The game has left your library.';
+  if (cause === 'fraud_warning') return [gone, `${theirs} You can also buy the game again.`];
+  // The other payment went back as well, and its own email said this.
+  return cause === 'paid_twice' ? [] : [gone];
+}
+
+/**
+ * Refund confirmation, in the layout of the receipt (design 10.2): what goes back to the buyer's card
+ * and why, the order's ID, and what became of the game (Refund Policy 9.7, 11 and 13; Withdrawal
+ * Wording 6.3).
+ */
+export function RefundEmail({ company, origin, refund, libraryUrl }: RefundEmailProps) {
+  const { id, game, capsuleUrl, paidCents, refundedCents, taxCents, cause, at } = refund;
+  return (
+    <BaseLayout
+      subject={refundSubject(refund)}
+      preheader={`${formatMoney(refundedCents)} goes back to the card you paid with.`}
+      company={company}
+      {...(origin ? { origin } : {})}
+    >
+      {capsuleUrl ? <Capsule src={capsuleUrl} game={game} /> : null}
+      <Title>Your refund is on its way.</Title>
+      <Paragraph>
+        {whatHappened(refund)} The money goes back to the card it came from. Banks usually take 5 to
+        10 days to show it.
+      </Paragraph>
+      {whatNow(refund).map((words) => (
+        <Paragraph key={words}>{words}</Paragraph>
+      ))}
+      <Figures
+        rows={[
+          { label: 'Game', value: game },
+          { label: 'Paid', value: formatMoney(paidCents) },
+          { label: 'Refunded', value: formatMoney(refundedCents), total: true },
+          ...(taxCents > 0n ? [{ label: 'Tax, included', value: formatMoney(taxCents) }] : []),
+        ]}
+      />
+      <SmallPrint>
+        {cause === 'asked' ? 'You asked for it on' : 'Refunded on'} {utc(at)}
+      </SmallPrint>
+      <OrderId id={id} />
+      <PrimaryButton href={libraryUrl}>Go to your library</PrimaryButton>
+    </BaseLayout>
+  );
+}

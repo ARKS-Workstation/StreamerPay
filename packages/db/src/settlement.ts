@@ -4,7 +4,9 @@ import type postgres from 'postgres';
 import { attributeOrder, type Attribution } from './attribution';
 import { placeHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
+import { followMoneyBack, type SaleMove } from './reversals';
 import { postSale, type SalePosting } from './sale';
+import { settleSecondPayments } from './second-payments';
 
 /**
  * What a payment means for everybody but its buyer (plan 5, 6.2): whose sale it is, and who gets
@@ -17,6 +19,10 @@ export interface Settlement {
   attributed: Attribution | null;
   /** What became of the sale just now; null when that was settled before, or nobody has paid. */
   sale: SalePosting | null;
+  /** What the ledger did because the money went back; null when there was nothing to do. */
+  moved: SaleMove | null;
+  /** Whether the ledger has all of it. False while Stripe has not said what a card cost. */
+  settled: boolean;
 }
 
 export type FollowedPayment =
@@ -44,9 +50,10 @@ export async function followPayment(
 export const RISKY = ['elevated', 'highest'];
 
 /**
- * Settles a paid order, in one transaction. What there is to do follows from what the order says by
- * now, so a run that died half way, a repeat and two at once all end the same. Of `charge`, which may
- * be older than that, it takes only what never changes: the fee, once there is one.
+ * Settles an order, in one transaction: whose sale it is, who gets what of it, and that nobody does
+ * once the money is back with the buyer. What there is to do follows from what the order says by now,
+ * so a run that died half way, a repeat and two at once all end the same. Of `charge`, which may be
+ * older than that, it takes only what never changes: the fee, once there is one.
  */
 export function settleOrder(
   { sql, clock = () => new Date() }: Pick<PaymentDeps, 'sql' | 'clock'>,
@@ -60,6 +67,7 @@ export function settleOrder(
       {
         status: string;
         paidAt: Date | null;
+        unsettled: boolean;
         attribution: Attribution | null;
         nCents: string | null;
         chargeId: string | null;
@@ -67,18 +75,28 @@ export function settleOrder(
         warned: boolean;
       }[]
     >`
-      SELECT status, paid_at AS "paidAt", attribution, n_cents AS "nCents",
-        stripe_charge_id AS "chargeId", radar_risk_level AS risk, fraud_warned_at IS NOT NULL AS warned
+      SELECT status, paid_at AS "paidAt", unsettled_since IS NOT NULL AS unsettled, attribution,
+        n_cents AS "nCents", stripe_charge_id AS "chargeId", radar_risk_level AS risk,
+        fraud_warned_at IS NOT NULL AS warned
       FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE
     `;
-    const settlement: Settlement = { attributed: null, sale: null };
-    if (!order?.paidAt) return settlement;
+    const settlement: Settlement = { attributed: null, sale: null, moved: null, settled: true };
+    if (!order) return settlement;
 
-    if (!order.attribution) settlement.attributed = await attributeOrder(tx, orderId);
-    if (order.nCents === null) {
-      // Another payment may name this order too, when a buyer paid twice. Its fee is not ours.
-      const transaction = charge?.id === order.chargeId ? charge.transaction : null;
-      settlement.sale = await postSale(tx, { orderId, transaction, now });
+    settlement.settled = await settleSecondPayments(tx, { orderId, charge, now });
+    if (order.paidAt) {
+      if (!order.attribution) settlement.attributed = await attributeOrder(tx, orderId);
+      if (order.nCents === null) {
+        // Another payment may name this order too, when a buyer paid twice. Its fee is not ours.
+        const transaction = charge?.id === order.chargeId ? charge.transaction : null;
+        settlement.sale = await postSale(tx, { orderId, transaction, now });
+      }
+      // A sale that is not in the ledger yet cannot be taken out of it: both come with the card fee.
+      if (settlement.sale === 'waits_for_fee') settlement.settled = false;
+      else settlement.moved = await followMoneyBack(tx, orderId, now);
+    }
+    if (order.unsettled && settlement.settled) {
+      await tx`UPDATE orders SET unsettled_since = NULL WHERE id = ${orderId}`;
     }
     if (settlement.attributed === 'credited') {
       if (order.risk !== null && RISKY.includes(order.risk)) {

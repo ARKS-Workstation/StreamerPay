@@ -1,0 +1,22 @@
+StreamerPay
+
+
+YOUR REFUND IS ON ITS WAY.
+
+We refunded $10.00 of the $29.15 that you paid for Horror. The money goes back to the card it came from. Banks usually take 5 to 10 days to show it.
+
+You keep the game. It’s in your library.
+
+Game            Horror
+Paid            $29.15
+Refunded        $10.00
+Tax, included   $0.74
+
+Refunded on Mar 11, 2027, 20:05 UTC
+
+Order ID
+0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35
+
+Go to your library https://streamerpay.example/library
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

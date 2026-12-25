@@ -2,10 +2,12 @@ import type { CompanyIdentity } from '@sp/config';
 import { formatMoney } from '@sp/ui/format';
 
 import { BaseLayout } from '../base-layout';
+import { utc } from '../dates';
 import {
   Capsule,
   Figures,
   InlineLink,
+  OrderId,
   Paragraph,
   PrimaryButton,
   Rule,
@@ -14,7 +16,6 @@ import {
   Title,
   type FigureRow,
 } from '../parts';
-import { MONO } from '../styles';
 
 /** What somebody bought and what they paid: amounts from the order's row, never worked out here. */
 export interface ReceiptOrder {
@@ -69,15 +70,6 @@ export interface ReceiptEmailProps {
 export const receiptSubject = ({ game }: Pick<ReceiptOrder, 'game'>): string =>
   `Your receipt for ${game}`;
 
-/** "Mar 4, 2027, 09:00 UTC": an email cannot know its reader's time zone, so it names one. */
-const utc = (date: Date): string =>
-  `${new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    hourCycle: 'h23',
-    timeZone: 'UTC',
-  }).format(date)} UTC`;
-
 function figures(order: ReceiptOrder): FigureRow[] {
   const tax = formatMoney(order.taxCents);
   return [
@@ -126,11 +118,7 @@ export function ReceiptEmail({
       </Paragraph>
       <Figures rows={figures(order)} />
       <SmallPrint>Paid on {utc(order.paidAt)}</SmallPrint>
-      <SmallPrint>
-        Order ID
-        <br />
-        <span style={{ fontFamily: MONO }}>{order.id}</span>
-      </SmallPrint>
+      <OrderId id={order.id} />
       <PrimaryButton href={libraryUrl}>Go to your library</PrimaryButton>
       {withdrawal ? (
         <>

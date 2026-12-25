@@ -1476,7 +1476,8 @@
         "sync_seq int4 not null default 0",
         "duplicate_of uuid",
         "attribution_reasons _text",
-        "fraud_warned_at timestamptz"
+        "fraud_warned_at timestamptz",
+        "unsettled_since timestamptz"
       ],
       "constraints": [
         "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
@@ -1526,7 +1527,7 @@
         "CREATE UNIQUE INDEX orders_stripe_checkout_session_id_key ON public.orders USING btree (stripe_checkout_session_id)",
         "CREATE UNIQUE INDEX orders_stripe_payment_intent_id_key ON public.orders USING btree (stripe_payment_intent_id)",
         "CREATE INDEX orders_unpaid ON public.orders USING btree (created_at) WHERE (status = 'created'::text)",
-        "CREATE INDEX orders_unsettled ON public.orders USING btree (paid_at) WHERE ((paid_at IS NOT NULL) AND (n_cents IS NULL))"
+        "CREATE INDEX orders_unsettled ON public.orders USING btree (unsettled_since) WHERE (unsettled_since IS NOT NULL)"
       ],
       "triggers": [
         "CREATE TRIGGER orders_amounts_once BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION orders_amounts_written_once()",
@@ -1974,6 +1975,7 @@
         "refunds_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "refunds_path_check: CHECK ((path = ANY (ARRAY['self_serve'::text, 'review'::text, 'auto_approved'::text, 'automatic'::text, 'external'::text])))",
         "refunds_pkey: PRIMARY KEY (id)",
+        "refunds_second_payment: FOREIGN KEY (second_payment_id) REFERENCES second_payments(payment_intent_id)",
         "refunds_second_payment_id_check: CHECK ((second_payment_id ~ '^pi_'::text))",
         "refunds_status_check: CHECK ((status = ANY (ARRAY['requested'::text, 'pending'::text, 'succeeded'::text, 'failed'::text, 'canceled'::text, 'declined'::text])))",
         "refunds_stripe_refund_id_key: UNIQUE (stripe_refund_id)",
@@ -2173,6 +2175,33 @@
       "triggers": [
         "CREATE TRIGGER sale_events_number BEFORE INSERT ON public.sale_events FOR EACH ROW EXECUTE FUNCTION sale_events_number()"
       ]
+    },
+    "second_payments": {
+      "columns": [
+        "payment_intent_id text not null",
+        "order_id uuid not null",
+        "charge_id text not null",
+        "total_cents int8 not null",
+        "tax_cents int8 not null",
+        "fee_cents int8",
+        "paid_at timestamptz not null",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "second_payments_charge_id_key: UNIQUE (charge_id)",
+        "second_payments_fee_cents_check: CHECK ((fee_cents >= 0))",
+        "second_payments_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
+        "second_payments_payment_intent_id_check: CHECK ((payment_intent_id ~ '^pi_'::text))",
+        "second_payments_pkey: PRIMARY KEY (payment_intent_id)",
+        "second_payments_tax_cents_check: CHECK ((tax_cents >= 0))",
+        "second_payments_total_cents_check: CHECK ((total_cents > 0))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX second_payments_charge_id_key ON public.second_payments USING btree (charge_id)",
+        "CREATE INDEX second_payments_order_id ON public.second_payments USING btree (order_id)",
+        "CREATE UNIQUE INDEX second_payments_pkey ON public.second_payments USING btree (payment_intent_id)"
+      ],
+      "triggers": []
     },
     "sessions": {
       "columns": [
@@ -2873,6 +2902,7 @@
     "sp_app INSERT sale_events(game_id)",
     "sp_app INSERT sale_events(is_test)",
     "sp_app INSERT sale_events(kind)",
+    "sp_app INSERT second_payments",
     "sp_app INSERT sessions",
     "sp_app INSERT sign_in_codes(code_hash)",
     "sp_app INSERT sign_in_codes(created_at)",
@@ -2965,6 +2995,7 @@
     "sp_app SELECT reply_drafts",
     "sp_app SELECT runtime_switches",
     "sp_app SELECT sale_events",
+    "sp_app SELECT second_payments",
     "sp_app SELECT sessions",
     "sp_app SELECT sign_in_codes",
     "sp_app SELECT stream_followups",
@@ -3096,6 +3127,7 @@
     "sp_app UPDATE orders(tax_country)",
     "sp_app UPDATE orders(tax_state)",
     "sp_app UPDATE orders(total_cents)",
+    "sp_app UPDATE orders(unsettled_since)",
     "sp_app UPDATE orders(withdrawal_consent_at)",
     "sp_app UPDATE overlay_tokens",
     "sp_app UPDATE page_takedowns(put_back_at)",
@@ -3138,6 +3170,7 @@
     "sp_app UPDATE runtime_switches(level)",
     "sp_app UPDATE runtime_switches(link)",
     "sp_app UPDATE runtime_switches(message)",
+    "sp_app UPDATE second_payments(fee_cents)",
     "sp_app UPDATE sessions(idle_expires_at)",
     "sp_app UPDATE sessions(last_seen_at)",
     "sp_app UPDATE sessions(revoked_at)",

@@ -103,3 +103,9 @@ export {
   type LinkFixPlatform,
 } from './link-fix-drafts';
 export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix';
+export {
+  RefundEmail,
+  refundSubject,
+  type RefundedOrder,
+  type RefundEmailProps,
+} from './templates/refund';

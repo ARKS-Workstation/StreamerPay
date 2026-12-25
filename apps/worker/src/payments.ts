@@ -9,7 +9,7 @@ import {
   unpaidPages,
   unsentRefunds,
   unsettledPage,
-  unsettledPages,
+  unsettledPayments,
   type Alert,
   type Alerter,
   type FollowedPayment,
@@ -135,7 +135,7 @@ export const cardFeeJob = (deps: PaymentJobDeps) =>
 
 /** A payment page is open for 31 minutes; Stripe's word that it closed comes within seconds. */
 const LATE_AFTER_MINUTES = 35;
-/** An order is settled right after it is paid. By now, whoever was at it is not coming back. */
+/** An order is settled right after its news. By now, whoever was at it is not coming back. */
 const UNSETTLED_AFTER_MINUTES = 5;
 /** Stripe is seldom this slow. The founders are told, since a streamer waits to see their sale. */
 const UNSETTLED_TOO_LONG_HOURS = 24;
@@ -155,9 +155,9 @@ export interface PaymentSweep {
   changed: number;
   /** Orders given up: they never had a payment page, or one that Stripe does not know. */
   abandoned: number;
-  /** Paid orders without a sale that have one now: their job had died, or had no card fee yet. */
+  /** Payments that the ledger has now: their job had died, or there was no card fee yet. */
   settled: number;
-  /** Paid orders whose card fee Stripe still has not said. */
+  /** Those of which Stripe still has not said the card fee. */
   waiting: number;
   /** Refunds that were decided and had not gone to Stripe, and that are done with now. */
   refunded: number;
@@ -209,12 +209,12 @@ export async function sweepPayments(
     }
   });
   sweep.abandoned = await expireAbandonedOrders(sql, now, unknown);
-  const unsettled = await unsettledPages(sql, ago(UNSETTLED_AFTER_MINUTES), MOST);
-  await each(unsettled, async ({ checkoutId }) => {
-    const outcome = await followPayment(deps, { checkoutId }, requestId);
+  const unsettled = await unsettledPayments(sql, ago(UNSETTLED_AFTER_MINUTES), MOST);
+  await each(unsettled, async ({ paymentIntentId }) => {
+    const outcome = await followPayment(deps, { paymentIntentId }, requestId);
     if (outcome.result !== 'synced') return;
-    if (outcome.sale === 'waits_for_fee') sweep.waiting += 1;
-    else sweep.settled += 1;
+    if (outcome.settled) sweep.settled += 1;
+    else sweep.waiting += 1;
   });
   const decided = await unsentRefunds(sql, ago(UNSENT_AFTER_MINUTES), MOST);
   await each(decided, async ({ paymentIntentId }) => {
@@ -230,12 +230,12 @@ export async function sweepPayments(
     sweep.events += 1;
   });
 
-  const unsettledLate = await unsettledPages(sql, ago(UNSETTLED_TOO_LONG_HOURS * 60), 20);
+  const unsettledLate = await unsettledPayments(sql, ago(UNSETTLED_TOO_LONG_HOURS * 60), 20);
   await tellAbout(alerter, 'sales_unsettled', unsettledLate, {
-    title: 'Orders that were paid over a day ago are not in the ledger',
+    title: 'The ledger lacks payments or refunds from over a day ago',
     detail: {
-      orders: unsettledLate.map(({ orderId }) => orderId),
-      fix: 'Their buyers have the game, and nobody earns on them yet. In Stripe, open the payment of one: if its balance transaction names no fee, ask Stripe why. If it does, the log of payment-sweep says why the order could not be settled.',
+      orders: [...new Set(unsettledLate.map(({ orderId }) => orderId))],
+      fix: 'Their buyers have what is theirs, and what the streamers see is not right yet. In Stripe, open the payment of one: if its balance transaction names no fee, ask Stripe why. If it does, the log of payment-sweep says why the order could not be settled.',
     },
   });
   const unsentLate = await unsentRefunds(sql, ago(UNSENT_TOO_LONG_MINUTES), 20);

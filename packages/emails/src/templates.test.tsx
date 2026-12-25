@@ -8,8 +8,10 @@ import {
   ConfirmEmail,
   NoteEmail,
   ReceiptEmail,
+  RefundEmail,
   renderEmail,
   type ReceiptOrder,
+  type RefundedOrder,
 } from './index';
 import { emailSamples, SAMPLE_COMPANY, SAMPLE_ORIGIN } from './samples';
 
@@ -73,11 +75,11 @@ describe('email templates (design 10)', () => {
 
   it('needs no image and carries no tracking pixel, script or outside resource', async () => {
     for (const { name, html, text } of await rendered) {
-      // A game's picture in its receipt is the only one: ours, large enough to see, and said in words.
+      // A game's picture over its order is the only one: ours, large enough to see, and said in words.
       const pictures = html.match(/<img\b[^>]*>/gi) ?? [];
       expect({ name, pictures: pictures.length }).toEqual({
         name,
-        pictures: name === 'receipt' ? 1 : 0,
+        pictures: ['receipt', 'refund'].includes(name) ? 1 : 0,
       });
       for (const picture of pictures) {
         expect(picture).toMatch(new RegExp(`src="${SAMPLE_ORIGIN}/`));
@@ -366,5 +368,92 @@ describe('Receipt (design 10.2, Buyer Terms 7.5)', () => {
     );
     // After the button: a receipt is about the purchase first.
     expect(html.indexOf('ticked a box')).toBeGreaterThan(html.indexOf('class="sp-button"'));
+  });
+});
+
+describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () => {
+  const whole: RefundedOrder = {
+    id: '0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35',
+    game: 'Horror',
+    capsuleUrl: null,
+    paidCents: 2915n,
+    refundedCents: 2915n,
+    taxCents: 216n,
+    cause: 'asked',
+    at: new Date('2027-12-31T23:59:30Z'),
+    keepsGame: false,
+  };
+  /** The email's own words, one paragraph on each line. */
+  const refund = async (over: Partial<RefundedOrder> = {}) => {
+    const { html, text } = await renderEmail(
+      <RefundEmail
+        company={SAMPLE_COMPANY}
+        refund={{ ...whole, ...over }}
+        libraryUrl={`${SAMPLE_ORIGIN}/library`}
+      />,
+    );
+    const plain = text.replace(/\n(?!\n)/g, ' ').replace(/ +/g, ' ');
+    return { html, text, plain };
+  };
+
+  it('says how much went back, of what, and when the buyer asked for it', async () => {
+    const { html, text, plain } = await refund();
+    expect(text).toContain(
+      [
+        'Game            Horror',
+        'Paid            $29.15',
+        'Refunded        $29.15',
+        'Tax, included   $2.16',
+      ].join('\n'),
+    );
+    expect(plain).toContain('We refunded your order for Horror in full.');
+    expect(plain).toContain('goes back to the card it came from. Banks usually take 5 to 10 days');
+    expect(plain).toContain('The game has left your library.');
+    // The words of the law want the time as well (Withdrawal Wording 6.3).
+    expect(text).toContain('You asked for it on Dec 31, 2027, 23:59 UTC');
+    expect(text).toContain(`Order ID\n${whole.id}\n`);
+    expect(text).toContain(`Go to your library ${SAMPLE_ORIGIN}/library`);
+    expect(text).not.toMatch(/unsubscribe/i);
+    expect(html.match(/class="sp-button"/g)).toHaveLength(1);
+  });
+
+  it('says so when only a part went back, and leaves out tax that was none', async () => {
+    const { text, plain } = await refund({
+      ...{ cause: 'other', refundedCents: 1000n, taxCents: 0n, keepsGame: true },
+    });
+    expect(plain).toContain('We refunded $10.00 of the $29.15 that you paid for Horror.');
+    expect(plain).toContain('You keep the game. It’s in your library.');
+    expect(plain).not.toMatch(/in full|has left/);
+    expect(text).toContain('Refunded   $10.00');
+    expect(text).not.toContain('Tax');
+    // Nobody asked for it, so it does not say so.
+    expect(text).toContain('Refunded on Dec 31, 2027, 23:59 UTC');
+  });
+
+  it('says which payment went back when there were two, and that the game stays', async () => {
+    const { plain } = await refund({ cause: 'paid_twice', keepsGame: true });
+    expect(plain).toContain(
+      'You had already paid for Horror, so we refunded the later payment in full.',
+    );
+    expect(plain).toContain('You keep the game.');
+    const part = await refund({ cause: 'paid_twice', keepsGame: true, refundedCents: 100n });
+    expect(part.plain).toContain('so we refunded $1.00 of the later payment.');
+    // Both went back: this payment is not why the game is gone.
+    const both = await refund({ cause: 'paid_twice' });
+    expect(both.plain).not.toMatch(/library\. |You keep/);
+  });
+
+  it('tells somebody whose card looked stolen what to do if it was theirs', async () => {
+    const gone = await refund({ cause: 'fraud_warning' });
+    expect(gone.plain).toContain('was probably made with a stolen card, so we refunded it.');
+    expect(gone.plain).toContain('The game has left your library.');
+    expect(gone.plain).toContain(
+      'If it was your own payment, reply to this email. You can also buy the game again.',
+    );
+    // They have it from another payment, so there is nothing to buy.
+    const stays = await refund({ cause: 'fraud_warning', keepsGame: true });
+    expect(stays.plain).toContain('You keep the game.');
+    expect(stays.plain).toContain('If it was your own payment, reply to this email.');
+    expect(stays.plain).not.toContain('buy the game again');
   });
 });

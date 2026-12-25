@@ -43,6 +43,8 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
         refundWaits: null,
         attributed: 'no_code',
         sale: 'posted',
+        moved: null,
+        settled: true,
       },
     ]);
     expect(await shop.row(order.orderId)).toMatchObject({
@@ -448,13 +450,8 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
 
   it('counts only while the first stands: a game that was given back can be bought again', async () => {
     const first = await shop.order();
-    shop.standIn.pay(first.checkoutId);
+    shop.standIn.refund(shop.standIn.pay(first.checkoutId).id);
     await shop.hearAll();
-    await shop.sql`UPDATE orders SET status = 'refunded' WHERE id = ${first.orderId}`;
-    await shop.sql`
-      UPDATE entitlements SET status = 'revoked', revoked_at = now()
-      WHERE order_id = ${first.orderId}
-    `;
     const second = await shop.order({ buyer: { userId: first.buyerUserId } });
     shop.standIn.pay(second.checkoutId);
     expect(await shop.hearAll()).toMatchObject([{ orderId: second.orderId, changes: ['paid'] }]);

@@ -177,6 +177,17 @@ export function SmallPrint({
   );
 }
 
+/** Which order an email is about, in mono (design 10.2): what a buyer quotes when they write to us. */
+export function OrderId({ id }: { id: string }) {
+  return (
+    <SmallPrint>
+      Order ID
+      <br />
+      <span style={{ fontFamily: MONO }}>{id}</span>
+    </SmallPrint>
+  );
+}
+
 /** A line across the card, between what an email is about and what else belongs to it. */
 export function Rule() {
   return (

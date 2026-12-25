@@ -32,8 +32,10 @@ describe('what a paid order leaves, and who gets it (plan 5.2)', () => {
   /** Paid, and nobody has settled it. */
   const paid = (wanted: OrderToSeed = {}) =>
     seedOrder(db.sql, { attribution: null, at: PAID, ...wanted });
-  const settle = (order: SeededOrder, charge: ChargeFacts | null) =>
-    settleOrder({ sql: app, clock: () => NOW }, order.orderId, charge);
+  const settle = async (order: SeededOrder, charge: ChargeFacts | null) => {
+    const settled = await settleOrder({ sql: app, clock: () => NOW }, order.orderId, charge);
+    return { attributed: settled.attributed, sale: settled.sale };
+  };
   const withFee = (order: SeededOrder, fee: bigint | StripeFeeFacts[]) =>
     settle(order, settledCharge(order, fee));
   /** The order's lines: which one, whose, and how many cents. */

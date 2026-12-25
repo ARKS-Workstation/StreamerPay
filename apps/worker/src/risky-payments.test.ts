@@ -29,7 +29,9 @@ describe('a card network says that a card was probably stolen (plan 13, Refund P
     expect(shop.news().map(({ type }) => type)).toEqual(['radar.early_fraud_warning.created']);
     const [warning] = shop.standIn.eventsOf('radar.early_fraud_warning.created').slice(-1);
     if (!warning) throw new Error('no event');
-    expect(await shop.hear(warning)).toMatchObject({ changes: ['warned'], refundWaits: null });
+    expect(await shop.hear(warning)).toMatchObject({
+      ...{ changes: ['warned', 'refunded'], refundWaits: null, moved: 'taken_back' },
+    });
 
     const [refund, ...others] = refundsAtStripe(charge.id);
     expect(others).toEqual([]);
@@ -51,9 +53,8 @@ describe('a card network says that a card was probably stolen (plan 13, Refund P
     const news = shop.news();
     const three = [...news, ...news, ...news];
     const heard = await Promise.all(three.map((event) => shop.hear(event)));
-    expect(heard.flatMap((one) => (one?.result === 'synced' ? one.changes : []))).toEqual([
-      'warned',
-    ]);
+    const changes = heard.flatMap((one) => (one?.result === 'synced' ? one.changes : []));
+    expect(changes.sort()).toEqual(['refunded', 'warned']);
     await shop.hearAll();
     expect(refundsAtStripe(charge.id)).toHaveLength(1);
     expect(await shop.refunds(order.orderId)).toMatchObject([{ status: 'succeeded' }]);
@@ -128,7 +129,7 @@ describe('a card network says that a card was probably stolen (plan 13, Refund P
     const charge = shop.standIn.pay(order.checkoutId);
     shop.standIn.warn(charge.id);
     const heard = await shop.hearAll();
-    expect(heard[0]).toMatchObject({ changes: ['paid', 'warned'] });
+    expect(heard[0]).toMatchObject({ changes: ['paid', 'warned', 'refunded'] });
     expect(await shop.refunds(order.orderId)).toMatchObject([
       { reason: 'fraud_warning', status: 'succeeded', second_payment_id: null },
     ]);

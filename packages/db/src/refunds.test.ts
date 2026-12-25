@@ -4,7 +4,8 @@ import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
 import { seedOrder, type SeededOrder } from './fixtures';
-import { followRefunds, refundByItself, refundToSend, unsentRefunds } from './refunds';
+import { followRefunds, moneyBack, refundByItself, refundToSend, unsentRefunds } from './refunds';
+import { recordSecondPayment } from './second-payments';
 import { asApp, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-03-04T20:00:00Z');
@@ -30,6 +31,14 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     ...{ charge: null, failed: false, refunds, disputes: [], warnings: [] },
   });
   const own = ({ orderId }: SeededOrder) => ({ orderId, secondPaymentId: null });
+  /** Another payment of the same order, all of it money too much. */
+  const paidAgain = async (tx: postgres.TransactionSql, { orderId }: SeededOrder, id: string) => {
+    const payment = { totalCents: 2999n, taxCents: 0n, paidAt: NOW };
+    await recordSecondPayment(tx, {
+      ...{ orderId, paymentIntentId: id, chargeId: `ch_of_${id}`, ...payment },
+    });
+    return { orderId, secondPaymentId: id };
+  };
   const rows = async (tx: postgres.TransactionSql, { orderId }: SeededOrder) =>
     (
       await tx`
@@ -44,7 +53,8 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     await asApp(db.sql, async (tx) => {
       const parts = [refund(1000n), refund(1n), refund(1941n)];
       expect(await followRefunds(tx, own(order), facts(2942n, 243n, parts), NOW)).toEqual({
-        ...{ leftCents: 0n, leftTaxCents: 0n },
+        ...{ leftCents: 0n, leftTaxCents: 0n, changed: true },
+        arrived: [expect.any(String), expect.any(String), expect.any(String)],
       });
       expect(await rows(tx, order)).toEqual([
         // 1000 x 243 / 2942 = 82.6
@@ -77,7 +87,7 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
           await asApp(db.sql, async (tx) => {
             const seen = facts(totalCents, taxCents, parts);
             const after = await followRefunds(tx, own(order), seen, NOW);
-            expect(after).toEqual({ leftCents: 0n, leftTaxCents: 0n });
+            expect(after).toMatchObject({ leftCents: 0n, leftTaxCents: 0n });
             const standing = (await rows(tx, order)).filter(([, status]) => status !== 'failed');
             const sum = (column: 2 | 3) =>
               standing.reduce((total, row) => total + Number(row[column]), 0);
@@ -109,11 +119,75 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
   it('of a second payment of an order say which one it was', async () => {
     const order = await seedOrder(db.sql);
     await asApp(db.sql, async (tx) => {
-      const second = { orderId: order.orderId, secondPaymentId: 'pi_2' };
+      const second = await paidAgain(tx, order, 'pi_2');
       await followRefunds(tx, second, facts(2999n, 0n, [refund(2999n)]), NOW);
       expect(
         await tx`SELECT path, second_payment_id AS payment FROM refunds WHERE order_id = ${order.orderId}`,
       ).toEqual([{ path: 'external', payment: 'pi_2' }]);
+    });
+    const unknown = { orderId: order.orderId, secondPaymentId: 'pi_unheard_of' };
+    const lost = asApp(db.sql, (tx) =>
+      followRefunds(tx, unknown, facts(2999n, 0n, [refund(2999n)]), NOW),
+    );
+    await expect(lost).rejects.toThrow('refunds_second_payment');
+  });
+
+  it('say which of them the buyer has got since the last time', async () => {
+    const order = await seedOrder(db.sql);
+    await asApp(db.sql, async (tx) => {
+      const [one, other] = [refund(1000n, { status: 'pending' }), refund(500n)];
+      const look = async (...refunds: RefundFacts[]) => {
+        const { changed, arrived } = await followRefunds(
+          tx,
+          own(order),
+          facts(2999n, 0n, refunds),
+          NOW,
+        );
+        const [row] = await tx<{ ids: Record<string, string> }[]>`
+          SELECT jsonb_object_agg(stripe_refund_id, id) AS ids FROM refunds
+          WHERE order_id = ${order.orderId}
+        `;
+        const [oneId, otherId] = [row?.ids[one.id] ?? '', row?.ids[other.id] ?? ''];
+        return { changed, one: arrived.includes(oneId), other: arrived.includes(otherId) };
+      };
+      expect(await look(one)).toEqual({ changed: true, one: false, other: false });
+      expect(await look(one)).toEqual({ changed: false, one: false, other: false });
+      expect(await look(one, other)).toEqual({ changed: true, one: false, other: true });
+      const there = { ...one, status: 'succeeded' };
+      expect(await look(there, other)).toEqual({ changed: true, one: true, other: false });
+      expect(await look(there, other)).toEqual({ changed: false, one: false, other: false });
+      const failed = { ...one, status: 'failed' };
+      expect(await look(failed, other)).toEqual({ changed: true, one: false, other: false });
+    });
+  });
+
+  it('say when all of the money goes back, and when it has arrived', async () => {
+    const order = await seedOrder(db.sql, { taxCents: 243n });
+    await asApp(db.sql, async (tx) => {
+      const stands = async (...refunds: RefundFacts[]) => {
+        await followRefunds(tx, own(order), facts(3242n, 243n, refunds), NOW);
+        return moneyBack(tx, order.orderId);
+      };
+      expect(await moneyBack(tx, order.orderId)).toEqual({ leaving: false, backWith: null });
+      const part = refund(3241n);
+      expect(await stands(part)).toEqual({ leaving: false, backWith: null });
+      const rest = refund(1n, { status: 'pending' });
+      expect(await stands(part, rest)).toEqual({ leaving: true, backWith: null });
+      const whole = { ...rest, status: 'succeeded' };
+      expect(await stands(whole, part)).toEqual({ leaving: true, backWith: rest.id });
+      // The bank could not accept the first one, so the buyer has a cent.
+      expect(await stands({ ...part, status: 'failed' }, whole)).toEqual({
+        ...{ leaving: false, backWith: null },
+      });
+    });
+  });
+
+  it('of a second payment say nothing of the sale’s money', async () => {
+    const order = await seedOrder(db.sql);
+    await asApp(db.sql, async (tx) => {
+      const second = await paidAgain(tx, order, 'pi_2');
+      await followRefunds(tx, second, facts(2999n, 0n, [refund(2999n)]), NOW);
+      expect(await moneyBack(tx, order.orderId)).toEqual({ leaving: false, backWith: null });
     });
   });
 
@@ -168,19 +242,21 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
       const [first] = seen.refunds;
       const failed = first ? [{ ...first, status: 'failed' }] : [];
       const left = await followRefunds(tx, own(order), { ...seen, refunds: failed }, LATER);
-      expect(left).toEqual({ leftCents: 2999n, leftTaxCents: 0n });
+      expect(left).toMatchObject({ leftCents: 2999n, leftTaxCents: 0n });
       expect(await when()).toEqual(LATER);
     });
   });
 
   it('are ours only once for a payment, whoever decides', async () => {
-    const { orderId } = await seedOrder(db.sql);
+    const order = await seedOrder(db.sql);
+    const { orderId } = order;
     const ours = (tx: postgres.TransactionSql, more: Record<string, string> = {}) =>
       tx`INSERT INTO refunds ${tx({ order_id: orderId, amount_cents: 2999, path: 'self_serve', status: 'pending', ...more })}`;
     await asApp(db.sql, async (tx) => {
       await ours(tx);
       // Of Stripe's dashboard, and of the second payment, there may be more.
       await ours(tx, { path: 'external' });
+      await paidAgain(tx, order, 'pi_2');
       await ours(tx, { second_payment_id: 'pi_2' });
       await tx`UPDATE refunds SET status = 'failed' WHERE order_id = ${orderId} AND path = 'self_serve'`;
       await ours(tx);

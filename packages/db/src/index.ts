@@ -788,17 +788,18 @@ export {
 export {
   expireAbandonedOrders,
   RECEIPT_TEMPLATE,
+  REFUND_TEMPLATE,
   syncPayment,
   unpaidPages,
   unsettledPage,
-  unsettledPages,
+  unsettledPayments,
   type OrderStatus,
   type PaymentChange,
   type PaymentDeps,
   type PaymentOutcome,
   type PaymentSource,
 } from './payments';
-export { orderMail, type OrderMail } from './order-mail';
+export { orderMail, refundMail, type OrderMail, type RefundMail } from './order-mail';
 export {
   acceptFewBuyers,
   balances,
@@ -866,3 +867,5 @@ export { accountEmail } from './accounts';
 export { copyOf, type Copy } from './library';
 export { unsentRefunds, type AutomaticRefund } from './refunds';
 export { releaseRiskySales } from './clearing';
+export type { SaleMove } from './reversals';
+export { followOrder, type FollowedOrder } from './order-state';

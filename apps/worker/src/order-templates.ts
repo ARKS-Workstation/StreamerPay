@@ -1,7 +1,7 @@
 import { WITHDRAWAL_COUNTRIES } from '@sp/config';
-import { orderMail } from '@sp/db';
+import { orderMail, refundMail, type OrderMail } from '@sp/db';
 import { LIBRARY_PATH } from '@sp/domain';
-import { ReceiptEmail, receiptSubject, renderEmail } from '@sp/emails';
+import { ReceiptEmail, receiptSubject, RefundEmail, refundSubject, renderEmail } from '@sp/emails';
 import { createElement } from 'react';
 
 import { RenderRefused, type MessageTemplate } from './messages';
@@ -13,6 +13,9 @@ export interface OrderMailSettings {
   assetsOrigin: string | null;
   withdrawal: WithdrawalText;
 }
+
+const pictureOf = (assetsOrigin: string | null, { capsule }: Pick<OrderMail, 'capsule'>) =>
+  assetsOrigin && capsule ? `${assetsOrigin}/${capsule.file}` : null;
 
 /**
  * The receipt (plan 6.5, design 10.2): what the buyer paid, line by line as the order keeps it, and
@@ -38,7 +41,7 @@ export const receiptTemplate = ({
       order: {
         ...order,
         taxIncluded,
-        capsuleUrl: assetsOrigin && order.capsule ? `${assetsOrigin}/${order.capsule.file}` : null,
+        capsuleUrl: pictureOf(assetsOrigin, order),
       },
       libraryUrl: `${origin}${LIBRARY_PATH}`,
       withdrawal: receiptWithdrawal(withdrawal, origin, {
@@ -47,5 +50,21 @@ export const receiptTemplate = ({
       }),
     });
     return { subject: receiptSubject(order), ...(await renderEmail(email)) };
+  },
+});
+
+/** The confirmation of a refund (Refund Policy 9.7, design 10.2): what goes back to the card, and why. */
+export const refundTemplate = ({ assetsOrigin }: OrderMailSettings): MessageTemplate => ({
+  kind: 'receipt',
+  render: async (message, { sql, company, origin }) => {
+    const refund = await refundMail(sql, message.id);
+    if (!refund) throw new RenderRefused('it is about no refund that went out');
+    const email = createElement(RefundEmail, {
+      company,
+      origin,
+      refund: { ...refund, capsuleUrl: pictureOf(assetsOrigin, refund) },
+      libraryUrl: `${origin}${LIBRARY_PATH}`,
+    });
+    return { subject: refundSubject(refund), ...(await renderEmail(email)) };
   },
 });

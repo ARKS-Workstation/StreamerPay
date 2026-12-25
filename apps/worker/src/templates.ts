@@ -5,6 +5,7 @@ import {
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
+  REFUND_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   SIGN_IN_CODE_TEMPLATE_ID,
@@ -17,7 +18,7 @@ import { sequenceTemplate, signInReplyTemplate } from './lead-templates';
 import { linkFixTemplate } from './link-fix';
 import type { MessageTemplates } from './messages';
 import { notifyConfirmTemplate } from './notify-templates';
-import { receiptTemplate, type OrderMailSettings } from './order-templates';
+import { receiptTemplate, refundTemplate, type OrderMailSettings } from './order-templates';
 import { signInCodeTemplate } from './sign-in-templates';
 
 /**
@@ -46,6 +47,7 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
 export const messageTemplates = (orders: OrderMailSettings): MessageTemplates => ({
   ...MESSAGE_TEMPLATES,
   [RECEIPT_TEMPLATE]: receiptTemplate(orders),
+  [REFUND_TEMPLATE]: refundTemplate(orders),
 });
 
 /**

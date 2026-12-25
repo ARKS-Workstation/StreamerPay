@@ -18,6 +18,7 @@ import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
 import { nudgeNote } from './templates/nudge';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
+import { RefundEmail, type RefundedOrder } from './templates/refund';
 
 /**
  * One example of each template use, for the snapshot tests and the development previews
@@ -138,6 +139,24 @@ const sampleOrder = (origin: string): ReceiptOrder => ({
   taxIncluded: false,
   totalCents: 2915n,
 });
+
+/** The whole of that order's payment, given back because the buyer asked for it. */
+function refundSample(origin: string, over: Partial<RefundedOrder> = {}): ReactElement {
+  const { id, game, totalCents, taxCents } = sampleOrder(origin);
+  const refund: RefundedOrder = {
+    ...{ id, game, capsuleUrl: null, paidCents: totalCents, refundedCents: totalCents, taxCents },
+    ...{ cause: 'asked', at: new Date('2027-03-11T20:05:00Z'), keepsGame: false },
+    ...over,
+  };
+  return (
+    <RefundEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      refund={refund}
+      libraryUrl={`${origin}/library`}
+    />
+  );
+}
 
 /** The words of `content/legal/withdrawal.md`, cut short; the worker prints the real ones. */
 const sampleWithdrawal = (origin: string): ReceiptWithdrawal => ({
@@ -405,6 +424,28 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           withdrawal={sampleWithdrawal(origin)}
         />
       ),
+    },
+    {
+      name: 'refund',
+      description: 'Refund: the buyer asked for it. With the game’s picture.',
+      element: refundSample(origin, { capsuleUrl: `${origin}/apple-icon.png` }),
+    },
+    {
+      name: 'refund-part',
+      description: 'Refund: a part of the payment, which only a founder can give back.',
+      element: refundSample(origin, {
+        ...{ cause: 'other', refundedCents: 1000n, taxCents: 74n, keepsGame: true },
+      }),
+    },
+    {
+      name: 'refund-paid-twice',
+      description: 'Refund: the buyer had paid for the game before.',
+      element: refundSample(origin, { cause: 'paid_twice', keepsGame: true }),
+    },
+    {
+      name: 'refund-stolen-card',
+      description: 'Refund: a card network said that the card was probably stolen.',
+      element: refundSample(origin, { cause: 'fraud_warning' }),
     },
     {
       name: 'founder-digest',

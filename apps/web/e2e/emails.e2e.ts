@@ -29,6 +29,10 @@ const SAMPLES = [
   'receipt',
   'receipt-tax-included',
   'receipt-withdrawal',
+  'refund',
+  'refund-part',
+  'refund-paid-twice',
+  'refund-stolen-card',
   'founder-digest',
   'founder-digest-clear',
 ] as const;
@@ -47,10 +51,14 @@ const WITH_BUTTON = new Set([
   'receipt',
   'receipt-tax-included',
   'receipt-withdrawal',
+  'refund',
+  'refund-part',
+  'refund-paid-twice',
+  'refund-stolen-card',
   'founder-digest',
 ]);
-/** A receipt shows the game's picture; nothing else has any. */
-const WITH_PICTURE = new Set(['receipt']);
+/** What is about an order shows the game's picture; nothing else has any. */
+const WITH_PICTURE = new Set(['receipt', 'refund']);
 
 const rgb = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
