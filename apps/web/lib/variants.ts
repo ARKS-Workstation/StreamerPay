@@ -63,8 +63,9 @@ export function variantProblems(v: Variant): VariantProblem[] {
   return problems;
 }
 
-/** The example of a form date, and of a title, in a preview. */
-export const PREVIEW_FORM_DATE = new Date('2026-11-12T00:00:00Z');
+/** The example of a form date in a preview. Its year is over, so the preview says the year. */
+export const PREVIEW_FORM_DATE = new Date('2025-11-12T00:00:00Z');
+/** The example of a stream's or a video's title. */
 export const PREVIEW_TITLE = 'Horror, part 1: the first night';
 
 /** What a preview fills the slots of a step with: the terms in force, and an example of the rest. */

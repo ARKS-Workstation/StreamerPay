@@ -92,9 +92,10 @@ describe('the email about a missing link (plan 10.4)', () => {
   /** Approves a wording, as a founder does in the console. */
   const approve = async (platform: LinkFixPlatform, change: Partial<VariantText> = {}) => {
     const by = { founderId, reason: 'For a test', now: at(-DAY) };
-    const { id } = await saveVariantDraft(db.sql, { ...LINK_FIX_DRAFTS[platform], ...change }, by);
-    await approveVariant(db.sql, id, { ...by, signature: 'Alex' });
-    return id;
+    const draft = { ...LINK_FIX_DRAFTS[platform], ...change };
+    const saved = await saveVariantDraft(db.sql, draft, by);
+    await approveVariant(db.sql, saved.id, saved, { ...by, signature: 'Alex' });
+    return saved.id;
   };
 
   beforeAll(async () => {

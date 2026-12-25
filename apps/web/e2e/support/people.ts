@@ -10,7 +10,8 @@ import { OUR_SITE } from './server-env';
 
 const LEAD = 'visual.ronja.lead@example.test';
 const ACCOUNT = 'visual.ronja@example.test';
-const on = (time: string) => new Date(`2026-11-${time}:00Z`);
+/** In a year that is over: the metrics count the first emails of the last weeks (11.8), not these. */
+const on = (time: string) => new Date(`2025-11-${time}:00Z`);
 
 /**
  * A creator whose page under Messages has everything on it, on fixed days: they were a lead at
@@ -29,7 +30,7 @@ export async function personWithHistory(): Promise<string> {
     const [lead] = await sql<{ id: string }[]>`
       INSERT INTO leads (email, email_normalized, name, form_date, import_batch_id, mx_ok,
                          created_at)
-      VALUES (${LEAD}, ${LEAD}, 'Ronja', '2026-09-20', ${randomUUID()}, true, ${on('02T10:00')})
+      VALUES (${LEAD}, ${LEAD}, 'Ronja', '2025-09-20', ${randomUUID()}, true, ${on('02T10:00')})
       RETURNING id
     `;
     const leadId = lead?.id ?? '';

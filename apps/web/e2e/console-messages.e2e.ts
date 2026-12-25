@@ -70,7 +70,7 @@ test('shows a draft as a lead gets it and approves it, signed', async ({ page })
   await expect(light.getByText('about $7.62 a copy')).toBeVisible();
   await expect(light.getByRole('link', { name: 'Sign in with Twitch or YouTube' })).toBeVisible();
   await expect(
-    page.frameLocator('iframe[title="The email at 375px, light"]').getByText('Nov 12'),
+    page.frameLocator('iframe[title="The email at 375px, light"]').getByText('Nov 12, 2025'),
   ).toBeVisible();
   await page.getByRole('tab', { name: 'Dark' }).click();
   await expect(

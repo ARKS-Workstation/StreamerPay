@@ -276,22 +276,14 @@ describe('variant review routes (plan 11.6)', () => {
       const variant = await getVariant(db.sql, id);
       expect(previewValues(step).title).toBe('“Horror, part 1: the first night”');
       expect(variant?.subject.replace('{{title}}', previewValues(step).title ?? '')).toBe(subject);
-      const approved = await routes().approve(
-        post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Clear' }),
-        id,
-      );
-      expect(approved.status).toBe(200);
+      expect((await approve(id)).status).toBe(200);
     }
   });
 
   it('refuses a slot that emails of its step cannot fill, since it would never be sent', async () => {
     const refusal = async (step: string, slot: string) => {
       const id = await draft(step, `About {{${slot}}} first.\n\nSecond paragraph.`);
-      const body = { signature: 'Alex', reason: 'Go' };
-      const response = await routes().approve(
-        post(`/console/api/variants/${id}/approve`, body),
-        id,
-      );
+      const response = await approve(id);
       return response.status === 200 ? null : await response.json();
     };
     const unknown = (slot: string) => ({

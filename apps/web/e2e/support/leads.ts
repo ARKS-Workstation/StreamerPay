@@ -6,7 +6,8 @@ import { e2eState, withAdmin } from './db';
 import { openReplyItem, sealing, storeLeadReply } from './replies';
 
 const EMAIL = 'visual.maya.lead@example.test';
-const on = (time: string) => new Date(`2026-11-${time}:00Z`);
+/** In a year that is over: the metrics count the first emails of the last weeks (11.8), not these. */
+const on = (time: string) => new Date(`2025-11-${time}:00Z`);
 
 /**
  * A lead whose page in the console has everything on it, on fixed days: a wave, E1, what they wrote
@@ -19,7 +20,7 @@ export async function leadWithHistory(): Promise<string> {
     const [made] = await sql<{ id: string }[]>`
       INSERT INTO leads (email, email_normalized, name, form_date, channel_url_hint,
                          import_batch_id, mx_ok)
-      VALUES (${EMAIL}, ${EMAIL}, 'Maya', '2026-09-14', 'https://www.twitch.tv/maya_plays',
+      VALUES (${EMAIL}, ${EMAIL}, 'Maya', '2025-09-14', 'https://www.twitch.tv/maya_plays',
               ${randomUUID()}, true)
       ON CONFLICT DO NOTHING RETURNING id
     `;
@@ -55,7 +56,7 @@ export async function leadWithHistory(): Promise<string> {
     lead: { id, email: EMAIL },
     at: on('04T08:14'),
     subject: 'Re: About the revenue from your streams',
-    text: 'Hi,\n\nIs this for real? I play horror most nights, for example https://www.twitch.tv/maya_plays/videos?filter=archives&sort=time&range=all&from=2026-01-01.\n\nWhat do I get when somebody buys a game with my code?\n\nMaya',
+    text: 'Hi,\n\nIs this for real? I play horror most nights, for example https://www.twitch.tv/maya_plays/videos?filter=archives&sort=time&range=all&from=2025-01-01.\n\nWhat do I get when somebody buys a game with my code?\n\nMaya',
     classification: {
       summary: 'Asks what they earn when somebody buys a game with their code.',
       channel_urls: ['https://www.twitch.tv/maya_plays'],
