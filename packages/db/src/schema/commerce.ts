@@ -1,3 +1,4 @@
+import { BALANCE_SUBJECTS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -305,3 +306,30 @@ export const apiIdempotency = pgTable(
   },
   (table) => [primaryKey({ columns: [table.scope, table.key] })],
 );
+
+/** Every movement on our balance at Stripe (migrations/0211_stripe_balance.sql). */
+export const stripeBalanceTransactions = pgTable('stripe_balance_transactions', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  reportingCategory: text('reporting_category').notNull(),
+  subject: text('subject', { enum: BALANCE_SUBJECTS }).notNull(),
+  sourceId: text('source_id'),
+  /** Of the three amounts, which are in its smallest unit. */
+  currency: text('currency').notNull(),
+  exchangeRate: numeric('exchange_rate'),
+  amount: bigint('amount', { mode: 'bigint' }).notNull(),
+  fee: bigint('fee', { mode: 'bigint' }).notNull(),
+  net: bigint('net', { mode: 'bigint' }).notNull(),
+  cents: cents('cents'),
+  cardFeeCents: cents('card_fee_cents'),
+  /** At Stripe. */
+  createdAt: at('created_at').notNull(),
+  storedAt: at('stored_at').notNull().defaultNow(),
+});
+
+/** How far that was read: one row (0211). */
+export const stripeBalanceReads = pgTable('stripe_balance_reads', {
+  id: boolean('id').primaryKey().default(true),
+  readTo: at('read_to').notNull(),
+  finishedAt: at('finished_at').notNull(),
+});

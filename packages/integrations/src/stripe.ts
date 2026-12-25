@@ -111,6 +111,11 @@ export interface StripeClient {
   /** Refunds all that is left of a payment (P4: full refunds only). */
   refund(refund: NewRefund): Promise<RefundFacts>;
   webhookEndpoints(): Promise<WebhookEndpointFacts[]>;
+  /**
+   * What moved on our balance from `since` on, or ever, a page at a time. As Stripe lists it: the
+   * newest first, so only whoever has read all of it has the oldest.
+   */
+  balanceTransactions(since: Date | null): AsyncIterable<BalanceTransactionFacts[]>;
 }
 
 /**
@@ -454,6 +459,21 @@ export function stripeClient(settings: StripeSettings): StripeClient {
           events,
         }));
       }),
+
+    async *balanceTransactions(since) {
+      let after: string | undefined;
+      do {
+        const page = await ask(() =>
+          stripe.balanceTransactions.list({
+            limit: PAGE,
+            ...(since ? { created: { gte: seconds(since) } } : {}),
+            ...(after ? { starting_after: after } : {}),
+          }),
+        );
+        yield page.data.map(balanceTransactionFacts);
+        after = page.has_more ? page.data.at(-1)?.id : undefined;
+      } while (after);
+    },
   };
 }
 

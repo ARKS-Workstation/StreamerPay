@@ -30,6 +30,7 @@ import {
   replyEvidence,
 } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
+import { matchedByNow } from './stripe-balance';
 import { supportAddress } from './support';
 import {
   closeSupport,
@@ -827,6 +828,10 @@ export const QUEUE_KINDS = {
       facts,
     }),
     title: ({ summary }) => summary,
+    detail: async ({ sql }, id) =>
+      (await matchedByNow(sql, id))
+        ? [{ heading: 'By now', text: 'Both sides have it. It came late, so you can close this.' }]
+        : [],
     show: ({ side, summary, facts: rows }) => [
       {
         heading: side === 'stripe' ? 'At Stripe, not here' : 'Here, not at Stripe',

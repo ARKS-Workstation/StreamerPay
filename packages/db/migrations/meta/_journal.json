@@ -736,6 +736,13 @@
       "when": 1798291000000,
       "tag": "0210_buyers_forgotten",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1798292000000,
+      "tag": "0211_stripe_balance",
+      "breakpoints": true
     }
   ]
 }

@@ -468,6 +468,32 @@ describe('what Stripe refuses, or does not answer', () => {
   });
 });
 
+describe('what moved on our balance (plan 5.7)', () => {
+  it('comes page by page, the newest first, all of it or from a moment on', async () => {
+    const own = new StripeStandIn({ clock: () => now });
+    await own.listen();
+    try {
+      const early = Array.from({ length: 120 }, (_, i) => own.accountFee(i + 1).id);
+      now = later(24 * 60 * MINUTE);
+      const late = [own.payout(5000), own.accountFee(7)].map(({ id }) => id);
+      const client = stripeClient(own.settings);
+      const read = async (since: Date | null) => {
+        const pages: string[][] = [];
+        for await (const page of client.balanceTransactions(since)) {
+          pages.push(page.map(({ id }) => id));
+        }
+        return pages;
+      };
+      const all = [...early, ...late].reverse();
+      expect(await read(null)).toEqual([all.slice(0, 100), all.slice(100)]);
+      expect(await read(now)).toEqual([[...late].reverse()]);
+      expect(await read(later(48 * 60 * MINUTE))).toEqual([[]]);
+    } finally {
+      await own.close();
+    }
+  });
+});
+
 describe('our webhook, as Stripe has it (plan 3.8)', () => {
   it('says whether each address is switched on, and for which events', async () => {
     const endpoint = standIn.addEndpoint('https://store.example/webhooks/stripe');

@@ -534,3 +534,4 @@ export {
   type OverlayTicket,
   type OverlayToken,
 } from './overlay-tokens';
+export { BALANCE_SUBJECTS, balanceSubject, type BalanceSubject } from './stripe-balance';

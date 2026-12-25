@@ -7,6 +7,7 @@ import type postgres from 'postgres';
 
 import { enqueue, type JobDefinition } from './jobs';
 import { cardFeeJob, paymentSweepJob, stripeEventJob, type PaymentJobDeps } from './payments';
+import { stripeBalanceJob } from './stripe-balance';
 import { stripeEndpointJob } from './stripe-endpoint';
 
 export interface StripeJobDeps {
@@ -51,6 +52,7 @@ export function stripeJobs({
     feeJob,
     stripeEventJob(payments),
     paymentSweepJob(payments),
+    stripeBalanceJob({ sql, stripe }),
     // Stripe delivers to https addresses only; a computer at home gets its events another way.
     ...(origin.startsWith('https://')
       ? [stripeEndpointJob({ stripe, alerter, url: `${origin}/webhooks/stripe` })]

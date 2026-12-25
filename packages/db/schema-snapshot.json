@@ -2559,6 +2559,54 @@
       ],
       "triggers": []
     },
+    "stripe_balance_reads": {
+      "columns": [
+        "id bool not null default true",
+        "read_to timestamptz not null",
+        "finished_at timestamptz not null"
+      ],
+      "constraints": [
+        "stripe_balance_reads_id_check: CHECK (id)",
+        "stripe_balance_reads_pkey: PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX stripe_balance_reads_pkey ON public.stripe_balance_reads USING btree (id)"
+      ],
+      "triggers": []
+    },
+    "stripe_balance_transactions": {
+      "columns": [
+        "id text not null",
+        "type text not null",
+        "reporting_category text not null",
+        "subject text not null",
+        "source_id text",
+        "currency text not null",
+        "exchange_rate numeric",
+        "amount int8 not null",
+        "fee int8 not null",
+        "net int8 not null",
+        "cents int8",
+        "card_fee_cents int8",
+        "created_at timestamptz not null",
+        "stored_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "stripe_balance_transactions_check: CHECK (((card_fee_cents IS NULL) OR (subject = 'payment'::text)))",
+        "stripe_balance_transactions_currency_check: CHECK ((currency ~ '^[a-z]{3}$'::text))",
+        "stripe_balance_transactions_exchange_rate_check: CHECK ((exchange_rate > (0)::numeric))",
+        "stripe_balance_transactions_id_check: CHECK ((id <> ''::text))",
+        "stripe_balance_transactions_pkey: PRIMARY KEY (id)",
+        "stripe_balance_transactions_subject_check: CHECK ((subject = ANY (ARRAY['payment'::text, 'refund'::text, 'dispute'::text, 'account'::text, 'unknown'::text])))",
+        "stripe_balance_transactions_type_check: CHECK ((type <> ''::text))"
+      ],
+      "indexes": [
+        "CREATE INDEX stripe_balance_transactions_created ON public.stripe_balance_transactions USING btree (created_at)",
+        "CREATE UNIQUE INDEX stripe_balance_transactions_pkey ON public.stripe_balance_transactions USING btree (id)",
+        "CREATE INDEX stripe_balance_transactions_source ON public.stripe_balance_transactions USING btree (source_id) WHERE (source_id IS NOT NULL)"
+      ],
+      "triggers": []
+    },
     "stripe_events": {
       "columns": [
         "event_id text not null",
@@ -3239,6 +3287,8 @@
     "sp_app INSERT sign_in_codes(id)",
     "sp_app INSERT stream_followups",
     "sp_app INSERT streams",
+    "sp_app INSERT stripe_balance_reads",
+    "sp_app INSERT stripe_balance_transactions",
     "sp_app INSERT stripe_events",
     "sp_app INSERT support_messages",
     "sp_app INSERT support_threads(began)",
@@ -3346,6 +3396,8 @@
     "sp_app SELECT sign_in_codes",
     "sp_app SELECT stream_followups",
     "sp_app SELECT streams",
+    "sp_app SELECT stripe_balance_reads",
+    "sp_app SELECT stripe_balance_transactions",
     "sp_app SELECT stripe_events",
     "sp_app SELECT support_messages",
     "sp_app SELECT support_threads",
@@ -3549,6 +3601,7 @@
     "sp_app UPDATE stream_followups(done_at)",
     "sp_app UPDATE stream_followups(due_at)",
     "sp_app UPDATE streams",
+    "sp_app UPDATE stripe_balance_reads",
     "sp_app UPDATE stripe_events(processed_at)",
     "sp_app UPDATE support_threads(answered_by)",
     "sp_app UPDATE support_threads(entitlement_id)",
