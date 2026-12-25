@@ -201,7 +201,7 @@ describe('the AI assistant on the site (M2.29)', () => {
     };
     expect(results(1)).toEqual([
       // The day is theirs: half past eleven in the evening in Stockholm.
-      [{ order: 1, game: 'Horror game', day: 'Mar 1, 2027', state: 'paid' }],
+      [{ order: 1, game: 'Horror game', day: 'Mar 1', days_ago: 0, state: 'paid' }],
       [{ game: 'Horror game', copy: 'bought', state: 'works', active_on: '0 of 3 devices' }],
     ]);
     expect(results(2)).toEqual([

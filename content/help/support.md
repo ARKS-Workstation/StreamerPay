@@ -18,6 +18,16 @@ You get an answer sooner if you say:
 
 For a refund you don't have to write. Ask for it in [your library](/library), and you know right away. [Refunds](/help/refunds) says how.
 
+## The AI assistant
+
+> [SEARCH] ai, bot, chatbot, robot, are you human, artificial intelligence, claude, wrong answer, chat history
+
+The assistant on the help pages is an AI, not a person. It answers from these pages. When you're signed in, it can look up your orders, your games and what the refund rules say. It can't refund, cancel or change anything.
+
+It can be wrong. If an answer doesn't match the [Buyer Terms](/terms/buyer), [tell us](/help/contact) and a person looks at it. If you missed a deadline or lost a right because you relied on a wrong answer, we treat you as if you had acted in time.
+
+You can ask for a person at any time. What you asked the assistant goes along, so you don't have to write it again. Leave out names, addresses and card numbers: Anthropic, whose AI it is, gets what you type. The [Privacy Policy](/privacy#s13) says more.
+
 ## If you're not happy with our answer
 
 > [SEARCH] complaint, complain, unfair, disagree, manager, escalate, consumer protection, lawyer, court, sue, dispute with you

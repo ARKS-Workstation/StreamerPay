@@ -200,7 +200,8 @@ export function assistantLookups(
     lookups: {
       orders: async () =>
         (await orders()).map(({ game, at, state }, i) => ({
-          ...{ order: i + 1, game, day: formatDate(at, dates), state },
+          ...{ order: i + 1, game, day: formatDate(at, dates) },
+          ...{ days_ago: Math.floor((now.getTime() - at.getTime()) / 86_400_000), state },
         })),
       games: async () =>
         (await assistantGames(sql, userId)).map(({ game, kind, onHold, devices }) => ({
