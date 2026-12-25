@@ -929,6 +929,20 @@
       ],
       "triggers": []
     },
+    "forgotten_crash_logs": {
+      "columns": [
+        "object_key text not null",
+        "forgotten_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "forgotten_crash_logs_object_key_check: CHECK ((object_key <> ''::text))",
+        "forgotten_crash_logs_pkey: PRIMARY KEY (object_key)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX forgotten_crash_logs_pkey ON public.forgotten_crash_logs USING btree (object_key)"
+      ],
+      "triggers": []
+    },
     "founder_digests": {
       "columns": [
         "week date not null",
@@ -1053,7 +1067,8 @@
       ],
       "indexes": [
         "CREATE INDEX game_events_entitlement ON public.game_events USING btree (entitlement_id, occurred_at)",
-        "CREATE UNIQUE INDEX game_events_pkey ON public.game_events USING btree (event_id)"
+        "CREATE UNIQUE INDEX game_events_pkey ON public.game_events USING btree (event_id)",
+        "CREATE INDEX game_events_received ON public.game_events USING btree (entitlement_id, received_at)"
       ],
       "triggers": []
     },
@@ -2268,7 +2283,8 @@
         "started_at timestamptz not null",
         "ended_at timestamptz",
         "created_at timestamptz not null default now()",
-        "claimed_ahead int4multirange not null default '{}'::int4multirange"
+        "claimed_ahead int4multirange not null default '{}'::int4multirange",
+        "refused_minutes int4 not null default 0"
       ],
       "constraints": [
         "play_sessions_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
@@ -2278,6 +2294,7 @@
         "play_sessions_last_seq_check: CHECK ((last_seq >= 0))",
         "play_sessions_pkey: PRIMARY KEY (session_id)",
         "play_sessions_platform_check: CHECK ((platform = ANY (ARRAY['windows'::text, 'macos'::text])))",
+        "play_sessions_refused_minutes_check: CHECK (((refused_minutes >= 0) AND (refused_minutes <= 10000000)))",
         "play_sessions_version_check: CHECK ((version <> ''::text))"
       ],
       "indexes": [
@@ -2591,12 +2608,20 @@
         "created_at timestamptz not null default now()",
         "hash_checking_at timestamptz",
         "hash_failure text",
-        "hash_failed_at timestamptz"
+        "hash_failed_at timestamptz",
+        "file_tag text",
+        "file_written_at timestamptz",
+        "file_version text",
+        "file_problem text",
+        "file_problem_at timestamptz"
       ],
       "constraints": [
         "releases_channel_check: CHECK ((channel = ANY (ARRAY['stable'::text, 'playtest'::text, 'early'::text])))",
         "releases_check: CHECK (((published_at IS NULL) OR (hash_verified_at IS NOT NULL)))",
         "releases_check1: CHECK (((published_at IS NULL) OR (published_at >= hash_verified_at)))",
+        "releases_file_problem: CHECK (((file_problem IS NULL) = (file_problem_at IS NULL)))",
+        "releases_file_problem_check: CHECK ((file_problem = ANY (ARRAY['changed'::text, 'missing'::text, 'different'::text])))",
+        "releases_file_verified: CHECK (((hash_verified_at IS NOT NULL) OR ((file_problem IS NULL) AND (file_version IS NULL))))",
         "releases_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "releases_game_id_platform_channel_manifest_seq_key: UNIQUE (game_id, platform, channel, manifest_seq)",
         "releases_hash_failure: CHECK (((hash_failure IS NULL) = (hash_failed_at IS NULL)))",
@@ -3390,14 +3415,14 @@
     "forget_closed_creator(uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4aaacca3246332956753a94fd918e46a",
     "forget_downloads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=91f6e9241cc6b44bbc50d9293ef608ef",
     "forget_email_notices(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d466ef52ee95a43a6e19bb7b50167f3b",
-    "forget_gone_games(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=5881d821de6c338371b41a486f9a4d44",
+    "forget_gone_games(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e54d3b022dfea07daffb712247817423",
     "forget_launch_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=61a07dee79a00ff624ff4f90c9604be2",
     "forget_leads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=3216b3ab9b831e70f05d6015db3ac45f",
     "forget_order_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f9c8417bcc87d7a8a53f75c9f3bd5dec",
     "forget_order_traces(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=06ca61c4497d911088971a5275ec8aa1",
     "forget_payment_messages(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=2e4ae0c15f284bbf42123b02e0e70c74",
     "forget_play_sessions(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4a38396f2212435c960e8c68ae6815a7",
-    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=32fb54ce08096a433ac30b5cb9e2aaf6",
+    "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d079f364b852a377b8b7d5113639dae6",
     "forget_queue_items(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b3071be7f9e7915584aa3bb8848813b1",
     "forget_replies(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=47bb734fe5ad0f65bb3ef7ee432f1b08",
     "forget_sightings(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=e2bab3e6903a6377ca9f2e0f6de12dc4",
@@ -3454,7 +3479,7 @@
     "payouts_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=09ac9d9fe719710b9d9a15f1e4447870",
     "payouts_leave_a_draft() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=4a0d8055e679e137439f6218f4f3bac7",
     "payouts_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5740a81721fbad64733fd2cc242a8073",
-    "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f21c099e33fdde48fc2245f7a41f156b",
+    "play_sessions_grow() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=30bde85a5791d6a185236e876f913f06",
     "playtest_copy_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=46a294c3fa3d2bec3e948c6277a28d47",
     "provider_events_payload_only_emptied() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=414a341d27017250ae528483ecc5fb2c",
     "provider_events_processed_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=95a276da12b937cda207ac0912506386",
@@ -3492,6 +3517,7 @@
     "sp_app DELETE device_codes",
     "sp_app DELETE devices",
     "sp_app DELETE eventsub_subscriptions",
+    "sp_app DELETE forgotten_crash_logs",
     "sp_app DELETE live_status",
     "sp_app DELETE message_send_attempts",
     "sp_app DELETE oauth_identities",
@@ -3690,6 +3716,7 @@
     "sp_app SELECT email_preferences",
     "sp_app SELECT entitlements",
     "sp_app SELECT eventsub_subscriptions",
+    "sp_app SELECT forgotten_crash_logs",
     "sp_app SELECT founder_digests",
     "sp_app SELECT founder_queue_items",
     "sp_app SELECT founders",
@@ -3940,6 +3967,7 @@
     "sp_app UPDATE play_sessions(covered)",
     "sp_app UPDATE play_sessions(ended_at)",
     "sp_app UPDATE play_sessions(last_seq)",
+    "sp_app UPDATE play_sessions(refused_minutes)",
     "sp_app UPDATE provider_events(payload)",
     "sp_app UPDATE provider_events(processed_at)",
     "sp_app UPDATE publishers(name)",
@@ -4048,6 +4076,7 @@
     "sp_definer DELETE support_threads",
     "sp_definer DELETE visit_totals",
     "sp_definer INSERT audit_log",
+    "sp_definer INSERT forgotten_crash_logs",
     "sp_definer INSERT order_corrections",
     "sp_definer INSERT referral_voids",
     "sp_definer INSERT referrals",
@@ -4069,6 +4098,7 @@
     "sp_definer SELECT downloads",
     "sp_definer SELECT email_harm",
     "sp_definer SELECT entitlements",
+    "sp_definer SELECT forgotten_crash_logs",
     "sp_definer SELECT founder_queue_items",
     "sp_definer SELECT founders",
     "sp_definer SELECT funnel_events",
@@ -4127,6 +4157,7 @@
     "sp_definer UPDATE referrals(corrected_at)",
     "sp_definer UPDATE referrals(correction_reason)",
     "sp_definer UPDATE referrals(referrer_creator_id)",
+    "sp_definer UPDATE terms_acceptances(install_id)",
     "sp_definer UPDATE terms_acceptances(user_id)"
   ]
 }

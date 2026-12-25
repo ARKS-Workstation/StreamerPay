@@ -84,14 +84,21 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
       registeredAt: new Date('2027-05-03T09:01:00Z'),
       verifiedAt: new Date('2027-05-03T09:05:00Z'),
       failure: null,
+      fileProblem: null,
+      fileVersion: null,
       publishedAt: null,
       live: null,
       versionTaken: false,
+      mendedBy: null,
+      sameFile: null,
       ...where,
     };
   };
-  const live = (version: string, manifestSeq = 6, required = false) => ({
-    live: { id: '019f0000-0000-7000-8000-000000000006', version, manifestSeq, required },
+  const live = (version: string, manifestSeq = 6, required = false, minSupported = '1.0.0') => ({
+    live: {
+      id: '019f0000-0000-7000-8000-000000000006',
+      ...{ version, manifestSeq, required, minSupported },
+    },
   });
   const day = (text: string) => new Date(`${text}T00:00:00Z`);
 
@@ -110,6 +117,7 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
       state: 'waiting',
       published: null,
       refused: null,
+      why: null,
       offer: {
         replaces: null,
         title: 'Publish The horror game 1.3.0?',
@@ -148,6 +156,13 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
     // Its row says something else than what was signed.
     expect(refusal(release({}, { ...failed, required: true }))).toEqual(['not_ours', 'missing']);
     expect(releaseRow(release({}, { required: true }), reader()).ends).toBeNull();
+    // Nobody has to put a build right that a later one takes the place of.
+    const mended = release({}, { ...failed, mendedBy: 9 });
+    expect(refusal(mended, '2028-05-02T09:00:00Z')).toEqual(['mended', 'missing']);
+    expect(releaseRow(mended, reader()).why).toBe(
+      'A later build of 1.3.0 is registered, number 9. That one takes its place.',
+    );
+    expect(releaseRow(release({}, unread), reader()).why).toMatch(/^Its file is being checked/);
   });
 
   it('stands where its channel has got to, whatever is wrong with it', () => {
@@ -162,7 +177,7 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
       state({
         ...own,
         ...published,
-        live: { id: own.id, version: '1.3.0', manifestSeq: 7, required: false },
+        live: { ...live('1.3.0', 7).live, id: own.id },
       }),
     ).toEqual(['live', 'May 4, 2027']);
     expect(state({ ...own, ...published, ...live('1.4.0', 9) })).toEqual([
@@ -210,7 +225,7 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
     ]);
     expect(offer({}, live('1.3.0', 6, true))).toEqual([
       'Stop requiring The horror game 1.3.0?',
-      `${again} It is no longer required: whoever has another version can play on with it.`,
+      `${again} It is no longer required: whoever has 1.0.0 or a later version can play on with it.`,
       'Stop requiring it',
     ]);
     expect(offer({}, live('1.3.0'))).toEqual(['Renew The horror game 1.3.0?', again, 'Renew it']);
@@ -228,6 +243,70 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
     );
   });
 
+  it('says which versions play again that cannot play now, and what else the file is', () => {
+    const says = (change: Partial<NewManifest>, where: Partial<ConsoleRelease>) =>
+      releaseRow(release(change, where), reader()).offer?.says.slice(1);
+    // Only the required one plays now.
+    const notAsNow = 'It is not required, as 1.2.0 is now: whoever has';
+    expect(says({ minSupported: '1.0.0' }, live('1.2.0', 6, true))).toEqual([
+      `${notAsNow} 1.0.0 or a later version can play on with it.`,
+    ]);
+    expect(says({ minSupported: '1.2.0' }, live('1.2.0', 6, true))).toEqual([
+      `${notAsNow} 1.2.0 or a later version can play on with it.`,
+    ]);
+    const lower = 'It lets versions from 1.0.0 on play again. Now the oldest is 1.2.0.';
+    expect(says({}, live('1.2.5', 6, false, '1.2.0'))).toEqual([lower]);
+    expect(says({}, live('1.5.0', 6, false, '1.2.0'))).toEqual([lower]);
+    // No lower than now, or for nobody but its own players.
+    expect(says({ minSupported: '1.2.0' }, live('1.2.5', 6, false, '1.2.0'))).toEqual([]);
+    expect(says({ required: true }, live('1.2.5', 6, false, '1.2.0'))).toHaveLength(1);
+
+    const sameFile = { title: TITLE, platform: 'windows', version: '1.2.9' } as const;
+    expect(says({}, { sameFile })).toEqual([
+      'Players have this very file already, as 1.2.9. If the build still calls itself that, it asks for this update for ever.',
+    ]);
+    expect(says({ required: true }, { sameFile })?.at(-1)).toMatch(
+      /nobody who installs it can play/,
+    );
+    for (const elsewhere of [{ title: 'The cozy game' }, { platform: 'macos' as const }]) {
+      const known = { ...sameFile, ...elsewhere };
+      expect(says({}, { sameFile: known })).toEqual([
+        `Players have this very file already, as ${known.title} 1.2.9 for ${known.platform === 'macos' ? 'macOS' : 'Windows'}. Look whether it is the right one.`,
+      ]);
+    }
+  });
+
+  it('says what has become of the file that players had', () => {
+    const own = release();
+    const out = { publishedAt: day('2027-05-04'), live: { ...live('1.3.0', 7).live, id: own.id } };
+    const seen = (change: Partial<ConsoleRelease>) => {
+      const row = { ...own, ...out, ...change };
+      return [
+        releaseRow(row, reader()).file,
+        liveRow({ ...row, earlier: [] }, reader()).warning,
+      ] as const;
+    };
+    expect(seen({})).toEqual(['checked', null]);
+    const [file, warning] = seen({ fileProblem: 'different' });
+    expect(file).toBe('different');
+    expect(warning).toMatch(
+      /^The bucket has another file in its place\. Nobody can download it\. Send your own copy/,
+    );
+    expect(seen({ fileProblem: 'missing' })[1]).toMatch(
+      /^Its file is gone from the bucket\. Nobody/,
+    );
+    expect(seen({ fileProblem: 'changed' })).toEqual([
+      'unchecked',
+      expect.stringMatching(/Nobody can download it until it is checked again/) as string,
+    ]);
+    // A bucket that keeps versions still has the right one.
+    for (const fileProblem of ['changed', 'missing', 'different'] as const) {
+      expect(seen({ fileProblem, fileVersion: 'v1' })[1]).toMatch(
+        /Players still get the one that was checked\./,
+      );
+    }
+  });
+
   it('replaces the release that the founder was shown', () => {
     expect(releaseRow(release({}, live('1.2.0')), reader()).offer?.replaces).toBe(
       live('1.2.0').live.id,
@@ -239,7 +318,10 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
       liveRow(
         {
           ...release({}, { publishedAt: day('2027-05-04'), ...change }, key),
-          earlier: ['1.2.0', '1.1.0'],
+          earlier: [
+            { version: '1.2.0', keyIds: [current.kid] },
+            { version: '1.1.0', keyIds: [former.kid, current.kid] },
+          ],
         },
         reader(now),
       );
@@ -255,7 +337,11 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
       ends: { day: 'May 2, 2028', state: 'fine' },
       since: 'May 4',
       warning: null,
-      earlier: ['1.2.0', '1.1.0'],
+      // One that a former key signed was made while that key was good.
+      earlier: [
+        { version: '1.2.0', formerKey: false },
+        { version: '1.1.0', formerKey: true },
+      ],
     });
     // Thirty days before the end, and not a moment sooner.
     expect(row('2028-04-02T08:59:59Z').ends?.state).toBe('fine');
@@ -276,13 +362,22 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
   });
 
   it('is changed by a command for the key of the day', () => {
-    const row = { slug: 'horror', platform: 'windows', channel: 'stable' } as const;
+    const row = {
+      slug: 'horror',
+      platform: 'windows',
+      channel: 'stable',
+      version: '1.0.3',
+    } as const;
     const target = '--game horror --platform windows --channel stable';
     const key = '--key release-1a2b3c4d5e6f.private.pem';
     const command = (change: Parameters<typeof releaseCommand>[1]) =>
       releaseCommand(row, change, 'release-1a2b3c4d5e6f');
-    expect(command({ kind: 'renew' })).toBe(`pnpm release-cli renew ${target} ${key}`);
-    expect(command({ kind: 'require' })).toBe(`pnpm release-cli renew ${target} --required ${key}`);
+    expect(command({ kind: 'renew' })).toBe(
+      `pnpm release-cli renew ${target} --version 1.0.3 ${key}`,
+    );
+    expect(command({ kind: 'require' })).toBe(
+      `pnpm release-cli renew ${target} --version 1.0.3 --required ${key}`,
+    );
     expect(command({ kind: 'back', to: '1.0.2', required: false })).toBe(
       `pnpm release-cli rollback ${target} --to 1.0.2 ${key}`,
     );

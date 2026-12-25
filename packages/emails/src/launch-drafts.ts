@@ -31,7 +31,7 @@ export const E3_LAUNCH_DRAFT: VariantText = {
   body: [
     'Hi,',
     '{{game}} is on sale now. Viewers who buy it with a streamer’s code pay {{code_discount}} less, and the streamer gets {{creator_share}} of each sale after sales tax and card fees.',
-    'Sign in with the Twitch or YouTube account you stream from, and you get your own code. You also get a copy of the game to stream, for free.',
+    'Sign in with the Twitch or YouTube account you stream from, and you get your own code. If your channel is at least a month old and active, you also get a copy of the game to stream, for free.',
     'This is our last email unless you sign in or write back.',
   ].join('\n\n'),
 };

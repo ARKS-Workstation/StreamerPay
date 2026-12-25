@@ -222,6 +222,28 @@ describe('downloads (plan 6.5)', () => {
     });
   });
 
+  it('gives nobody a file that is not the one that was checked', async () => {
+    const { entitlementId } = await licence();
+    const current = await release({ version: '1.1.2' });
+    const stored = async (change: Record<string, string | Date | null>) =>
+      db.sql`UPDATE releases SET ${db.sql(change)} WHERE id = ${current.id}`;
+    await stored({ file_problem: 'different', file_problem_at: NOW });
+    // Not that of the release before it either: a game never goes back by itself.
+    expect(await download(entitlementId)).toEqual({ status: 'no_release' });
+    expect(await download(entitlementId, { version: '1.1.2' })).toEqual({ status: 'no_release' });
+    expect(await log(entitlementId)).toEqual([]);
+
+    // A bucket that keeps versions still has the right one, so the link is for that.
+    await stored({ file_version: 'v-1' });
+    signed.length = 0;
+    expect(await download(entitlementId)).toMatchObject({ status: 'given' });
+    expect(signed[0]?.[1]).toMatchObject({ version: 'v-1' });
+    await stored({ file_version: null, file_problem: null, file_problem_at: null });
+    signed.length = 0;
+    expect(await download(entitlementId)).toMatchObject({ status: 'given' });
+    expect(signed[0]?.[1]).not.toHaveProperty('version');
+  });
+
   it('either sees a refund of the same moment, or is in the log before it', async () => {
     const refunded = await licence();
     const [late] = await atOnce(

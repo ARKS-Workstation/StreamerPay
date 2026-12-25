@@ -41,8 +41,18 @@ export const GAME_ERRORS = {
     message: 'This code or token no longer works. Activate the game again.',
     meaning:
       'RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or ' +
-      'belongs to another install. Start a new activation. A licence token the game holds still ' +
-      'lets the player play until it expires.',
+      'belongs to another install. Start a new activation. If the licence token gets ' +
+      '`licence_revoked` as well, the device was removed: let the session that is running finish, ' +
+      'then forget that token too. Otherwise it still lets the player play until it expires.',
+  },
+  refresh_token_reused: {
+    status: 400,
+    message: 'This refresh token was replaced, and the one after it has been used.',
+    meaning:
+      'Another computer goes on with a copy of this install, after a move to a new one or from a ' +
+      'backup, or somebody has stolen the token. The server has removed the device, and with it ' +
+      'every token of both. Let the session that is running finish, then forget the tokens and make ' +
+      'a new install ID for the next activation, so that each computer is a device of its own.',
   },
   licence_required: {
     status: 401,
@@ -65,8 +75,9 @@ export const GAME_ERRORS = {
     status: 401,
     message: 'This licence token was revoked.',
     meaning:
-      'The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a ' +
-      'new activation.',
+      'The device was removed, or the token was withdrawn. Refresh it once. If that fails with ' +
+      '`invalid_grant`, let the session that is running finish, then forget the licence token: the ' +
+      'next start asks for an activation.',
   },
   licence_suspended: {
     status: 403,
@@ -78,7 +89,12 @@ export const GAME_ERRORS = {
   licence_ended: {
     status: 403,
     message: 'This licence has ended.',
-    meaning: 'The copy was refunded, or the licence was withdrawn. There are no new tokens for it.',
+    meaning:
+      'The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who ' +
+      'has another copy of the game goes on with that one. If the refresh gets this answer, let the ' +
+      'session that is running finish, then forget the licence token: the next start asks for an ' +
+      'activation. Keep the refresh token and try it at each start, since a refund can fail, and ' +
+      'then the licence comes back.',
   },
   wrong_game: {
     status: 403,
@@ -91,7 +107,7 @@ export const GAME_ERRORS = {
     meaning:
       'The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the ' +
       '`playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for ' +
-      'it.',
+      'it. After a channel, ask for `stable`.',
   },
   eula_required: {
     status: 403,
@@ -117,7 +133,8 @@ export const GAME_ERRORS = {
     message: 'No such release.',
     meaning:
       'Nothing is published for this platform and channel, or another version has taken the place ' +
-      'of the one asked for. Keep the version that is running, and ask for the manifest again.',
+      'of the one asked for, or its file is being checked again. Keep the version that is running, ' +
+      'and ask for the manifest again.',
   },
   session_not_found: {
     status: 404,

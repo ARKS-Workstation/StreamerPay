@@ -8,6 +8,7 @@ import { openWire } from './wire';
 const world = new MockWorld(await readTestKeys());
 const SCREEN: Screen = {
   ...{ may_play: true, licence: null, eula: null, activation: null, go_online: false },
+  licence_over: false,
   ...{ update: null, opened: [], asks_for_crash_log: false, badge: null },
 };
 

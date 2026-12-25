@@ -59,6 +59,10 @@ export class Badge {
           this.#readWith = claims.jti;
           this.#store.queue.badge = answer.body;
           this.#store.save();
+        } else if (!answer.again && answer.code !== 'licence_suspended') {
+          // The streamer has left, and their badge goes with that (Creator Terms 30.3).
+          this.#store.queue.badge = null;
+          this.#store.save();
         }
         return answer;
       });

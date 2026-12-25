@@ -1,4 +1,4 @@
-import { LICENCE_TOKEN_DAYS, REFRESH_TOKEN_DAYS } from '@sp/config';
+import { LICENCE_TOKEN_DAYS, MAX_ACTIVE_DEVICES, REFRESH_TOKEN_DAYS } from '@sp/config';
 import { newOpaqueToken, readOpaqueToken, sameHash, uuidv7 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -12,13 +12,20 @@ import type { entitlements } from './schema/commerce';
  *
  * A refresh token goes on working until one that came after it is used. So a game that never got
  * its answer asks again, and two refreshes at once both succeed. Using a token after that means
- * there are two copies of it, one of them stolen, and nobody can tell which: every token of the
- * device ends, and the game has to be activated again.
+ * there are two copies of it, on two computers or with a thief, and nobody can tell which is which:
+ * the device is removed, every token of it ends, and the game has to be activated again.
  *
- * Locks are taken in the order of `activation.ts`: the code, the licence, the device. Everything
- * here that writes a device's tokens holds the device.
+ * Locks are taken in the order of `activation.ts`: the code, a person's licences by their IDs, the
+ * device. Everything here that writes a device's tokens holds the device.
  */
 export type LicenceKind = typeof entitlements.$inferSelect.kind;
+
+/**
+ * Which copy a person's device goes by who has more than one. A playtest copy comes first: it is
+ * there only while the playtest runs, its builds go to no other copy, and it ends with them. A
+ * creator's shows the badge, and a bought one counts playtime for a refund.
+ */
+export const LICENCE_ORDER: readonly LicenceKind[] = ['playtest', 'creator', 'purchase', 'review'];
 
 /** What the api signs into a licence token, and the refresh token that goes with it. */
 export interface GivenLicence {
@@ -43,7 +50,7 @@ export type LicenceResult =
   | { status: 'suspended' }
   /** Not a token of this install, or one that has ended: the game has to be activated again. */
   | { status: 'refused' }
-  /** A replaced refresh token was used, so every token of the device has ended. */
+  /** A replaced refresh token was used, so the device was removed with every token of it. */
   | { status: 'stolen'; deviceId: string };
 
 /**
@@ -70,7 +77,10 @@ export async function giveFirstLicence(
   return { status: 'given', licence: await give(tx, licence, device, keyId, now) };
 }
 
-/** Exchanges a refresh token for the next licence and refresh token. */
+/**
+ * Exchanges a refresh token for the next licence and refresh token. When the device's own copy has
+ * ended, it goes on under another one that its owner has, if there is one with a free place.
+ */
 export async function refreshLicence(
   tx: postgres.TransactionSql,
   { refreshToken, installId }: { refreshToken: string; installId: string },
@@ -96,7 +106,8 @@ export async function refreshLicence(
   }
 
   const licence = await lockLicence(tx, found.entitlement_id);
-  if (licence.status === 'revoked') return { status: 'ended' };
+  // Held before the device is, in the order in which an approval holds them.
+  const others = licence.status === 'revoked' ? await lockOthers(tx, licence) : [];
   const [device] = await tx<Device[]>`
     SELECT id, install_id, entitlement_id, removed_at FROM devices
     WHERE id = ${found.device_id}
@@ -118,9 +129,20 @@ export async function refreshLicence(
   if (token.revoked_at || now >= token.expires_at) return { status: 'refused' };
   if (token.superseded_at) {
     await endTokens(tx, device, now);
+    // Whoever activates it next takes a place, so this one must not be kept for nobody.
+    await tx`UPDATE devices SET removed_at = GREATEST(${now}, first_seen) WHERE id = ${device.id}`;
     return { status: 'stolen', deviceId: device.id };
   }
   if (licence.status === 'suspended') return { status: 'suspended' };
+  if (licence.status === 'revoked') {
+    const other = await freePlace(tx, others, device);
+    if (!other) return { status: 'ended' };
+    await moveDevice(tx, device, other);
+    return {
+      status: 'given',
+      licence: await give(tx, other, { ...device, entitlement_id: other.id }, keyId, now),
+    };
+  }
 
   if (!token.used_at) {
     await tx`UPDATE refresh_tokens SET used_at = ${now} WHERE id = ${presented.id}`;
@@ -132,6 +154,61 @@ export async function refreshLicence(
     `;
   }
   return { status: 'given', licence: await give(tx, licence, device, keyId, now) };
+}
+
+/**
+ * The other copies of the same game that the holder of a licence has and that work: a bought one
+ * beside a creator's, or a creator's beside that of a playtest that is over.
+ */
+async function lockOthers(tx: postgres.TransactionSql, licence: Licence): Promise<Licence[]> {
+  return tx<Licence[]>`
+    SELECT e.id, e.status, e.kind, g.slug AS game
+    FROM entitlements ended
+    JOIN entitlements e ON e.user_id = ended.user_id AND e.game_id = ended.game_id
+    JOIN games g ON g.id = e.game_id
+    WHERE ended.id = ${licence.id} AND e.id <> ended.id AND e.status = 'active'
+    ORDER BY e.id
+    FOR NO KEY UPDATE OF e
+  `;
+}
+
+/** The first of these copies, by LICENCE_ORDER, that has a place for one more device. */
+async function freePlace(
+  tx: postgres.TransactionSql,
+  licences: readonly Licence[],
+  device: Device,
+): Promise<Licence | undefined> {
+  const used = await tx<{ id: string; devices: number }[]>`
+    SELECT entitlement_id AS id, count(*)::int AS devices FROM devices
+    WHERE entitlement_id = ANY (${licences.map(({ id }) => id)}::uuid[])
+      AND removed_at IS NULL AND install_id <> ${device.install_id}
+    GROUP BY entitlement_id
+  `;
+  const full = new Set(
+    used.filter(({ devices }) => devices >= MAX_ACTIVE_DEVICES).map(({ id }) => id),
+  );
+  return licences
+    .filter(({ id }) => !full.has(id))
+    .sort((a, b) => LICENCE_ORDER.indexOf(a.kind) - LICENCE_ORDER.indexOf(b.kind))[0];
+}
+
+/**
+ * Lets a device go on under another copy of its owner's. Its old tokens end with that (0042). The
+ * licence agreement that was accepted on it holds for this copy as well.
+ */
+async function moveDevice(
+  tx: postgres.TransactionSql,
+  device: Device,
+  { id }: Licence,
+): Promise<void> {
+  await tx`UPDATE devices SET entitlement_id = ${id} WHERE id = ${device.id}`;
+  await tx`
+    INSERT INTO terms_acceptances (user_id, document, version, accepted_at, entitlement_id,
+                                   install_id)
+    SELECT user_id, document, version, accepted_at, ${id}, install_id FROM terms_acceptances
+    WHERE entitlement_id = ${device.entitlement_id} AND install_id = ${device.install_id}
+    ON CONFLICT (user_id, document, version, entitlement_id, install_id) DO NOTHING
+  `;
 }
 
 interface Licence {

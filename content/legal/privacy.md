@@ -440,7 +440,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **16.2** While you play, the Game sends a signal every 60 seconds. We mark that minute as played. If two devices play in the same minute, it counts once.
 
-**16.3** We accept offline playtime only for the time your offline licence was valid, and never more than the time that really passed.
+**16.3** We accept offline playtime only for the time your offline licence was valid, and never more than the time that really passed. If a device sends us more, for example because its clock is wrong, we keep how many minutes that were. They are not playtime, but a person may have to look at them when you ask for a refund.
 
 **16.4** A crash log is the text file that the Game writes while it runs. If the Game stopped without closing properly, it asks you the next time you start it if it may send the last log. We do not collect memory dumps.
 

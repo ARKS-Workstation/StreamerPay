@@ -8,7 +8,7 @@ import { LiveReleases, RegisteredReleases } from '../../../../console-ui/release
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
 import { readerDateContext } from '../../../../lib/reader';
-import { liveRow, RELEASE_REFUSED, releaseRow } from '../../../../lib/release-view';
+import { liveRow, releaseRow } from '../../../../lib/release-view';
 import { webReleaseKeys } from '../../../../lib/releases';
 
 export const metadata: Metadata = { title: 'Releases · Console · StreamerPay' };
@@ -64,10 +64,7 @@ export default async function ReleasesPage({
         <p className={`t-body-sm ${styles.muted}`}>
           A release can go out once its file was found to be the one that was signed.
         </p>
-        <RegisteredReleases
-          rows={shown.map((release) => releaseRow(release, reader))}
-          refusals={RELEASE_REFUSED}
-        />
+        <RegisteredReleases rows={shown.map((release) => releaseRow(release, reader))} />
         <nav className={styles.pager} aria-label="Pages">
           {before ? (
             <Link href="/console/releases" className="sp-tap">

@@ -22,6 +22,7 @@ import {
   loadReleaseKeys,
   ManifestError,
   manifestObjectKey,
+  oldestPlaying,
   signManifest,
   verifyManifest,
   type ListedRelease,
@@ -41,6 +42,11 @@ import type { Terminal } from './terminal';
  * server ever has. The build goes to the private `builds` bucket and the release into the console,
  * where it waits: the stored file is checked, and then a founder publishes it. Players see nothing
  * before that.
+ *
+ * The key signs nothing on the console's word alone. What was signed so far is read from the
+ * manifests themselves, those in the bucket too, and which of them players have is something that
+ * only the console can say. So before anything is signed, the person sees what it is and how it
+ * differs, and names the version.
  */
 
 /** What the commands use besides the terminal, so that tests can stand in for it. */
@@ -67,11 +73,13 @@ export interface PublishInput extends ReleaseTarget {
   build: string;
   notes: string;
   key: string;
-  /** As the release before it has it, if not given. */
+  /** The oldest that plays under the release before it, if not given. */
   minSupported?: string | undefined;
   required: boolean;
   /** Sends the file even if the bucket has it. */
   uploadAgain: boolean;
+  /** Players may have this very file already, under another version. */
+  sameFile: boolean;
 }
 
 export interface RollbackInput extends ReleaseTarget {
@@ -80,11 +88,20 @@ export interface RollbackInput extends ReleaseTarget {
   key: string;
   /** The older release's own notes, if not given. */
   notes?: string | undefined;
+  /** No older than what plays now, if not given. */
+  minSupported?: string | undefined;
+  /** The person's own copy of the build, to be sent again. */
+  build?: string | undefined;
   required: boolean;
+  /** The build may be from before the release key was changed, and then it trusts the old one. */
+  trustFormerKey: boolean;
 }
 
 export interface RenewInput extends ReleaseTarget {
+  /** The version that players have, as the person knows it. */
+  version: string;
   key: string;
+  build?: string | undefined;
   /** Has everyone update to it now. Without it, that stays as it is. */
   required: boolean;
 }
@@ -112,18 +129,28 @@ export async function publish(
   written(draft, 1, tools.clock());
 
   const desk = await openDesk(input, terminal, tools);
-  const current = desk.published();
-  if (!input.minSupported && current) draft.minSupported = current.manifest.min_supported;
-  if (current && compareVersions(input.version, current.manifest.version) < 0) {
+  const live = desk.published()?.manifest;
+  if (live && compareVersions(input.version, live.version) < 0) {
     throw new CommandError(
-      `Players already have ${current.manifest.version}. Give this build a higher version, or go ` +
+      `Players already have ${live.version}. Give this build a higher version, or go ` +
         'back to an older one with `release-cli rollback`.',
     );
   }
+  if (live && !input.minSupported) {
+    const left = desk
+      .had()
+      .find(({ manifest }) => compareVersions(manifest.version, live.version) > 0);
+    if (live.required && !input.required && left) {
+      throw new CommandError(
+        `Players had to go back to ${live.version} from ${left.manifest.version}, and that one must ` +
+          'not play again by accident. Say what may play: with --required only this build, or name ' +
+          'the oldest version with --min-supported.',
+      );
+    }
+    draft.minSupported = oldestPlaying(live);
+  }
 
-  terminal.say(`Reading ${basename(build)} (${inWords(size)})`);
-  draft.sha256 = await hashOf(build, percent(size, terminal), tools.stop);
-  terminal.say('\n');
+  draft.sha256 = await hashOf(build, size, terminal, tools.stop);
   const taken = desk.releases.find(
     ({ manifest, publishedAt }) =>
       publishedAt &&
@@ -136,28 +163,30 @@ export async function publish(
         'new version.',
     );
   }
+  const known = desk.releases.find(
+    ({ manifest, publishedAt }) =>
+      publishedAt &&
+      manifest.sha256 === draft.sha256 &&
+      compareVersions(manifest.version, input.version) !== 0,
+  );
+  if (known && !input.sameFile) {
+    throw new CommandError(
+      `Players have this very file already, as ${known.manifest.version}. A game goes by the version ` +
+        `that is built into it, so it would ask for ${input.version} for ever. Build it again with ` +
+        `its new version. If this build does call itself ${input.version}, and ` +
+        `${known.manifest.version} was the mistake, add --same-file.`,
+    );
+  }
 
   const objectKey = buildObjectKey(draft, type);
-  // What is in the bucket under this name has been read, and is another file.
-  const spoilt = desk.releases.some(
-    (release) => release.objectKey === objectKey && release.failure === 'different',
-  );
   await desk.release(draft, objectKey, async () => {
-    if (spoilt) terminal.say('The bucket has a wrong file for this build, so it is replaced.\n');
-    else if (!input.uploadAgain && (await inBucket(desk.storage.sizeOf(objectKey))) === size) {
+    if (desk.spoilt(objectKey)) {
+      terminal.say('The bucket has a wrong file for this build, so it is replaced.\n');
+    } else if (!input.uploadAgain && (await inBucket(desk.storage.sizeOf(objectKey))) === size) {
       terminal.say('The bucket has this build already. --upload-again sends it once more.\n');
       return;
     }
-    terminal.say(`Uploading ${inWords(size)}`);
-    await inBucket(
-      desk.storage.putLargeFile(objectKey, build, {
-        sha256: draft.sha256,
-        contentType: 'application/octet-stream',
-        onProgress: percent(size, terminal),
-        ...(tools.stop ? { signal: tools.stop } : {}),
-      }),
-    );
-    terminal.say('\n');
+    await send(desk.storage, objectKey, { file: build, ...draft }, terminal, tools.stop);
   });
 }
 
@@ -168,9 +197,7 @@ export async function rollback(
 ): Promise<void> {
   const notes = input.notes && (await readNotes(resolve(terminal.cwd, input.notes)));
   const desk = await openDesk(input, terminal, tools);
-  const had = desk.releases.filter(
-    ({ manifest, publishedAt }) => publishedAt && manifest.channel === input.channel,
-  );
+  const had = desk.had();
   const older = had.find(({ manifest }) => manifest.version === input.to);
   if (!older) {
     const versions = [...new Set(had.map(({ manifest }) => manifest.version))];
@@ -179,13 +206,29 @@ export async function rollback(
         (versions.length > 0 ? `They had ${versions.join(', ')}.` : 'They had nothing yet.'),
     );
   }
-  if (desk.published()?.manifest.sha256 === older.manifest.sha256) {
+  const live = desk.published()?.manifest;
+  const { version, sha256, min_supported } = older.manifest;
+  // The same file under another version is another release: one of the two versions was a mistake.
+  if (live?.sha256 === sha256 && live.version === version) {
     throw new CommandError(
       `${input.to} is what players have now. \`release-cli renew\` signs it once more.`,
     );
   }
-  await releaseAgain(desk, older, {
+  const formerKey = desk.releases.find(
+    ({ manifest, keyId }) => manifest.sha256 === sha256 && !tools.keys.signing.has(keyId),
+  )?.keyId;
+  if (formerKey && !input.trustFormerKey) {
+    throw new CommandError(
+      `The build of ${version} is from before the release key was changed: it still takes updates ` +
+        `that ${formerKey} signed. If somebody else may have that key, do not go back to it. Mend ` +
+        'the build, and publish it as a new version. If nobody can have it, add --trust-former-key.',
+    );
+  }
+  // Whatever cannot play now cannot play afterwards either, but for the build itself.
+  const oldest = live ? higher(min_supported, oldestPlaying(live)) : min_supported;
+  await releaseAgain(desk, older, input, terminal, tools, {
     required: input.required,
+    minSupported: input.minSupported ?? (compareVersions(oldest, version) > 0 ? version : oldest),
     notes: notes || older.manifest.notes,
   });
 }
@@ -200,55 +243,111 @@ export async function renew(
   tools: ReleaseTools,
 ): Promise<void> {
   const desk = await openDesk(input, terminal, tools);
-  const current = desk.published();
-  if (!current) {
+  const live = desk.published();
+  if (!live) {
     throw new CommandError(
       `Players have nothing in ${input.channel} yet. Start with \`release-cli publish\`.`,
     );
   }
-  const { required, notes } = current.manifest;
-  await releaseAgain(desk, current, { required: required || input.required, notes });
+  const { version, required, notes, min_supported: minSupported } = live.manifest;
+  if (version !== input.version) {
+    throw new CommandError(
+      `Players have ${version} in ${input.channel} now, and not ${input.version}, as the console ` +
+        'says. Look at its Releases page before you sign anything.',
+    );
+  }
+  const change = { required: required || input.required, notes, minSupported };
+  await releaseAgain(desk, live, input, terminal, tools, change);
 }
 
-/** Releases a build that is in the bucket already. */
+/** Releases a build again that was released before. It is in the bucket, or the person has it. */
 async function releaseAgain(
   desk: Desk,
   { manifest, objectKey }: OurRelease,
-  change: Pick<Draft, 'required' | 'notes'>,
+  { build }: { build?: string | undefined },
+  terminal: Terminal,
+  tools: ReleaseTools,
+  change: Pick<Draft, 'required' | 'notes' | 'minSupported'>,
 ): Promise<void> {
-  if ((await inBucket(desk.storage.sizeOf(objectKey))) !== manifest.size) {
+  const { version, size, sha256 } = manifest;
+  const file = build && resolve(terminal.cwd, build);
+  if (file) {
+    const own = await checkBuild(file, manifest.platform);
+    if (own.size !== size || (await hashOf(file, size, terminal, tools.stop)) !== sha256) {
+      throw new CommandError(`${file} is not the build of ${version} that players had.`);
+    }
+  } else if (desk.spoilt(objectKey)) {
     throw new CommandError(
-      `The bucket no longer has the build of ${manifest.version}. Publish it again from your own ` +
-        'copy, with a new version.',
+      `The bucket has another file in place of the build of ${version}. Send your own copy of it ` +
+        'with --build, and replace the key that writes to the bucket: somebody else may have it.',
+    );
+  } else if ((await inBucket(desk.storage.sizeOf(objectKey))) !== size) {
+    throw new CommandError(
+      `The bucket no longer has the build of ${version}. Send your own copy of it with --build. If ` +
+        'there is none, the game has to be built again, with a new version.',
     );
   }
   await desk.release(
-    {
-      ...targetOf(manifest),
-      version: manifest.version,
-      minSupported: manifest.min_supported,
-      size: manifest.size,
-      sha256: manifest.sha256,
-      ...change,
-    },
+    { ...targetOf(manifest), version, size, sha256, ...change },
     objectKey,
+    file
+      ? () => send(desk.storage, objectKey, { file, size, sha256 }, terminal, tools.stop)
+      : undefined,
   );
 }
 
-/** A release that one of our own keys signed. */
-interface OurRelease extends Pick<ListedRelease, 'objectKey' | 'failure' | 'publishedAt'> {
-  manifest: ReleaseManifest;
+/** Sends a build to the bucket, in place of whatever is under its key. */
+async function send(
+  storage: ObjectStorage,
+  objectKey: string,
+  { file, size, sha256 }: { file: string; size: number; sha256: string },
+  terminal: Terminal,
+  stop: AbortSignal | undefined,
+): Promise<void> {
+  terminal.say(`Uploading ${inWords(size)}`);
+  await inBucket(
+    storage.putLargeFile(objectKey, file, {
+      sha256,
+      contentType: 'application/octet-stream',
+      onProgress: percent(size, terminal),
+      ...(stop ? { signal: stop } : {}),
+    }),
+  );
+  terminal.say('\n');
 }
+
+const higher = (a: string, b: string): string => (compareVersions(a, b) < 0 ? b : a);
+
+/** A manifest that one of our own keys signed. */
+interface OurManifest {
+  manifest: ReleaseManifest;
+  keyId: string;
+}
+
+/** One that the console lists, with what it says of it. */
+interface OurRelease
+  extends OurManifest, Pick<ListedRelease, 'objectKey' | 'failure' | 'publishedAt'> {}
 
 /** All it takes to release something: the key, the bucket and the console. */
 interface Desk {
   storage: ObjectStorage;
-  /** Every release of the game on the platform, the highest sequence first. */
+  /** Every release of the game on the platform that the console lists, the newest first. */
   releases: OurRelease[];
-  /** What players of the channel have now, if anything. */
+  /** What players of the channel have now and had before, as the console says. */
+  had(): OurRelease[];
   published(): OurRelease | undefined;
+  /** The bucket has a file under this key that was found to be another one. */
+  spoilt(objectKey: string): boolean;
   /** Signs the next manifest of the channel, runs `before`, and registers the release. */
   release(draft: Draft, objectKey: string, before?: () => Promise<void>): Promise<void>;
+}
+
+/** What there is to know before something is signed. */
+interface Known {
+  /** As the console lists them, of every channel. */
+  releases: OurRelease[];
+  /** What our keys signed for the channel, the highest number first. */
+  signed: (OurManifest & { listed: boolean })[];
 }
 
 async function openDesk(
@@ -270,13 +369,31 @@ async function openDesk(
     pause: tools.pause,
     stop: tools.stop,
   });
-  let releases = await readReleases(console, target, key.kid, tools.keys);
-  const ofChannel = () => releases.filter(({ manifest }) => manifest.channel === target.channel);
+  const look = async (kid: string): Promise<Known> => {
+    const releases = await readReleases(console, target, kid, tools.keys);
+    const listed = releases.filter(({ manifest }) => manifest.channel === target.channel);
+    const stored = await readStored(storage, target, listed, tools.keys, terminal);
+    const signed = [
+      ...stored.map((one) => ({ ...one, listed: false })),
+      ...listed.map((one) => ({ ...one, listed: true })),
+    ];
+    checkNumbers(signed.map(({ manifest }) => manifest.manifest_seq));
+    return { releases, signed };
+  };
+  let known = await look(key.kid);
+  const had = () =>
+    known.releases.filter(
+      ({ manifest, publishedAt }) => publishedAt && manifest.channel === target.channel,
+    );
 
   /** Signs once. The key is not kept while a build uploads; another signature asks for it again. */
   const sign = async (draft: Draft): Promise<SignedManifest> => {
-    const [newest] = ofChannel();
-    const bytes = written(draft, (newest?.manifest.manifest_seq ?? 0) + 1, tools.clock());
+    const bytes = written(draft, (known.signed[0]?.manifest.manifest_seq ?? 0) + 1, tools.clock());
+    terminal.say(restate(bytes, had()[0], known.signed));
+    const typed = await terminal.ask('Type the version that players should get, to sign this: ');
+    if (typed.trim() !== draft.version) {
+      throw new CommandError(`That is not ${draft.version}. Nothing was signed, and nothing sent.`);
+    }
     const signed = signManifest(bytes, key ?? (await openKey()));
     key = null;
     return signed;
@@ -284,8 +401,13 @@ async function openDesk(
 
   return {
     storage,
-    releases,
-    published: () => ofChannel().find(({ publishedAt }) => publishedAt),
+    releases: known.releases,
+    had,
+    published: () => had()[0],
+    spoilt: (objectKey) =>
+      known.releases.some(
+        (release) => release.objectKey === objectKey && release.failure === 'different',
+      ),
     async release(draft, objectKey, before) {
       let signed = await sign(draft);
       await before?.();
@@ -299,7 +421,7 @@ async function openDesk(
           }),
         );
         if (await console.register({ signed, objectKey })) {
-          summary(manifest, signed, terminal);
+          terminal.out(`${described(manifest)}  Signed with       ${signed.key_id}\n`);
           terminal.say(
             '\nRegistered. The stored file is checked next, which takes a few minutes. Players ' +
               `see nothing until you publish it at ${env.PUBLIC_ORIGIN}/console/releases.\n`,
@@ -309,7 +431,7 @@ async function openDesk(
         terminal.say(
           'Another release came first, so this one is signed again with a new number.\n',
         );
-        releases = await readReleases(console, target, signed.key_id, tools.keys);
+        known = await look(signed.key_id);
         signed = await sign(draft);
       }
     },
@@ -351,9 +473,9 @@ async function openReleaseKey(
 }
 
 /**
- * The releases there are. The next sequence, and the hash of a build to go back to, come from what
- * our own keys signed, never from the console's word for it: whoever takes over the server must not
- * get anything signed that would harm the players.
+ * The releases there are, as the console lists them. The next sequence, and the hash of a build to go
+ * back to, come from what our own keys signed, never from the console's word for it: whoever takes
+ * over the server must not get anything signed that would harm the players.
  */
 async function readReleases(
   console: ReleaseConsole,
@@ -387,8 +509,119 @@ function ours(release: ListedRelease, target: ReleaseTarget, keys: ReleaseKeys):
         'repository. If it says so again, stop here and look at the audit log.',
     );
   }
-  const { objectKey, failure, publishedAt } = release;
-  return { manifest: verdict.manifest, objectKey, failure, publishedAt };
+  const { objectKey, failure, publishedAt, signed } = release;
+  return { manifest: verdict.manifest, keyId: signed.key_id, objectKey, failure, publishedAt };
+}
+
+/** Larger than any manifest in base64, with its signature. */
+const MANIFEST_BYTES = 131_072;
+
+/**
+ * The manifests of a channel that the bucket has and the console does not list, the highest number
+ * first. Each one is stored there before it is registered, and players may have seen it: a console
+ * whose database was restored from a backup has forgotten the last ones. A file that none of our keys
+ * signed counts for nothing, or whoever writes to the bucket could use the numbers up.
+ */
+async function readStored(
+  storage: ObjectStorage,
+  { game, platform, channel }: ReleaseTarget,
+  [newest]: readonly OurRelease[],
+  keys: ReleaseKeys,
+  terminal: Terminal,
+): Promise<OurManifest[]> {
+  const folder = `manifests/${game}/${platform}/${channel}/`;
+  const after = newest?.manifest.manifest_seq ?? 0;
+  const found: OurManifest[] = [];
+  let foreign = 0;
+  for (const { key, size } of await inBucket(storage.list(folder))) {
+    const [, number] = /^(\d{1,16})-[0-9a-f]{12}\.json$/.exec(key.slice(folder.length)) ?? [];
+    if (number === undefined || Number(number) <= after) continue;
+    const signed =
+      size > MANIFEST_BYTES ? null : parseJson((await inBucket(storage.get(key))).toString('utf8'));
+    const verdict = verifyManifest(signed, keys.known);
+    if (verdict.ok && manifestObjectKey(verdict.manifest, signed as SignedManifest) === key) {
+      found.push({ manifest: verdict.manifest, keyId: (signed as SignedManifest).key_id });
+    } else {
+      foreign += 1;
+    }
+  }
+  if (foreign > 0) {
+    terminal.say(
+      `The bucket has ${foreign === 1 ? 'a manifest' : `${foreign} manifests`} for this channel that ` +
+        'none of our release keys signed. It counts for nothing here, but somebody else may have the ' +
+        'key that writes to the bucket: replace it.\n',
+    );
+  }
+  return found.sort((a, b) => b.manifest.manifest_seq - a.manifest.manifest_seq);
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Each release takes the next number, so there is never a gap like this. */
+const GAP = 1000;
+/** The console lists at most so many of a channel, the newest. */
+const LISTED = 100;
+
+/**
+ * Stops at a number that no release of ours can have. A game takes no lower one afterwards, so
+ * signing the next one after it would be the end of all updates. Our former keys count here, and one
+ * of those may be in other hands. `numbers` begins with the highest.
+ */
+function checkNumbers(numbers: readonly number[]): void {
+  const whole = numbers.length < LISTED ? [...numbers, 0] : numbers;
+  for (const [i, before] of whole.slice(1).entries()) {
+    const number = whole[i] ?? 0;
+    if (number - before <= GAP) continue;
+    throw new CommandError(
+      `A release has number ${number}, and the one before it number ${before}. No release of ours ` +
+        'has such a number. Stop here, and look at the audit log and the bucket: somebody else may ' +
+        'have a release key.',
+    );
+  }
+}
+
+/**
+ * What is about to be signed, how it differs from what players have, and what our keys signed last.
+ * What players have is the console's word, so whatever speaks against it is said here as well.
+ */
+function restate(bytes: Buffer, live: OurRelease | undefined, signed: Known['signed']): string {
+  const next = JSON.parse(bytes.toString('utf8')) as ReleaseManifest;
+  const lines = ['\nThis is about to be signed.', described(next, live?.manifest)];
+  const name = ({ version, manifest_seq, issued_at }: ReleaseManifest) =>
+    `${version}, number ${manifest_seq}, signed on ${issued_at.slice(0, 10)}`;
+  lines.push(
+    live
+      ? `Players have ${name(live.manifest)}. That is what the console says.`
+      : 'Players have nothing in this channel yet. That is what the console says.',
+  );
+  const [last] = signed;
+  if (last && last.manifest.manifest_seq !== live?.manifest.manifest_seq) {
+    lines.push(`The last one that our keys signed is ${name(last.manifest)}.`);
+  }
+  if (last?.listed === false) {
+    lines.push(
+      'The console does not know that one. Either it was never registered, or the console has lost ' +
+        'it: see "Restoring a backup" in docs/db.md.',
+    );
+  }
+  const newest = signed.reduce<OurManifest | null>(
+    (best, one) =>
+      best && compareVersions(best.manifest.version, one.manifest.version) >= 0 ? best : one,
+    null,
+  );
+  if (newest && compareVersions(next.version, newest.manifest.version) < 0) {
+    lines.push(
+      `It is an OLDER version than ${name(newest.manifest)}.` +
+        (next.required ? ' Whoever has that one cannot play until they have gone back.' : ''),
+    );
+  }
+  return `${lines.join('\n')}\n`;
 }
 
 function targetOf({ game, platform, channel }: ReleaseTarget): ReleaseTarget {
@@ -442,9 +675,12 @@ async function readNotes(file: string): Promise<string> {
 
 async function hashOf(
   file: string,
-  progress: (bytes: number) => void,
+  size: number,
+  terminal: Terminal,
   stop: AbortSignal | undefined,
 ): Promise<string> {
+  terminal.say(`Reading ${basename(file)} (${inWords(size)})`);
+  const progress = percent(size, terminal);
   const hash = createHash('sha256');
   let read = 0;
   for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) {
@@ -454,6 +690,7 @@ async function hashOf(
     read += bytes.length;
     progress(read);
   }
+  terminal.say('\n');
   return hash.digest('hex');
 }
 
@@ -472,18 +709,23 @@ async function inBucket<Result>(work: Promise<Result>): Promise<Result> {
   }
 }
 
-function summary(manifest: ReleaseManifest, signed: SignedManifest, terminal: Terminal): void {
+/** A manifest in lines, each with what players have now where that is something else. */
+function described(manifest: ReleaseManifest, live?: ReleaseManifest): string {
   const { game, version, platform, channel } = manifest;
-  terminal.out(`${game} ${version} for ${platform}, ${channel}\n`);
-  terminal.out(`  Number            ${manifest.manifest_seq}\n`);
-  terminal.out(`  SHA-256           ${manifest.sha256}\n`);
-  terminal.out(`  Size              ${inWords(manifest.size)}\n`);
-  terminal.out(`  Oldest supported  ${manifest.min_supported}\n`);
-  terminal.out(
-    `  Update now        ${manifest.required ? 'yes, everyone' : 'no, when they like'}\n`,
-  );
-  terminal.out(`  Good until        ${manifest.expires_at.slice(0, 10)}\n`);
-  terminal.out(`  Signed with       ${signed.key_id}\n`);
+  const line = (name: string, say: (one: ReleaseManifest) => string): string => {
+    const [now, before] = [say(manifest), live && say(live)];
+    const change = before === undefined || before === now ? '' : ` (now ${before})`;
+    return `  ${name.padEnd(16)}  ${now}${change}\n`;
+  };
+  return [
+    `${game} ${version} for ${platform}, ${channel}\n`,
+    line('Number', ({ manifest_seq }) => String(manifest_seq)),
+    line('SHA-256', ({ sha256 }) => sha256),
+    line('Size', ({ size }) => inWords(size)),
+    line('Oldest supported', oldestPlaying),
+    line('Update now', ({ required }) => (required ? 'yes, everyone' : 'no, when they like')),
+    line('Good until', ({ expires_at }) => expires_at.slice(0, 10)),
+  ].join('');
 }
 
 const inWords = (bytes: number): string =>

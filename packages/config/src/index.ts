@@ -143,8 +143,8 @@ export {
 } from './retention';
 export { SHORT_MAX_SECONDS } from './youtube';
 export { BUILDS_AT_CDN } from './game-api';
-export { DOWNLOADS_PER_LICENCE } from './rate-limits';
-export { FULL_TIER } from './creator-tiers';
+export { CHAPTER_EVENTS_PER_LICENCE, DOWNLOADS_PER_LICENCE } from './rate-limits';
+export { CREATOR_COPIES_FOR, FULL_TIER } from './creator-tiers';
 export { LINK_EVIDENCE } from './link-evidence';
 export { PLAY_EVIDENCE } from './play-evidence';
 export { TOP_FIT } from './top-fit';
@@ -205,3 +205,4 @@ export {
 export { OWN_PURCHASES_AGAIN, REFUND_RATE, TYPED_FAR } from './fraud-rules';
 export { RECAP } from './recap';
 export { AI_PRICES, ASSISTANT } from './assistant';
+export { SHARED_COPY_DEVICES } from './game-api';

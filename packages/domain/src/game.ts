@@ -8,6 +8,7 @@ export {
   buildManifest,
   compareVersions,
   ManifestError,
+  oldestPlaying,
   signManifest,
   verifyManifest,
   type ManifestRefusal,

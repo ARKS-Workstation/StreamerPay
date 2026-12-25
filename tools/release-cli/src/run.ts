@@ -26,17 +26,23 @@ const USAGE = `Usage: pnpm release-cli <command>
 
   publish --game <game> --platform windows|macos --channel stable|playtest|early
       --version <x.y.z> --build <file> --notes <text file> --key <release key file>
-      [--min-supported <x.y.z>] [--required] [--upload-again]
+      [--min-supported <x.y.z>] [--required] [--upload-again] [--same-file]
       Uploads a build, signs its manifest here, and registers the release in the console.
-      Without --min-supported, the oldest version that still plays stays what it was.
+      Without --min-supported, whoever cannot play now cannot play after it either.
+      With --same-file, players may have this very file already, under another version.
   renew --game <game> --platform windows|macos --channel stable|playtest|early
-      --key <release key file> [--required]
+      --version <x.y.z> --key <release key file> [--required] [--build <file>]
       Signs a new manifest for the build that players have now, for another year.
       With --required, a game with an older version asks its player to update now.
   rollback --game <game> --platform windows|macos --channel stable|playtest|early
       --to <x.y.z> --key <release key file> [--notes <text file>] [--required]
+      [--min-supported <x.y.z>] [--build <file>] [--trust-former-key]
       Signs a new manifest that gives players an older build again.
       With --required, a game asks its player to change now.
+      With --trust-former-key, that build may be from before the release key was changed.
+
+  With --build, renew and rollback send your own copy of the build to the bucket again.
+  All three show what they are about to sign, and wait until you have typed the version.
 
 docs/key-ceremony.md says when and how to use them.`;
 
@@ -179,7 +185,7 @@ async function publishBuild(
 ): Promise<number> {
   const given = options(args, [...TARGET, 'version', 'build', 'notes', 'key'], {
     extra: ['min-supported'],
-    flags: ['required', 'upload-again'],
+    flags: ['required', 'upload-again', 'same-file'],
   });
   await publish(
     {
@@ -191,6 +197,7 @@ async function publishBuild(
       minSupported: given['min-supported'],
       required: given.required,
       uploadAgain: given['upload-again'],
+      sameFile: given['same-file'],
     },
     terminal,
     tools(),
@@ -203,8 +210,21 @@ async function signAgain(
   terminal: Terminal,
   tools: () => ReleaseTools,
 ): Promise<number> {
-  const given = options(args, [...TARGET, 'key'], { flags: ['required'] });
-  await renew({ ...targetOf(given), key: given.key, required: given.required }, terminal, tools());
+  const given = options(args, [...TARGET, 'version', 'key'], {
+    extra: ['build'],
+    flags: ['required'],
+  });
+  await renew(
+    {
+      ...targetOf(given),
+      version: given.version,
+      key: given.key,
+      build: given.build,
+      required: given.required,
+    },
+    terminal,
+    tools(),
+  );
   return 0;
 }
 
@@ -214,8 +234,8 @@ async function rollBack(
   tools: () => ReleaseTools,
 ): Promise<number> {
   const given = options(args, [...TARGET, 'to', 'key'], {
-    extra: ['notes'],
-    flags: ['required'],
+    extra: ['notes', 'min-supported', 'build'],
+    flags: ['required', 'trust-former-key'],
   });
   await rollback(
     {
@@ -223,7 +243,10 @@ async function rollBack(
       to: given.to,
       key: given.key,
       notes: given.notes,
+      minSupported: given['min-supported'],
+      build: given.build,
       required: given.required,
+      trustFormerKey: given['trust-former-key'],
     },
     terminal,
     tools(),

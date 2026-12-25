@@ -1,8 +1,8 @@
 import type postgres from 'postgres';
 
-import { LICENCE_ORDER, type ActiveDevice } from './activation';
+import type { ActiveDevice } from './activation';
 import { byStoreOrder, type GamePicture } from './games';
-import type { LicenceKind } from './licences';
+import { LICENCE_ORDER, type LicenceKind } from './licences';
 import type { OrderStatus } from './order-state';
 import { followsChannel } from './perks';
 import { mayFollow, type ReleaseChannel, type ReleasePlatform } from './releases';

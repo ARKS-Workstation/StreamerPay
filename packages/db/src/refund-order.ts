@@ -45,7 +45,7 @@ export async function refundOrder(
   const play = entitlementId ? await refundPlay(sql, entitlementId, askedAt, now) : null;
   return {
     ...order,
-    ...(play ?? { activated: false, played: null, offlineDevices: [] }),
+    ...(play ?? { activated: false, played: null, refusedMinutes: 0, offlineDevices: [] }),
     // Unknown is no country with a right to withdraw, and a person decides what the law adds.
     country: country ?? '',
     snapshot: {

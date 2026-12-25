@@ -75,13 +75,17 @@ export function playOperations({ clock = () => new Date() }: PlayOptions = {}) {
           chapterId: event.chapter_id,
           occurredAt: new Date(event.occurred_at),
         }));
-        const kept = await recordChapters(db, licence.entitlementId, events, clock());
+        const result = await recordChapters(db, licence.entitlementId, events, clock());
+        if (result.status === 'too_many') {
+          return gameError('rate_limited', { retryAfterSeconds: result.retryAfterSeconds });
+        }
         return {
-          results: events.map(({ eventId: event_id }, i) =>
-            kept[i] === 'id_conflict'
-              ? { event_id, status: 'rejected', reason: 'id_conflict' }
-              : { event_id, status: kept[i] ?? 'accepted' },
-          ),
+          results: events.map(({ eventId: event_id }, i) => {
+            const status = result.events[i] ?? 'accepted';
+            return status === 'id_conflict'
+              ? { event_id, status: 'rejected', reason: status }
+              : { event_id, status };
+          }),
         };
       },
     });

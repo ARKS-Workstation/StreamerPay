@@ -302,25 +302,68 @@ describe('offline play (plan 8.5)', () => {
       endedAt: at('16:00'),
     });
     expect(await tell(who, longer, now)).toEqual(['partial', 60, 'too_long']);
-    expect(await row(backwards)).toBeUndefined();
+    // Not a minute of it counts, and it is known all the same that somebody played.
+    expect(await row(backwards)).toMatchObject({ covered: '{}', refused_minutes: 60 });
+  });
+
+  it('keeps how many minutes it refused, however often they are sent', async () => {
+    const who = await player(MONTH);
+    const laptop = { ...who, installId: randomUUID() };
+    await give(laptop, MONTH);
+    const batch = [
+      session([[at('12:10'), at('12:40')]]),
+      // Two that were played by a clock that ran behind, the second only at first.
+      session([[at('09:00'), at('11:00')]]),
+      session([[at('11:35'), at('12:05')]]),
+      // Nobody can play the same time twice on one computer. The clock was set back.
+      session([[at('12:20'), at('12:50')]]),
+      session([
+        [at('13:00'), at('13:40')],
+        [at('13:30'), at('14:10')],
+      ]),
+      // Too short for a minute, so there is nothing to say about it.
+      session([[at('09:00'), at('09:00:59')]]),
+    ];
+    const refused = () => Promise.all(batch.map(async (one) => (await row(one))?.refused_minutes));
+    for (const now of [at('15:00'), at('15:00'), at('12:00', 2)]) {
+      await send(who, batch, now);
+      expect(await refused()).toEqual([0, 120, 25, 20, 10, undefined]);
+    }
+    expect(await total(who)).toBe(115);
+    // On two computers the same time can be played twice (Refund Policy 4.3).
+    const beside = session([[at('12:10'), at('12:40')]]);
+    expect(await tell(laptop, beside, at('15:00'))).toEqual(['accepted', 0, undefined]);
+    expect(await row(beside)).toMatchObject({ refused_minutes: 0 });
+    // More of a session that is known already.
+    const played = [{ from: at('12:05'), to: at('12:55') }];
+    await tell(who, { ...(batch[0] ?? beside), endedAt: null, played }, at('15:00'));
+    // Five minutes from before it began, and ten that the fourth one has.
+    expect((await refused())[0]).toBe(15);
+    await expect(
+      sql`UPDATE play_sessions SET refused_minutes = 0 WHERE entitlement_id = ${who.entitlementId}`,
+    ).rejects.toThrow('a play session only gains minutes, and ends once');
   });
 
   it('is not upset by a clock that shows the year 0 or 9999', async () => {
     const who = await player(MONTH);
     const [year0, year9999] = [new Date('0000-01-01T00:00:00Z'), new Date('9999-12-31T00:00:00Z')];
     const now = at('13:00');
-    const told: [OfflineSession, unknown[]][] = [
-      [session([[year0, year0]]), ['accepted', 0, undefined]],
-      [session([[year0, year9999]]), ['partial', 60, 'outside_licence']],
+    const told: [OfflineSession, unknown[], startedAt: Date, refused: number][] = [
+      [session([[year0, year0]]), ['accepted', 0, undefined], at('12:00'), 0],
+      [session([[year0, year9999]]), ['partial', 60, 'outside_licence'], at('12:00'), 1_000_000],
       [
         session([[year9999, new Date(year9999.getTime() + 3_600_000)]]),
         ['rejected', 0, 'in_future'],
+        now,
+        60,
       ],
     ];
-    for (const [strange, expected] of told) {
+    for (const [strange, expected, startedAt, refused] of told) {
       expect(await tell(who, strange, now)).toEqual(expected);
-      const kept = await row(strange);
-      if (kept) expect(kept.started_at).toEqual(at('12:00'));
+      expect(await row(strange)).toMatchObject({
+        started_at: startedAt,
+        refused_minutes: refused,
+      });
     }
   });
 
@@ -383,9 +426,13 @@ describe('offline play (plan 8.5)', () => {
               }
             }
           }
+          const claimed = played
+            .map(({ from, to }) => Math.max(0, Math.floor((+to - +from) / 60_000)))
+            .reduce((all, minutes) => all + minutes, 0);
           const verdict = judge(told, licensed, now);
           expect(minutesOf(verdict.counted)).toEqual(counted);
           expect(minutesOf(verdict.ahead)).toEqual(ahead);
+          expect(verdict.refused).toBe(claimed - new Set([...counted, ...ahead]).size);
         },
       ),
       { numRuns: 500 },

@@ -27,65 +27,112 @@ export type Request<Id extends GameOperationId> = {
 
 const TIMEOUT_MS = 10_000;
 const AFTER_A_NO = 3600;
+const SMALL_STEP_MS = 15_000;
 
 /** Their results hold reasons that may become more, and the game has no use for them. */
 const WITH_RESULTS: readonly GameOperationId[] = ['uploadOfflineSessions', 'sendEvents'];
 
-/** Sends one request, and says what came of it. It never throws. */
-export async function call<Id extends GameOperationId>(
-  api: string,
-  id: Id,
-  request: Request<Id>,
-): Promise<Answer<OperationResponse<Id>>> {
-  const { method, path, response }: GameOperation = GAME_OPERATIONS[id];
-  const { params, query, body, key, licence } = request as {
-    params?: Record<string, string>;
-    query?: Record<string, string | undefined>;
-    body?: object;
-    key?: string;
-    licence?: string;
-  };
-  const url = new URL(
-    path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params?.[name] ?? '')),
-    api,
-  );
-  for (const [name, value] of Object.entries(query ?? {})) {
-    if (value !== undefined) url.searchParams.set(name, value);
+/** Our server, as a game knows it: where it is, and what time it is there. */
+export class Server {
+  readonly #api: string;
+  readonly #engine: Engine;
+  /** What the clock showed when the engine's uptime began. */
+  #zero: number;
+  /**
+   * How far our clock was ahead of the device's when the game started, in milliseconds. Null until
+   * the server has answered for the first time in this run.
+   */
+  ahead: number | null = null;
+
+  constructor(api: string, engine: Engine) {
+    this.#api = api;
+    this.#engine = engine;
+    this.#zero = engine.now.getTime() - engine.uptime * 1000;
   }
-  try {
-    const answer = await fetch(url, {
-      method,
-      headers: {
-        ...(body ? { 'content-type': 'application/json' } : {}),
-        ...(key ? { 'idempotency-key': key } : {}),
-        ...(licence ? { authorization: `Bearer ${licence}` } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    // Whoever stands between us and the server may answer too, with whatever they like.
-    const said = (await answer.json()) as { error?: { code?: string }; results?: unknown };
-    if (answer.ok) {
-      const ours = WITH_RESULTS.includes(id)
-        ? Array.isArray(said.results)
-        : Value.Check(response, said);
-      return ours ? { ok: true, body: said as OperationResponse<Id> } : NOBODY;
-    }
-    const code = said.error?.code;
-    if (typeof code !== 'string') return NOBODY;
-    return {
-      ok: false,
-      code,
-      again: answer.status >= 500 || answer.status === 429 || code === 'idempotency_in_progress',
-      retryAfterSeconds: Number(answer.headers.get('retry-after') ?? 0) || 0,
+
+  /**
+   * The time by our clock, or by the device's while we have not answered yet. The player can set
+   * that one, so it is read once, at the start. From there on the uptime counts.
+   */
+  get now(): Date {
+    return this.at(this.#engine.uptime);
+  }
+
+  /** What time it was at this uptime. */
+  at(uptime: number): Date {
+    return new Date(this.#zero + uptime * 1000);
+  }
+
+  #says(date: string | null): void {
+    const step = Date.parse(date ?? '') - this.now.getTime();
+    if (Number.isNaN(step)) return;
+    // The header has whole seconds, and an answer takes a while. Such small steps are none.
+    const wrong = Math.abs(step) >= SMALL_STEP_MS;
+    if (wrong) this.#zero += step;
+    this.ahead ??= wrong ? step : 0;
+  }
+
+  /** Sends one request, and says what came of it. It never throws. */
+  async call<Id extends GameOperationId>(
+    id: Id,
+    request: Request<Id>,
+  ): Promise<Answer<OperationResponse<Id>>> {
+    const { method, path, response }: GameOperation = GAME_OPERATIONS[id];
+    const { params, query, body, key, licence } = request as {
+      params?: Record<string, string>;
+      query?: Record<string, string | undefined>;
+      body?: object;
+      key?: string;
+      licence?: string;
     };
-  } catch {
-    return NOBODY;
+    const url = new URL(
+      path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params?.[name] ?? '')),
+      this.#api,
+    );
+    for (const [name, value] of Object.entries(query ?? {})) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+    try {
+      const answer = await fetch(url, {
+        method,
+        headers: {
+          ...(body ? { 'content-type': 'application/json' } : {}),
+          ...(key ? { 'idempotency-key': key } : {}),
+          ...(licence ? { authorization: `Bearer ${licence}` } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      // Whoever stands between us and the server may answer too, with whatever they like.
+      const said = (await answer.json()) as { error?: { code?: string }; results?: unknown };
+      if (answer.ok) {
+        const ours = WITH_RESULTS.includes(id)
+          ? Array.isArray(said.results)
+          : Value.Check(response, said);
+        if (!ours) return NOBODY;
+        this.#says(answer.headers.get('date'));
+        return { ok: true, body: said as OperationResponse<Id> };
+      }
+      const code = said.error?.code;
+      if (typeof code !== 'string') return NOBODY;
+      this.#says(answer.headers.get('date'));
+      return {
+        ok: false,
+        code,
+        again: answer.status >= 500 || answer.status === 429 || code === 'idempotency_in_progress',
+        retryAfterSeconds: Number(answer.headers.get('retry-after') ?? 0) || 0,
+      };
+    } catch {
+      return NOBODY;
+    }
   }
 }
 
 /** What a try that got no answer comes to. */
 export const NOBODY = { ok: false, code: null, again: true, retryAfterSeconds: 0 } as const;
+
+/** For a task that knows by itself when it is due again. */
+export const DONE: Answer<null> = { ok: true, body: null };
 
 /** What happens in the background. The game never waits for it, except when it quits. */
 export class Background {

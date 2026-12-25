@@ -175,7 +175,7 @@
             }
           },
           "400": {
-            "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.\n- `authorization_pending`: RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds.\n- `slow_down`: RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now.\n- `expired_token`: RFC 8628. The code has expired. Start a new activation.\n- `access_denied`: RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again.\n- `invalid_grant`: RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires.",
+            "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.\n- `authorization_pending`: RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds.\n- `slow_down`: RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now.\n- `expired_token`: RFC 8628. The code has expired. Start a new activation.\n- `access_denied`: RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again.\n- `invalid_grant`: RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. If the licence token gets `licence_revoked` as well, the device was removed: let the session that is running finish, then forget that token too. Otherwise it still lets the player play until it expires.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -201,7 +201,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `eula_required`: The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it.\n- `eula_outdated`: The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.\n- `eula_required`: The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it.\n- `eula_outdated`: The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -249,7 +249,7 @@
           "Activation"
         ],
         "summary": "Get the next licence token",
-        "description": "Do this in the background whenever the game is online and its licence token is more than 24 hours old. Never make the player wait for it.\n\n- Each refresh gives a new refresh token. Store it, then forget the old one. The old one still works until the new one is used, so a lost answer costs nothing.\n- An old refresh token used after that means someone has a copy. The server then ends every token of this device, and the game has to be activated again.\n- So read the refresh token from where it is stored right before you send it: another window of the game on the same device may have replaced it.\n- A refresh token that nobody uses for 365 days expires.\n- Any failure leaves the licence token the game already holds as it is: the player can play until it expires.\n- A newer EULA never stops a refresh. A player who does not accept it goes on under the one they accepted.",
+        "description": "Do this in the background whenever the game is online and its licence token is more than 24 hours old. Never make the player wait for it.\n\n- Each refresh gives a new refresh token. Store it, then forget the old one. The old one still works until the new one is used, so a lost answer costs nothing.\n- An old refresh token used after that means someone has a copy. The server then ends every token of this device and answers `refresh_token_reused`, and the game has to be activated again, under a new install ID.\n- So read the refresh token from where it is stored right before you send it: another window of the game on the same device may have replaced it.\n- A refresh token that nobody uses for 365 days expires.\n- **When it is over.** `licence_ended` means that the copy was refunded or withdrawn. `invalid_grant` means that the device was removed, if the licence token gets `licence_revoked`. Never stop anybody in the middle of play for it: let the session that is running finish, and say in a menu that the game will ask for an activation. Then forget the licence token, so that the next start does.\n- Any other failure leaves the licence token the game already holds as it is: the player can play until it expires. So it is while a payment is disputed (`licence_suspended`), after an account was deleted (`licence_invalid`, then `invalid_grant`), for a code you do not know, and whenever nobody answers.\n- A newer EULA never stops a refresh. A player who does not accept it goes on under the one they accepted.",
         "security": [],
         "parameters": [
           {
@@ -293,7 +293,7 @@
             }
           },
           "400": {
-            "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.\n- `invalid_grant`: RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires.",
+            "description": "The request cannot be carried out.\n\n- `invalid_request`: A field is missing or malformed. Do not repeat the request as it is.\n- `invalid_grant`: RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. If the licence token gets `licence_revoked` as well, the device was removed: let the session that is running finish, then forget that token too. Otherwise it still lets the player play until it expires.\n- `refresh_token_reused`: Another computer goes on with a copy of this install, after a move to a new one or from a backup, or somebody has stolen the token. The server has removed the device, and with it every token of both. Let the session that is running finish, then forget the tokens and make a new install ID for the next activation, so that each computer is a device of its own.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -308,11 +308,12 @@
             },
             "x-error-codes": [
               "invalid_request",
-              "invalid_grant"
+              "invalid_grant",
+              "refresh_token_reused"
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -358,7 +359,7 @@
           "Updates"
         ],
         "summary": "Read the latest release",
-        "description": "The signed manifest of the latest release for a platform and channel. Check it as `SignedManifest` says, then compare its `version` with the one that is running. Whatever goes wrong, keep the version that is running.\n\nEvery licence gets `stable`. A `playtest` licence gets `playtest` too, and a proven seller who asked for early builds gets `early`. Any other channel is `wrong_licence_kind`.",
+        "description": "The signed manifest of the latest release for a platform and channel. Check it as `SignedManifest` says, then compare its `version` with the one that is running. Whatever goes wrong, keep the version that is running.\n\nEvery licence gets `stable`. A `playtest` licence gets `playtest` too, and a proven seller who asked for early builds gets `early`. Any other channel is `wrong_licence_kind`.\n\nA build of another channel than `stable` may be played for longer than its channel can be followed: a playtest ends, and somebody switches early builds off. Such a build goes on with `stable`, for the manifest and for the download, or no update would ever reach it. So ask for `playtest` only under a `playtest` licence, and after `wrong_licence_kind` ask for `stable`. Then offer only a version that is newer than the one that is running.",
         "security": [
           {
             "licenceToken": []
@@ -427,7 +428,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -448,7 +449,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. After a channel, ask for `stable`.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -549,7 +550,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -570,7 +571,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. After a channel, ask for `stable`.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -674,7 +675,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -695,7 +696,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -760,7 +761,7 @@
           "Playtime"
         ],
         "summary": "Count a minute of play",
-        "description": "Send one every 60 seconds while the game runs. The minute counted is the one in which the server receives it. A heartbeat that could not be sent is not repeated: add its minute to an offline session. No `Idempotency-Key` is needed here, because `seq` already makes a repeat harmless.",
+        "description": "Send one every 60 seconds while the game runs. The minute counted is the one in which the server receives it. A heartbeat that could not be sent, or whose answer never came, is not repeated: add its minute to an offline session, by the server's clock as `PlayedInterval` says. The server may have counted it, and only at the same time does it count once. No `Idempotency-Key` is needed here, because `seq` already makes a repeat harmless.",
         "security": [
           {
             "licenceToken": []
@@ -820,7 +821,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -841,7 +842,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -909,7 +910,7 @@
           "Playtime"
         ],
         "summary": "End a play session",
-        "description": "Call it when the player quits. Ending a session that has already ended changes nothing and answers the same. A session with no end is how the next launch knows that the game crashed.",
+        "description": "Call it when the player quits. Ending a session that has already ended changes nothing and answers the same.",
         "security": [
           {
             "licenceToken": []
@@ -968,7 +969,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -989,7 +990,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1105,7 +1106,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1126,7 +1127,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1172,7 +1173,7 @@
           "Playtime"
         ],
         "summary": "Record chapters and checkpoints",
-        "description": "Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue events for up to 30 days, and send them together. Each event counts once, by its `event_id`.",
+        "description": "Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue events for up to 30 days, and send them together. Each event counts once, by its `event_id`. A licence can add 5000 in a day: after that the answer is `rate_limited`, and they wait on the device.",
         "security": [
           {
             "licenceToken": [
@@ -1233,7 +1234,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1254,7 +1255,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. After a channel, ask for `stable`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1301,7 +1302,7 @@
           "Crashes"
         ],
         "summary": "Report a crash",
-        "description": "At the first launch after a crash, ask the player, and call it only after a yes. If the answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the game is activated, or when its licence token does not hold, leave the token out: the install ID is enough, and a stricter limit applies.",
+        "description": "At the first launch after a crash, ask the player, and call it only after a yes. A crash is a run that did not end with the player quitting, whether anybody played in it or not: save a mark when the game starts, and take it away when it quits. If the answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the game is activated, or when its licence token does not hold, leave the token out: the install ID is enough, and a stricter limit applies. After a `licence_*` error that no new token cures, send it again like that. A log waits for up to 30 days, for the player's answer or for a connection. Then delete it.",
         "security": [
           {
             "licenceToken": []
@@ -1369,7 +1370,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1389,7 +1390,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.",
+            "description": "The licence does not allow this.\n\n- `wrong_game`: The licence token belongs to another game than the one asked about.\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1480,7 +1481,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1501,7 +1502,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. After a channel, ask for `stable`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1587,7 +1588,7 @@
             "$ref": "#/components/responses/invalid_request"
           },
           "401": {
-            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
+            "description": "The licence token is missing or not valid.\n\n- `licence_invalid`: The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation.\n- `licence_expired`: Refresh the token, then repeat the request.\n- `licence_revoked`: The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation.\n- `licence_required`: The request has no licence token. Send it as `Authorization: Bearer <token>`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1608,7 +1609,7 @@
             ]
           },
           "403": {
-            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. There are no new tokens for it.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it.",
+            "description": "The licence does not allow this.\n\n- `licence_suspended`: The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires.\n- `licence_ended`: The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back.\n- `wrong_licence_kind`: The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. After a channel, ask for `stable`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -1825,7 +1826,7 @@
         ]
       },
       "release_not_found": {
-        "description": "There is no such thing.\n\n- `release_not_found`: Nothing is published for this platform and channel, or another version has taken the place of the one asked for. Keep the version that is running, and ask for the manifest again.",
+        "description": "There is no such thing.\n\n- `release_not_found`: Nothing is published for this platform and channel, or another version has taken the place of the one asked for, or its file is being checked again. Keep the version that is running, and ask for the manifest again.",
         "headers": {
           "X-Request-Id": {
             "$ref": "#/components/headers/RequestId"
@@ -2280,6 +2281,7 @@
           "expired_token",
           "access_denied",
           "invalid_grant",
+          "refresh_token_reused",
           "licence_required",
           "licence_invalid",
           "licence_expired",
@@ -2302,7 +2304,7 @@
           "internal_error"
         ],
         "type": "string",
-        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. A licence token the game holds still lets the player play until it expires. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once; if that fails, start a new activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. There are no new tokens for it. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it. |\n| `eula_outdated` | 403 | The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or another version has taken the place of the one asked for. Keep the version that is running, and ask for the manifest again. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
+        "description": "What went wrong. New codes may be added: treat a code you do not know by its HTTP status.\n\n| Code | Status | What it means for the game |\n|---|---|---|\n| `invalid_request` | 400 | A field is missing or malformed. Do not repeat the request as it is. |\n| `authorization_pending` | 400 | RFC 8628. Nobody has approved the code yet. Poll again after `interval` seconds. |\n| `slow_down` | 400 | RFC 8628. The game polls too fast. Add 5 seconds to the interval for this and every later poll. `Retry-After` says how long to wait now. |\n| `expired_token` | 400 | RFC 8628. The code has expired. Start a new activation. |\n| `access_denied` | 400 | RFC 8628. The person chose \"That's not me\". Stop polling, and let the player start again. |\n| `invalid_grant` | 400 | RFC 6749. The device code or refresh token is unknown, already used, expired, revoked, or belongs to another install. Start a new activation. If the licence token gets `licence_revoked` as well, the device was removed: let the session that is running finish, then forget that token too. Otherwise it still lets the player play until it expires. |\n| `refresh_token_reused` | 400 | Another computer goes on with a copy of this install, after a move to a new one or from a backup, or somebody has stolen the token. The server has removed the device, and with it every token of both. Let the session that is running finish, then forget the tokens and make a new install ID for the next activation, so that each computer is a device of its own. |\n| `licence_required` | 401 | The request has no licence token. Send it as `Authorization: Bearer <token>`. |\n| `licence_invalid` | 401 | The token is malformed, or was not signed for this API. Refresh it; if that fails, start a new activation. |\n| `licence_expired` | 401 | Refresh the token, then repeat the request. |\n| `licence_revoked` | 401 | The device was removed, or the token was withdrawn. Refresh it once. If that fails with `invalid_grant`, let the session that is running finish, then forget the licence token: the next start asks for an activation. |\n| `licence_suspended` | 403 | The payment for this copy is disputed. The refresh token is kept, so try again later. The player can play until the licence token expires. |\n| `licence_ended` | 403 | The copy was refunded, or the licence was withdrawn. Refresh the token once: a player who has another copy of the game goes on with that one. If the refresh gets this answer, let the session that is running finish, then forget the licence token: the next start asks for an activation. Keep the refresh token and try it at each start, since a refund can fail, and then the licence comes back. |\n| `wrong_game` | 403 | The licence token belongs to another game than the one asked about. |\n| `wrong_licence_kind` | 403 | The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the `playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for it. After a channel, ask for `stable`. |\n| `eula_required` | 403 | The request names no accepted EULA. Show the one that `eula` named when the activation started, and send its version as `eula_version` once the player accepts it. |\n| `eula_outdated` | 403 | The player accepted another version of the EULA than the one in force. Start a new activation: `eula` names the current one. Show it, and send its version. |\n| `game_not_found` | 404 | No game has this ID. |\n| `release_not_found` | 404 | Nothing is published for this platform and channel, or another version has taken the place of the one asked for, or its file is being checked again. Keep the version that is running, and ask for the manifest again. |\n| `session_not_found` | 404 | This licence has no session with this ID. Keep its minutes, and send them as an offline session. |\n| `session_conflict` | 409 | The session ID belongs to another session, or the session has already ended. Start a new session with a new ID. |\n| `idempotency_in_progress` | 409 | The first request with this `Idempotency-Key` is still running. Repeat this one, unchanged, after `Retry-After` seconds. |\n| `payload_too_large` | 413 | The body is too large. Send fewer items at a time. |\n| `unsupported_media_type` | 415 | Send the body as `application/json`. |\n| `idempotency_key_reused` | 422 | The `Idempotency-Key` was already used with another body. Nothing was done. Use a new key for a new request. |\n| `rate_limited` | 429 | Too many requests. Wait `Retry-After` seconds, then repeat the request. |\n| `internal_error` | 500 | Something failed on our side. Repeat the request later, waiting longer each time. |"
       },
       "ErrorResponse": {
         "type": "object",
@@ -2469,7 +2471,7 @@
       },
       "InstallId": {
         "type": "string",
-        "description": "A random UUID (version 4) the game makes once for each install and keeps. It is never made from a hardware serial or anything else about the device.",
+        "description": "A random UUID (version 4) the game makes once for each install and keeps. It is never made from a hardware serial or anything else about the device. Only after `refresh_token_reused` does an install get another one, since a copy of it on another computer has the same.",
         "format": "uuid",
         "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
       },
@@ -2677,7 +2679,7 @@
             "$ref": "#/components/schemas/Timestamp"
           }
         },
-        "description": "Time the game was running without a break, by the device's clock. Each full minute of it counts, as a heartbeat would. Measure its length with a clock that only runs forward: setting the time during play must not make it longer."
+        "description": "Time the game was running without a break. Each full minute of it counts, as a heartbeat would. Measure its length with a clock that only runs forward: setting the time during play must not make it longer. When it was goes by the server's clock: the `Date` header of its last answer, and what that forward clock has counted since. The device's own clock is only for a run of the game that has not reached the server yet. Once it does, move what that run has written down by the difference before you send it."
       },
       "RefreshToken": {
         "type": "string",
@@ -2807,7 +2809,7 @@
         "properties": {
           "client_time": {
             "$ref": "#/components/schemas/Timestamp",
-            "description": "The device's clock when the player stopped."
+            "description": "When the player stopped, as `PlayedInterval` has it."
           }
         }
       },

@@ -72,7 +72,9 @@ describe('“I agree” (plan 9.1, T52)', () => {
     })).agree(request);
 
   /** A creator, with a code unless they have not proved a channel yet, and their cookie. */
-  async function creator(options: { code: boolean; channel?: boolean } = { code: true }) {
+  async function creator(
+    options: { code: boolean; channel?: boolean; tier?: 'full' | 'limited' } = { code: true },
+  ) {
     n += 1;
     const email = `agrees.${n}@example.test`;
     const [user] = await db.sql<{ id: string }[]>`
@@ -80,7 +82,8 @@ describe('“I agree” (plan 9.1, T52)', () => {
     `;
     const userId = user?.id ?? '';
     const [made] = await db.sql<{ id: string }[]>`
-      INSERT INTO creators (user_id, handle) VALUES (${userId}, ${`agrees${n}`}) RETURNING id
+      INSERT INTO creators (user_id, handle, tier)
+      VALUES (${userId}, ${`agrees${n}`}, ${options.tier ?? 'limited'}) RETURNING id
     `;
     if (options.code) {
       await issueCreatorCode(db.sql, {
@@ -122,7 +125,7 @@ describe('“I agree” (plan 9.1, T52)', () => {
     expect([...rows]).toEqual([{ document: 'creator', version: '1.0', accepted_at: NOW }]);
   });
 
-  it('gives them our three games, and lets nothing about that stop the sign-up', async () => {
+  it('gives the full tier our three games, and lets nothing about that stop a sign-up', async () => {
     const copies = async (userId: string) => {
       const rows = await db.sql<{ copy: string }[]>`
         SELECT e.kind || ' ' || g.slug AS copy FROM entitlements e JOIN games g ON g.id = e.game_id
@@ -130,12 +133,17 @@ describe('“I agree” (plan 9.1, T52)', () => {
       `;
       return rows.map(({ copy }) => copy);
     };
-    const { userId, cookie } = await creator({ code: true, channel: true });
+    const { userId, cookie } = await creator({ code: true, channel: true, tier: 'full' });
     expect(goesTo(await agree(press(cookie, { version })))).toEqual([303, '/dashboard']);
     expect(await copies(userId)).toEqual(['creator cozy', 'creator horror', 'creator szr']);
 
+    // A channel that is new or still is in like everybody else, without the games.
+    const limited = await creator({ code: true, channel: true });
+    expect(goesTo(await agree(press(limited.cookie, { version })))).toEqual([303, '/dashboard']);
+    expect(await copies(limited.userId)).toEqual([]);
+
     // Something else holds their account: they are in all the same, and the worker sees to it.
-    const other = await creator({ code: true, channel: true });
+    const other = await creator({ code: true, channel: true, tier: 'full' });
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     const holding = db.sql.begin(async (tx) => {

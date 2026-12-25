@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 
-import { claimBuildCheck, migrate, publishRelease, registerRelease } from '@sp/db';
+import { claimBuildCheck, currentRelease, migrate, publishRelease, registerRelease } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import { localDirectoryStorage, type ObjectStorage } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
@@ -195,6 +196,131 @@ describe('checking stored builds (plan 8.4)', () => {
     await Promise.all([run(), run(), run()]);
     expect([...reads.values()]).toEqual([1, 1, 1, 1]);
     for (const { id } of added) expect(await row(id)).toEqual(VERIFIED);
+  });
+
+  describe('a build that players have', () => {
+    const given = async () =>
+      (await currentRelease(app, { game: 'horror', platform: 'windows', channel: 'stable' }))?.id;
+    /** Players have a build of these bytes. */
+    const out = async (bytes: Buffer) => {
+      const release = await add(bytes);
+      await run();
+      expect(await publish(release.id)).toMatchObject({ status: 'published' });
+      expect(await given()).toBe(release.id);
+      reads.clear();
+      lines = [];
+      return release;
+    };
+
+    it('is left alone while its file is the one that was read', async () => {
+      await out(randomBytes(1000));
+      await run();
+      await run();
+      expect([reads.size, lines]).toEqual([0, []]);
+    });
+
+    it('AT-34 is given to nobody once another file is in its place, until it is sent again', async () => {
+      const build = randomBytes(200_000);
+      const { id, objectKey } = await out(build);
+      // As large as the right one, from somebody who has the key that writes to the bucket.
+      await store(objectKey, randomBytes(200_000));
+      await run();
+      expect(await given()).toBeUndefined();
+      expect(lines.join('')).toContain('somebody has written to a build that players get');
+      expect(lines.join('')).toContain('the stored build is not what its manifest names');
+      // It is read once, and not in every minute from then on.
+      await run();
+      expect([...reads.values()]).toEqual([1]);
+
+      // `release-cli publish` sends the right one. Players have it back before anybody publishes.
+      await store(objectKey, build);
+      await run();
+      expect(await given()).toBe(id);
+    });
+
+    it('is given to nobody while its file is gone, or cannot be read', async () => {
+      const build = randomBytes(1000);
+      const { id, objectKey } = await out(build);
+      await rm(join(folder, objectKey));
+      await run();
+      await run();
+      expect(await given()).toBeUndefined();
+      expect(lines.filter((line) => line.includes('is gone from the bucket'))).toHaveLength(1);
+
+      await store(objectKey, build);
+      const failing = reading(() => Promise.reject(new Error('read ECONNRESET')));
+      await expect(run({ builds: failing })).rejects.toThrow('ECONNRESET');
+      expect(await given()).toBeUndefined();
+      await run();
+      expect(await given()).toBe(id);
+    });
+
+    it('does not keep the others waiting when the bucket says nothing of it', async () => {
+      await out(randomBytes(1000));
+      const waiting = await add(randomBytes(1000));
+      let asked = 0;
+      const silent = {
+        ...builds,
+        fileAt: (key: string) => {
+          asked += 1;
+          return asked === 1 ? Promise.reject(new Error('ETIMEDOUT')) : bucket.fileAt(key);
+        },
+      };
+      await expect(run({ builds: silent })).rejects.toThrow('ETIMEDOUT');
+      expect(await row(waiting.id)).toEqual(VERIFIED);
+      expect(await given()).not.toBeUndefined();
+    });
+
+    it('is not taken for good when somebody writes there while it is read', async () => {
+      const build = randomBytes(100_000);
+      const release = await add(build);
+      const swapping = reading(async (key, options) => {
+        const body = await bucket.read(key, options);
+        // The right bytes are on their way, and another file takes their place.
+        body.once('end', () => writeFileSync(join(folder, key), randomBytes(100_000)));
+        return body;
+      });
+      await expect(run({ builds: swapping })).rejects.toThrow('changed while it was being read');
+      expect(await row(release.id)).toEqual(WAITING);
+      await run();
+      expect(await row(release.id)).toMatchObject({ verified: false, failure: 'different' });
+    });
+
+    it('comes in the version that was read, from a bucket that keeps versions', async () => {
+      const bytes = randomBytes(1000);
+      // Two writings of one key, the later one from somebody else.
+      const writings: Buffer[] = [bytes];
+      const at = (version?: string) => {
+        const nth = version === undefined ? writings.length - 1 : Number(version.slice(1)) - 1;
+        const file = writings[nth];
+        return file && { file, version: `v${nth + 1}` };
+      };
+      const versioned: ObjectStorage = {
+        ...bucket,
+        fileAt: async (key, version) => {
+          const found = at(version);
+          if (!found || !key.includes(sha256(bytes))) return bucket.fileAt(key);
+          const writtenAt = new Date();
+          return {
+            size: found.file.length,
+            tag: sha256(found.file),
+            version: found.version,
+            writtenAt,
+          };
+        },
+        read: async (_key, options) =>
+          Readable.from([at(options?.version)?.file ?? Buffer.alloc(0)]),
+      };
+      const release = await add(bytes);
+      await run({ builds: versioned });
+      await publish(release.id);
+      const current = () =>
+        currentRelease(app, { game: 'horror', platform: 'windows', channel: 'stable' });
+      expect(await current()).toMatchObject({ id: release.id, fileVersion: 'v1' });
+      writings.push(randomBytes(1000));
+      await run({ builds: versioned });
+      expect(await current()).toMatchObject({ id: release.id, fileVersion: 'v1' });
+    });
   });
 
   describe('a build that takes a long time', () => {

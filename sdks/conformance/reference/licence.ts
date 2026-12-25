@@ -13,7 +13,15 @@ import { verifyLicenceToken } from '@sp/domain/game';
 
 import type { GameConfig } from '../src/control';
 import type { Engine } from './engine';
-import { call, NOBODY, Task, type Answer, type Background, type Request } from './http';
+import {
+  DONE,
+  NOBODY,
+  Task,
+  type Answer,
+  type Background,
+  type Request,
+  type Server,
+} from './http';
 import { changeLicence, readLicence } from './store';
 
 /** The public keys that a build ships with. */
@@ -45,16 +53,22 @@ interface Activation {
 /**
  * The licence of this install (plan 8.3): activating it, checking its token, and renewing that in
  * the background. A token that holds is all it takes to play, so no server is asked for that.
+ *
+ * It ends when the server says so for good: the copy was refunded or withdrawn, or the device was
+ * removed. Nobody is stopped in the middle of play for that. The game says it in a menu, forgets the
+ * token on the disk, and asks for an activation once the session is over.
  */
 export class Licence {
-  readonly installId: string;
   readonly #config: GameConfig;
   readonly #engine: Engine;
+  readonly #server: Server;
   readonly #trusted: TrustedKeys;
+  readonly #playing: () => boolean;
   readonly #ask: Task;
   readonly #poll: Task;
   readonly #renew: Task;
 
+  #installId: string;
   /** What the token says, once its signature is checked. The token may have run out. */
   #claims: LicenceClaims | null;
   #token: string | null;
@@ -64,22 +78,37 @@ export class Licence {
   #renewal: { refresh_token: string; key: string } | null = null;
   /** Whether there is a refresh token that nobody has refused. */
   #renewable: boolean;
-  /** The server did not take the licence token, though it holds. */
-  #doubted = false;
+  /** Why the server did not take the licence token, though it holds. */
+  #doubt: string | null = null;
+  /** The server has said that this licence is over. The session that is running may finish. */
+  #over = false;
   #serversDown = false;
 
-  constructor(config: GameConfig, engine: Engine, background: Background) {
+  constructor(
+    config: GameConfig,
+    engine: Engine,
+    background: Background,
+    server: Server,
+    /** Whether a session is running. */
+    playing: () => boolean,
+  ) {
     this.#config = config;
     this.#engine = engine;
+    this.#server = server;
+    this.#playing = playing;
     this.#trusted = trustedKeys(config.licence_keys);
     this.#ask = new Task(engine, background);
     this.#poll = new Task(engine, background);
     this.#renew = new Task(engine, background);
     const { install_id, licence_token, refresh_token } = readLicence(engine);
-    this.installId = install_id;
+    this.#installId = install_id;
     this.#token = licence_token;
     this.#claims = licence_token === null ? null : this.#read(licence_token);
     this.#renewable = refresh_token !== null;
+  }
+
+  get installId(): string {
+    return this.#installId;
   }
 
   /** The claims of a licence token of ours for this install, if it holds at this time. */
@@ -88,7 +117,7 @@ export class Licence {
       trusted: this.#trusted,
       issuer: this.#config.issuer,
       game: this.#config.game,
-      installId: this.installId,
+      installId: this.#installId,
       now,
     });
     return verdict.ok ? verdict.claims : null;
@@ -96,6 +125,11 @@ export class Licence {
 
   get claims(): LicenceClaims | null {
     return this.#claims;
+  }
+
+  /** Whether to say, in a menu, that the game will ask for an activation when this session is over. */
+  get over(): boolean {
+    return this.#over;
   }
 
   get #age(): number {
@@ -106,9 +140,9 @@ export class Licence {
     return this.#claims ? this.#claims.exp - this.#engine.now.getTime() / 1000 : 0;
   }
 
-  /** Whether there is a licence token that holds now. */
+  /** Whether there is a licence token that holds now, and that the server may still take. */
   get holds(): boolean {
-    return this.#left > 0;
+    return this.#left > 0 && !this.#over;
   }
 
   /**
@@ -116,7 +150,8 @@ export class Licence {
    * (Buyer Terms 10.7).
    */
   get mayPlay(): boolean {
-    return this.holds || (this.#claims !== null && this.#engine.network && this.#serversDown);
+    const down = this.#engine.network && this.#serversDown;
+    return this.#left > 0 || (this.#claims !== null && down);
   }
 
   get goOnline(): boolean {
@@ -155,17 +190,40 @@ export class Licence {
     request: Request<Id>,
   ): Promise<Answer<OperationResponse<Id>>> {
     const licence = this.holds ? { licence: this.#token ?? '' } : {};
-    const answer = await call(this.#config.api, id, { ...request, ...licence });
+    const answer = await this.#server.call(id, { ...request, ...licence });
     if (answer.ok || answer.code === null || !DOUBTS.includes(answer.code)) return answer;
-    this.#doubted = true;
+    this.#doubt = answer.code;
+    if (!this.#renewable) this.#judge();
     return { ...answer, again: this.#renewable };
   }
 
   update(): void {
+    if (this.#over && !this.#playing()) this.#forget();
     if (this.#activation && this.#engine.uptime >= this.#activation.expiresAt) this.#startAgain();
     if (this.#wanted !== null) this.#getCodes(this.#wanted);
     if (this.#activation && !this.eula) this.#pollFor(this.#activation);
-    if (this.#renewable && (this.#age > DAY || this.#doubted)) this.#renewToken();
+    // Without a licence token there is one try at each start: a refund can fail, and then it is back.
+    const due = this.#claims === null || this.#age > DAY || this.#doubt !== null;
+    if (this.#renewable && due) this.#renewToken();
+  }
+
+  /**
+   * There is no next token, and the server does not take this one. If the copy has ended or the
+   * device was removed, it is over. Any other no leaves the player their token until it runs out.
+   */
+  #judge(): void {
+    if (this.#doubt === null || !FINAL.includes(this.#doubt) || this.#claims === null) return;
+    this.#over = true;
+    changeLicence(this.#engine, { licence_token: null });
+    if (!this.#playing()) this.#forget();
+  }
+
+  /** The session is over, or there was none. */
+  #forget(): void {
+    this.#over = false;
+    this.#doubt = null;
+    this.#claims = null;
+    this.#token = null;
   }
 
   /** The codes no longer work, so the player gets new ones. */
@@ -175,11 +233,16 @@ export class Licence {
   }
 
   #getCodes(key: string): void {
-    const { api, game, platform } = this.#config;
+    // Another computer goes on with a copy of this install, so this one becomes a device of its own.
+    if (readLicence(this.#engine).copied) {
+      this.#installId = randomUUID();
+      changeLicence(this.#engine, { install_id: this.#installId, copied: false });
+    }
+    const { game, platform } = this.#config;
     const device_name = this.#engine.deviceName.slice(0, 100);
     const body = { game, install_id: this.installId, platform, device_name };
     this.#ask.attempt(async () => {
-      const answer = await call(api, 'createDeviceCode', { body, key });
+      const answer = await this.#server.call('createDeviceCode', { body, key });
       if (answer.ok) {
         const { interval, expires_in } = answer.body;
         const expiresAt = this.#engine.uptime + expires_in;
@@ -196,7 +259,7 @@ export class Licence {
   #pollFor(activation: Activation): void {
     const { codes, key } = activation;
     this.#poll.attempt(async () => {
-      const answer = await call(this.#config.api, 'exchangeDeviceCode', {
+      const answer = await this.#server.call('exchangeDeviceCode', {
         body: {
           device_code: codes.device_code,
           install_id: this.installId,
@@ -237,7 +300,7 @@ export class Licence {
       if (this.#renewal?.refresh_token !== refresh_token) {
         this.#renewal = { refresh_token, key: randomUUID() };
       }
-      const answer = await call(this.#config.api, 'refreshLicence', {
+      const answer = await this.#server.call('refreshLicence', {
         body: { refresh_token, install_id: this.installId },
         key: this.#renewal.key,
       });
@@ -246,14 +309,23 @@ export class Licence {
         return answer.ok ? NOBODY : answer;
       }
       this.#serversDown = false;
-      this.#doubted = false;
       // If the device's clock is wrong, even a new token looks old. Once an hour is enough.
       this.#renew.rest(HOUR);
-      if (!answer.ok && (answer.code === 'invalid_grant' || answer.code === 'licence_ended')) {
-        // There are no more tokens for it. The one it has holds until it runs out.
+      if (answer.ok) {
+        this.#doubt = null;
+      } else if (answer.code === 'licence_ended') {
+        // The refresh token stays where it is, for the next start.
         this.#renewable = false;
-        changeLicence(this.#engine, { refresh_token: null });
+        this.#doubt = answer.code;
+      } else if (answer.code === 'invalid_grant' || answer.code === 'refresh_token_reused') {
+        this.#renewable = false;
+        const copied = answer.code === 'refresh_token_reused';
+        if (copied) this.#doubt = answer.code;
+        changeLicence(this.#engine, { refresh_token: null, ...(copied ? { copied } : {}) });
+      } else {
+        this.#doubt = null;
       }
+      if (!this.#renewable) this.#judge();
       return DONE;
     });
   }
@@ -267,12 +339,19 @@ export class Licence {
     this.#token = licence_token;
     this.#renewable = true;
     this.#renewal = null;
+    this.#doubt = null;
+    this.#over = false;
     return true;
   }
 }
 
 /** After these the licence token is renewed, once (`GAME_ERRORS`). */
-const DOUBTS: readonly string[] = ['licence_invalid', 'licence_expired', 'licence_revoked'];
+const DOUBTS: readonly string[] = [
+  'licence_invalid',
+  'licence_expired',
+  'licence_revoked',
+  'licence_ended',
+];
 
-/** For a task that knows by itself when it is due again. */
-const DONE: Answer<null> = { ok: true, body: null };
+/** Of a licence that has no next token, these say that it is over. */
+const FINAL: readonly string[] = ['licence_revoked', 'licence_ended', 'refresh_token_reused'];

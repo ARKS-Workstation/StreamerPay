@@ -155,5 +155,6 @@ async function settle(game: GameClient): Promise<void> {
 /** What there is to see of a game that is not running. */
 const DARK: Omit<Screen, 'opened'> = {
   ...{ may_play: false, licence: null, eula: null, activation: null, go_online: false },
+  licence_over: false,
   ...{ update: null, asks_for_crash_log: false, badge: null },
 };

@@ -26,10 +26,11 @@ interface Mistake {
 interface Sent {
   /** The path, without `/v1/game`. */
   path: string;
+  query: Record<string, string>;
   body: Record<string, unknown>;
   headers: Record<string, string>;
   /** Sends it, with this changed in it. */
-  send: (change?: { body?: object; headers?: object }) => Promise<Response>;
+  send: (change?: { query?: object; body?: object; headers?: object }) => Promise<Response>;
 }
 
 /** A client in another surrounding: with this changed in its engine or in its configuration. */
@@ -87,6 +88,10 @@ const never = (): never => {
   throw new Error('there are no TEST keys');
 };
 
+/** What it remembers, without the mark of the run before. */
+const withoutRun = (saved: string | null): string | null =>
+  saved?.replace(/"run":\{[^}]*\}/, '"run":null') ?? null;
+
 /** What the server said, as another answer. */
 const answers = async (response: Response, change: (text: string) => string) =>
   new Response(change(await response.text()), response);
@@ -94,6 +99,8 @@ const newKey = () => ({ 'idempotency-key': randomUUID() });
 
 /** Whether the last answer of the server was one that a careless SDK takes for the end. */
 let refused = false;
+/** The device of the client below. */
+let device: Engine | null = null;
 class Nervous extends GameClient {
   override get mayPlay(): boolean {
     return super.mayPlay && !refused;
@@ -239,14 +246,45 @@ const MISTAKES: Mistake[] = [
   },
   {
     scenario: 'licence-ends',
+    sdk: 'plays on until its licence token runs out, whatever the server says',
+    broken: 'It does not tell the player that this session is the last one',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace(/licence_(ended|revoked)/, 'a_later_code')),
+  },
+  {
+    scenario: 'licence-ends',
     sdk: 'stops the player as soon as the server says that the licence has ended',
-    broken: 'It stops the player when the server says that the licence has ended.',
+    broken: 'It stops the player in the middle of play when the server has said',
     Client: Nervous,
     sends: async ({ send }) => {
       const answer = await send();
       refused ||= (await answer.clone().text()).includes('licence_ended');
       return answer;
     },
+  },
+  {
+    scenario: 'licence-ends',
+    sdk: 'forgets its refresh token when the licence has ended',
+    broken: 'It has the player activate the game again when a licence that had ended is back.',
+    Client: inside((real) => ({
+      load: (name) =>
+        real.load(name)?.replace(/("licence_token":null,"refresh_token":)"[^"]*"/, '$1null') ??
+        null,
+    })),
+  },
+  {
+    scenario: 'licence-stays',
+    sdk: 'takes any no for the end of its licence',
+    broken: 'It stops the player when the account was deleted',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace('licence_invalid', 'licence_revoked')),
+  },
+  {
+    scenario: 'copied-install',
+    sdk: 'keeps its install ID for ever',
+    broken: 'After `refresh_token_reused` it activates with the install ID that the other computer',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace('refresh_token_reused', 'invalid_grant')),
   },
   {
     scenario: 'update',
@@ -274,6 +312,22 @@ const MISTAKES: Mistake[] = [
     })),
   },
   {
+    scenario: 'left-channel',
+    sdk: 'follows the channel of its build for ever',
+    broken: 'It offers no update to a build of the `playtest` channel under a `creator` licence.',
+    sends: ({ path, query, send }) =>
+      path.endsWith('/manifest') && query.version === '0.9.0'
+        ? send({ query: { channel: 'playtest' } })
+        : send(),
+  },
+  {
+    scenario: 'left-channel',
+    sdk: 'does not hear that somebody has switched early builds off',
+    broken: 'It gives up when it hears `wrong_licence_kind` for the `early` channel.',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace('wrong_licence_kind', 'a_later_code')),
+  },
+  {
     scenario: 'heartbeats',
     sdk: 'does not send the minutes whose heartbeats got lost',
     broken: 'of 20 minutes of play.',
@@ -284,6 +338,21 @@ const MISTAKES: Mistake[] = [
         ...{ session_id, status: 'accepted', minutes_added: 0 },
       }));
       return Response.json({ results });
+    },
+  },
+  {
+    scenario: 'heartbeats',
+    sdk: "writes minutes down by the device's clock",
+    broken: 'and the clock of the device is an hour behind.',
+    Client: inside((real) => {
+      device = real;
+      return {};
+    }),
+    sends: async ({ send }) => {
+      const answer = await send();
+      const headers = new Headers(answer.headers);
+      if (device) headers.set('date', device.now.toUTCString());
+      return new Response(await answer.text(), { status: answer.status, headers });
     },
   },
   {
@@ -364,6 +433,37 @@ const MISTAKES: Mistake[] = [
       send(path === '/crashes' ? { body: { crash_id: randomUUID() } } : {}),
   },
   {
+    scenario: 'crash-early',
+    sdk: 'takes only a session with no end for a crash',
+    broken: 'It does not notice that the game died before anybody played it.',
+    Client: inside((real) => ({
+      load: (name) => {
+        const saved = real.load(name);
+        return saved?.includes('"running":true') ? saved : withoutRun(saved);
+      },
+    })),
+  },
+  {
+    scenario: 'crash-without-licence',
+    sdk: 'gives up when the server refuses its licence token',
+    broken: 'It loses the log of a crash when its device was removed.',
+    sends: ({ path, headers, send }) =>
+      path === '/crashes' && !headers.authorization
+        ? Promise.resolve(Response.json({ error: { code: 'invalid_request' } }, { status: 400 }))
+        : send(),
+  },
+  {
+    scenario: 'crash-old',
+    sdk: 'keeps the log of a crash until somebody says something about it',
+    broken: 'It still asks about a crash that is more than 30 days old.',
+    Client: inside((real) => ({
+      load: (name) =>
+        real
+          .load(name)
+          ?.replace(/"occurred_at":"[^"]*"/, `"occurred_at":"${real.now.toISOString()}"`) ?? null,
+    })),
+  },
+  {
     scenario: 'chapters',
     sdk: 'takes each try for another event',
     broken: 'It sends `ch2` twice, as two events.',
@@ -417,18 +517,24 @@ describe('the scenarios', () => {
     async ({ scenario: id, broken, Client = GameClient, sends = ({ send }) => send() }) => {
       const real = globalThis.fetch;
       vi.stubGlobal('fetch', (input: string | URL, init: RequestInit = {}) => {
-        const { pathname } = new URL(input);
-        if (!pathname.startsWith('/v1/game')) return real(input, init);
+        const url = new URL(input);
+        if (!url.pathname.startsWith('/v1/game')) return real(input, init);
         const headers = init.headers as Record<string, string>;
         const body = JSON.parse(typeof init.body === 'string' ? init.body : '{}') as Sent['body'];
         return sends({
-          ...{ path: pathname.slice('/v1/game'.length), body, headers },
-          send: (change = {}) =>
-            real(input, {
+          ...{ path: url.pathname.slice('/v1/game'.length), body, headers },
+          query: Object.fromEntries(url.searchParams),
+          send: (change = {}) => {
+            const to = new URL(url);
+            for (const [name, value] of Object.entries(change.query ?? {})) {
+              to.searchParams.set(name, String(value));
+            }
+            return real(to, {
               ...init,
               headers: { ...headers, ...change.headers },
               ...(init.body ? { body: JSON.stringify({ ...body, ...change.body }) } : {}),
-            }),
+            });
+          },
         });
       });
       const world = new MockWorld(keys);
