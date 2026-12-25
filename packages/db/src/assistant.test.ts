@@ -263,19 +263,18 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
       expect(await orders(mine.buyerUserId)).toEqual([
         {
           ...{ id: expect.any(String) as string, game: 'SZR racing', at: day(-0.5) },
-          state: 'not paid: the checkout ended, and nothing was charged',
+          ...{ state: 'not paid: the checkout ended, and nothing was charged', refunded: false },
         },
         {
           ...{ id: expect.any(String) as string, game: 'Cozy platformer', at: day(-9) },
-          state: 'refunded in full',
+          ...{ state: 'refunded in full', refunded: true },
         },
-        { id: mine.orderId, game: 'Horror game', at: day(-30), state: 'paid' },
+        { id: mine.orderId, game: 'Horror game', at: day(-30), state: 'paid', refunded: false },
       ]);
     });
 
     it('says how far a refund is', async () => {
       const { orderId, buyerUserId } = await seedOrder(db.sql, { at: day(-2) });
-      const state = async () => (await orders(buyerUserId))[0]?.state;
       for (const [status, said] of [
         ['requested', /^paid, and a refund was asked for, and is not decided yet$/],
         ['pending', /on its way to the bank$/],
@@ -287,7 +286,10 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
           INSERT INTO refunds (order_id, amount_cents, path, status, created_at)
           VALUES (${orderId}, 2999, 'review', ${status}, ${day(-1)})
         `;
-        expect(await state(), status).toMatch(said);
+        const [order] = await orders(buyerUserId);
+        expect(order?.state, status).toMatch(said);
+        // Only money that is on its way may be spoken of as if it were there.
+        expect(order?.refunded, status).toBe(status === 'pending');
       }
     });
 

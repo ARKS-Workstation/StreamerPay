@@ -1,6 +1,7 @@
 import type { FiledReplies, LabelledReply } from '@sp/db';
 import { founderReason, type ModelAnswer, type ReplyClassification } from '@sp/domain';
 import { ClaudeApiError, classifyReply, type Claude } from '@sp/integrations';
+import { askEach } from '@sp/testing/ask-each';
 
 import { judge, report, score, type Score } from './score';
 import type { SetReply } from './set';
@@ -10,9 +11,6 @@ import type { SetReply } from './set';
  * prompt). Every labelled reply is put to the model as the worker does it (`classifyReply`), and
  * its answer is compared with the label.
  */
-
-/** Asked at once, after the first: the whole set takes a minute or two, below any rate limit. */
-const AT_ONCE = 4;
 
 type Labelled = LabelledReply & Partial<Pick<SetReply, 'channels' | 'founder'>>;
 type Answer = ModelAnswer<ReplyClassification>;
@@ -27,29 +25,19 @@ export class EvalStopped extends Error {
 }
 
 /** Has the model sort every reply; the answers come in the order of the replies. */
-async function sortReplies(claude: Claude, replies: readonly Labelled[]): Promise<Sorted[]> {
-  const sorted: Sorted[] = [];
-  const stop = new AbortController();
-  const queue = [...replies.entries()];
-  const work = async (most = Infinity) => {
-    for (let done = 0; done < most; done += 1) {
-      const next = queue.shift();
-      if (!next || stop.signal.aborted) return;
-      const [i, reply] = next;
-      const { text, subject, stage } = reply;
-      try {
-        sorted[i] = [reply, await classifyReply(claude, { text, subject, stage }, stop.signal)];
-      } catch (error) {
-        if (!(error instanceof ClaudeApiError) || stop.signal.aborted) throw error;
-        stop.abort();
-        throw new EvalStopped(reply.id, sorted.filter(Boolean).length, error);
-      }
+function sortReplies(claude: Claude, replies: readonly Labelled[]): Promise<Sorted[]> {
+  let answered = 0;
+  return askEach(replies, async (reply, signal): Promise<Sorted> => {
+    const { text, subject, stage } = reply;
+    try {
+      const answer = await classifyReply(claude, { text, subject, stage }, signal);
+      answered += 1;
+      return [reply, answer];
+    } catch (error) {
+      if (!(error instanceof ClaudeApiError)) throw error;
+      throw new EvalStopped(reply.id, answered, error);
     }
-  };
-  // The first answer writes the cache that the others read.
-  await work(1);
-  await Promise.all(Array.from({ length: AT_ONCE }, () => work()));
-  return sorted;
+  });
 }
 
 export interface EvalInput {

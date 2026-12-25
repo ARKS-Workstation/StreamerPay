@@ -41,8 +41,8 @@ export interface HelpSection {
 
 /** An order as the model is told about it. It is called by its place in the list, never its ID. */
 export interface AssistantLookups {
-  /** What they have bought, the newest first. */
-  orders: () => Promise<unknown>;
+  /** What they have bought, the newest first; `refunded` when money of one went back, or is on its way. */
+  orders: () => Promise<{ refunded: boolean; said: unknown }>;
   /** The games they have, and the devices of each. */
   games: () => Promise<unknown>;
   /** What the refund rules say about an order now; `refundable` when they say yes. */
@@ -196,13 +196,18 @@ export function helpAssistant(claude: Claude, sections: readonly HelpSection[]):
   return {
     async answer(turns, { orders, games, refund }, { signal, used } = {}) {
       let refundable: boolean | null = null;
+      let refunded = false;
       const lookups: ClaudeLookup[] = [
         {
           name: 'look_up_orders',
           description:
             'The orders of the person you are talking to, numbered from 1, the newest first: the game, the day, and what became of each. Use it for questions about a payment, a missing game or a refund they asked for.',
           input: nothing,
-          run: orders,
+          run: async () => {
+            const { refunded: back, said } = await orders();
+            refunded = back;
+            return said;
+          },
         },
         {
           name: 'look_up_games',
@@ -262,7 +267,7 @@ export function helpAssistant(claude: Claude, sections: readonly HelpSection[]):
       const problems: AssistantProblem[] = [
         ...assistantAnswerProblems(text, {
           texts: [...named.map((id) => textOf.get(id) ?? ''), ...found, ...wrote],
-          refundable,
+          ...{ refundable, refunded },
         }),
         ...linksAndDisguises(text),
         // Small talk is short and says nothing about us; anything else names where it is from.
