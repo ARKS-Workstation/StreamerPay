@@ -1226,6 +1226,7 @@ export {
   ownPurchases,
   saleRows,
   shownBalances,
+  type GivenBackBy,
   type SaleRow,
   type SaleRowKind,
   type ShownBalances,
@@ -1376,3 +1377,4 @@ export {
   type NewsSubject,
 } from './account-news';
 export { exportBuyer, type BuyerExport } from './buyer-export';
+export { saveSeenMoney, seenMoney, type SeenMoney } from './seen-money';

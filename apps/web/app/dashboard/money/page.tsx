@@ -25,6 +25,7 @@ import {
   ownPurchasesView,
   payoutBarView,
   saleRowView,
+  seenView,
 } from '../../../lib/money';
 import { readerDateContext } from '../../../lib/reader';
 
@@ -67,10 +68,11 @@ async function TheirMoney({ creator, page }: { creator: DashboardCreator; page: 
   const reader = { dates, hide };
   const { rows, more } = money.sales;
   const invited = invitedView(money, reader);
+  const seen = seenView(money.seen, reader);
   return (
     <>
-      <BalanceSummary balance={balanceView(money.balances, reader)} handle={handle} />
-      <PayoutBar bar={payoutBarView(money, reader)} handle={handle} />
+      <BalanceSummary balance={balanceView(money.balances, reader)} handle={handle} seen={seen} />
+      <PayoutBar bar={payoutBarView(money, reader)} handle={handle} seen={seen} />
       <HoldList holds={holdsView(money.balances, reader)} />
       <section className={styles.section} aria-labelledby="sales">
         <div className={styles.heading}>

@@ -848,6 +848,13 @@
       "when": 1798340000000,
       "tag": "0240_money_back_review",
       "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1798350000000,
+      "tag": "0250_seen_money",
+      "breakpoints": true
     }
   ]
 }

@@ -196,12 +196,12 @@ describe('the earnings count-up (design 6.2)', () => {
     });
   const shown = () => document.querySelector('[data-count-up="value"]')?.textContent;
 
-  it('counts up from the last-seen value, with a delta chip, and stores the new value', () => {
-    window.localStorage.setItem('earned:maya:pending', '500');
-    render(<CountUp cents={1262n} storageKey="earned:maya:pending" />);
-    expect(window.localStorage.getItem('earned:maya:pending')).toBe('1262');
+  const delta = () => document.querySelector('[data-count-up="delta"]');
+
+  it('counts up from what was seen last, with a delta chip', () => {
+    render(<CountUp cents={1262n} seen={500n} />);
     expect(shown()).toBe('$5.00');
-    expect(document.querySelector('[data-count-up="delta"]')?.textContent).toBe(' +$7.62');
+    expect(delta()?.textContent).toBe(' +$7.62');
     advance(0);
     advance(150);
     expect(shown()).toBe('$5.00'); // still within the 200ms start delay
@@ -213,60 +213,76 @@ describe('the earnings count-up (design 6.2)', () => {
     expect(shown()).toBe('$12.62');
   });
 
-  it('keeps its last-seen value when the effect runs twice (React development checks)', () => {
-    window.localStorage.setItem('strict', '500');
+  it('starts from there as well when the effect runs twice (React development checks)', () => {
     render(
       <StrictMode>
-        <CountUp cents={1262n} storageKey="strict" />
+        <CountUp cents={1262n} seen={500n} />
       </StrictMode>,
     );
     expect(shown()).toBe('$5.00');
-    expect(document.querySelector('[data-count-up="delta"]')?.textContent).toBe(' +$7.62');
+    expect(delta()?.textContent).toBe(' +$7.62');
+  });
+
+  it('counts on from what it showed when the figure rises on an open page', () => {
+    const { rerender } = render(<CountUp cents={500n} seen={500n} />);
+    expect(delta()).toBeNull();
+    // The page is asked for again, and has been told by then what was seen.
+    rerender(<CountUp cents={1262n} seen={500n} />);
+    expect(shown()).toBe('$5.00');
+    advance(0);
+    advance(1500);
+    expect(shown()).toBe('$12.62');
+    rerender(<CountUp cents={1262n} seen={1262n} />);
+    expect([shown(), delta()?.textContent]).toEqual(['$12.62', ' +$7.62']);
+    expect(frames).toHaveLength(0);
+    rerender(<CountUp cents={1500n} seen={1262n} />);
+    expect([shown(), delta()?.textContent]).toEqual(['$12.62', ' +$2.38']);
+    // What fell is only shown.
+    rerender(<CountUp cents={700n} seen={1500n} />);
+    expect([shown(), delta()]).toEqual(['$7.00', null]);
+  });
+
+  it('keeps nothing in the browser (Cookie Notice 4.1)', () => {
+    render(<CountUp cents={1262n} seen={500n} />);
+    advance(0);
+    advance(1500);
+    expect([window.localStorage.length, window.sessionStorage.length]).toEqual([0, 0]);
+    expect(document.cookie).toBe('');
   });
 
   it('gives assistive tech only the final value', () => {
-    window.localStorage.setItem('k', '500');
-    render(<CountUp cents={1262n} storageKey="k" />);
+    render(<CountUp cents={1262n} seen={500n} />);
     expect(screen.getByText('$12.62')).toHaveProperty('className', 'sp-visually-hidden');
     expect(document.querySelector('[data-count-up="value"]')?.getAttribute('aria-hidden')).toBe(
       'true',
     );
-    expect(document.querySelector('[data-count-up="delta"]')?.getAttribute('aria-hidden')).toBe(
-      'true',
-    );
+    expect(delta()?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('never counts down, and shows nothing to count without a stored value', () => {
-    window.localStorage.setItem('down', '2000');
-    render(<CountUp cents={1262n} storageKey="down" />);
-    expect(shown()).toBe('$12.62');
-    expect(document.querySelector('[data-count-up="delta"]')).toBeNull();
-    expect(frames).toHaveLength(0);
-    document.body.innerHTML = '';
-    render(<CountUp cents={1262n} storageKey="fresh" />);
-    expect(shown()).toBe('$12.62');
-    expect(window.localStorage.getItem('fresh')).toBe('1262');
+  it('never counts down, and has nothing to count from when nothing was seen', () => {
+    for (const seen of [2000n, 1262n, null]) {
+      const { unmount } = render(<CountUp cents={1262n} seen={seen} />);
+      expect([shown(), delta(), frames.length]).toEqual(['$12.62', null, 0]);
+      unmount();
+    }
   });
 
   it('shows the final value at once when reduced, or in a background tab, chip included', () => {
-    window.localStorage.setItem('r', '500');
     document.documentElement.dataset.motion = 'reduce';
-    render(<CountUp cents={1262n} storageKey="r" />);
+    const { unmount } = render(<CountUp cents={1262n} seen={500n} />);
     expect(shown()).toBe('$12.62');
-    expect(document.querySelector('[data-count-up="delta"]')?.textContent).toBe(' +$7.62');
+    expect(delta()?.textContent).toBe(' +$7.62');
     expect(frames).toHaveLength(0);
 
-    document.body.innerHTML = '';
+    unmount();
     delete document.documentElement.dataset.motion;
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-    window.localStorage.setItem('h', '500');
-    render(<CountUp cents={1262n} storageKey="h" />);
+    render(<CountUp cents={1262n} seen={500n} />);
     expect(shown()).toBe('$12.62');
   });
 
   it('finishes at once when the tab goes to the background mid-count', () => {
-    window.localStorage.setItem('bg', '500');
-    render(<CountUp cents={1262n} storageKey="bg" />);
+    render(<CountUp cents={1262n} seen={500n} />);
     advance(0);
     advance(400);
     act(() => {

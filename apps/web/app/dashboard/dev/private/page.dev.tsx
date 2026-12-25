@@ -15,7 +15,7 @@ export default async function PrivateValuesPreview() {
       <ul className={styles.links}>
         <li>
           <span>Cleared</span>
-          <Money cents={hide(987_654n)} size="mono-display" countUp="preview:cleared" />
+          <Money cents={hide(987_654n)} size="mono-display" seen={null} />
         </li>
         <li>
           <span>Pending</span>

@@ -1,6 +1,15 @@
 import { CLOSING_REASONS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
-import { boolean, integer, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 /** Typed views of the tables created by migrations/0001_people.sql. */
 
@@ -132,6 +141,12 @@ export const dashboardSettings = pgTable('dashboard_settings', {
   liveNow: boolean('live_now').notNull().default(false),
   /** Whether a call with a founder may be offered to them (0150). */
   callOffer: boolean('call_offer').notNull().default(true),
+  /** What they last saw of their money there (0250; `seen-money.ts`); null before that. */
+  seenClearedCents: bigint('seen_cleared_cents', { mode: 'bigint' }),
+  seenPendingCents: bigint('seen_pending_cents', { mode: 'bigint' }),
+  seenReservedCents: bigint('seen_reserved_cents', { mode: 'bigint' }),
+  seenBarCleared: integer('seen_bar_cleared'),
+  seenBarTotal: integer('seen_bar_total'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
