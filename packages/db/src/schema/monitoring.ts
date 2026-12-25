@@ -211,9 +211,9 @@ export const supportMessages = pgTable('support_messages', {
   /** A founder's: whose, the first name under it, and the queue item it decided. */
   sentBy: uuid('sent_by').references(() => users.id),
   signature: text('signature'),
-  queueItemId: uuid('queue_item_id')
-    .unique()
-    .references(() => founderQueueItems.id, { onDelete: 'set null' }),
+  queueItemId: uuid('queue_item_id').references(() => founderQueueItems.id, {
+    onDelete: 'set null',
+  }),
   createdAt: at('created_at').notNull(),
 });
 

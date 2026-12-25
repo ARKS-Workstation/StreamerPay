@@ -46,7 +46,7 @@ CREATE TABLE support_messages (
   -- A founder's: whose it is, the first name under it, and the item of the queue that it decided.
   sent_by uuid REFERENCES users (id),
   signature text CHECK (signature ~ '^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .''-]{0,39}$'),
-  queue_item_id uuid UNIQUE REFERENCES founder_queue_items (id) ON DELETE SET NULL,
+  queue_item_id uuid REFERENCES founder_queue_items (id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL,
   CONSTRAINT support_messages_buyer CHECK (
     author = 'buyer' OR (NOT with_details AND num_nonnulls(form_key, provider_message_id) = 0)
@@ -64,6 +64,9 @@ CREATE INDEX support_messages_thread ON support_messages (thread_id, created_at,
 --> statement-breakpoint
 CREATE INDEX support_messages_founder ON support_messages (sent_by, created_at DESC)
   WHERE sent_by IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX support_messages_item ON support_messages (queue_item_id)
+  WHERE queue_item_id IS NOT NULL;
 --> statement-breakpoint
 -- What was said stays as it was said, and goes with its thread.
 REVOKE UPDATE, DELETE ON support_messages FROM sp_app;

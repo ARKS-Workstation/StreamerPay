@@ -2332,7 +2332,6 @@
         "support_messages_provider_message_id_check: CHECK ((provider_message_id <> ''::text))",
         "support_messages_provider_message_id_key: UNIQUE (provider_message_id)",
         "support_messages_queue_item_id_fkey: FOREIGN KEY (queue_item_id) REFERENCES founder_queue_items(id) ON DELETE SET NULL",
-        "support_messages_queue_item_id_key: UNIQUE (queue_item_id)",
         "support_messages_sender_check_check: CHECK ((sender_check = ANY (ARRAY['pass'::text, 'fail'::text, 'none'::text])))",
         "support_messages_sent_by_fkey: FOREIGN KEY (sent_by) REFERENCES users(id)",
         "support_messages_signature_check: CHECK ((signature ~ '^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .''-]{0,39}$'::text))",
@@ -2341,9 +2340,9 @@
       "indexes": [
         "CREATE UNIQUE INDEX support_messages_form_key_key ON public.support_messages USING btree (form_key)",
         "CREATE INDEX support_messages_founder ON public.support_messages USING btree (sent_by, created_at DESC) WHERE (sent_by IS NOT NULL)",
+        "CREATE INDEX support_messages_item ON public.support_messages USING btree (queue_item_id) WHERE (queue_item_id IS NOT NULL)",
         "CREATE UNIQUE INDEX support_messages_pkey ON public.support_messages USING btree (id)",
         "CREATE UNIQUE INDEX support_messages_provider_message_id_key ON public.support_messages USING btree (provider_message_id)",
-        "CREATE UNIQUE INDEX support_messages_queue_item_id_key ON public.support_messages USING btree (queue_item_id)",
         "CREATE INDEX support_messages_thread ON public.support_messages USING btree (thread_id, created_at, id)"
       ],
       "triggers": []
