@@ -552,18 +552,20 @@ describe('the money of a second payment goes back (plan 6.4, Refund Policy 13.1)
     ]);
     // What Stripe took for the second card is lost, whatever becomes of the money.
     expect(await costs(order.orderId)).toEqual([['unreturned_fee', 'company_cost', -169]]);
-    await shop.post();
-    shop.outbox.clear();
-
-    shop.standIn.refund(again.id);
     await shop.hearAll();
+    expect(await shop.refunds(order.orderId)).toMatchObject([
+      { status: 'succeeded', second_payment_id: again.payment_intent },
+    ]);
     expect(await shop.row(order.orderId)).toMatchObject({ status: 'paid', n_cents: '2540' });
     expect(await shop.licences(order.orderId)).toMatchObject([{ status: 'active' }]);
     expect(await costs(order.orderId)).toHaveLength(1);
     expect((await shop.ledger(order.orderId)).filter(([kind]) => kind === 'refund')).toEqual([]);
     await shop.post();
-    const [mail, ...more] = shop.outbox.sent;
-    expect(more).toEqual([]);
+    const mail = shop.outbox.sent.at(-1);
+    expect(shop.outbox.sent.map(({ subject }) => subject)).toEqual([
+      'Your receipt for Horror game',
+      'Your refund for Horror game',
+    ]);
     expect(words(mail?.text)).toContain(
       'You had already paid for Horror game, so we refunded the later payment in full.',
     );
@@ -578,9 +580,12 @@ describe('the money of a second payment goes back (plan 6.4, Refund Policy 13.1)
     const second = await shop.order({ buyer: { userId: first.buyerUserId } });
     shop.standIn.pay(second.checkoutId);
     await shop.hearAll();
+    await shop.post();
+    shop.outbox.clear();
     const charge = shop.standIn.pay(first.checkoutId, { settleLater: true });
+    // Its money goes back at once, and need not wait for what Stripe took for the card.
     expect(await shop.hearAll()).toMatchObject([
-      { orderId: first.orderId, changes: ['paid_twice'], settled: false },
+      { orderId: first.orderId, changes: ['paid_twice'], refundWaits: null, settled: false },
     ]);
     expect(await costs(first.orderId)).toEqual([]);
     shop.standIn.settle(charge.id);
@@ -589,9 +594,6 @@ describe('the money of a second payment goes back (plan 6.4, Refund Policy 13.1)
     expect(await sweepPayments(shop.deps, shop.context)).toMatchObject({ settled: 1, waiting: 0 });
     expect(await costs(first.orderId)).toEqual([['unreturned_fee', 'company_cost', -174]]);
 
-    await shop.post();
-    shop.outbox.clear();
-    shop.standIn.refund(charge.id);
     await shop.hearAll();
     await shop.post();
     expect(await shop.row(first.orderId)).toMatchObject({ status: 'expired', paid_at: null });

@@ -7,6 +7,7 @@ import {
   issueConsoleInvite,
   migrate,
   setSwitch,
+  syncPayment,
 } from '@sp/db';
 import { seedStreamer } from '@sp/db/fixtures';
 import {
@@ -451,6 +452,35 @@ describe('from the summary to the payment page and back', () => {
     expect(sessionsMade()).toHaveLength(made);
     expect(await orderOf(buyer)).toMatchObject({ status: 'paid' });
     expect(await copyOf(app, buyer.id, 'horror')).toBe('bought');
+  });
+
+  it('AT-12 who pays on two pages all the same has one game, and the second payment back', async () => {
+    const buyer = await newBuyer();
+    await press(buyer);
+    const first = await pageOf(buyer);
+    // Stripe does not answer as the page before should be closed.
+    standIn.fail(500, /\/expire$/, { times: 3 });
+    expect((await press(buyer)).to).toBe(GO);
+    expect(logged.join()).toContain('"event":"checkout.page_left_open"');
+    const second = await pageOf(buyer);
+    expect(standIn.sessions.get(first)?.status).toBe('open');
+
+    standIn.pay(first);
+    standIn.pay(second);
+    const stripe = stripeClient(standIn.settings);
+    const sync = (checkoutId: string) =>
+      syncPayment({ sql: app, stripe, queue, clock: () => now }, { checkoutId }, 'request');
+    await Promise.all([sync(first), sync(second)]);
+    const order = await orderOf(buyer);
+    expect(order).toMatchObject({ status: 'paid' });
+    expect(await db.sql`SELECT 1 FROM entitlements WHERE user_id = ${buyer.id}`).toHaveLength(1);
+    expect(
+      await db.sql`SELECT path, reason, status FROM refunds WHERE order_id = ${order.id}`,
+    ).toEqual([{ path: 'automatic', reason: 'paid_twice', status: 'succeeded' }]);
+    const kept = [...standIn.charges.values()].filter(
+      ({ metadata, refunded }) => metadata.order_id === order.id && !refunded,
+    );
+    expect(kept).toHaveLength(1);
   });
 
   describe('the way on, opened again', () => {
