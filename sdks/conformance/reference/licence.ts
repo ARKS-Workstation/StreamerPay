@@ -146,15 +146,19 @@ export class Licence {
     if (eula) changeLicence(this.#engine, { eula: eula.version });
   }
 
-  /** Sends a request with the licence token, if there is one that holds. */
+  /**
+   * Sends a request with the licence token, if there is one that holds. When the server does not
+   * take it, the same request may go out again, with the next token.
+   */
   async send<Id extends GameOperationId>(
     id: Id,
     request: Request<Id>,
   ): Promise<Answer<OperationResponse<Id>>> {
     const licence = this.holds ? { licence: this.#token ?? '' } : {};
     const answer = await call(this.#config.api, id, { ...request, ...licence });
-    if (!answer.ok && answer.code !== null && DOUBTS.includes(answer.code)) this.#doubted = true;
-    return answer;
+    if (answer.ok || answer.code === null || !DOUBTS.includes(answer.code)) return answer;
+    this.#doubted = true;
+    return { ...answer, again: this.#renewable };
   }
 
   update(): void {

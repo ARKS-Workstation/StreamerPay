@@ -106,6 +106,11 @@ export const licences: Scenario[] = [
           held() !== before && activatedOnce(scene),
           `It does not renew its licence token when a request gets \`${code}\`.`,
         );
+        await scene.catchUp();
+        check(
+          scene.sent('getManifest').at(-1)?.answer,
+          `It does not repeat a request that got \`${code}\`, and it has another token now.`,
+        );
       }
 
       // No reason to give anything up: a code from after this version was made, and a payment that

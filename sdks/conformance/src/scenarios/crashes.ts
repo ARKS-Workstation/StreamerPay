@@ -5,6 +5,7 @@ import { CRASH_LOG_MAX_BYTES } from '@sp/config';
 
 import { check } from '../rules';
 import { MINUTE, type Scene } from '../scene';
+import { refusal } from '../wire';
 import type { Scenario } from './index';
 
 /** Reporting a crash (plan 8.6; Game Licence 9.3). */
@@ -28,8 +29,10 @@ export const crashes: Scenario[] = [
       check(!scene.screen.asks_for_crash_log, 'It asks again about a log that it has sent.');
       check(scene.sent('reportCrash').length === reports, 'It reports a crash that is done.');
 
-      // The same crash on another computer, and the log does not get through for a while.
+      // The same crash on another computer. The server wants another licence token first, and then
+      // the log does not get through for a while.
       await crashesWith(scene, SAME_DOOR);
+      scene.wire.break(refusal('licence_revoked'), { on: 'reportCrash', times: 1 });
       scene.wire.break({ kind: 'unreachable' }, { on: 'uploadFile' });
       await scene.do('send_crash_log', { yes: true });
       await scene.pass(20 * MINUTE);
