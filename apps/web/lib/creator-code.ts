@@ -1,5 +1,11 @@
 import { CODE_COOKIE_SECONDS } from '@sp/config';
-import { creatorPageCode, usableCodes, type UsableCode } from '@sp/db';
+import {
+  creatorOf,
+  creatorPageCode,
+  usableCodes,
+  type SessionStore,
+  type UsableCode,
+} from '@sp/db';
 import {
   clearCodeCookie,
   CODE_PARAM,
@@ -15,12 +21,12 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { webSql } from './db';
+import { webSessionStore, webSql } from './db';
 import { readFormBody } from './http';
 import { oneParam } from './join';
 import { sameSitePath } from './paths';
-import type { HeaderSource } from './session';
 import { withRateLimit, type RateLimitOptions } from './rate-limit';
+import { currentSession, type HeaderSource } from './session';
 
 /**
  * Creator codes in the store (plan 6.1 step 1, 6.2, T9 to T11). A link applies its code: the proxy
@@ -28,17 +34,56 @@ import { withRateLimit, type RateLimitOptions } from './rate-limit';
  * code and a link copied from it still works. The pages read the cookie, and the database decides
  * each time whether that code can still be used. The cookie only fills in the order, where the
  * code is checked again and decides the commission.
+ *
+ * A streamer cannot buy with a code of their own (6.2). To the streamer who is signed in it is a
+ * code that cannot be used, wherever it comes from: it gives no discount, takes no other code's
+ * place and holds none.
  */
+export interface CodeDeps {
+  sql: postgres.Sql;
+  sessions: SessionStore;
+}
 
-/** The code a request carries, if a buyer can use it now: its `creator_codes.id`, and whose it is. */
-export async function currentCode(
+const webDeps = (): CodeDeps => ({ sql: webSql(), sessions: webSessionStore() });
+
+/** The streamer who is signed in, by `creators.id`; null for everybody else. */
+export async function readingCreator(
   headers: HeaderSource,
-  sql: postgres.Sql = webSql(),
-): Promise<(AppliedCode & Pick<UsableCode, 'id' | 'creatorId'>) | null> {
+  { sql, sessions }: CodeDeps = webDeps(),
+): Promise<string | null> {
+  const session = await currentSession(headers, sessions);
+  return session && creatorOf(sql, session.userId);
+}
+
+/** The code a browser carries: its `creator_codes.id`, and whose it is. */
+export interface HeldCode extends AppliedCode, Pick<UsableCode, 'id' | 'creatorId'> {
+  /** The streamer's own who is signed in: they pay the full price. */
+  own: boolean;
+}
+
+/** The code a request carries, if buyers can use it now. */
+export async function heldCode(
+  headers: HeaderSource,
+  deps: CodeDeps = webDeps(),
+): Promise<HeldCode | null> {
   const carried = readCodeCookie(headers.get('cookie'));
   if (!carried) return null;
-  const [usable] = await usableCodes(sql, [carried.code]);
-  return usable ? { ...carried, id: usable.id, creatorId: usable.creatorId } : null;
+  const [[usable], reader] = await Promise.all([
+    usableCodes(deps.sql, [carried.code]),
+    readingCreator(headers, deps),
+  ]);
+  if (!usable) return null;
+  const { id, creatorId } = usable;
+  return { ...carried, id, creatorId, own: creatorId === reader };
+}
+
+/** The code that applies for whoever sends the request: one they carry, and not their own. */
+export async function currentCode(
+  headers: HeaderSource,
+  deps: CodeDeps = webDeps(),
+): Promise<HeldCode | null> {
+  const held = await heldCode(headers, deps);
+  return held && !held.own ? held : null;
 }
 
 /**
@@ -62,8 +107,9 @@ export interface FollowedLink {
   /** The game whose page it leads to; null for the streamer's own page. */
   gameSlug: string | null;
   /**
-   * What the browser carries from now on. Null when it keeps another streamer's code, which came
-   * from a link and so holds its place (T11).
+   * What the browser carries from now on. Null when it stays as it was: with another streamer's
+   * code, which came from a link and so holds its place (T11), or because this one is the
+   * reader's own.
    */
   applied: AppliedCode | null;
 }
@@ -75,22 +121,27 @@ export interface FollowedLink {
  */
 export async function followCodeLink(
   request: Request,
-  sql: () => postgres.Sql = webSql,
+  getDeps: () => CodeDeps = webDeps,
 ): Promise<FollowedLink | null> {
   const link = opensPage(request) ? readStreamerLink(new URL(request.url)) : null;
   if (!link) return null;
   const { gameSlug, code: written, handle, tag } = link;
-  const carried = readCodeCookie(request.headers.get('cookie'));
-  const [usable, own] = await Promise.all([
+  const { headers } = request;
+  const carried = readCodeCookie(headers.get('cookie'));
+  const deps = getDeps();
+  const [usable, ofPage, reader] = await Promise.all([
     usableCodes(
-      sql(),
+      deps.sql,
       [written, carried?.code].filter((code) => typeof code === 'string'),
     ),
-    handle ? creatorPageCode(sql(), handle) : null,
+    handle ? creatorPageCode(deps.sql, handle) : null,
+    readingCreator(headers, deps),
   ]);
-  const code = own ?? usable.find((one) => one.code === written);
+  const code = ofPage ?? usable.find((one) => one.code === written);
   if (!code) return null;
-  const held = carried && usable.find((one) => one.code === carried.code);
+  if (code.creatorId === reader) return { code, tag, gameSlug, applied: null };
+  const held =
+    carried && usable.find((one) => one.code === carried.code && one.creatorId !== reader);
   const stays = keepsItsPlace(held ? { ...held, source: carried.source } : null, code);
   return { code, tag, gameSlug, applied: stays ? null : { code: code.code, source: 'link', tag } };
 }
@@ -102,13 +153,15 @@ export interface PageCode {
   /** The code the address brings when that is not the one applied. */
   brought:
     | {
-        /**
-         * Nobody can use it, whatever was written. A suspended streamer's code is said to not
-         * exist: the suspension is between them and us.
-         */
         usable: false;
+        /**
+         * `unknown`: nobody can use it, whatever was written. A suspended streamer's code is said
+         * to not exist: the suspension is between them and us. `own`: it is the reader's own.
+         */
+        why: 'unknown' | 'own';
         written: string;
-        by: AppliedCode['source'];
+        /** `held`: the browser has carried their own code since before they signed in. */
+        by: AppliedCode['source'] | 'held';
       }
     | {
         /** Another streamer's, which only the buyer's own hand can put in its place (T11). */
@@ -128,24 +181,28 @@ const WRITTEN_MAX = 40;
 export async function pageCode(
   headers: HeaderSource,
   search: Readonly<Record<string, string | string[] | undefined>>,
-  sql: postgres.Sql = webSql(),
+  deps: CodeDeps = webDeps(),
 ): Promise<PageCode> {
   const carried = readCodeCookie(headers.get('cookie'));
   const inLink = oneParam(search[CODE_PARAM])?.trim();
   const written = inLink || oneParam(search[TYPED_PARAM])?.trim();
   const brought = readCreatorCode(written);
-  const usable = await usableCodes(
-    sql,
-    [carried?.code, brought].filter((code) => typeof code === 'string'),
-  );
+  const codes = [carried?.code, brought].filter((code) => typeof code === 'string');
+  const [usable, reader] = await Promise.all([
+    usableCodes(deps.sql, codes),
+    codes.length > 0 ? readingCreator(headers, deps) : null,
+  ]);
   const held = usable.find((one) => one.code === carried?.code);
-  const applied = held ? carried : null;
-  if (!written) return { applied, brought: null };
-  const found = usable.find((one) => one.code === brought);
-  if (!found) {
-    const by = inLink ? 'link' : 'typed';
-    return { applied, brought: { usable: false, written: written.slice(0, WRITTEN_MAX), by } };
+  const refused = (why: 'unknown' | 'own', written: string, by: 'link' | 'typed' | 'held') =>
+    ({ usable: false, why, written, by }) as const;
+  const applied = held && held.creatorId !== reader ? carried : null;
+  if (!written) {
+    return { applied, brought: held && !applied ? refused('own', held.code, 'held') : null };
   }
+  const by = inLink ? 'link' : 'typed';
+  const found = usable.find((one) => one.code === brought);
+  if (!found) return { applied, brought: refused('unknown', written.slice(0, WRITTEN_MAX), by) };
+  if (found.creatorId === reader) return { applied, brought: refused('own', found.code, by) };
   // Applied already, by itself or as another code of the same streamer; or a typed code that can
   // be used after all, which is nothing to say.
   if (!inLink || found.creatorId === held?.creatorId) return { applied, brought: null };
@@ -170,15 +227,11 @@ export const CODE_BANNER_ID = 'code';
 /** `path` leading to one part of its page, in place of any fragment it has. */
 const leadingTo = (path: string, id: string): string => `${path.split('#', 1)[0]}#${id}`;
 
-/** `path` with `?typed=<what was written>`, leading to the field to correct it in. */
-function sayUnknown(path: string, written: string): string {
+/** `path` with `?typed=<what was written>`, leading to the field, which says what is wrong. */
+function sayRefused(path: string, written: string): string {
   const [page = '/'] = path.split('#', 1);
   const query = new URLSearchParams({ [TYPED_PARAM]: written.slice(0, WRITTEN_MAX) });
   return leadingTo(`${page}${page.includes('?') ? '&' : '?'}${query}`, CODE_FIELD_ID);
-}
-
-export interface CodeDeps {
-  sql: postgres.Sql;
 }
 
 const goTo = (path: string, setCookie?: string): Response =>
@@ -195,10 +248,7 @@ const goTo = (path: string, setCookie?: string): Response =>
  * The store's two code buttons: plain forms, so they work without JavaScript, that answer with a
  * 303 to the page in `returnTo`. The proxy has already refused a post from another origin.
  */
-export function codeRoutes(
-  getDeps: () => CodeDeps = () => ({ sql: webSql() }),
-  limits: RateLimitOptions = {},
-) {
+export function codeRoutes(getDeps: () => CodeDeps = webDeps, limits: RateLimitOptions = {}) {
   return {
     /**
      * POST `code` and `returnTo`: a code typed by hand. While a link's code holds its place the
@@ -214,13 +264,18 @@ export function codeRoutes(
         const written = (form.value.get('code') ?? '').trim();
         const code = readCreatorCode(written);
         const carried = readCodeCookie(request.headers.get('cookie'));
-        const usable = await usableCodes(
-          getDeps().sql,
-          [code, carried?.code].filter((one) => typeof one === 'string'),
-        );
-        const typed = usable.find((one) => one.code === code);
-        if (!typed) return goTo(sayUnknown(page, written));
-        const held = carried && usable.find((one) => one.code === carried.code);
+        const deps = getDeps();
+        const [usable, reader] = await Promise.all([
+          usableCodes(
+            deps.sql,
+            [code, carried?.code].filter((one) => typeof one === 'string'),
+          ),
+          readingCreator(request.headers, deps),
+        ]);
+        const others = usable.filter((one) => one.creatorId !== reader);
+        const typed = others.find((one) => one.code === code);
+        if (!typed) return goTo(sayRefused(page, written));
+        const held = carried && others.find((one) => one.code === carried.code);
         if (held && carried.source === 'link') return goTo(leadingTo(page, PRICE_ID));
         return goTo(
           leadingTo(page, PRICE_ID),

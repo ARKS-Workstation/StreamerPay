@@ -6,11 +6,12 @@ import { notFound, redirect } from 'next/navigation';
 
 import { Checkout, CHECKOUT_STEPS } from '../../../../checkout-ui/checkout';
 import { NotOpen } from '../../../../checkout-ui/not-open';
-import { currentCode } from '../../../../lib/creator-code';
+import { heldCode } from '../../../../lib/creator-code';
 import { hidePrivate } from '../../../../lib/dashboard-viewer';
 import { webSql } from '../../../../lib/db';
 import { emailSignInStart } from '../../../../lib/email-sign-in';
 import { privatePageMetadata } from '../../../../lib/metadata';
+import { saleState } from '../../../../lib/sales';
 import { currentSession } from '../../../../lib/session';
 import { soldGame } from '../../../../lib/store';
 import { EmailSignIn } from '../../../../sign-in-ui/email-sign-in';
@@ -25,7 +26,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 /**
  * `/checkout/<slug>` (plan 6.1, design 7.3): who is buying comes first, with an email address and
  * the code it is sent, which makes an account for whoever has none (steps 1 and 2); somebody who is
- * signed in starts at step 3. A game that is not sold has no checkout: its own page says why.
+ * signed in starts at step 3. While nobody can pay, it says so and asks for nothing. A game that is
+ * not sold has no checkout: its own page says why.
  */
 export default async function CheckoutRoute({
   params,
@@ -40,13 +42,23 @@ export default async function CheckoutRoute({
   if (!isOnSale(game)) redirect(gamePath(game.slug));
   const page = checkoutPath(game.slug);
   const from = await headers();
-  const [session, code] = await Promise.all([currentSession(from), currentCode(from)]);
+  const [session, code, state] = await Promise.all([
+    currentSession(from),
+    heldCode(from),
+    saleState(game.slug),
+  ]);
   return (
-    <Checkout game={game} code={code?.code ?? null}>
-      {session ? (
+    <Checkout game={game} code={code}>
+      {session || state !== 'open' ? (
         <NotOpen
-          page={page}
-          email={(await hidePrivate())(await accountEmail(webSql(), session.userId))}
+          paused={state === 'paused'}
+          game={game}
+          signedIn={
+            session && {
+              page,
+              email: (await hidePrivate())(await accountEmail(webSql(), session.userId)),
+            }
+          }
         />
       ) : (
         <EmailSignIn

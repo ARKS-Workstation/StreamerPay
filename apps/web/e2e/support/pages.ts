@@ -24,7 +24,15 @@ import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { askForCode, emailCodeField, wrongCodeFor } from './email-code';
-import { codeField, giveCopy, startGame, typeCode, whileOnSale } from './game';
+import {
+  codeField,
+  giveCopy,
+  openUntil,
+  startGame,
+  typeCode,
+  whileOnSale,
+  whilePaused,
+} from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
@@ -100,6 +108,10 @@ export interface PageState {
   newAddressLink?: boolean;
   /** With this game on sale. */
   onSale?: string;
+  /** With its sales paused by a founder. */
+  paused?: boolean;
+  /** Opened again until it shows this: a founder's switch takes a few seconds to reach a page. */
+  until?: string;
   /** Signed in as somebody who has an account and nothing else. */
   buyer?: boolean;
   /** Signing in with a code from an email, taken as far as this step. */
@@ -109,11 +121,20 @@ export interface PageState {
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
 const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
 
+/** The horror game's page once it is on sale: the price, the Buy button and what the game needs. */
+const ON_SALE = {
+  path: '/games/horror',
+  onSale: 'horror',
+  until: '[data-buy="open"]',
+  only: '[data-offer]',
+} as const;
+
 /** Buying the horror game, by a streamer's link. */
 const CHECKOUT = {
   path: '/checkout/horror',
   onSale: 'horror',
   after: '/games/horror?code=MAYA',
+  until: '[data-sign-in]',
 } as const;
 
 export const PAGES: readonly PageState[] = [
@@ -132,6 +153,18 @@ export const PAGES: readonly PageState[] = [
     path: '/games/horror?code=ALEX',
     only: '[data-price-block]',
   },
+  // On sale, by a streamer's link; and the button (7.2) without one, for the streamer whose code
+  // it is, for somebody who has bought the game, and while a founder has its sales paused.
+  { name: 'game-on-sale', ...ON_SALE, path: '/games/horror?code=MAYA', only: '#game' },
+  { name: 'game-buy', ...ON_SALE },
+  {
+    name: 'game-buy-own-code',
+    ...ON_SALE,
+    path: '/games/horror?code=MAYAPLAYSY',
+    creator: 'agreed',
+  },
+  { name: 'game-buy-owned', ...ON_SALE, creator: 'told', until: '[data-buy="owned"]' },
+  { name: 'game-buy-paused', ...ON_SALE, paused: true, until: '[data-buy="paused"]' },
   // A streamer's own page: their code applied, a YouTube channel without a picture, and the
   // banner while another streamer's code holds its place.
   { name: 'creator', path: '/c/maya' },
@@ -140,6 +173,13 @@ export const PAGES: readonly PageState[] = [
     name: 'creator-code-other',
     after: '/games/horror?code=ALEX',
     path: '/c/maya',
+    only: '[data-code-banner]',
+  },
+  // As the streamer whose page it is reads it.
+  {
+    name: 'creator-code-own',
+    path: '/c/mayaplaysy',
+    creator: 'agreed',
     only: '[data-code-banner]',
   },
   // Live on Twitch, with videos.
@@ -192,7 +232,18 @@ export const PAGES: readonly PageState[] = [
   { name: 'checkout-code', ...CHECKOUT, emailSignIn: 'code' },
   { name: 'checkout-wrong-code', ...CHECKOUT, emailSignIn: 'wrong code' },
   { name: 'checkout-code-ended', ...CHECKOUT, emailSignIn: 'ended' },
-  { name: 'checkout-closed', ...CHECKOUT, buyer: true },
+  {
+    name: 'checkout-paused',
+    ...CHECKOUT,
+    paused: true,
+    until: '[data-checkout-step="paused"]',
+  },
+  {
+    name: 'checkout-closed',
+    ...CHECKOUT,
+    buyer: true,
+    until: '[data-checkout-step="closed"]',
+  },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
@@ -931,9 +982,10 @@ export function openPage(
   state: PageState,
   look: { width: number; theme: 'dark' | 'light'; touch?: boolean },
 ): Promise<Page> {
-  return state.onSale
-    ? whileOnSale(state.onSale, () => openInState(browser, state, look))
-    : openInState(browser, state, look);
+  const open = () => openInState(browser, state, look);
+  const { onSale, paused } = state;
+  if (!onSale) return open();
+  return whileOnSale(onSale, () => (paused ? whilePaused(onSale, open) : open()));
 }
 
 async function openInState(
@@ -1000,7 +1052,8 @@ async function openInState(
             ? `${state.path}#${token}`
             : `${address}${query}`),
     );
-  await (state.metrics ? withMetrics(open) : open());
+  if (state.until) await openUntil(page, open, state.until);
+  else await (state.metrics ? withMetrics(open) : open());
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);
     await page.keyboard.press('Enter');

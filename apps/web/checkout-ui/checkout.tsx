@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 
 import chrome from '../chrome/chrome.module.css';
 import { assetUrl } from '../lib/assets';
-import { CodeOff } from '../storefront/creator-code';
+import type { HeldCode } from '../lib/creator-code';
+import { CodeOff, OWN_CODE, Supporting } from '../storefront/creator-code';
 import { Picture } from '../storefront/picture';
 import { Price, storePrice } from '../storefront/price';
 import styles from './checkout.module.css';
@@ -19,12 +20,16 @@ const TAX_NOTE: Record<PriceTaxBehavior, string> = {
   inclusive: 'Includes VAT where it applies.',
 };
 
-/** What is being bought: the capsule, the name, and the price with the code that applies. */
-function Order({ game, code }: { game: StoreGamePage; code: string | null }) {
-  const price = storePrice(
-    game.listPriceCents,
-    code === null ? null : storeTerms.code_discount_bps,
-  );
+/** The code a buyer has brought to the checkout, and how. */
+export type CheckoutCode = Pick<HeldCode, 'code' | 'source' | 'own'>;
+
+/**
+ * What is being bought: the capsule, the name, and the price with the code that applies. A
+ * streamer who has brought their own pays the full price, and reads why (6.2, AT-25).
+ */
+function Order({ game, code }: { game: StoreGamePage; code: CheckoutCode | null }) {
+  const applied = code && !code.own ? code : null;
+  const price = storePrice(game.listPriceCents, applied && storeTerms.code_discount_bps);
   return (
     <aside className={styles.order} aria-label="Your order">
       <div className={styles.capsule} aria-hidden="true">
@@ -46,9 +51,15 @@ function Order({ game, code }: { game: StoreGamePage; code: string | null }) {
         <p>
           <Price price={price} size="t-mono-lg" />
         </p>
-        {code === null ? null : (
-          <CodeOff code={code} off={formatShare(storeTerms.code_discount_bps)} />
-        )}
+        {applied ? (
+          <CodeOff code={applied.code} off={formatShare(storeTerms.code_discount_bps)} />
+        ) : null}
+        {applied?.source === 'link' ? <Supporting code={applied.code} /> : null}
+        {code?.own ? (
+          <p className="t-body-sm" data-code-note="own">
+            {OWN_CODE}
+          </p>
+        ) : null}
         <p className={`t-body-sm ${styles.quiet}`}>{TAX_NOTE[PRICE_TAX_BEHAVIOR]}</p>
       </div>
     </aside>
@@ -65,8 +76,7 @@ export function Checkout({
   children,
 }: {
   game: StoreGamePage;
-  /** The creator code that applies. */
-  code: string | null;
+  code: CheckoutCode | null;
   children: ReactNode;
 }) {
   return (

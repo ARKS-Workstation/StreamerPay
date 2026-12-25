@@ -5,6 +5,7 @@ import {
   type NotifyLink,
   type NotifyUncounted,
   type RateLimiter,
+  type SessionStore,
   type TransactionalQueue,
 } from '@sp/db';
 import {
@@ -37,7 +38,7 @@ import {
 import { botCheckOf, type CheckBot } from './bot-check-token';
 import { requestClientIp } from './client-ip';
 import { currentCode } from './creator-code';
-import { webRateLimiter, webSql } from './db';
+import { webRateLimiter, webSessionStore, webSql } from './db';
 import { byScript, goTo, readFormBody } from './http';
 import { requestLogger } from './log';
 import { webMessageQueue } from './message-queue';
@@ -47,10 +48,11 @@ import { tokenQuery } from './unsubscribe';
  * Notify-me sign-ups (plan 9.5, T36, T57). The form asks for a sign-up and the link in its email
  * confirms it. The form's answer is the same for an address that is on the list, one that is not
  * and one that cannot get mail, and so is the work behind it, so nobody can ask it about somebody
- * else. The credit goes to the code the browser carries.
+ * else. The credit goes to the code the browser carries, unless it is the reader's own (6.2).
  */
 export interface NotifyDeps {
   sql: postgres.Sql;
+  sessions: SessionStore;
   queue: () => Promise<TransactionalQueue>;
   limiter: RateLimiter;
   /** The keys the confirmation links are made with, which the worker has too. */
@@ -72,6 +74,7 @@ const webDeps = (): NotifyDeps => {
   keyrings ??= loadKeyrings();
   return {
     sql: webSql(),
+    sessions: webSessionStore(),
     queue: webMessageQueue,
     limiter: webRateLimiter(),
     sealing: keyrings.sealing,
@@ -158,7 +161,7 @@ export function notifyRoutes(getDeps: () => NotifyDeps = webDeps) {
         id,
         gameSlug,
         email,
-        codeId: (await currentCode(request.headers, deps.sql))?.id ?? null,
+        codeId: (await currentCode(request.headers, deps))?.id ?? null,
         confirmTokenHash: newNotifyTokenHash(deps.sealing, id),
         uncounted,
         consentVersion,

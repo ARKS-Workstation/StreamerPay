@@ -37,11 +37,12 @@ const Name = ({ children }: { children: string }) => <bdi>{children}</bdi>;
  * What the page says about codes (design 7.3, T11): theirs applies; or another streamer's came
  * first and stays until the buyer changes it by hand; or none does, which only a page opened
  * without its link can show. Whichever it is, the line that they earn a commission is right
- * there, as large as the offer (plan 9.9, Creator Terms 19.6).
+ * there, as large as the offer (plan 9.9, Creator Terms 19.6). The streamer whose page it is reads
+ * what it does for their viewers, since they cannot use it (6.2).
  */
 function CodeBanner({
   creator: { handle, name },
-  code: { code, applied, other },
+  code: { code, applied, other, own },
   toCome,
   tag,
   links,
@@ -57,7 +58,25 @@ function CodeBanner({
   const each = toCome ? 'each game once it’s out' : 'each game';
   let title: ReactNode;
   let offer: ReactNode;
-  if (applied) {
+  if (own) {
+    title = (
+      <>
+        Your code <Code>{code}</Code>
+      </>
+    );
+    offer = (
+      <>
+        Your viewers get {off} off {each}. You can’t use your own code
+        {other === null ? (
+          '.'
+        ) : (
+          <>
+            , and <Code>{other}</Code> still applies.
+          </>
+        )}
+      </>
+    );
+  } else if (applied) {
     title = (
       <>
         Code <Code>{code}</Code> applied
@@ -88,7 +107,7 @@ function CodeBanner({
       id={CODE_BANNER_ID}
       className={styles.banner}
       aria-labelledby="code-title"
-      data-code-banner={applied ? 'applied' : other === null ? 'none' : 'other'}
+      data-code-banner={own ? 'own' : applied ? 'applied' : other === null ? 'none' : 'other'}
     >
       <div className={styles.says}>
         <h2 id="code-title" className={`t-h3 ${styles.title}`}>
@@ -97,10 +116,16 @@ function CodeBanner({
         </h2>
         <p className="t-body">{offer}</p>
         <p className="t-body" data-disclosure="">
-          <Name>{name}</Name> earns a commission when you buy with code <Code>{code}</Code>.
+          {own ? (
+            'They read here that you earn a commission when they buy with it.'
+          ) : (
+            <>
+              <Name>{name}</Name> earns a commission when you buy with code <Code>{code}</Code>.
+            </>
+          )}
         </p>
       </div>
-      {applied ? null : (
+      {applied || own ? null : (
         <CodeButton
           action={links.removeCode}
           returnTo={`${links.creator(handle, tag)}#${CODE_BANNER_ID}`}

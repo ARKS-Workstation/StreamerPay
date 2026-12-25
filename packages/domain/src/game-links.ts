@@ -128,6 +128,10 @@ export interface StoreLinks {
   creatorVideoPicture(handle: string, videoId: string): string;
   /** Where another streamer joins by the invite of the one with `code`. */
   invite(code: string): string;
+  /** Where a game is bought (plan 6.1). */
+  checkout(slug: string): string;
+  /** Where a buyer finds the games they have. */
+  library: string;
   /** Where the code field is posted. */
   applyCode: string;
   /** Where "Remove code" is posted. */
@@ -145,6 +149,8 @@ export const storeLinks: StoreLinks = {
   creatorAvatar: creatorAvatarPath,
   creatorVideoPicture: creatorVideoPicturePath,
   invite: invitePath,
+  checkout: checkoutPath,
+  library: LIBRARY_PATH,
   applyCode: '/code/apply',
   removeCode: '/code/remove',
   notify: '/notify',

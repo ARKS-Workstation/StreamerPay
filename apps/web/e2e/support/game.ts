@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { pollActivation, startActivation } from '@sp/db';
 
 import { withAdmin } from './db';
@@ -84,6 +84,39 @@ export async function whileOnSale<T>(slug: string, body: () => Promise<T>): Prom
   } finally {
     await set(before?.status ?? 'announced');
   }
+}
+
+/**
+ * Pauses the sales of a game while `body` runs (plan 14.2). No founder does it here, which the
+ * database asks for otherwise, so the console's pages stay as they are. A page shows a change of
+ * the switch within a few seconds: `openUntil` waits for it.
+ */
+export async function whilePaused<T>(slug: string, body: () => Promise<T>): Promise<T> {
+  const set = (isOn: boolean) =>
+    withAdmin((sql) =>
+      sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE runtime_switches SET is_on = ${isOn} WHERE name = ${`checkout:${slug}`}`;
+      }),
+    );
+  await set(false);
+  try {
+    return await body();
+  } finally {
+    await set(true);
+  }
+}
+
+/** Opens a page, again and again, until it shows `selector`. */
+export async function openUntil(
+  page: Page,
+  open: () => Promise<unknown>,
+  selector: string,
+): Promise<void> {
+  await expect(async () => {
+    await open();
+    await expect(page.locator(selector).first()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 export const codeField = (page: Page) => page.getByLabel('Code on your game’s screen');

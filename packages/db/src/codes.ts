@@ -133,6 +133,18 @@ export async function usableCodes(
 }
 
 /**
+ * The streamer that a person is, whose codes they cannot buy with (plan 6.2); null for everybody
+ * else. Codes are compared by whose they are, so an old one of theirs is no way round it.
+ */
+export async function creatorOf(
+  sql: postgres.Sql | postgres.TransactionSql,
+  userId: string,
+): Promise<string | null> {
+  const [row] = await sql<{ id: string }[]>`SELECT id FROM creators WHERE user_id = ${userId}`;
+  return row?.id ?? null;
+}
+
+/**
  * SQL that is true for a streamer (a row of `creators`, under that name) who has a page of their
  * own (`/c/<handle>`, plan 9.9): not for one who has not agreed to the terms or is suspended, whose
  * code never applies either (6.2), not for a closed account, and not while a founder has taken the

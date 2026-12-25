@@ -15,7 +15,7 @@ import { CHANGES_GAMES } from './e2e/support/tags';
  * (`visual`) run in a Chromium set up to draw the same pixels on any machine.
  */
 // E2E_PORT lets several checkouts run their checks side by side, 100 apart (the stand-ins use
-// port + 50 to + 54).
+// port + 50 to + 55).
 const port = Number(process.env.E2E_PORT ?? 3100);
 const shared = { browserName: 'chromium' } as const;
 const changesGames = new RegExp(CHANGES_GAMES);

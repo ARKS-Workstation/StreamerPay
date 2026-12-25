@@ -1,5 +1,5 @@
 import { TURNSTILE_ORIGIN } from '@sp/config';
-import { createSessionStore, migrate } from '@sp/db';
+import { createSessionStore, issueConsoleInvite, migrate, setSwitch } from '@sp/db';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
       DATABASE_URL: appUrl(),
       TURNSTILE_SITE_KEY: '0x4AAAAAAA000000000000',
       TURNSTILE_SECRET_KEY: '0x4AAAAAAA00000000000000000000000',
+      STRIPE_SECRET_KEY: 'sk_test_0123456789abcdef0123',
       ...env,
     })) {
       vi.stubEnv(name, value);
@@ -149,6 +150,22 @@ describe('the policy of a page with a form that the bot check protects', () => {
       expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(opened);
       await db.sql`UPDATE games SET status = 'retired' WHERE slug = 'horror'`;
       expect(await policy('/checkout/horror')).toBe(plain);
+    } finally {
+      await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+    }
+  });
+
+  it('stays closed on the checkout of a site that takes no payments, which has no form', async () => {
+    try {
+      await db.sql`UPDATE games SET status = 'on_sale' WHERE slug = 'horror'`;
+      const unpaid = await server({ STRIPE_SECRET_KEY: '' });
+      expect(await unpaid('/checkout/horror')).toBe(plain);
+      // A pause can end at any moment, and the form has to work on the first page that has it.
+      const owner = { email: 'policy.owner@example.test', now: new Date() };
+      const { userId: founderId } = await issueConsoleInvite(db.sql, owner);
+      await setSwitch(db.sql, 'checkout:horror', false, { founderId, reason: 'A wrong price' });
+      const paused = await server();
+      expect(await paused('/checkout/horror')).toContain(TURNSTILE_ORIGIN);
     } finally {
       await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
     }

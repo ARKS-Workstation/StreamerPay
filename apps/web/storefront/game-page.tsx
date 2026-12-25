@@ -14,6 +14,8 @@ import chrome from '../chrome/chrome.module.css';
 import { assetUrl } from '../lib/assets';
 import type { BotCheckWidget } from '../lib/bot-check';
 import type { PageCode } from '../lib/creator-code';
+import type { Offer } from '../lib/sales';
+import { Buy, BuyInBar, InLibrary } from './buy';
 import { ContentNotice } from './content-notice';
 import { CreatorCode } from './creator-code';
 import { GameBar } from './game-bar';
@@ -106,29 +108,35 @@ function Media({ game }: { game: StoreGamePage }) {
 
 /**
  * The body of a game's page (design 7.3), in the blueprint's order: the hero (key art over the
- * game's wash, title, pitch, the content notice, price, and the notify-me form until it launches),
- * screenshots and the trailer, a few feature lines, system requirements, platforms, the refund
- * rule and the studio's credit; on a phone the price stays in reach in a bar once the hero has
- * scrolled away. It knows the game, the buyer's code and the links it is given, and never names
- * the site or its address.
+ * game's wash, title, pitch, the content notice, price, and the Buy button, or the notify-me form
+ * until it launches), screenshots and the trailer, a few feature lines, system requirements,
+ * platforms, the refund rule and the studio's credit; on a phone the price stays in reach in a bar
+ * once the hero has scrolled away. Whoever bought the game sees where it is instead of a way to buy
+ * it. The page knows the game, its reader and the links it is given, and never names the site or
+ * its address.
  */
 export function GamePage({
   game,
   terms,
   code,
+  offer,
   notify,
   links,
 }: {
   game: StoreGamePage;
   terms: GameTerms;
   code: PageCode;
+  /** Whether its reader can buy it, or has it; null until it launches. */
+  offer: Offer | null;
   /** The notify-me form: its bot check, and whether it has to be sent again. */
   notify: { botCheck: BotCheckWidget | null; again: boolean };
   links: StoreLinks;
 }) {
   const preLaunch = isPreLaunch(game);
   const retired = game.status === 'retired';
-  const price = storePrice(game.listPriceCents, code.applied && storeTerms.code_discount_bps);
+  const bought = offer?.copy === 'bought';
+  const discount = code.applied && !bought ? storeTerms.code_discount_bps : null;
+  const price = storePrice(game.listPriceCents, discount);
   return (
     <article data-game={game.slug}>
       <section id={HERO_ID} className={styles.hero} aria-labelledby="game-title">
@@ -162,13 +170,17 @@ export function GamePage({
             {game.pitch ? <p className={`t-body-lg ${styles.pitch}`}>{game.pitch}</p> : null}
             <ContentNotice descriptors={game.contentDescriptors} />
           </div>
-          <div className={styles.buy}>
+          <div className={styles.buy} data-offer="">
             {retired ? (
               <>
                 <p className="t-body-lg">This game is no longer on sale.</p>
-                <ButtonLink href={links.games} size="lg">
-                  See our games
-                </ButtonLink>
+                {offer?.copy ? (
+                  <InLibrary links={links} />
+                ) : (
+                  <ButtonLink href={links.games} size="lg">
+                    See our games
+                  </ButtonLink>
+                )}
               </>
             ) : (
               <>
@@ -177,13 +189,18 @@ export function GamePage({
                   tax={PRICE_TAX_BEHAVIOR}
                   provisional={preLaunch && terms.price_is_placeholder}
                 >
-                  <CreatorCode
-                    slug={game.slug}
-                    code={code}
-                    off={formatShare(storeTerms.code_discount_bps)}
-                    links={links}
-                  />
+                  {bought ? null : (
+                    <CreatorCode
+                      slug={game.slug}
+                      code={code}
+                      off={formatShare(storeTerms.code_discount_bps)}
+                      links={links}
+                    />
+                  )}
                 </PriceBlock>
+                {offer ? (
+                  <Buy slug={game.slug} toPay={price.toPay} offer={offer} links={links} />
+                ) : null}
                 {preLaunch ? (
                   <NotifyForm
                     slug={game.slug}
@@ -233,9 +250,9 @@ export function GamePage({
           <p className="t-body-lg">{game.credit}</p>
         </Section>
       </div>
-      {retired ? null : (
+      {retired || bought ? null : (
         <GameBar heroId={HERO_ID}>
-          <p className={styles.barPrice}>
+          <p>
             <Price price={price} size="t-mono-lg" />
           </p>
           {preLaunch ? (
@@ -243,6 +260,7 @@ export function GamePage({
               Notify me
             </ButtonLink>
           ) : null}
+          {offer ? <BuyInBar slug={game.slug} offer={offer} links={links} /> : null}
         </GameBar>
       )}
     </article>

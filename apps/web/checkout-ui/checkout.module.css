@@ -1,9 +1,12 @@
 /*
- * The checkout up to the payment (design 7.2 Checkout steps, 7.3): tokens only (2.5). Breakpoint:
- * lg 1024px. Nothing here moves (6.3).
+ * The checkout up to the payment (design 7.2 Checkout steps, 7.3): tokens only (2.5). Breakpoints:
+ * md 768px, lg 1024px. Nothing here moves (6.3), so a button that is pressed only changes its
+ * colour. A wrong sign-in code still shakes its field, as everywhere (6.2).
  */
 
 .checkout {
+  --sp-press-scale: 1;
+
   display: grid;
   grid-template-columns: minmax(0, 480px);
   gap: var(--sp-space-32);
@@ -16,7 +19,7 @@
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: var(--sp-space-16);
-  align-items: center;
+  align-items: start;
   padding-block-end: var(--sp-space-24);
   border-block-end: 1px solid var(--sp-border);
 }
@@ -80,9 +83,22 @@
   overflow-wrap: anywhere;
 }
 
+/* The way on, or back: as wide as the column on a phone. */
+.actions {
+  display: grid;
+  gap: var(--sp-space-12);
+  margin-block-start: var(--sp-space-8);
+}
+
 /* A ghost's words line up with the text over it; its own edge reaches out on hover. */
 .other {
   margin-inline-start: calc(-1 * var(--sp-space-16) - 1px);
+}
+
+@media (min-width: 768px) {
+  .actions {
+    justify-items: start;
+  }
 }
 
 /* Beside the steps, with the capsule at its size. */

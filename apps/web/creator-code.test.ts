@@ -1,9 +1,16 @@
 import { gameTerms } from '@sp/config';
-import { migrate, type RateLimiter, type StoreGamePage } from '@sp/db';
+import {
+  createSessionStore,
+  migrate,
+  type RateLimiter,
+  type SessionStore,
+  type StoreGamePage,
+} from '@sp/db';
 import {
   CODE_COOKIE_NAME,
   readCodeCookie,
   serializeCodeCookie,
+  serializeSessionCookie,
   storeLinks,
   type AppliedCode,
 } from '@sp/domain';
@@ -20,6 +27,7 @@ import {
   codeRoutes,
   currentCode,
   followCodeLink,
+  heldCode,
   opensPage,
   pageCode,
   type PageCode,
@@ -39,13 +47,22 @@ const link = (code: string, tag: string | null = null): AppliedCode => ({
   tag,
 });
 const typed = (code: string): AppliedCode => ({ code, source: 'typed', tag: null });
-/** The Cookie header of a browser that holds `applied`. */
-const holding = (applied: AppliedCode | null): Record<string, string> =>
-  applied ? { cookie: serializeCodeCookie(applied, null).split(';')[0] ?? '' } : {};
+/** The Cookie header of a browser that holds `applied`, and the session of whoever is signed in. */
+const holding = (applied: AppliedCode | null, session = ''): Record<string, string> => {
+  const code = applied ? (serializeCodeCookie(applied, null).split(';')[0] ?? '') : '';
+  const cookie = [code, session].filter((one) => one !== '').join('; ');
+  return cookie ? { cookie } : {};
+};
 
 describe('creator codes in the store', () => {
   const db = useTestDatabase();
   let app: postgres.Sql;
+  let sessions: SessionStore;
+  /** The session cookies of the two streamers, and of a buyer. */
+  let maya = '';
+  let alex = '';
+  let buyer = '';
+  const deps = () => ({ sql: app, sessions });
 
   beforeAll(async () => {
     await migrate(db.url);
@@ -55,7 +72,19 @@ describe('creator codes in the store', () => {
       connection: { options: '-c role=sp_app' },
       onnotice: () => undefined,
     });
-    await seedStoreCreators(db.sql);
+    const made = await seedStoreCreators(db.sql);
+    sessions = createSessionStore(app);
+    const signIn = async (userId: string) => {
+      const { token } = await sessions.signIn({ userId, method: 'email_code' });
+      return serializeSessionCookie(token, 60).split(';')[0] ?? '';
+    };
+    maya = await signIn(made.maya.userId);
+    alex = await signIn(made.alex.userId);
+    const [viewer] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES ('viewer@buyer.test', 'viewer@buyer.test')
+      RETURNING id
+    `;
+    buyer = await signIn(viewer?.id ?? '');
   }, DATABASE_HOOK_TIMEOUT_MS);
   afterAll(async () => {
     await app.end({ timeout: 5 });
@@ -74,7 +103,7 @@ describe('creator codes in the store', () => {
     ) =>
       followCodeLink(
         new Request(`${ORIGIN}${path}`, { method, headers: { ...headers, ...holding(held) } }),
-        () => app,
+        deps,
       );
     /** What following the link applies: null when the browser goes on as it was. */
     const open = async (...args: Parameters<typeof follow>) =>
@@ -155,6 +184,77 @@ describe('creator codes in the store', () => {
     });
   });
 
+  describe('a streamer’s own code (AT-25, plan 6.2)', () => {
+    const follow = (path: string, held: AppliedCode | null, session: string) =>
+      followCodeLink(
+        new Request(`${ORIGIN}${path}`, { headers: { ...OPENING, ...holding(held, session) } }),
+        deps,
+      );
+    const read = (
+      search: Record<string, string>,
+      held: AppliedCode | null,
+      session: string,
+    ): Promise<PageCode> => pageCode(new Headers(holding(held, session)), search, deps());
+
+    it('AT-25 is not applied by their own link, their page or an old code of theirs', async () => {
+      for (const path of [
+        '/games/horror?code=MAYA&s=x',
+        '/games/horror?code=maya_old',
+        '/c/maya',
+      ]) {
+        const followed = await follow(path, null, maya);
+        // Somebody opened the link all the same (9.3).
+        expect(followed?.code.code, path).toMatch(/^MAYA/);
+        expect(followed?.applied, path).toBeNull();
+        // It takes no other streamer's place, typed ones included.
+        expect((await follow(path, typed('ALEX'), maya))?.applied, path).toBeNull();
+        // For another streamer, a buyer and a visitor it is a link like any other.
+        for (const session of [alex, buyer, '']) {
+          expect((await follow(path, null, session))?.applied?.code, path).toMatch(/^MAYA/);
+        }
+      }
+    });
+
+    it('holds no place once they are signed in: the next link applies', async () => {
+      const next = await follow('/games/horror?code=ALEX', link('MAYA'), maya);
+      expect(next?.applied).toEqual(link('ALEX'));
+      const others = await follow('/games/horror?code=ALEX', link('MAYA'), buyer);
+      expect(others?.applied).toBeNull();
+    });
+
+    it('gives them no discount, and the page says which code it is', async () => {
+      const own = (written: string, by: 'link' | 'typed' | 'held') => ({
+        applied: null,
+        brought: { usable: false, why: 'own', written, by },
+      });
+      expect(await read({ code: 'maya' }, null, maya)).toEqual(own('MAYA', 'link'));
+      expect(await read({ typed: 'maya_old' }, null, maya)).toEqual(own('MAYA_OLD', 'typed'));
+      expect(await read({}, link('MAYA', 'intro'), maya)).toEqual(own('MAYA', 'held'));
+      // Beside another's code, which goes on applying.
+      expect(await read({ code: 'MAYA' }, link('ALEX'), maya)).toEqual({
+        ...own('MAYA', 'link'),
+        applied: link('ALEX'),
+      });
+      // Another's link is theirs to use by hand, if it could not be followed.
+      expect(await read({ code: 'ALEX' }, link('MAYA'), maya)).toEqual({
+        applied: null,
+        brought: { usable: true, link: { code: 'ALEX', tag: null } },
+      });
+      expect(await read({ code: 'MAYA' }, link('MAYA'), buyer)).toEqual({
+        applied: link('MAYA'),
+        brought: null,
+      });
+    });
+
+    it('is known as theirs wherever a code is asked for', async () => {
+      const headers = new Headers(holding(link('MAYA'), maya));
+      expect(await heldCode(headers, deps())).toMatchObject({ code: 'MAYA', own: true });
+      expect(await currentCode(headers, deps())).toBeNull();
+      const other = new Headers(holding(link('MAYA'), alex));
+      expect(await currentCode(other, deps())).toMatchObject({ code: 'MAYA', own: false });
+    });
+  });
+
   describe('the landing’s own answer (plan 6.1 step 1)', () => {
     const land = async (path: string, headers: Record<string, string> = {}) => {
       vi.stubEnv('APP_ENV', 'test');
@@ -204,20 +304,24 @@ describe('creator codes in the store', () => {
   describe('what a page reads', () => {
     const headers = (held: AppliedCode | null) => new Headers(holding(held));
     const read = (search: Record<string, string | string[]>, held: AppliedCode | null = null) =>
-      pageCode(headers(held), search, app);
+      pageCode(headers(held), search, deps());
 
     it('knows the code it carries, and forgets one that can no longer be used', async () => {
-      const whose = { id: expect.any(String) as string, creatorId: expect.any(String) as string };
-      expect(await currentCode(headers(link('MAYA', 'x')), app)).toEqual({
+      const whose = {
+        id: expect.any(String) as string,
+        creatorId: expect.any(String) as string,
+        own: false,
+      };
+      expect(await currentCode(headers(link('MAYA', 'x')), deps())).toEqual({
         ...link('MAYA', 'x'),
         ...whose,
       });
-      expect(await currentCode(headers(typed('MAYA_OLD')), app)).toEqual({
+      expect(await currentCode(headers(typed('MAYA_OLD')), deps())).toEqual({
         ...typed('MAYA_OLD'),
         ...whose,
       });
       for (const gone of [null, link('SAM'), typed('NOBODY')]) {
-        expect(await currentCode(headers(gone), app)).toBeNull();
+        expect(await currentCode(headers(gone), deps())).toBeNull();
       }
     });
 
@@ -239,16 +343,9 @@ describe('creator codes in the store', () => {
 
     it('says which code can’t be used, a suspended streamer’s no differently from none', async () => {
       for (const written of ['SAM', 'Nobody', '<b>']) {
-        expect((await read({ code: written })).brought).toEqual({
-          usable: false,
-          written,
-          by: 'link',
-        });
-        expect((await read({ typed: written })).brought).toEqual({
-          usable: false,
-          written,
-          by: 'typed',
-        });
+        const unknown = { usable: false, why: 'unknown', written };
+        expect((await read({ code: written })).brought).toEqual({ ...unknown, by: 'link' });
+        expect((await read({ typed: written })).brought).toEqual({ ...unknown, by: 'typed' });
       }
       expect((await read({ typed: 'x'.repeat(500) })).brought).toMatchObject({
         written: 'x'.repeat(40),
@@ -262,15 +359,19 @@ describe('creator codes in the store', () => {
     const limiter: RateLimiter = {
       check: async () => ({ allowed: true, retryAfterSeconds: 0 }),
     } as unknown as RateLimiter;
-    const routes = codeRoutes(() => ({ sql: app }), { limiter, env: {} as never });
-    const post = (body: Record<string, string>, held: AppliedCode | null = null) =>
+    const routes = codeRoutes(deps, { limiter, env: {} as never });
+    const post = (body: Record<string, string>, held: AppliedCode | null = null, session = '') =>
       new Request(`${ORIGIN}/code`, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', ...holding(held) },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', ...holding(held, session) },
         body: new URLSearchParams(body).toString(),
       });
-    const apply = (code: string, held: AppliedCode | null = null, returnTo = '/games/horror') =>
-      routes.apply(post({ code, returnTo }, held), undefined);
+    const apply = (
+      code: string,
+      held: AppliedCode | null = null,
+      returnTo = '/games/horror',
+      session = '',
+    ) => routes.apply(post({ code, returnTo }, held, session), undefined);
     const setBy = (response: Response) =>
       readCodeCookie(response.headers.get('set-cookie')?.split(';')[0] ?? null);
 
@@ -337,8 +438,27 @@ describe('creator codes in the store', () => {
       expect(response.headers.get('set-cookie')).toMatch(/^__Host-sp_code=; .*Max-Age=0/);
     });
 
+    it('AT-25 refuses a streamer their own code, old ones too, however it is written', async () => {
+      for (const written of ['MAYA', ' maya ', 'Maya_Old']) {
+        const refused = await apply(written, null, '/games/horror', maya);
+        expect(refused.headers.get('location'), written).toBe(
+          `/games/horror?typed=${written.trim()}#creator-code`,
+        );
+        expect(refused.headers.get('set-cookie')).toBeNull();
+      }
+      // It works for everybody else, streamers and buyers, and another's works for them.
+      for (const session of [alex, buyer, '']) {
+        expect(setBy(await apply('MAYA', null, '/', session))).toEqual(typed('MAYA'));
+      }
+      expect(setBy(await apply('ALEX', null, '/', maya))).toEqual(typed('ALEX'));
+      // One they carry from before they signed in holds no place, though a link brought it.
+      expect(setBy(await apply('ALEX', link('MAYA'), '/', maya))).toEqual(typed('ALEX'));
+      // And theirs takes nobody's.
+      expect((await apply('MAYA', typed('ALEX'), '/', maya)).headers.get('set-cookie')).toBeNull();
+    });
+
     it('is rate-limited', async () => {
-      const full = codeRoutes(() => ({ sql: app }), {
+      const full = codeRoutes(deps, {
         limiter: { check: async () => ({ allowed: false, retryAfterSeconds: 9 }) } as never,
         env: {} as never,
       });
@@ -388,6 +508,7 @@ describe('the price block’s code (design 7.2)', () => {
         game: HORROR,
         terms: gameTerms('horror'),
         code,
+        offer: { state: 'open', copy: null },
         notify: { botCheck: null, again: false },
         links: storeLinks,
       }),
@@ -425,7 +546,7 @@ describe('the price block’s code (design 7.2)', () => {
   it('opens the field on an unknown code, with what was written and what is wrong', () => {
     const { block, says } = render({
       applied: null,
-      brought: { usable: false, written: 'MAYAA', by: 'typed' },
+      brought: { usable: false, why: 'unknown', written: 'MAYAA', by: 'typed' },
     });
     expect(block).toMatch(/<details[^>]* open/);
     expect(block).toMatch(/<input[^>]*id="creator-code"[^>]*aria-invalid="true"/);
@@ -436,10 +557,43 @@ describe('the price block’s code (design 7.2)', () => {
   it('says that a link’s unknown code changed nothing', () => {
     const { block, says } = render({
       applied: link('MAYA'),
-      brought: { usable: false, written: 'NOBODY', by: 'link' },
+      brought: { usable: false, why: 'unknown', written: 'NOBODY', by: 'link' },
     });
     expect(says).toContain('The code in this link doesn’t exist. Code MAYA still applies.');
     expect(block).not.toContain('name="code"');
+  });
+
+  it('says whom the sale supports when a link brought the buyer, not for a typed code', () => {
+    const { block, says } = render({ applied: link('MAYA'), brought: null });
+    expect(says.replaceAll(' ', '')).toContain('Supporting:MAYA');
+    expect(block).toContain('data-supporting');
+    expect(render({ applied: typed('MAYA'), brought: null }).block).not.toContain(
+      'data-supporting',
+    );
+  });
+
+  it('AT-25 tells a streamer that a code is their own, and shows the full price', () => {
+    const own = { usable: false, why: 'own', written: 'MAYA' } as const;
+    const inField = render({ applied: null, brought: { ...own, by: 'typed' } });
+    expect(inField.block).toMatch(/<details[^>]* open/);
+    expect(inField.block).toMatch(/<input[^>]*id="creator-code"[^>]*aria-invalid="true"/);
+    expect(inField.says).toContain('You can’t use your own code.');
+    expect(inField.block).not.toContain('data-code-note');
+
+    // Their own link is not a mistake: a note, with the field closed under its button.
+    for (const by of ['link', 'held'] as const) {
+      const { block, says } = render({ applied: null, brought: { ...own, by } });
+      expect(says).toContain('You can’t use your own code. Everyone else gets 10% off with MAYA.');
+      expect(block).not.toMatch(/<details[^>]* open/);
+      expect(says).toContain('$29.99');
+      expect(says).not.toContain('$26.99');
+    }
+    const beside = render({ applied: link('ALEX'), brought: { ...own, by: 'link' } });
+    expect(beside.says).toContain('You can’t use your own code. Code ALEX still applies.');
+    expect(beside.says).toContain('$26.99');
+    for (const words of inField.block.split(/<[^>]+>/)) {
+      expect(copyProblems(words), words).toEqual([]);
+    }
   });
 
   it('T11 leaves another streamer’s link to the buyer’s own hand', () => {

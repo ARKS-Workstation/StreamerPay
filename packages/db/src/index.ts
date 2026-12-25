@@ -250,6 +250,7 @@ export {
   type LeadEventOutcome,
 } from './engagement';
 export {
+  creatorOf,
   creatorPageCode,
   issueCreatorCode,
   usableCodes,
@@ -862,3 +863,4 @@ export {
   type SignInCodeResult,
 } from './sign-in-codes';
 export { accountEmail } from './accounts';
+export { copyOf, type Copy } from './library';

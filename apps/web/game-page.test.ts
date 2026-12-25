@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PageCode } from './lib/creator-code';
+import type { Offer } from './lib/sales';
 import { stillToCome } from './storefront/requirements';
 import { refundRule } from './storefront/game-page';
 import { TAX_NOTE } from './storefront/price-block';
@@ -70,7 +71,8 @@ async function render(
     assets,
     links = storeLinks,
     code = { applied: null, brought: null },
-  }: { assets?: string; links?: typeof storeLinks; code?: PageCode } = {},
+    offer = game.status === 'announced' ? null : { state: 'open', copy: null },
+  }: { assets?: string; links?: typeof storeLinks; code?: PageCode; offer?: Offer | null } = {},
 ): Promise<string> {
   vi.resetModules();
   vi.stubEnv('APP_ENV', 'test');
@@ -81,6 +83,7 @@ async function render(
       game,
       terms: gameTerms(game.slug),
       code,
+      offer,
       notify: { botCheck: null, again: false },
       links,
     }),
@@ -126,6 +129,8 @@ describe('the game page (design 7.3)', () => {
             creatorAvatar: (handle) => `/of/by/${handle}/picture`,
             creatorVideoPicture: (handle, video) => `/of/by/${handle}/${video}`,
             invite: (code) => `/of/join/${code}`,
+            checkout: (slug) => `/of/buy/${slug}`,
+            library: '/of/library',
             applyCode: '/of/apply',
             removeCode: '/of/remove',
             notify: '/of/notify',
@@ -141,7 +146,8 @@ describe('the game page (design 7.3)', () => {
       expect(addresses, status).toEqual(
         {
           announced: [...code, '/of/notify', '/of/privacy', '#notify-email'],
-          on_sale: code,
+          // The button, and the one in the bar on a phone.
+          on_sale: [...code, '/of/buy/horror', '/of/buy/horror'],
           retired: ['https://games.example/all'],
         }[status],
       );
@@ -217,6 +223,103 @@ describe('the game page (design 7.3)', () => {
     expect(text(html)).toContain('On their way. You’ll see them here before launch.');
     // On sale without pictures, it promises nothing.
     expect(text(await render({ ...HORROR, status: 'on_sale' }))).not.toContain('On their way');
+  });
+});
+
+describe('the Buy button (design 7.2)', () => {
+  const ON_SALE: StoreGamePage = { ...HORROR, status: 'on_sale' };
+  /** The part of the page with the price, and the bar on a phone. */
+  const parts = async (options: Parameters<typeof render>[1] = {}, game = ON_SALE) => {
+    const html = await render(game, options);
+    const at = html.indexOf('data-game-bar');
+    return {
+      html,
+      hero: html.slice(html.indexOf('data-price-block'), html.indexOf('</section>')),
+      bar: at === -1 ? null : html.slice(at),
+    };
+  };
+  const maya: PageCode = {
+    applied: { code: 'MAYA', source: 'link', tag: null },
+    brought: null,
+  };
+
+  it('names the price that is paid, and leads to the checkout by a plain link', async () => {
+    const plain = await parts();
+    expect(plain.hero).toMatch(/<a [^>]*href="\/checkout\/horror"[^>]*>.*?Buy for \$29\.99/s);
+    const { hero, bar } = await parts({ code: maya });
+    expect(text(hero)).toContain('Buy for $26.99');
+    // The bar has the price beside its button.
+    expect(text(bar ?? '')).toMatch(/\$26\.99.*Buy/);
+    expect(bar).toContain('href="/checkout/horror"');
+    // One yellow button in the hero, and no form that asks to be told of the launch.
+    expect(hero).not.toContain('data-notify');
+  });
+
+  it('says why nobody can buy right now, and leads nowhere', async () => {
+    for (const [state, reason, short] of [
+      ['paused', 'Sales are paused for a moment. Try again soon.', 'Sales are paused'],
+      ['closed', 'We can’t take payments yet.', 'Not for sale yet'],
+    ] as const) {
+      const { html, hero, bar } = await parts({ offer: { state, copy: null } });
+      expect(hero, state).toMatch(/<button [^>]*aria-disabled="true"[^>]*>.*?Buy for \$29\.99/s);
+      expect(text(hero), state).toContain(reason);
+      expect(text(bar ?? ''), state).toContain(short);
+      expect(html, state).not.toContain('/checkout/');
+      for (const words of [reason, short]) expect(copyProblems(words), words).toEqual([]);
+    }
+  });
+
+  it('AT-27 is “In your library” for whoever bought the game, at the price without a code', async () => {
+    const { html, hero, bar } = await parts({
+      code: maya,
+      offer: { state: 'open', copy: 'bought' },
+    });
+    expect(hero).toMatch(/<a [^>]*href="\/library"[^>]*>.*?In your library/s);
+    expect(html).not.toContain('Buy for');
+    expect(html).not.toContain('/checkout/');
+    expect(text(hero)).toContain('$29.99');
+    expect(hero).not.toContain('MAYA');
+    expect(hero).not.toContain('Have a creator code?');
+    // There is nothing to buy, so nothing follows them down the page.
+    expect(bar).toBeNull();
+    // Not even while the sales are paused.
+    const paused = await parts({ offer: { state: 'paused', copy: 'bought' } });
+    expect(text(paused.hero)).toContain('In your library');
+    expect(text(paused.hero)).not.toContain('Sales are paused');
+  });
+
+  it('still sells the game to whoever has a free copy, and says that they have it', async () => {
+    const { hero } = await parts({ offer: { state: 'open', copy: 'free' } });
+    expect(text(hero)).toContain('Buy for $29.99');
+    expect(text(hero)).toContain('You have a free copy in your library .');
+    expect(hero).toContain('href="/library"');
+  });
+
+  it('leads to the library from a game that is no longer sold, for whoever has it', async () => {
+    const retired = { ...HORROR, status: 'retired' } as const;
+    for (const copy of ['bought', 'free'] as const) {
+      const html = await render(retired, { offer: { state: 'open', copy } });
+      expect(html, copy).toContain('This game is no longer on sale.');
+      expect(text(html), copy).toContain('In your library');
+      expect(text(html), copy).not.toContain('See our games');
+    }
+  });
+
+  it('says what the game needs beside the price, once it can be bought (Buyer Terms 11.5)', async () => {
+    const needs = (html: string) =>
+      /<ul [^>]*aria-label="What the game needs".*?<\/ul>/s.exec(html)?.[0] ?? '';
+    const said = text(needs((await parts()).hero));
+    for (const part of [
+      'Needs an account',
+      'Activate it online once per device',
+      'up to 3 at a time',
+      'online at least every 30 days',
+      'Reports your playtime',
+    ]) {
+      expect(said, part).toContain(part);
+    }
+    expect(copyProblems(said)).toEqual([]);
+    expect(needs(await render(HORROR))).toBe('');
   });
 });
 

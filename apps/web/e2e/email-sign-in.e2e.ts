@@ -464,7 +464,7 @@ test(
       expect(await made()).toHaveLength(1);
       const last = page.locator('[data-checkout-step]');
       await expect(last).toContainText('Step 3 of 3');
-      await expect(last).toContainText(`You’re signed in as ${email}. Nothing was charged.`);
+      await expect(last).toContainText(`Nothing was charged. You’re signed in as ${email}.`);
       await expect(order).toContainText('Code MAYA · 10% off');
       await expectNoAxeViolations(page);
 
