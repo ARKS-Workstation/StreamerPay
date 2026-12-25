@@ -1479,6 +1479,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M2.11 and M2.12: write a row in `refunds` (`requested` when a founder decides, `pending` once it is decided; amounts in full, `updated_at` set) and call `followOrder(tx, orderId, now)` in the same transaction, so the game leaves the library as the refund is approved; then `syncPayment(deps, { paymentIntentId })`, which also sends the confirmation. Approving is an UPDATE from `requested` to `pending`: when it changes no row, something else was faster, such as a fraud warning (`path` is `automatic` then). Such a refund does not count as one the buyer had (P36).
   - Note from M3a.25: the playtest invitation's button leads to `/library`, so the page has to be there before the first one goes out, and shows the playtest build and the day it ends.
   - From M2.28 (ending a licence): `entitlements.stopped` says that it was us who paused (`paused`) or ended (`ended`) a licence. An account whose licence we ended cannot buy the same game again while its order stays `paid`: the checkout should say "Write to us" then.
+  - From M4.14: early builds come with the creator copy of a proven seller who asked for them. `followsChannel(sql, { entitlementId, kind }, channel)` says whether a licence gets a channel, and the library does not offer the early one yet.
 - [ ] **M2.18** Self-serve refunds and the review path (§6.6, P29, P36 part 1, T66, design 7.2 refund flow)
   - Done when: "Request refund" opens the refund dialog driven by `refundEligibility()`: refund at once (Stripe refund, entitlement and tokens revoked, the webhook posts the reversal), ask the buyer to sync first, or decline and offer the "The game doesn't work" and "Legal rights" paths; review requests (with crash logs and system details) go to the founder queue and are approved automatically after 3 days unless the buyer had a refund before or the order is flagged; tests; UI checks pass.
   - From M3a.21: load an order that is paid and neither refunded nor disputed, add `refundPlay`, and call `refundEligibility` again when the buyer confirms. Keep `askedAt` from the answer for as long as the request waits, and start with the new one when the answer brings another. At `reviewAt` ask again without the buyer, who has nothing more to do by then. Once a person has the request, the function is no longer asked. The reason for a review fits the queue's `no_playtime` path. The buyer's zone is in the `tz` cookie: without one pass null, not UTC, which could end the right to withdraw some hours early. Refund Policy 3.5 (a changed Game Licence) goes through "Legal rights".
@@ -1892,8 +1893,16 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
   - From M3a.20: writes `badge_settings`; the app may insert and update rows.
 - [ ] **M4.13** Panel art and the Shorts code card (§9.9, T41, T44, design 7.3 kit assets)
   - Done when: the kit generates, per streamer and game, the 320 px Twitch panel image (game capsule crop plus the code in `mono-xl`) and the transparent 900x240 Shorts code card, both downloadable; UI checks pass.
-- [ ] **M4.14** Proven sellers and perks (§9.11, P16, T45)
+- [x] **M4.14** Proven sellers and perks (§9.11, P16, T45)
   - Done when: a proven seller has at least $100 of cleared commission from distinct buyers (recorded as a milestone); the design 7.2 perks card on Tools lets proven sellers opt in to early builds (the `early` channel, M3a.13) and to the "Live now" strip on game pages, which links to the channel and never applies the code; tests; UI checks pass.
+  - Verified:
+    - **A streamer with $100 of cleared commission from different buyers is a proven seller** from the sale on that brings them there (`proveSeller`, migration `0195_perks`): the event `creator.proven_seller`, once, with the day. The launch boost counts, what was refunded or taken back does not, and neither does money that has not cleared.
+    - **"Different buyers" as the Creator Terms define them:** all the sales to one account count, and none to a second account with the same card, address or device. Twenty accounts with one card count as one buyer.
+    - **The perks card on Tools** (design 7.2): before that, one line on how it unlocks; then the switches "Early builds" and "Live now slot on game pages", both off, each with a line on what it does. Without full tier the second one says what opens it. The server refuses what a page that is older than the change would send.
+    - **Early builds** come with their creator copy, for the game's update check and for downloads (`followsChannel`), and stop when they switch them off, are suspended or close their account. The console's releases page says who gets the channel.
+    - **"Live now" on a game's page** (design 7.3) shows whoever streams that very game now, on Twitch or YouTube, the last to begin first, six at most, each once. It leads to their channel and sets no cookie. Nobody is there who did not ask, is not at full tier, or whose page a founder took down.
+    - **The milestone card and the Unlocks list** have it (M1b.31), with the way to the perks.
+    - **Tests:** `packages/db/src/perks.test.ts` (12), `buyers.test.ts`, `perks.test.ts` in config (the number in the Creator Terms), `game-page.test.ts`, `dashboard-settings.test.ts`, and in the browser `perks.e2e.ts`, with three new states in the pictures and the page checklist.
 - [ ] **M4.15** Optional call card (§9.1, P35)
   - Done when: full-tier creators with at least 1,000 followers or subscribers, or at least 50 average viewers over tracked streams, see a dismissable "Book a 15-20 minute call" card linking to the founder booking link in config; tests; UI checks pass.
 - [ ] **M4.16** Metrics 2 to 4 (§11.8, P32)
@@ -2754,3 +2763,7 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **The time zone is saved** in `dashboard_settings.time_zone`, beside each visit to the dashboard. Design 4.3 speaks of a saved zone, and there was none.
   - **A streamer can have no counter,** besides the four that the plan names. "Sales this stream: 0" on screen helps nobody.
   - **Between two streams** "this stream" counts from the end of the last one. So a stream that we do not see, on YouTube for example, counts as well.
+- Proven sellers and perks (M4.14):
+  - **They stay a proven seller** if a later chargeback takes the sum below $100. The plan calls it a milestone.
+  - **"Live now" shows only who streams this game now**, not every proven seller who is live with something else.
+  - **Six at most**, the last to begin first, so that nobody holds the first place all day. The plan names no number.

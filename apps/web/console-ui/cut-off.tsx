@@ -20,12 +20,10 @@ export interface CutOffOwner {
   you: boolean;
 }
 
-/** Whoever ends their own sessions has ended this one: only signing in again leads on. */
-const leave = () => window.location.assign('/console/sign-in');
-
 /**
  * Takes a passkey away for good (runbook, "A founder lost a device"): it stops working at once, and
- * every session of its owner ends, since one of them may be the thief's.
+ * every session of its owner ends, since one of them may be the thief's. Whoever ends their own has
+ * ended this one, and the page, read again, leads to the sign-in.
  */
 export function RevokePasskey({
   owner,
@@ -63,7 +61,6 @@ export function RevokePasskey({
           }}
           about={{}}
           onClose={() => setAsking(false)}
-          {...(owner.you ? { onDone: leave } : {})}
         >
           {others.length
             ? () => (
@@ -107,7 +104,6 @@ export function SignOutEverywhere({ owner }: { owner: CutOffOwner }) {
           })}
           about={{}}
           onClose={() => setAsking(false)}
-          {...(owner.you ? { onDone: leave } : {})}
         />
       ) : null}
     </>
