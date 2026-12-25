@@ -388,6 +388,14 @@ button.navLink {
   }
 }
 
+/* "Streamer-safe on" is the longer of the toggle's names, and a phone's bar is full with it: a font
+   a little wider than ours has the gaps to grow into. */
+@media (max-width: 767.98px) {
+  .topBar:has([data-streamer-safe-toggle][aria-pressed='true']) {
+    gap: var(--sp-space-8);
+  }
+}
+
 .topBarActions {
   display: flex;
   gap: var(--sp-space-8);
