@@ -34,7 +34,6 @@ beforeEach(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
-  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -58,24 +57,25 @@ describe('Money (design 4.3, 7.2, 8.1)', () => {
   it('never puts a masked amount in the DOM, not even for screen readers', () => {
     const { container } = render(
       <StreamerSafeProvider initial>
-        <Money cents={987_654n} size="mono-display" countUp="earned:maya:cleared" />
+        <Money cents={987_654n} size="mono-display" seen={912_345n} />
         <Money cents={-420n} negativeNote="Your balance is below zero after a refund." />
       </StreamerSafeProvider>,
     );
     const html = container.innerHTML;
-    for (const leak of ['9,876.54', '9876', '987654', '4.20', '420', 'below zero']) {
+    // Nor what they last saw of it, which it would count up from.
+    for (const leak of [
+      ...['9,876.54', '9876', '987654', '9,123.45', '9123', '912345'],
+      ...['4.20', '420', 'below zero'],
+    ]) {
       expect(html).not.toContain(leak);
     }
     expect(screen.getAllByRole('img', { name: 'Amount hidden' })).toHaveLength(2);
     expect(screen.getAllByText(MONEY_MASK)).toHaveLength(2);
-    // Masked, a figure does not count up and does not record what it showed.
-    expect(window.localStorage.getItem('earned:maya:cleared')).toBeNull();
   });
 
   it('shows the mask for an amount the server kept back, whatever the mode here', () => {
-    render(<Money cents={null} countUp="earned:maya:cleared" />);
+    render(<Money cents={null} seen={null} />);
     expect(screen.getByRole('img', { name: 'Amount hidden' }).textContent).toBe(MONEY_MASK);
-    expect(window.localStorage.getItem('earned:maya:cleared')).toBeNull();
   });
 
   it('masks any other private detail the same way, and says what is hidden', () => {
@@ -126,26 +126,29 @@ describe('Money (design 4.3, 7.2, 8.1)', () => {
     expect(screen.getByText("We'll take it out of your next earnings.")).toBeTruthy();
   });
 
-  it('counts up through the count-up hook when unmasked', () => {
-    window.localStorage.setItem('k', '500');
+  it('counts up through the count-up hook when it is told what was last seen', () => {
     document.documentElement.dataset.motion = 'reduce';
-    render(<Money cents={1262n} countUp="k" />);
+    const { container } = render(
+      <>
+        <Money cents={1262n} seen={500n} />
+        <Money cents={1262n} />
+      </>,
+    );
     expect(screen.getByText('+$7.62')).toBeTruthy();
-    expect(window.localStorage.getItem('k')).toBe('1262');
+    expect(container.querySelectorAll('.sp-delta')).toHaveLength(1);
     delete document.documentElement.dataset.motion;
   });
 
   it('shows a zero that can count up like any other, and counts the first sale from it', () => {
     document.documentElement.dataset.motion = 'reduce';
-    window.localStorage.removeItem('k');
-    const { container, rerender } = render(<Money cents={0n} countUp="k" />);
+    const { container, rerender } = render(<Money cents={0n} seen={null} />);
     expect(container.querySelector('[data-money="zero"]')?.textContent).toContain('$0.00');
     expect(container.querySelector('.sp-delta')).toBeNull();
-    rerender(<Money cents={762n} countUp="k" />);
+    rerender(<Money cents={762n} seen={null} />);
     expect(container.querySelector('[data-money="amount"]')?.textContent).toContain('$7.62');
     expect(screen.getByText('+$7.62')).toBeTruthy();
     // What fell is only shown.
-    rerender(<Money cents={0n} countUp="k" />);
+    rerender(<Money cents={0n} seen={null} />);
     expect(container.querySelector('.sp-delta')).toBeNull();
     delete document.documentElement.dataset.motion;
   });

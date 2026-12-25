@@ -96,6 +96,8 @@ export type TakenBackBy = Extract<
   SaleRowKind,
   'refund' | 'dispute_withdrawn' | 'reattribution' | 'correction'
 >;
+/** What gives it back: the refund did not go through, or we won the dispute. */
+export type GivenBackBy = Extract<SaleRowKind, 'refund_failed' | 'dispute_reinstated'>;
 
 /** A row of the sale list (plan 9.4): a line of the ledger about a sale with their code. */
 export interface SaleRow {
@@ -104,6 +106,11 @@ export interface SaleRow {
   about: 'sale' | 'boost';
   /** What took back a sale or a boost that came to nothing; null for any other row. */
   takenBackBy: TakenBackBy | null;
+  /**
+   * Of a sale that they had been paid for: what gave back what was taken off again. This is one of
+   * the two rows of that, which come to nothing, and the sale stands. Null for any other row.
+   */
+  givenBackBy: GivenBackBy | null;
   game: { slug: string; title: string };
   /** When the sale was paid, and of any other row when it was written. */
   at: Date;
@@ -154,12 +161,9 @@ export async function saleRows(
       jsonb_build_object('slug', g.slug, 'title', g.title) AS game,
       CASE WHEN l.line = 'commission' THEN o.paid_at ELSE l.created_at END AS at,
       l.amount_cents::text AS cents, l.state,
-      CASE WHEN l.state = 'reversed' AND l.id = l.root_id THEN (
-        SELECT by.kind FROM line_states taken
-        JOIN ledger_entries t ON t.id = taken.id
-        JOIN ledger_entry_groups by ON by.id = t.entry_group_id
-        WHERE taken.reverses_entry_id = l.id ORDER BY taken.created_at DESC, taken.id DESC LIMIT 1
-      ) END AS "takenBackBy",
+      CASE WHEN l.id = l.root_id AND root.reverses_entry_id IS NULL THEN ended.kind END
+        AS "takenBackBy",
+      CASE WHEN root.reverses_entry_id IS NOT NULL THEN ended.kind END AS "givenBackBy",
       root.available_at AS "clearsAt",
       (o.snapshot ->> 'refund_window_days')::int AS "windowDays",
       l.held_for AS reason, l.held_since AS since,
@@ -170,6 +174,14 @@ export async function saleRows(
     JOIN ledger_entries e ON e.id = l.id
     JOIN ledger_entry_groups posted ON posted.id = e.entry_group_id
     JOIN ledger_entries root ON root.id = l.root_id
+    -- Of rows that came to nothing, what the last one is. When the first of them takes something back
+    -- itself, that had been paid out.
+    LEFT JOIN LATERAL (
+      SELECT by.kind FROM ledger_entries last
+      JOIN ledger_entry_groups by ON by.id = last.entry_group_id
+      WHERE last.reverses_entry_id = l.root_id
+      ORDER BY last.created_at DESC, last.id DESC LIMIT 1
+    ) AS ended ON l.state = 'reversed'
     -- What a reversal takes back, and what a reversal of one gives back.
     LEFT JOIN ledger_entries back ON back.id = l.reverses_entry_id
     LEFT JOIN ledger_entries above ON above.id = back.reverses_entry_id
