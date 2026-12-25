@@ -433,7 +433,8 @@ export async function countPlaytesters(sql: Sql): Promise<number> {
 
 export interface ReviewCopy {
   id: string;
-  email: string;
+  /** Null when the account is gone, with its address. */
+  email: string | null;
   /** The game's title. */
   game: string;
   givenAt: Date;

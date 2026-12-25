@@ -1,3 +1,5 @@
+import { RETENTION_DAYS } from './retention';
+
 /**
  * Cookie-session limits (plan 3.4 Auth). Proposed defaults: the plan names an own session table
  * but no lifetimes, so these are recorded in docs/PROGRESS.md for owner sign-off. A session ends
@@ -27,7 +29,7 @@ export const SESSION_POLICIES: Readonly<Record<SessionMethod, SessionPolicy>> = 
 export const SESSION_TOUCH_SECONDS = 60;
 
 /** Ended sessions (expired or revoked) are deleted this long after they ended. */
-export const SESSION_RETENTION_DAYS = 30;
+export const SESSION_RETENTION_DAYS = RETENTION_DAYS.sessions;
 
 /**
  * What could hand an account to somebody else, such as a new address for it, takes a sign-in with

@@ -1,3 +1,4 @@
+import { RETENTION_DAYS } from '@sp/config';
 import { normalizeEmail } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -39,7 +40,7 @@ export function pgBossPolicy(policy: {
 }
 
 /** Processed events are kept this long, then deleted (they hold email addresses). */
-export const PROVIDER_EVENT_RETENTION_DAYS = 90;
+export const PROVIDER_EVENT_RETENTION_DAYS = RETENTION_DAYS.notices;
 
 /**
  * The value with every string made storable as jsonb: PostgreSQL refuses the NUL character and

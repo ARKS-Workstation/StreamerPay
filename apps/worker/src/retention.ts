@@ -1,5 +1,21 @@
 import { RETENTION_DAYS } from '@sp/config';
-import { dropAgedChannels, dropAgedVideos, dropCrashReports, foldVisits } from '@sp/db';
+import {
+  closeUnfinishedSignups,
+  dropAgedChannels,
+  dropAgedVideos,
+  dropCrashReports,
+  foldVisits,
+  forgetClosedCounts,
+  forgetEmailNotices,
+  forgetLaunchSignups,
+  forgetLeads,
+  forgetQueueItems,
+  forgetReplies,
+  forgetReviewAccounts,
+  forgetSightings,
+  forgetSignupNetworks,
+  forgetUnconfirmedSignups,
+} from '@sp/db';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
@@ -28,6 +44,38 @@ export const PERIODS: readonly Period[] = [
   { what: 'crash reports', days: RETENTION_DAYS.crashReports, remove: dropCrashReports },
   { what: 'YouTube channels', days: YOUTUBE_DAYS, remove: dropAgedChannels },
   { what: 'YouTube videos', days: YOUTUBE_DAYS, remove: dropAgedVideos },
+  { what: 'dashboard sightings', days: RETENTION_DAYS.sightings, remove: forgetSightings },
+  {
+    what: 'unconfirmed notify-me sign-ups',
+    days: RETENTION_DAYS.unconfirmedSignups,
+    remove: forgetUnconfirmedSignups,
+  },
+  { what: 'notify-me sign-ups', days: RETENTION_DAYS.launchSignups, remove: forgetLaunchSignups },
+  {
+    what: 'networks of notify-me sign-ups',
+    days: RETENTION_DAYS.signupNetworks,
+    remove: forgetSignupNetworks,
+  },
+  // Before the leads, since the lead of a sign-up that stopped is one again.
+  {
+    what: 'unfinished sign-ups',
+    days: RETENTION_DAYS.unfinishedSignups,
+    remove: closeUnfinishedSignups,
+  },
+  {
+    what: 'accounts for a review copy',
+    days: RETENTION_DAYS.reviewAccounts,
+    remove: forgetReviewAccounts,
+  },
+  { what: 'leads', days: RETENTION_DAYS.leads, remove: forgetLeads },
+  { what: 'replies', days: RETENTION_DAYS.replies, remove: forgetReplies },
+  { what: 'email notices', days: RETENTION_DAYS.notices, remove: forgetEmailNotices },
+  { what: 'founder-queue items', days: RETENTION_DAYS.queueItems, remove: forgetQueueItems },
+  {
+    what: 'totals of closed accounts',
+    days: RETENTION_DAYS.closedCounts,
+    remove: forgetClosedCounts,
+  },
 ];
 
 export interface RetentionOptions {

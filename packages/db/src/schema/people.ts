@@ -11,8 +11,9 @@ const id = () =>
 
 export const users = pgTable('users', {
   id: id(),
-  email: text('email').notNull(),
-  emailNormalized: text('email_normalized').notNull(),
+  /** Null once the account was deleted and nothing of the person is kept (0101). */
+  email: text('email'),
+  emailNormalized: text('email_normalized'),
   createdAt: createdAt(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
 });
@@ -77,6 +78,18 @@ export const creators = pgTable('creators', {
   pausedUntil: timestamp('paused_until', { withTimezone: true }),
   firstPayoutAt: timestamp('first_payout_at', { withTimezone: true }),
   createdAt: createdAt(),
+});
+
+/** When a creator's account was closed, and why (migrations/0101_forgetting.sql). */
+export const creatorClosures = pgTable('creator_closures', {
+  id: id(),
+  creatorId: uuid('creator_id')
+    .notNull()
+    .references(() => creators.id),
+  closedAt: timestamp('closed_at', { withTimezone: true }).notNull(),
+  cause: text('cause', { enum: ['unfinished'] }).notNull(),
+  /** When their totals and milestones were deleted, 24 months later. */
+  countsDeletedAt: timestamp('counts_deleted_at', { withTimezone: true }),
 });
 
 /** What a creator set about their own dashboard (0033); no row means the defaults. */

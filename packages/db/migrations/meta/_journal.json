@@ -521,6 +521,20 @@
       "breakpoints": true
     },
     {
+      "idx": 100,
+      "version": "7",
+      "when": 1798005000000,
+      "tag": "0100_definer_functions_later",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798007500000,
+      "tag": "0101_forgetting",
+      "breakpoints": true
+    },
+    {
       "idx": 110,
       "version": "7",
       "when": 1798010000000,

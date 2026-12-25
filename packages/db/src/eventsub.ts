@@ -52,8 +52,8 @@ const CHANNEL_TYPES: EventSubType[] = ['stream.online', 'stream.offline', 'chann
 /**
  * Puts a streamer's Twitch channel on the list, in the transaction that proves it is theirs: the
  * worker then finds it, whatever becomes of the sign-in. Signing in again changes nothing, and
- * after they had left (`forgetTwitchChannel`) it starts again. An ID Twitch would not know is
- * passed over, since nothing here may stop a sign-in.
+ * after they had left (`forgetTwitchChannel`) it starts again, for the account they have now. An
+ * ID Twitch would not know is passed over, since nothing here may stop a sign-in.
  */
 export async function watchTwitchChannel(
   tx: postgres.TransactionSql,
@@ -67,9 +67,9 @@ export async function watchTwitchChannel(
     WHERE c.id = ${channel.creatorId} AND c.status <> 'closed'
       AND ${channel.twitchUserId} ~ '^[0-9]{1,20}$'
     ON CONFLICT (type, twitch_user_id) DO UPDATE
-      SET wanted = true, attempts = 0, waiting_since = EXCLUDED.waiting_since,
-          next_attempt_at = EXCLUDED.next_attempt_at
-      WHERE NOT s.wanted
+      SET creator_id = EXCLUDED.creator_id, wanted = true, attempts = 0,
+          waiting_since = EXCLUDED.waiting_since, next_attempt_at = EXCLUDED.next_attempt_at
+      WHERE NOT s.wanted OR s.creator_id <> EXCLUDED.creator_id
   `;
 }
 

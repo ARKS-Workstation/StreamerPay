@@ -5,39 +5,100 @@ import { describe, expect, it } from 'vitest';
 
 import { RETENTION_DAYS, YOUTUBE_REFRESH_DAYS } from './retention';
 
-const policy = readFileSync(
-  fileURLToPath(new URL('../../../content/legal/privacy.md', import.meta.url)),
-  'utf8',
-);
-/** The rows of the policy's tables: what the data is first, how long it is kept last. */
-const rows = policy
-  .split('\n')
-  .filter((line) => line.startsWith('| '))
-  .map((line) => line.split('|').map((cell) => cell.trim()))
-  .map((cells) => ({ data: cells[1] ?? '', kept: cells.at(-2) ?? '' }));
+const legal = (name: string) =>
+  readFileSync(
+    fileURLToPath(new URL(`../../../content/legal/${name}.md`, import.meta.url)),
+    'utf8',
+  );
+const policy = legal('privacy');
 
-/** What the policy says of each period: the start of the row, and the words of its last cell. */
-const PROMISED: Record<keyof typeof RETENTION_DAYS, readonly (readonly [string, string])[]> = {
-  visits: [['A visit through a Creator', '{} days. After that we keep totals with no IP hash']],
-  crashReports: [['Crash reports: the version, platform, install ID', '{} days']],
+/** The rows of the policy's tables: their section, what the data is, and how long it is kept. */
+const rows = policy.split(/^## /m).flatMap((section) =>
+  section
+    .split('\n')
+    .filter((line) => line.startsWith('| '))
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+    .map((cells) => ({
+      section: Number.parseInt(section, 10),
+      data: cells[1] ?? '',
+      kept: cells.at(-2) ?? '',
+    })),
+);
+
+/** The text of a clause, such as "7.11". */
+const clause = (text: string, number: string) =>
+  text.split('\n').find((line) => line.startsWith(`**${number}** `)) ?? '';
+
+/** A period as the policy writes it: a year is 12 months, and all else is counted in days. */
+const inWords = (days: number) =>
+  days % 365 === 0 ? `${(days / 365) * 12} months` : `${days} days`;
+
+type Promise =
+  /** A row of a table: its section, how it starts, and words of its last cell. */
+  | readonly [section: number, data: string, words: string]
+  /** A clause of the policy, or of the Creator Terms, and words in it. */
+  | readonly [document: 'privacy' | 'creator', clause: string, words: string];
+
+/** What we promise about each period; `{}` is the period itself. */
+const PROMISED: Record<keyof typeof RETENTION_DAYS, readonly Promise[]> = {
+  visits: [[4, 'A visit through a Creator', '{}. After that we keep totals with no IP hash']],
+  crashReports: [[9, 'Crash reports: the version, platform, install ID', '{}']],
   youTube: [
-    ['Your YouTube channel: its ID, its name', 'Refreshed or deleted within {} days'],
-    ['Streams and videos of our Games', 'Videos: refreshed or deleted within {} days'],
+    [7, 'Your YouTube channel: its ID, its name', 'Refreshed or deleted within {}'],
+    [7, 'Facts about your channel', 'YouTube facts are refreshed or deleted within {}'],
+    [7, 'Streams and videos of our Games', 'Videos: refreshed or deleted within {}'],
   ],
+  notices: [
+    [6, 'Notices that an email bounced', '{} after we handle the notice'],
+    [7, 'Notices from Twitch and YouTube', '{} after we handle the notice'],
+  ],
+  sessions: [
+    [7, 'Your signed-in sessions', '{} after the session ends'],
+    [8, 'Your signed-in sessions', '{} after the session ends'],
+  ],
+  channelChecks: [[7, 'A channel check you started', 'Until you finish it, or {}']],
+  sightings: [[7, 'Dashboard sightings', '{}']],
+  unconfirmedSignups: [[5, 'Your email address and its simplified form', 'Not confirmed: {}.']],
+  launchSignups: [
+    [5, 'Your email address and its simplified form', 'until {} after the launch email'],
+    [5, 'The emails we sent you', 'Until {} after the launch email'],
+  ],
+  signupNetworks: [[5, 'A keyed hash of your IP address', '{}']],
+  leads: [
+    [6, 'Your email address and its simplified form', 'Until {} after our last email to you.'],
+  ],
+  replies: [
+    [6, 'Your replies', '{} after we get the reply'],
+    [7, 'Your replies and messages to us', '{} after we get them'],
+  ],
+  unfinishedSignups: [
+    ['privacy', '7.11', 'and your Twitch or Google account ID after {}.'],
+    [
+      'creator',
+      '1.8',
+      'If you do not press "I agree" within {} of signing in, we delete your account.',
+    ],
+  ],
+  reviewAccounts: [['privacy', '8.8', 'we delete your email address {} later.']],
+  queueItems: [['privacy', '20.8', 'stays with its evidence for {} after the decision']],
+  closedCounts: [['privacy', '20.6', 'When a Creator account closes, we keep both for {}.']],
 };
 
-describe('how long things are kept (plan 10.6, P20)', () => {
-  it.each(Object.entries(PROMISED))(
-    'is what the Privacy Policy promises for %s',
-    (name, promises) => {
-      const days = RETENTION_DAYS[name as keyof typeof RETENTION_DAYS];
-      for (const [data, words] of promises) {
-        const found = rows.filter((row) => row.data.startsWith(data));
+describe('how long things are kept (plan 10.6, 17.2, P20)', () => {
+  it.each(Object.entries(PROMISED))('is what our legal texts promise for %s', (name, promises) => {
+    const period = inWords(RETENTION_DAYS[name as keyof typeof RETENTION_DAYS]);
+    expect(promises.length).toBeGreaterThan(0);
+    for (const [where, what, words] of promises) {
+      const promised = words.replace('{}', period);
+      if (typeof where === 'number') {
+        const found = rows.filter((row) => row.section === where && row.data.startsWith(what));
         expect(found).toHaveLength(1);
-        expect(found[0]?.kept).toContain(words.replace('{}', String(days)));
+        expect(found[0]?.kept).toContain(promised);
+      } else {
+        expect(clause(where === 'privacy' ? policy : legal(where), what)).toContain(promised);
       }
-    },
-  );
+    }
+  });
 
   it('is what the rule of the crash-logs bucket says, for everything in it', () => {
     const file = fileURLToPath(

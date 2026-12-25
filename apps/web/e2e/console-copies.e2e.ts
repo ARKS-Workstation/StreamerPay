@@ -164,6 +164,21 @@ test('gives a review copy, and takes it back unless someone uses it', async ({ p
   await expect(taking).toHaveCount(0);
   await expect(row).toContainText('Ended');
   await expect(row.getByRole('button')).toHaveCount(0);
+  // A month later the account we made for it goes (M1b.47). The list still shows the copy.
+  const [copy] = await withAdmin(
+    (sql) => sql<{ id: string }[]>`
+      WITH person AS (
+        UPDATE users SET email = NULL, email_normalized = NULL, deleted_at = now()
+        WHERE email = ${first} RETURNING id
+      )
+      SELECT e.id FROM entitlements e JOIN person ON person.id = e.user_id
+    `,
+  );
+  await page.reload();
+  const gone = table.locator(`tr[data-row="${copy?.id ?? ''}"]`);
+  await expect(gone).toContainText('Account deleted');
+  await expect(gone).toContainText('Ended');
+  await expect(row).toHaveCount(0);
 
   // The other one is activated while this page is open: too late, and the page says why.
   await withAdmin(

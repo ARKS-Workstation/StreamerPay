@@ -724,3 +724,21 @@ export {
   type CreatorBadge,
 } from './badge';
 export { invitedBy, inviterWith, type Inviter } from './referrals';
+export {
+  forgetClosedCounts,
+  forgetEmailNotices,
+  forgetLaunchSignups,
+  forgetLeads,
+  forgetQueueItems,
+  forgetReplies,
+  forgetSightings,
+  forgetSignupNetworks,
+  forgetUnconfirmedSignups,
+  type OldRows,
+} from './forgetting';
+export {
+  closeCreator,
+  closeUnfinishedSignups,
+  forgetReviewAccounts,
+  type ClosingCause,
+} from './closing';

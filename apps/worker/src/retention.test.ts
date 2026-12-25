@@ -1,6 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 
-import { migrate, recordVideo, refreshChannel, watchYouTubeChannel, type VideoFacts } from '@sp/db';
+import { RETENTION_DAYS } from '@sp/config';
+import {
+  EVENT_RETENTION_HOURS,
+  migrate,
+  recordVideo,
+  refreshChannel,
+  signInCreator,
+  watchYouTubeChannel,
+  type VideoFacts,
+} from '@sp/db';
 import { createLogger } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -147,6 +157,83 @@ describe('the retention job', () => {
       SELECT c.status, cc.code FROM creators c JOIN creator_codes cc ON cc.creator_id = c.id
     `;
     expect(account).toEqual({ status: 'active', code: 'KEPT' });
+  });
+
+  it('leaves nothing of somebody who came and went, once their periods are over', async () => {
+    const email = 'came.and.went@mail.test';
+    const twitchId = '707070';
+    const by = { email, email_normalized: email };
+    // They came through the form, got our emails and wrote back.
+    const [lead] = await db.sql<{ id: string }[]>`
+      INSERT INTO leads ${db.sql({
+        ...{ ...by, name: 'Wander Vale', mx_ok: true, import_batch_id: randomUUID() },
+        ...{ status: 'engaged', created_at: days(-500) },
+      })} RETURNING id
+    `;
+    const leadId = lead?.id ?? '';
+    const mail = (more: Record<string, unknown>) => db.sql`
+      INSERT INTO messages ${db.sql({
+        ...{ recipient: email, template_id: 'note', idempotency_key: `test:${randomUUID()}` },
+        ...{ created_at: days(-499), ...more },
+      })}
+    `;
+    await mail({
+      ...{ lead_id: leadId, kind: 'sequence', sequence_step: 1, sent_at: days(-499) },
+      ...{ provider_id: 'mail-came' },
+    });
+    await db.sql`INSERT INTO email_harm VALUES ('mail-came', 'bounce', ${days(-1)})`;
+    await db.sql`
+      INSERT INTO inbound_replies ${db.sql({
+        ...{ sender: email, lead_id: leadId, provider_message_id: '<came@mail.test>' },
+        ...{ body_encrypted: Buffer.alloc(40, 3), body_key_version: 1 },
+        ...{ received_at: days(-400), settled_at: days(-400) },
+      })}
+    `;
+    // They signed in and stopped before "I agree".
+    const channel = { platform: 'twitch' as const, platformChannelId: twitchId, name: 'wanderv' };
+    const { creatorId: stopped } = await signInCreator(sql, {
+      ...{ provider: 'twitch', subject: twitchId, email, scopes: [], lead: null },
+      ...{ channel: { ...channel, displayName: 'WanderV' }, signupsOpen: true, now: days(-100) },
+    });
+    await db.sql`UPDATE creators SET created_at = ${days(-100)} WHERE id = ${stopped}`;
+    await mail({ creator_id: stopped, kind: 'service', sent_at: days(-100) });
+    // They asked to be told when a game is out, and were.
+    await db.sql`UPDATE games SET status = 'on_sale' WHERE slug = 'cozy'`;
+    const [signup] = await db.sql<{ id: string }[]>`
+      INSERT INTO notify_signups ${db.sql({
+        ...{ ...by, consent_version: 1, confirm_token_hash: 'c1'.repeat(32) },
+        ...{ game_id: (await db.sql`SELECT id FROM games WHERE slug = 'cozy'`)[0]?.id as string },
+        ...{ created_at: days(-300), confirmed_at: days(-300) },
+        ...{ ip_hmac: 'c2'.repeat(32), ip_key_version: 1 },
+      })} RETURNING id
+    `;
+    await mail({ notify_signup_id: signup?.id ?? '', kind: 'launch', sent_at: days(-91) });
+    // They asked us to stop, which we remember for as long as we write to anybody.
+    await db.sql`
+      INSERT INTO suppressions (email_normalized, reason, source) VALUES (${email}, 'unsubscribe', 'x')
+    `;
+
+    const words = [email, twitchId, 'Wander Vale', 'WanderV', leadId, 'c1c1c1c1', 'mail-came'];
+    const log = await run();
+    expect(log).toContain(
+      '"notify-me sign-ups":1,"networks of notify-me sign-ups":0,"unfinished sign-ups":1',
+    );
+    expect(log).toContain('"leads":1,"replies":1');
+    expect(log).not.toMatch(/came|707070|wander/i);
+    // Twitch is told next, and then forgets with us.
+    expect(await tablesHolding(db.sql, words)).toEqual([
+      ...['public.eventsub_subscriptions', 'public.suppressions'],
+    ]);
+    const again = await run();
+    expect(again).toContain('"unfinished sign-ups":0');
+    expect(again).toContain('"leads":0,"replies":0');
+  });
+
+  it('has nothing to add for what Twitch and YouTube tell us about other games', () => {
+    // Those notices go by themselves (`pruneEvents`), long before the policy says that they do.
+    for (const hours of Object.values(EVENT_RETENTION_HOURS)) {
+      expect(hours / 24).toBeLessThan(RETENTION_DAYS.notices);
+    }
   });
 
   it('works through a great deal of one thing without keeping the others waiting', async () => {

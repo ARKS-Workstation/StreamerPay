@@ -1,3 +1,4 @@
+import { RETENTION_DAYS } from '@sp/config';
 import { newDescriptionCode } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -12,7 +13,7 @@ import { ChannelTakenError, nameFromChannel, proveChannel } from './sign-in';
  */
 
 /** How long a check stays open: long enough to come back to, short enough to keep nothing. */
-export const CHANNEL_CHECK_DAYS = 7;
+export const CHANNEL_CHECK_DAYS = RETENTION_DAYS.channelChecks;
 
 /** A YouTube channel as the check needs it. */
 export interface CheckedChannel {

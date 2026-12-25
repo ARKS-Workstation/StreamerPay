@@ -338,7 +338,8 @@ function PlaytestDialog({
 /** A review copy, as the page loads it. */
 export interface ReviewCopyRow {
   id: string;
-  email: string;
+  /** Null when the account is gone, with its address. */
+  email: string | null;
   game: string;
   given: string;
   /** Who gave it and why: "ada@…: Launch review". */
@@ -362,7 +363,12 @@ export function ReviewCopyTable({ rows }: { rows: readonly ReviewCopyRow[] }) {
     {
       key: 'email',
       header: 'Who',
-      render: (row) => <span className={copies.address}>{row.email}</span>,
+      render: (row) =>
+        row.email ? (
+          <span className={copies.address}>{row.email}</span>
+        ) : (
+          <span className={styles.muted}>Account deleted</span>
+        ),
     },
     { key: 'game', header: 'Game', render: (row) => row.game },
     {
@@ -392,7 +398,7 @@ export function ReviewCopyTable({ rows }: { rows: readonly ReviewCopyRow[] }) {
         row.state === 'unused' ? (
           <Button
             size="sm"
-            aria-label={`Take back ${row.game} from ${row.email}`}
+            aria-label={`Take back ${row.game} from ${row.email ?? 'a deleted account'}`}
             onClick={() => setTaking(row)}
           >
             Take back
@@ -418,7 +424,9 @@ export function ReviewCopyTable({ rows }: { rows: readonly ReviewCopyRow[] }) {
           if (!open) setTaking(null);
         }}
         title="Take back this review copy?"
-        restatement={taking ? `${taking.email} can no longer activate ${taking.game} with it.` : ''}
+        restatement={
+          taking ? `${taking.email ?? 'They'} can no longer activate ${taking.game} with it.` : ''
+        }
         confirmLabel="Take back"
         destructive
         onConfirm={async (reason) => {

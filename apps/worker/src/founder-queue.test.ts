@@ -229,7 +229,8 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
       await expect(runUrgentQueue(deps())).rejects.toThrow(/could not be told/);
       expect(sent()).toEqual([]);
       failFor = () => null;
-      expect(await runUrgentQueue(deps())).toEqual([first.id, second.id]);
+      // Two items of one millisecond have no order between them.
+      expect((await runUrgentQueue(deps())).sort()).toEqual([first.id, second.id].sort());
       expect(sent()).toHaveLength(4);
     });
   });

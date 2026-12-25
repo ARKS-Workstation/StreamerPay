@@ -82,14 +82,15 @@ describe('the list of EventSub subscriptions (plan 10.1, migration 0050)', () =>
       `;
       expect((await tx`DELETE FROM eventsub_subscriptions WHERE id = ${id}`).count).toBe(1);
     });
-    for (const change of [
-      "twitch_user_id = '102'",
-      "type = 'stream.offline'",
-      'creator_id = NULL',
-    ]) {
+    for (const [change, refusal] of [
+      ["twitch_user_id = '102'", /permission denied/],
+      ["type = 'stream.offline'", /permission denied/],
+      // A channel moves to its streamer's new account (0101), and always has one.
+      ['creator_id = NULL', /violates check constraint/],
+    ] as const) {
       await expect(
         asApp(db.sql, (tx) => tx.unsafe(`UPDATE eventsub_subscriptions SET ${change}`)),
-      ).rejects.toThrow(/permission denied/);
+      ).rejects.toThrow(refusal);
     }
   });
 

@@ -17,7 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { JobContext } from './jobs';
 import { seeded } from './replay';
-import { removeExpired } from './retention';
+import { PERIODS, removeExpired } from './retention';
 import { refreshYouTube, YOUTUBE_REFRESH_ALERT, youTubeRefreshJob } from './youtube-refresh';
 
 const NOW = new Date('2026-12-24T18:23:00Z');
@@ -285,13 +285,15 @@ describe('refreshing what YouTube told us (plan 10.2)', () => {
       `;
         return row;
       };
+      const periods = PERIODS.filter(({ what }) => what.startsWith('YouTube'));
+      expect(periods).toHaveLength(2);
       let lost: number | null = null;
       // Runs some hours apart, in either order.
       for (let day = 2; day < 110; day += 0.1 + random() * 0.4) {
         now = days(day);
         const out = outages.some(([from, until]) => day >= from && day < until);
         if (out) youTube.fail(503, 5);
-        const jobs = [() => run(), () => removeExpired(sql, { clock: () => now })];
+        const jobs = [() => run(), () => removeExpired(sql, { periods, clock: () => now })];
         for (const job of random() < 0.5 ? jobs : jobs.reverse()) await job();
         youTube.recover();
         const kept = await oldest();

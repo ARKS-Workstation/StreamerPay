@@ -1,7 +1,8 @@
 /**
- * How long we keep what we store, in days (plan 10.2, 10.6, P20). The Privacy Policy promises each
- * of these (`content/legal/privacy.md`), and `retention.test.ts` compares the two: a period changes
- * in both, or in neither.
+ * How long we keep what we store, in days (plan 10.2, 10.6, 17.2, P20). The Privacy Policy promises
+ * each of these (`content/legal/privacy.md`), and `retention.test.ts` compares the two: a period
+ * changes in both, or in neither. Those that a database function holds to are in `retention_days()`
+ * too (migration 0101), which a test in @sp/db compares with these.
  */
 export const RETENTION_DAYS = {
   /** Each visit through a streamer's link. How many there were is kept (`visit_totals`). */
@@ -10,6 +11,32 @@ export const RETENTION_DAYS = {
   crashReports: 90,
   /** What YouTube said of a channel or a video, since it last said so. */
   youTube: 30,
+  /** What Twitch, YouTube and our email provider told us, once it was handled. */
+  notices: 90,
+  /** A session that ended. */
+  sessions: 30,
+  /** A YouTube channel check that nobody finished. */
+  channelChecks: 7,
+  /** Where a streamer opened their dashboard from: hashes of their networks and browsers. */
+  sightings: 90,
+  /** A notify-me sign-up that nobody confirmed. */
+  unconfirmedSignups: 30,
+  /** A confirmed one, after its launch email. */
+  launchSignups: 90,
+  /** The hash of the network that a notify-me sign-up came from. */
+  signupNetworks: 90,
+  /** A streamer from the form who has not joined, after our last email to them. */
+  leads: 365,
+  /** What somebody wrote to us, with our answer. */
+  replies: 365,
+  /** A streamer's sign-up that stopped before "I agree", since they last signed in. */
+  unfinishedSignups: 90,
+  /** An account made for a review copy, once the copy was taken back unused. */
+  reviewAccounts: 30,
+  /** What the founders decided about a case in their queue. */
+  queueItems: 730,
+  /** The totals and milestones of a streamer's account that was closed. */
+  closedCounts: 730,
 } as const;
 
 /** At this age YouTube is asked again, which leaves more than a week to get an answer. */

@@ -24,6 +24,7 @@ const ROLE_MIGRATIONS: ReadonlySet<string> = new Set([
   '0009_extensions',
   '0013_pgboss',
   '0022_no_temp_tables',
+  '0100_definer_functions_later',
 ]);
 
 /** Statement separator drizzle-kit writes into migration files. */

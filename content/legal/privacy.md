@@ -254,6 +254,8 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **8.7** When you buy with a Code, the Creator's stream can show an alert within about a minute. It says that someone just got the Game with that Code. It never shows your name, email, country or price. If you tell the chat that you just bought the Game, people may guess that the alert is yours.
 
+**8.8** If we give you a review copy and you have no account yet, we make one with your email address, so that the copy is there when you sign in. If we take the copy back before you use it, and you use the account for nothing else, we delete your email address 30 days later.
+
 ## 9. Players
 
 **9.1** Our Games talk to StreamerPay. This table shows what they send. It applies to every copy: one you bought, a Creator copy, a playtest copy and a review copy.
