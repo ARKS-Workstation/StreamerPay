@@ -136,9 +136,22 @@ export const ORDER_STATUSES = [
 /**
  * By what an order was seen to be the streamer's own purchase (plan 13, Creator Terms 8.2 and 8.3):
  * the same account, a card they pay with, a device or an address that opened their dashboard, or
- * their payout name on the payment.
+ * their payout name on the payment. Or a founder found it out.
  */
-export const ATTRIBUTION_REASONS = ['account', 'card', 'device', 'ip', 'payout_name'] as const;
+export const ATTRIBUTION_REASONS = [
+  'account',
+  'card',
+  'device',
+  'ip',
+  'payout_name',
+  'founder',
+] as const;
+
+/** What a founder found an order to be that earns nobody a commission (Creator Terms 8.6). */
+export const FRAUD_KINDS = ['stolen_card', 'software', 'paid_buyer'] as const;
+
+/** Whose sale a paid order is (plan 6.2). Only a founder finds one to be fraud (0121). */
+export const ATTRIBUTIONS = ['credited', 'self_purchase', 'fraud', 'no_code', 'free_copy'] as const;
 
 export const orders = pgTable('orders', {
   id: id(),
@@ -185,11 +198,16 @@ export const orders = pgTable('orders', {
   /** `deviceHash` of the device's ID, never the ID. */
   deviceId: text('device_id'),
   withdrawalConsentAt: at('withdrawal_consent_at'),
-  attribution: text('attribution', {
-    enum: ['credited', 'self_purchase', 'no_code', 'free_copy'],
-  }),
-  /** Why it is the streamer's own purchase, on one that is; the streamer is not shown it (0112). */
-  attributionReasons: text('attribution_reasons', { enum: ATTRIBUTION_REASONS }).array(),
+  attribution: text('attribution', { enum: ATTRIBUTIONS }),
+  /**
+   * Why it earns its streamer nothing: the signs of an own purchase, which they are not shown (0112),
+   * or what kind of fraud it was (0121).
+   */
+  attributionReasons: text('attribution_reasons', {
+    enum: [...ATTRIBUTION_REASONS, ...FRAUD_KINDS],
+  }).array(),
+  /** Whether its streamer was live, or just before, on one whose code was typed in (0122). */
+  streamerLive: boolean('streamer_live'),
   snapshot: jsonb('snapshot').notNull(),
   /** How often Stripe's news were applied to it (0110). */
   syncSeq: integer('sync_seq').notNull().default(0),
@@ -204,6 +222,22 @@ export const orders = pgTable('orders', {
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+/** What founders decided about whose sale an order is; the newest one counts (0121). */
+export const orderCorrections = pgTable('order_corrections', {
+  id: id(),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id),
+  attribution: text('attribution', { enum: ['credited', 'self_purchase', 'fraud'] }).notNull(),
+  was: text('was', { enum: ATTRIBUTIONS }).notNull(),
+  wasReasons: text('was_reasons').array(),
+  reason: text('reason').notNull(),
+  confirmedBy: uuid('confirmed_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: at('created_at').notNull().defaultNow(),
 });
 
 /** Money for a game that its buyer had already paid for: no sale, and on its way back (0115). */

@@ -168,6 +168,8 @@ describe('a row of the sale list, in words', () => {
       ],
       // In the words that the terms promise (8.3).
       ['reattribution', 'Self purchase', /^This counts as your own purchase, and those pay no/],
+      // A founder found that it was no real sale; why is in the notice about it (8.6).
+      ['correction', 'We corrected this sale', /^We looked at this sale again, and it earns no/],
     ] as const) {
       for (const row of [
         { ...back, kind: why },
@@ -178,6 +180,9 @@ describe('a row of the sale list, in words', () => {
       const boost = { state: 'reversed', kind: 'boost', about: 'boost', takenBackBy: why } as const;
       expect(note(boost)).toBe(`Launch boost · ${short}`);
     }
+    // Or that one of them counts after all.
+    expect(note({ kind: 'correction' })).toBe('We corrected this sale');
+    expect(meaning({ kind: 'correction' })).toBe('Yours. It goes out with your next payout.');
     for (const [why, words] of [
       ['refund_failed', 'The refund didn’t go through, so this sale counts again'],
       ['dispute_reinstated', 'We won the dispute, so this sale counts again'],

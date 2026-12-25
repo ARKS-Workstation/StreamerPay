@@ -4,6 +4,7 @@ import {
   announceClosing,
   callOffClosing,
   changeSignIn,
+  clearFlags,
   closeByFounder,
   closeSecondAccount,
   confirmSuspension,
@@ -11,15 +12,20 @@ import {
   correctReferral,
   creatorByHandle,
   creatorCases,
+  creditSales,
   deleteCreatorNote,
   endSuspension,
   endWarning,
   extendReview,
+  holdSales,
   letCreatorReturn,
   moveCode,
   pauseForCreator,
+  releaseSales,
+  SALES_AT_ONCE,
   signOutCreator,
   suspendCreator,
+  takeSalesBack,
   voidReferral,
   warnCreator,
   type AccountChange,
@@ -42,6 +48,7 @@ import { z } from 'zod';
 
 import { ACCOUNT_PROBLEMS, SHOWS_ONE_PERSON } from '../chrome/creator-copy';
 import { WORDS_MAX } from '../chrome/notice-words';
+import { TAKEN_FOR } from '../chrome/sale-copy';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { accountNotices, type AccountNotices } from './creator-notices';
 import { errorResponse } from './http';
@@ -86,6 +93,11 @@ const words = z
 const reason = plainText(500);
 const caseId = z.uuid();
 const because = z.strictObject({ reason });
+/** Sales with one of their codes, and why. */
+const someSales = z.strictObject({
+  orderIds: z.array(z.uuid()).min(1).max(SALES_AT_ONCE),
+  reason,
+});
 
 const REINSTATE_REASONS = [...new Set(Object.values(REINSTATED_FOR).flat())];
 const ONE_PERSON = Object.keys(SHOWS_ONE_PERSON) as OnePerson[];
@@ -287,6 +299,28 @@ const CHANGES = {
         },
       });
     },
+  ),
+  /** Takes back a sign of fraud that a founder had confirmed (28.4). */
+  'clear-flags': change(because, async ({ sql, queue, by, notices }, why) =>
+    clearFlags(sql, await queue(), { ...by, ...why, notice: notices.flagsCleared }),
+  ),
+  /** Credits orders that we had wrongly taken for their own purchase, or for fraud (8.4, 28.4). */
+  'credit-sales': change(someSales, async ({ sql, queue, by, notices }, input) =>
+    creditSales(sql, await queue(), { ...by, ...input, notice: notices.salesCredited }),
+  ),
+  /** Takes the commission back on sales that were none (8.3, 8.6). */
+  'take-sales-back': change(
+    someSales.extend({ why: z.enum(TAKEN_FOR.map(({ value }) => value)) }),
+    async ({ sql, queue, by, notices }, input) =>
+      takeSalesBack(sql, await queue(), {
+        ...{ ...by, ...input },
+        notice: notices.salesTakenBack(input.why),
+      }),
+  ),
+  /** Holds what sales pay while a founder looks into them, and lets them go (27.2, 27.4). */
+  'hold-sales': change(someSales, ({ sql, by }, input) => holdSales(sql, { ...by, ...input })),
+  'release-sales': change(someSales, ({ sql, by }, input) =>
+    releaseSales(sql, { ...by, ...input }),
   ),
   /** Writes something down about them, for the founders alone. */
   'add-note': change(z.strictObject({ body: words }), ({ sql, by }, input) =>

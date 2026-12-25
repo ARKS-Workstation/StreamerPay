@@ -40,6 +40,7 @@ import {
   replyChecksJob,
   urgentQueueJob,
 } from './founder-queue';
+import { disputeRatesJob, fraudFlagsJob } from './fraud-rules';
 import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
 import { enqueue, registerJobs, transactionalQueue } from './jobs';
@@ -223,6 +224,8 @@ await registerJobs(
     }),
     identityChecksJob({ sql, alerter }),
     followReferralsJob({ sql, queue: mailQueue, origin }),
+    disputeRatesJob({ sql, queue: mailQueue, origin }),
+    fraudFlagsJob({ sql }),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),

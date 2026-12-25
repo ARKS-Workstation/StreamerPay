@@ -317,6 +317,7 @@ const SIGNS: Readonly<Record<string, string>> = {
   device: 'bought on a device that opened their dashboard',
   ip: 'bought from a network that opened their dashboard',
   payout_name: 'their payout name is on the payment',
+  founder: 'a founder found it out',
 };
 
 /** Orders of a streamer's code that are shown with the reason why they earned nothing. */
@@ -345,7 +346,7 @@ async function ownPurchaseSection(sql: Sql, userId: string): Promise<EvidenceSec
   return [
     {
       heading: 'Orders that counted as their own purchase',
-      text: 'For you alone: the reasons say something about a buyer. Tell the streamer whether the order counts, never why it did not.',
+      text: 'For you alone: the reasons say something about a buyer. Tell the streamer whether the order counts, never why it did not. If one should count, credit it on the page of their sales.',
       rows: [
         ...orders.flatMap(({ id, game, paidAt, reasons }) => [
           at(game, paidAt),

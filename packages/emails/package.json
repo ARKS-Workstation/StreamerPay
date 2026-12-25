@@ -5,7 +5,8 @@
   "type": "module",
   "description": "React Email templates with typed ledger slots (plan 11.5, design 10).",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sale-names": "./src/sale-names.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

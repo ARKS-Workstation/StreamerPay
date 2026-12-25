@@ -14,17 +14,22 @@ import {
   closingOffNotice,
   codeMovedNotice,
   codeReceivedNotice,
+  flagsClearedNotice,
+  nameSales,
   referralGivenNotice,
   referralTakenNotice,
   referralVoidedNotice,
   reinstatedNotice,
   reviewEndNotice,
   reviewWaitNotice,
+  salesCreditedNotice,
+  salesTakenBackNotice,
   secondAccountNotices,
   signInNotice,
   suspensionNotice,
   warningNotice,
   warningSettledNotice,
+  type NoSale,
   type OnePerson,
 } from '@sp/emails';
 
@@ -78,6 +83,12 @@ export const accountNotices = ({ origin, now }: { origin: string; now: Date }) =
   codeMoved: (was: string, left: { code: string; isNew: boolean; works: boolean }) =>
     codeMovedNotice({ was, ...left, origin }),
   codeReceived: (code: string) => codeReceivedNotice({ code }),
+  /** What we had confirmed about them was wrong (28.4). */
+  flagsCleared: flagsClearedNotice(),
+  /** Sales that we had kept from them count after all, or do not any more (8.4, 8.6). */
+  salesCredited: (sales: Parameters<typeof nameSales>[0]) => salesCreditedNotice(nameSales(sales)),
+  salesTakenBack: (why: NoSale) => (sales: Parameters<typeof nameSales>[0]) =>
+    salesTakenBackNotice({ ...nameSales(sales), why, origin }),
 });
 
 export type AccountNotices = ReturnType<typeof accountNotices>;

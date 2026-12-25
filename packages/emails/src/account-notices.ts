@@ -1,3 +1,5 @@
+import { DISPUTE_HOLD } from '@sp/config';
+
 import {
   CLOSED,
   LAST_PAYOUT,
@@ -238,4 +240,40 @@ export function secondAccountNotices(pages: { stays: string; closes: string }): 
       NOT_THEM,
     ]),
   };
+}
+
+/**
+ * The hold on payouts for disputes is over (27.2, 27.4): the share of disputed sales is back where it may
+ * be, or our review found nothing wrong.
+ */
+export function disputeHoldEndedNotice(end: {
+  by: 'rate' | 'review';
+  /** Another hold still keeps their payouts back. */
+  still: boolean;
+}): Notice<'review'> {
+  const why =
+    end.by === 'rate'
+      ? `The share of your sales that were disputed is back at ${DISPUTE_HOLD.percent}% or below`
+      : 'We looked at the sales that were disputed, and we found nothing wrong on your side';
+  return notice('review', end.still ? 'One hold on your payouts is over' : 'Your payouts go on', [
+    end.still ? `${why}. ${STILL_HELD}` : `${why}, so your payouts are no longer on hold.`,
+    end.still ? null : 'What has cleared goes out with your next payout.',
+  ]);
+}
+
+/** What a founder had confirmed was wrong (28.4): nothing stands between them and the full tier. */
+export function flagsClearedNotice(): Notice<'review'> {
+  return notice('review', 'We were wrong about your account', [
+    'We told you that we saw signs that our Creator Terms were broken. We looked again, and we were wrong. We’re sorry for the trouble.',
+    'Nothing keeps you from the full tier any more. If your channel makes it, you get it by itself, within a day.',
+  ]);
+}
+
+/** A founder confirmed a sign of fraud (5.2, 27.1): they lose the full tier, and nothing else. */
+export function limitedTierNotice({ origin }: { origin: string }): Notice<'review'> {
+  return notice('review', 'Your account moves to the limited tier', [
+    'We saw signs that our Creator Terms were broken, and after a closer look we’re sure of it. So your account moves to the limited tier.',
+    'There you get no playtest builds, and you’re not shown under “Live now” on our game pages. Your code, your commission and your payouts stay as they are.',
+    objection(origin),
+  ]);
 }

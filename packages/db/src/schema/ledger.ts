@@ -18,6 +18,7 @@ export const LEDGER_GROUP_KINDS = [
   'void',
   'cost',
   'reattribution',
+  'correction',
 ] as const;
 
 export const LEDGER_ACCOUNT_TYPES = ['creator', 'publisher', 'platform', 'company_cost'] as const;

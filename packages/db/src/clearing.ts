@@ -129,12 +129,14 @@ async function clearSale(
   };
 }
 
-/** The credited sales that have not cleared: `orders o`, its code `k`, and `sale`, the commission. */
+/**
+ * The credited sales that have not cleared: `orders o`, its code `k`, and `sale`, the commission. Of
+ * one that a founder corrected there are several, and what is left of only one of them.
+ */
 const salesOf = (sql: postgres.Sql | postgres.TransactionSql) => sql`
   orders o
   JOIN creator_codes k ON k.id = o.creator_code_id
-  JOIN ledger_entry_groups posting ON posting.order_id = o.id AND posting.kind = 'sale'
-  JOIN ledger_entries sale ON sale.entry_group_id = posting.id AND sale.line = 'commission'
+  JOIN ledger_entries sale ON sale.order_id = o.id AND sale.line = 'commission'
 `;
 
 /** Of `salesOf`: its window is over, the streamer has it, and nothing speaks against it. */

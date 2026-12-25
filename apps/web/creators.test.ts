@@ -3,10 +3,12 @@ import {
   creatorCases,
   creatorCounts,
   creatorNotices,
+  decideQueueItem,
   getCreator,
   issueConsoleInvite,
   markMessageSending,
   migrate,
+  openQueueItem,
   type CreatorStanding,
   type RateLimiter,
   type TransactionalQueue,
@@ -50,6 +52,7 @@ describe('the console’s creators', () => {
   const db = useTestDatabase();
   let app: postgres.Sql;
   let founderCookie = '';
+  let founderId = '';
   let now = NOW;
   let n = 0;
   let creatorId = '';
@@ -170,6 +173,7 @@ describe('the console’s creators', () => {
       onnotice: () => undefined,
     });
     const { userId } = await issueConsoleInvite(db.sql, { email: 'owner@example.test', now: NOW });
+    founderId = userId;
     founderCookie = await cookieOf(userId, 'passkey');
   }, DATABASE_HOOK_TIMEOUT_MS);
   afterAll(async () => {
@@ -358,6 +362,21 @@ describe('the console’s creators', () => {
     expect(await labels()).toEqual([]);
     expect(await change('let-return', { reason: 'Asked.' })).toEqual([409, 'no_change']);
     expect(await change('warn', { problem: 'Say more.' })).toEqual([409, 'closed']);
+  });
+
+  it('take back a sign of fraud that was confirmed wrongly, only while there is one', async () => {
+    const label = 'Take the fraud finding back';
+    expect(await labels()).not.toContain(label);
+    const { id } = await openQueueItem(app, {
+      ...{ kind: 'fraud_flag', subject: `creator:${creatorId}`, now: NOW },
+      evidence: { summary: 'Odd', facts: [] },
+    });
+    const confirmed = { founderId, decision: 'confirm', reason: 'It looked like it', now: NOW };
+    await decideQueueItem(app, id, confirmed);
+    now = later(1);
+    expect(await press(label)).toContain('we were wrong');
+    expect(await labels()).not.toContain(label);
+    expect(await change('clear-flags', { reason: 'Once more' })).toEqual([409, 'changed']);
   });
 
   it('offer a second suspension for what somebody fixed once and did again', async () => {
@@ -811,6 +830,7 @@ describe('the dialogs of an account', () => {
     handle: 'maya',
     standing: 'open',
     holds: [],
+    foundFraud: false,
     closure: null,
     pausedUntil: null,
   };

@@ -19,6 +19,7 @@ import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
 import { caseForQueue, markCaseLooked } from './case-record';
 import type { CrashLogReader } from './copy-details';
 import { DecisionRefused } from './decision-refused';
+import { confirmFlag, flagDetail, releaseFlag } from './flag-decisions';
 import type { CreatorLedgerFigures } from './ledger';
 import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
 import type { TransactionalQueue } from './messages';
@@ -526,22 +527,28 @@ export const QUEUE_KINDS = {
     }),
     title: ({ summary }) => summary,
     show: ({ summary, facts: rows }) => [{ heading: 'What the rule saw', text: summary, rows }],
+    detail: ({ sql }, id) => flagDetail(sql, id, new Date()),
     decisions: {
       release: {
         label: 'Release',
         done: 'Released',
-        says: () => 'Nothing was wrong: what this flag holds is released.',
+        says: () =>
+          'Nothing was wrong: payouts and sales that were held for it are released, and the streamer can get the full tier.',
         reason: 'optional',
+        apply: ({ tx, subject, subjectId, founderId, now }) =>
+          releaseFlag(tx, { subject, subjectId, founderId, now }),
       },
       confirm: {
         label: 'Confirm fraud',
         done: 'Fraud confirmed',
-        says: () => 'It was fraud: what this flag holds stays held, and the case is on record.',
+        says: () =>
+          'It was fraud: payouts that are on hold stay there, and the streamer moves to the limited tier and reads so. To warn or suspend them, or to take back sales, go to their page.',
         destructive: true,
         reason: 'required',
+        apply: ({ tx, subject, subjectId, founderId, now }) =>
+          confirmFlag(tx, { subject, subjectId, founderId, now }),
       },
     },
-    effectIn: 'M2.24',
   }),
 
   /**
@@ -609,7 +616,7 @@ export const QUEUE_KINDS = {
               SELECT 1 FROM founder_queue_items q
               WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || request.order_id::text
                 AND (q.status = 'open' OR q.resolution = 'confirm')
-            ) AS flagged
+            ) OR bought.attribution IS NOT DISTINCT FROM 'fraud' AS flagged
           FROM refunds request JOIN orders bought ON bought.id = request.order_id
           WHERE request.id::text = ${refundId}
         `;

@@ -155,6 +155,13 @@ function Facts({
       </dd>
       <dt>They invited</dt>
       <dd>{invitedWords(creator.invited)}</dd>
+      <dt>Sales</dt>
+      <dd>
+        <Link href={`/console/creators/${creator.id}/sales`} className="sp-tap">
+          Look through them
+        </Link>
+        , to credit one, hold it or take it back
+      </dd>
       <dt>Payouts</dt>
       <dd>{payoutWords(creator.holds, day)}</dd>
       {creator.firstPayoutAt ? <dd>The first was paid on {day(creator.firstPayoutAt)}</dd> : null}

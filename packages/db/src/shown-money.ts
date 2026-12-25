@@ -88,8 +88,14 @@ export async function shownBalances(
 /** What wrote a line of the sale list: the sale itself, its launch boost, or what became of them. */
 export type SaleRowKind = Exclude<LedgerGroupKind, 'void' | 'cost'>;
 
-/** What takes back what a sale brought: a refund, a dispute, or that it was their own purchase. */
-export type TakenBackBy = Extract<SaleRowKind, 'refund' | 'dispute_withdrawn' | 'reattribution'>;
+/**
+ * What takes back what a sale brought: a refund, a dispute, that it was their own purchase, or a founder
+ * who found that it was no real sale.
+ */
+export type TakenBackBy = Extract<
+  SaleRowKind,
+  'refund' | 'dispute_withdrawn' | 'reattribution' | 'correction'
+>;
 
 /** A row of the sale list (plan 9.4): a line of the ledger about a sale with their code. */
 export interface SaleRow {

@@ -22,6 +22,7 @@ import { payoutFailedNotice } from '@sp/emails';
 import type postgres from 'postgres';
 
 import { keepAlerts } from './alerts';
+import { checkDisputeRates } from './fraud-rules';
 import { defineJob, type JobDefinition } from './jobs';
 
 /**
@@ -47,19 +48,22 @@ export interface PayoutJobDeps {
 /**
  * Drafts the batch of the month if there is none yet. The first run on the first working day does; the
  * later ones are for a month whose batch the `payout_drafting` switch or a failure has held up. Whoever
- * has a referral share to come is compared with the streamer they invited just before, and without
- * an answer about all of them there is no batch (12.3; Creator Terms 36.21).
+ * has a referral share to come is compared with the streamer they invited just before, and whoever has
+ * many disputes gets the hold for it (27.2). Without an answer about all of them there is no batch
+ * (12.3; Creator Terms 36.21).
  */
 export const payoutDraftJob = ({
   sql,
+  queue,
+  origin,
   clock = () => new Date(),
-}: Pick<PayoutJobDeps, 'sql' | 'clock'>) =>
+}: Pick<PayoutJobDeps, 'sql' | 'queue' | 'origin' | 'clock'>) =>
   defineJob<Record<string, never>>({
     name: 'payout-draft',
     cron: '0 6-18 * * 1-5',
     retryLimit: 0,
     retryDelaySeconds: 1,
-    handler: async (_payload, { log }) => {
+    handler: async (_payload, { log, requestId }) => {
       if (await createSwitchReader(sql).isPaused('payout_drafting')) return;
       const now = clock();
       if (!(await batchIsDue(sql, now))) return;
@@ -68,6 +72,11 @@ export const payoutDraftJob = ({
         log.error({ recruitId, err: error }, 'a referral check went wrong');
       }
       if (failed.length > 0) throw new Error('no batch without every referral check');
+      const rates = await checkDisputeRates({ sql, queue, origin }, { requestId, now });
+      for (const { creatorId, error } of rates.failed) {
+        log.error({ creatorId, err: error }, 'a dispute rate could not be looked at');
+      }
+      if (rates.failed.length > 0) throw new Error('no batch without every dispute rate');
       const drafted = await draftPayouts(sql, now);
       if (drafted) log.info(drafted, 'payout batch drafted');
     },

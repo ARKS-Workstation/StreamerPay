@@ -1,10 +1,11 @@
 import { formatShare, terms } from '@sp/config';
 
-import { inCommon, notice, objection, type Notice } from './notices';
+import { inCommon, notice, noticeDay, objection, type Notice } from './notices';
+import { whichSales } from './sale-names';
 
 /**
- * What we write when a founder has put right whose a code is, or who invited a streamer (Creator
- * Terms 6.7, 6.8, 36.10, 36.24). The rules of `notices.ts` hold here too. Whoever invited a streamer
+ * What we write when a founder has put right whose a code is, who invited a streamer, or whether a sale
+ * counts (Creator Terms 6.7, 6.8, 8.4, 8.6, 36.10, 36.24). The rules of `notices.ts` hold here too. Whoever invited a streamer
  * is never told which one we mean (36.18), and whoever loses a code never learns whose it is now.
  */
 
@@ -101,4 +102,62 @@ export function referralReleasedNotice({
     `We asked you why your account and that of a streamer you invited have the same ${inCommon(common)}. We looked at it, and you’re two different people.`,
     'So the referral shares that were on hold are yours. Those whose refund window is over go out with your next payout, and the same match won’t hold them again.',
   ]);
+}
+
+/** The sales that a notice is about: `whichSales` names them, and how many they are. */
+export interface NamedSales {
+  which: string;
+  count: number | string;
+}
+
+/** Names sales as their streamer knows them. */
+export const nameSales = (sales: readonly { game: string; paidAt: Date }[]): NamedSales => ({
+  which: whichSales(
+    sales.map(({ game, paidAt }) => ({ game, day: noticeDay(paidAt), at: paidAt.getTime() })),
+  ),
+  count: sales.length,
+});
+
+/** Sales that we had kept from them, and that count after all (8.4, 28.4). */
+export function salesCreditedNotice({ which, count }: NamedSales): Notice<'review'> {
+  const one = count === 1;
+  return notice(
+    'review',
+    one ? 'A sale counts for you after all' : `${count} sales count for you after all`,
+    [
+      `We had kept back your commission on ${which}. We looked again, and we were wrong. We’re sorry for the trouble.`,
+      `${one ? 'It counts' : 'They count'} for you now like any other sale. If the refund window is over, your commission has cleared already; otherwise it clears on the usual day. It goes out with your next payout after that.`,
+    ],
+  );
+}
+
+/** Why a sale earns nothing after all (8.2, 8.6), in words that say nothing about the buyer. */
+export type NoSale = 'stolen_card' | 'software' | 'paid_buyer' | 'own_purchase';
+
+const NO_SALE: Readonly<Record<NoSale, readonly [one: string, several: string]>> = {
+  stolen_card: ['It was paid with a stolen card', 'They were paid with stolen cards'],
+  software: ['It was made by software', 'They were made by software'],
+  paid_buyer: [
+    'Whoever bought it was paid to do so, or got the money back from somebody',
+    'Whoever bought them was paid to do so, or got the money back from somebody',
+  ],
+  own_purchase: ['We count it as your own purchase', 'We count them as your own purchases'],
+};
+
+/** Sales whose commission a founder took back (8.3, 8.6, 27.13). */
+export function salesTakenBackNotice(
+  taken: NamedSales & { why: NoSale; origin: string },
+): Notice<'review'> {
+  const { which, count, why, origin } = taken;
+  const one = count === 1;
+  const clause = why === 'own_purchase' ? '8.2' : '8.6';
+  return notice(
+    'review',
+    one ? 'We took back the commission on a sale' : `We took back the commission on ${count} sales`,
+    [
+      `We took back your commission on ${which}. ${NO_SALE[why][one ? 0 : 1]}, and orders like that earn no commission (Creator Terms ${clause}).`,
+      'What we had already paid you comes off your next payout. We never take money from your bank.',
+      objection(origin),
+    ],
+  );
 }
