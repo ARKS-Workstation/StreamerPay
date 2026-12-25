@@ -1,5 +1,6 @@
 import { BadgeEventsResponse, BadgeSettings } from '@sp/api-contract';
-import { setSwitch } from '@sp/db';
+import { setSwitch, settleOrder } from '@sp/db';
+import { seedOrder, type OrderToSeed } from '@sp/db/fixtures';
 import { Value } from 'typebox/value';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -34,7 +35,17 @@ describe('the badge of a creator copy (plan 8.2, 9.6)', () => {
     expect(Value.Check(BadgeEventsResponse, answer.json())).toBe(true);
     return answer.json<BadgeEventsResponse>();
   };
-  /** Somebody buys a game with the code (M2.25 writes this once the sale has passed its checks). */
+  /** Somebody buys a game with the code, and the worker settles it, twice. */
+  const buys = async ({ coded = true, ...wanted }: OrderToSeed & { coded?: boolean } = {}) => {
+    const { orderId } = await seedOrder(game.db.sql, {
+      ...{ attribution: null, at: new Date('2027-03-01T10:00:00Z') },
+      ...(coded ? { code } : {}),
+      ...wanted,
+    });
+    const settles = { sql: game.process().sql, clock: () => game.clock.now };
+    for (let n = 0; n < 2; n += 1) await settleOrder(settles, orderId, null);
+  };
+  /** What that writes once a sale has passed its checks. */
   const sale = (slug = 'horror', at = new Date('2027-03-01T10:00:00Z'), isTest = false) =>
     game.process().sql`
       INSERT INTO sale_events (creator_id, game_id, kind, is_test, created_at)
@@ -139,6 +150,20 @@ describe('the badge of a creator copy (plan 8.2, 9.6)', () => {
     expect((await poll(paused.cursor)).events).toEqual([]);
     await sale('cozy');
     expect((await poll(paused.cursor)).events).toMatchObject([{ game: 'cozy' }]);
+  });
+
+  it('hears once of each sale that counts, and of no other', async () => {
+    const { cursor } = await poll();
+    await buys();
+    await buys({ buyer: { userId: maya.userId }, game: 'cozy' });
+    await buys({ coded: false });
+    const { events } = await poll(cursor);
+    expect(events).toEqual([
+      {
+        ...{ id: expect.any(String) as string, game: 'horror', test: false },
+        occurred_at: '2027-03-01T10:00:00.000Z',
+      },
+    ]);
   });
 
   it('AT-37 says nothing of a price, a country, a buyer or earnings', async () => {
