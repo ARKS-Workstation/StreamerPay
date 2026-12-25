@@ -1,7 +1,8 @@
 /**
- * Whether a stream is about one of our games (plan 10.1): its category is one of ours, or its
- * title has the streamer's code or the name of a game. Nothing may be stored of any other stream
- * (10.6), so what may just as well mean something else does not count:
+ * Whether a stream is about one of our games (plan 10.1): its category is one of ours, its title has
+ * the streamer's code or the name of a game, or they play one on their creator copy while it is on
+ * (10.3). Nothing may be stored of any other stream (10.6), so what may just as well mean something
+ * else does not count:
  *
  * - A code is the streamer's own channel name in capitals (P13), which a title may hold for its
  *   own sake. It counts where it is written as a code, next to the word for one: "code MAYA",
@@ -17,7 +18,7 @@ export interface StreamGame {
   streamNames: readonly string[];
 }
 
-export type StreamSignal = 'category' | 'code' | 'name';
+export type StreamSignal = 'category' | 'code' | 'name' | 'played';
 
 /** One reason to count a stream as ours, and the game it points at; a code points at none. */
 export interface StreamReason {
@@ -26,7 +27,10 @@ export interface StreamReason {
 }
 
 export interface StreamMatch {
-  /** The slug of the game: by the category, else the one the title names first. */
+  /**
+   * The slug of the game: by the category, else the one that was played longest, else the one the
+   * title names first.
+   */
   game: string | null;
   reasons: StreamReason[];
 }
@@ -100,17 +104,23 @@ export function gamesNamed(
     .map(({ slug }) => slug);
 }
 
-/** Why a stream counts as ours, given its streamer's codes and our games; null when it does not. */
+/**
+ * Why a stream counts as ours, given its streamer's codes, our games and those of them that were
+ * `played` for long enough while it was on, the longest first; null when it does not.
+ */
 export function matchStream(
   stream: { title: string; categoryId: string | null },
-  known: { codes: readonly string[]; games: readonly StreamGame[] },
+  known: { codes: readonly string[]; games: readonly StreamGame[]; played?: readonly string[] },
 ): StreamMatch | null {
   const reasons: StreamReason[] = [];
   const category = stream.categoryId || null;
-  const played = known.games.find(({ twitchCategoryId: id }) => id !== null && id === category);
-  if (played) reasons.push({ by: 'category', game: played.slug });
+  const listed = known.games.find(({ twitchCategoryId: id }) => id !== null && id === category);
+  if (listed) reasons.push({ by: 'category', game: listed.slug });
+  const played = known.played ?? [];
+  reasons.push(...played.map((game): StreamReason => ({ by: 'played', game })));
   if (givesCode(stream.title, known.codes)) reasons.push({ by: 'code', game: null });
   const named = gamesNamed(stream.title, known.games);
   reasons.push(...named.map((game): StreamReason => ({ by: 'name', game })));
-  return reasons.length > 0 ? { game: played?.slug ?? named[0] ?? null, reasons } : null;
+  const game = listed?.slug ?? played[0] ?? named[0] ?? null;
+  return reasons.length > 0 ? { game, reasons } : null;
 }

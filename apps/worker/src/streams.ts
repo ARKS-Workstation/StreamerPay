@@ -60,7 +60,7 @@ const settling = (end: Date, now: Date): TwitchEventOutcome | null => {
 
 /**
  * Writes down a stream that Twitch lists as live: that its streamer is, and the stream itself if
- * it was about one of our games at `at`.
+ * it was about one of our games at `at`, or they are playing one on their creator copy.
  */
 export async function recordListed(
   sql: postgres.Sql,
@@ -68,7 +68,7 @@ export async function recordListed(
   about: { title: string; categoryId: string | null; at: Date },
   now: Date,
 ): Promise<string> {
-  const facts = await streamFacts(sql, stream.userId);
+  const facts = await streamFacts(sql, stream.userId, { since: stream.startedAt, now });
   const match = facts && matchStream(about, facts);
   const status = await streamListed(sql, {
     twitchUserId: stream.userId,
