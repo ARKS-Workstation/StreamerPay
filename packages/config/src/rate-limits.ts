@@ -86,6 +86,12 @@ export const ROUTE_LIMITS = {
     ip: { limit: 240, windowSeconds: 60 },
     account: { limit: 40, windowSeconds: 60 },
   },
+  // Asking for a refund, confirming it, and telling us what is wrong (6.6). Somebody whose playtime
+  // is missing tries again a few times.
+  'refund.ask': {
+    ip: { limit: 60, windowSeconds: 3600 },
+    account: { limit: 30, windowSeconds: 3600 },
+  },
   // Crash reports before the game is activated, when nobody vouches for the install: the account is
   // its ID. The second is for an activated device.
   'crash.upload': {

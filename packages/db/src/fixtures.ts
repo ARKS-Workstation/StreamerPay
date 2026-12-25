@@ -183,6 +183,23 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
   });
 }
 
+/**
+ * A refund that waits for a person: the buyer of a paid order says that the game doesn't work. Its
+ * item in the founder queue, about `refund:<refundId>`, is the caller's to open.
+ */
+export async function seedRefundRequest(
+  sql: postgres.Sql,
+  wanted: OrderToSeed = {},
+): Promise<SeededOrder & { refundId: string }> {
+  const order = await seedOrder(sql, wanted);
+  const [refund] = await sql<{ id: string }[]>`
+    INSERT INTO refunds (order_id, amount_cents, tax_cents, path, status, created_at)
+    SELECT id, total_cents, tax_cents, 'review', 'requested', paid_at FROM orders
+    WHERE id = ${order.orderId} RETURNING id
+  `;
+  return { ...order, refundId: refund?.id ?? '' };
+}
+
 export interface SeededStreamer {
   userId: string;
   creatorId: string;

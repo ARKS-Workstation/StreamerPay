@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { decideQueueItem, issueConsoleInvite, openQueueItem, type QueueEvidence } from '@sp/db';
+import { seedRefundRequest } from '@sp/db/fixtures';
 
 import { expectNoAxeViolations } from './support/axe';
 import { withAdmin } from './support/db';
@@ -33,11 +34,12 @@ function openRefund(
 ): Promise<string> {
   opened += 1;
   return withAdmin(async (sql) => {
+    const { orderId, refundId } = await seedRefundRequest(sql);
     const { id } = await openQueueItem(sql, {
       kind: 'review_refund',
-      subject: `refund:${randomUUID()}`,
+      subject: `refund:${refundId}`,
       evidence: {
-        order_id: randomUUID(),
+        order_id: orderId,
         game,
         amount_cents: 2699,
         paid_at: '2026-10-30T20:15:00Z',
@@ -121,6 +123,9 @@ test('decides an item from the keyboard alone, and the audit log shows who and w
   await expect(decline).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(dialog.getByLabel('Reason')).toBeFocused();
+  await expect(dialog.getByLabel('Reason')).toHaveAccessibleDescription(
+    /^The buyer reads this, word for word\./,
+  );
   await expectNoAxeViolations(page);
   await tabTo(page, dialog.getByRole('button', { name: 'Decline refund' }));
   await page.keyboard.press('Enter');

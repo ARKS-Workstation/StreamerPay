@@ -238,6 +238,7 @@ async function decide(
     does: QueueDecision<unknown>;
     choice: string | null;
     letter?: LetterToSend | null;
+    reason?: string | null;
   },
   by: { founderId: string | null; at: Date },
 ) {
@@ -258,6 +259,7 @@ async function decide(
     choice: decision.choice,
     founderId: by.founderId,
     letter: decision.letter ?? null,
+    reason: decision.reason ?? null,
     now: by.at,
   });
   return {
@@ -333,7 +335,7 @@ export async function decideQueueItem(
       const change = await decide(
         tx,
         item,
-        { name: input.decision, does, choice, letter: input.letter ?? null },
+        { name: input.decision, does, choice, letter: input.letter ?? null, reason },
         { founderId: input.founderId, at },
       );
       const [decided] = await tx<ItemRow[]>`

@@ -6,6 +6,7 @@ import {
   formatSize,
   formatTime,
   formatUserCode,
+  knownTimeZone,
   localeFromAcceptLanguage,
   timeZoneFromCookie,
 } from './format';
@@ -102,7 +103,10 @@ describe('dates in the reader’s locale and time zone (design 4.3)', () => {
       'a'.repeat(70),
     ]) {
       expect(timeZoneFromCookie(value)).toBe('UTC');
+      // A rule that depends on it must know that nobody said.
+      expect(knownTimeZone(value)).toBeNull();
     }
+    expect(knownTimeZone('UTC')).toBe('UTC');
   });
 });
 

@@ -1,9 +1,11 @@
 import { WITHDRAWAL_COUNTRIES } from '@sp/config';
-import { orderMail, refundMail, type OrderMail } from '@sp/db';
-import { LIBRARY_PATH } from '@sp/domain';
+import { declinedMail, orderMail, refundMail, type OrderMail } from '@sp/db';
+import { BUYER_TERMS_PATH, LIBRARY_PATH } from '@sp/domain';
 import {
   ReceiptEmail,
   receiptSubject,
+  RefundDeclinedEmail,
+  refundDeclinedSubject,
   RefundEmail,
   RefundFailedEmail,
   refundFailedSubject,
@@ -94,5 +96,22 @@ export const refundFailedTemplate = ({ assetsOrigin }: OrderMailSettings): Messa
       libraryUrl: `${origin}${LIBRARY_PATH}`,
     });
     return { subject: refundFailedSubject(refund), ...(await renderEmail(email)) };
+  },
+});
+
+/** The answer to a refund request that a founder declined, with the reason (Refund Policy 8.7, 8.8). */
+export const refundDeclinedTemplate = ({ assetsOrigin }: OrderMailSettings): MessageTemplate => ({
+  kind: 'receipt',
+  render: async (message, { sql, company, origin }) => {
+    const refund = await declinedMail(sql, message.id);
+    if (!refund) throw new RenderRefused('it is about no request that was declined');
+    const email = createElement(RefundDeclinedEmail, {
+      company,
+      origin,
+      refund: { ...refund, capsuleUrl: pictureOf(assetsOrigin, refund) },
+      libraryUrl: `${origin}${LIBRARY_PATH}`,
+      rightsUrl: `${origin}${BUYER_TERMS_PATH}#s23`,
+    });
+    return { subject: refundDeclinedSubject(refund), ...(await renderEmail(email)) };
   },
 });

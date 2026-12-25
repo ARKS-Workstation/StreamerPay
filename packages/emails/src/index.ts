@@ -143,3 +143,9 @@ export {
   type PayoutPaidEmailProps,
   type SentPayout,
 } from './templates/payout-paid';
+export {
+  RefundDeclinedEmail,
+  refundDeclinedSubject,
+  type DeclinedRefund,
+  type RefundDeclinedEmailProps,
+} from './templates/refund-declined';

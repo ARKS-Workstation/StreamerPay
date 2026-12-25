@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { terms, type SiteCompany } from '@sp/config';
 import {
+  BUYER_TERMS_PATH,
   creatorPagePath,
   disclosureLines,
   GAME_LICENCE_PATH,
@@ -26,7 +27,7 @@ import {
  */
 export const LEGAL_PLACES = {
   creator: { path: '/terms/creator', title: 'Creator Terms' },
-  buyer: { path: '/terms/buyer', title: 'Buyer Terms' },
+  buyer: { path: BUYER_TERMS_PATH, title: 'Buyer Terms' },
   eula: { path: GAME_LICENCE_PATH, title: 'Game Licence' },
   'refund-policy': { path: '/refund-policy', title: 'Refund Policy' },
   withdrawal: { path: WITHDRAWAL_PATH, title: 'Withdrawal Wording' },

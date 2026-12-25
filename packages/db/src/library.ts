@@ -128,6 +128,9 @@ export async function libraryOf(sql: postgres.Sql, userId: string): Promise<Libr
              (SELECT json_build_object('file', m.file, 'alt', m.alt) FROM game_media m
               WHERE m.game_id = g.id AND m.kind = 'capsule') AS capsule,
              o.id AS "orderId", o.status AS "orderStatus", o.paid_at AS "paidAt",
+             -- Decided, and on its way: the game goes as the refund is approved.
+             EXISTS (SELECT FROM refunds r WHERE r.order_id = o.id AND r.second_payment_id IS NULL
+               AND r.status = 'pending') AS refunding,
              o.withdrawal_consent_at IS NOT NULL AND NOT EXISTS (
                SELECT FROM downloads d WHERE d.entitlement_id = e.id) AS "endsWithdrawal"
       FROM entitlements e JOIN games g ON g.id = e.game_id LEFT JOIN orders o ON o.id = e.order_id
@@ -164,6 +167,7 @@ interface CopyRow {
   capsule: GamePicture | null;
   orderId: string | null;
   orderStatus: OrderStatus | null;
+  refunding: boolean;
   paidAt: Date | null;
   endsWithdrawal: boolean;
 }
@@ -212,8 +216,9 @@ function libraryGame(
   };
 }
 
-function stateOf({ status, orderStatus }: CopyRow): LibraryGame['state'] {
+function stateOf({ status, orderStatus, refunding }: CopyRow): LibraryGame['state'] {
   if (status === 'active') return 'ready';
   if (status === 'suspended') return orderStatus === 'disputed' ? 'on_hold' : 'paused';
+  if (refunding) return 'refunded';
   return orderStatus === 'refunded' || orderStatus === 'dispute_lost' ? orderStatus : 'ended';
 }

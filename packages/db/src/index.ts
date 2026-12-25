@@ -802,7 +802,14 @@ export {
   type PaymentOutcome,
   type PaymentSource,
 } from './payments';
-export { orderMail, refundMail, type OrderMail, type RefundMail } from './order-mail';
+export {
+  declinedMail,
+  orderMail,
+  refundMail,
+  type DeclinedMail,
+  type OrderMail,
+  type RefundMail,
+} from './order-mail';
 export {
   balances,
   LINE_STATES,
@@ -975,3 +982,18 @@ export {
   type OrderDeps,
   type OrderToOpen,
 } from './orders';
+export {
+  askForRefund,
+  confirmRefund,
+  followRequests,
+  mailDeclined,
+  REFUND_DECLINED_TEMPLATE,
+  refundStanding,
+  requestReview,
+  type ApprovedRefund,
+  type Asking,
+  type RefundAnswer,
+  type RefundStanding,
+  type ReviewPath,
+  type WhyNot,
+} from './refund-requests';

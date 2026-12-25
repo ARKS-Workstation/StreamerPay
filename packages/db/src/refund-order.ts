@@ -1,0 +1,58 @@
+import { readOrderSnapshot, type RefundOrder } from '@sp/domain';
+import type postgres from 'postgres';
+
+import { refundPlay } from './refund-play';
+
+/**
+ * An order as the refund rules ask about it (`refundEligibility` in @sp/domain, plan 6.6). Null for
+ * one that is not paid, or whose money went back or is in dispute: the rules say nothing about it.
+ * `askedAt` is when the buyer first asked, if a request of theirs still waits for them.
+ */
+export async function refundOrder(
+  sql: postgres.Sql | postgres.TransactionSql,
+  orderId: string,
+  {
+    askedAt = null,
+    timeZone,
+    now = new Date(),
+  }: { askedAt?: Date | null; timeZone: string | null; now?: Date },
+): Promise<RefundOrder | null> {
+  const [row] = await sql<
+    {
+      entitlementId: string | null;
+      paidAt: Date;
+      country: string | null;
+      withdrawalConsentAt: Date | null;
+      consentConfirmedAt: Date | null;
+      downloadedAt: Date | null;
+      snapshot: unknown;
+    }[]
+  >`
+    SELECT e.id AS "entitlementId", o.paid_at AS "paidAt", o.tax_country AS country,
+           o.withdrawal_consent_at AS "withdrawalConsentAt",
+           -- The receipt repeats it, which the law asks for (Withdrawal Wording 5.8).
+           (SELECT m.sent_at FROM messages m WHERE m.idempotency_key = 'receipt:' || o.id::text)
+             AS "consentConfirmedAt",
+           (SELECT min(d.created_at) FROM downloads d WHERE d.entitlement_id = e.id)
+             AS "downloadedAt",
+           o.snapshot
+    FROM orders o LEFT JOIN entitlements e ON e.order_id = o.id
+    WHERE o.id = ${orderId} AND o.status = 'paid'
+  `;
+  if (!row) return null;
+  const { entitlementId, country, snapshot, ...order } = row;
+  const placed = readOrderSnapshot(snapshot);
+  const play = entitlementId ? await refundPlay(sql, entitlementId, askedAt, now) : null;
+  return {
+    ...order,
+    ...(play ?? { activated: false, played: null, offlineDevices: [] }),
+    // Unknown is no country with a right to withdraw, and a person decides what the law adds.
+    country: country ?? '',
+    snapshot: {
+      refund_window_days: placed.refundWindowDays,
+      refund_max_play_minutes: placed.refundMaxPlayMinutes,
+    },
+    timeZone,
+    askedAt,
+  };
+}

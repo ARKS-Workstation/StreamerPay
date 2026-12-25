@@ -85,7 +85,7 @@ export function refundEligibility(order: RefundOrder, now: Date): RefundEligibil
   const askedAt = open ? first : now;
   const minutes = open ? before : before + since;
 
-  if (askedAt.getTime() > windowEnds(order)) {
+  if (askedAt > refundWindowEnds(order)) {
     return { askedAt, answer: 'decline', reason: 'too_late' };
   }
   if (!order.activated) return { askedAt, answer: 'refund', reason: 'never_activated' };
@@ -123,12 +123,16 @@ function canWithdraw(order: RefundOrder, askedAt: Date): boolean {
  * The window ends at the time of day at which it began (Refund Policy 3.2). When the clocks change
  * in between, that is an hour more or less than full days of 24 hours, and the later one counts.
  */
-function windowEnds({ paidAt, snapshot, timeZone }: RefundOrder): number {
+export function refundWindowEnds({
+  paidAt,
+  snapshot,
+  timeZone,
+}: Pick<RefundOrder, 'paidAt' | 'snapshot' | 'timeZone'>): Date {
   const days = snapshot.refund_window_days;
   const fullDays = paidAt.getTime() + days * DAY;
-  if (!timeZone) return fullDays;
+  if (!timeZone) return new Date(fullDays);
   const intoTheDay = paidAt.getTime() - dayBegins(paidAt, 0, timeZone);
-  return Math.max(fullDays, dayBegins(paidAt, days, timeZone) + intoTheDay);
+  return new Date(Math.max(fullDays, dayBegins(paidAt, days, timeZone) + intoTheDay));
 }
 
 /** When a day begins in a time zone: the one that is `later` days after the day of `at`. */

@@ -20,6 +20,7 @@ import { nudgeNote } from './templates/nudge';
 import { PayoutPaidEmail, type SentPayout } from './templates/payout-paid';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
+import { RefundDeclinedEmail } from './templates/refund-declined';
 import { RefundFailedEmail } from './templates/refund-failed';
 
 /**
@@ -523,6 +524,25 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           origin={origin}
           refund={sampleRefund(origin, { keepsGame: true })}
           libraryUrl={`${origin}/library`}
+        />
+      ),
+    },
+    {
+      name: 'refund-declined',
+      description: 'A refund request that a founder declined, with the reason.',
+      element: (
+        <RefundDeclinedEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          refund={{
+            id: sampleOrder(origin).id,
+            game: sampleOrder(origin).game,
+            capsuleUrl: null,
+            askedAt: new Date('2027-04-20T20:05:00Z'),
+            why: 'The game’s own records show 31 hours of play since March, on two computers and without a crash. Version 1.0.3 fixes the save problem that you wrote about.',
+          }}
+          libraryUrl={`${origin}/library`}
+          rightsUrl={`${origin}/terms/buyer#s23`}
         />
       ),
     },

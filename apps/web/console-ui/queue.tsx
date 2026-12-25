@@ -388,6 +388,11 @@ export function QueueDecisions({
           confirmLabel={deciding.label}
           destructive={deciding.destructive}
           reasonOptional={deciding.reason === 'optional'}
+          {...(deciding.reasonGoesTo
+            ? {
+                help: 'The buyer reads this, word for word. It also goes in the audit log, with your name.',
+              }
+            : {})}
           onConfirm={confirm}
         >
           {deciding.choice ? (

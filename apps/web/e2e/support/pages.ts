@@ -40,6 +40,7 @@ import { withMetrics } from './metrics';
 import { signupLink } from './notify';
 import { payoutMonths } from './payouts';
 import { personWithHistory } from './people';
+import { beforeRefund, orderToRefund, REFUND_STEPS, refundUntil, type RefundStep } from './refunds';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
 import { OUR_SITE } from './server-env';
@@ -131,6 +132,8 @@ export interface PageState {
   library?: boolean;
   /** With a build of the horror game to download, for both systems. */
   builds?: boolean;
+  /** Signed in as a buyer of the horror game who asks for a refund, taken as far as this. */
+  refund?: RefundStep;
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
@@ -156,6 +159,14 @@ const CHECKOUT = {
 const SUMMARY = { ...CHECKOUT, buyer: true, until: '[data-checkout-step="summary"]' } as const;
 
 const THANK_YOU = { path: '/checkout/horror/thank-you' } as const;
+
+/** The dialog that asks for a refund. The order's ID and its deadline are others in every run. */
+const REFUND = {
+  path: '/library',
+  opens: 'Request refund',
+  mask: '[data-order], [data-when]',
+  firstScreen: true,
+} as const;
 
 export const PAGES: readonly PageState[] = [
   { name: 'design', path: '/dev/design' },
@@ -304,6 +315,14 @@ export const PAGES: readonly PageState[] = [
     opens: 'Remove Office PC',
     firstScreen: true,
   },
+  // Asking for a refund (7.2 Refund flow): each answer in its dialog, telling us what is wrong, and
+  // the library while a person decides.
+  { name: 'library-refund', ...REFUND, refund: 'offered' },
+  { name: 'library-refund-approved', ...REFUND, refund: 'approved' },
+  { name: 'library-refund-sync', ...REFUND, refund: 'sync' },
+  { name: 'library-refund-declined', ...REFUND, refund: 'declined' },
+  { name: 'library-refund-telling', ...REFUND, refund: 'telling' },
+  { name: 'library-refund-requested', path: '/library', refund: 'requested' },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
@@ -1026,6 +1045,8 @@ let buyerId = '';
 /** Buyers of the horror game, by how their order stands. */
 const orderers = new Map<NonNullable<PageState['order']>, string>();
 let collectorId = '';
+/** Buyers who ask for a refund, by how far they get. */
+const refunders = new Map<RefundStep, string>();
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
@@ -1097,6 +1118,11 @@ export async function preparePages(): Promise<void> {
     orderers.set(status, await ordered(status));
   }
   collectorId = await collector();
+  for (const step of REFUND_STEPS) {
+    const { id } = await account(`rosa.${step}@example.com`);
+    await orderToRefund(id, step);
+    refunders.set(step, id);
+  }
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -1182,9 +1208,15 @@ async function openInState(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : state.buyer || state.order || state.library
+      : state.buyer || state.order || state.library || state.refund
         ? {
-            userId: state.order ? orderers.get(state.order) : state.library ? collectorId : buyerId,
+            userId: state.refund
+              ? refunders.get(state.refund)
+              : state.order
+                ? orderers.get(state.order)
+                : state.library
+                  ? collectorId
+                  : buyerId,
             method: 'email_code' as const,
           }
         : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
@@ -1211,6 +1243,7 @@ async function openInState(
       `,
     );
   }
+  if (state.refund) await beforeRefund(person.userId ?? '', state.refund);
   const page = await context.newPage();
   const token = state.invite ? inviteToken : null;
   const query = state.unsubscribe ? `?t=${e2eState().unsubscribeTokens[state.unsubscribe]}` : '';
@@ -1274,6 +1307,7 @@ async function openInState(
     for (const [label, text] of Object.entries(state.fills ?? {}))
       await dialog.getByLabel(label).fill(text);
   }
+  if (state.refund) await refundUntil(page, state.refund);
   if (state.ready && width >= state.ready.from)
     await expect(page.locator(state.ready.selector)).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));

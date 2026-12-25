@@ -1,14 +1,16 @@
 import { MAX_ACTIVE_DEVICES } from '@sp/config';
-import { isGone, type LibraryBuild, type LibraryGame } from '@sp/db';
+import { isGone, type LibraryBuild, type LibraryGame, type RefundStanding } from '@sp/db';
 import { gamePath } from '@sp/domain';
 import { formatDate, type DateContext } from '@sp/ui/format';
 
 import { assetUrl } from '../lib/assets';
 import { devicesPath } from '../lib/library-paths';
+import { canAskFor, refundLine } from '../lib/refunds';
 import { Picture } from '../storefront/picture';
 import { ActivationSteps } from './activation-steps';
 import { Download } from './download';
 import styles from './library.module.css';
+import { Refund } from './refund';
 
 /** How somebody has the game who has not bought it. */
 const KIND: Record<LibraryGame['kind'], string | null> = {
@@ -41,19 +43,63 @@ function Builds({
   );
 }
 
-/** What stands in the place of the download of a game that is on hold, or gone. */
+const on = ({ endedAt }: LibraryGame, dates: DateContext) =>
+  endedAt ? ` on ${formatDate(endedAt, dates)}` : '';
+
+/** What stands in the place of the download of a game that is on hold, or was taken away. */
 function Without({ game, dates }: { game: LibraryGame; dates: DateContext }) {
-  const on = game.endedAt ? ` on ${formatDate(game.endedAt, dates)}` : '';
-  const says: Record<Exclude<LibraryGame['state'], 'ready'>, string> = {
-    on_hold:
-      'On hold, because the payment is disputed with your bank. Until the bank decides, you can’t download it or add a device.',
-    paused:
-      'We’ve paused this copy, so you can’t download it or add a device. Our email about it says why. If we got it wrong, reply to it and a person looks at it.',
-    refunded: `Refunded${on}`,
-    dispute_lost: `Your bank gave you the money back${on}, so this copy has ended.`,
-    ended: `This copy ended${on}. Our email about it says why.`,
-  };
-  return game.state === 'ready' ? null : <p className="t-body">{says[game.state]}</p>;
+  switch (game.state) {
+    case 'on_hold':
+      return (
+        <p className="t-body">
+          On hold, because the payment is disputed with your bank. Until the bank decides, you can’t
+          download it or add a device.
+        </p>
+      );
+    case 'paused':
+      return (
+        <p className="t-body">
+          We’ve paused this copy, so you can’t download it or add a device. Our email about it says
+          why. If we got it wrong, reply to it and a person looks at it.
+        </p>
+      );
+    case 'dispute_lost':
+      return (
+        <p className="t-body">
+          Your bank gave you the money back{on(game, dates)}, so this copy has ended.
+        </p>
+      );
+    case 'ended':
+      return (
+        <p className="t-body">This copy ended{on(game, dates)}. Our email about it says why.</p>
+      );
+    default:
+      return null;
+  }
+}
+
+/** The refund of what they paid for: whether there can be one, or that there was. */
+function RefundOf({
+  game,
+  standing,
+  dates,
+}: {
+  game: LibraryGame;
+  standing: RefundStanding | null;
+  dates: DateContext;
+}) {
+  const refunded = game.state === 'refunded';
+  if (!game.order || !(refunded || standing)) return null;
+  // One and the same before and after, so whoever was in its dialog stays there.
+  return (
+    <Refund
+      key={game.order.id}
+      order={game.order.id}
+      game={game.title}
+      line={standing ? refundLine(standing, dates) : `Refunded${on(game, dates)}`}
+      canAsk={standing !== null && canAskFor(standing)}
+    />
+  );
 }
 
 /**
@@ -62,10 +108,13 @@ function Without({ game, dates }: { game: LibraryGame; dates: DateContext }) {
  */
 export function LibraryItem({
   game,
+  refund,
   system,
   dates,
 }: {
   game: LibraryGame;
+  /** How a refund of it stands; null when there is nothing to ask for. */
+  refund: RefundStanding | null;
   /** The system this browser runs on. */
   system: LibraryBuild['platform'];
   dates: DateContext;
@@ -127,6 +176,7 @@ export function LibraryItem({
             </a>
           </p>
         )}
+        <RefundOf game={game} standing={refund} dates={dates} />
       </section>
     </li>
   );

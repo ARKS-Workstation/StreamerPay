@@ -13,7 +13,8 @@ import { webSql } from '../../../lib/db';
 import { emailSignInStart } from '../../../lib/email-sign-in';
 import { joinProvider, oneParam } from '../../../lib/join';
 import { privatePageMetadata } from '../../../lib/metadata';
-import { readerDateContext, systemOf } from '../../../lib/reader';
+import { readerDateContext, readerTimeZone, systemOf } from '../../../lib/reader';
+import { refundStandings } from '../../../lib/refunds';
 import { currentSession } from '../../../lib/session';
 import { signInProblem, signInProblemText } from '../../../lib/sign-in';
 import { LibraryItem } from '../../../library-ui/library-item';
@@ -24,9 +25,10 @@ import { TheirEmail, UseAnotherEmail } from '../../../sign-in-ui/signed-in';
 export const metadata: Metadata = privatePageMetadata('Your library');
 
 /**
- * `/library` (plan 6.5, 14.1, design 7.3): the games somebody has, bought or free, each with its
- * download, its devices and how to start playing. A buyer signs in with the code from an email, and
- * a streamer the way they signed up as well: their free copies are on that account.
+ * `/library` (plan 6.5, 6.6, 14.1, design 7.3): the games somebody has, bought or free, each with its
+ * download, its devices, how to start playing, and the refund of what was paid for. A buyer signs in
+ * with the code from an email, and a streamer the way they signed up as well: their free copies are on
+ * that account.
  */
 export default async function LibraryPage({
   searchParams,
@@ -43,6 +45,7 @@ export default async function LibraryPage({
     hidePrivate(),
     accountEmail(webSql(), session.userId),
   ]);
+  const refunds = await refundStandings(webSql(), session.userId, games, await readerTimeZone());
   return (
     <div className={`${chrome.container} ${styles.library}`}>
       <h1 className="t-h1">Your library</h1>
@@ -62,7 +65,13 @@ export default async function LibraryPage({
       ) : (
         <ul className={styles.list}>
           {games.map((game) => (
-            <LibraryItem key={game.slug} game={game} system={systemOf(from)} dates={dates} />
+            <LibraryItem
+              key={game.slug}
+              game={game}
+              refund={refunds.get(game.order?.id ?? '') ?? null}
+              system={systemOf(from)}
+              dates={dates}
+            />
           ))}
         </ul>
       )}

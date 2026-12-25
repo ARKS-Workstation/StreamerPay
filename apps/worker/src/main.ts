@@ -56,6 +56,7 @@ import {
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { payoutJobs } from './payouts';
 import { createBoss, stopGracefully } from './queue';
+import { refundRequestsJob } from './refund-requests';
 import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { replyDraftJob } from './reply-draft';
@@ -216,6 +217,7 @@ await registerJobs(
     replyActionsJob(replyDeps),
     activationCheckJob({ sql, queue: mailQueue, origin }),
     queueRulesJob(sql),
+    refundRequestsJob({ sql, queue: mailQueue }),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),
     accountCasesJob(sql),
