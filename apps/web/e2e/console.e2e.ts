@@ -348,14 +348,25 @@ test('no console page is wider than a phone', async ({ browser }) => {
     `;
     return row?.id ?? '';
   });
+  // A lead whose long name and address have no place to break.
+  const lead = await withAdmin(async (sql) => {
+    const email = `${'w'.repeat(40)}.${Date.now()}@${'w'.repeat(60)}.example.com`;
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, name, import_batch_id, mx_ok)
+      VALUES (${email}, ${email}, ${'W'.repeat(200)}, '01900000-0000-7000-8000-0000000000e5', true)
+      RETURNING id
+    `;
+    return row?.id ?? '';
+  });
   const context = await asFounder(browser, { viewport: { width: 375, height: 812 } });
   const page = await context.newPage();
   const wide: Record<string, number> = {};
-  for (const path of [
+  const paths = [
     '/console/queue',
     `/console/queue/${item}`,
     '/console/queue/decided',
     '/console/leads',
+    `/console/leads/${lead}`,
     '/console/messages',
     '/console/messages/answers',
     '/console/metrics',
@@ -364,12 +375,18 @@ test('no console page is wider than a phone', async ({ browser }) => {
     '/console/settings',
     '/console/audit-log',
     '/console/account',
-  ]) {
+  ];
+  for (const path of paths) {
+    await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(path);
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Account, / })).toBeVisible();
-    const width = await page.evaluate(() => document.documentElement.scrollWidth);
-    if (width > 375) wide[path] = width;
+    // The second is a page at 400% on a desktop screen (WCAG 1.4.10).
+    for (const screen of [375, 320]) {
+      await page.setViewportSize({ width: screen, height: 812 });
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (width > screen) wide[`${path} at ${screen}px`] = width;
+    }
   }
   expect(wide).toEqual({});
   await context.close();

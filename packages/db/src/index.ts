@@ -797,3 +797,14 @@ export { HOLD_REASONS, type HoldReason } from './schema/ledger';
 export { REFERRAL_MATCHES } from './schema/people';
 export { sameBuyer } from './buyers';
 export { exportCreator, type CreatorExport } from './account-export';
+export { findLeads, getLead, type LeadDetail } from './leads';
+export { leadNextStep, type LeadNext } from './sequence';
+export { addressMail, personOf, type AddressMail, type Person } from './people';
+export {
+  personEvents,
+  personHistory,
+  type HistoryEmail,
+  type HistoryEntry,
+  type HistoryReply,
+  type PersonEvent,
+} from './person-history';

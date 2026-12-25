@@ -1,15 +1,9 @@
-import { stopEmails, StopEmailsError, type StoppedEmails, type SuppressionReason } from '@sp/db';
+import { stopEmails, StopEmailsError, type StoppedEmails } from '@sp/db';
 import { z } from 'zod';
 
+import { NOTHING_GOES } from '../chrome/lead-copy';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { errorResponse } from './http';
-
-/** Why nothing at all goes to an address, receipts included. */
-const NOTHING_GOES: Readonly<Record<Exclude<SuppressionReason, 'unsubscribe'>, string>> = {
-  bounce: 'an email to it bounced',
-  complaint: 'they reported one as spam',
-  manual: 'one of us blocked it',
-};
 
 /** What happened, for the founder who asked. */
 function inWords({ email, who, because, changed, others }: StoppedEmails): string {

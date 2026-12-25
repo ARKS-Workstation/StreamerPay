@@ -183,13 +183,17 @@
 }
 
 .text {
-  max-height: 360px;
   margin: 0;
   padding: 0 var(--sp-space-16) var(--sp-space-16);
-  overflow: hidden auto;
   border-radius: var(--sp-radius-lg);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A long one, which takes the keyboard's focus so that it can be scrolled (LongText). */
+.text[tabindex] {
+  max-height: 360px;
+  overflow: hidden auto;
 }
 
 .rows {

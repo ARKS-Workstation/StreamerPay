@@ -1,6 +1,9 @@
+import { E2_AFTER_E1_DAYS } from '@sp/config';
+import { sendPolicy } from '@sp/domain';
 import type postgres from 'postgres';
 
 import type { MessageCancelReason } from './schema/messages';
+import { recipientState } from './suppressions';
 
 /**
  * The pre-engagement sequence's database side (plan 11.2, T31, P21): waves, when each lead's next
@@ -43,6 +46,10 @@ export const SEQUENCE_STOP_CANCEL_REASON: Readonly<
 
 const STOPS = new Set<string>(Object.keys(SEQUENCE_STOP_CANCEL_REASON));
 
+/** What `lead_sequence_stop()` said. A reason this code does not know still stops the sequence. */
+const asStop = (stop: string | null): SequenceStop | null =>
+  stop === null ? null : STOPS.has(stop) ? (stop as SequenceStop) : 'suppressed';
+
 /**
  * Why the lead's sequence has stopped, or null while it runs. Locks the lead row for share first,
  * then asks in a second statement, so the answer is read after any transaction that was changing
@@ -62,10 +69,7 @@ export async function leadSequenceStop(
   const [row] = await tx<{ stop: string | null }[]>`
     SELECT lead_sequence_stop(${leadId}::uuid) AS stop
   `;
-  const stop = row?.stop ?? null;
-  if (stop === null) return null;
-  // A status this code does not know still stops the sequence; it is reported as a founder's stop.
-  return STOPS.has(stop) ? (stop as SequenceStop) : 'suppressed';
+  return asStop(row?.stop ?? null);
 }
 
 /**
@@ -257,10 +261,10 @@ export type SequenceHold = 'switch' | 'wave' | 'reply';
  * it (11.3). Unlike a stop, a hold ends: the email goes once it lifts.
  */
 export async function sequenceHold(
-  tx: postgres.TransactionSql,
+  sql: postgres.Sql | postgres.TransactionSql,
   leadId: string,
 ): Promise<SequenceHold | null> {
-  const [row] = await tx<
+  const [row] = await sql<
     { switchOn: boolean | null; wavePaused: boolean | null; replied: boolean }[]
   >`
     SELECT (SELECT is_on FROM runtime_switches WHERE name = 'lead_waves') AS "switchOn",
@@ -272,6 +276,71 @@ export async function sequenceHold(
   if (!row?.switchOn) return 'switch';
   if (row.wavePaused) return 'wave';
   return row.replied ? 'reply' : null;
+}
+
+/** Where a lead stands in the sequence, for whoever reads about it (plan 14.2 Leads). */
+export type LeadNext =
+  /** Nothing more of it goes. */
+  | { state: 'stopped'; why: SequenceStop }
+  /** They turned invitations off: whatever comes due is cancelled. */
+  | { state: 'opted_out' }
+  /** It is in no wave yet. */
+  | { state: 'no_wave' }
+  /** `step` goes at `at`, or with the next run when that is past, once nothing holds it. */
+  | { state: 'due'; step: DatedStep; at: Date; held: SequenceHold | null }
+  /** On its way to the send job, or waiting there for what holds it. */
+  | { state: 'queued'; step: 1 | 2 | 3; held: SequenceHold | null }
+  /** It did not go and is not tried again, so nothing comes after it. */
+  | { state: 'failed'; step: 1 | 2 | 3 }
+  /** Both dated emails went: E3 goes with the first playtest or the launch. */
+  | { state: 'waits_for_e3' }
+  /** All three went. */
+  | { state: 'finished' };
+
+/**
+ * What a lead gets next, by the rules that the sequence job goes by (`dueLeads`); null when there is
+ * no such lead. It holds nothing: the job decides again when the time comes.
+ */
+export async function leadNextStep(
+  sql: postgres.Sql | postgres.TransactionSql,
+  leadId: string,
+  now: Date,
+): Promise<LeadNext | null> {
+  const [lead] = await sql<{ email: string; stop: string | null; startsAt: Date | null }[]>`
+    SELECT l.email, lead_sequence_stop(l.id) AS stop, w.starts_at AS "startsAt"
+    FROM leads l LEFT JOIN lead_waves w ON w.id = l.wave_id WHERE l.id = ${leadId}
+  `;
+  if (!lead) return null;
+  const why = asStop(lead.stop);
+  if (why) return { state: 'stopped', why };
+  if (!sendPolicy('lead', await recipientState(sql, lead.email, now)).send) {
+    return { state: 'opted_out' };
+  }
+  if (!lead.startsAt) return { state: 'no_wave' };
+  const tries = await sql<
+    { step: 1 | 2 | 3; sentAt: Date | null; cancelReason: MessageCancelReason | null }[]
+  >`
+    SELECT sequence_step AS step, sent_at AS "sentAt", cancel_reason AS "cancelReason"
+    FROM messages
+    WHERE lead_id = ${leadId} AND sequence_step IS NOT NULL
+      AND cancel_reason IS DISTINCT FROM 'paused'
+  `;
+  const held = await sequenceHold(sql, leadId);
+  let due: Date | null = lead.startsAt;
+  for (const step of [1, 2, 3] as const) {
+    const ours = tries.filter((one) => one.step === step);
+    const had = ours.find(({ cancelReason }) => cancelReason !== 'refused');
+    if (had?.sentAt) {
+      due = step === 1 ? new Date(had.sentAt.getTime() + E2_AFTER_E1_DAYS * 86_400_000) : null;
+      continue;
+    }
+    if (had) return had.cancelReason ? { state: 'failed', step } : { state: 'queued', step, held };
+    if (step === 3 || !due) return { state: 'waits_for_e3' };
+    return ours.length >= SEQUENCE_STEP_ATTEMPTS
+      ? { state: 'failed', step }
+      : { state: 'due', step, at: due, held };
+  }
+  return { state: 'finished' };
 }
 
 /** A lead whose E1 is queued is in the sequence. */

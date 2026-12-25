@@ -15,8 +15,10 @@ import {
 import { Banner } from '@sp/ui/components';
 import type { Metadata } from 'next';
 
+import { LEAD_STATUS } from '../../../../chrome/lead-copy';
 import styles from '../../../../console-ui/console.module.css';
-import { LeadImport, LeadList, type LeadListRow } from '../../../../console-ui/lead-import';
+import { LeadFinder } from '../../../../console-ui/lead-finder';
+import { LeadImport, LeadList } from '../../../../console-ui/lead-import';
 import imports from '../../../../console-ui/lead-import.module.css';
 import { ReplyImport } from '../../../../console-ui/reply-import';
 import { StopEmails } from '../../../../console-ui/stop-emails';
@@ -25,6 +27,7 @@ import waves from '../../../../console-ui/waves.module.css';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
 import { webEnvironment } from '../../../../lib/env';
+import { consoleMoment, leadListRow } from '../../../../lib/leads';
 import { readerDateContext } from '../../../../lib/reader';
 
 export const metadata: Metadata = { title: 'Leads · Console · StreamerPay' };
@@ -35,24 +38,12 @@ const share = (count: number, of: number) =>
 
 type LeadStatus = (typeof LEAD_STATUSES)[number];
 
-/** Each lead status as the console says it. */
-const STATUS: Record<LeadStatus, { label: string; tone: LeadListRow['statusTone'] }> = {
-  imported: { label: 'Imported', tone: 'info' },
-  in_sequence: { label: 'In sequence', tone: 'info' },
-  engaged: { label: 'Engaged', tone: 'success' },
-  signed_up: { label: 'Signed up', tone: 'success' },
-  unsubscribed: { label: 'Unsubscribed', tone: 'warning' },
-  bounced: { label: 'Bounced', tone: 'danger' },
-  complained: { label: 'Complained', tone: 'danger' },
-  not_a_streamer: { label: 'Not a streamer', tone: 'warning' },
-};
-
 const PAGE = 50;
 
 /**
  * Leads (plan 11.1, 11.2, 14.2): the CSV import with its preview, the import of old replies, the
  * waves (weekly, 100 to 300, pausing themselves on a bounce or complaint spike), a stop for whoever
- * asks one of us, and the leads with their status. Each lead's detail joins this page with M1b.37.
+ * asks one of us, and the leads with their status, each with a page of its own.
  */
 export default async function LeadsPage({
   searchParams,
@@ -81,11 +72,7 @@ export default async function LeadsPage({
   ]);
   const now = new Date();
   const switchOn = switches.find((s) => s.name === 'lead_waves')?.isOn ?? false;
-  const when = new Intl.DateTimeFormat(dates.locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: dates.timeZone,
-  });
+  const when = consoleMoment(dates);
   const range = waveSizeRange(waiting);
   const rows: WaveRow[] = list.map((w) => {
     const status = waveStatus(w, now);
@@ -93,7 +80,7 @@ export default async function LeadsPage({
       founder ? `${email ?? 'A founder'}: ` : '';
     return {
       id: w.id,
-      starts: when.format(w.startsAt),
+      starts: when(w.startsAt),
       started: w.startsAt.getTime() <= now.getTime(),
       unschedulable: w.unschedulable,
       leads: w.leads,
@@ -110,19 +97,7 @@ export default async function LeadsPage({
             : null,
     };
   });
-  const day = new Intl.DateTimeFormat(dates.locale, { dateStyle: 'medium', timeZone: 'UTC' });
   const shown = leads.slice(0, PAGE);
-  const leadRows: LeadListRow[] = shown.map((lead) => ({
-    id: lead.id,
-    email: lead.email,
-    name: lead.name ?? '',
-    formDate: lead.formDate ? day.format(new Date(`${lead.formDate}T00:00:00Z`)) : '',
-    status: lead.status,
-    statusLabel: STATUS[lead.status].label,
-    statusTone: STATUS[lead.status].tone,
-    wave: lead.waveStartsAt ? when.format(lead.waveStartsAt) : '—',
-    imported: when.format(lead.createdAt),
-  }));
   const total = LEAD_STATUSES.reduce((sum, s) => sum + counts[s], 0);
   const last = shown.at(-1);
   const older =
@@ -210,34 +185,40 @@ export default async function LeadsPage({
         <h2 className="t-h3" id="leads">
           Leads
         </h2>
-        <ul className={imports.filters} aria-label="Lead status">
-          <li>
-            <a
-              className={`t-body-sm ${imports.filter}`}
-              href={filterLink(null)}
-              aria-current={status ? undefined : 'true'}
-            >
-              All <span className="t-mono-sm">{total}</span>
-            </a>
-          </li>
-          {LEAD_STATUSES.filter((s) => counts[s] > 0 || s === status).map((s) => (
-            <li key={s}>
+        <LeadFinder>
+          <ul className={imports.filters} aria-label="Lead status">
+            <li>
               <a
                 className={`t-body-sm ${imports.filter}`}
-                href={filterLink(s)}
-                aria-current={status === s ? 'true' : undefined}
+                href={filterLink(null)}
+                aria-current={status ? undefined : 'true'}
               >
-                {STATUS[s].label} <span className="t-mono-sm">{counts[s]}</span>
+                All <span className="t-mono-sm">{total}</span>
               </a>
             </li>
-          ))}
-        </ul>
-        <LeadList rows={leadRows} filtered={Boolean(status)} older={Boolean(before)} />
-        {older ? (
-          <a className="t-body-sm sp-tap" href={older}>
-            Older leads
-          </a>
-        ) : null}
+            {LEAD_STATUSES.filter((s) => counts[s] > 0 || s === status).map((s) => (
+              <li key={s}>
+                <a
+                  className={`t-body-sm ${imports.filter}`}
+                  href={filterLink(s)}
+                  aria-current={status === s ? 'true' : undefined}
+                >
+                  {LEAD_STATUS[s].label} <span className="t-mono-sm">{counts[s]}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <LeadList
+            rows={shown.map((lead) => leadListRow(lead, dates))}
+            filtered={Boolean(status)}
+            older={Boolean(before)}
+          />
+          {older ? (
+            <a className="t-body-sm sp-tap" href={older}>
+              Older leads
+            </a>
+          ) : null}
+        </LeadFinder>
       </section>
     </div>
   );

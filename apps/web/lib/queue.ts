@@ -22,7 +22,6 @@ import {
   acceptRequestId,
   ANSWER_MAX,
   ANSWER_SUBJECT_MAX,
-  loadKeyrings,
   REQUEST_ID_HEADER,
   type Keyring,
 } from '@sp/domain';
@@ -36,6 +35,7 @@ import { webOurHosts } from './env';
 import { errorResponse } from './http';
 import { checkLetter, type LetterProblem } from './letters';
 import { webMessageQueue } from './message-queue';
+import { webSealing } from './sealing';
 
 /**
  * The console's queue (plan 14.2, P36, design 7.2 Queue split view): how an item reads to the
@@ -215,9 +215,6 @@ export function queueItemView(
     letter: null,
   };
 }
-
-let sealing: Keyring | undefined;
-const webSealing = (): Keyring => (sealing ??= loadKeyrings().sealing);
 
 const webSources = (): DetailSources => ({ sql: webSql(), sealing: webSealing() });
 

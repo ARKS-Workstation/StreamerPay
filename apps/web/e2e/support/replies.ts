@@ -20,35 +20,40 @@ export interface StoredReplyFixture {
   classification: ReplyClassification;
   /** An address we do not know, in place of the lead's. */
   stranger?: string;
+  /** Another lead's than that of `storeLeadReply`. */
+  lead?: { id: string; email: string };
+  /** When it reached us, in UTC. */
+  at?: Date;
 }
 
 /** The server's own key, for what it has to open. */
-const sealing = () => parseKeyring(e2eState().sealingKeys, { min: 32, max: 32 }, 'SEALING_KEYS');
+export const sealing = () =>
+  parseKeyring(e2eState().sealingKeys, { min: 32, max: 32 }, 'SEALING_KEYS');
 
 /**
- * Stores a reply of the lead who writes back, sealed with the server's own key, and returns its
- * ID. The row goes in by itself: no job runs, and nothing changes for the lead until a founder
- * decides.
+ * Stores a reply, of the lead who writes back unless it says whose, sealed with the server's own
+ * key, and returns its ID. The row goes in by itself: no job runs, and nothing changes for the lead
+ * until a founder decides.
  */
 export function storeLeadReply({
   subject,
   text,
   classification,
   stranger,
+  lead = { id: e2eState().joinLinks.writer.leadId, email: JOIN_LEADS.writer },
+  at = new Date('2026-11-02T08:14:00Z'),
 }: StoredReplyFixture): Promise<string> {
-  const { joinLinks } = e2eState();
   const keyring = sealing();
   const id = randomUUID();
-  const words = { subject, text, whole: false, attachments: 0, quotedFor: [JOIN_LEADS.writer] };
+  const words = { subject, text, whole: false, attachments: 0, quotedFor: [lead.email] };
   const sealed = sealReplyWords(keyring, id, words);
   return withAdmin(async (sql) => {
     await sql`
       INSERT INTO inbound_replies (id, sender, sender_check, lead_id, provider_message_id,
                                    body_encrypted, body_key_version, received_at, model,
                                    classification)
-      VALUES (${id}, ${stranger ?? JOIN_LEADS.writer}, 'pass',
-              ${stranger ? null : joinLinks.writer.leadId}, ${`e2e:${id}`},
-              ${sealed.ciphertext}, ${sealed.keyVersion}, '2026-11-02T08:14:00Z', 'claude-e2e',
+      VALUES (${id}, ${stranger ?? lead.email}, 'pass', ${stranger ? null : lead.id},
+              ${`e2e:${id}`}, ${sealed.ciphertext}, ${sealed.keyVersion}, ${at}, 'claude-e2e',
               ${sql.json({ ...classification })})
     `;
     return id;

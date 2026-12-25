@@ -376,6 +376,7 @@ export async function sendAnswer(
     leadId: reply.leadId,
     creatorId: reply.creatorId,
     requestId: letter.requestId,
+    now: decision.now,
   });
   if (!message.queued) throw new DecisionRefused('This reply has been answered already.');
   const { subject, text, signature } = letter;

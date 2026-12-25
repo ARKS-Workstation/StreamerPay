@@ -4,11 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  Button,
   CodeChip,
   CopyBlock,
   CopyButton,
   CopyField,
   DataTable,
+  Dialog,
   maskSecret,
   Money,
   MONEY_MASK,
@@ -17,6 +19,7 @@ import {
   PrivateText,
   splitForTruncation,
   StreamerSafeProvider,
+  TextField,
   useStreamerSafe,
   type Column,
 } from './index';
@@ -414,6 +417,33 @@ describe('DataTable (design 7.2, 8.2)', () => {
     expect(onSortChange).toHaveBeenLastCalledWith({ key: 'game', direction: 'descending' });
     await user.click(screen.getByRole('button', { name: 'Amount' }));
     expect(onSortChange).toHaveBeenLastCalledWith({ key: 'amount', direction: 'ascending' });
+  });
+
+  it('leaves every key to what is in a row: a button, and the dialog it opens', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const refund = (r: Sale) => (
+      <Dialog title="Refund this?" trigger={<Button>Refund {r.game}</Button>}>
+        <TextField label="Reason" />
+      </Dialog>
+    );
+    render(
+      <DataTable
+        label="Sales"
+        columns={[...columns, { key: 'refund', header: 'Refund', render: refund }]}
+        rows={rows}
+        rowId={(r) => r.id}
+        onOpen={onOpen}
+      />,
+    );
+    screen.getByRole('button', { name: 'Refund Cozy' }).focus();
+    await user.keyboard('{Enter}');
+    const reason = screen.getByLabelText<HTMLInputElement>('Reason');
+    await user.click(reason);
+    await user.keyboard('Asked in jest, x2k{Enter}');
+    expect(reason.value).toBe('Asked in jest, x2k');
+    expect(document.activeElement).toBe(reason);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('moves with j and k, opens with Enter and selects with x', async () => {

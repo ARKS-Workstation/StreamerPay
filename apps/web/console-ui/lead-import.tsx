@@ -1,23 +1,23 @@
 'use client';
 
-import { Button, DataTable, Loader, SelectField, StatusChip, type Column } from '@sp/ui/components';
+import type { LeadRow } from '@sp/db';
 import {
-  CircleAlert,
-  CircleCheck,
-  CircleDashed,
-  CirclePause,
-  CircleSlash,
-  CircleX,
-  MailCheck,
-  Send,
-  UserCheck,
-  type LucideIcon,
-} from 'lucide-react';
+  Button,
+  DataTable,
+  Loader,
+  SelectField,
+  StatusChip,
+  type Column,
+  type StatusTone,
+} from '@sp/ui/components';
+import { CircleCheck, CircleSlash } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import styles from './console.module.css';
 import { FileDrop } from './file-drop';
+import { LEAD_STATUS_ICON } from './lead-icons';
 import imports from './lead-import.module.css';
 
 /** The fields of a lead and how the console names them (plan 11.1). */
@@ -551,27 +551,25 @@ export interface LeadListRow {
   email: string;
   name: string;
   formDate: string;
-  status: string;
+  status: LeadRow['status'];
   statusLabel: string;
-  statusTone: 'success' | 'warning' | 'danger' | 'info';
+  statusTone: StatusTone;
   wave: string;
   imported: string;
 }
 
-/** Each lead status's icon: a status is never told by colour alone. */
-const STATUS_ICON: Readonly<Record<string, LucideIcon>> = {
-  imported: CircleDashed,
-  in_sequence: Send,
-  engaged: MailCheck,
-  signed_up: UserCheck,
-  unsubscribed: CirclePause,
-  bounced: CircleX,
-  complained: CircleAlert,
-  not_a_streamer: CircleSlash,
-};
+const leadPage = (row: Pick<LeadListRow, 'id'>) => `/console/leads/${row.id}`;
 
 const LEAD_COLUMNS: readonly Column<LeadListRow>[] = [
-  { key: 'email', header: 'Email', render: (row) => row.email },
+  {
+    key: 'email',
+    header: 'Email',
+    render: (row) => (
+      <Link href={leadPage(row)} className="sp-tap">
+        {row.email}
+      </Link>
+    ),
+  },
   { key: 'name', header: 'Name', render: (row) => row.name || '—' },
   { key: 'formDate', header: 'Form date', when: true, render: (row) => row.formDate || '—' },
   {
@@ -581,7 +579,7 @@ const LEAD_COLUMNS: readonly Column<LeadListRow>[] = [
       <StatusChip
         tone={row.statusTone}
         label={row.statusLabel}
-        icon={STATUS_ICON[row.status] ?? CircleDashed}
+        icon={LEAD_STATUS_ICON[row.status]}
       />
     ),
   },
@@ -599,24 +597,28 @@ const LEAD_COLUMNS: readonly Column<LeadListRow>[] = [
   },
 ];
 
-/** The leads, newest first, with their status (plan 14.2 Leads). */
+/** Leads with their status (plan 14.2 Leads); each opens its own page. */
 export function LeadList({
+  label = 'Leads',
   rows,
-  filtered,
-  older,
+  filtered = false,
+  older = false,
 }: {
+  label?: string;
   rows: readonly LeadListRow[];
-  filtered: boolean;
+  filtered?: boolean;
   /** A page past the newest: an empty one is past the last lead. */
-  older: boolean;
+  older?: boolean;
 }) {
+  const router = useRouter();
   return (
     <DataTable
-      label="Leads"
+      label={label}
       columns={LEAD_COLUMNS}
       rows={rows}
       rowId={(row) => row.id}
       compact
+      onOpen={(row) => router.push(leadPage(row))}
       empty={
         older
           ? { title: 'No older leads.', body: 'These are all of them.' }

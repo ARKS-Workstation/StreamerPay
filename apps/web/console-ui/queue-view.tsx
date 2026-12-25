@@ -21,14 +21,12 @@ import {
 } from '../lib/queue';
 import { readerDateContext } from '../lib/reader';
 import shared from './console.module.css';
+import { LongText } from './long-text';
 import { QueueDecisions, QueueEmpty, QueueHeading, QueueList } from './queue';
 import styles from './queue.module.css';
 
 /** The most items the list shows at once; the rest move up as these are decided. */
 const LIST_LIMIT = 100;
-
-/** Text that may scroll inside its block, which then has to take the keyboard's focus. */
-const isLong = (text: string) => text.length > 600 || text.split('\n').length > 12;
 
 /** One value as text, never markup, and kept from reordering what is around it. */
 function Value({ value, format }: { value: EvidenceValue; format: EvidenceFormat }) {
@@ -64,15 +62,9 @@ function Evidence({
             <h3 className="t-label">{section.heading}</h3>
           </summary>
           {section.text ? (
-            <div
-              className={`t-body ${styles.text}`}
-              dir="auto"
-              {...(isLong(section.text)
-                ? { tabIndex: 0, role: 'region', 'aria-label': section.heading }
-                : {})}
-            >
+            <LongText label={section.heading} className={styles.text}>
               {section.text}
-            </div>
+            </LongText>
           ) : null}
           {section.rows && section.rows.length > 0 ? (
             <dl className={`t-body-sm ${styles.rows}`}>

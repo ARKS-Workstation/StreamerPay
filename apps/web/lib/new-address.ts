@@ -10,7 +10,6 @@ import {
 import {
   acceptRequestId,
   isEmailSyntaxOk,
-  loadKeyrings,
   NEW_ADDRESS_PATH,
   readEmailChangeToken,
   REQUEST_ID_HEADER,
@@ -25,6 +24,7 @@ import { webRateLimiter, webSessionStore, webSql } from './db';
 import { errorResponse, readFormBody, readJsonBody } from './http';
 import { requestLogger } from './log';
 import { webMessageQueue } from './message-queue';
+import { webSealing } from './sealing';
 import { currentSession, isFreshSignIn } from './session';
 import { tooManyTries } from './too-many';
 import { tokenQuery } from './unsubscribe';
@@ -49,9 +49,6 @@ export interface NewAddressDeps {
 /** Where the form posts, and where the button behind the link does. */
 export const NEW_ADDRESS_ASK_PATH = `${NEW_ADDRESS_PATH}/ask`;
 export const NEW_ADDRESS_CONFIRM_PATH = `${NEW_ADDRESS_PATH}/confirm`;
-
-let sealing: Keyring | undefined;
-const webSealing = (): Keyring => (sealing ??= loadKeyrings().sealing);
 
 const webDeps = (): NewAddressDeps => ({
   sql: webSql(),

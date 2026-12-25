@@ -80,6 +80,9 @@ export function DataTable<Row>({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>, row: Row, index: number) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // Only the row's own keys: a button in it has its Enter, and a dialog that opens from it (whose
+    // events React brings here too) every letter that is typed there.
+    if (event.target !== event.currentTarget) return;
     if (event.key === 'j' || event.key === 'ArrowDown') focusRow(index + 1);
     else if (event.key === 'k' || event.key === 'ArrowUp') focusRow(index - 1);
     else if (event.key === 'Enter') onOpen?.(row);

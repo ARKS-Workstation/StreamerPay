@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CsvError, LeadImportError, type MailDomain } from '@sp/domain';
 
 import {
+  findLeads,
+  getLead,
   importLeads,
   knownAddresses,
   leadStatusCounts,
@@ -197,6 +199,55 @@ describe('importing leads (plan 11.1, T28)', () => {
     const counts = await leadStatusCounts(app);
     expect(counts.bounced).toBe(1);
     expect(counts.not_a_streamer).toBe(0);
+  });
+
+  it('finds leads by their address, name or channel, and shows one on its own', async () => {
+    const batch = { id: randomUUID(), actor: 'system:leads-import', file: 'find.csv', now };
+    const channel = 'https://www.twitch.tv/nora_plays';
+    await importLeads(
+      app,
+      [
+        lead('nora.streams@gmail.com', {
+          ...{ emailNormalized: 'norastreams@gmail.com', name: 'Nora Åsberg' },
+          ...{ channelUrlHint: channel, formDate: '2026-11-08' },
+        }),
+        lead('other@find.example', { name: '100% Nora' }),
+        lead('under_score@find.example', { name: 'Bo', mxOk: false }),
+        lead('underXscore@find.example'.toLowerCase()),
+      ],
+      batch,
+    );
+    const found = async (typed: string, limit = 10) =>
+      (await findLeads(app, typed, limit)).map((one) => one.email).sort();
+    expect(await found('nora')).toEqual(['nora.streams@gmail.com', 'other@find.example']);
+    expect(await found('NORA_plays')).toEqual(['nora.streams@gmail.com']);
+    expect(await found('Åsberg ')).toEqual(['nora.streams@gmail.com']);
+    // An address in full, in another spelling of the same mailbox.
+    expect(await found('Nora.St.reams+games@googlemail.com')).toEqual(['nora.streams@gmail.com']);
+    // What means something in a pattern is only itself here.
+    expect(await found('r_s')).toEqual(['under_score@find.example']);
+    expect(await found('0%')).toEqual(['other@find.example']);
+    expect(await found('\\')).toEqual([]);
+    expect(await found('  ')).toEqual([]);
+    // The one whose address it is comes first, however old.
+    await importLeads(app, [lead('x.other@find.example')], { ...batch, id: randomUUID() });
+    expect((await findLeads(app, 'other@find.example', 1))[0]?.email).toBe('other@find.example');
+
+    const [row] = await findLeads(app, 'nora_plays', 1);
+    expect(await getLead(app, row?.id ?? '')).toEqual({
+      ...row,
+      ...{ email: 'nora.streams@gmail.com', name: 'Nora Åsberg', formDate: '2026-11-08' },
+      ...{ status: 'imported', mxOk: true, waveStartsAt: null, createdAt: now },
+      ...{ channelUrlHint: channel, creator: null },
+    });
+    const { creatorId } = await seedCreator(db.sql, 'noraplays');
+    await db.sql`
+      UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${row?.id ?? ''}
+    `;
+    expect(await getLead(app, row?.id ?? '')).toMatchObject({
+      ...{ status: 'signed_up', creator: { id: creatorId, handle: 'noraplays' } },
+    });
+    for (const id of ['not-an-id', randomUUID()]) expect(await getLead(app, id)).toBeNull();
   });
 
   it('checks mail within a budget, and takes answers it is given instead of asking', async () => {

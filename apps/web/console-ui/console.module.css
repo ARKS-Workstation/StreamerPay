@@ -239,6 +239,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Several under one name stay in their column. */
+.facts dd + dd {
+  grid-column: 2;
+}
+
 /* Audit diff (design 7.2): mono-sm in the text colour, removed lines on the danger chip fill
    with −, added lines on the success chip fill with +; sign and colour together (2.3). */
 .diff {
@@ -267,4 +272,26 @@
 .pager {
   display: flex;
   gap: var(--sp-space-8);
+}
+
+/* A person's page: their address, however long, and where they stand. */
+.address {
+  overflow-wrap: anywhere;
+}
+
+/* On touch a link is 44px tall (`sp-tap`), and what it is stays level with it. */
+.address ~ .facts {
+  align-items: baseline;
+}
+
+.stands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8) var(--sp-space-12);
+  align-items: center;
+}
+
+/* What was just done, focused from code: not a control, so no ring (base.css). */
+.said:focus {
+  outline: none;
 }

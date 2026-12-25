@@ -6,14 +6,16 @@ import { setSwitch } from '@sp/db';
 import { expectNoAxeViolations } from './support/axe';
 import { e2eState, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
+import { storeLeadReply } from './support/replies';
 import { REPLIES_READ } from './support/replies-read';
 
 /**
  * The console's Leads page (plan 11.1, 11.2, P21, 14.2): a founder imports the form's CSV after
  * checking its columns and outcomes, and the channel links from old replies; schedules a wave of
- * the leads waiting, pauses it with a reason and resumes it; the page says when the kill switch
- * holds every wave. Each run takes the start the page offers, a week after the latest wave, and
- * tags the fixture's addresses, so a server kept between local runs changes nothing.
+ * the leads waiting, pauses it with a reason and resumes it; finds a lead and opens their page; the
+ * Leads page says when the kill switch holds every wave. Each run takes the start the page offers,
+ * a week after the latest wave, and tags the fixture's addresses, so a server kept between local
+ * runs changes nothing.
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -516,6 +518,142 @@ test('stops emails to an address for somebody who asked, and says what happened'
   await reason.fill('UI check: pressed again');
   await confirm.click();
   await expect(status).toHaveText(`${email} was stopped already. Nothing changed.`);
+});
+
+/** A lead of this run's own, with one email more on record than two pages of messages hold. */
+async function leadWithLongHistory(email: string): Promise<string> {
+  const id = await withAdmin(async (sql) => {
+    const [lead] = await sql<{ id: string }[]>`
+      INSERT INTO leads (email, email_normalized, name, channel_url_hint, import_batch_id, mx_ok)
+      VALUES (${email}, ${email}, '<img src="x" onerror="window.hacked = true">',
+              'https://www.twitch.tv/mia_plays', '01900000-0000-7000-8000-0000000000e4', true)
+      RETURNING id
+    `;
+    const leadId = lead?.id ?? '';
+    // Held back by a pause, 40 times: each is a message that did not go.
+    await sql`
+      INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
+                            created_at, cancelled_at, cancel_reason)
+      SELECT ${email}, ${leadId}, 'sequence', 1, 'lead.e1', 'sequence:' || ${leadId} || ':' || n,
+             t.at, t.at, 'paused'
+      FROM (SELECT n, timestamptz '2026-11-01 08:00Z' + n * interval '1 hour' AS at
+            FROM generate_series(1, 40) n) t
+    `;
+    return leadId;
+  });
+  await storeLeadReply({
+    lead: { id, email },
+    at: new Date('2026-11-04T08:14:00Z'),
+    subject: '</a><script>window.hacked = true</script>',
+    text: `<b onclick="window.hacked = true">Stop?</b> https://www.twitch.tv/${'w'.repeat(700)}`,
+    classification: {
+      summary: 'Asks something.',
+      channel_urls: [],
+      question_topics: [],
+      category: 'question',
+      confidence: 'low',
+      needs_human: true,
+    },
+  });
+  return id;
+}
+
+test('finds a lead, shows all there was, and stops their emails from their page', async ({
+  page,
+}) => {
+  const tag = `f${process.pid}${test.info().workerIndex}${Date.now()}`;
+  const email = `mia.${tag}@example.com`;
+  const id = await leadWithLongHistory(email);
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/leads');
+  const section = page.getByRole('region', { name: 'Leads', exact: true });
+  const field = section.getByLabel('Find a lead');
+  const status = section.getByRole('status');
+  const all = section.getByRole('table', { name: 'Leads', exact: true });
+  await expect(all).toBeVisible();
+
+  // An answer that is lost, then nobody, then the lead: what it finds takes the list's place.
+  await page.route('**/console/api/leads/find', (route) => route.abort());
+  await field.fill(tag);
+  await field.press('Enter');
+  await expect(field).toHaveAccessibleDescription(/We couldn’t reach StreamerPay\. Try again\./);
+  await page.unroute('**/console/api/leads/find');
+  await field.fill(`nobody ${tag}`);
+  await field.press('Enter');
+  await expect(status).toHaveText(`No lead matches “nobody ${tag}”.`);
+  await expect(all).toHaveCount(0);
+  await field.fill(tag);
+  await field.press('Enter');
+  await expect(status).toHaveText(`1 lead matches “${tag}”.`);
+  const found = section.getByRole('table', { name: 'Leads found' });
+  await expect(found.getByRole('link', { name: email })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await section.getByRole('button', { name: 'Show all leads' }).click();
+  await expect(all).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+
+  // By keyboard: Enter on the row opens the lead's page, whose address names nobody.
+  await field.fill(tag);
+  await field.press('Enter');
+  await found.locator(`tr[data-row="${id}"]`).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/console/leads/${id}$`));
+  await expect(page.getByRole('heading', { level: 1, name: email })).toBeVisible();
+  await expect(page.locator('[data-next]')).toHaveText('It’s in no wave yet, so nothing goes out.');
+  const channel = page.getByRole('link', { name: 'https://www.twitch.tv/mia_plays' });
+  await expect(channel).toHaveAttribute('rel', 'noopener noreferrer');
+
+  // What strangers wrote is text, however long; the newest is first, a page of 20 at a time.
+  const messages = page.getByRole('region', { name: 'Messages' });
+  const entries = messages.locator('[data-history]');
+  await expect(entries).toHaveCount(20);
+  await expect(entries.first()).toContainText('They wrote');
+  await expect(entries.first()).toContainText('</a><script>window.hacked = true</script>');
+  const words = entries.first().getByRole('group', { name: /^They wrote, / });
+  await expect(words).toContainText('<b onclick="window.hacked = true">Stop?</b>');
+  await expect(page.getByRole('main')).toContainText('<img src="x" onerror=');
+  await expect(page.locator('main img, main script')).toHaveCount(0);
+  await expect(entries.nth(1)).toContainText('The sequence was on hold, so it was put back.');
+  await expectNoAxeViolations(page);
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await page.setViewportSize(DESKTOP);
+  await messages.getByRole('link', { name: 'Earlier messages' }).click();
+  await expect(page).toHaveURL(/\?before=[0-9a-f-]{36}#messages$/);
+  await expect(entries).toHaveCount(20);
+  await expect(messages).not.toContainText('They wrote');
+  await messages.getByRole('link', { name: 'Earlier messages' }).click();
+  await expect(entries).toHaveCount(1);
+  await expect(messages.getByRole('link', { name: 'Earlier messages' })).toHaveCount(0);
+  await messages.getByRole('link', { name: 'Newest messages' }).click();
+  await expect(entries.first()).toContainText('They wrote');
+
+  // Their emails stop from here, too: what it did takes the place of the button, and the keyboard.
+  const stop = page.getByRole('button', { name: 'Stop emails' });
+  await stop.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Stop emails to this address?' });
+  await expect(dialog).toContainText(`recaps to ${email}, and`);
+  await dialog.getByLabel('Reason').fill('UI check: asked by reply');
+  await dialog.getByRole('button', { name: 'Stop emails' }).click();
+  await expect(dialog).toBeHidden();
+  const said = page.getByText(`Stopped. ${email} gets no more invitations`);
+  await expect(said).toBeFocused();
+  await expect(stop).toHaveCount(0);
+  await expect(page.locator('[data-next]')).toHaveText(
+    'They unsubscribed, so the sequence has stopped.',
+  );
+  await expect(page.getByRole('main')).toContainText(
+    'They unsubscribed. Only receipts, payout notices and codes they ask for still go.',
+  );
+  expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+
+  // Nobody has this ID.
+  const none = await page.goto('/console/leads/01900000-0000-7000-8000-000000000000');
+  expect(none?.status()).toBe(404);
 });
 
 test('says when the kill switch holds every wave', async ({ page }) => {

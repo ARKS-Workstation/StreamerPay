@@ -4,7 +4,9 @@ import {
   countOutcomes,
   decideLeads,
   domainsToCheck,
+  isEmailSyntaxOk,
   LEAD_COLUMNS,
+  normalizeEmail,
   readLeadFile,
   type CheckedLead,
   type DateOrder,
@@ -251,6 +253,13 @@ export interface LeadRow {
   createdAt: Date;
 }
 
+/** The columns of a `LeadRow`, from `leads l LEFT JOIN lead_waves w`. */
+const rowColumns = (sql: postgres.Sql) => sql`
+  l.id, l.email, l.name, l.form_date::text AS "formDate", l.status, l.mx_ok AS "mxOk",
+  CASE WHEN w.cancelled_at IS NULL THEN w.starts_at END AS "waveStartsAt",
+  l.created_at AS "createdAt"
+`;
+
 /**
  * Leads, newest first, `limit` at a time: all of them or those in one status, older than the lead
  * `before` (an ID from the previous page) when given.
@@ -261,9 +270,7 @@ export async function listLeads(
 ): Promise<LeadRow[]> {
   const before = options.before && isUuid(options.before) ? options.before : null;
   return sql<LeadRow[]>`
-    SELECT l.id, l.email, l.name, l.form_date::text AS "formDate", l.status, l.mx_ok AS "mxOk",
-           CASE WHEN w.cancelled_at IS NULL THEN w.starts_at END AS "waveStartsAt",
-           l.created_at AS "createdAt"
+    SELECT ${rowColumns(sql)}
     FROM leads l LEFT JOIN lead_waves w ON w.id = l.wave_id
     WHERE (${options.status ?? null}::text IS NULL OR l.status = ${options.status ?? null})
       AND (${before}::uuid IS NULL
@@ -271,6 +278,52 @@ export async function listLeads(
     ORDER BY l.created_at DESC, l.id DESC
     LIMIT ${options.limit}
   `;
+}
+
+/**
+ * The leads whose address, name or channel link holds what a founder typed, up to `limit`: first
+ * the one whose address it is, then the newest. An address finds its lead in any spelling that is
+ * the same mailbox.
+ */
+export async function findLeads(
+  sql: postgres.Sql,
+  typed: string,
+  limit: number,
+): Promise<LeadRow[]> {
+  const words = typed.trim();
+  if (words === '') return [];
+  const address = isEmailSyntaxOk(words) ? normalizeEmail(words) : null;
+  const holds = `%${words.replace(/[\\%_]/g, '\\$&')}%`;
+  return sql<LeadRow[]>`
+    SELECT ${rowColumns(sql)}
+    FROM leads l LEFT JOIN lead_waves w ON w.id = l.wave_id
+    WHERE l.email_normalized = ${address} OR l.email ILIKE ${holds} OR l.name ILIKE ${holds}
+      OR l.channel_url_hint ILIKE ${holds}
+    ORDER BY (l.email_normalized = ${address}) IS TRUE DESC, l.created_at DESC, l.id DESC
+    LIMIT ${limit}
+  `;
+}
+
+/** A lead as its own page in the console shows it. */
+export interface LeadDetail extends LeadRow {
+  /** The channel they named, on the form or in a reply; nobody has checked it. */
+  channelUrlHint: string | null;
+  /** The creator they became. */
+  creator: { id: string; handle: string } | null;
+}
+
+export async function getLead(sql: postgres.Sql, id: string): Promise<LeadDetail | null> {
+  if (!isUuid(id)) return null;
+  const [row] = await sql<
+    (Omit<LeadDetail, 'creator'> & { creatorId: string | null; handle: string | null })[]
+  >`
+    SELECT ${rowColumns(sql)}, l.channel_url_hint AS "channelUrlHint", c.id AS "creatorId", c.handle
+    FROM leads l LEFT JOIN lead_waves w ON w.id = l.wave_id LEFT JOIN creators c ON c.id = l.creator_id
+    WHERE l.id = ${id}
+  `;
+  if (!row) return null;
+  const { creatorId, handle, ...lead } = row;
+  return { ...lead, creator: creatorId && handle ? { id: creatorId, handle } : null };
 }
 
 /** How many leads are in each status. */

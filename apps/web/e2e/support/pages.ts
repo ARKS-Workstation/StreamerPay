@@ -24,6 +24,7 @@ import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
+import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
@@ -61,6 +62,8 @@ export interface PageState {
   variantStep?: string;
   /** With a mailbox export uploaded on the Leads page, as Claude has read it. */
   repliesRead?: boolean;
+  /** The page of a lead who had an email, wrote back and got an answer (`/console/leads/<id>`). */
+  lead?: boolean;
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
@@ -302,6 +305,7 @@ export const PAGES: readonly PageState[] = [
     repliesRead: true,
     only: 'section[aria-labelledby="replies"]',
   },
+  { name: 'console-lead', path: '/console/leads/', founder: true, lead: true },
   {
     name: 'console-variant',
     path: '/console/messages/',
@@ -743,6 +747,7 @@ const players = { free: '', full: '' };
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
+let leadId = '';
 
 /**
  * Makes the people, drafts, replies and links that the pages are opened with. Call it once before
@@ -840,6 +845,7 @@ export async function preparePages(): Promise<void> {
   // The leads page says when each lead came in: on a phone `10:37 PM` can take a line more than
   // `3:20 PM`, so the pictures always have the same hour.
   await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);
+  leadId = await leadWithHistory();
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
@@ -903,7 +909,7 @@ export async function openPage(
   const items = state.queue ? await fillQueue() : null;
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
-  const address = `${state.path}${variant}${item}`;
+  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??
