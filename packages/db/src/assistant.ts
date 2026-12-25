@@ -324,7 +324,8 @@ export interface AssistantOrder {
   state: string;
 }
 
-const ORDER_STATES = {
+/** What became of an order, as the assistant is told. */
+export const ASSISTANT_ORDER = {
   created: 'not paid yet: the checkout is open',
   paid: 'paid',
   partially_refunded: 'paid, and a part of it was refunded',
@@ -354,7 +355,7 @@ export async function assistantOrders(
       id: string;
       game: string;
       at: Date;
-      status: keyof typeof ORDER_STATES;
+      status: keyof typeof ASSISTANT_ORDER;
       refund: string | null;
     }[]
   >`
@@ -369,7 +370,7 @@ export async function assistantOrders(
   return rows.map(({ status, refund, ...order }) => {
     const waits = status === 'paid' && refund && refund in REFUND_STATES;
     const also = waits ? `, and ${REFUND_STATES[refund as keyof typeof REFUND_STATES]}` : '';
-    return { ...order, state: `${ORDER_STATES[status]}${also}` };
+    return { ...order, state: `${ASSISTANT_ORDER[status]}${also}` };
   });
 }
 
@@ -394,32 +395,27 @@ export const assistantGames = (sql: Sql, userId: string): Promise<AssistantGame[
   ORDER BY e.created_at DESC, e.id DESC LIMIT 20
 `;
 
+/** What the assistant is told of the refund rules, by what they say of an order. */
+export const ASSISTANT_REFUND = {
+  refund: 'Within the limits now. They still have to ask for the refund themselves.',
+  sync: 'Not clear yet, because a computer with the game has not been online. They ask for the refund, open the game online there once, and ask again; if they cannot, a person looks at it.',
+  review: 'A person looks at it once they ask for the refund.',
+  too_late:
+    'Past the limits: too long ago. They can still ask with "The game doesn\'t work" or "Legal rights", and a person decides.',
+  played_too_long:
+    'Past the limits: played for too long. They can still ask with "The game doesn\'t work" or "Legal rights", and a person decides.',
+  none: 'This order is not paid, or it was refunded or is in dispute already.',
+} as const;
+
 /** What the refund rules say about an order, in words that give away nothing else. */
 export async function assistantRefund(
   sql: Sql,
   orderId: string,
   { timeZone, now }: { timeZone: string | null; now: Date },
 ): Promise<{ refundable: boolean; said: string }> {
-  const no = (said: string) => ({ refundable: false, said });
-  if (!isUuid(orderId)) return no('There is no such order.');
-  const order = await refundOrder(sql, orderId, { timeZone, now });
-  if (!order) return no('This order is not paid, or it was refunded or is in dispute already.');
+  const order = isUuid(orderId) ? await refundOrder(sql, orderId, { timeZone, now }) : null;
+  if (!order) return { refundable: false, said: ASSISTANT_REFUND.none };
   const rule = refundEligibility(order, now);
-  switch (rule.answer) {
-    case 'refund':
-      return {
-        refundable: true,
-        said: 'Within the limits now. They still have to ask for the refund themselves.',
-      };
-    case 'sync':
-      return no(
-        'Not clear yet, because a computer with the game has not been online. They ask for the refund, open the game online there once, and ask again; if they cannot, a person looks at it.',
-      );
-    case 'review':
-      return no('A person looks at it once they ask for the refund.');
-    case 'decline':
-      return no(
-        `Past the limits: ${rule.reason === 'too_late' ? 'too long ago' : 'played for too long'}. They can still ask with "The game doesn't work" or "Legal rights", and a person decides.`,
-      );
-  }
+  const says = rule.answer === 'decline' ? rule.reason : rule.answer;
+  return { refundable: rule.answer === 'refund', said: ASSISTANT_REFUND[says] };
 }

@@ -8,6 +8,7 @@ import {
   type NoAnswerReason,
   type ReplyClassification,
 } from '@sp/domain';
+import { readJsonLines } from '@sp/testing/json-lines';
 import { z } from 'zod';
 
 /**
@@ -67,31 +68,8 @@ const answerLine = z.union([
   }),
 ]) satisfies z.ZodType<RecordedAnswer>;
 
-/** Reads a file of the eval. A line that does not fit is named by its number. */
-function readLines<T extends { id: string }>(file: string, line: z.ZodType<T>): T[] {
-  const seen = new Set<string>();
-  return file.split('\n').flatMap((written, i) => {
-    if (written.trim() === '') return [];
-    const fail = (why: string) => new Error(`line ${i + 1}: ${why}`);
-    let value: unknown;
-    try {
-      value = JSON.parse(written);
-    } catch {
-      throw fail('not JSON');
-    }
-    const read = line.safeParse(value);
-    if (!read.success) {
-      const [issue] = read.error.issues;
-      throw fail(`${issue?.path.join('.') || 'the line'}: ${issue?.message ?? 'does not fit'}`);
-    }
-    if (seen.has(read.data.id)) throw fail(`a second "${read.data.id}"`);
-    seen.add(read.data.id);
-    return [read.data];
-  });
-}
-
-export const readSet = (file: string): SetReply[] => readLines(file, setLine);
-export const readAnswers = (file: string): RecordedAnswer[] => readLines(file, answerLine);
+export const readSet = (file: string): SetReply[] => readJsonLines(file, setLine);
+export const readAnswers = (file: string): RecordedAnswer[] => readJsonLines(file, answerLine);
 
 /** An answer as a line of `answers.jsonl`. */
 export function answerRecord(id: string, given: ModelAnswer<ReplyClassification>): RecordedAnswer {

@@ -180,6 +180,23 @@ export function assistantView(talk: AssistantTalk): AssistantView {
 // What it may look up
 // ---------------------------------------------------------------------------------------------
 
+/** An order as the model reads it: its number is its place in the list. */
+export interface ToldOrder {
+  order: number;
+  game: string;
+  day: string;
+  days_ago: number;
+  state: string;
+}
+
+/** A game that somebody has, as the model reads it. */
+export interface ToldGame {
+  game: string;
+  copy: string;
+  state: 'works' | 'on hold';
+  active_on: string;
+}
+
 const COPIES: Readonly<Record<AssistantGame['kind'], string>> = {
   purchase: 'bought',
   creator: 'free creator copy',
@@ -198,12 +215,12 @@ export function assistantLookups(
   return {
     lookups: {
       orders: async () =>
-        (await orders()).map(({ game, at, state }, i) => ({
+        (await orders()).map(({ game, at, state }, i): ToldOrder => ({
           ...{ order: i + 1, game, day: formatDate(at, dates) },
           ...{ days_ago: Math.floor((now.getTime() - at.getTime()) / 86_400_000), state },
         })),
       games: async () =>
-        (await assistantGames(sql, userId)).map(({ game, kind, onHold, devices }) => ({
+        (await assistantGames(sql, userId)).map(({ game, kind, onHold, devices }): ToldGame => ({
           ...{ game, copy: COPIES[kind], state: onHold ? 'on hold' : 'works' },
           active_on: `${devices} of ${MAX_ACTIVE_DEVICES} devices`,
         })),

@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./cluster": "./src/cluster.ts",
-    "./global-setup": "./src/global-setup.ts"
+    "./global-setup": "./src/global-setup.ts",
+    "./json-lines": "./src/json-lines.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

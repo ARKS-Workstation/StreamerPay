@@ -892,6 +892,8 @@ export { readUpTo } from './founder-queue';
 export { forgetSupport } from './forgetting';
 export {
   askAssistant,
+  ASSISTANT_ORDER,
+  ASSISTANT_REFUND,
   assistantCost,
   assistantGames,
   assistantOrders,
