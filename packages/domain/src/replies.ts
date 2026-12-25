@@ -169,6 +169,16 @@ export interface SortedReply {
   senderCheck: SenderCheck;
   /** It quotes an email of ours, which says whom we wrote to. */
   quotesUs: boolean;
+  /**
+   * Its subject names a conversation with support that it did not get into, since it comes from
+   * another address or fails its check (14.1).
+   */
+  namesSupport: boolean;
+  /**
+   * Their account is closed, and we have kept this address while something is on its way to them:
+   * their last payout, or a refund (policy 23.1).
+   */
+  waits: boolean;
 }
 
 /** What code does about a reply. */
@@ -197,7 +207,9 @@ const FOUNDER_TOPICS = [
 
 /** Why the category itself leaves a reply to a founder; null where code does all there is to do. */
 function leftToFounder(reply: SortedReply): string | null {
-  const { category, from, senderCheck, quotesUs } = reply;
+  const { category, from, senderCheck, quotesUs, namesSupport, waits } = reply;
+  // It may well be what we asked them for to send the money again, whatever it looks like.
+  if (waits) return 'They closed their account, and something is still on its way to them';
   // Nobody we know, in no answer to us.
   const stranger = from === 'unknown' && !quotesUs;
   switch (category) {
@@ -213,6 +225,9 @@ function leftToFounder(reply: SortedReply): string | null {
     case 'hostile':
       return 'They are angry with us';
     case 'other':
+      if (from === 'unknown' && namesSupport) {
+        return 'It names a conversation with support, but does not come from its address';
+      }
       // What is left of a stranger's mail once every other category is taken out is advertising.
       return stranger ? null : 'It fits no category';
     case 'interested':

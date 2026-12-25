@@ -3,6 +3,7 @@ import type postgres from 'postgres';
 
 import type { LicenceKind } from './licences';
 import type { OrderStatus } from './order-state';
+import type { SuppressionReason } from './suppressions';
 
 /**
  * The copies that somebody has, and the cases about them, as they are stored (migration 0202). What
@@ -24,6 +25,18 @@ export interface LicenceCase {
   lookedAt: Date;
   /** We know that our email about it did not reach them. */
   undelivered: boolean;
+  /**
+   * What its owner has written to us since, outside our conversation about it: on the form that our
+   * email names, or by email without its number. It counts whatever it says it is about: people pick
+   * the wrong game, or none.
+   */
+  elsewhere: {
+    messages: number;
+    /** Since when some of it waits for an answer. */
+    waitingSince: Date | null;
+    /** The queue's item of what has waited longest. */
+    itemId: string | null;
+  };
   ended: { at: Date; outcome: LicenceOutcome } | null;
 }
 
@@ -32,6 +45,8 @@ export interface PersonLicence {
   id: string;
   /** Where our emails about it go; null once the account was emptied. */
   email: string | null;
+  /** Why nothing can be sent there; null when it can. */
+  mailStopped: Exclude<SuppressionReason, 'unsubscribe'> | null;
   /** The game, by its name. */
   game: string;
   kind: LicenceKind;
@@ -71,6 +86,9 @@ interface LicenceRow extends Omit<PersonLicence, 'case' | 'thread' | 'order'> {
   caseEndedAt: Date | null;
   outcome: LicenceOutcome | null;
   undelivered: boolean | null;
+  elsewhere: number;
+  elsewhereSince: Date | null;
+  elsewhereItem: string | null;
   threadId: string | null;
   reference: string | null;
   messages: number;
@@ -84,7 +102,10 @@ export async function readLicences(
   where: postgres.PendingQuery<postgres.Row[]>,
 ): Promise<PersonLicence[]> {
   const rows = await sql<LicenceRow[]>`
-    SELECT e.id, w.email, g.title AS game, e.kind, e.created_at AS since, e.status, e.stopped,
+    SELECT e.id, w.email, (
+             SELECT s.reason FROM suppressions s
+             WHERE s.email_normalized = w.email_normalized AND s.reason <> 'unsubscribe'
+           ) AS "mailStopped", g.title AS game, e.kind, e.created_at AS since, e.status, e.stopped,
            e.revoked_at AS "endedAt", o.id AS "orderId", o.status AS "orderStatus",
            (SELECT count(*)::int FROM devices d
             WHERE d.entitlement_id = e.id AND d.removed_at IS NULL) AS devices,
@@ -93,6 +114,11 @@ export async function readLicences(
             WHERE f.user_id = k.opened_by AND u.deleted_at IS NULL) AS "openedBy",
            k.ends_on AS "endsOn", k.paused_at AS "pausedAt", k.looked_at AS "lookedAt",
            k.ended_at AS "caseEndedAt", k.outcome, ${undelivered(sql)} AS undelivered,
+           coalesce(x.messages, 0) AS elsewhere, x.since AS "elsewhereSince", (
+             SELECT q.id FROM founder_queue_items q
+             WHERE q.kind = 'support' AND q.status = 'open'
+               AND q.subject = 'support_thread:' || x.waits::text
+           ) AS "elsewhereItem",
            t.id AS "threadId", t.reference, t.waiting_since AS "waitingSince",
            (SELECT count(*)::int FROM support_messages m WHERE m.thread_id = t.id) AS messages,
            (SELECT count(*)::int FROM support_messages m
@@ -110,6 +136,16 @@ export async function readLicences(
       WHERE buyer_user_id = e.user_id AND entitlement_id = e.id AND topic = 'licence'
       ORDER BY created_at DESC, id DESC LIMIT 1
     ) t ON true
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS messages, min(o.waiting_since) AS since,
+             (array_agg(o.id ORDER BY o.waiting_since, o.id)
+                FILTER (WHERE o.waiting_since IS NOT NULL))[1] AS waits
+      FROM support_threads o JOIN support_messages m ON m.thread_id = o.id
+      WHERE o.buyer_user_id = e.user_id AND o.id <> k.thread_id AND m.author = 'buyer'
+        AND m.created_at >= k.opened_at
+        -- To a person. A question to the assistant alone is no word to us.
+        AND (m.form_key IS NOT NULL OR m.provider_message_id IS NOT NULL)
+    ) x ON k.id IS NOT NULL
     WHERE ${where} ORDER BY e.created_at DESC, e.id DESC
   `;
   return rows.map((row) => {
@@ -117,6 +153,7 @@ export async function readLicences(
     return {
       id: row.id,
       email: row.email,
+      mailStopped: row.mailStopped,
       game: row.game,
       kind: row.kind,
       since: row.since,
@@ -136,6 +173,11 @@ export async function readLicences(
               pausedAt: row.pausedAt,
               lookedAt: row.lookedAt,
               undelivered: row.undelivered ?? false,
+              elsewhere: {
+                messages: row.elsewhere,
+                waitingSince: row.elsewhereSince,
+                itemId: row.elsewhereItem,
+              },
               ended:
                 row.caseEndedAt && row.outcome
                   ? { at: row.caseEndedAt, outcome: row.outcome }
@@ -190,6 +232,14 @@ export async function licenceOfThread(sql: Sql, threadId: string): Promise<Perso
   );
   return licence ?? null;
 }
+
+/** The copies of somebody's about which a case is open, the newest first. */
+export const openLicenceCases = (sql: Sql, userId: string): Promise<PersonLicence[]> =>
+  readLicences(
+    sql,
+    sql`e.user_id = ${userId} AND EXISTS (
+      SELECT FROM licence_cases o WHERE o.entitlement_id = e.id AND o.ended_at IS NULL)`,
+  );
 
 /** Records that a founder looked at an open case. */
 export async function markLicenceLooked(

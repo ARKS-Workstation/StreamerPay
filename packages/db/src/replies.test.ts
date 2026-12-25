@@ -18,7 +18,10 @@ import {
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { closeAccount } from './closing';
+import { seedStreamer } from './fixtures';
 import type { TransactionalQueue } from './messages';
+import { seedSale } from './money-fixtures';
 import { REPLY_CLASSIFY_JOB, storeReply, type IncomingReply } from './replies';
 import { openReplyWords } from './reply-record';
 import { recipientState, saveEmailPreferences } from './suppressions';
@@ -27,6 +30,7 @@ import { seedCreator, useMigratedDatabase } from './test-helpers';
 const keyring = () =>
   parseKeyring(`1:${randomBytes(32).toString('base64')}`, { min: 32, max: 32 }, 'SEALING_KEYS');
 const NOW = new Date('2026-11-03T10:00:00Z');
+const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
 
 describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
   const db = useMigratedDatabase();
@@ -173,16 +177,34 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     expect(old).toMatchObject({ from: 'creator', row: { creator_id: creatorId, lead_id: null } });
   });
 
-  it('never ties a reply to a closed or deleted account', async () => {
+  it('ties a reply to a closed account only while we keep its address', async () => {
     // Whoever closed the streamer's side alone is a buyer like any other: support hears them.
     const closed = await seedCreator(db.sql, 'reply_closed');
     await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${closed.creatorId}`;
     expect((await store('reply_closed@example.com')).status).toBe('support');
     expect(jobs).toEqual([]);
 
-    const deleted = await seedCreator(db.sql, 'reply_deleted');
-    await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${deleted.userId}`;
-    expect((await stored(store('reply_deleted@example.com'))).from).toBe('unknown');
+    // Money is on its way to somebody who closed their account, and we have asked them to reply.
+    const kim = await seedStreamer(db.sql, 'reply_kim');
+    const address = 'reply_kim@streamer.test';
+    await seedSale(db.sql, { code: kim.code, at: day(-40) });
+    await closeAccount(app, { userId: kim.userId, scope: 'account', now: day(-1) });
+    for (const automatic of [null, 'list'] as const) {
+      expect(await stored(store(address, { automatic }))).toMatchObject({
+        ...{ from: 'creator', next: 'classify' },
+        row: { creator_id: kim.creatorId, lead_id: null },
+      });
+    }
+    expect(await stored(store(address, { automatic: 'auto_reply' }))).toMatchObject({
+      next: 'automatic',
+    });
+
+    // Once nothing is, the address goes, and with it what we knew.
+    const gone = await seedStreamer(db.sql, 'reply_gone');
+    await closeAccount(app, { userId: gone.userId, scope: 'account', now: day(-1) });
+    expect(await stored(store('reply_gone@streamer.test'))).toMatchObject({
+      ...{ from: 'unknown', row: { creator_id: null, lead_id: null } },
+    });
   });
 
   it('stores a stranger’s reply as nobody’s, and reads it too', async () => {
