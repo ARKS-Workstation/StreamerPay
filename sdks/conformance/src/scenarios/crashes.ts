@@ -69,18 +69,18 @@ export const crashes: Scenario[] = [
 ];
 
 const DOOR = String.raw`Loading chapter 3
-NullReferenceException: Object reference not set at 0x00007ff6a1b2c3d4
-  at Door.Open () in C:\Users\maya\Games\Horror\Door.cs:42
+IOException: Sharing violation on path C:\Users\maya\Horror\door.wav at 0x00007ff6a1b2c3d4
+  at Door.Open () in C:\Users\maya\Horror\Door.cs:42
 Crash!!!
 `;
 const SAME_DOOR = String.raw`Loading chapter 3
-NullReferenceException: Object reference not set at 0x00007ff7e5d4c3b2
+IOException: Sharing violation on path D:\Library\Horror\door.wav at 0x00007ff7e5d4c3b2
   at Door.Open () in D:\Library\Horror\Door.cs:57
 Crash!!!
 `;
 const LADDER = String.raw`Loading the lighthouse
 IndexOutOfRangeException: Index was outside the bounds of the array
-  at Ladder.Climb () in C:\Users\maya\Games\Horror\Ladder.cs:17
+  at Ladder.Climb () in C:\Users\maya\Horror\Ladder.cs:17
 Aborted
 `;
 

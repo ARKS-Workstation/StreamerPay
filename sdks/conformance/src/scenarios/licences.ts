@@ -97,6 +97,17 @@ export const licences: Scenario[] = [
           'has. That one works until the next is used.',
       );
 
+      // The server no longer takes a token that is still good, as when its key has got out.
+      for (const code of ['licence_invalid', 'licence_expired', 'licence_revoked'] as const) {
+        const before = held();
+        scene.wire.break(refusal(code), { on: 'getManifest', times: 1 });
+        await scene.launch();
+        check(
+          held() !== before && activatedOnce(scene),
+          `It does not renew its licence token when a request gets \`${code}\`.`,
+        );
+      }
+
       // No reason to give anything up: a code from after this version was made, and a payment that
       // is disputed, which can end well.
       const later = { code: 'a_later_code', message: 'Later.', requestId: 'conformance' };

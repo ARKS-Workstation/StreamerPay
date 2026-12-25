@@ -27,6 +27,7 @@ const API_DESCRIPTION = `The API the games use to activate, update, count playti
 - HTTPS and JSON. Send \`Content-Type: application/json\` with every body.
 - Times are UTC, as in \`2027-03-01T18:30:00Z\`. Sizes are in bytes.
 - New fields may be added to any answer. Ignore the ones you do not know.
+- An answer that is not JSON of the shape given here did not come from this API, whatever its status. Treat it as a network failure.
 - Every answer has an \`X-Request-Id\` header. Log it.
 
 ### Errors

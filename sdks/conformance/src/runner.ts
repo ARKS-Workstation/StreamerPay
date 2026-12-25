@@ -91,8 +91,9 @@ async function play(
   throw new Error(`The server failed in \`${id}\``, { cause: wire.trouble });
 }
 
-function inOneLine({ at, asked, method, path, answer, code, fault }: Exchange): string {
+function inOneLine({ at, asked, method, path, answer, got, code, fault }: Exchange): string {
   const what = asked === 'unknown' ? `${method} ${path}` : asked;
-  const came = answer ? [answer.status, code].filter(Boolean).join(' ') : 'no answer';
+  const status = answer?.status ?? got;
+  const came = status === null ? 'no answer' : [status, code].filter(Boolean).join(' ');
   return `${at.toISOString()} ${what}: ${came}${fault ? ` (${fault})` : ''}`;
 }

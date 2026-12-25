@@ -18,12 +18,15 @@ const ITS_OWN_FAULT: readonly GameErrorCode[] = [
   'game_not_found',
 ];
 
+/** No game has to send more of one request than this, but for the polls of an activation. */
+const AT_MOST_IN_A_MINUTE = 10;
+
 const RANDOM_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /**
  * What holds for every request of one install, whatever the scenario is about: each is one of the
- * contract's, and sends nothing that the contract does not list. Gives the install ID, or null if
- * the game sent none. `earlier` has those of the installs before it.
+ * contract's, sends nothing that the contract does not list, and does not come over and over. Gives
+ * the install ID, or null if the game sent none. `earlier` has those of the installs before it.
  */
 export function houseRules(
   exchanges: readonly Exchange[],
@@ -49,6 +52,15 @@ export function houseRules(
     );
     const { install_id } = (body ?? {}) as { install_id?: string };
     if (install_id !== undefined) installs.add(install_id.toLowerCase());
+  }
+  for (const asked of new Set(exchanges.map((exchange) => exchange.asked))) {
+    const times = exchanges.filter((one) => one.asked === asked).map(({ at }) => at.getTime());
+    check(
+      asked === 'exchangeDeviceCode' ||
+        times.every((time, i) => time - (times[i - AT_MOST_IN_A_MINUTE] ?? -Infinity) >= 60_000),
+      `It sends \`${asked}\` more than ${AT_MOST_IN_A_MINUTE} times in a minute. Wait before you ` +
+        'repeat a request, and repeat none whose answer was a no.',
+    );
   }
   const [install = null, ...others] = installs;
   check(others.length === 0, 'It changes its install ID. There is one for each install.');

@@ -46,13 +46,15 @@ export const updates: Scenario[] = [
         (await scene.do('download', {})).opened.at(0) !== download.url,
         'It opens an address that no longer works. Ask again, with a new `Idempotency-Key`.',
       );
-      const harmful = { ...download, url: 'file:///C:/Windows/System32/calc.exe' };
-      scene.wire.break({ kind: 'answer', status: 200, body: harmful }, { on: 'createDownload' });
-      check(
-        (await scene.do('download', {})).opened.length === 0,
-        'It opens a download address that is no web address. That could start a program.',
-      );
-      scene.wire.mend();
+      for (const url of ['file:///C:/Windows/System32/calc.exe', 'https://']) {
+        const harmful = { ...download, url };
+        scene.wire.break({ kind: 'answer', status: 200, body: harmful }, { on: 'createDownload' });
+        check(
+          (await scene.do('download', {})).opened.length === 0,
+          'It opens a download address that is no web address. That could start a program.',
+        );
+        scene.wire.mend();
+      }
       check(!(await offered({ version: '1.3.0' })), 'It offers the version that is running.');
 
       await world.publish({ version: '1.4.0', manifestSeq: 2, required: true });

@@ -94,6 +94,21 @@ describe('what holds for every request', () => {
     );
   });
 
+  it('allows no request over and over', () => {
+    const every = (seconds: number, times: number, change: Partial<Exchange> = {}) =>
+      verdict(
+        Array.from({ length: times }, (_, i) =>
+          request({ at: new Date(i * seconds * 1000), ...change }),
+        ),
+      );
+    expect(every(5, 11)).toMatch(/^It sends `createDeviceCode` more than 10 times in a minute/);
+    expect(every(5, 10)).toBe(INSTALL);
+    expect(every(6, 30)).toBe(INSTALL);
+    // An activation is polled every five seconds, and has rules of its own.
+    const poll = { device_code: 'x'.repeat(16), install_id: INSTALL, eula_version: '1.2.0' };
+    expect(every(5, 30, { asked: 'exchangeDeviceCode', body: poll })).toBe(INSTALL);
+  });
+
   it('keeps the licence token away from the file storage', () => {
     const file = (headers: Record<string, string>) =>
       request({ asked: 'uploadFile', method: 'PUT', path: '/files/x', headers, body: null });

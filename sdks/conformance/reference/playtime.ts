@@ -1,0 +1,212 @@
+import { randomUUID } from 'node:crypto';
+
+import type { OfflineSession } from '@sp/api-contract';
+
+import type { GameConfig } from '../src/control';
+import type { Engine } from './engine';
+import type { Background } from './http';
+import type { Licence } from './licence';
+import { Outbox } from './outbox';
+import type { Store, StoredSession } from './store';
+
+const MINUTE = 60;
+/** What waits longer than this is dropped (plan 8.3). */
+export const KEPT_MS = 30 * 24 * 3600 * 1000;
+/** The most that one request may hold. */
+const SESSIONS_AT_ONCE = 100;
+const INTERVALS_AT_ONCE = 500;
+
+/**
+ * Counts play (plan 8.5). Each minute goes to the server as a heartbeat. One that does not get
+ * there is written down on the device, and is sent when the server can be reached.
+ */
+export class Playtime {
+  /** The session that was running when the last run died, if it did. */
+  readonly crashed: StoredSession | null;
+  readonly #config: GameConfig;
+  readonly #engine: Engine;
+  readonly #background: Background;
+  readonly #licence: Licence;
+  readonly #store: Store;
+  readonly #offline: Outbox<'uploadOfflineSessions'>;
+  readonly #ends: Outbox<'endSession'>;
+  #session: StoredSession | null = null;
+  #seq = 0;
+  /** By the engine's uptime: when the running minute began, and when the game last ran. */
+  #minuteFrom = 0;
+  #lastSeen = 0;
+
+  constructor(
+    config: GameConfig,
+    engine: Engine,
+    background: Background,
+    licence: Licence,
+    store: Store,
+  ) {
+    this.#config = config;
+    this.#engine = engine;
+    this.#background = background;
+    this.#licence = licence;
+    this.#store = store;
+    const { sessions } = store.queue;
+    this.crashed = sessions.find(({ running }) => running) ?? null;
+    if (this.crashed) this.crashed.running = false;
+    const shared = { engine, background, licence };
+    this.#offline = new Outbox({
+      ...{ id: 'uploadOfflineSessions', ...shared },
+      next: () => this.#batch(),
+      settle: ({ body }, code) => {
+        // The server will say the same of the same request, so it is lost.
+        if (code === null || code === 'invalid_request') this.#forget(body.sessions);
+      },
+    });
+    this.#ends = new Outbox({
+      ...{ id: 'endSession', ...shared },
+      next: () => {
+        const ended = store.queue.sessions.find((one) => one.known && isDone(one));
+        if (!ended?.ended_at) return null;
+        return { params: { id: ended.session_id }, body: { client_time: ended.ended_at } };
+      },
+      settle: ({ params }) => {
+        this.#drop(({ session_id }) => session_id === params.id);
+      },
+    });
+  }
+
+  get playing(): boolean {
+    return this.#session !== null;
+  }
+
+  play(): void {
+    if (!this.#session) this.#start(this.#engine.now);
+  }
+
+  #start(from: Date): void {
+    const started_at = from.toISOString();
+    const session: StoredSession = {
+      ...{ session_id: randomUUID(), version: this.#config.version, started_at },
+      ...{ ended_at: null, running: true, seen_at: started_at, known: false, played: [] },
+    };
+    this.#session = session;
+    this.#seq = 0;
+    this.#minuteFrom = this.#engine.uptime;
+    this.#store.queue.sessions.push(session);
+    this.#store.save();
+    if (!this.#engine.network || !this.#licence.holds) return;
+    const { session_id, version } = session;
+    const body = { session_id, version, platform: this.#config.platform, started_at };
+    this.#background.run(async () => {
+      const answer = await this.#licence.send('startSession', { body, key: randomUUID() });
+      // If it is not known, its minutes are written down, and their batch makes it known.
+      if (answer.ok) session.known = true;
+    });
+  }
+
+  /** The player stops. What there is to send about it goes out at once, if it can. */
+  stop(): void {
+    const session = this.#session;
+    if (!session) return;
+    session.ended_at = this.#engine.now.toISOString();
+    session.running = false;
+    this.#session = null;
+    this.#store.save();
+    this.update();
+  }
+
+  update(): void {
+    const { uptime } = this.#engine;
+    if (this.#session) {
+      // Nothing ran for a while, so the device was asleep. Nobody played in that time.
+      if (uptime - this.#lastSeen > MINUTE) this.#minuteFrom = uptime;
+      if (uptime - this.#minuteFrom >= MINUTE) {
+        this.#minuteFrom += MINUTE;
+        this.#minuteIsOver(this.#session, uptime - this.#minuteFrom);
+      }
+    }
+    this.#lastSeen = uptime;
+    // Less than a minute, and the server never heard of it.
+    this.#drop((one) => !one.running && one.played.length === 0 && !(one.known && one.ended_at));
+    this.#offline.update();
+    this.#ends.update();
+  }
+
+  /** It ended `late` seconds ago. Its length comes from the uptime, whatever the clock says. */
+  #minuteIsOver(session: StoredSession, late: number): void {
+    const to = new Date(this.#engine.now.getTime() - late * 1000);
+    const from = new Date(to.getTime() - MINUTE * 1000);
+    session.seen_at = to.toISOString();
+    if (!session.known || !this.#engine.network || !this.#licence.holds) {
+      return this.#writeDown(session, from, to);
+    }
+    this.#store.save();
+    this.#seq += 1;
+    const body = { seq: this.#seq, client_time: to.toISOString() };
+    this.#background.run(async () => {
+      const params = { id: session.session_id };
+      const answer = await this.#licence.send('sendHeartbeat', { params, body });
+      if (answer.ok) return;
+      if (answer.code === 'session_not_found') session.known = false;
+      if (answer.code === 'session_conflict' && this.#session === session) {
+        session.running = false;
+        this.#start(from);
+      }
+      this.#writeDown(this.#session ?? session, from, to);
+    });
+  }
+
+  #writeDown({ played }: StoredSession, from: Date, to: Date): void {
+    const last = played.at(-1);
+    const apart = last ? Math.abs(from.getTime() - Date.parse(last.to)) : Infinity;
+    if (last && apart < 1000) last.to = to.toISOString();
+    else played.push({ from: from.toISOString(), to: to.toISOString() });
+    this.#store.save();
+  }
+
+  /** What was written down, as the server takes it. */
+  #batch(): { body: { sessions: OfflineSession[] } } | null {
+    const oldest = this.#engine.now.getTime() - KEPT_MS;
+    const { platform } = this.#config;
+    for (const session of this.#store.queue.sessions) {
+      session.played = session.played.filter(({ from }) => Date.parse(from) >= oldest);
+    }
+    const sessions = this.#store.queue.sessions
+      .filter(({ played }) => played.length > 0)
+      .slice(0, SESSIONS_AT_ONCE)
+      .map(({ session_id, version, started_at, ended_at, played }) => ({
+        ...{ session_id, version, platform, started_at, ended_at },
+        played: played.slice(0, INTERVALS_AT_ONCE).map((one) => ({ ...one })),
+      }));
+    return sessions.length > 0 ? { body: { sessions } } : null;
+  }
+
+  /** Whatever the server says about them, they are not sent again. */
+  #forget(sent: readonly OfflineSession[]): void {
+    for (const { session_id, ended_at, played } of sent) {
+      const session = this.#store.queue.sessions.find((one) => one.session_id === session_id);
+      if (!session) continue;
+      session.known = true;
+      const until = new Map(played.map(({ from, to }) => [from, to]));
+      session.played = session.played.flatMap(({ from, to }) => {
+        const done = until.get(from);
+        if (done === undefined) return [{ from, to }];
+        // It has grown since.
+        return Date.parse(to) > Date.parse(done) ? [{ from: done, to }] : [];
+      });
+      // The batch has said that it ended.
+      if (ended_at !== null && isDone(session)) this.#drop((one) => one === session);
+    }
+    this.#store.save();
+  }
+
+  #drop(which: (session: StoredSession) => boolean): void {
+    const { queue } = this.#store;
+    const left = queue.sessions.filter((session) => !which(session));
+    if (left.length === queue.sessions.length) return;
+    queue.sessions = left;
+    this.#store.save();
+  }
+}
+
+/** Whether it has ended, and none of its time waits. */
+const isDone = ({ running, ended_at, played }: StoredSession): boolean =>
+  !running && ended_at !== null && played.length === 0;

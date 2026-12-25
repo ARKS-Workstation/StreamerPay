@@ -87,6 +87,9 @@ describe('the runner', () => {
           await scene.begin();
           scene.wire.break({ kind: 'unreachable' });
           await scene.do('play', {});
+          scene.wire.mend();
+          scene.wire.break({ kind: 'answer', status: 403, body: 'Not here.' });
+          await scene.do('play', {});
           throw new RuleBroken('It is wrong.');
         }),
         scenario('two', async (scene) => {
@@ -101,7 +104,10 @@ describe('the runner', () => {
     expect(results).toEqual([
       {
         ...{ id: 'one', title: 'one', ok: false, broken: 'It is wrong.' },
-        requests: ['2027-03-01T08:00:00.000Z GET /v1/elsewhere: no answer (unreachable)'],
+        requests: [
+          '2027-03-01T08:00:00.000Z GET /v1/elsewhere: no answer (unreachable)',
+          '2027-03-01T08:00:00.000Z GET /v1/elsewhere: 403 (answer)',
+        ],
       },
       {
         ...{ id: 'two', title: 'two', ok: false },
@@ -111,7 +117,7 @@ describe('the runner', () => {
       { id: 'begins', title: 'begins', ok: true },
     ]);
     expect(commands).toEqual([
-      ...['fresh launch', 'play', 'quit'],
+      ...['fresh launch', 'play', 'play', 'quit'],
       ...['fresh launch', 'play', 'quit'],
       ...['fresh launch', 'quit'],
     ]);

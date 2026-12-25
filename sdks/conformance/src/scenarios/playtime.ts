@@ -163,12 +163,21 @@ export const playtime: Scenario[] = [
       scene.wire.mend();
       await scene.quit();
 
-      for (const fault of [{ kind: 'down' }, { kind: 'unreachable' }] as const) {
+      const outages: Fault[] = [
+        { kind: 'down' },
+        { kind: 'unreachable' },
+        refusal('internal_error'),
+        // Somebody else answers. They say that all is well, or that nobody may pass.
+        { kind: 'answer', status: 200, body: '<html><body>Sign in to this network</body></html>' },
+        { kind: 'answer', status: 200, body: {} },
+        { kind: 'answer', status: 403, body: { message: 'Forbidden' } },
+      ];
+      for (const [i, fault] of outages.entries()) {
         scene.wire.break(fault);
         const before = scene.wire.exchanges.length;
         await scene.launch();
         await scene.play();
-        await scene.pass(HOUR);
+        await scene.pass(OUTAGE * MINUTE);
         check(scene.screen.may_play, 'It stops the player because our servers are down.');
         const tries = new Map<string, number>();
         for (const { asked } of scene.wire.exchanges.slice(before)) {
@@ -176,16 +185,16 @@ export const playtime: Scenario[] = [
         }
         for (const [asked, count] of tries) {
           check(
-            count <= TRIES_IN_AN_HOUR,
-            `It tries \`${asked}\` ${count} times in an hour while our servers are down. Wait ` +
-              'twice as long after each try, up to 5 minutes.',
+            count <= TRIES_IN_AN_OUTAGE,
+            `It tries \`${asked}\` ${count} times in ${OUTAGE} minutes while our servers are ` +
+              'down. Wait twice as long after each try, up to 5 minutes.',
           );
         }
         scene.wire.mend();
         await scene.catchUp();
+        await counted(scene, (i + 1) * (OUTAGE + 30), 2 * (i + 1));
         await scene.quit();
       }
-      await counted(scene, 2 * (60 + 30), 4);
 
       // The licence runs out while they are down.
       await scene.away(31 * DAY);
@@ -210,8 +219,10 @@ export const playtime: Scenario[] = [
   },
 ];
 
-/** The waits of the contract come to 19 tries in an hour. Its "some randomness" may add a few. */
-const TRIES_IN_AN_HOUR = 30;
+/** In minutes. Whoever waits an hour after an error has not caught up half an hour later. */
+const OUTAGE = 20;
+/** The waits of the contract come to 11 tries in that time. Its "some randomness" may add a few. */
+const TRIES_IN_AN_OUTAGE = 16;
 
 /** The server does not count it, for a reason that is new. */
 const ANOTHER_REASON: Fault = {
