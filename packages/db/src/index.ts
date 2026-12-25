@@ -779,10 +779,20 @@ export {
   type OnMissing,
 } from './missing-links';
 export {
+  activationByMonth,
+  activationPace,
+  conversionByMonth,
   engagementByWeek,
   postingByMonth,
+  referralFigures,
+  repeatByMonth,
+  type ActivationPace,
+  type Cohort,
+  type ConversionByMonth,
   type EngagementWeek,
+  type InvitedMonth,
   type PostingMonth,
+  type ReferralFigures,
 } from './metrics';
 export { creatorContent, listsVideo, type ContentItem, type ContentPage } from './content';
 export {

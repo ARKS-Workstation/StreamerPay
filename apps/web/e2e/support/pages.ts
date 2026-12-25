@@ -34,7 +34,6 @@ import {
   whilePaused,
 } from './game';
 import { leadWithHistory } from './leads';
-import { withMetrics } from './metrics';
 import { enoughSales, firstSales, paidSales } from './money';
 import { signupLink } from './notify';
 import { personWithHistory } from './people';
@@ -95,8 +94,6 @@ export interface PageState {
    * a founder alone, `answer` a question with Claude's draft of an answer.
    */
   queue?: 'list' | 'item' | 'reply' | 'answer';
-  /** While there are weeks and months for the console's metrics to count. */
-  metrics?: boolean;
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -392,13 +389,10 @@ export const PAGES: readonly PageState[] = [
     path: '/console/creators/pages?page=mayalive',
     founder: true,
   },
-  {
-    name: 'console-metrics',
-    path: '/console/metrics',
-    founder: true,
-    metrics: true,
-    mask: '[data-when]',
-  },
+  // With made-up figures: the real ones hold what other checks put into the database.
+  { name: 'console-metrics', path: '/console/dev/metrics', founder: true },
+  { name: 'console-metrics-activation', path: '/console/dev/metrics?of=activation', founder: true },
+  { name: 'console-metrics-invites', path: '/console/dev/metrics?of=invites', founder: true },
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
@@ -1111,7 +1105,7 @@ async function openInState(
             : `${address}${query}`),
     );
   if (state.until) await openUntil(page, open, state.until);
-  else await (state.metrics ? withMetrics(open) : open());
+  else await open();
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);
     await page.keyboard.press('Enter');

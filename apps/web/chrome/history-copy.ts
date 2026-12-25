@@ -45,6 +45,7 @@ const EVENT_NAMES: Readonly<Record<string, string>> = {
   'creator.activated': 'Active: played our game, with a link that works',
   'creator.first_sale': 'First sale',
   'creator.first_sale_cleared': 'First sale cleared',
+  'creator.repeat_seller': 'Sold again, with a later stream or video',
   'creator.paused': 'Paused our emails',
   'referral.first_recruit_activated': 'Somebody they invited became active',
 };
@@ -60,6 +61,7 @@ const SOURCES: Readonly<Record<string, string>> = {
   notify_confirm: 'Launch sign-up',
   activation_check: 'Activation check',
   link_check: 'Link check',
+  repeat_check: 'Sales',
 };
 
 /** The name we have for something, or its own. */

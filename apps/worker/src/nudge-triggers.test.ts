@@ -354,9 +354,12 @@ describe('the two daily triggers (plan 11.4)', () => {
         VALUES (${one.creatorId}, 'youtube', true, ${at(-0.4)})
       `;
       expect(await send(one)).toEqual(['waits']);
-      // Not their first ever, so that no milestone tells of it.
       await sale(one, 0.1);
-      await db.sql`DELETE FROM funnel_events WHERE subject_id = ${one.creatorId}`.catch(() => null);
+      // Without the milestone of a first sale, which would stop the email as well.
+      await db.sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM funnel_events WHERE subject_id = ${one.creatorId}`;
+      });
       await db.sql`UPDATE live_status SET is_live = false WHERE creator_id = ${one.creatorId}`;
       expect(await send(one)).not.toContain('sent');
       expect(transport.sent).toEqual([]);

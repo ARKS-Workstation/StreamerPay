@@ -45,12 +45,8 @@ export async function chosenWording(
   step: string,
 ): Promise<SignedWording> {
   const wording = await sequenceVariant(sql, variantId);
-  if (
-    wording?.step !== step ||
-    wording.status === 'draft' ||
-    wording.preheader === null ||
-    wording.signature === null
-  ) {
+  // The founder who approves one signs it.
+  if (wording?.step !== step || wording.preheader === null || wording.signature === null) {
     throw new RenderRefused(`variant ${variantId} was never approved for ${step}`);
   }
   const { subject, preheader, body, signature } = wording;

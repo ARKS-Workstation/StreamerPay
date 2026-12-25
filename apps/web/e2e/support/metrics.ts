@@ -19,6 +19,11 @@ const MONTHS = [
   { back: 3, streamers: 4, sales: 0 },
 ] as const;
 
+/** Streamers who became active together, long before anybody else in these checks did. */
+const ACTIVE = { daysAgo: 100, streamers: 5, withSignUp: 3 } as const;
+/** Streamers with a first sale together, and those of them who sold again in time. */
+const FIRST_SALE = { daysAgo: 130, streamers: 4, again: 1 } as const;
+
 /**
  * Gives the console something to count (plan 11.8) while `look` runs, and takes it away again:
  * otherwise the leads page would list it, and other checks would count it.
@@ -108,6 +113,30 @@ export async function withMetrics<T>(look: () => Promise<T>): Promise<T> {
         INSERT INTO creator_codes (id, code, creator_id, is_primary)
         VALUES (${code}, ${`M${run.toUpperCase()}`}, ${seller?.creatorId ?? ''}, true)
       `;
+      const event = (name: string, creators: typeof people, daysAgo: number) =>
+        creators.map(({ creatorId }) => ({
+          ...{ subject_id: creatorId, event: name, source: 'test' },
+          occurred_at: new Date(now.getTime() - daysAgo * DAY),
+        }));
+      await tx`INSERT INTO funnel_events ${tx([
+        ...event('creator.activated', people.slice(0, ACTIVE.streamers), ACTIVE.daysAgo),
+        ...event('creator.first_sale', people.slice(0, FIRST_SALE.streamers), FIRST_SALE.daysAgo),
+        ...event('creator.repeat_seller', people.slice(0, FIRST_SALE.again), 100),
+      ])}`;
+      for (const [n, { creatorId, name }] of people.slice(0, ACTIVE.withSignUp).entries()) {
+        const confirmedAt = new Date(now.getTime() - (ACTIVE.daysAgo - 3) * DAY);
+        await tx`
+          WITH own AS (
+            INSERT INTO creator_codes (code, creator_id)
+            VALUES (${`S${run.toUpperCase()}${n}`}, ${creatorId}) RETURNING id
+          )
+          INSERT INTO notify_signups (email, email_normalized, game_id, creator_code_id,
+                                      confirm_token_hash, consent_version, confirmed_at)
+          SELECT ${`fan.${name}@example.test`}, ${`fan.${name}@example.test`}, g.id, own.id,
+                 ${`${randomUUID()}${randomUUID()}`.replaceAll('-', '')}, 1, ${confirmedAt}
+          FROM own CROSS JOIN games g WHERE g.slug = 'horror'
+        `;
+      }
       for (const { back, streamers } of MONTHS) {
         // Its first hour: the month that runs may have only just begun.
         const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
@@ -141,8 +170,14 @@ export async function withMetrics<T>(look: () => Promise<T>): Promise<T> {
         await tx`DELETE FROM messages WHERE lead_id = ANY (${leads}::uuid[])`;
         await tx`DELETE FROM leads WHERE import_batch_id = ${batch}`;
         await tx`DELETE FROM orders WHERE creator_code_id = ${code}`;
-        await tx`DELETE FROM creator_codes WHERE id = ${code}`;
         const creators = people.map(({ creatorId }) => creatorId);
+        await tx`DELETE FROM funnel_events WHERE subject_id = ANY (${creators}::uuid[])`;
+        await tx`
+          DELETE FROM notify_signups WHERE creator_code_id IN (
+            SELECT id FROM creator_codes WHERE creator_id = ANY (${creators}::uuid[])
+          )
+        `;
+        await tx`DELETE FROM creator_codes WHERE creator_id = ANY (${creators}::uuid[])`;
         await tx`DELETE FROM streams WHERE creator_id = ANY (${creators}::uuid[])`;
         await tx`DELETE FROM creators WHERE id = ANY (${creators}::uuid[])`;
         const users = [...people, ...buyers].map(({ userId }) => userId);

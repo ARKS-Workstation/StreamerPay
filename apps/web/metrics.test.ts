@@ -1,7 +1,15 @@
-import type { EngagementWeek, PostingMonth } from '@sp/db';
+import type { Cohort, EngagementWeek, PostingMonth } from '@sp/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { engagementView, monthStart, postingView, weekStart } from './lib/metrics';
+import {
+  cohortView,
+  engagementView,
+  invitesView,
+  monthStart,
+  paceView,
+  postingView,
+  weekStart,
+} from './lib/metrics';
 
 /** What the console says of the funnel's metrics (plan 11.8, design 7.2). */
 
@@ -85,6 +93,111 @@ describe('1. lead engagement', () => {
       ['4.0%', 'engaged within 72 hours of E1: 4 of 100 leads'],
     ]);
     expect(engagementView([], NOW, DATES)).toMatchObject({ tiles: [], rows: [] });
+  });
+});
+
+describe('2 to 4. streamers from one step to the next', () => {
+  const month = (back: number, days: number, counts: Partial<Cohort> = {}): Cohort => {
+    const from = monthStart(NOW, back);
+    return {
+      ...{ from, streamers: 10, made: 4, closed: 10, closedMade: 4 },
+      closes: new Date(from.getTime() + days * DAY),
+      ...counts,
+    };
+  };
+  const about = { label: 'Activation', over: 'active within 30 days' };
+  const view = (months: readonly Cohort[], now = NOW) => cohortView(months, about, now, DATES);
+
+  it('counts everybody whose days are over in the tile, also of a month that has no rate yet', () => {
+    const months = [
+      month(0, 32, { streamers: 6, made: 1, closed: 0, closedMade: 0 }),
+      month(1, 50, { streamers: 30, made: 12, closed: 10, closedMade: 3 }),
+      month(3, 45, { streamers: 40, made: 22, closed: 40, closedMade: 22 }),
+    ];
+    expect(view(months)).toEqual({
+      tiles: [
+        {
+          ...{ label: 'Activation', value: '50.0%' },
+          over: 'active within 30 days: 25 of 50 streamers',
+        },
+      ],
+      rows: [
+        { id: '2027-03', month: 'March', streamers: 6, made: 1, rate: null },
+        { id: '2027-02', month: 'February', streamers: 30, made: 12, rate: null },
+        { id: '2026-12', month: 'December 2026', streamers: 40, made: 22, rate: '55.0%' },
+      ],
+    });
+  });
+
+  it('has a rate once the last days are over and nobody else can join the month', () => {
+    const rate = (now: Date, one: Cohort) => view([one], now).rows[0]?.rate;
+    const february = month(1, 45);
+    expect(rate(new Date(+february.closes - 1), february)).toBeNull();
+    expect(rate(february.closes, february)).toBe('40.0%');
+    // The days of all who came in its first week are over before the month is.
+    const early = month(1, 20);
+    expect(rate(new Date(+monthStart(NOW) - 1), early)).toBeNull();
+    expect(rate(monthStart(NOW), early)).toBe('40.0%');
+  });
+
+  it('says when the first rate comes while nobody’s days are over', () => {
+    const open = { closed: 0, closedMade: 0 };
+    const { tiles } = view([month(0, 40, open), month(1, 45, open)]);
+    expect(tiles).toEqual([
+      // The evening before in Los Angeles.
+      {
+        label: 'Activation',
+        value: null,
+        over: 'active within 30 days: the first month closes Mar 17',
+      },
+    ]);
+    expect(view([])).toEqual({ tiles: [], rows: [] });
+  });
+
+  it('gives the median days, and a dash for a month in which nobody is active yet', () => {
+    const pace = (
+      from: Date | null,
+      streamers: number,
+      active: number,
+      medianDays: number | null,
+    ) => ({
+      ...{ from, streamers, active, medianDays },
+    });
+    const months = [pace(monthStart(NOW), 3, 0, null), pace(monthStart(NOW, 1), 9, 4, 6.04)];
+    expect(paceView({ all: pace(null, 12, 4, 6.04), months }, NOW, DATES)).toEqual({
+      tiles: [
+        {
+          ...{ label: 'Median days to activation', value: '6.0' },
+          over: 'of the 4 who are active, of 12 streamers',
+        },
+      ],
+      rows: [
+        { id: '2027-03', month: 'March', streamers: 3, active: 0, median: '—' },
+        { id: '2027-02', month: 'February', streamers: 9, active: 4, median: '6.0' },
+      ],
+    });
+    const none = pace(null, 0, 0, null);
+    expect(paceView({ all: none, months: [] }, NOW, DATES)).toEqual({ tiles: [], rows: [] });
+  });
+
+  it('gives the referral program in figures, and nothing of a program nobody has used', () => {
+    const months = [{ from: monthStart(NOW, 1), joined: 20, invited: 6, active: 3, sold: 1 }];
+    const figures = { months, inviters: 4, withActive: 2, sales: 1, shareCents: 127n };
+    expect(invitesView(figures, NOW, DATES)).toEqual({
+      tiles: [
+        {
+          ...{ label: 'Streamers who invited somebody', value: '4' },
+          over: '2 of them invited somebody who is active now',
+        },
+        {
+          ...{ label: 'Referral shares', value: '$1.27' },
+          over: 'from 1 sale of streamers who were invited, less what was taken back',
+        },
+      ],
+      rows: [{ id: '2027-02', month: 'February', joined: 20, invited: 6, active: 3, sold: 1 }],
+    });
+    const none = { months, inviters: 0, withActive: 0, sales: 0, shareCents: 0n };
+    expect(invitesView(none, NOW, DATES).tiles).toEqual([]);
   });
 });
 
