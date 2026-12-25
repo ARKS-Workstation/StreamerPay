@@ -671,12 +671,22 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
 - [ ] **M1b.34** Missing-link email, re-check and cancel (§10.4 steps 3-5)
   - Done when: if the gate allows, an email with the same text goes out and counts as the nudge; if not, the text waits for the next recap; a YouTube edit notification or the daily poll re-checks the video, and a fixed link marks the card fixed and cancels queued nudges; tests.
   - From M1b.32: offer the email with `offerNudge` (`packages/db/src/nudges.ts`); `cancelQueuedNudge` is for an action that leaves no trace the send job could find, such as adding the link. A nudge's template gives its words only (`NudgeTemplate`): the job checks them and lays them out. There is no real nudge template yet.
+  - From M1b.36: pick a nudge's wording with `approvedSequenceVariants(tx, [step])`, and its results are counted without more work.
 - [ ] **M1b.35** Funnel events and metrics 1 and 5 (§11.7, §11.8, P32)
   - Done when: each §11.7 event that exists by M1b is recorded by its source (`lead.imported`, `lead.engaged`, `creator.code_issued`, `creator.link_live`, `creator.activated`, `referral.first_recruit_activated`); the console metrics page (design 7.2 Metrics: tiles over cohort tables, no charts) shows metric 1 (engagement within 14 days of E1 by weekly cohort, with the 72-hour rate) and metric 5 (posting streamers per month, with credited sales per posting streamer once sales exist); tests on seeded events; UI checks pass.
   - From M1b.32: a nudge that can never go comes back `blocked` with its reason, so its text can wait for the next recap (10.4).
-- [ ] **M1b.36** Variant fast signals and harm monitor (§11.6, P25, T34)
+  - From M1b.36: the 72-hour reply and sign-in rate is in `message_reactions`, and `variantEmails` (`packages/db/src/variants.ts`) says which emails count.
+- [x] **M1b.36** Variant fast signals and harm monitor (§11.6, P25, T34)
   - Done when: fast signals (a human reply or sign-in within 72 hours) are recorded per variant from the first send; approved variants rotate equally; a variant whose unsubscribe-plus-complaint rate or pause rate exceeds twice the step's average after at least 30 sends goes to the founder queue for retirement; tests.
   - From the M1a review: `packages/db/src/variants.ts` counts a variant's harm by the time of the suppression, so it misses a complaint from an address that had unsubscribed before; `email_harm` says which email it was about.
+  - Verified:
+    - **What people do after an email** is written down as it happens, in `message_reactions` (migration 0068): `replied`, `signed_in`, `unsubscribed` or `paused`, against the last email from a variant that they had had in the 72 hours before (`recordReaction`, `packages/db/src/reactions.ts`). Each place that sees one writes it in its own transaction: the sign-in, a reply that a person wrote, every way to unsubscribe, the pause in the dashboard. A complaint is read from `email_harm`, which names its email, whenever it comes.
+    - **Per variant** (`packages/db/src/variants.ts`): sends, fast signals, harm and pauses. The Messages page and a variant's own page show them. Approved variants rotate equally, as before (`sequenceVariant`), also with a creator's next step.
+    - **The harm monitor**: the job `variant-harm` runs every hour (`reportHarmfulVariants`). After 30 emails whose 72 hours are over, a variant whose harm or pause rate is more than twice the step's goes to the founder queue (new kind `variant_harm`), with its figures beside the others'. A founder retires it there, which is audited, or keeps it. Kept, only the emails since then count, so it does not come back at once.
+    - **Two at once:** a variant has one open item. A founder who decides while the job runs goes first, and what they decided is read before a new item opens.
+    - **Privacy Policy** 6.3 and 7.8 say what we note and for how long.
+    - **Tests:** domain `variant-harm` (5); db `reactions` (11), `variant-harm` (10), `variants` and `founder-queue`; worker `variants` (2) and three more in `reply-classify`; web `variants`. 39 deliberate faults were all caught. In the browser, `console-messages` and `console-queue` passed (14), and so did the pictures of the messages, variant and queue pages, none of them changed.
+    - That browser run was on `e27ace1`. The checklist failed there on `console-queue-reply` and `console-queue-answer` (the text box under the footer on a phone), which is what `6f688ae` repairs. After moving the commit onto `0dbe8e1` I ran type-check, lint and the unit tests again, and not the browser.
 - [ ] **M1b.37** Console: leads (§14.2)
   - Done when: the lead list and detail (status, messages, replies, funnel events), wave scheduling and the auto-reply upload sit in one console section; UI checks pass.
   - From the M1a review: the stop form is on the Leads page already. A lead's own page can offer the same with `POST /console/api/leads/stop` and the lead's address.
@@ -1876,3 +1886,11 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **A link that was given counts as a download that has begun.** We cannot see the transfer. Somebody whose file never came has "The game doesn't work" (Refund Policy 7.2).
   - **Where the time zone is not known,** the right to withdraw lasts as long as it does in the zone where it lasts longest.
   - **The EU** includes the places that belong to it and have country codes of their own: Åland, French Guiana, Guadeloupe, Martinique, Mayotte, Réunion and Saint Martin.
+- Variant fast signals and harm monitor (M1b.36):
+  - **The comparison.** The plan holds a variant against "the step's average", which has its own emails in it. One of two that are sent equally often could then never pass twice the average, whatever it did. So once two people have left (or paused), the variant is held against the step's others alone. For a single person the plan's words stand.
+  - **A request to stop counts as a reply**, since 11.6 says "a human reply". An email that led to an unsubscribe or a complaint counts as harm only, never as a fast signal.
+  - An unsubscribe link does not say which email it was in, so an unsubscribe counts against the last email they had. Turning off one switch counts against the last email of that kind.
+  - Retired variants are among "the others". A step with a single variant is never reported: the wave's own brakes watch over that one (T45).
+  - There is no default decision. A variant keeps its turn until a founder decides. With 30 emails each, one single unsubscribe can bring a variant to the queue, as the plan asks. If that is too much noise, the monitor can start at two people.
+  - `creator.code_issued` is no signal of its own any more: a sign-in covers it.
+  - Retiring a draft failed before, because the table asked for an approval. 0068 repairs that.
