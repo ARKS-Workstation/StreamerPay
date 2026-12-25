@@ -22,20 +22,26 @@ describe('the IDs and names a game’s streams are found by', () => {
   });
   afterAll(() => sql.end({ timeout: 5 }));
   beforeEach(async () => {
-    await db.sql`UPDATE games SET igdb_id = NULL, twitch_category_id = NULL, stream_names = '{}'`;
+    await db.sql`
+      UPDATE games SET igdb_id = NULL, twitch_category_id = NULL, stream_names = '{}',
+        last_chapter = NULL
+    `;
   });
 
   const set = (slug: string, settings: Partial<GameDetectionSettings> = {}) =>
     setGameDetection(
       sql,
       slug,
-      { igdbId: null, twitchCategoryId: null, streamNames: [], ...settings },
+      { ...nothing, ...settings },
       { founderId: FOUNDER, reason: 'The names are final', now: NOW },
     );
-  const horror = { igdbId: 301_204, twitchCategoryId: '1690801234', streamNames: ['Night Shift'] };
+  const nothing = { igdbId: null, twitchCategoryId: null, streamNames: [], lastChapter: null };
+  const horror = {
+    ...{ igdbId: 301_204, twitchCategoryId: '1690801234', streamNames: ['Night Shift'] },
+    lastChapter: 'ch9',
+  };
 
   it('are empty until the founders fill them in', async () => {
-    const nothing = { igdbId: null, twitchCategoryId: null, streamNames: [] };
     expect(await listGameDetection(sql)).toEqual([
       { slug: 'horror', title: 'Horror game', ...nothing },
       { slug: 'cozy', title: 'Cozy platformer', ...nothing },
@@ -57,7 +63,7 @@ describe('the IDs and names a game’s streams are found by', () => {
         actor: `founder:${FOUNDER}`,
         action: 'game.set_detection',
         reason: 'The names are final',
-        before: { igdbId: null, twitchCategoryId: null, streamNames: [] },
+        before: nothing,
         after: horror,
       },
     ]);
@@ -89,6 +95,7 @@ describe('the IDs and names a game’s streams are found by', () => {
       [() => sql`UPDATE games SET igdb_id = 0 WHERE slug = 'szr'`, /check/],
       [() => sql`UPDATE games SET igdb_id = 7`, /unique/],
       [() => sql`UPDATE games SET twitch_category_id = '7'`, /unique/],
+      [() => sql`UPDATE games SET last_chapter = 'the end'`, /check/],
     ] as const;
     for (const [update, problem] of refused) await expect(update()).rejects.toThrow(problem);
     // An order being written holds its game's row like this until it is done.

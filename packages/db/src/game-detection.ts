@@ -7,8 +7,8 @@ import { withAudit } from './audit';
 
 /**
  * How a game's Twitch streams are found (plan 10.1): by its category, which Twitch makes from its
- * IGDB entry, and by what it is called in stream titles. The founders set both on the console's
- * Games page, once the final names are known.
+ * IGDB entry, and by what it is called in stream titles. And how a series of it ends: with its last
+ * chapter (11.4). The founders set all of it on the console's Games page, once it is known.
  */
 export interface GameDetection {
   slug: string;
@@ -16,6 +16,8 @@ export interface GameDetection {
   igdbId: number | null;
   twitchCategoryId: string | null;
   streamNames: string[];
+  /** What the game itself calls its last chapter (8.2). */
+  lastChapter: string | null;
 }
 
 /** Every game, retired ones too, in the order of the terms. */
@@ -24,7 +26,7 @@ export async function listGameDetection(
 ): Promise<GameDetection[]> {
   const rows = await sql<(Omit<GameDetection, 'igdbId'> & { igdbId: string | null })[]>`
     SELECT slug, title, igdb_id AS "igdbId", twitch_category_id AS "twitchCategoryId",
-           stream_names AS "streamNames"
+           stream_names AS "streamNames", last_chapter AS "lastChapter"
     FROM games
     ORDER BY array_position(${terms.games.map(({ slug }) => slug)}::text[], slug), slug
   `;
@@ -34,7 +36,7 @@ export async function listGameDetection(
 /** What a founder sets. */
 export type GameDetectionSettings = Pick<
   GameDetection,
-  'igdbId' | 'twitchCategoryId' | 'streamNames'
+  'igdbId' | 'twitchCategoryId' | 'streamNames' | 'lastChapter'
 >;
 
 export type GameDetectionProblem = 'unknown_game' | 'igdb_taken' | 'category_taken' | 'unchanged';
@@ -56,8 +58,9 @@ export class GameDetectionError extends Error {
 export function checkGameDetection(
   games: readonly GameDetection[],
   slug: string,
-  { igdbId, twitchCategoryId, streamNames }: GameDetectionSettings,
+  settings: GameDetectionSettings,
 ): GameDetection {
+  const { igdbId, twitchCategoryId } = settings;
   const game = games.find((one) => one.slug === slug);
   if (!game) throw new GameDetectionError('unknown_game', 'There is no such game.');
   for (const other of games) {
@@ -69,13 +72,13 @@ export function checkGameDetection(
       throw new GameDetectionError('category_taken', `${other.title} has this category.`);
     }
   }
-  if (isDeepStrictEqual({ ...game, igdbId, twitchCategoryId, streamNames }, game)) {
+  if (isDeepStrictEqual({ ...game, ...settings }, game)) {
     throw new GameDetectionError('unchanged', 'Nothing has changed.');
   }
   return game;
 }
 
-/** Sets how a game's streams are found, audited; a `GameDetectionError` says why it cannot. */
+/** Sets what a founder has typed for a game, audited; a `GameDetectionError` says why it cannot. */
 export async function setGameDetection(
   sql: postgres.Sql,
   slug: string,
@@ -93,18 +96,15 @@ export async function setGameDetection(
     // All of them held, so that two founders cannot give two games the same ID.
     await tx`SELECT FROM games ORDER BY slug FOR NO KEY UPDATE`;
     const game = checkGameDetection(await listGameDetection(tx), slug, settings);
-    const { igdbId, twitchCategoryId, streamNames } = settings;
+    const { igdbId, twitchCategoryId, streamNames, lastChapter } = settings;
     await tx`
       UPDATE games
       SET igdb_id = ${igdbId}, twitch_category_id = ${twitchCategoryId},
-          stream_names = ${streamNames}::text[]
+          stream_names = ${streamNames}::text[], last_chapter = ${lastChapter}
       WHERE slug = ${slug}
     `;
-    const before = {
-      igdbId: game.igdbId,
-      twitchCategoryId: game.twitchCategoryId,
-      streamNames: game.streamNames,
-    };
-    return { before, after: { igdbId, twitchCategoryId, streamNames }, result: undefined };
+    const { slug: _slug, title: _title, ...before } = game;
+    const after = { igdbId, twitchCategoryId, streamNames, lastChapter };
+    return { before, after, result: undefined };
   });
 }

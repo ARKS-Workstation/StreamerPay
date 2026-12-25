@@ -78,13 +78,14 @@ const typedSettings = z.object({
   igdbId: z.string().max(200),
   twitchCategoryId: z.string().max(200),
   streamNames: z.string().max(5_000),
+  lastChapter: z.string().max(200),
 });
 
 const MAX_NAMES = 10;
 const MAX_NAME_LENGTH = 60;
 
 /** Why the settings cannot be taken as they were typed. */
-type TypingProblem = 'igdb_id' | 'category_id' | 'stream_names';
+type TypingProblem = 'igdb_id' | 'category_id' | 'stream_names' | 'last_chapter';
 
 class TypingError extends Error {
   constructor(
@@ -126,10 +127,18 @@ function readSettings(typed: z.infer<typeof typedSettings>): GameDetectionSettin
   if (streamNames.length > MAX_NAMES) {
     throw new TypingError('stream_names', `Give at most ${MAX_NAMES} names.`);
   }
+  const lastChapter = typed.lastChapter.trim();
+  if (!/^[A-Za-z0-9_.-]{0,64}$/.test(lastChapter)) {
+    throw new TypingError(
+      'last_chapter',
+      'A chapter ID is up to 64 letters, digits, dots, hyphens or underscores, like ch3.',
+    );
+  }
   return {
     igdbId: igdbId === '' ? null : Number(igdbId),
     twitchCategoryId: twitchCategoryId === '' ? null : twitchCategoryId,
     streamNames,
+    lastChapter: lastChapter === '' ? null : lastChapter,
   };
 }
 

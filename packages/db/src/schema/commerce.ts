@@ -50,6 +50,8 @@ export const games = pgTable('games', {
     .array()
     .notNull()
     .default(sql`'{}'::text[]`),
+  /** What the game itself calls its last chapter, which ends a series of it (0151). */
+  lastChapter: text('last_chapter'),
   status: text('status', { enum: ['announced', 'playtest', 'on_sale', 'retired'] })
     .notNull()
     .default('announced'),

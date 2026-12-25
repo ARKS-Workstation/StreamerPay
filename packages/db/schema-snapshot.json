@@ -905,7 +905,8 @@
         "credit text not null default 'Made and sold by one small studio.'::text",
         "stream_names _text not null default '{}'::text[]",
         "playtest_ends_at timestamptz",
-        "notify_closed_at timestamptz"
+        "notify_closed_at timestamptz",
+        "last_chapter text"
       ],
       "constraints": [
         "games_content_descriptors_check: CHECK (((cardinality(content_descriptors) <= 8) AND (array_position(content_descriptors, NULL::text) IS NULL) AND (array_position(content_descriptors, ''::text) IS NULL)))",
@@ -914,6 +915,7 @@
         "games_genres_check: CHECK (((cardinality(genres) <= 4) AND (array_position(genres, NULL::text) IS NULL) AND (array_position(genres, ''::text) IS NULL)))",
         "games_horror_notice: CHECK (((NOT (genres @> ARRAY['Horror'::text])) OR (cardinality(content_descriptors) > 0)))",
         "games_igdb_id_check: CHECK ((igdb_id > 0))",
+        "games_last_chapter_check: CHECK ((last_chapter ~ '^[A-Za-z0-9_.-]{1,64}$'::text))",
         "games_list_price_cents_check: CHECK ((list_price_cents > 0))",
         "games_notify_closed: CHECK (((status = ANY (ARRAY['on_sale'::text, 'retired'::text])) = (notify_closed_at IS NOT NULL)))",
         "games_pitch_check: CHECK (((length(pitch) <= 160) AND (pitch !~ '[\\r\\n]'::text)))",
@@ -3042,6 +3044,7 @@
     "sp_app UPDATE founder_queue_items(resolved_by)",
     "sp_app UPDATE founder_queue_items(status)",
     "sp_app UPDATE games(igdb_id)",
+    "sp_app UPDATE games(last_chapter)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(playtest_ends_at)",
     "sp_app UPDATE games(status)",
