@@ -37,7 +37,7 @@ export interface OrderToSeed {
    * Who the sale is credited to; by the code unless said, and null while nobody has decided. That
    * comes first, so an order without it has no card fee yet either.
    */
-  attribution?: 'credited' | 'self_purchase' | 'no_code' | null;
+  attribution?: 'credited' | 'self_purchase' | 'fraud' | 'no_code' | null;
   cardFingerprint?: string;
   /** What Radar thought of the payment; `normal` unless said. */
   risk?: RiskLevel;
@@ -116,7 +116,12 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
       wanted.attribution === undefined ? (code ? 'credited' : 'no_code') : wanted.attribution;
     const known = wanted.feeCents === undefined ? estimatedCardFee(total) : wanted.feeCents;
     const fee = attribution === null ? null : known;
-    const reasons = attribution === 'self_purchase' ? ['account'] : null;
+    const reasons =
+      attribution === 'self_purchase'
+        ? ['account']
+        : attribution === 'fraud'
+          ? ['stolen_card']
+          : null;
     const [ip, ...earlierIps] = wanted.ip ?? [];
     const checkoutId = `cs_test_${tag}`;
     const paymentIntentId = paid ? `pi_${tag}` : null;
@@ -129,7 +134,7 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
         ip_hmac, ip_key_version, ip_hmac_earlier, withdrawal_consent_at, created_at,
         tax_cents, total_cents, fee_cents, n_cents, stripe_payment_intent_id, stripe_charge_id,
         stripe_balance_transaction_id, radar_risk_level, card_fingerprint, attribution,
-        attribution_reasons, paid_at, unsettled_since)
+        attribution_reasons, paid_at, unsettled_since, given_back_at)
       VALUES (${wanted.id ?? uuidv7()}, ${buyerUserId}, ${game.id}, ${code?.id ?? null},
         ${code ? source : 'none'}, ${placed.trackingTag}, ${status}, ${placed.listPriceCents},
         ${placed.discountCents}, ${placed.priceCents},
@@ -140,7 +145,8 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
         ${paymentIntentId}, ${chargeId}, ${once(fee === null ? null : `txn_${tag}`)},
         ${once(wanted.risk ?? 'normal')},
         ${once(wanted.cardFingerprint ?? `fp${tag}`)}, ${once(attribution)},
-        ${once(reasons)}::text[], ${once(at)}, ${once(fee === null ? at : null)})
+        ${once(reasons)}::text[], ${once(at)}, ${once(fee === null ? at : null)},
+        ${status === 'refunded' ? at : null})
       RETURNING id
     `;
     const orderId = order?.id ?? '';

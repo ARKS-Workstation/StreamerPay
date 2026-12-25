@@ -1,8 +1,7 @@
 import { agreeToTerms, saveCreatorMailChoice, type SessionStore } from '@sp/db';
-import { JOIN_PATH } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { currentCreator } from './creator';
+import { currentCreator, streamerSignIn } from './creator';
 import { webSessionStore, webSql } from './db';
 import { readFormBody } from './http';
 import { CHANNEL_CHECK_PATH, DASHBOARD_PATH, TERMS_PATH } from './join';
@@ -55,7 +54,7 @@ export function creatorTermsRoutes(getDeps: () => CreatorTermsDeps = webDeps) {
       if (!form.ok) return form.response;
       const deps = getDeps();
       const creator = await currentCreator(request.headers, deps);
-      if (!creator) return to(JOIN_PATH);
+      if (!creator) return to(await streamerSignIn(request.headers, deps));
       if (creator.code === null) return to(CHANNEL_CHECK_PATH);
       const version = deps.version();
       if (form.value.get('version') !== version) return to(TERMS_PATH);

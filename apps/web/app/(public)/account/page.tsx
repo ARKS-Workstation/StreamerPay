@@ -15,7 +15,7 @@ import { DisplaySettings } from '../../../dashboard-ui/display-settings';
 import { CLOSE_ACCOUNT_ID } from '../../../dashboard-ui/places';
 import { Part } from '../../../dashboard-ui/settings-part';
 import settings from '../../../dashboard-ui/settings.module.css';
-import { currentCreator, hasDashboard } from '../../../lib/creator';
+import { creatorBehind, hasDashboard } from '../../../lib/creator';
 import { hidePrivate } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
 import { emailSignInStart } from '../../../lib/email-sign-in';
@@ -47,7 +47,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const sql = webSql();
   const [address, creator, closing, hide, cookieStore] = await Promise.all([
     accountEmail(sql, session.userId),
-    currentCreator(from),
+    creatorBehind(from),
     closingChoice(sql, session.userId, new Date()),
     hidePrivate(),
     cookies(),

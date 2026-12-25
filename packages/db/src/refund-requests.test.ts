@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { issueConsoleInvite } from './console';
 import { DecisionRefused } from './decision-refused';
-import { seedOrder, type OrderToSeed } from './fixtures';
+import { seedOrder, seedStreamer, type OrderToSeed } from './fixtures';
 import {
   applyQueueRules,
   decideQueueItem,
@@ -438,6 +438,20 @@ describe('asking for a refund', () => {
       expect(await licence(order)).toBe('revoked');
     });
 
+    it('also of a buyer who had paid twice once, which went back without their asking', async () => {
+      const earlier = await bought({ status: 'refunded' });
+      await db.sql`
+        UPDATE refunds SET path = 'automatic', reason = 'paid_twice' WHERE order_id = ${earlier.orderId}
+      `;
+      const order = await bought({ buyer: { userId: earlier.userId }, game: 'cozy' });
+      await review(order, after(500));
+      expect(await items(order)).toMatchObject([
+        { default_at: expect.any(Date), evidence: { earlier_refunds: 0 } },
+      ]);
+      await applyQueueRules(app, after(500 + REFUND_REVIEW_DAYS * 24));
+      expect(await rows(order)).toMatchObject([{ path: 'auto_approved', status: 'pending' }]);
+    });
+
     it('waits for a founder when the buyer had a refund before, or the order is flagged', async () => {
       const earlier = await bought({ status: 'refunded' });
       const buyer = { userId: earlier.userId };
@@ -463,6 +477,12 @@ describe('asking for a refund', () => {
       await db.sql`UPDATE orders SET fraud_warned_at = ${PAID} WHERE id = ${warned.orderId}`;
       await review(warned, after(500));
       expect(await items(warned)).toMatchObject([{ default_at: null }]);
+
+      // A founder has taken the sale back as fraud (M2.24).
+      const { code } = await seedStreamer(db.sql, `flags_${randomUUID().slice(0, 6)}`);
+      const taken = await bought({ code, attribution: 'fraud' });
+      await review(taken, after(500));
+      expect(await items(taken)).toMatchObject([{ default_at: null, evidence: { flagged: true } }]);
     });
 
     it('closes a request whose money came back some other way, and sends nothing twice', async () => {
@@ -564,13 +584,33 @@ describe('asking for a refund', () => {
       now: after(24),
     });
     expect(await licence(order)).toBe('active');
-    expect(await stands(order, after(25))).toEqual({ stands: 'sent_back' });
-    expect(await ask(order, after(25))).toEqual({ answer: 'sent_back' });
-    expect(await confirm(order, after(25))).toEqual({ answer: 'sent_back' });
+    expect(await stands(order, after(25))).toEqual({ stands: 'sent_back', emailed: true });
+    expect(await ask(order, after(25))).toEqual({ answer: 'sent_back', emailed: true });
+    expect(await confirm(order, after(25))).toEqual({ answer: 'sent_back', emailed: true });
     // They agreed that nothing goes back, and may think again.
     const leave = { founderId, decision: 'leave', reason: 'They keep it.', now: after(26) };
     await decideQueueItem(app, id, leave);
     expect(await ask(order, after(27))).toMatchObject({ answer: 'refund' });
+  });
+
+  it('says so when nobody was emailed, since a card network had called the card stolen', async () => {
+    const order = await bought();
+    const [refund] = await db.sql<{ id: string }[]>`
+      INSERT INTO refunds (order_id, amount_cents, path, reason, status, stripe_refund_id)
+      SELECT id, total_cents, 'automatic', 'fraud_warning', 'failed', ${`re_${randomUUID()}`}
+      FROM orders WHERE id = ${order.orderId} RETURNING id
+    `;
+    await openQueueItem(app, {
+      kind: 'failed_refund',
+      subject: `refund:${refund?.id ?? ''}`,
+      evidence: {
+        ...{ order_id: order.orderId, game: 'Horror game', cause: 'fraud_warning', why: null },
+        ...{ amount_cents: 3239, total_cents: 3239, failed_at: after(24).toISOString() },
+      },
+      now: after(24),
+    });
+    expect(await stands(order, after(25))).toEqual({ stands: 'sent_back', emailed: false });
+    expect(await ask(order, after(25))).toEqual({ answer: 'sent_back', emailed: false });
   });
 
   it('leaves the rest of a partly refunded order to a person', async () => {

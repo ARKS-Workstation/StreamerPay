@@ -31,9 +31,9 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     expect(checkSpec(staging, 'staging')).toEqual([]);
     expect(checkSpec(production, 'production')).toEqual([]);
     const budget = connectionBudget(root, 1);
-    // Pool 10, worker 2 + 4, the dump's snapshot holder and pg_dump 2, migrations 1, psql or drill 2.
-    expect(budget.lines.map((line) => line.connections)).toEqual([10, 6, 2, 1, 2]);
-    expect(budget.total).toBe(21);
+    // Pool 10, worker 3 + 4, the dump's snapshot holder and pg_dump 2, migrations 1, psql or drill 2.
+    expect(budget.lines.map((line) => line.connections)).toEqual([10, 7, 2, 1, 2]);
+    expect(budget.total).toBe(22);
     expect(budget.total).toBeLessThanOrEqual(CONNECTION_LIMIT);
     expect(connectionBudget(root, 3).total).toBeGreaterThan(CONNECTION_LIMIT);
   });

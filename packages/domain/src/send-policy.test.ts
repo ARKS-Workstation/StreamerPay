@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { generateKeyEntry, parseKeyring } from './keys';
 import {
   isAwaited,
+  mailPriority,
   isCommercial,
   MESSAGE_KINDS,
   pauseEnd,
@@ -160,6 +161,10 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
       'account_notice',
       'founder_alert',
     ]);
+    // Nobody can buy a game before their code has come.
+    expect(Math.max(...KINDS.map(mailPriority))).toBe(mailPriority('sign_in_code'));
+    expect(KINDS.filter((kind) => mailPriority(kind) === 2)).toEqual(['sign_in_code']);
+    expect(KINDS.filter((kind) => mailPriority(kind) > 0)).toEqual(KINDS.filter(isAwaited));
   });
 
   it('sends lead and launch mail from the lead stream, the rest from the transactional one', () => {

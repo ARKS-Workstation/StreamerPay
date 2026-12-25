@@ -55,11 +55,11 @@ verifies the real figure). `pnpm infra:check` computes it from the pool sizes in
 | Connections  | What                                                                                                                                                                          |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 10           | The `apps` pool, shared by every `web` and `api` instance (each instance's own client keeps at most 5 client-side connections to PgBouncer, which cost no server connections) |
-| 6            | Each worker instance: postgres.js 2 and pg-boss 4, direct                                                                                                                     |
+| 7            | Each worker instance: postgres.js 3 (two emails at a time hold one each while Resend answers, and one for all else) and pg-boss 4, direct                                     |
 | 2            | The weekly dump (`BACKUP_DATABASE_URL`), direct, Sundays: the transaction holding the exported snapshot, and `pg_dump` reading it                                             |
 | 1            | Migrations, during a deploy                                                                                                                                                   |
 | 2            | Headroom: a founder at `psql`, or the restore drill                                                                                                                           |
-| **21 of 22** | One worker instance. A second worker needs a bigger plan or a smaller pool                                                                                                    |
+| **22 of 22** | One worker instance. A second worker, or a bigger pool, needs a bigger plan                                                                                                   |
 
 ## Database logins
 

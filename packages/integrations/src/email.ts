@@ -112,12 +112,17 @@ export interface MailerOptions {
 }
 
 export interface Mailer {
-  send(message: EmailMessage): Promise<SendResult>;
+  /**
+   * `recipient` looks the address up in place of the mailer's own way. A send inside a transaction
+   * passes one that uses the transaction's connection. With a second connection for the lookup, as
+   * many sends at once as there are connections would hold one each and wait for another for ever.
+   */
+  send(message: EmailMessage, recipient?: MailerOptions['recipient']): Promise<SendResult>;
 }
 
 export function createMailer(options: MailerOptions): Mailer {
   return {
-    async send(message) {
+    async send(message, recipient = options.recipient) {
       let to: string;
       try {
         to = canonicalEmail(message.to);
@@ -175,7 +180,7 @@ export function createMailer(options: MailerOptions): Mailer {
         headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
       }
 
-      const decision = sendPolicy(message.kind, await options.recipient(to), message.askedAt);
+      const decision = sendPolicy(message.kind, await recipient(to), message.askedAt);
       if (!decision.send) return { status: 'suppressed', reason: decision.reason };
 
       const { id } = await options.transport.send({

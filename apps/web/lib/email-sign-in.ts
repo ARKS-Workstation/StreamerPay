@@ -173,7 +173,7 @@ export function emailSignInRoutes(getDeps: () => EmailSignInDeps = webDeps) {
       const code = isUuid(id) ? await readSentCode(deps.sql, id, now) : null;
       const limit = await deps.limiter.check(
         'email_code.verify',
-        { ip: deps.clientIp(request.headers), account: code?.emailNormalized ?? null },
+        { ip: deps.clientIp(request.headers) },
         now,
       );
       if (!limit.allowed) {

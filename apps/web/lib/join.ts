@@ -23,6 +23,7 @@ import { errorResponse, readFormBody } from './http';
 import { requestLogger } from './log';
 import { ASK_PATH, CONTACT_PATH } from './paths';
 import type { HeaderSource } from './session';
+import type { SignInProblem } from './sign-in';
 
 /**
  * `/join` (plan 11.2, T31, design 7.3): the page every lead email's button leads to, and the
@@ -41,6 +42,9 @@ export const JOIN_START_PATH = `${JOIN_PATH}/start`;
  * visitor on to www.twitch.tv/login); ending the form here keeps both true.
  */
 export const JOIN_GO_PATH = `${JOIN_PATH}/go`;
+
+/** The same page for a streamer who came with the code of an email. It says what that opens. */
+export const JOIN_BY_CODE_PATH = `${JOIN_PATH}?signin=${'by_code' satisfies SignInProblem}`;
 
 /** The YouTube channel check, after a Google sign-in (plan 9.1, design 7.3). */
 export const CHANNEL_CHECK_PATH = `${JOIN_PATH}/channel`;

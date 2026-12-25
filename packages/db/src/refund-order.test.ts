@@ -37,9 +37,18 @@ describe('loading an order for the refund rules', () => {
       ...{ answer: 'refund', reason: 'never_activated' },
     });
 
+    // The first receipt was given up while Resend was down, and the second one left (M2 review).
+    await db.sql`
+      INSERT INTO messages (recipient, kind, template_id, idempotency_key, order_id, cancelled_at,
+        cancel_reason)
+      SELECT u.email, 'service', 'receipt', ${`receipt:${order.orderId}`}, ${order.orderId},
+        ${day(-20)}, 'send_failed'
+      FROM users u WHERE u.id = ${order.buyerUserId}
+    `;
+    expect(await load(order.orderId)).toMatchObject({ consentConfirmedAt: null });
     await db.sql`
       INSERT INTO messages (recipient, kind, template_id, idempotency_key, order_id, sent_at)
-      SELECT u.email, 'service', 'receipt', ${`receipt:${order.orderId}`}, ${order.orderId}, ${day(-19)}
+      SELECT u.email, 'service', 'receipt', ${`receipt:${order.orderId}:2`}, ${order.orderId}, ${day(-19)}
       FROM users u WHERE u.id = ${order.buyerUserId}
     `;
     const by = { founderId: randomUUID(), releaseTokenId: randomUUID(), now: NOW };

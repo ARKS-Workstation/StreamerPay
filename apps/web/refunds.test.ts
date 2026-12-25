@@ -335,9 +335,11 @@ describe('the words about a refund', () => {
       noPlaytime: true,
       days: 3,
     });
-    for (const answer of ['refunded', 'sent_back', 'disputed', 'no_order'] as const) {
+    for (const answer of ['refunded', 'disputed', 'no_order'] as const) {
       expect(refundView({ answer }, STOCKHOLM)).toEqual({ answer });
     }
+    const sentBack = { answer: 'sent_back', emailed: false } as const;
+    expect(refundView(sentBack, STOCKHOLM)).toEqual(sentBack);
     const why = { windowDays: 14, maxPlayMinutes: 120 };
     const line = (standing: Parameters<typeof refundLine>[0]) => refundLine(standing, STOCKHOLM);
     expect(line({ stands: 'withdraw' })).toBe(
@@ -346,8 +348,12 @@ describe('the words about a refund', () => {
     expect(line({ stands: 'with_us', askedAt: at, path: 'no_playtime' })).toBe(
       'We still can’t see your playtime, so a person will look at your refund request. We’ll email you when it’s decided.',
     );
-    expect(line({ stands: 'sent_back' })).toBe(
+    expect(line({ stands: 'sent_back', emailed: true })).toBe(
       'Your bank sent the refund back to us. We’ve emailed you to ask how else we can pay you.',
+    );
+    // A card network had called the card stolen, so nobody was asked.
+    expect(line({ stands: 'sent_back', emailed: false })).toBe(
+      'Your bank sent the refund back to us. If it was your own card, write to us, and we’ll find another way to pay you.',
     );
     expect(line({ stands: 'over', why: 'too_late', ...why })).toBe(
       'The 14 days for a refund are over. If the game doesn’t work, you can still ask.',

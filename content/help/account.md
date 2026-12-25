@@ -12,6 +12,8 @@ There's no password. Type your email address, and we send you a code. It works o
 
 You stay signed in on a device for {{signin.days}}, or until you haven't used the site for {{signin.idle}}.
 
+If you stream with us, open your dashboard with Twitch or Google. The code only opens your games.
+
 ## The sign-in code doesn't arrive
 
 > [SEARCH] no email, didn't get the code, didn't receive, code not received, verification, not getting emails, spam folder

@@ -86,6 +86,13 @@ const AWAITED: ReadonlySet<MessageKind> = new Set([
 ]);
 export const isAwaited = (kind: MessageKind): boolean => AWAITED.has(kind);
 
+/**
+ * Of all the mail that is queued, that with the highest number goes first. A sign-in code goes before
+ * anything else: nobody can buy a game before it has come, and it does not work for long.
+ */
+export const mailPriority = (kind: MessageKind): number =>
+  kind === 'sign_in_code' ? 2 : isAwaited(kind) ? 1 : 0;
+
 /** The kinds a `messages` row records (plan 4.1). */
 export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'launch' | 'reply';
 

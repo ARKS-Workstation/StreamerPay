@@ -119,8 +119,10 @@ if (!crashLogs) {
 }
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'worker' });
 // TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
+// Two emails at a time hold one each while Resend answers (`SEND_PACE`), and the third is for the
+// payments and all else. It is the last one that the database has to give (docs/infra.md).
 const sql = postgres(env.DATABASE_URL, {
-  max: 2,
+  max: 3,
   ssl: postgresSsl(env.DATABASE_CA_CERT),
   onnotice: () => undefined,
 });

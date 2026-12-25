@@ -897,6 +897,20 @@
       "when": 1798350000000,
       "tag": "0250_seen_money",
       "breakpoints": true
+    },
+    {
+      "idx": 255,
+      "version": "7",
+      "when": 1798355000000,
+      "tag": "0255_sign_in_code_tries",
+      "breakpoints": true
+    },
+    {
+      "idx": 256,
+      "version": "7",
+      "when": 1798356000000,
+      "tag": "0256_order_places",
+      "breakpoints": true
     }
   ]
 }

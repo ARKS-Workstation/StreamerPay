@@ -182,10 +182,12 @@ describe('giving us bank details', () => {
     const token = newestToken();
     const back = `/dashboard/settings/payout-details?t=${encodeURIComponent(token)}`;
 
-    // Without a session, or with somebody else's, the page only says so.
-    expect(await confirm(null, token)).toEqual([303, back]);
-    expect(await confirm((await earner()).cookie, token)).toEqual([303, back]);
-    expect((await shown(by)).current?.ending).toBe('7466');
+    // Without a session, with somebody else's, or with one made by the code of an email, which the
+    // same mailbox gets as this link, the page only says so.
+    for (const cookie of [null, (await earner()).cookie, await signIn(by, 'email_code')]) {
+      expect(await confirm(cookie, token)).toEqual([303, back]);
+      expect((await shown(by)).current?.ending).toBe('7466');
+    }
 
     // A session of last week is enough here: the link itself was sent to their address.
     now = new Date(START.getTime() + 3_600_000);
@@ -203,7 +205,7 @@ describe('giving us bank details', () => {
     await giveFirst(by.cookie);
     now = new Date(START.getTime() + FRESH_SIGN_IN_SECONDS * 1000);
     expect(await save(by.cookie, OTHER)).toEqual([403, 'sign_in_again']);
-    expect(await save(await signIn(by, 'email_code'), OTHER)).toEqual([403, 'sign_in_again']);
+    expect(await save(await signIn(by, 'email_code'), OTHER)).toEqual([401, 'signed_out']);
     expect(await save(await signIn(by, 'google'), OTHER)).toEqual([200, 'link_sent']);
     expect(await save(null)).toEqual([401, 'signed_out']);
   });

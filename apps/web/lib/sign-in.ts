@@ -93,6 +93,7 @@ export const SIGN_IN_PROBLEMS = [
   'closed',
   'not_open',
   'no_account',
+  'by_code',
 ] as const;
 export type SignInProblem = (typeof SIGN_IN_PROBLEMS)[number];
 
@@ -121,6 +122,8 @@ export function signInProblemText(problem: SignInProblem, provider: JoinProvider
       return `No StreamerPay account uses this ${name} account, and sign-ups aren’t open right now, so nothing was set up.`;
     case 'no_account':
       return `No StreamerPay account uses this ${name} account. Sign in with the one that has your game.`;
+    case 'by_code':
+      return 'The code from our email opens your games, but not your dashboard. Sign in the way you signed up, with Twitch or Google.';
   }
 }
 

@@ -160,6 +160,32 @@ test('leads a streamer to their dashboard, where their code and money are', asyn
   await page.context().close();
 });
 
+test('the code of an email opens a streamer’s games and account, and not their dashboard', async ({
+  browser,
+}) => {
+  const { userId } = await newCreator();
+  const context = await signedIn(browser, userId, 'email_code', { viewport: DESKTOP });
+  const page = await context.newPage();
+  for (const path of ['/dashboard', '/dashboard/settings']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/join\?signin=by_code$/);
+  }
+  await expect(page.getByRole('main')).toContainText(
+    'The code from our email opens your games, but not your dashboard.',
+  );
+  await expect(page.getByRole('main').getByText('Sign in with Twitch')).toBeVisible();
+  await expectNoAxeViolations(page);
+  // Nor does the link to their data give it (`streamer-sign-in.test.ts` tries every address).
+  const file = await page.request.get('/dashboard/settings/export', { maxRedirects: 0 });
+  expect([file.status(), file.headers().location]).toEqual([303, '/join?signin=by_code']);
+  await page.goto('/library');
+  await expect(page).toHaveURL(onPath('/library'));
+  await page.goto('/account');
+  await expect(zone(page).getByRole('button')).toHaveCount(0);
+  await expect(zone(page).getByRole('link', { name: 'Open your settings' })).toBeVisible();
+  await context.close();
+});
+
 founderTest('a founder deletes the account of a buyer who asked for it', async ({ page }) => {
   const buyer = await newBuyer();
   await page.goto(`/console/messages/people/${buyer.userId}`);

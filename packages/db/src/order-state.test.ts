@@ -76,6 +76,47 @@ describe('what a buyer has of an order whose money goes back (Refund Policy 11)'
     expect(await stands(order)).toEqual(['refunded', 'revoked', decidedAt]);
   });
 
+  it('AT-27 can be bought again from that moment, however long Stripe takes (M2 review)', async () => {
+    const order = await sales.sale();
+    const buyer = { userId: order.buyerUserId };
+    const another = () => sales.sale({ buyer });
+    const { id } = await sales.refund(order, { status: 'pending' });
+    const second = { code: '23505', constraint_name: 'orders_one_open_per_buyer_and_game' };
+    // Decided, but nobody has looked yet.
+    await expect(another()).rejects.toMatchObject(second);
+    const decidedAt = sales.later(1);
+    await follow(order);
+    sales.later(1);
+    const again = await another();
+    const gaveWay = async () => {
+      const [row] = await sales.sql<{ at: Date | null }[]>`
+        SELECT given_back_at AS at FROM orders WHERE id = ${order.orderId}
+      `;
+      return row?.at ?? null;
+    };
+    expect(await gaveWay()).toEqual(decidedAt);
+    await expect(another()).rejects.toMatchObject(second);
+
+    // The bank cannot accept it after all: they keep the one that they bought since, and only that.
+    await sales.sql`UPDATE refunds SET status = 'failed' WHERE id = ${id}`;
+    expect(await follow(order)).toEqual(HAS_NONE);
+    expect(await stands(order)).toEqual(['paid', 'revoked', decidedAt]);
+    expect(await stands(again)).toEqual(['paid', 'active', null]);
+    expect(await gaveWay()).toEqual(decidedAt);
+  });
+
+  it('is theirs again, and cannot be bought again, once a refund on its way has failed', async () => {
+    const order = await sales.sale();
+    const { id } = await sales.refund(order, { status: 'pending' });
+    await follow(order);
+    await sales.sql`UPDATE refunds SET status = 'failed' WHERE id = ${id}`;
+    expect(await follow(order)).toEqual({ ...HAS_IT, change: 'restored' });
+    expect(await stands(order)).toEqual(['paid', 'active', null]);
+    await expect(sales.sale({ buyer: { userId: order.buyerUserId } })).rejects.toMatchObject({
+      constraint_name: 'orders_one_open_per_buyer_and_game',
+    });
+  });
+
   it('stays when only a part goes back, or somebody only asked for it', async () => {
     const [part, onItsWay] = [await sales.sale(), await sales.sale()];
     const [asked, refused] = [await sales.sale(), await sales.sale()];

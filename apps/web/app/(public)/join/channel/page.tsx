@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import { ChannelCheck } from '../../../../join-ui/channel-check';
 import { CheckLater, WrongAccount } from '../../../../join-ui/step-foot';
 import { channelCheckView } from '../../../../lib/channel-check';
-import { currentCreator } from '../../../../lib/creator';
+import { currentCreator, streamerSignIn } from '../../../../lib/creator';
 import { nextStep } from '../../../../lib/creator-terms';
 import { webSql } from '../../../../lib/db';
 import styles from '../join.module.css';
@@ -25,8 +25,9 @@ export const metadata: Metadata = {
  * channel we know goes on.
  */
 export default async function ChannelCheckPage() {
-  const creator = await currentCreator(await headers());
-  if (!creator) redirect('/join');
+  const from = await headers();
+  const creator = await currentCreator(from);
+  if (!creator) redirect(await streamerSignIn(from));
   const sql = webSql();
   const channels = await creatorChannels(sql, creator.creatorId);
   // Without a code they stay, whatever we know: the link of their own channel gives them one.

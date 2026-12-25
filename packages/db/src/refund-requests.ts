@@ -16,6 +16,7 @@ import { playedMinutes } from './play';
 import type { QueueEvidence } from './queue-kinds';
 import { approveRequest, leftOfSale } from './refund-decisions';
 import { refundOrder } from './refund-order';
+import { refundCause } from './refunds';
 
 /**
  * Asking for a refund (plan 6.6, T22, P29, P36; Refund Policy 3 to 8, Buyer Terms 15). Who gets one
@@ -67,8 +68,11 @@ export type RefundAnswer =
   | { answer: 'in_review'; path: ReviewPath }
   /** The money is back, or on its way. */
   | { answer: 'refunded' }
-  /** The buyer's bank could not accept it, and a founder looks for another way (9.6). */
-  | { answer: 'sent_back' }
+  /**
+   * The buyer's bank could not accept it, and a founder looks for another way (9.6). `emailed` when we
+   * asked the buyer for one: not when a card network had called the card stolen.
+   */
+  | { answer: 'sent_back'; emailed: boolean }
   /** The bank has the money, and decides (Refund Policy 14.3). */
   | { answer: 'disputed' }
   /** No order of theirs that they paid for. */
@@ -84,8 +88,8 @@ export type RefundStanding =
   | { stands: 'with_buyer'; askedAt: Date; until: Date }
   /** They have asked, and a person has it. */
   | { stands: 'with_us'; askedAt: Date; path: ReviewPath }
-  /** It was approved, and their bank sent the money back to us. */
-  | { stands: 'sent_back' }
+  /** It was approved, and their bank sent the money back to us. `emailed` as in `RefundAnswer`. */
+  | { stands: 'sent_back'; emailed: boolean }
   /** Not just for asking any more. They can still tell us what is wrong. */
   | { stands: 'over'; why: WhyNot; windowDays: number; maxPlayMinutes: number };
 
@@ -144,12 +148,13 @@ async function settled(sql: Sql, order: OrderAsked | null): Promise<Settled | nu
   if (!order) return { answer: 'no_order' };
   if (order.status === 'disputed') return { answer: 'disputed' };
   if ((await leftOfSale(sql, order.id)).cents <= 0n) return { answer: 'refunded' };
-  const [sentBack] = await sql`
-    SELECT FROM refunds r JOIN founder_queue_items q ON q.subject = 'refund:' || r.id::text
+  const [sentBack] = await sql<{ emailed: boolean }[]>`
+    SELECT ${refundCause(sql)} <> 'fraud_warning' AS emailed
+    FROM refunds r JOIN founder_queue_items q ON q.subject = 'refund:' || r.id::text
     WHERE r.order_id = ${order.id} AND r.second_payment_id IS NULL AND r.status = 'failed'
       AND q.kind = 'failed_refund' AND q.status = 'open'
   `;
-  if (sentBack) return { answer: 'sent_back' };
+  if (sentBack) return { answer: 'sent_back', emailed: sentBack.emailed };
   if (order.request?.path !== 'review') return null;
   // What a person has to decide is as the item in the queue says.
   const [item] = await sql<{ path: ReviewPath }[]>`
@@ -293,7 +298,7 @@ export async function refundStanding(
   const order = await orderOf(sql, asking, { hold: false });
   const over = await settled(sql, order);
   const { request } = order ?? {};
-  if (over?.answer === 'sent_back') return { stands: 'sent_back' };
+  if (over?.answer === 'sent_back') return { stands: 'sent_back', emailed: over.emailed };
   if (over?.answer === 'in_review' && request) {
     return { stands: 'with_us', askedAt: request.askedAt, path: over.path };
   }
@@ -402,8 +407,10 @@ async function toReview(
     SELECT r.amount_cents AS cents,
       (SELECT count(*)::int FROM refunds other JOIN orders theirs ON theirs.id = other.order_id
        WHERE theirs.buyer_user_id = o.buyer_user_id AND other.id <> r.id
-         AND other.second_payment_id IS NULL AND other.status IN ('pending', 'succeeded')) AS earlier,
-      EXISTS (
+         -- A payment that was one too many went back without their asking.
+         AND other.second_payment_id IS NULL AND other.reason IS DISTINCT FROM 'paid_twice'
+         AND other.status IN ('pending', 'succeeded')) AS earlier,
+      o.attribution IS NOT DISTINCT FROM 'fraud' OR EXISTS (
         SELECT FROM founder_queue_items q
         WHERE q.kind = 'fraud_flag' AND q.subject = 'order:' || o.id::text
           AND (q.status = 'open' OR q.resolution = 'confirm')

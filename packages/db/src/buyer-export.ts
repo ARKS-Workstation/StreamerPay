@@ -12,13 +12,15 @@ type Dollars = string;
 /**
  * What somebody gets when they export the data of their account (plan 14.1; policy 22.2, Buyer Terms
  * 4.8): the account, their orders, games and devices, and what they and support wrote to each other.
- * Left out, as the policy says (22.3): fraud checks and hashes, and what a streamer's own export has.
+ * Left out, as the policy says (22.3): fraud checks and hashes, and what a streamer's own export has
+ * (`exportCreator`). Anybody who reads the account's mailbox gets this file, and that one only by
+ * signing in with Twitch or Google.
  */
 export interface BuyerExport {
   account: {
     email: string;
     since: Date;
-    /** The accounts they sign in with besides their email address. */
+    /** The accounts they sign in with besides their email address. None while they are a streamer. */
     signIns: { with: 'twitch' | 'google'; id: string; since: Date }[];
     termsAccepted: { document: string; version: string; at: Date }[];
     emailChoices: EmailPreferences & { stopped: SuppressionReason | null };
@@ -112,6 +114,9 @@ export async function exportBuyer(
     if (!account) return null;
     const mail = await recipientState(tx, account.email, now);
     const theirs = tx`SELECT id FROM orders WHERE buyer_user_id = ${userId}`;
+    /** They have a streamer's account as well, whose export has the rest. */
+    const streams = tx`EXISTS (
+      SELECT FROM creators WHERE user_id = ${userId} AND status <> 'closed')`;
     const refunds = byOwner(
       await tx<Owned<Order['refunds'][number]>[]>`
         SELECT r.order_id AS owner, ${dollars(tx, tx`r.amount_cents`)} AS amount, r.status,
@@ -195,11 +200,13 @@ export async function exportBuyer(
         ...account,
         signIns: await tx<BuyerExport['account']['signIns']>`
           SELECT provider AS with, provider_subject AS id, created_at AS since
-          FROM oauth_identities WHERE user_id = ${userId} ORDER BY created_at, id
+          FROM oauth_identities WHERE user_id = ${userId} AND NOT ${streams}
+          ORDER BY created_at, id
         `,
         termsAccepted: await tx<BuyerExport['account']['termsAccepted']>`
           SELECT document, version, accepted_at AS at FROM terms_acceptances
-          WHERE user_id = ${userId} ORDER BY accepted_at, id
+          WHERE user_id = ${userId} AND NOT (document = 'creator' AND ${streams})
+          ORDER BY accepted_at, id
         `,
         emailChoices: { stopped: mail.suppression, ...mail.preferences },
       },

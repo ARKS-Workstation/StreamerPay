@@ -215,6 +215,8 @@ export const orders = pgTable('orders', {
   duplicateOf: uuid('duplicate_of').references((): AnyPgColumn => orders.id),
   /** When a card network first said that the card was probably stolen (0114). */
   fraudWarnedAt: at('fraud_warned_at'),
+  /** When it was decided that all of its money goes back, so that the game can be bought again (0256). */
+  givenBackAt: at('given_back_at'),
   /** Since when the ledger lacks something that we know of the order's money (0115). */
   unsettledSince: at('unsettled_since'),
   /** When a streamer's sale cleared, and was looked at for the launch boost (0118). */

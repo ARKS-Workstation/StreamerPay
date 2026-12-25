@@ -91,7 +91,7 @@ describe('sign-in codes (plan 6.1 step 2)', () => {
       created_at: START,
     });
     expect(jobs).toEqual([
-      { name: MESSAGE_SEND_JOB, payload: { messageId: message?.id }, priority: 1 },
+      { name: MESSAGE_SEND_JOB, payload: { messageId: message?.id }, priority: 2 },
     ]);
     // Asking makes nobody an account.
     expect(await accounts('new.buyer@example.com')).toHaveLength(0);
@@ -160,10 +160,10 @@ describe('sign-in codes (plan 6.1 step 2)', () => {
     expect(await readSentCode(app, code.id, START)).toMatchObject({ live: false });
   });
 
-  it('counts wrong tries down, and the fifth ends it', async () => {
-    expect(SIGN_IN_CODE_TRIES).toBe(5);
+  it('counts wrong tries down, and the third ends it', async () => {
+    expect(SIGN_IN_CODE_TRIES).toBe(3);
     const code = await ask('guess@example.com');
-    for (const triesLeft of [4, 3, 2, 1]) {
+    for (const triesLeft of [2, 1]) {
       expect(await wrong(code)).toEqual({ status: 'wrong', triesLeft });
       expect(await readSentCode(app, code.id, START)).toMatchObject({ live: true });
     }
@@ -229,7 +229,7 @@ describe('sign-in codes (plan 6.1 step 2)', () => {
   it('is held to all that by the database too', async () => {
     const code = await ask('held@example.com');
     await wrong(code);
-    const refused = 'a sign-in code works once, and five wrong tries end it';
+    const refused = 'a sign-in code works once, and three wrong tries end it';
     await expect(app`UPDATE sign_in_codes SET wrong_tries = 0`).rejects.toThrow(refused);
     await expect(app`UPDATE sign_in_codes SET wrong_tries = 6`).rejects.toThrow(/check constraint/);
     await expect(app`UPDATE sign_in_codes SET code_hash = ${newHash()}`).rejects.toThrow(
@@ -241,7 +241,7 @@ describe('sign-in codes (plan 6.1 step 2)', () => {
     await expect(app`UPDATE sign_in_codes SET created_at = now()`).rejects.toThrow(
       /permission denied/,
     );
-    await app`UPDATE sign_in_codes SET wrong_tries = 5`;
+    await app`UPDATE sign_in_codes SET wrong_tries = ${SIGN_IN_CODE_TRIES}`;
     await expect(app`UPDATE sign_in_codes SET used_at = ${START}`).rejects.toThrow(refused);
 
     const used = await ask('used@example.com');

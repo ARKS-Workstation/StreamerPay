@@ -379,7 +379,7 @@ export {
   type ReplyToRead,
 } from './reply-import';
 export { disclosureLines, writtenShares, type DisclosureLines } from './disclosure';
-export { isAwaited } from './send-policy';
+export { isAwaited, mailPriority } from './send-policy';
 export { videoPictureUrl } from './avatars';
 export {
   CHAT_COMMANDS,

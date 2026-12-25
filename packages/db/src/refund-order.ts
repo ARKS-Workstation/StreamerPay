@@ -1,6 +1,7 @@
 import { readOrderSnapshot, type RefundOrder } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { receiptSentAt } from './receipts';
 import { refundPlay } from './refund-play';
 
 /**
@@ -31,8 +32,7 @@ export async function refundOrder(
     SELECT e.id AS "entitlementId", o.paid_at AS "paidAt", o.tax_country AS country,
            o.withdrawal_consent_at AS "withdrawalConsentAt",
            -- The receipt repeats it, which the law asks for (Withdrawal Wording 5.8).
-           (SELECT m.sent_at FROM messages m WHERE m.idempotency_key = 'receipt:' || o.id::text)
-             AS "consentConfirmedAt",
+           ${receiptSentAt(sql)} AS "consentConfirmedAt",
            (SELECT min(d.created_at) FROM downloads d WHERE d.entitlement_id = e.id)
              AS "downloadedAt",
            o.snapshot

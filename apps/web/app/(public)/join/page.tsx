@@ -6,7 +6,7 @@ import { headers } from 'next/headers';
 import Link from 'next/link';
 
 import { ReferredBy } from '../../../join-ui/referred-by';
-import { currentCreator } from '../../../lib/creator';
+import { creatorBehind } from '../../../lib/creator';
 import { webSql } from '../../../lib/db';
 import {
   JOIN_START_PATH,
@@ -48,7 +48,7 @@ export async function generateMetadata({
  */
 async function whoInvited(code: string): Promise<Inviter | null> {
   const [creator, inviter] = await Promise.all([
-    currentCreator(await headers()),
+    creatorBehind(await headers()),
     inviterWith(webSql(), code),
   ]);
   return creator ? null : inviter;

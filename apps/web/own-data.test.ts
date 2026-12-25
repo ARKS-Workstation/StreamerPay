@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
+import type { SessionMethod } from '@sp/config';
 import {
   agreeToTerms,
   createSessionStore,
@@ -80,8 +81,8 @@ describe('somebody’s own data', () => {
       await db.sql`INSERT INTO creators (user_id, handle) VALUES (${userId}, ${handle})`;
       await agreeToTerms(app, { userId, document: 'creator', version: '1.0', now: NOW });
     }
-    const signIn = async () => {
-      const { token } = await sessions.signIn({ userId, method: 'twitch', presentedToken: null });
+    const signIn = async (method: SessionMethod = 'twitch') => {
+      const { token } = await sessions.signIn({ userId, method, presentedToken: null });
       return `${SESSION_COOKIE_NAME}=${token}`;
     };
     return { userId, email, cookie: await signIn(), signIn };
@@ -171,6 +172,19 @@ describe('somebody’s own data', () => {
     expect((await get(maya.cookie)).status).toBe(200);
   });
 
+  it('is not for whoever came with the code of an email, and they close nothing', async () => {
+    const maya = await someone();
+    const byCode = await maya.signIn('email_code');
+    const response = await get(byCode);
+    expect([response.status, response.headers.get('location')]).toEqual([
+      ...[303, '/join?signin=by_code'],
+    ]);
+    for (const close of ['account', 'creator']) {
+      expect(await refusal(await post(byCode, { close }))).toEqual([401, 'signed_out']);
+    }
+    expect(await account(maya.userId)).toEqual({ status: 'active', gone: false });
+  });
+
   describe('of somebody who bought a game (plan 14.1)', () => {
     const take = (cookie: string | null) =>
       exportAccountRoute(deps)(
@@ -201,8 +215,16 @@ describe('somebody’s own data', () => {
         account: { email: robin.email },
         orders: [],
       });
-      // A streamer can have games as well.
-      expect((await take((await someone()).cookie)).status).toBe(200);
+      // A streamer can have games as well. What is theirs as a streamer is in the dashboard's file.
+      const maya = await someone();
+      await db.sql`
+        INSERT INTO oauth_identities (user_id, provider, provider_subject, scopes)
+        VALUES (${maya.userId}, 'twitch', ${`of ${maya.userId}`}, '{}')
+      `;
+      const theirs = await take(await maya.signIn('email_code'));
+      expect(theirs.status).toBe(200);
+      const { account: known } = (await theirs.json()) as BuyerExport;
+      expect(known).toMatchObject({ email: maya.email, signIns: [], termsAccepted: [] });
       const signedOut = await take(null);
       expect([signedOut.status, signedOut.headers.get('location')]).toEqual([303, '/account']);
     });
@@ -226,7 +248,10 @@ describe('somebody’s own data', () => {
         INSERT INTO creator_codes (creator_id, code, is_primary)
         SELECT id, 'LEAVESHERE', true FROM creators WHERE user_id = ${maya.userId}
       `;
-      expect(await refusal(await remove(maya.cookie))).toEqual([409, 'creator']);
+      // However they came: the code of an email opens no dashboard, and so it ends none.
+      for (const cookie of [maya.cookie, await maya.signIn('email_code')]) {
+        expect(await refusal(await remove(cookie))).toEqual([409, 'creator']);
+      }
       expect(await account(maya.userId)).toEqual({ status: 'active', gone: false });
       const halfway = await someone('buyer');
       await db.sql`INSERT INTO creators (user_id, handle) VALUES (${halfway.userId}, 'half_way')`;
