@@ -655,6 +655,7 @@
 .pickers {
   display: grid;
   gap: var(--sp-space-24);
+  width: 100%;
 }
 
 @media (min-width: 768px) {

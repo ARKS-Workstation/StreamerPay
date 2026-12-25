@@ -132,6 +132,7 @@ export function BadgeCard({
           <SegmentedControl<BadgeSettings['size']>
             label="Size"
             showLabel
+            labelSize="label"
             name="badge-size"
             options={SIZES}
             value={size}
@@ -140,6 +141,7 @@ export function BadgeCard({
           <SegmentedControl<string>
             label="Background"
             showLabel
+            labelSize="label"
             name="badge-opacity"
             options={OPACITIES}
             value={String(opacity)}

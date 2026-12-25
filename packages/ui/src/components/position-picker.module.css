@@ -20,6 +20,7 @@
   border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius-md);
   background-color: var(--sp-surface-3);
+  color: var(--sp-text);
 }
 
 /* As wide as what may stand in it, and taller, so that a finger finds it. */

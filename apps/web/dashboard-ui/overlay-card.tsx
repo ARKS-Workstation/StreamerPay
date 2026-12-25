@@ -176,6 +176,7 @@ export function OverlayCard({
             <SegmentedControl<'alert' | 'counter'>
               label="Move"
               showLabel
+              labelSize="label"
               name="overlay-part"
               options={[
                 { value: 'alert', label: 'Alert' },

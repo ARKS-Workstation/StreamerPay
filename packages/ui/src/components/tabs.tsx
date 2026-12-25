@@ -86,6 +86,7 @@ export function Tabs({
 export function SegmentedControl<T extends string>({
   label,
   showLabel = false,
+  labelSize = 'body',
   name,
   options,
   value,
@@ -95,6 +96,8 @@ export function SegmentedControl<T extends string>({
   label: string;
   /** Writes the label above the options, where nothing else on the page names them. */
   showLabel?: boolean;
+  /** `label` beside other fields, whose names are that small. */
+  labelSize?: 'body' | 'label';
   name: string;
   options: readonly { value: T; label: string }[];
   value?: T;
@@ -128,7 +131,7 @@ export function SegmentedControl<T extends string>({
   if (!showLabel) return control;
   return (
     <div className={styles.labelled}>
-      <span id={labelId} className="t-body">
+      <span id={labelId} className={labelSize === 'label' ? 't-label' : 't-body'}>
         {label}
       </span>
       {control}
