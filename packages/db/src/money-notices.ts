@@ -47,7 +47,10 @@ export async function untoldFirstSales(sql: Sql, now: Date): Promise<ToTell[]> {
   return [...rows];
 }
 
-/** Who has been credited with something, never told us where to send it, and was not asked yet. */
+/**
+ * Who has been credited with something, never told us where to send it, and was not asked yet. Not all
+ * of them can see it already: before anybody is asked, `moneyToNowhere` says whether they do.
+ */
 export async function withoutBankDetails(sql: Sql): Promise<ToTell[]> {
   const rows = await sql<ToTell[]>`
     SELECT c.id AS "creatorId", min(e.created_at) AS since
