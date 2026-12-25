@@ -55,26 +55,36 @@ const count = (rows: readonly { kind: RuledCopy }[]): CopyCounts => ({
 });
 
 /**
- * That a creator `c` had a creator copy of a game `g` before, on this account or on one they closed.
- * A copy that ended with their account does not count once they are back (Creator Terms 30.7).
+ * That a creator `c` has a copy `e` of a game `g` of which `counts` is true, on this account or on one
+ * that they closed.
  *
  * The two are looked for apart: joined by OR, no index helps, and every creator is compared with
  * every copy of the game.
  */
-const hadCreatorCopy = (sql: Sql) => {
-  const counts = sql`
-    e.game_id = g.id AND e.kind = 'creator'
-    AND NOT EXISTS (
+const hasCopy = (sql: Sql, counts: postgres.PendingQuery<postgres.Row[]>) => sql`(
+  EXISTS (
+    SELECT FROM entitlements e WHERE e.user_id = c.user_id AND e.game_id = g.id AND ${counts})
+  OR EXISTS (
+    SELECT FROM creator_closures x JOIN entitlements e ON e.user_id = x.closed_user_id
+    WHERE x.creator_id = c.id AND e.game_id = g.id AND ${counts}))
+`;
+
+/**
+ * That a creator `c` had a creator copy of a game `g` before. A copy that ended with their account does
+ * not count once they are back (Creator Terms 30.7), unless a founder had paused it or ended it: nobody
+ * undoes that by leaving for a day.
+ */
+const hadCreatorCopy = (sql: Sql) =>
+  hasCopy(
+    sql,
+    sql`e.kind = 'creator' AND (e.stopped IS NOT NULL OR NOT EXISTS (
       SELECT FROM creator_closures back
-      WHERE back.creator_id = c.id AND e.revoked_at BETWEEN back.closed_at AND back.reopened_at)
-  `;
-  return sql`(
-    EXISTS (SELECT FROM entitlements e WHERE e.user_id = c.user_id AND ${counts})
-    OR EXISTS (
-      SELECT FROM creator_closures x JOIN entitlements e ON e.user_id = x.closed_user_id
-      WHERE x.creator_id = c.id AND ${counts}))
-  `;
-};
+      WHERE back.creator_id = c.id AND e.revoked_at BETWEEN back.closed_at AND back.reopened_at))`,
+  );
+
+/** That they have a playtest copy of it, or had one that a founder paused or ended. */
+const hasPlaytestCopy = (sql: Sql) =>
+  hasCopy(sql, sql`e.kind = 'playtest' AND (e.status <> 'revoked' OR e.stopped IS NOT NULL)`);
 
 /**
  * Gives every copy that the rules say someone should have and has not, or only `userId`'s. A creator
@@ -105,11 +115,7 @@ export async function giveFreeCopies(
     SELECT c.user_id, g.id, 'playtest', ${now}
     FROM creators c CROSS JOIN games g
     WHERE ${getsPlaytests(sql)} ${whose} AND ${inPlaytest(sql, now)}
-      AND NOT EXISTS (
-        SELECT FROM entitlements e
-        WHERE e.user_id = c.user_id AND e.game_id = g.id AND e.kind = 'playtest'
-          -- One that a founder ended for a breach does not come back by itself either.
-          AND (e.status <> 'revoked' OR e.stopped = 'ended'))
+      AND NOT ${hasPlaytestCopy(sql)}
     ORDER BY c.user_id, g.id
     FOR SHARE OF c
     ON CONFLICT (user_id, game_id, kind) WHERE kind <> 'purchase' AND status <> 'revoked'

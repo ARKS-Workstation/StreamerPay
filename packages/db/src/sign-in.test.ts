@@ -1,3 +1,4 @@
+import { normalizeEmail } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -327,6 +328,82 @@ describe('signing a creator in from a platform', () => {
     `;
     const signedIn = await signInCreator(app, input);
     expect(signedIn.userId).toBe(buyer?.id);
+  });
+
+  describe('with another spelling of somebody’s address', () => {
+    const buyer = async (email: string) => {
+      const [user] = await db.sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized) VALUES (${email}, ${normalizeEmail(email)})
+        RETURNING id
+      `;
+      return user?.id ?? '';
+    };
+    const addressOf = async (userId: string) => {
+      const [user] = await db.sql<{ email: string; key: string }[]>`
+        SELECT email, email_normalized AS key FROM users WHERE id = ${userId}
+      `;
+      return user;
+    };
+
+    it('opens their account only where both are surely one mailbox', async () => {
+      const dots = await buyer('maya.streams@gmail.com');
+      const gmail = twitch({ email: 'MayaStreams+twitch@googlemail.com' });
+      expect((await signInCreator(app, gmail)).userId).toBe(dots);
+      expect(await addressOf(dots)).toEqual({
+        ...{ email: 'maya.streams@gmail.com', key: 'mayastreams@gmail.com' },
+      });
+
+      // At this host, maya+x@ may be somebody else: they sign up like anybody, with an account of their own.
+      const maya = await buyer('maya@mail.example');
+      const other = twitch({ email: 'maya+x@mail.example' });
+      expect(await signInKnown(app, { ...other, subject: `${other.subject}0` })).toBeNull();
+      const joined = await signInCreator(app, other);
+      expect(joined).toMatchObject({ newCreator: true, newIdentity: true });
+      expect(joined.userId).not.toBe(maya);
+      expect(await addressOf(joined.userId)).toEqual({
+        ...{ email: 'maya+x@mail.example', key: 'maya+x@mail.example' },
+      });
+      const kept = await db.sql`
+        SELECT (SELECT count(*)::int FROM creators WHERE user_id = ${maya}) AS creators,
+               (SELECT count(*)::int FROM oauth_identities WHERE user_id = ${maya}) AS identities
+      `;
+      expect(kept).toEqual([{ creators: 0, identities: 0 }]);
+      // Each comes back to their own, by the platform and by the address.
+      expect((await signInCreator(app, other)).userId).toBe(joined.userId);
+      const google = { provider: 'google', channel: null } as const;
+      const theirs = twitch({ ...google, email: 'maya+x@mail.example' });
+      expect((await signInCreator(app, theirs)).userId).toBe(joined.userId);
+      expect(await signInKnown(app, twitch({ ...google, email: 'maya@mail.example' }))).toEqual({
+        userId: maya,
+      });
+    });
+
+    it('is known by its address without the tag, whoever of the two came first', async () => {
+      const first = await signInCreator(app, twitch({ email: 'kim+x@mail.example' }));
+      expect(await addressOf(first.userId)).toEqual({
+        ...{ email: 'kim+x@mail.example', key: 'kim@mail.example' },
+      });
+      const second = await signInCreator(app, twitch({ email: 'kim@mail.example' }));
+      expect(second.userId).not.toBe(first.userId);
+      expect(await addressOf(second.userId)).toEqual({
+        ...{ email: 'kim@mail.example', key: 'kim@mail.example' },
+      });
+      expect(await addressOf(first.userId)).toMatchObject({ key: 'kim+x@mail.example' });
+      const third = await signInCreator(app, twitch({ email: 'kim+y@mail.example' }));
+      expect(new Set([first.userId, second.userId, third.userId]).size).toBe(3);
+    });
+
+    it('makes one account each when they come at once', async () => {
+      const people = ['ed@mail.example', 'ed+x@mail.example', 'ed+y@mail.example'].map((email) =>
+        twitch({ email }),
+      );
+      const made = await Promise.all(people.map((person) => signInCreator(app, person)));
+      expect(new Set(made.map(({ userId }) => userId)).size).toBe(3);
+      for (const [i, person] of people.entries()) {
+        expect((await signInCreator(app, person)).userId).toBe(made[i]?.userId);
+        expect((await addressOf(made[i]?.userId ?? ''))?.email).toBe(person.email);
+      }
+    });
   });
 
   it('moves the lead from E1’s button to signed up, engaged and credited to the email', async () => {

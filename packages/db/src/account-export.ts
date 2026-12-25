@@ -1,5 +1,6 @@
 import {
   BREACH_CLAUSES,
+  sameMailbox,
   SUPPORT_TOPIC_NAMES,
   type Keyring,
   type LicenceBreach,
@@ -12,10 +13,14 @@ import type postgres from 'postgres';
 
 import { answerMail } from './answers';
 import { badgeSettings, type BadgeSettings } from './badge';
+import type { LineState } from './balances';
 import { dashboardSettings, type DashboardSettings } from './dashboard-settings';
+import { dollars, inDollars, type Dollars } from './export-money';
 import { overlaySettings, type OverlaySettings } from './overlay';
 import type { PagePart } from './page-takedowns';
+import { invitedStreamers, type InvitedStreamers } from './referrals';
 import { openReplyWords, type SealedReply } from './reply-record';
+import { saleRows, shownBalances, type SaleRow } from './shown-money';
 import { openSupportWords, type SealedSupportMessage } from './support';
 import { recipientState, type EmailPreferences, type SuppressionReason } from './suppressions';
 
@@ -23,9 +28,10 @@ type Sql = postgres.Sql | postgres.TransactionSql;
 
 /**
  * What a streamer gets when they export their data (plan 9.4; policy 22.2): their profile, codes,
- * channels and content, and what we wrote to each other, support included. Left out, as the policy
- * says (22.3): what we keep against fraud, IP hashes and payout details, and with them the founders'
- * notes.
+ * channels and content, what we wrote to each other, support included, and their money as their
+ * dashboard shows it. Left out, as the policy says (22.3): what we keep against fraud, IP hashes and
+ * payout details, and with them the founders' notes. Nothing in it tells who bought a game, or when
+ * somebody they invited did something (Creator Terms 13.4, 36.18).
  */
 export interface CreatorExport {
   profile: {
@@ -105,6 +111,30 @@ export interface CreatorExport {
   }[];
   /** What they did for the first time, and when. */
   milestones: { what: string; at: Date }[];
+  money: {
+    currency: 'USD';
+    /** Every sale with their code, its launch boost, and what took one back, the newest first. */
+    sales: {
+      /** The day, in UTC. As on the dashboard, no closer than that: it is when somebody bought. */
+      on: string;
+      game: string;
+      what: SaleRow['kind'];
+      about: SaleRow['about'];
+      amount: Dollars;
+      state: LineState;
+    }[];
+    /** What the streamers they invited brought them, all of those together; null without any. */
+    fromInvited: (Record<'pending' | 'cleared' | 'held' | 'paid', Dollars> & { asOf: Date }) | null;
+    payouts: {
+      /** The month that it is for. */
+      month: string;
+      amount: Dollars;
+      status: 'approved' | 'exported' | 'paid' | 'failed';
+      paidAt: Date | null;
+      bankReference: string | null;
+    }[];
+  };
+  invited: InvitedStreamers;
   /** Their record from the form they filled in before they had an account. */
   form: {
     name: string | null;
@@ -112,6 +142,11 @@ export interface CreatorExport {
     filledInOn: string | null;
     channel: string | null;
   } | null;
+  /**
+   * Whether our invitation to another address led to this account. What we have about that address is
+   * for whoever reads it: they can ask us for it from there.
+   */
+  invitedAtAnotherAddress: boolean;
 }
 
 /** One conversation with support, as whoever began it gets it. */
@@ -205,6 +240,9 @@ export async function licenceCaseRecords(sql: Sql, userId: string): Promise<Lice
   }));
 }
 
+/** More sales than a file can hold, and the end of whatever goes wrong. */
+const SALES_AT_MOST = 1_000_000;
+
 /** All of it as of one moment. Null for somebody who has no streamer's account, or closed it. */
 export async function exportCreator(
   sql: postgres.Sql,
@@ -221,10 +259,13 @@ export async function exportCreator(
     if (!row) return null;
     const { id: creatorId, ...profile } = row;
     const mail = await recipientState(tx, profile.email, now);
-    const [lead] = await tx<(NonNullable<CreatorExport['form']> & { id: string })[]>`
+    const [linked] = await tx<(NonNullable<CreatorExport['form']> & { id: string })[]>`
       SELECT id, name, email, form_date::text AS "filledInOn", channel_url_hint AS channel
       FROM leads WHERE creator_id = ${creatorId}
     `;
+    // Whoever they had the invitation from may have forwarded it: what is about another mailbox is not
+    // for them to read (policy 22.3, 22.4).
+    const lead = linked && sameMailbox(linked.email, profile.email) ? linked : null;
     const { id: leadId = null, ...form } = lead ?? {};
 
     const sent = await tx<
@@ -320,15 +361,53 @@ export async function exportCreator(
       `,
       milestones: await tx<CreatorExport['milestones']>`
         SELECT event AS what, occurred_at AS at FROM funnel_events
-        WHERE subject_id = ${creatorId} ORDER BY occurred_at, id
+        -- That somebody they invited became active is about that streamer (Creator Terms 36.18).
+        WHERE subject_id = ${creatorId} AND event NOT LIKE 'referral.%' ORDER BY occurred_at, id
       `,
+      money: await moneyOf(tx, creatorId, now),
+      invited: await invitedStreamers(tx, creatorId),
       form: lead ? (form as CreatorExport['form']) : null,
+      invitedAtAnotherAddress: linked !== undefined && !lead,
     };
   };
   return sql.begin(
     'ISOLATION LEVEL REPEATABLE READ READ ONLY',
     read,
   ) as Promise<CreatorExport | null>;
+}
+
+/** A streamer's money as their dashboard shows it (`shown-money.ts`), and their payouts. */
+async function moneyOf(
+  tx: postgres.TransactionSql,
+  creatorId: string,
+  now: Date,
+): Promise<CreatorExport['money']> {
+  const [{ rows }, { shares }] = [
+    await saleRows(tx, { creatorId, now, limit: SALES_AT_MOST }),
+    await shownBalances(tx, creatorId, now),
+  ];
+  return {
+    currency: 'USD',
+    sales: rows.map(({ at, game, kind, about, cents, state }) => ({
+      ...{ on: at.toISOString().slice(0, 10), game: game.title, what: kind, about },
+      ...{ amount: inDollars(cents), state },
+    })),
+    fromInvited: shares && {
+      pending: inDollars(shares.pendingCents),
+      cleared: inDollars(shares.clearedCents + shares.reservedCents + shares.inPayoutCents),
+      held: inDollars(shares.heldCents),
+      paid: inDollars(shares.paidCents),
+      asOf: shares.asOf ?? now,
+    },
+    payouts: await tx<CreatorExport['money']['payouts']>`
+      SELECT to_char(b.period, 'YYYY-MM') AS month, ${dollars(tx, tx`p.amount_cents`)} AS amount,
+             CASE p.status WHEN 'included' THEN 'approved' ELSE p.status END AS status,
+             p.paid_at AS "paidAt", p.bank_reference AS "bankReference"
+      FROM payouts p JOIN payout_batches b ON b.id = p.batch_id
+      -- A draft can still change, and is no payout yet.
+      WHERE p.creator_id = ${creatorId} AND b.status <> 'draft' ORDER BY b.period, p.id
+    `,
+  };
 }
 
 /** What was sealed with a key that we no longer have is left out, and the rest is not. */

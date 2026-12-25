@@ -43,3 +43,25 @@ export function normalizeEmail(address: string): string {
   if (normalizedLocal === '') throw new Error('Not an email address');
   return `${normalizedLocal}@${normalizedDomain}`;
 }
+
+/** Providers whose users get everything after a "+" in their own mailbox, whatever it says. */
+const TAGS_STAY_IN_THE_MAILBOX: ReadonlySet<string> = new Set([
+  'gmail.com',
+  ...['outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
+  ...['icloud.com', 'me.com', 'mac.com'],
+  ...['proton.me', 'protonmail.com', 'pm.me', 'fastmail.com'],
+]);
+
+/**
+ * Whether two addresses are surely one mailbox: they are written the same, or they differ only in what
+ * their provider ignores. `normalizeEmail` is about something else: it counts `maya+x@` as `maya@`
+ * everywhere, so that nobody gets an advantage twice, while at some providers that is another person's
+ * mailbox. Whoever reads it must not get into Maya's account.
+ */
+export function sameMailbox(one: string, other: string): boolean {
+  if (canonicalEmail(one) === canonicalEmail(other)) return true;
+  const simplified = normalizeEmail(one);
+  return (
+    simplified === normalizeEmail(other) && TAGS_STAY_IN_THE_MAILBOX.has(split(simplified).domain)
+  );
+}

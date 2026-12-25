@@ -10,7 +10,8 @@ const USAGE = `Usage: pnpm leads:import <file.csv> --dry-run | --commit
 
 Columns are found by their usual headers (email, name, form date, channel URL, notes); name a
 header to use another. Dates like 3/4/2026 are read only with --date-order (mdy or dmy).
-Needs DATABASE_URL (and DATABASE_CA_CERT on staging and production).`;
+Needs DATABASE_URL (and DATABASE_CA_CERT on staging and production), and ACCOUNT_HASH_KEYS to know
+the streamers who deleted their account.`;
 
 function usage(problem?: string): never {
   if (problem) console.error(problem);
@@ -54,7 +55,7 @@ const text = await readFile(file, 'utf8').catch(() => usage(`Cannot read ${file}
 const [
   { databaseCaCert, loadEnvironment, serviceEnvironmentSchema },
   { postgresSsl },
-  { CsvError, LeadImportError },
+  { CsvError, KEY_ENV, LeadImportError, parseKeyring },
   { createMailDomainChecker },
   { default: postgres },
   { z },
@@ -72,8 +73,13 @@ const env = loadEnvironment(
   serviceEnvironmentSchema.extend({
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     DATABASE_CA_CERT: databaseCaCert,
+    [KEY_ENV.accountHash]: z.string().optional(),
   }),
 );
+const hashKeys = env[KEY_ENV.accountHash];
+if (!hashKeys) {
+  console.warn('ACCOUNT_HASH_KEYS is not set: streamers who deleted their account count as new.');
+}
 const sql = postgres(env.DATABASE_URL, {
   max: 2,
   ssl: postgresSsl(env.DATABASE_CA_CERT),
@@ -94,6 +100,7 @@ try {
     },
     dateOrder: dateOrder as DateOrder,
     sql,
+    keys: hashKeys ? parseKeyring(hashKeys, { min: 32, max: 64 }, KEY_ENV.accountHash) : null,
     checkDomain,
     dnsWorks: checkDomain.dnsWorks,
   });

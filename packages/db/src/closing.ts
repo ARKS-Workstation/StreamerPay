@@ -30,7 +30,9 @@ export type ClosingCause = 'unfinished' | 'asked' | ClosingReason;
  * `creators` row. An account that is closed already stays as it is, and what is left of it goes.
  *
  * A case about the account ends with it, but for a suspension whose review is not finished: what it
- * holds back of their money is still to be decided (Creator Terms 27.10).
+ * holds back of their money is still to be decided (Creator Terms 27.10). When they closed it themselves
+ * and come back, their cases go on where they were (`reopen_closed_creator`, migration 0260): a warning
+ * keeps the days that it gave them (27.5).
  */
 export async function closeCreator(
   tx: postgres.TransactionSql,
@@ -254,7 +256,10 @@ export interface ClosingChoice {
   games: boolean;
   /** Those games, by name. */
   titles: string[];
-  /** Money is on its way to them, or may be: their address stays until it has arrived. */
+  /**
+   * Money is on its way to them, or may be: their address stays until it has arrived. A streamer does
+   * not hear of it: it says when somebody they invited has an order (Creator Terms 36.18).
+   */
   waits: boolean;
 }
 

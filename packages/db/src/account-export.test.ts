@@ -11,6 +11,7 @@ import { sealReplyWords } from './reply-record';
 import { signInCreator, type PlatformSignIn } from './sign-in';
 import { sendSupportRequest } from './support';
 import { agreeToTerms } from './terms';
+import { books } from './test-books';
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2026-12-20T18:00:00Z');
@@ -230,10 +231,13 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
         },
       ],
       milestones: expect.any(Array),
+      money: { currency: 'USD', sales: [], fromInvited: null, payouts: [] },
+      invited: { signedUp: 0, active: 0 },
       form: {
         ...{ name: 'Maya', email: 'maya@stream.test', filledInOn: '2026-03-14' },
         channel: 'https://twitch.tv/mayaplays',
       },
+      invitedAtAnotherAddress: false,
     });
     expect(data?.milestones.map(({ what }) => what)).toContain('creator.code_issued');
     const text = JSON.stringify(data);
@@ -329,6 +333,78 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
     // Neither somebody else's words, nor what is written about them for ourselves.
     const text = JSON.stringify(data);
     for (const kept of ['Somebody else’s', 'Seen on a forum', 'support_f@example.com', founderId]) {
+      expect(text).not.toContain(kept);
+    }
+  });
+
+  it('has nothing of whoever forwarded the invitation that they came from (22.3)', async () => {
+    const [leo, kim] = ['leo@form.test', 'kim@stream.test'];
+    const leadId = await insert('leads', {
+      ...{ email: leo, email_normalized: leo, name: 'Leo', form_date: '2026-03-14' },
+      ...{ mx_ok: true, import_batch_id: randomUUID(), status: 'in_sequence' },
+    });
+    const messageId = await insert('messages', {
+      ...{ recipient: leo, lead_id: leadId, kind: 'sequence', sequence_step: 1 },
+      ...{ template_id: 'e1.a', idempotency_key: 'seq:leo', sent_at: day(-12) },
+    });
+    const letter = randomUUID();
+    const words = { subject: 'Hi', text: 'Leo here', whole: false, attachments: 0, quotedFor: [] };
+    const sealed = sealReplyWords(sealing, letter, words);
+    await insert('inbound_replies', {
+      ...{ id: letter, sender: leo, lead_id: leadId, provider_message_id: 'in-leo' },
+      ...{ body_encrypted: sealed.ciphertext, body_key_version: sealed.keyVersion },
+      received_at: day(-11),
+    });
+    const { userId, creatorId } = await signInCreator(app, {
+      ...{ ...twitch, subject: '4002', email: kim, lead: { leadId, messageId } },
+      channel: { platform: 'twitch', platformChannelId: '4002', displayName: 'Kim', name: 'kim_x' },
+    });
+    const [linked] = await db.sql`SELECT creator_id, status FROM leads WHERE id = ${leadId}`;
+    expect(linked).toEqual({ creator_id: creatorId, status: 'signed_up' });
+    const data = await exportCreator(app, sealing, { userId, now: NOW });
+    expect(data).toMatchObject({
+      ...{ form: null, invitedAtAnotherAddress: true, messages: { fromUs: [], fromYou: [] } },
+    });
+    expect(JSON.stringify(data)).not.toMatch(/leo/i);
+  });
+
+  it('has their sales and payouts, and of whom they invited only how many and how much', async () => {
+    // Later than the database's clock, by which the ledger's lines are written.
+    const now = new Date('2027-03-10T12:00:00Z');
+    const cutoff = new Date('2027-03-01T00:00:00Z');
+    const book = books(() => db.sql, now);
+    const { by: bo, sales } = await book.paidStreamer();
+    const boost = await book.boost(await book.sale(bo, 20), 1);
+    const recruit = await book.streamer(bo);
+    const theirs = await book.sale(recruit, 50);
+    await book.checked(recruit, 'passed', { at: new Date('2027-02-20T00:00:00Z') });
+    await insert('payout_batches', { period: '2027-02-01', status: 'draft', cutoff_at: cutoff });
+    // That somebody they invited became active is about that streamer.
+    await insert('funnel_events', {
+      ...{ subject_id: bo.creatorId, event: 'referral.first_recruit_activated' },
+      ...{ occurred_at: day(-49), source: 'test' },
+    });
+    const data = await exportCreator(app, sealing, { userId: bo.userId, now });
+    expect(data?.money.sales).toHaveLength(5);
+    expect(data?.money.sales[0]).toEqual({
+      ...{ on: '2027-02-18', game: 'Horror game', what: 'sale', about: 'sale' },
+      ...{ amount: '7.62', state: 'cleared' },
+    });
+    expect(data?.money.sales.at(-1)).toMatchObject({ what: 'boost', amount: '5.08' });
+    expect(data?.money.payouts).toMatchObject([
+      { month: expect.stringMatching(/^\d{4}-\d{2}$/), amount: '22.86', status: 'paid' },
+    ]);
+    expect(data?.money.fromInvited).toEqual({
+      ...{ pending: '0.00', cleared: '0.05', held: '0.00', paid: '0.00', asOf: cutoff },
+    });
+    expect(data?.invited).toEqual({ signedUp: 1, active: 0 });
+    expect(data?.milestones.map(({ what }) => what)).not.toContain(
+      'referral.first_recruit_activated',
+    );
+    // Neither who bought, nor by which order, nor anything of the streamer they invited.
+    const text = JSON.stringify(data);
+    const orders = [...sales, theirs].flatMap((one) => [one.orderId, one.buyerUserId]);
+    for (const kept of [...orders, boost, recruit.creatorId, recruit.code]) {
       expect(text).not.toContain(kept);
     }
   });

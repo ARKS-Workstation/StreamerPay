@@ -5,7 +5,7 @@ import { seedPayoutProfile, type SeededStreamer } from './fixtures';
 import { decideQueueItem, openQueueItems, readUpTo } from './founder-queue';
 import { QUEUE_KINDS } from './queue-kinds';
 import { checkReferral, checkReferrals, checkReferralsOf } from './referral-checks';
-import { atOnce, payOut, recordReferralVoid } from './test-helpers';
+import { atOnce, leftAndCameBack, payOut, recordReferralVoid } from './test-helpers';
 import { useSales } from './test-sales';
 
 const DAY = 86_400_000;
@@ -130,6 +130,16 @@ describe('the referral identity check', () => {
       expect((await items()).map(([kind]) => kind)).toEqual([
         ...['fraud_flag', 'fraud_flag', 'identity_check'],
       ]);
+    });
+
+    it('or on an account that one of them deleted, and came back (30.7)', async () => {
+      const [cardFingerprint, deviceHash, address] = [`fp_${hash()}`, hash(), hash()];
+      const ip = [{ hash: address, keyVersion: 1 }];
+      await buys(leo, { cardFingerprint, deviceHash, ip });
+      await leftAndCameBack(sales.sql, leo);
+      await buys(maya, { cardFingerprint, deviceHash, ip, game: 'cozy' });
+      const { result, matches } = (await check()) ?? {};
+      expect([result, matches?.toSorted()]).toEqual(['hard', ['card', 'device', 'ip']]);
     });
 
     it('but two accounts under different keys say nothing, so the share goes on waiting', async () => {

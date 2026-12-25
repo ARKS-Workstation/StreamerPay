@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
+import { simplifiedAddress } from './accounts';
 import {
   acceptFewBuyers,
   type Balances,
@@ -679,6 +680,11 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
   const book = books(() => db.sql, NOW);
   const payable = (who: Streamer, cutoff = NOW, options?: Parameters<typeof payableLines>[3]) =>
     payableLines(db.sql, who.creatorId, cutoff, options);
+  const of = async (who: Streamer) => {
+    const { firstPayout, ...rest } = await balances(db.sql, who.creatorId, NOW);
+    void firstPayout;
+    return rest;
+  };
   const rollsOver = { amountCents: 0n, lines: [] };
   /** A first payout that has its 3 different buyers. */
   const FIRST = { buyers: 3, byHand: false };
@@ -742,6 +748,17 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     });
     await book.release({ orderId: risky.orderId }, 'radar_elevated');
     expect(await payable(maya)).toMatchObject({ amountCents: 8000n });
+  });
+
+  it('two spellings of one address are one buyer, whatever number of accounts they made', async () => {
+    const maya = await book.streamer();
+    for (const email of ['ed@tags.test', 'ed+a@tags.test', 'ed+b@tags.test']) {
+      await book.sale(maya, 40, { cents: 2000n, buyer: { email } });
+    }
+    expect(await payable(maya)).toMatchObject({ ...rollsOver, firstPayout: { buyers: 1 } });
+    await book.sale(maya, 40, { cents: 2000n, buyer: { email: 'may@tags.test' } });
+    await book.sale(maya, 40, { cents: 2000n, buyer: { email: 'kai+a@tags.test' } });
+    expect(await payable(maya)).toMatchObject({ amountCents: 10_000n, firstPayout: { buyers: 3 } });
   });
 
   it('AT-19: after the first payout, $49.99 is not paid and $50.00 is', async () => {
@@ -878,6 +895,92 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     await recordReferralVoid(db.sql, maya.creatorId);
     // It goes to the platform within the hour, and a batch may be drafted before that.
     expect(await stands()).toEqual({ state: 'held', reason: 'referral_check' });
+  });
+
+  describe('to somebody who has left (Creator Terms 30)', () => {
+    /** As `closing.ts` does it. The ledger's lines are stored on the database's clock, so this is too. */
+    const close = async ({ creatorId }: Streamer) => {
+      await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${creatorId}`;
+      await db.sql`
+        INSERT INTO creator_closures (creator_id, closed_at, cause)
+        VALUES (${creatorId}, clock_timestamp(), 'asked')
+      `;
+    };
+    /** They sign in again, on another account of theirs. Its ID. */
+    const signIn = async ({ creatorId, userId }: Streamer) => {
+      const email = `${randomUUID()}@back.test`;
+      const [user] = await db.sql<{ id: string }[]>`
+        INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+      `;
+      const id = user?.id ?? '';
+      await db.sql`UPDATE creators SET status = 'active', user_id = ${id} WHERE id = ${creatorId}`;
+      await db.sql`
+        UPDATE creator_closures SET reopened_at = clock_timestamp(), closed_user_id = ${userId}
+        WHERE creator_id = ${creatorId}
+      `;
+      return id;
+    };
+    const agree = (userId: string) => db.sql`
+      INSERT INTO terms_acceptances (user_id, document, version, accepted_at)
+      VALUES (${userId}, 'creator', '1.0', now())
+    `;
+
+    it('the check of somebody they invited does not hold up the rest, and a share that passes it follows (30.5 (a))', async () => {
+      const { by } = await book.paidStreamer();
+      const recruit = await book.streamer(by);
+      // One sale, and no payout details to compare: nobody can say when that check will pass.
+      await book.sale(recruit, 40);
+      const own = await book.sale(by, 40, { cents: 60n });
+      await close(by);
+      for (const days of [0, 31, 3650]) {
+        const { amountCents, lines } = await payable(by, daysAgo(-days));
+        expect({ amountCents, lines: lines.map(({ id }) => id) }).toEqual({
+          ...{ amountCents: 60n, lines: [own.commission] },
+        });
+      }
+      await payOut(db.sql, by.creatorId, [own.commission]);
+      expect(await payable(by)).toMatchObject(rollsOver);
+      expect(await of(by)).toMatchObject({ heldCents: 5n, clearedCents: 0n });
+      await book.checked(recruit, 'passed');
+      expect(await payable(by)).toMatchObject({ amountCents: 5n, minimumCents: 1n });
+    });
+
+    it('signing in alone does not stop the last payout, and agreeing to the terms does (30.7)', async () => {
+      const { by } = await book.paidStreamer();
+      await book.sale(by, 40, { cents: 60n });
+      await close(by);
+      const userId = await signIn(by);
+      expect(await payable(by)).toMatchObject({ amountCents: 60n, minimumCents: 1n });
+      await agree(userId);
+      expect(await payable(by)).toMatchObject({ ...rollsOver, minimumCents: 5000n });
+
+      // The same for a first payout, which a founder then checks by hand.
+      const maya = await book.streamer();
+      await book.sale(maya, 31, { cents: 9n });
+      const accept = () =>
+        db.sql.begin((tx) =>
+          acceptFewBuyers(tx, { creatorId: maya.creatorId, founderId: randomUUID(), now: NOW }),
+        );
+      expect(await accept()).toBe('too_early');
+      await close(maya);
+      await signIn(maya);
+      expect(await accept()).toBe('accepted');
+      expect(await payable(maya)).toMatchObject({ amountCents: 9n });
+    });
+
+    it('a refund after their last payout is asked back only from what they earn once they return (T23, 30.6)', async () => {
+      const { by, sales, paidCents } = await book.paidStreamer();
+      const [one] = sales;
+      if (!one) throw new Error('no sales');
+      await close(by);
+      await book.refund(one);
+      // Nothing is asked of somebody who stays away (17.6).
+      expect(await payable(by)).toMatchObject({ ...rollsOver, clearedCents: -762n });
+      await agree(await signIn(by));
+      await book.sale(by, 40, { cents: 6000n });
+      expect(await payable(by)).toMatchObject({ amountCents: 6000n - 762n });
+      expect(await of(by)).toEqual(money({ clearedCents: 6000n - 762n, paidCents }));
+    });
   });
 
   describe('without 3 different buyers (Creator Terms 14.7)', () => {
@@ -1116,6 +1219,9 @@ describe('one buyer or two, in SQL (P30)', () => {
     // Whoever deletes an account and comes back with the same address is the same buyer.
     await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${first.buyerUserId}`;
     orders.push(await seedOrder(db.sql, { buyer: { email: maya ?? '' }, game: 'szr' }));
+    // Two accounts that `makeAccountAt` kept apart, since a tag may be somebody else's mailbox.
+    orders.push(await seedOrder(db.sql, { buyer: { email: 'kim@tags.test' } }));
+    orders.push(await seedOrder(db.sql, { buyer: { email: 'kim+x@tags.test' } }));
 
     const pairs = await db.sql<
       {
@@ -1125,7 +1231,7 @@ describe('one buyer or two, in SQL (P30)', () => {
       }[]
     >`
       WITH bought AS (
-        SELECT o.*, json_build_object('accountId', u.id, 'email', u.email_normalized,
+        SELECT o.*, json_build_object('accountId', u.id, 'email', ${simplifiedAddress(db.sql, 'u')},
           'cardFingerprint', o.card_fingerprint, 'deviceHash', o.device_id) AS traits
         FROM orders o JOIN users u ON u.id = o.buyer_user_id
         WHERE o.id IN ${db.sql(orders.map(({ orderId }) => orderId))}
@@ -1133,11 +1239,13 @@ describe('one buyer or two, in SQL (P30)', () => {
       SELECT ${sameBuyer(db.sql, 'one', 'other')} AS same, one.traits AS a, other.traits AS b
       FROM bought one CROSS JOIN bought other
     `;
-    expect(pairs).toHaveLength(36);
+    expect(pairs).toHaveLength(64);
     for (const { same, a, b } of pairs) expect(same).toBe(domain.sameBuyer(a, b));
     // Itself, and three others: her second game, and by the card, the device and the address.
     const herself = pairs.filter(({ a, same }) => a.accountId === first.buyerUserId && same);
     expect(herself.length).toBeGreaterThan(6);
     expect(pairs.some(({ same }) => !same)).toBe(true);
+    const kims = pairs.filter(({ a, b, same }) => a.email === 'kim@tags.test' && same && a !== b);
+    expect(new Set(kims.map(({ b }) => b.accountId)).size).toBe(2);
   });
 });

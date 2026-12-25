@@ -1,6 +1,7 @@
 import { OWN_PURCHASE, TYPED_FAR } from '@sp/config';
 import type postgres from 'postgres';
 
+import { accountsOfCreators } from './accounts';
 import type { ATTRIBUTION_REASONS, ATTRIBUTIONS } from './schema/commerce';
 
 /** Whose sale a paid order is (plan 6.2). */
@@ -44,8 +45,9 @@ export async function attributeOrder(
     SELECT o.price_cents = 0 AS free, c.id IS NOT NULL AS coded,
       o.buyer_user_id = c.user_id AS account,
       EXISTS (
-        SELECT FROM orders own
-        WHERE own.buyer_user_id = c.user_id AND own.id <> o.id
+        SELECT FROM orders own JOIN ${accountsOfCreators(tx)} theirs
+          ON theirs.user_id = own.buyer_user_id
+        WHERE theirs.creator_id = c.id AND own.id <> o.id
           AND own.card_fingerprint = o.card_fingerprint
           AND own.created_at >= o.paid_at - make_interval(months => ${OWN_PURCHASE.cardMonths})
       ) AS card,

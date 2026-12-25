@@ -26,6 +26,9 @@ export const accountNotices = pgTable('account_notices', {
   subject: text('subject').notNull(),
   body: text('body').notNull(),
   messageId: uuid('message_id').references(() => messages.id, { onDelete: 'set null' }),
+  /** 0260: how that email went, once its record was deleted with the account. */
+  emailedAt: at('emailed_at'),
+  undelivered: boolean('undelivered').notNull().default(false),
   /** When their dashboard first showed it, and when they opened it there. */
   shownAt: at('shown_at'),
   readAt: at('read_at'),

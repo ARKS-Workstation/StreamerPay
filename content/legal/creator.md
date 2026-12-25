@@ -481,7 +481,7 @@ summary: The agreement between you and us when you promote our games with your c
 - (b) we do not charge interest or a fee;
 - (c) we do not take money from your bank account or send you a bill.
 
-**17.6** If nobody buys with your Code any more, or you close your account, while your balance is below zero, you owe us nothing. The only exception is money that you got through fraud (clause 27.11).
+**17.6** If nobody buys with your Code any more, or you close your account, while your balance is below zero, you owe us nothing. The only exception is money that you got through fraud (clause 27.11). If you come back later, it comes off what you earn then (clause 30.7).
 
 ## 18. Your taxes
 
@@ -712,6 +712,7 @@ summary: The agreement between you and us when you promote our games with your c
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | The card processor rates a payment as higher risk                                                         | The Commission, alert and boost for that sale     | When the sale would clear, if there is no dispute or fraud warning. This is automatic                                                           |
 | Part of a payment was refunded or disputed                                                                | The money from that sale                          | When we have worked out the right share (clause 12.2), within the times in clause 27.12                                                         |
+| A payment is being refunded in full, and the money is still on its way                                    | The money from that sale                          | When the Buyer has the money and your Commission is reversed (clause 12.1), or when the refund fails. This is automatic                         |
 | More than 1% of your sales in the last 90 days were disputed, and at least 3 of them                      | Your payouts                                      | When the rate is back at 1% or below, or when our review finds nothing wrong, whichever comes first. Clause 27.12 sets the times for the review |
 | A card network says that a payment was probably made with a stolen card, and our refund came back         | The Commission, alert and boost for that sale     | When the money went back after all, when we won a dispute about it, or when a person has decided, within the times in clause 27.12              |
 | Signs that these terms were broken, such as sales pointing to a coupon site, false sales or fake accounts | The sales in question or, if needed, your payouts | When our review is finished, within the times in clause 27.12                                                                                   |
@@ -827,9 +828,9 @@ summary: The agreement between you and us when you promote our games with your c
 - (c) If you have never been paid before, we check your sales by hand instead of requiring 3 Different Buyers.
 - (d) You need valid payout details. If you have not saved any, do it before you close. If you forget, write to us. The money stays on record under the ID of your Twitch or Google account, and we ask you to show that this account is yours.
 
-**30.6** If a sale is refunded after your final payout, that is our cost.
+**30.6** If a sale is refunded after your final payout, that is our cost. If you come back (clause 30.7), it comes off what you earn after that, as clause 17.5 says.
 
-**30.7** You can come back. If you closed your account yourself, sign in again with the same Twitch or Google account and press "I agree" to the terms that apply then. You get back your Code, your page name, any balance we have not paid yet and the streamers you invited. Your launch boosts go on where they stopped (clause 10.8). What we deleted stays deleted. If you do not press "I agree" within 90 days, your account closes again under this section, not under clause 1.8. If we closed your account, write to us if you want to come back.
+**30.7** You can come back. If you closed your account yourself, sign in again with the same Twitch or Google account and press "I agree" to the terms that apply then. You get back your Code, your page name, any balance we have not paid yet and the streamers you invited. Your launch boosts go on where they stopped (clause 10.8). So do a warning, an announced closing and a review (section 27), and their days count from our first notice. What we deleted stays deleted. If you do not press "I agree" within 90 days, your account closes again under this section, not under clause 1.8. If we closed your account, write to us if you want to come back.
 
 **30.8** Closing your Creator account is not the same as deleting your whole StreamerPay account. If you bought Games with the same email address, you keep them when you close only the Creator side. If you delete the whole account, section 21 of the Buyer Terms says what happens to your Games.
 

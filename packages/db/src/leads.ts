@@ -10,6 +10,7 @@ import {
   readLeadFile,
   type CheckedLead,
   type DateOrder,
+  type Keyring,
   type KnownAddresses,
   type LeadColumn,
   type LeadDecision,
@@ -19,6 +20,7 @@ import {
 import type postgres from 'postgres';
 
 import { writeAudit } from './audit';
+import { addressesThatLeft } from './left-leads';
 import { LEAD_STATUSES } from './schema/messages';
 
 /**
@@ -26,15 +28,20 @@ import { LEAD_STATUSES } from './schema/messages';
  * addresses, and the import itself.
  */
 
-/** Which of these normalized addresses are already a lead, a creator's account or suppressed. */
+/**
+ * Which of these normalized addresses are already a lead, a creator's account or suppressed, and, with
+ * `keys`, which are of somebody who deleted their account.
+ */
 export async function knownAddresses(
   sql: postgres.Sql,
   normalized: readonly string[],
+  keys: Keyring | null,
 ): Promise<KnownAddresses> {
   if (normalized.length === 0) {
-    return { leads: new Set(), creators: new Set(), suppressed: new Set() };
+    return { leads: new Set(), creators: new Set(), left: new Set(), suppressed: new Set() };
   }
   const list = [...normalized];
+  const left = keys ? await addressesThatLeft(sql, keys, list) : new Set<string>();
   const [leads, creators, suppressed] = await Promise.all([
     sql<{ email_normalized: string }[]>`
       SELECT email_normalized FROM leads WHERE email_normalized = ANY(${list}::text[])
@@ -49,7 +56,7 @@ export async function knownAddresses(
   ]);
   const set = (rows: { email_normalized: string }[]) =>
     new Set(rows.map((r) => r.email_normalized));
-  return { leads: set(leads), creators: set(creators), suppressed: set(suppressed) };
+  return { leads: set(leads), creators: set(creators), left, suppressed: set(suppressed) };
 }
 
 /** A lead to store: its checked row and whether its domain's mail check passed. */
@@ -208,13 +215,15 @@ export async function previewLeadImport(
     budget?: MailBudget;
     /** The most rows a file may have (the console's limit); none for the script. */
     maxRows?: number;
+    /** What the addresses of those who left are hashed with. Without it they count as new. */
+    keys?: Keyring | null;
   },
   check: MailCheck,
 ): Promise<LeadImportPreview> {
   const order = input.dateOrder ?? 'iso';
   const { header, mapping, rows } = readLeadFile(input.text, input.overrides ?? {}, input.maxRows);
   // What the database knows first, so no mail is checked for an address that is not new.
-  const known = await knownAddresses(sql, addressesToLookUp(rows, order));
+  const known = await knownAddresses(sql, addressesToLookUp(rows, order), input.keys ?? null);
   const domains = domainsToCheck(rows, known, order);
   const { mail, checked, skipped } = await mailOf(domains, check, {
     ...(input.mail ? { given: input.mail } : {}),

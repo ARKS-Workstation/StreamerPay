@@ -265,6 +265,12 @@ export const hashBankFile = (keyring: Keyring, content: string): KeyedHash =>
 export const bankFileMatches = (keyring: Keyring, content: string, stored: KeyedHash): boolean =>
   matchesWith(keyring, 'bank_file', content, stored);
 
+/** A simplified address (`normalizeEmail`) that we may no longer keep, and have to know again. */
+export const hashAddress = (keyring: Keyring, address: string): KeyedHash =>
+  hashWith(keyring, 'address', address);
+export const addressHashCandidates = (keyring: Keyring, address: string): KeyedHash[] =>
+  candidatesWith(keyring, 'address', address);
+
 /**
  * The network that counts as one client, for a per-IP rate limit and for `hashIp`: an IPv4 address on its
  * own, an IPv6 address by its /64. Any ordinary IPv6 host can use every address in its /64, so counting each

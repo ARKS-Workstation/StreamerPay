@@ -8,6 +8,7 @@ import {
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
+import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +17,7 @@ import { LEAD_ROWS_LIMIT, leadImportRoutes, type PreviewAnswer } from './lib/lea
 
 const ORIGIN = 'https://streamerpay.example';
 const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };
+const KEYS = parseKeyring(generateKeyEntry(1), { min: 32, max: 64 }, 'ACCOUNT_HASH_KEYS');
 const FIXTURE = readFileSync(
   new URL('../../tools/leads-import/fixtures/leads.csv', import.meta.url),
   'utf8',
@@ -58,6 +60,7 @@ describe('lead import routes (plan 11.1, 14.2)', () => {
       env: { TRUSTED_PROXY_HEADER: undefined },
       clock: () => NOW,
       mail,
+      keys: () => KEYS,
     }));
   const post = (path: string, body: unknown, cookie = founderCookie) =>
     new Request(`${ORIGIN}${path}`, {

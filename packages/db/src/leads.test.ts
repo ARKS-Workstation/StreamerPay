@@ -3,8 +3,16 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { CsvError, LeadImportError, type MailDomain } from '@sp/domain';
+import {
+  CsvError,
+  generateKeyEntry,
+  LeadImportError,
+  parseKeyring,
+  type Keyring,
+  type MailDomain,
+} from '@sp/domain';
 
+import { closeAccount } from './closing';
 import {
   findLeads,
   getLead,
@@ -16,7 +24,8 @@ import {
   type MailCheck,
   type NewLead,
 } from './leads';
-import { seedCreator, useMigratedDatabase } from './test-helpers';
+import { forgetLeftLeads, hashLeftLeads } from './left-leads';
+import { seedCreator, tablesHolding, useMigratedDatabase } from './test-helpers';
 
 describe('importing leads (plan 11.1, T28)', () => {
   const db = useMigratedDatabase();
@@ -53,16 +62,13 @@ describe('importing leads (plan 11.1, T28)', () => {
 
   it('knows which addresses are creators and suppressed, and later which are leads', async () => {
     const asked = ['mayaplays@example.com', 'gone@example.com', 'fresh@example.com'];
-    expect(await knownAddresses(app, asked)).toEqual({
-      leads: new Set(),
+    const none = { leads: new Set(), creators: new Set(), left: new Set(), suppressed: new Set() };
+    expect(await knownAddresses(app, asked, null)).toEqual({
+      ...none,
       creators: new Set(['mayaplays@example.com']),
       suppressed: new Set(['gone@example.com']),
     });
-    expect(await knownAddresses(app, [])).toEqual({
-      leads: new Set(),
-      creators: new Set(),
-      suppressed: new Set(),
-    });
+    expect(await knownAddresses(app, [], null)).toEqual(none);
   });
 
   it('stores each lead with one lead.imported event and audits the batch, once', async () => {
@@ -123,9 +129,46 @@ describe('importing leads (plan 11.1, T28)', () => {
     expect(
       (await db.sql`SELECT 1 FROM audit_log WHERE entity = ${`lead_import:${again.id}`}`).length,
     ).toBe(0);
-    expect((await knownAddresses(app, ['ann@example.com'])).leads).toEqual(
+    expect((await knownAddresses(app, ['ann@example.com'], null)).leads).toEqual(
       new Set(['ann@example.com']),
     );
+  });
+
+  it('does not take somebody for new who joined and deleted their account (policy 23.2)', async () => {
+    const ring = (version: number) =>
+      parseKeyring(
+        [version, 1].map((v) => generateKeyEntry(v)).join(','),
+        { min: 32, max: 64 },
+        'ACCOUNT_HASH_KEYS',
+      );
+    const keys = ring(2);
+    const { userId, creatorId } = await seedCreator(db.sql, 'was_here');
+    await importLeads(app, [lead('was_here@example.com')], {
+      ...{ id: randomUUID(), actor: 'system:leads-import', file: 'leads.csv', now },
+    });
+    await db.sql`
+      UPDATE leads SET creator_id = ${creatorId}, status = 'signed_up'
+      WHERE email_normalized = 'was_here@example.com'
+    `;
+    await closeAccount(app, { userId, scope: 'account', now });
+    const outcomes = async (input: { keys: Keyring | null }) => {
+      const text = 'Email\nWas_Here+again@example.com\nnew@example.com\n';
+      const { decisions } = await previewLeadImport(app, { text, ...input }, mail);
+      return decisions.map(({ outcome }) => outcome);
+    };
+    // At once, before the worker has hashed the address, and after that.
+    expect(await outcomes({ keys })).toEqual(['left', 'new']);
+    expect(await hashLeftLeads(app, keys)).toBe(1);
+    expect(await hashLeftLeads(app, keys)).toBe(0);
+    expect(await tablesHolding(db.sql, ['was_here@example.com'])).toEqual([]);
+    expect(await outcomes({ keys })).toEqual(['left', 'new']);
+    // Nobody can tell without the key.
+    expect(await outcomes({ keys: ring(3) })).toEqual(['new', 'new']);
+    expect(await outcomes({ keys: null })).toEqual(['new', 'new']);
+    const old = { before: new Date(now.getTime() + 1), limit: 10 };
+    expect(await forgetLeftLeads(app, { ...old, before: now })).toBe(0);
+    expect(await forgetLeftLeads(app, old)).toBe(1);
+    expect(await outcomes({ keys })).toEqual(['new', 'new']);
   });
 
   const mail: MailCheck = Object.assign(

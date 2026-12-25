@@ -16,6 +16,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountAt } from './accounts';
 import { openQueueItem } from './founder-queue';
 import { keptAccounts } from './kept-accounts';
 import type { TransactionalQueue } from './messages';
@@ -93,9 +94,13 @@ interface Sender {
 }
 
 /**
- * Who an address belongs to: the account it signs in with, the lead it was imported as, or an
- * account that is closed and whose address we have kept. Any other closed account is nobody's: a
- * reply from there is a stranger's again.
+ * Who an address belongs to: the account whose mailbox it is, an account that is closed and whose
+ * address we have kept, or the lead it was imported as. Any other closed account is nobody's: a reply
+ * from there is a stranger's again.
+ *
+ * A lead whose invitation led to an account at another address stays the lead here. Mostly that is one
+ * person, but whoever they forwarded the invitation to could have pressed its button, and what a
+ * streamer earns is only for the address that they sign in with.
  */
 async function senderOf(sql: postgres.Sql, sender: string): Promise<Sender> {
   const nobody: Sender = { leadId: null, creatorId: null, waits: false };
@@ -105,15 +110,12 @@ async function senderOf(sql: postgres.Sql, sender: string): Promise<Sender> {
   } catch {
     return nobody;
   }
-  // A lead who signed up with another address is the creator they became.
-  const [creator] = await sql<{ id: string }[]>`
-    SELECT c.id FROM creators c JOIN users u ON u.id = c.user_id
-    WHERE u.deleted_at IS NULL AND c.status <> 'closed'
-      AND (u.email_normalized = ${normalized}
-           OR c.id = (SELECT creator_id FROM leads WHERE email_normalized = ${normalized}))
-    ORDER BY u.email_normalized = ${normalized} DESC
-    LIMIT 1
-  `;
+  const account = await accountAt(sql, sender);
+  const [creator] = account
+    ? await sql<{ id: string }[]>`
+        SELECT id FROM creators WHERE user_id = ${account.id} AND status <> 'closed'
+      `
+    : [];
   if (creator) return { ...nobody, creatorId: creator.id };
   // Before what an old form says of them: money comes before an invitation.
   const kept = await keptAccounts(sql, sender);

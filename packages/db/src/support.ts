@@ -1,7 +1,6 @@
 import {
   isUuid,
   newSupportReference,
-  normalizeEmail,
   open,
   seal,
   supportReferenceIn,
@@ -16,6 +15,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountKeys } from './accounts';
 import { openQueueItem } from './founder-queue';
 import type { ReplyWords } from './reply-record';
 import type { SUPPORT_STATUSES } from './schema/monitoring';
@@ -445,15 +445,15 @@ async function threadOfEmail(
 ): Promise<{ id: string; userId: string } | null> {
   const reference = supportReferenceIn(email.words.subject);
   if (!reference || email.senderCheck === 'fail') return null;
-  let address: string;
+  let keys: string[];
   try {
-    address = normalizeEmail(email.sender);
+    keys = accountKeys(email.sender);
   } catch {
     return null;
   }
   const [thread] = await sql<{ id: string; userId: string }[]>`
     SELECT t.id, u.id AS "userId" FROM support_threads t JOIN users u ON u.id = t.buyer_user_id
-    WHERE t.reference = ${reference} AND u.deleted_at IS NULL AND u.email_normalized = ${address}
+    WHERE t.reference = ${reference} AND u.deleted_at IS NULL AND u.email_normalized = ANY (${keys})
   `;
   return thread ?? null;
 }
@@ -466,22 +466,25 @@ async function threadOfEmail(
  */
 async function buyerOfEmail(sql: Sql, email: SupportEmail): Promise<string | null> {
   if (email.senderCheck === 'fail') return null;
-  let address: string;
+  let keys: [written: string, simplified: string];
   try {
-    address = normalizeEmail(email.sender);
+    keys = accountKeys(email.sender);
   } catch {
     return null;
   }
+  const [written, simplified] = keys;
   const [user] = await sql<{ id: string }[]>`
-    SELECT u.id FROM users u
-    WHERE u.deleted_at IS NULL AND u.email_normalized = ${address}
-      AND (
-        NOT EXISTS (SELECT FROM creators c WHERE c.user_id = u.id AND c.status <> 'closed')
-        AND NOT EXISTS (SELECT FROM leads l WHERE l.email_normalized = ${address})
-        OR EXISTS (
-          SELECT FROM licence_cases k JOIN entitlements e ON e.id = k.entitlement_id
-          WHERE e.user_id = u.id AND k.ended_at IS NULL
-        )
+    SELECT u.id FROM (
+      -- Their own, where the address without its tag is another person's.
+      SELECT id FROM users WHERE email_normalized = ANY (${keys}) AND deleted_at IS NULL
+      ORDER BY email = ${written} DESC LIMIT 1
+    ) u
+    WHERE
+      NOT EXISTS (SELECT FROM creators c WHERE c.user_id = u.id AND c.status <> 'closed')
+      AND NOT EXISTS (SELECT FROM leads l WHERE l.email_normalized = ${simplified})
+      OR EXISTS (
+        SELECT FROM licence_cases k JOIN entitlements e ON e.id = k.entitlement_id
+        WHERE e.user_id = u.id AND k.ended_at IS NULL
       )
   `;
   return user?.id ?? null;

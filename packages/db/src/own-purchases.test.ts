@@ -9,7 +9,7 @@ import {
   type SeededStreamer,
 } from './fixtures';
 import { findOwnPurchases, foundOwnPurchase } from './own-purchases';
-import { atOnce, payOut } from './test-helpers';
+import { atOnce, leftAndCameBack, payOut } from './test-helpers';
 import { useSales } from './test-sales';
 
 /** A sale that turns out later to be the streamer's own purchase (plan 13; Creator Terms 8.3). */
@@ -103,6 +103,15 @@ describe('own purchases that are found later', () => {
       expect(await of(tooOld)).toEqual(['credited']);
       expect(await of(still)).toEqual(['self_purchase', 'card']);
       expect(await of(buyers)).toEqual(['credited']);
+    });
+
+    it('also on an account that they have deleted since, if they came back (30.7)', async () => {
+      const cardFingerprint = `fp_${randomUUID()}`;
+      const order = await sales.sale({ code: maya.code, cardFingerprint });
+      await buys({ cardFingerprint, game: 'cozy' });
+      await leftAndCameBack(sales.sql, maya);
+      expect(await find()).toBe(1);
+      expect(await of(order)).toEqual(['self_purchase', 'card']);
     });
   });
 

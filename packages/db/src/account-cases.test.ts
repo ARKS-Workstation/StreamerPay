@@ -24,7 +24,7 @@ import { usableCodes } from './codes';
 import { decideQueueItem, getQueueItem, liveEvidence, openQueueItems } from './founder-queue';
 import { placeHold, releaseHold } from './holds';
 import { markMessageSending, type TransactionalQueue } from './messages';
-import { creatorNotices } from './notices';
+import { creatorNotices, markNoticesSeen } from './notices';
 import { QUEUE_KINDS, type QueueDecision } from './queue-kinds';
 import { createSessionStore } from './sessions';
 import { ClosedAccountError, signInCreator, type PlatformSignIn } from './sign-in';
@@ -543,9 +543,102 @@ describe('cases about an account', () => {
       await refused(letCreatorReturn(app, by(day(3))), 'no_change');
       await signInCreator(app, { ...person, now: day(40) });
       expect(await status()).toBe('suspended');
-      // Its case ended with the closing.
-      await reinstate(null, 'nothing_wrong', day(41));
+      // With the case that it was suspended for, which a founder can still close it over (30.10 (b)).
+      expect(await only()).toMatchObject({ id: caseId, ended: null });
+      await refused(reinstate(null, 'nothing_wrong', day(41)), 'changed');
+      await reinstate(caseId, 'nothing_wrong', day(41));
       expect(await status()).toBe('active');
+    });
+
+    describe('or who left by themselves, and finds their case where it was (30.7)', () => {
+      /** Somebody who agreed to the terms. They leave and come back. */
+      const joins = async () => {
+        const person = signUp();
+        const made = await signInCreator(app, person);
+        creatorId = made.creatorId;
+        const agree = (id: string, now: Date) =>
+          agreeToTerms(app, { userId: id, document: 'creator', version: '1.0', now });
+        await agree(made.userId, NOW);
+        return {
+          leaves: (now: Date) => closeAccount(app, { userId: made.userId, scope: 'account', now }),
+          returns: async (now: Date) => {
+            const back = await signInCreator(app, { ...person, now });
+            expect(back).toMatchObject({ creatorId, reopened: true });
+            await agree(back.userId, now);
+          },
+        };
+      };
+
+      it('a warning goes on, and its 14 days are those from our first notice (27.5)', async () => {
+        const { leaves, returns } = await joins();
+        const caseId = await warn();
+        await mailGoes(NOW);
+        await leaves(day(13));
+        expect(await only()).toMatchObject({ ended: { outcome: 'closed' } });
+        expect(await openCaseItems(app, morning(20))).toBe(0);
+        await returns(day(14));
+        // The email that told them is gone with the account, and the day on which it went is not.
+        expect((await only()).warning?.delivery).toMatchObject({ emailedAt: NOW });
+        await refused(suspend('not_fixed', { caseId, now: day(14) }), 'too_early');
+        expect(await openCaseItems(app, morning(16))).toBe(1);
+        expect(await suspend('not_fixed', { caseId, now: day(16) })).toBe(caseId);
+        expect(await status()).toBe('suspended');
+      });
+
+      it('one that had not reached them begins when their dashboard shows it (34.8)', async () => {
+        const { leaves, returns } = await joins();
+        const caseId = await warn();
+        await leaves(day(1));
+        await returns(day(2));
+        expect((await only()).warning?.delivery).toMatchObject({
+          ...{ emailedAt: null, undelivered: true, shownAt: null },
+        });
+        const [last] = await creatorNotices(app, creatorId, day(2));
+        const seen = { newest: last?.id ?? '', read: false, now: day(2) };
+        await markNoticesSeen(app, creatorId, seen);
+        await refused(suspend('not_fixed', { caseId, now: day(16) }), 'too_early');
+        expect(await suspend('not_fixed', { caseId, now: day(17) })).toBe(caseId);
+      });
+
+      it('a closing that was announced still comes, on its day', async () => {
+        const { leaves, returns } = await joins();
+        await announce('law', NOW);
+        await mailGoes(NOW);
+        const { id } = await only();
+        await leaves(day(5));
+        await returns(day(6));
+        await refused(close(id, day(29)), 'too_early');
+        expect(await openCaseItems(app, morning(31))).toBe(1);
+        await close(id, day(31));
+        const [closure] = await db.sql`
+          SELECT cause FROM creator_closures WHERE creator_id = ${creatorId} AND reopened_at IS NULL
+        `;
+        // From now on it is for us to let them back.
+        expect(closure).toEqual({ cause: 'law' });
+      });
+
+      it('one whose review ended while they were away, too, and only once', async () => {
+        const { leaves, returns } = await joins();
+        const caseId = await suspend('fraud');
+        await leaves(day(1));
+        await confirm(caseId, day(5));
+        await returns(day(6));
+        expect(await status()).toBe('suspended');
+        await close(caseId, day(7));
+        expect(await only()).toMatchObject({ ended: { at: day(7), outcome: 'closed' } });
+        const [closure] = await db.sql`
+          SELECT cause FROM creator_closures WHERE creator_id = ${creatorId} AND reopened_at IS NULL
+        `;
+        expect(closure).toEqual({ cause: 'serious_case' });
+        // We closed it, so that is how the case ended, also once they may come back.
+        await letCreatorReturn(app, by(day(50)));
+        await returns(day(51));
+        expect(await status()).toBe('active');
+        expect(await only()).toMatchObject({ ended: { at: day(7), outcome: 'closed' } });
+        await expect(
+          app`UPDATE account_cases SET ended_at = NULL, outcome = NULL, facts = 'x' WHERE id = ${caseId}`,
+        ).rejects.toThrow('stays as it was');
+      });
     });
   });
 

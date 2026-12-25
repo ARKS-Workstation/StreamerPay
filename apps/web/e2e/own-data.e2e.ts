@@ -75,7 +75,8 @@ test('deletes the account by keyboard, once it has said what that does', async (
   await expect(dialog).toContainText('Sales so far still clear and get paid.');
   await expect(dialog).toContainText('We keep your sales and payout records');
   await expect(dialog).toContainText('your code and page name in case you come back.');
-  await expect(dialog).not.toContainText('money to settle');
+  // Only ever as a condition: whether there is any can be about the sales of somebody they invited.
+  await expect(dialog).toContainText('If there’s money to settle, we keep your email address');
   await expect(dialog).not.toContainText('Your games');
   await expectNoAxeViolations(page);
   // Enter where the focus starts deletes nothing.

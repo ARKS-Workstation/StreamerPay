@@ -7,6 +7,7 @@ import {
 import { type BuyerTraits, differentBuyers } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { simplifiedAddress } from './accounts';
 import { BUYERS_BY_HAND, type HoldReason } from './schema/ledger';
 
 /**
@@ -104,7 +105,7 @@ export async function lineStates(
   // The sales that only the rule about buyers can still keep back.
   const buyers = await sql<BuyerTraits[]>`
     WITH ${linesAt(sql, creatorId, at, 'old enough', shares)}
-    SELECT DISTINCT o.buyer_user_id AS "accountId", u.email_normalized AS email,
+    SELECT DISTINCT o.buyer_user_id AS "accountId", ${simplifiedAddress(sql, 'u')} AS email,
       o.card_fingerprint AS "cardFingerprint", o.device_id AS "deviceHash"
     FROM alone JOIN orders o ON o.id = alone.order_id JOIN users u ON u.id = o.buyer_user_id
     WHERE alone.state = 'cleared' AND alone.cents > 0
@@ -336,7 +337,9 @@ export interface PayableLines {
  * - The first one takes only sales that are 30 days old at the cutoff, from 3 different buyers (T25).
  *   A referral share counts with the sale that it comes from (Creator Terms 14.4).
  * - A closed account gets one last payout, however small, once its last sale has cleared and is 30 days
- *   old (30.5). What a hold keeps by then does not keep the rest back: it follows once it is let go.
+ *   old (30.5). What a hold keeps by then does not keep the rest back: it follows once it is let go. The
+ *   same goes for one whose owner signed in again and has not agreed to the terms: they are not back
+ *   (30.7).
  * - Nothing goes to an account whose suspension is under review, since that is a hold on all of it.
  *   Once the review is over it is paid like any other, whether it works again or not (27.10).
  *
@@ -358,13 +361,13 @@ export async function payableLines(
   const lines = cleared.map(({ id, cents }) => ({ id, amountCents: BigInt(cents) }));
   const first = firstPayout !== null;
   const clearedCents = lines.reduce((sum, { amountCents }) => sum + amountCents, 0n);
-  const [payee] = await sql<{ status: string }[]>`
-    SELECT status FROM creators WHERE id = ${creatorId}
+  const [payee] = await sql<{ left: boolean }[]>`
+    SELECT ${hasLeft(sql)} AS left FROM creators c WHERE c.id = ${creatorId}
   `;
 
   let minimumCents = BigInt(first ? terms.first_payout_min_cents : terms.payout_min_cents);
   let ready = true;
-  if (payee?.status === 'closed') {
+  if (payee?.left) {
     minimumCents = 1n;
     ready = !(await waitsForSales(sql, states, cutoff));
   }
@@ -383,6 +386,18 @@ export async function payableLines(
     minimumCents,
   };
 }
+
+/**
+ * Whether a creator `c` has left, as far as their money goes: their account is closed, or they signed in
+ * to it again and have not agreed to the terms since, without which nobody is back (Creator Terms 30.7).
+ */
+const hasLeft = (sql: Sql): Fragment => sql`(
+  c.status = 'closed' OR (
+    EXISTS (SELECT FROM creator_closures x WHERE x.creator_id = c.id AND x.reopened_at IS NOT NULL)
+    AND NOT EXISTS (
+      SELECT FROM terms_acceptances t WHERE t.user_id = c.user_id AND t.document = 'creator')
+  )
+)`;
 
 /** Whether a closed account's last payout has to wait: for a sale to clear, or to be 30 days old. */
 async function waitsForSales(sql: Sql, states: Fragment, cutoff: Date): Promise<boolean> {
@@ -428,11 +443,10 @@ async function hadReached(
 
 /**
  * Of the creators `c`, those whose first payout a founder may let go without 3 different buyers by
- * now: 90 days after their first sale cleared (Creator Terms 14.7), or once their account was closed
- * (30.5).
+ * now: 90 days after their first sale cleared (Creator Terms 14.7), or once they have left (30.5).
  */
 export const mayGoByHand = (sql: Sql, now: Date): Fragment => sql`(
-  c.status = 'closed' OR EXISTS (
+  ${hasLeft(sql)} OR EXISTS (
     SELECT FROM ledger_entries e
     WHERE e.account_type = 'creator' AND e.account_id = c.id
       AND e.line IN ('commission', 'referral')

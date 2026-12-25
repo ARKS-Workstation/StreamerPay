@@ -31,12 +31,13 @@ describe('a creator’s email choices', () => {
     await app.end({ timeout: 5 });
   });
 
-  async function creator(): Promise<{ id: string; email: string }> {
+  async function creator(
+    email = `maya.${n + 1}@gmail.com`,
+    key = `maya${n + 1}@gmail.com`,
+  ): Promise<{ id: string; email: string }> {
     n += 1;
-    const email = `maya.${n}@gmail.com`;
     const [user] = await app<{ id: string }[]>`
-      INSERT INTO users (email, email_normalized) VALUES (${email}, ${`maya${n}@gmail.com`})
-      RETURNING id
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${key}) RETURNING id
     `;
     const [row] = await app<{ id: string }[]>`
       INSERT INTO creators (user_id, handle) VALUES (${user?.id ?? ''}, ${`mail_${n}`})
@@ -94,6 +95,10 @@ describe('a creator’s email choices', () => {
     for (const email of [maya.email, maya.email.replace('@', '+tips@')]) {
       expect(await decided(email, later(29))).toEqual({ send: false, reason: 'paused' });
     }
+    // And for one who is known by their tag, since somebody else has the address without it.
+    const kim = await creator('kim+tips@tags.test', 'kim+tips@tags.test');
+    await pauseCreatorMail(app, kim.id, true, NOW);
+    expect(await decided(kim.email, later(29))).toEqual({ send: false, reason: 'paused' });
     expect(await decided(other.email, NOW)).toEqual({ send: true });
     expect(await decided(maya.email, later(30))).toEqual({ send: true });
     expect((await creatorMail(app, maya.id, later(30))).pausedUntil).toBeNull();

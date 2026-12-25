@@ -298,3 +298,36 @@ export function settledCharge(
     },
   };
 }
+
+/**
+ * Somebody deleted their streamer's account, came back to it and agreed to the terms again (Creator Terms
+ * 30.7): the rows as `closing.ts` leaves them, for tests about something else. The ID of the account
+ * that they have now; whatever they bought stays on the one before.
+ */
+export async function leftAndCameBack(
+  sql: postgres.Sql,
+  { creatorId, userId }: { creatorId: string; userId: string },
+  { left = new Date(), back = new Date() }: { left?: Date; back?: Date } = {},
+): Promise<string> {
+  const email = `${randomUUID()}@back.test`;
+  return sql.begin(async (tx) => {
+    const [user] = await tx<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+    `;
+    const id = user?.id ?? '';
+    await tx`UPDATE creators SET user_id = ${id}, status = 'active' WHERE id = ${creatorId}`;
+    await tx`
+      UPDATE users SET email = NULL, email_normalized = NULL, deleted_at = ${left}
+      WHERE id = ${userId}
+    `;
+    await tx`
+      INSERT INTO creator_closures (creator_id, closed_at, cause, reopened_at, closed_user_id)
+      VALUES (${creatorId}, ${left}, 'asked', ${back}, ${userId})
+    `;
+    await tx`
+      INSERT INTO terms_acceptances (user_id, document, version, accepted_at)
+      VALUES (${id}, 'creator', '1.0', ${back})
+    `;
+    return id;
+  });
+}
