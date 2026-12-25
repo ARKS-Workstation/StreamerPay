@@ -393,6 +393,29 @@ describe('opening an order (plan 6.1 step 3)', () => {
     expect(await open(buyer)).toEqual({ result: 'owned' });
   });
 
+  it('is agreeing to the Buyer Terms: to each version once, from the moment it is opened', async () => {
+    const buyer = await newBuyer();
+    const agreed = () => db.sql`
+      SELECT document, version, accepted_at FROM terms_acceptances
+      WHERE user_id = ${buyer} ORDER BY accepted_at
+    `;
+    // Nothing is bought, so nothing is agreed to (Buyer Terms 7.2).
+    await open(buyer, { seen: { priceCents: 1n, code: null } });
+    expect(await agreed()).toEqual([]);
+    const later = (minutes: number) => new Date(START.getTime() + minutes * 60_000);
+    await opened(buyer);
+    await opened(buyer, { at: later(1) });
+    const first = { document: 'buyer', version: '1.0', accepted_at: START };
+    expect(await agreed()).toEqual([first]);
+    // A new version is agreed to anew before the next order (22.2).
+    const legal = { ...LEGAL, buyerTerms: '1.1' };
+    await opened(buyer, { legal, at: later(2) });
+    expect(await agreed()).toEqual([
+      first,
+      { document: 'buyer', version: '1.1', accepted_at: later(2) },
+    ]);
+  });
+
   it('goes on where Stripe does not close the earlier page, and says which', async () => {
     const buyer = await newBuyer();
     const first = await opened(buyer);
