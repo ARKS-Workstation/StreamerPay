@@ -19,7 +19,7 @@ import { webSql } from './db';
 import { webPublicOrigin } from './env';
 import { errorResponse, readFormBody } from './http';
 import { requestLogger } from './log';
-import { CONTACT_PATH } from './paths';
+import { ASK_PATH, CONTACT_PATH } from './paths';
 import type { HeaderSource } from './session';
 
 /**
@@ -55,6 +55,7 @@ export const RETURN_PATH: Record<SignInReturn, string> = {
   library: LIBRARY_PATH,
   new_address: NEW_ADDRESS_PATH,
   support: CONTACT_PATH,
+  ask: ASK_PATH,
 };
 
 /** What a press of a sign-in button carries to the platform and back. */

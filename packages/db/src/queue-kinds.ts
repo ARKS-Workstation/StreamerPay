@@ -6,9 +6,11 @@ import {
   stepDay,
   SUPPORT_TOPIC_NAMES,
   THREAD_TOPICS,
+  URGENT_FOR_PERSON,
   VARIANT_HARMS,
   type Keyring,
   type ReplyCategory,
+  type UrgentForPerson,
   type VariantHarm,
   type VariantResults,
 } from '@sp/domain';
@@ -401,6 +403,13 @@ const facts = z
   .readonly();
 
 const uuid = z.uuid();
+
+const SUPPORT_FLAG: Readonly<Record<UrgentForPerson, string>> = {
+  law: 'It speaks of the law, a lawyer or an authority.',
+  safety: 'It speaks of somebody who is unwell, hurt or in danger.',
+  child: 'It speaks of a child, or may come from one.',
+  security: 'It speaks of a payment they did not make, or of somebody else in their account.',
+};
 
 const REVIEW_PATH = {
   not_working: "The game doesn't work",
@@ -1016,15 +1025,18 @@ export const QUEUE_KINDS = {
       game: evidenceLine(80).nullable(),
       /** They had written before: they answer an answer, or add to what waited. */
       again: z.boolean(),
+      /** What in the message that opened it cannot wait for the weekly review. */
+      flag: z.enum(URGENT_FOR_PERSON).nullable().default(null),
     }),
+    urgent: ({ flag }) => flag !== null,
     title: ({ topic, game, again }) =>
       `${again ? 'Wrote again: ' : ''}${
         topic === 'licence' ? 'About their licence' : SUPPORT_TOPIC_NAMES[topic]
       }${game ? `, ${game}` : ''}`,
     detail: (sources, threadId) => supportEvidence(sources, threadId),
     readUpTo: supportReadUpTo,
-    // The title has all of it.
-    show: () => [],
+    // The title has the rest.
+    show: ({ flag }) => (flag ? [{ heading: 'Why it can’t wait', text: SUPPORT_FLAG[flag] }] : []),
     decisions: {
       answer: {
         label: 'Send answer',

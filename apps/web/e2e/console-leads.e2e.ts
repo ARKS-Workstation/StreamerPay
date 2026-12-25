@@ -268,9 +268,7 @@ test('imports the channel links from old replies: found, ticked, audited', async
   await expect(tile('no_link')).toHaveText('2');
   await expect(tile('not_a_lead')).toHaveText('7');
   await expect(
-    section.getByText(
-      '2 replies without a link were not read by Claude. Claude is not set up here',
-    ),
+    section.getByText('2 replies without a link were not read by Claude. Claude stopped answering'),
   ).toBeVisible();
   const found = section.getByRole('group', { name: 'Channel links' });
   const maya = found.getByRole('checkbox', { name: `maya.plays${tag}@example.com` });

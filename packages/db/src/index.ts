@@ -1307,3 +1307,21 @@ export {
   type ReviewPath,
   type WhyNot,
 } from './refund-requests';
+export {
+  askAssistant,
+  ASSISTANT_ORDER,
+  ASSISTANT_REFUND,
+  assistantCost,
+  assistantGames,
+  assistantOrders,
+  assistantRefund,
+  assistantSpent,
+  assistantTalk,
+  endAssistantQuestion,
+  type AskedAssistant,
+  type AssistantEnd,
+  type AssistantGame,
+  type AssistantOrder,
+  type AssistantTalk,
+  type AssistantTurn,
+} from './assistant';

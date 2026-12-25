@@ -204,6 +204,45 @@
         "CREATE TRIGGER api_idempotency_answer_once BEFORE UPDATE ON public.api_idempotency FOR EACH ROW EXECUTE FUNCTION api_idempotency_answer_once()"
       ]
     },
+    "assistant_questions": {
+      "columns": [
+        "message_id uuid not null",
+        "thread_id uuid not null",
+        "asked_at timestamptz not null",
+        "outcome text",
+        "reason text",
+        "answer_id uuid",
+        "sections _text not null default '{}'::text[]",
+        "flow text",
+        "requests int2 not null default 0",
+        "cost_microcents int8 not null",
+        "ended_at timestamptz"
+      ],
+      "constraints": [
+        "assistant_questions_answer_id_fkey: FOREIGN KEY (answer_id) REFERENCES support_messages(id) ON DELETE CASCADE",
+        "assistant_questions_answer_id_key: UNIQUE (answer_id)",
+        "assistant_questions_check: CHECK (((outcome IS NULL) = (ended_at IS NULL)))",
+        "assistant_questions_check1: CHECK (((NOT (outcome IS DISTINCT FROM 'handed_over'::text)) = (reason IS NOT NULL)))",
+        "assistant_questions_check2: CHECK (((NOT (outcome IS DISTINCT FROM 'answered'::text)) = (answer_id IS NOT NULL)))",
+        "assistant_questions_check3: CHECK (((NOT (outcome IS DISTINCT FROM 'answered'::text)) OR ((flow IS NULL) AND (cardinality(sections) = 0))))",
+        "assistant_questions_cost_microcents_check: CHECK ((cost_microcents >= 0))",
+        "assistant_questions_flow_check: CHECK ((flow ~ '^[a-z_]{1,32}$'::text))",
+        "assistant_questions_message_id_fkey: FOREIGN KEY (message_id) REFERENCES support_messages(id) ON DELETE CASCADE",
+        "assistant_questions_outcome_check: CHECK ((outcome = ANY (ARRAY['answered'::text, 'handed_over'::text])))",
+        "assistant_questions_pkey: PRIMARY KEY (message_id)",
+        "assistant_questions_reason_check: CHECK ((reason = ANY (ARRAY['person'::text, 'not_covered'::text, 'unsure'::text, 'upset'::text, 'law'::text, 'safety'::text, 'child'::text, 'security'::text, 'limit'::text, 'no_answer'::text, 'unchecked'::text])))",
+        "assistant_questions_requests_check: CHECK ((requests >= 0))",
+        "assistant_questions_sections_check: CHECK ((cardinality(sections) <= 3))",
+        "assistant_questions_thread_id_fkey: FOREIGN KEY (thread_id) REFERENCES support_threads(id) ON DELETE CASCADE"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX assistant_questions_answer_id_key ON public.assistant_questions USING btree (answer_id)",
+        "CREATE INDEX assistant_questions_asked ON public.assistant_questions USING btree (asked_at)",
+        "CREATE UNIQUE INDEX assistant_questions_pkey ON public.assistant_questions USING btree (message_id)",
+        "CREATE INDEX assistant_questions_thread ON public.assistant_questions USING btree (thread_id)"
+      ],
+      "triggers": []
+    },
     "audit_log": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -3360,6 +3399,7 @@
     "sp_app INSERT answer_bank(replaces)",
     "sp_app INSERT answer_bank(topic)",
     "sp_app INSERT api_idempotency",
+    "sp_app INSERT assistant_questions",
     "sp_app INSERT audit_log",
     "sp_app INSERT badge_settings",
     "sp_app INSERT channel_checks",
@@ -3498,6 +3538,7 @@
     "sp_app SELECT alert_incidents",
     "sp_app SELECT answer_bank",
     "sp_app SELECT api_idempotency",
+    "sp_app SELECT assistant_questions",
     "sp_app SELECT audit_log",
     "sp_app SELECT badge_settings",
     "sp_app SELECT channel_checks",
@@ -3626,6 +3667,14 @@
     "sp_app UPDATE api_idempotency(key_version)",
     "sp_app UPDATE api_idempotency(response_sealed)",
     "sp_app UPDATE api_idempotency(status_code)",
+    "sp_app UPDATE assistant_questions(answer_id)",
+    "sp_app UPDATE assistant_questions(cost_microcents)",
+    "sp_app UPDATE assistant_questions(ended_at)",
+    "sp_app UPDATE assistant_questions(flow)",
+    "sp_app UPDATE assistant_questions(outcome)",
+    "sp_app UPDATE assistant_questions(reason)",
+    "sp_app UPDATE assistant_questions(requests)",
+    "sp_app UPDATE assistant_questions(sections)",
     "sp_app UPDATE badge_settings",
     "sp_app UPDATE channel_checks",
     "sp_app UPDATE channels",

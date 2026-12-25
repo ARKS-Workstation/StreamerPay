@@ -2,7 +2,8 @@
  * The help pages (design 7.3). A page has the layout of the legal texts (`legal.module.css`); here
  * is the index with its search, the table of every game's requirements, and the way to a person.
  */
-.search {
+.search,
+.offer:not(:empty) {
   margin-top: var(--sp-space-24);
 }
 

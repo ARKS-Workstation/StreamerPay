@@ -16,7 +16,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import layout from '../legal-ui/legal.module.css';
 import { CONTACT_PATH, CONTACT_SEND_PATH } from '../lib/paths';
 import type { ContactView } from '../lib/support';
+import { AssistantOffer } from './assistant';
 import styles from './help.module.css';
+import { forget, kept } from './kept-text';
 
 /** What to write, by what it is about. */
 const ASKS: Readonly<Record<SupportTopic, { label: string; help: string }>> = {
@@ -101,7 +103,7 @@ export function ContactForm({ view }: { view: ContactView }) {
   const [key] = useState(view.key);
   const [topic, setTopic] = useState<SupportTopic | ''>(view.topic ?? '');
   const [about, setAbout] = useState(view.about ?? '');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(view.chat?.text ?? '');
   /** Null until they press the box themselves: it then follows the topic. */
   const [ticked, setTicked] = useState<boolean | null>(null);
   const [missing, setMissing] = useState<{ topic?: string; text?: string }>({});
@@ -109,6 +111,11 @@ export function ContactForm({ view }: { view: ContactView }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(view.sent);
   const form = useRef<HTMLFormElement>(null);
+  // What they typed for the assistant, if it could not take it.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setText((now) => kept() || now));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   useEffect(() => {
     if (Object.keys(missing).length > 0 && form.current) focusFirstInvalid(form.current);
   }, [missing]);
@@ -137,11 +144,13 @@ export function ContactForm({ view }: { view: ContactView }) {
     setBusy(true);
     const answer = await send({
       ...{ key, topic, about: about || null, text },
-      details: details && game !== undefined,
+      ...{ details: details && game !== undefined, chat: view.chat?.id ?? null },
     });
     setBusy(false);
-    if ('reference' in answer) setSent(answer.reference);
-    else setProblem(answer);
+    if ('reference' in answer) {
+      forget();
+      setSent(answer.reference);
+    } else setProblem(answer);
   };
 
   return (
@@ -157,6 +166,9 @@ export function ContactForm({ view }: { view: ContactView }) {
           A person reads what you write and answers by email. We aim to do so within{' '}
           {view.answerDays} days.
         </p>
+        {view.chat ? null : (
+          <AssistantOffer words="Our AI assistant can often answer right away." />
+        )}
       </header>
       {view.again ? (
         <Banner
@@ -174,6 +186,7 @@ export function ContactForm({ view }: { view: ContactView }) {
         noValidate
       >
         <input type="hidden" name="key" value={key} />
+        {view.chat ? <input type="hidden" name="chat" value={view.chat.id} /> : null}
         <SelectField
           label="What is it about?"
           name="topic"
@@ -216,7 +229,7 @@ export function ContactForm({ view }: { view: ContactView }) {
           value={text}
           rows={8}
           maxLength={view.maxLength}
-          help={ask.help}
+          help={view.chat ? `${ask.help} Your chat with the assistant goes along.` : ask.help}
           onChange={(event) => {
             setText(event.target.value);
             setMissing(({ text: _, ...rest }) => rest);

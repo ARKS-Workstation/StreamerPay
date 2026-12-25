@@ -30,6 +30,7 @@ import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
 import { HORROR_MEDIA, startMockAssets } from '../e2e/support/mock-assets';
+import { MOCK_CLAUDE_KEY, startMockClaude } from '../e2e/support/mock-claude';
 import { MOCK_GOOGLE_CLIENT, startMockGoogle } from '../e2e/support/mock-google';
 import { MOCK_TURNSTILE, startMockTurnstile } from '../e2e/support/mock-turnstile';
 import { MOCK_TWITCH_CLIENT, startMockTwitch } from '../e2e/support/mock-twitch';
@@ -62,6 +63,8 @@ const turnstile = await startMockTurnstile(port + 54);
 // Stripe's (M2.2): with its key the store takes payments, on the stand-in's own page.
 const stripe = new StripeStandIn();
 const stripeOrigin = await stripe.listen(port + 55);
+// The Claude API's (M2.29), which answers the assistant on the help pages.
+const claude = await startMockClaude(port + 56);
 // The release keys of this run (M3a.15), made up here: the console's page checks what they signed.
 const releaseKeys = { current: releaseKey(), former: releaseKey() };
 
@@ -92,6 +95,7 @@ async function cleanUp(): Promise<void> {
   youtube.server.close();
   assets.server.close();
   turnstile.server.close();
+  claude.server.close();
   await stripe.close();
   if (cluster) {
     await cluster.stop();
@@ -243,6 +247,9 @@ const next = spawn(
       TURNSTILE_ORIGIN: turnstile.origin,
       STRIPE_SECRET_KEY: stripe.secretKey,
       STRIPE_API_ORIGIN: stripeOrigin,
+      // Whatever key this machine's own environment holds, no check asks the real one.
+      ANTHROPIC_API_KEY: MOCK_CLAUDE_KEY,
+      ANTHROPIC_API_ORIGIN: claude.origin,
       TRUSTED_PROXY_HEADER: E2E_IP_HEADER,
       E2E_RELEASE_KEYS: JSON.stringify({
         release: (['former', 'current'] as const).map((slot) => {

@@ -1,4 +1,5 @@
 import {
+  HAND_OVER_REASONS,
   LICENCE_BREACHES,
   LICENCE_OUTCOMES,
   SENDER_CHECKS,
@@ -243,6 +244,29 @@ export const supportMessages = pgTable('support_messages', {
     onDelete: 'set null',
   }),
   createdAt: at('created_at').notNull(),
+});
+
+/** 0201: what became of a question to the AI assistant, and what it cost. */
+export const assistantQuestions = pgTable('assistant_questions', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  askedAt: at('asked_at').notNull(),
+  /** Null while it is being answered. */
+  outcome: text('outcome', { enum: ['answered', 'handed_over'] }),
+  reason: text('reason', { enum: HAND_OVER_REASONS }),
+  answerId: uuid('answer_id')
+    .unique()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  sections: text('sections').array().notNull().default([]),
+  flow: text('flow'),
+  requests: smallint('requests').notNull().default(0),
+  /** Millionths of a cent. */
+  costMicrocents: bigint('cost_microcents', { mode: 'bigint' }).notNull(),
+  endedAt: at('ended_at'),
 });
 
 /** 0202: ending the licence of a copy, from the email that says so (Game Licence 14). */

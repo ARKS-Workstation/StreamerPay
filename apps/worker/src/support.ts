@@ -1,5 +1,5 @@
-import { SUPPORT_DAYS } from '@sp/config';
-import { supportWaiting, type Alerter } from '@sp/db';
+import { ASSISTANT, SUPPORT_DAYS } from '@sp/config';
+import { assistantSpent, supportWaiting, type Alerter } from '@sp/db';
 import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
@@ -41,6 +41,31 @@ export async function remindOfSupport(deps: SupportWaitingDeps): Promise<boolean
   return true;
 }
 
+/** Every answer of the AI assistant costs money, so it stops for the day at a limit (14.1). */
+export const ASSISTANT_LIMIT_ALERT = 'assistant_limit';
+
+/** Tells the founders, once, that the assistant has reached its limit and the form took its place. */
+export async function remindOfAssistant(deps: SupportWaitingDeps): Promise<boolean> {
+  const cents = await assistantSpent(deps.sql, (deps.clock ?? (() => new Date()))());
+  const most = ASSISTANT.centsADay.everybody;
+  if (cents < most) {
+    await deps.alerter.clear(ASSISTANT_LIMIT_ALERT);
+    return false;
+  }
+  await deps.alerter.raise({
+    key: ASSISTANT_LIMIT_ALERT,
+    title: 'The AI assistant has reached what it may cost in a day',
+    detail: {
+      spent_cents: cents,
+      limit_cents: most,
+      until:
+        'It answers again as the questions of the last 24 hours grow old. The form takes over.',
+      pause: new URL('/console/switches', deps.origin).href,
+    },
+  });
+  return true;
+}
+
 export const supportWaitingJob = (deps: SupportWaitingDeps) =>
   defineJob<Record<string, never>>({
     name: 'support-waiting',
@@ -49,5 +74,6 @@ export const supportWaitingJob = (deps: SupportWaitingDeps) =>
     retryDelaySeconds: 60,
     handler: async (_payload, { log }) => {
       if (await remindOfSupport(deps)) log.info('somebody waits long for an answer from support');
+      if (await remindOfAssistant(deps)) log.info('the assistant has reached its daily limit');
     },
   });

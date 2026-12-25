@@ -87,7 +87,7 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
   },
   support: {
     subject: `support_thread:${ORDER}`,
-    evidence: { topic: 'not_working', game: 'Horror game', again: false },
+    evidence: { topic: 'not_working', game: 'Horror game', again: false, flag: null },
   },
   failed_refund: {
     subject: `refund:${ORDER}`,
