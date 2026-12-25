@@ -236,7 +236,7 @@ await registerJobs(
     activationCheckJob({ sql, queue: mailQueue, origin }),
     nudgeTriggerJob({ sql, queue: mailQueue, origin }),
     repeatSellerJob(sql),
-    recapJob({ sql }),
+    recapJob({ sql, queue: mailQueue }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     supportWaitingJob({ sql, alerter, origin }),

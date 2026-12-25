@@ -33,6 +33,7 @@ import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
 import { nudgeNote, type NudgeWords } from './templates/nudge';
 import { PayoutPaidEmail, type SentPayout } from './templates/payout-paid';
+import { RecapEmail, type RecapPart } from './templates/recap';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
 import { RefundFailedEmail } from './templates/refund-failed';
@@ -285,6 +286,26 @@ const samplePayout: SentPayout = {
   referralCents: 635n,
   takenBackCents: -762n,
 };
+
+/** One sale, one that came later, and one on the two streams before: the three in the bar. */
+const sampleRecap: RecapPart = {
+  ...{ platform: 'twitch', name: 'Night two', nothing: null, money: 'Pending' },
+  ...{ sales: 1, cents: 762n, notes: ['1 more sale came later, through its own link.'] },
+  average: { streams: 2, sales: 0.5, cents: 381n },
+};
+
+/** What every sample of the recap has. */
+const recapSample = (origin: string) => ({
+  company: SAMPLE_COMPANY,
+  origin,
+  bar: {
+    label: '1 more Horror sale to your payout',
+    facts: ['oldest sale turns 30 days on Feb 18, 2027'],
+    ...{ cleared: 0, total: 91, clearedCents: 0n, pendingCents: 2286n, minimumCents: 2500n },
+  },
+  dashboardUrl: `${origin}/dashboard`,
+  unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+});
 
 /** What a streamer sends with their invite link; the worker takes it from the text kit. */
 const sampleInvite = (origin: string): string =>
@@ -707,6 +728,50 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
             ...{ clearedCents: 3810n, pendingCents: 762n, minimumCents: 2500n },
           }}
           detailsUrl={`${origin}/dashboard/settings/payout-details`}
+        />
+      ),
+    },
+    {
+      name: 'recap',
+      description: 'Numbers: the recap of a stream that sold something, with its averages.',
+      element: <RecapEmail {...recapSample(origin)} recaps={[sampleRecap]} links={[]} />,
+    },
+    {
+      name: 'recap-nothing',
+      description: 'Numbers: the recap of a stream without a sale, on which the link was missing.',
+      element: (
+        <RecapEmail
+          {...recapSample(origin)}
+          recaps={[
+            {
+              ...{ ...sampleRecap, name: 'Night three', sales: 0, cents: 0n, notes: [] },
+              nothing: 'No sales from this one yet. Sales can arrive for days after a stream.',
+            },
+          ]}
+          links={[
+            {
+              ...{ platform: 'twitch', title: 'Night three' },
+              text: `Get 10% off Horror with my code: ${origin}/games/horror?code=MAYA`,
+            },
+          ]}
+        />
+      ),
+    },
+    {
+      name: 'recap-several',
+      description: 'Numbers: one recap of a stream and a video of the same day.',
+      element: (
+        <RecapEmail
+          {...recapSample(origin)}
+          recaps={[
+            {
+              ...{ platform: 'youtube', name: 'Horror, part four', money: 'Pending', notes: [] },
+              nothing: 'No sales from this one yet. Sales can arrive for days after a video.',
+              ...{ sales: 0, cents: 0n, average: null },
+            },
+            sampleRecap,
+          ]}
+          links={[]}
         />
       ),
     },

@@ -219,3 +219,10 @@ export {
   type NoSale,
 } from './correction-notices';
 export { disputeHoldEndedNotice, flagsClearedNotice, limitedTierNotice } from './account-notices';
+export {
+  RecapEmail,
+  recapSubject,
+  type RecapEmailProps,
+  type RecapLink,
+  type RecapPart,
+} from './templates/recap';

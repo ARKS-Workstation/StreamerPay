@@ -1,6 +1,7 @@
 import {
   creatorContent,
   isPreLaunch,
+  streamerRecaps,
   takenOffPage,
   type ContentItem,
   type GamePicture,
@@ -17,7 +18,9 @@ import type { DashboardCreator } from './creator';
 import { dashboardGames } from './dashboard-viewer';
 import { webSql } from './db';
 import { webPublicOrigin } from './env';
+import type { MoneyReader } from './money';
 import { ownVideoPicturePath } from './own-videos';
+import { recapView, type RecapView } from './recap';
 
 /** A stream or a video as the dashboard shows it (plan 9.4, design 7.2). */
 export interface ContentRow {
@@ -42,6 +45,8 @@ export interface ContentRow {
    * where no link can be opened (10.5). Null while there is no page it could lead to.
    */
   copy: { what: 'link' | 'code'; value: string } | null;
+  /** What it brought by its recap (9.10); null without a sale by then, and where it is not shown. */
+  recap: RecapView | null;
 }
 
 /** What the rows of one creator have in common. */
@@ -60,7 +65,11 @@ export interface RowsOf {
   hasPage: boolean;
 }
 
-export function contentRow(item: ContentItem, of: RowsOf): ContentRow {
+export function contentRow(
+  item: ContentItem,
+  of: RowsOf,
+  recap: RecapView | null = null,
+): ContentRow {
   const { platform, id, at, live, link } = item;
   const game = of.games.find(({ slug }) => slug === item.game?.slug);
   const video = platform === 'youtube';
@@ -85,24 +94,36 @@ export function contentRow(item: ContentItem, of: RowsOf): ContentRow {
         : path === null
           ? null
           : { what: 'link', value: `${of.origin}${path}` },
+    recap: recap && recap.sales > 0 ? recap : null,
   };
 }
 
-/** `limit` rows of the creator's content after the first `skip`, and whether there are more. */
+/**
+ * `limit` rows of the creator's content after the first `skip`, and whether there are more. For a
+ * `reader` they have their recaps too.
+ */
 export async function contentRows(
   { creatorId, code, handle }: Pick<DashboardCreator, 'creatorId' | 'code' | 'handle'>,
-  { skip = 0, limit }: { skip?: number; limit: number },
+  { skip = 0, limit, reader = null }: { skip?: number; limit: number; reader?: MoneyReader | null },
 ): Promise<{ rows: ContentRow[]; more: boolean }> {
-  const sql = webSql();
-  const { items, more } = await creatorContent(sql, { creatorId, now: new Date(), skip, limit });
+  const [sql, now] = [webSql(), new Date()];
+  const { items, more } = await creatorContent(sql, { creatorId, now, skip, limit });
   if (items.length === 0) return { rows: [], more };
-  const [games, off] = await Promise.all([dashboardGames(), takenOffPage(sql, creatorId)]);
+  const [games, off, recaps] = await Promise.all([
+    dashboardGames(),
+    takenOffPage(sql, creatorId),
+    reader ? streamerRecaps(sql, { creatorId, now }, { ids: items.map(({ id }) => id) }) : [],
+  ]);
   const hasPage = !off.some(({ part }) => part === 'page');
   const of: RowsOf = {
     ...{ origin: webPublicOrigin(), code, handle, hasPage },
     games: games.map((game) => ({ ...game, onSale: !isPreLaunch(game) })),
   };
-  return { rows: items.map((item) => contentRow(item, of)), more };
+  const recapOf = ({ platform, id }: ContentItem) => {
+    const recap = recaps.find((one) => one.platform === platform && one.id === id);
+    return recap && reader ? recapView(recap, reader) : null;
+  };
+  return { rows: items.map((item) => contentRow(item, of, recapOf(item))), more };
 }
 
 /** The page of the list that an address asks for, the first one unless it names another. */

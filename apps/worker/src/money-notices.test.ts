@@ -1,4 +1,11 @@
-import { balances, clearSales, placeHold, releaseHold, saveCreatorMailChoice } from '@sp/db';
+import {
+  balances,
+  clearSales,
+  milestoneMoney,
+  placeHold,
+  releaseHold,
+  saveCreatorMailChoice,
+} from '@sp/db';
 import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -92,6 +99,9 @@ describe('the emails about a streamer’s money', { timeout: 30_000 }, () => {
     const { reservedCents, pendingCents } = await balances(shop.app, maya.creatorId, shop.now);
     expect([reservedCents, pendingCents]).toEqual([1270n, 762n]);
     expect(mail?.subject).toBe('First sale cleared: $12.70 is yours');
+    // The card on the dashboard has the same amount (11.7).
+    const card = { creatorId: maya.creatorId, name: 'first_sale_cleared', now: shop.now } as const;
+    expect(await milestoneMoney(shop.app, card)).toEqual({ cents: 1270n, clearsAt: null });
     expect(mail?.text).toMatch(
       /Commission, Horror game +\$7\.62\nLaunch boost +\$5\.08\nYours +\$12\.70/,
     );
