@@ -255,6 +255,13 @@ export const PAGES: readonly PageState[] = [
     buyer: true,
     until: '[data-checkout-step="closed"]',
   },
+  // Somebody who has bought the game (AT-27).
+  {
+    name: 'checkout-owned',
+    ...CHECKOUT,
+    creator: 'told',
+    until: '[data-checkout-step="owned"]',
+  },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
