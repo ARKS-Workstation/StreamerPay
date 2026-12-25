@@ -357,7 +357,7 @@ export const PAGES: readonly PageState[] = [
     name: 'console-payouts-failed',
     path: '/console/payouts/2025-04',
     founder: true,
-    opens: 'Failed: sam_in_the_dark',
+    opens: 'Failed for sam_in_the_dark',
     firstScreen: true,
   },
   { name: 'console-section', path: '/console/disputes', founder: true },
