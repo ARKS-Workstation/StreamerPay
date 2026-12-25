@@ -3,13 +3,13 @@ import { LIBRARY_PATH } from '@sp/domain';
 import { ButtonLink } from '@sp/ui/components';
 
 import styles from './checkout.module.css';
-import { TheirEmail, UseAnotherEmail, type AtCheckout } from './signed-in';
+import { TheirEmail, UseAnotherEmail, type SignedIn } from '../sign-in-ui/signed-in';
 
 /**
  * What stands in the place of the steps for somebody who has bought the game: an account has one
  * copy of it (plan 6.1 step 3, AT-27), and theirs is in their library.
  */
-export function Owned({ game, at }: { game: Pick<StoreGamePage, 'title'>; at: AtCheckout }) {
+export function Owned({ game, at }: { game: Pick<StoreGamePage, 'title'>; at: SignedIn }) {
   return (
     <section className={styles.step} aria-labelledby="checkout-title" data-checkout-step="owned">
       <h1 id="checkout-title" className="t-h2">

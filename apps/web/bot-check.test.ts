@@ -100,7 +100,9 @@ describe('the policy of a page with a form that the bot check protects', () => {
       '/checkout/nope',
       // No game is sold yet, so the page leads back to the game's own.
       '/checkout/horror',
-      '/library',
+      '/checkout/horror/pay',
+      '/library/devices',
+      '/library/downloads',
     ]) {
       expect(await policy(path), path).toBe(plain);
     }
@@ -121,7 +123,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
     }
   });
 
-  it('opens where a buyer signs in by email: the checkout until they are, and /activate', async () => {
+  it('opens where somebody signs in by email, until they are signed in, and on /activate', async () => {
     const policy = await server();
     const opened = await policy('/games/horror');
     const [user] = await db.sql<{ id: string }[]>`
@@ -142,6 +144,11 @@ describe('the policy of a page with a form that the bot check protects', () => {
       // The form is gone once they are signed in, and so is the opening.
       expect(await policy('/checkout/horror', 'GET', signedIn)).toBe(plain);
       expect(await policy('/checkout/cozy')).toBe(plain);
+      // The library, and the page after a payment, whether or not the game is still sold.
+      for (const path of ['/library', '/checkout/horror/thank-you', '/checkout/cozy/thank-you']) {
+        expect(await policy(path), path).toBe(opened);
+        expect(await policy(path, 'GET', signedIn), path).toBe(plain);
+      }
       // Somebody who is signed in can change accounts here.
       expect(await policy('/activate')).toBe(opened);
       expect(await policy('/activate', 'GET', signedIn)).toBe(opened);

@@ -113,7 +113,7 @@ export function NavList({
                   {content}
                 </button>
               </form>
-            ) : item.href.includes('#') ? (
+            ) : item.fresh || item.href.includes('#') ? (
               <a {...props}>{content}</a>
             ) : (
               <Link {...props}>{content}</Link>

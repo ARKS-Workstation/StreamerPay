@@ -873,7 +873,16 @@ export {
   type SignInCodeResult,
 } from './sign-in-codes';
 export { accountEmail } from './accounts';
-export { boughtCopy, copyOf, type BoughtCopy, type Copy, type LibraryBuild } from './library';
+export {
+  boughtCopy,
+  copyOf,
+  isGone,
+  libraryOf,
+  type BoughtCopy,
+  type Copy,
+  type LibraryBuild,
+  type LibraryGame,
+} from './library';
 export { unsentRefunds, type AutomaticRefund } from './refunds';
 export { releaseRiskySales } from './clearing';
 export type { SaleMove } from './reversals';

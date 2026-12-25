@@ -31,12 +31,17 @@ export interface NavItem {
   goKey?: string;
   /** A button that posts to `href`, for what is no page to go to. */
   post?: true;
+  /**
+   * Opens as a new document. What a page may load is decided when it is opened, so a link to one
+   * that may load more, as for the bot check of a sign-in, cannot go through the router.
+   */
+  fresh?: true;
 }
 
 /**
  * The public header (design 7.3): "Games", "For streamers" (or "Dashboard" for a signed-in
- * creator) and "Help", which stays in the same place on every page (WCAG 3.2.6). "Library" joins
- * them with the page it leads to (M2.17): no link here leads nowhere.
+ * creator), "Help", which stays in the same place on every page (WCAG 3.2.6), and "Library", which
+ * asks for the email code of whoever is signed out.
  */
 export function publicNav(viewer: { creator: boolean }): NavItem[] {
   return [
@@ -45,6 +50,7 @@ export function publicNav(viewer: { creator: boolean }): NavItem[] {
       ? { href: '/dashboard', label: 'Dashboard' }
       : { href: '/join', label: 'For streamers' },
     { href: '/help', label: 'Help' },
+    { href: '/library', label: 'Library', fresh: true },
   ];
 }
 

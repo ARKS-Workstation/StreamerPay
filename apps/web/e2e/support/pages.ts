@@ -127,6 +127,8 @@ export interface PageState {
   order?: 'created' | 'paid' | 'expired';
   /** Seen after so many seconds, which the page's own clock jumps over. */
   afterSeconds?: number;
+  /** Signed in as somebody with a game of every kind in their library. */
+  library?: boolean;
   /** With a build of the horror game to download, for both systems. */
   builds?: boolean;
 }
@@ -289,6 +291,19 @@ export const PAGES: readonly PageState[] = [
   },
   { name: 'thank-you', ...THANK_YOU, order: 'paid', builds: true },
   { name: 'thank-you-expired', ...THANK_YOU, order: 'expired' },
+  // The library (7.2, 7.3): signing in to it, before the first game, and with one that can be
+  // played, one on hold and one that was refunded; its devices, and taking one off.
+  { name: 'library-sign-in', path: '/library' },
+  { name: 'library-empty', path: '/library', buyer: true },
+  { name: 'library', path: '/library', library: true, builds: true },
+  { name: 'library-devices', path: '/library/devices', library: true },
+  {
+    name: 'library-devices-remove',
+    path: '/library/devices',
+    library: true,
+    opens: 'Remove Office PC',
+    firstScreen: true,
+  },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
@@ -762,6 +777,38 @@ async function ordered(status: NonNullable<PageState['order']>): Promise<string>
   });
 }
 
+/**
+ * Somebody who bought all three games: one is on two devices, the payment of one is in dispute, and
+ * one was refunded.
+ */
+async function collector(): Promise<string> {
+  const { id, made } = await account('iris.plays@example.com');
+  if (!made) return id;
+  const buyer = { userId: id };
+  await withAdmin(async (sql) => {
+    const { entitlementId } = await seedOrder(sql, { buyer, at: new Date('2025-09-02T10:00:00Z') });
+    await seedOrder(sql, {
+      ...{ buyer, game: 'cozy', status: 'disputed' },
+      at: new Date('2025-09-04T10:00:00Z'),
+    });
+    await seedOrder(sql, {
+      ...{ buyer, game: 'szr', status: 'refunded' },
+      at: new Date('2025-09-08T10:00:00Z'),
+    });
+    await sql`
+      INSERT INTO devices (entitlement_id, user_id, game_id, install_id, platform, device_name,
+                           first_seen, last_seen)
+      SELECT e.id, e.user_id, e.game_id, gen_random_uuid(), device.platform, device.name,
+             timestamptz '2025-09-02 12:00Z', device.seen
+      FROM entitlements e,
+           (VALUES ('Office PC', 'windows', timestamptz '2025-09-12 18:00Z'),
+                   ('MacBook', 'macos', timestamptz '2025-09-10 18:00Z')) AS device (name, platform, seen)
+      WHERE e.id = ${entitlementId}
+    `;
+  });
+  return id;
+}
+
 /** A game that somebody bought, long enough ago for its money to be settled. */
 async function boughtGame(userId: string): Promise<void> {
   await withAdmin(async (sql) => {
@@ -978,6 +1025,7 @@ const BUYER = 'maya.buys@example.com';
 let buyerId = '';
 /** Buyers of the horror game, by how their order stands. */
 const orderers = new Map<NonNullable<PageState['order']>, string>();
+let collectorId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
@@ -1048,6 +1096,7 @@ export async function preparePages(): Promise<void> {
   for (const status of ['created', 'paid', 'expired'] as const) {
     orderers.set(status, await ordered(status));
   }
+  collectorId = await collector();
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -1133,9 +1182,9 @@ async function openInState(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : state.buyer || state.order
+      : state.buyer || state.order || state.library
         ? {
-            userId: state.order ? orderers.get(state.order) : buyerId,
+            userId: state.order ? orderers.get(state.order) : state.library ? collectorId : buyerId,
             method: 'email_code' as const,
           }
         : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };

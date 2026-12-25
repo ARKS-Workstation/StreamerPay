@@ -1,6 +1,9 @@
 import type postgres from 'postgres';
 
+import { LICENCE_ORDER, type ActiveDevice } from './activation';
+import { byStoreOrder, type GamePicture } from './games';
 import type { LicenceKind } from './licences';
+import type { OrderStatus } from './payments';
 import { mayFollow, type ReleaseChannel, type ReleasePlatform } from './releases';
 
 /** The copy of a game that somebody has: one they bought, or one they got for free. */
@@ -72,14 +75,145 @@ async function buildsFor(
   licenceId: string,
   kind: LicenceKind,
 ): Promise<LibraryBuild[]> {
-  const builds = await sql<(Omit<LibraryBuild, 'sizeBytes'> & { sizeBytes: string })[]>`
-    SELECT DISTINCT ON (r.channel, r.platform)
-           r.platform, r.channel, r.version, r.size_bytes::text AS "sizeBytes"
-    FROM entitlements e JOIN releases r ON r.game_id = e.game_id
-    WHERE e.id = ${licenceId} AND r.published_at IS NOT NULL
-    ORDER BY r.channel DESC, r.platform DESC, r.manifest_seq DESC
-  `;
+  const builds = await newestBuilds(sql, sql`e.id = ${licenceId}`);
   return builds
     .filter(({ channel }) => mayFollow(kind, channel))
-    .map((build) => ({ ...build, sizeBytes: Number(build.sizeBytes) }));
+    .map(({ slug: _slug, sizeBytes, ...build }) => ({ ...build, sizeBytes: Number(sizeBytes) }));
+}
+
+/** The newest published build of each game, channel and system that these licences are for. */
+const newestBuilds = (sql: postgres.Sql, whose: postgres.PendingQuery<postgres.Row[]>) => sql<
+  (Omit<LibraryBuild, 'sizeBytes'> & { slug: string; sizeBytes: string })[]
+>`
+  SELECT DISTINCT ON (g.slug, r.channel, r.platform)
+         g.slug, r.platform, r.channel, r.version, r.size_bytes::text AS "sizeBytes"
+  FROM entitlements e JOIN games g ON g.id = e.game_id JOIN releases r ON r.game_id = g.id
+  WHERE ${whose} AND r.published_at IS NOT NULL
+  ORDER BY g.slug, r.channel DESC, r.platform DESC, r.manifest_seq DESC
+`;
+
+/** A game in somebody's library (plan 6.5, design 7.2 Library item), with every copy they have. */
+export interface LibraryGame {
+  slug: string;
+  title: string;
+  capsule: GamePicture | null;
+  /**
+   * `ready`: it can be downloaded and played. `on_hold`: its payment is in dispute. `paused`: by a
+   * founder, who has written to them about it (Game Licence 14.4). The rest of them
+   * bought it, and it is gone: `refunded`, `dispute_lost`, or `ended` by us (Game Licence 14).
+   */
+  state: 'ready' | 'on_hold' | 'paused' | 'refunded' | 'dispute_lost' | 'ended';
+  /** The kind of copy that an activation takes, of those they have. */
+  kind: LicenceKind;
+  /** What they can download, and with which licence. */
+  builds: (LibraryBuild & { licenceId: string })[];
+  /** The devices on any of their copies, the one seen last first. */
+  devices: ActiveDevice[];
+  /** How many of them are on the copy that an activation takes. */
+  placesTaken: number;
+  /** As `BoughtCopy.endsWithdrawal`. */
+  endsWithdrawal: boolean;
+  /** What they paid for; null when they have it for free. */
+  order: { id: string; paidAt: Date } | null;
+  /** When it was gone. */
+  endedAt: Date | null;
+}
+
+/** Everything somebody has, in the order of the store; what is gone comes after it. */
+export async function libraryOf(sql: postgres.Sql, userId: string): Promise<LibraryGame[]> {
+  const theirs = sql`e.user_id = ${userId} AND e.status <> 'revoked'`;
+  const [copies, builds, devices] = await Promise.all([
+    sql<CopyRow[]>`
+      SELECT e.id AS "licenceId", e.kind, e.status, e.revoked_at AS "endedAt", g.slug, g.title,
+             (SELECT json_build_object('file', m.file, 'alt', m.alt) FROM game_media m
+              WHERE m.game_id = g.id AND m.kind = 'capsule') AS capsule,
+             o.id AS "orderId", o.status AS "orderStatus", o.paid_at AS "paidAt",
+             o.withdrawal_consent_at IS NOT NULL AND NOT EXISTS (
+               SELECT FROM downloads d WHERE d.entitlement_id = e.id) AS "endsWithdrawal"
+      FROM entitlements e JOIN games g ON g.id = e.game_id LEFT JOIN orders o ON o.id = e.order_id
+      WHERE e.user_id = ${userId} AND (e.status <> 'revoked' OR e.kind = 'purchase')
+      ORDER BY e.created_at DESC, e.id DESC
+    `,
+    newestBuilds(sql, theirs),
+    sql<(ActiveDevice & { licenceId: string })[]>`
+      SELECT d.id, d.device_name AS name, d.platform, d.last_seen AS "lastSeenAt",
+             d.entitlement_id AS "licenceId"
+      FROM devices d JOIN entitlements e ON e.id = d.entitlement_id
+      WHERE ${theirs} AND d.removed_at IS NULL
+      ORDER BY d.last_seen DESC, d.id
+    `,
+  ]);
+  return [...new Set(copies.map(({ slug }) => slug))]
+    .map((slug) =>
+      libraryGame(
+        copies.filter((copy) => copy.slug === slug),
+        builds,
+        devices,
+      ),
+    )
+    .sort((a, b) => Number(isGone(a)) - Number(isGone(b)) || byStoreOrder(a, b));
+}
+
+interface CopyRow {
+  licenceId: string;
+  kind: LicenceKind;
+  status: 'active' | 'suspended' | 'revoked';
+  endedAt: Date | null;
+  slug: string;
+  title: string;
+  capsule: GamePicture | null;
+  orderId: string | null;
+  orderStatus: OrderStatus | null;
+  paidAt: Date | null;
+  endsWithdrawal: boolean;
+}
+
+/** Whether they do not have the game any more. One on hold or paused may come back. */
+export const isGone = ({ state }: Pick<LibraryGame, 'state'>): boolean =>
+  state === 'refunded' || state === 'dispute_lost' || state === 'ended';
+
+/** One game from the copies of it, the newest first. */
+function libraryGame(
+  copies: CopyRow[],
+  builds: Awaited<ReturnType<typeof newestBuilds>>,
+  devices: readonly (ActiveDevice & { licenceId: string })[],
+): LibraryGame {
+  const active = copies
+    .filter(({ status }) => status === 'active')
+    .sort((a, b) => LICENCE_ORDER.indexOf(a.kind) - LICENCE_ORDER.indexOf(b.kind));
+  // Copies that do not work any more matter only to somebody who has no other.
+  const [copy] = [...active, ...copies.filter(({ status }) => status === 'suspended'), ...copies];
+  if (!copy) throw new Error('a game without a copy');
+  const bought = copies.find(({ kind, status }) => kind === 'purchase' && status !== 'revoked');
+  const paid = bought ?? (copy.kind === 'purchase' ? copy : null);
+  /** With the one they paid for, where it does: its first download ends the right to withdraw. */
+  const giver = (channel: ReleaseChannel) =>
+    [...active]
+      .sort((a, b) => Number(b.kind === 'purchase') - Number(a.kind === 'purchase'))
+      .find(({ kind }) => mayFollow(kind, channel));
+  const { slug, title, capsule, licenceId, kind } = copy;
+  const mine = new Set(copies.map((one) => one.licenceId));
+  const theirDevices = devices.filter((device) => mine.has(device.licenceId));
+  return {
+    slug,
+    title,
+    capsule,
+    kind,
+    state: stateOf(copy),
+    builds: builds.flatMap(({ slug: of, sizeBytes, ...build }) => {
+      const from = of === slug ? giver(build.channel) : undefined;
+      return from ? [{ ...build, sizeBytes: Number(sizeBytes), licenceId: from.licenceId }] : [];
+    }),
+    devices: theirDevices.map(({ licenceId: _of, ...device }) => device),
+    placesTaken: theirDevices.filter((device) => device.licenceId === licenceId).length,
+    endsWithdrawal: bought?.status === 'active' && bought.endsWithdrawal,
+    order: paid?.orderId && paid.paidAt ? { id: paid.orderId, paidAt: paid.paidAt } : null,
+    endedAt: copy.status === 'revoked' ? copy.endedAt : null,
+  };
+}
+
+function stateOf({ status, orderStatus }: CopyRow): LibraryGame['state'] {
+  if (status === 'active') return 'ready';
+  if (status === 'suspended') return orderStatus === 'disputed' ? 'on_hold' : 'paused';
+  return orderStatus === 'refunded' || orderStatus === 'dispute_lost' ? orderStatus : 'ended';
 }

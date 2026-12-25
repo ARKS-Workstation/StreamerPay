@@ -4,7 +4,7 @@ import { ButtonLink } from '@sp/ui/components';
 
 import { CHECKOUT_STEPS } from './checkout';
 import styles from './checkout.module.css';
-import { TheirEmail, UseAnotherEmail, type AtCheckout } from './signed-in';
+import { TheirEmail, UseAnotherEmail, type SignedIn } from '../sign-in-ui/signed-in';
 
 /**
  * What stands in the place of the steps while nobody can pay: why, that nothing was charged, and
@@ -19,7 +19,7 @@ export function NotOpen({
   paused: boolean;
   game: Pick<StoreGamePage, 'slug' | 'title'>;
   /** Null for a visitor. */
-  signedIn: AtCheckout | null;
+  signedIn: SignedIn | null;
 }) {
   return (
     <section

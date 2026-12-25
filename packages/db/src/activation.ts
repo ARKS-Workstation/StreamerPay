@@ -358,7 +358,7 @@ export async function approveActivation(
  * while the playtest runs, its builds go to no other copy, and it ends with them. A creator's shows
  * the badge, and a bought one counts playtime for a refund.
  */
-const LICENCE_ORDER: readonly LicenceKind[] = ['playtest', 'creator', 'purchase', 'review'];
+export const LICENCE_ORDER: readonly LicenceKind[] = ['playtest', 'creator', 'purchase', 'review'];
 
 /** Turns an activation down ("That's not me"). The game's next poll hears it and stops. */
 export async function denyActivation(
