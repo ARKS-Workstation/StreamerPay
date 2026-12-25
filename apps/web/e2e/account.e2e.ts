@@ -9,7 +9,7 @@ import { dashboardOf, newCreator } from './support/creator';
 import { signedIn, withAdmin } from './support/db';
 import { askForCode, codeFor, onOwnNetwork } from './support/email-code';
 import { founderTest } from './support/fixtures';
-import { press } from './support/press';
+import { press, taken } from './support/press';
 import { supportBuyer, type SupportBuyer } from './support/support';
 
 /**
@@ -73,10 +73,14 @@ test('gives them their data as a file', async ({ browser }) => {
 
 test('keeps how the site looks for them', async ({ browser }) => {
   const page = await accountOf(browser, await newBuyer());
-  const light = page.getByRole('radio', { name: 'Light' });
-  await press(light);
+  const light = page.getByRole('group', { name: 'Theme' }).getByRole('radio', { name: 'Light' });
+  await taken(light);
+  await light.check({ force: true });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.getByRole('radio', { name: 'Reduce' }).click();
+  // While the page cross-fades to its new colours, a press lands on the fade.
+  await page.waitForFunction(() => !document.activeViewTransition);
+  const reduce = page.getByRole('group', { name: 'Motion' }).getByRole('radio', { name: 'Reduce' });
+  await reduce.check({ force: true });
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
   await expect
     .poll(async () =>
