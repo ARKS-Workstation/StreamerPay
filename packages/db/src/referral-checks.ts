@@ -187,20 +187,24 @@ async function tellFounders(
   const [match] = open;
   if (!match) return;
   const facts = await whoTheyAre(tx, pair);
-  await openQueueItem(tx, {
+  const { opened } = await openQueueItem(tx, {
     ...{ kind: 'identity_check', subject: caseSubject(pair.recruitId), now },
     evidence: { match, held_cents: await unpaidShares(tx, pair), facts },
   });
   const hard = news.find((one) => HARD.includes(one));
   if (!hard) return;
+  // A case that was open for less told nobody at once, and does not now: then a flag has to.
+  let urgent = !opened;
   for (const [creatorId, other] of [
     [pair.referrerId, 'a streamer they invited'],
     [pair.recruitId, 'the streamer who invited them'],
   ] as const) {
-    await openQueueItem(tx, {
+    const summary = `The same ${MATCH_WORDS[hard]} as ${other}`;
+    const flag = await openQueueItem(tx, {
       ...{ kind: 'fraud_flag', subject: `creator:${creatorId}`, now },
-      evidence: { summary: `The same ${MATCH_WORDS[hard]} as ${other}`, facts },
+      evidence: { summary, facts, ...(urgent ? { urgent } : {}) },
     });
+    if (flag.opened) urgent = false;
   }
 }
 
@@ -264,13 +268,13 @@ export async function checkReferralsOf(
   for (const pair of await unpaidPairs(tx, creatorId)) await checkReferral(tx, pair, now);
 }
 
-/** Those of whom one has a share in the other's sales that is not paid: all of them, or one's own. */
+/** Those of whom one has a share in the other's sales that has not left: all of them, or one's own. */
 const unpaidPairs = (sql: postgres.Sql | postgres.TransactionSql, creatorId?: string) => sql<
   InvitedPair[]
 >`
   SELECT DISTINCT r.referrer_creator_id AS "referrerId", r.referred_creator_id AS "recruitId"
   FROM referrals r
-  JOIN ${sharesOf(sql)} ON share.account_id = r.referrer_creator_id
+  JOIN ${sharesOf(sql, { inFile: true })} ON share.account_id = r.referrer_creator_id
     AND commission.account_id = r.referred_creator_id
   WHERE ledger_line_remaining(share.id) <> 0
     AND NOT EXISTS (SELECT 1 FROM referral_voids v WHERE v.referred_creator_id = r.referred_creator_id)

@@ -137,6 +137,7 @@ const HELD_FOR: Readonly<Record<NonNullable<BatchPayout['heldFor']>, string>> = 
   sanctions_match: 'a sanctions match',
   tax_information: 'missing tax information',
   suspension: 'a suspension',
+  referral_check: 'an inviter who may be the same person',
 };
 
 function flagsOf(payout: BatchPayout): PayoutFlag[] {

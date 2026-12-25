@@ -142,6 +142,23 @@ describe('whose sale a paid order is (plan 6.2, 13, T53, Creator Terms 8.2)', ()
     expect(await decided(blind.orderId)).toEqual(['credited', null]);
   });
 
+  it('knows a home by its IPv6 network, though the computer has another address in it by now', async () => {
+    const ring = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'IP_HASH_KEYS');
+    const them = await streamer();
+    await recordSighting(db.sql, {
+      userId: them.userId,
+      at: day('2027-03-30T09:00:00'),
+      ip: hashIp(ring, '2001:db8:1:2:aaaa:bbbb:cccc:dddd'),
+      deviceHash: null,
+    });
+    const from = (address: string) =>
+      paid({ code: them.code, ip: ipHashCandidates(ring, address) });
+    const own = await from('2001:db8:1:2:1234:5678:9abc:def0');
+    expect(await decided(own.orderId)).toEqual(['self_purchase', ['ip']]);
+    const next = await from('2001:db8:1:3:1234:5678:9abc:def0');
+    expect(await decided(next.orderId)).toEqual(['credited', null]);
+  });
+
   it('looks at the streamer of the code only: others may share whatever they like', async () => {
     const [them, other] = [await streamer(), await streamer()];
     const [device, ip] = [deviceHash(newDeviceId()), someHash()];

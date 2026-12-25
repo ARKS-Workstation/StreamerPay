@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { balances } from './balances';
 import type { SeededStreamer } from './fixtures';
-import { openQueueItems } from './founder-queue';
+import { decideQueueItem, openQueueItems, readUpTo } from './founder-queue';
 import { QUEUE_KINDS } from './queue-kinds';
 import { checkReferral, checkReferrals, checkReferralsOf } from './referral-checks';
 import { atOnce, payOut, recordReferralVoid } from './test-helpers';
@@ -206,15 +206,50 @@ describe('the referral identity check', () => {
       expect(await items()).toEqual([
         ['identity_check', 'the two', 'Same IP address within 30 days', false],
       ]);
-      // A hard match on top of it flags both.
+      // A hard match on top of it flags both. The case was open and told nobody at once, so a flag does.
       const account = hash();
       await payTo(leo, { account });
       await payTo(maya, { account });
       expect(await check()).toMatchObject({
         ...{ result: 'hard', matches: ['bank_account', 'payout_name', 'ip'], changed: true },
       });
-      expect(await items()).toHaveLength(3);
+      expect((await items()).map(([kind, whose, , urgent]) => [kind, whose, urgent])).toEqual([
+        ['fraud_flag', 'the invited', false],
+        ['fraud_flag', 'the inviter', true],
+        ['identity_check', 'the two', false],
+      ]);
     });
+  });
+
+  it('a founder decides about what they have seen, and not about what was found since', async () => {
+    const [device, account] = [hash(), hash()];
+    await opens(leo, 'device', device);
+    await opens(maya, 'device', device);
+    await check();
+    const { items: open } = await openQueueItems(sales.app, { limit: 500 });
+    const item = open.find(({ subject }) => subject === `referral:${maya.creatorId}`);
+    if (!item) throw new Error('no case');
+    const { userId: founderId } = await sales.streamer();
+    await sales.sql`INSERT INTO founders (user_id) VALUES (${founderId})`;
+    const release = (seen: string | null) =>
+      decideQueueItem(sales.app, item.id, {
+        ...{ founderId, decision: 'release', readUpTo: seen ?? '', now: sales.now },
+      });
+    const seen = await readUpTo(sales.app, item);
+
+    // The page is still open when both want to be paid to one bank account.
+    await payTo(leo, { account });
+    await payTo(maya, { account });
+    await check();
+    await expect(release(seen)).rejects.toMatchObject({ code: 'more_to_read' });
+    expect(await held()).toEqual([127n, ['referral_check']]);
+    await release(await readUpTo(sales.app, item));
+    expect(await held()).toEqual([0n, []]);
+    expect(await rows()).toEqual([
+      ['soft', 'device', 'system'],
+      ['hard', 'bank_account device', 'system'],
+      ['passed', 'bank_account device', 'founder'],
+    ]);
   });
 
   it('what a founder accepted never holds the shares again, and something else does', async () => {
@@ -302,16 +337,19 @@ describe('the referral identity check', () => {
       expect(await run()).toEqual([2, 0, 0]);
     });
 
-    it('leaves out a share that was paid or is on its way to the bank', async () => {
+    it('leaves out a share that was paid or has left for the bank', async () => {
       const [share] = await sales.sql<{ id: string }[]>`
         SELECT id FROM ledger_entries WHERE account_id = ${leo.creatorId} AND line = 'referral'
       `;
-      await payOut(sales.sql, leo.creatorId, [share?.id ?? ''], {
+      const payoutId = await payOut(sales.sql, leo.creatorId, [share?.id ?? ''], {
         to: 'exported',
         whileIncluded: async () => {
           expect(await run()).toEqual([1, 0, 0]);
         },
       });
+      // It is in a file that no founder has taken along yet, so a match can still keep it back.
+      expect(await run()).toEqual([1, 0, 0]);
+      await sales.sql`UPDATE payouts SET left_at = ${sales.now} WHERE id = ${payoutId}`;
       expect(await run()).toEqual([0, 0, 0]);
     });
 

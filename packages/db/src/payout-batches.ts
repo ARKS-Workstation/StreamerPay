@@ -5,9 +5,9 @@ import { payoutPeriod } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
-import { acceptFewBuyers, mayGoByHand, payableLines } from './balances';
+import { acceptFewBuyers, mayGoByHand, payableLines, type HeldReason } from './balances';
 import type { TransactionalQueue } from './messages';
-import { BUYERS_BY_HAND, type HoldReason } from './schema/ledger';
+import { BUYERS_BY_HAND } from './schema/ledger';
 
 /**
  * The monthly payout batch (plan 7.2; Creator Terms 15): drafted on the first working day of the
@@ -136,6 +136,10 @@ async function redraft(
  * on one of its sales or lines. A sale that was taken back takes something off the payout, whatever is
  * held (`balances.ts`). The hold for new bank details counts only while the batch is a draft: once
  * approved it pays by those it was approved with, and that hold is about the others (Creator Terms 16.7).
+ *
+ * A share in somebody else's sale is held by the newest check of the two, as in `balances.ts`: a match
+ * can be found after the approval, or a founder voids the invitation (36.20). Not once the transfer has
+ * left, since the share stays paid then (36.26), unless it came back.
  */
 export const standingHolds = (sql: Sql, { draft = false }: { draft?: boolean } = {}) => sql`
   SELECT reason, order_id IS NULL AND ledger_entry_id IS NULL AS whole, created_at AS since FROM (
@@ -152,6 +156,19 @@ export const standingHolds = (sql: Sql, { draft = false }: { draft?: boolean } =
     ORDER BY h.ledger_entry_id, h.order_id, h.creator_id, h.reason, h.created_at DESC, h.id DESC
   ) AS last
   WHERE action = 'place' AND (${draft} OR reason <> 'bank_change')
+  UNION ALL
+  SELECT 'referral_check', false, coalesce(voided.at, newest.created_at, share.available_at)
+  FROM payout_items i
+  JOIN ledger_entries share ON share.id = i.ledger_entry_id AND share.line = 'referral'
+  JOIN ledger_entries recruit ON recruit.id = share.source_entry_id
+  LEFT JOIN referral_voids voided ON voided.referred_creator_id = recruit.account_id
+  LEFT JOIN LATERAL (
+    SELECT k.result, k.created_at FROM referral_checks k
+    WHERE k.referrer_creator_id = share.account_id AND k.referred_creator_id = recruit.account_id
+    ORDER BY k.created_at DESC, k.id DESC LIMIT 1
+  ) newest ON true
+  WHERE i.payout_id = p.id AND (p.left_at IS NULL OR p.status = 'failed')
+    AND (voided.at IS NOT NULL OR newest.result IS DISTINCT FROM 'passed')
 `;
 
 /** Has the job hand a batch over, or make its bank file again, for the founder who waits for it. */
@@ -396,7 +413,7 @@ export interface BatchPayout {
   /** A closed account gets one last payout (30.5), a suspended one what it honestly earned (27.10). */
   account: 'active' | 'paused' | 'suspended' | 'closed';
   /** Why it, or a sale in it, is on hold by now, though it was drafted before. */
-  heldFor: HoldReason | null;
+  heldFor: HeldReason | null;
   /**
    * What of it went to the bank before: marked as paid and then as failed, or taken out of a batch as
    * 'not sent' after a founder had taken its file along. If the bank did make that transfer, this pays

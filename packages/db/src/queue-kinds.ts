@@ -27,7 +27,13 @@ import { licenceCaseForQueue, markLicenceLooked } from './licence-record';
 import type { TransactionalQueue } from './messages';
 import { faultNow } from './money-checks';
 import { followOrder } from './order-state';
-import { acceptMatches, caseEvidence, mayBeAsked, voidInvitation } from './referral-cases';
+import {
+  acceptMatches,
+  caseEvidence,
+  caseReadUpTo,
+  mayBeAsked,
+  voidInvitation,
+} from './referral-cases';
 import { approveRequest, declineRequest } from './refund-decisions';
 import { refundEvidenceOfCopy } from './refund-evidence';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
@@ -542,8 +548,11 @@ export const QUEUE_KINDS = {
       /** What the rule saw, in one line. */
       summary: evidenceLine(),
       facts,
+      /** The founders have to hear of it at once. */
+      urgent: z.boolean().optional(),
     }),
     title: ({ summary }) => summary,
+    urgent: ({ urgent = false }) => urgent,
     show: ({ summary, facts: rows }) => [{ heading: 'What the rule saw', text: summary, rows }],
     detail: ({ sql }, id) => flagDetail(sql, id, new Date()),
     decisions: {
@@ -560,7 +569,7 @@ export const QUEUE_KINDS = {
         label: 'Confirm fraud',
         done: 'Fraud confirmed',
         says: () =>
-          'It was fraud: payouts that are on hold stay there, and the streamer moves to the limited tier and reads so. To warn or suspend them, or to take back sales, go to their page.',
+          'It was fraud: whatever is on hold for it stays there. After a flag about a streamer or a code of theirs, they move to the limited tier and read so. To take back sales, or to warn or suspend somebody, go to the streamer’s page.',
         destructive: true,
         reason: 'required',
         apply: ({ tx, subject, subjectId, founderId, now }) =>
@@ -973,7 +982,7 @@ export const QUEUE_KINDS = {
         heading: 'What happened',
         text:
           e.cause === 'fraud_warning'
-            ? 'The money is with us again. Whoever paid may not be the owner of the card, so nobody was written to. Pay it back only to somebody who shows that the card is theirs.'
+            ? 'The money is with us again. Whoever paid may not be the owner of the card, so nobody was written to. Pay it back only to somebody who shows that the card is theirs. If a streamer earns on the sale, that is on hold, and a fraud flag in this queue is about it.'
             : 'The money is with us again, and it is the buyer’s. We asked them by email how else we can pay them back, and they answer that email.',
         rows: [
           { label: 'Refund', value: { cents: e.amount_cents } },
@@ -1160,6 +1169,8 @@ export const QUEUE_KINDS = {
     urgent: ({ match, asked_at: asked }) =>
       !asked && (match === 'bank_account' || match === 'card'),
     detail: ({ sql }, recruitId) => caseEvidence(sql, recruitId),
+    // A match can be found while a founder has the case open, and they decide about all of them.
+    readUpTo: caseReadUpTo,
     show: (e) => [
       {
         heading: 'What matches',

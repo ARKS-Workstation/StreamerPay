@@ -1,13 +1,21 @@
-import { balances, syncPayment } from '@sp/db';
+import { balances, decideQueueItem, runMoneyChecks, syncPayment } from '@sp/db';
 import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { clearingJob } from './clearing';
 import { sweepPayments } from './payments';
-import { useShop, type ShopOrder } from './test-shop';
+import { useShop, type Shop, type ShopOrder } from './test-shop';
+
+/** The checks that run every night find nothing wrong in what a test leaves (M2.34). */
+const allAddsUp = async ({ app, now }: Shop) => {
+  expect(await runMoneyChecks(app, { run: 'all', clock: () => now })).toMatchObject({
+    ...{ faults: 0, failed: [] },
+  });
+};
 
 describe('a card network says that a card was probably stolen (plan 13, Refund Policy 13.3)', () => {
   const shop = useShop();
+  afterEach(() => allAddsUp(shop));
   const refundsAtStripe = (chargeId: string) =>
     [...shop.standIn.refunds.values()].filter(({ charge }) => charge === chargeId);
   const warnedAt = async ({ orderId }: ShopOrder) => (await shop.row(orderId)).fraud_warned_at;
@@ -246,6 +254,7 @@ describe('a card network says that a card was probably stolen (plan 13, Refund P
 
 describe('a payment that Radar calls risky (plan 13, P28, Creator Terms 27.2)', () => {
   const shop = useShop();
+  afterEach(() => allAddsUp(shop));
   let made = 0;
   const alerts = async ({ creatorId }: SeededStreamer) =>
     (await shop.sql`SELECT FROM sale_events WHERE creator_id = ${creatorId}`).length;
@@ -323,5 +332,104 @@ describe('a payment that Radar calls risky (plan 13, P28, Creator Terms 27.2)', 
     await shop.hearAll();
     await clear();
     expect(await alerts(maya)).toBe(0);
+  });
+
+  it.each(['normal', 'elevated'] as const)(
+    '%s: when the bank decides a dispute for us, that outweighs a warning beside it',
+    async (riskLevel) => {
+      const { charge, money } = await sale(riskLevel);
+      const dispute = shop.standIn.dispute(charge.id);
+      // The bank has the money by now, so there is nothing to give back.
+      expect(shop.standIn.warn(charge.id).actionable).toBe(false);
+      await shop.hearAll();
+      shop.standIn.winDispute(dispute.id);
+      await shop.hearAll();
+      shop.later(15);
+      await clear();
+      // It clears like any other, with its boost.
+      expect(await money()).toMatchObject({ heldCents: 0n, reservedCents: 1270n });
+    },
+  );
+
+  describe('that was made with a stolen card, when the bank sends our refund back (8.6)', () => {
+    let founderId = '';
+    beforeAll(async () => {
+      const [founder] = await shop.sql<{ id: string }[]>`
+        WITH person AS (
+          INSERT INTO users (email, email_normalized) VALUES ('ada@x.test', 'ada@x.test') RETURNING id
+        )
+        INSERT INTO founders (user_id) SELECT id FROM person RETURNING user_id AS id
+      `;
+      founderId = founder?.id ?? '';
+    });
+    /** Paid, warned about, refunded, and with us again; and its window is over. */
+    const sentBack = async () => {
+      const sold = await sale('normal');
+      shop.later(1);
+      shop.standIn.warn(sold.charge.id);
+      await shop.hearAll();
+      const [refund] = await shop.refunds(sold.order.orderId);
+      shop.later(2);
+      shop.standIn.failRefund(refund?.stripe_refund_id ?? '');
+      await shop.hearAll();
+      shop.later(15);
+      await clear();
+      const flags = async () =>
+        shop.sql<{ id: string; status: string }[]>`
+          SELECT id, status FROM founder_queue_items
+          WHERE kind = 'fraud_flag' AND subject = ${`order:${sold.order.orderId}`}
+        `;
+      return { ...sold, flags };
+    };
+    /** Stripe tells us of it once more. */
+    const hearAgain = async () => {
+      const [last] = shop.standIn.eventsOf('refund.failed').slice(-1);
+      if (!last) throw new Error('no event');
+      await shop.hear(last);
+    };
+    const HELD = {
+      ...{ heldCents: 762n, reservedCents: 0n, clearedCents: 0n },
+      holds: [{ reason: 'fraud_review', cents: 762n }],
+    };
+
+    it('nobody is paid for it until a founder has looked, who hears of it once', async () => {
+      const { money, flags } = await sentBack();
+      expect(await money()).toMatchObject(HELD);
+      const [flag] = await flags();
+      await hearAgain();
+      await clear();
+      expect(await money()).toMatchObject(HELD);
+      expect(await flags()).toEqual([{ id: flag?.id, status: 'open' }]);
+
+      // They find that nothing was wrong. It clears then, and nothing holds it again.
+      const decided = { founderId, decision: 'release', now: shop.now };
+      await decideQueueItem(shop.app, flag?.id ?? '', decided);
+      await clear();
+      expect(await money()).toMatchObject({ heldCents: 0n, reservedCents: 1270n });
+      await hearAgain();
+      expect(await money()).toMatchObject({ heldCents: 0n });
+    });
+
+    it('is let go by itself once the money went back after all', async () => {
+      const { charge, order, money } = await sentBack();
+      shop.standIn.refund(charge.id);
+      await shop.hearAll();
+      expect(await money()).toMatchObject({ heldCents: 0n, reversedCents: 762n });
+      const [last] = await shop.sql`
+        SELECT action, actor FROM hold_events WHERE order_id = ${order.orderId}
+        ORDER BY created_at DESC, id DESC LIMIT 1
+      `;
+      expect(last).toEqual({ action: 'release', actor: 'system:settlement' });
+    });
+
+    it('or once the bank decides a dispute about it for us', async () => {
+      const { charge, money } = await sentBack();
+      const dispute = shop.standIn.dispute(charge.id);
+      await shop.hearAll();
+      shop.standIn.winDispute(dispute.id);
+      await shop.hearAll();
+      await clear();
+      expect(await money()).toMatchObject({ heldCents: 0n, reservedCents: 1270n });
+    });
   });
 });

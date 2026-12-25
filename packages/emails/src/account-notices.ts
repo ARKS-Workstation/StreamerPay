@@ -225,7 +225,7 @@ export function secondAccountNotices(pages: { stays: string; closes: string }): 
   closes: Notice<'closing'>;
 } {
   const lastPayout =
-    'What both accounts have earned stays yours, except a launch boost or a referral share that only the second account made possible. We send what’s left on the closed one in one last payout, with no minimum, after its last sale has cleared and every hold has ended. If you haven’t saved payout details for it, write to us.';
+    'What both accounts have earned stays yours, except a launch boost or a referral share that only the second account made possible. We send what’s left on the closed one in one last payout, with no minimum, after its last sale has cleared. Money that’s on hold then follows once its hold has ended. If you haven’t saved payout details for it, write to us.';
   return {
     stays: notice('sign_in', 'You have one account now', [
       `You told us that you have two creator accounts. We closed the one with the page @${pages.closes}, and you go on with this one, @${pages.stays}.`,
