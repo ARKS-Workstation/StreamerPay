@@ -49,6 +49,7 @@ import {
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { nudgeTriggerJob } from './nudge-triggers';
 import { createBoss, stopGracefully } from './queue';
+import { recapJob } from './recaps';
 import { releaseCheckJob } from './release-check';
 import { repeatSellerJob } from './repeat-sellers';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
@@ -206,6 +207,7 @@ await registerJobs(
     activationCheckJob({ sql, queue: mailQueue, origin }),
     nudgeTriggerJob({ sql, queue: mailQueue, origin }),
     repeatSellerJob(sql),
+    recapJob({ sql }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),
