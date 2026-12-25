@@ -12,7 +12,7 @@ import {
   passphraseProblem,
   type NewKeySlot,
 } from './keys';
-import { publish, releaseTools, rollback, type ReleaseTools } from './publish';
+import { publish, releaseTools, renew, rollback, type ReleaseTools } from './publish';
 import type { Terminal } from './terminal';
 
 const USAGE = `Usage: pnpm release-cli <command>
@@ -29,6 +29,10 @@ const USAGE = `Usage: pnpm release-cli <command>
       [--min-supported <x.y.z>] [--required] [--upload-again]
       Uploads a build, signs its manifest here, and registers the release in the console.
       Without --min-supported, the oldest version that still plays stays what it was.
+  renew --game <game> --platform windows|macos --channel stable|playtest|early
+      --key <release key file> [--required]
+      Signs a new manifest for the build that players have now, for another year.
+      With --required, a game with an older version asks its player to update now.
   rollback --game <game> --platform windows|macos --channel stable|playtest|early
       --to <x.y.z> --key <release key file> [--notes <text file>] [--required]
       Signs a new manifest that gives players an older build again.
@@ -54,6 +58,7 @@ export async function run(
     if (group === 'keys' && verb === 'check') return await keysCheck(rest, terminal);
     if (group === 'keys' && verb === 'licence-secret') return await keysSecret(rest, terminal);
     if (group === 'publish') return await publishBuild(argv.slice(1), terminal, opened);
+    if (group === 'renew') return await signAgain(argv.slice(1), terminal, opened);
     if (group === 'rollback') return await rollBack(argv.slice(1), terminal, opened);
     throw new UsageError();
   } catch (error) {
@@ -190,6 +195,16 @@ async function publishBuild(
     terminal,
     tools(),
   );
+  return 0;
+}
+
+async function signAgain(
+  args: readonly string[],
+  terminal: Terminal,
+  tools: () => ReleaseTools,
+): Promise<number> {
+  const given = options(args, [...TARGET, 'key'], { flags: ['required'] });
+  await renew({ ...targetOf(given), key: given.key, required: given.required }, terminal, tools());
   return 0;
 }
 

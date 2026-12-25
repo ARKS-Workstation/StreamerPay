@@ -1,12 +1,16 @@
 import {
   endOwnReleaseToken,
+  findRelease,
   issueReleaseToken,
   listReleases,
+  publishRelease,
   readReleaseToken,
   registerRelease,
+  type PublishResult,
   type RegisterResult,
 } from '@sp/db';
 import {
+  checkStoredManifest,
   isBuildObjectKey,
   loadReleaseKeys,
   readReleaseRegistration,
@@ -19,16 +23,18 @@ import {
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
+import { webEnvironment } from './env';
 import { errorResponse, readJsonBody } from './http';
 import { withRateLimit } from './rate-limit';
+import { RELEASE_REFUSED, type ReleaseRefusal } from './release-view';
 
 /**
- * Registering releases from `release-cli` (plan 8.4). The rest of the console takes a founder's
- * passkey session, which a terminal cannot have. So a founder makes a release token here, with a
- * reason, and pastes it into the command. The two release routes take that token and never the
- * session cookie; every other route takes the session and never the token. A registration must also
- * carry a manifest that the offline release key signed, and nothing registered reaches a player
- * before a founder publishes it in the console.
+ * Registering releases from `release-cli` (plan 8.4), and publishing them. The rest of the console
+ * takes a founder's passkey session, which a terminal cannot have. So a founder makes a release
+ * token here, with a reason, and pastes it into the command. The two release routes take that token
+ * and never the session cookie; every other route takes the session and never the token. A
+ * registration must also carry a manifest that the offline release key signed, and nothing
+ * registered reaches a player before a founder publishes it in the console.
  */
 
 export interface ReleaseDeps extends ConsoleDeps {
@@ -36,12 +42,25 @@ export interface ReleaseDeps extends ConsoleDeps {
   keys: ReleaseKeys;
 }
 
+/**
+ * The company's release keys (`packages/config/signing-keys.json`). Only a server of the UI checks
+ * may bring one of its own, which it made up for the run.
+ */
+export function readReleaseKeys(
+  appEnv: string,
+  ownKeys: string | undefined = process.env.E2E_RELEASE_KEYS,
+): ReleaseKeys {
+  return ownKeys && (appEnv === 'development' || appEnv === 'test')
+    ? loadReleaseKeys(JSON.parse(ownKeys))
+    : loadReleaseKeys();
+}
+
 let keys: ReleaseKeys | undefined;
 
-const webReleaseDeps = (): ReleaseDeps => ({
-  ...webConsoleDeps(),
-  keys: (keys ??= loadReleaseKeys()),
-});
+export const webReleaseKeys = (): ReleaseKeys =>
+  (keys ??= readReleaseKeys(webEnvironment().APP_ENV));
+
+const webReleaseDeps = (): ReleaseDeps => ({ ...webConsoleDeps(), keys: webReleaseKeys() });
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 /** A manifest is at most 64 KiB in base64, and its signature and key ID come with it. */
@@ -81,6 +100,13 @@ const NOT_REGISTERED: Record<
     message: 'Players already have another build with this version. Give this one a new version.',
   },
 };
+
+/** Why `publishRelease` did not publish, by the words that the page has for it. */
+function refusalOf(
+  result: Exclude<PublishResult, { status: 'published' | 'not_found' }>,
+): ReleaseRefusal {
+  return result.status === 'not_verified' ? (result.failure ?? 'unchecked') : result.status;
+}
 
 /** The route handlers, for `app/console/api/release-token` and `app/console/api/releases`. */
 export function releaseRoutes(getDeps: () => ReleaseDeps = webReleaseDeps) {
@@ -151,6 +177,45 @@ export function releaseRoutes(getDeps: () => ReleaseDeps = webReleaseDeps) {
           now: now(deps),
         });
         return Response.json({ ended }, { headers: NO_STORE });
+      }, getDeps)(request, {}),
+
+    /**
+     * POST `{ reason, replaces }`: publishes a release to the channel its manifest names, audited
+     * (plan 14.2). A required one and a rollback go the same way: their manifest says so. Refused
+     * when a game would not take the manifest, and when players have something else by now than
+     * `replaces`, the release that the founder was told they have.
+     */
+    publish: (request: Request, id: string) =>
+      withConsole<object>(async (_request, _context, { founder }) => {
+        const deps = getDeps();
+        const body = await parse(
+          request,
+          z.object({ reason: plainText(500), replaces: z.uuid().nullable() }),
+        );
+        if (!body.ok) return body.response;
+        const missing = () =>
+          errorResponse(request, 404, 'not_found', 'There is no release by this ID.');
+        const refuse = (reason: ReleaseRefusal) =>
+          errorResponse(request, 409, reason, RELEASE_REFUSED[reason]);
+
+        const release = z.uuid().safeParse(id).success ? await findRelease(deps.sql, id) : null;
+        if (!release) return missing();
+        const at = now(deps);
+        const { problem } = checkStoredManifest(release, deps.keys, at);
+        if (problem) return refuse(problem);
+        const result = await publishRelease(deps.sql, {
+          releaseId: release.id,
+          founderId: founder.userId,
+          reason: body.value.reason,
+          replaces: body.value.replaces,
+          now: at,
+        });
+        if (result.status === 'not_found') return missing();
+        if (result.status !== 'published') return refuse(refusalOf(result));
+        return Response.json(
+          { publishedAt: result.at.toISOString(), repeated: result.repeated },
+          { headers: NO_STORE },
+        );
       }, getDeps)(request, {}),
 
     /** GET `?game=&platform=`: what is registered already, before another release is signed. */

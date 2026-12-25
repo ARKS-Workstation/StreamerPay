@@ -12,12 +12,19 @@
  * and when the dev server exits.
  */
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 import { issueConsoleInvite, migrate, unsubscribeAddress } from '@sp/db';
-import { leadToken, loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/domain';
+import {
+  leadToken,
+  loadKeyrings,
+  normalizeEmail,
+  publicSigningKey,
+  signingKeyId,
+  unsubscribeToken,
+} from '@sp/domain';
 import { StripeStandIn } from '@sp/integrations/fixtures';
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
@@ -55,6 +62,12 @@ const turnstile = await startMockTurnstile(port + 54);
 // Stripe's (M2.2): with its key the store takes payments, on the stand-in's own page.
 const stripe = new StripeStandIn();
 const stripeOrigin = await stripe.listen(port + 55);
+// The release keys of this run (M3a.15), made up here: the console's page checks what they signed.
+const releaseKeys = { current: releaseKey(), former: releaseKey() };
+
+function releaseKey() {
+  return generateKeyPairSync('rsa', { modulusLength: 3072 }).privateKey;
+}
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -175,6 +188,10 @@ async function prepare(): Promise<string> {
       assetsOrigin: assets.origin,
       turnstileOrigin: turnstile.origin,
       stripeOrigin,
+      releaseKeys: {
+        current: releaseKeys.current.export({ type: 'pkcs8', format: 'pem' }).toString(),
+        former: releaseKeys.former.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      },
     };
   } finally {
     await sql.end();
@@ -226,6 +243,13 @@ const next = spawn(
       STRIPE_SECRET_KEY: stripe.secretKey,
       STRIPE_API_ORIGIN: stripeOrigin,
       TRUSTED_PROXY_HEADER: E2E_IP_HEADER,
+      E2E_RELEASE_KEYS: JSON.stringify({
+        release: (['former', 'current'] as const).map((slot) => {
+          const key = releaseKeys[slot];
+          return publicSigningKey(signingKeyId('release', key), slot, key);
+        }),
+        licence: [],
+      }),
     },
   },
 );

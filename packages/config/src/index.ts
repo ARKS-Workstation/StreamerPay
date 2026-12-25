@@ -164,3 +164,4 @@ export {
   type EarlierPayoutMinimums,
 } from './payouts';
 export { OWN_PURCHASE } from './own-purchase';
+export { MANIFEST_RENEW_DAYS } from './game-api';

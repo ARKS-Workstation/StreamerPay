@@ -27,6 +27,8 @@ export interface E2eState {
   turnstileOrigin: string;
   /** The stand-in for Stripe (`StripeStandIn` of `@sp/integrations/fixtures`). */
   stripeOrigin: string;
+  /** The server's throwaway release keys (PEM), for checks that register a signed release. */
+  releaseKeys: Record<'current' | 'former', string>;
 }
 
 /**

@@ -39,6 +39,7 @@ import { withMetrics } from './metrics';
 import { signupLink } from './notify';
 import { payoutMonths } from './payouts';
 import { personWithHistory } from './people';
+import { addReleases, releasesInEveryState, removeReleases } from './releases';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
 import { OUR_SITE } from './server-env';
@@ -102,6 +103,8 @@ export interface PageState {
   queue?: 'list' | 'item' | 'reply' | 'answer';
   /** While there are weeks and months for the console's metrics to count. */
   metrics?: boolean;
+  /** With a release in every state (`support/releases.ts`). */
+  releases?: boolean;
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -381,6 +384,26 @@ export const PAGES: readonly PageState[] = [
     founder: true,
     metrics: true,
     mask: '[data-when]',
+  },
+  { name: 'console-releases', path: '/console/releases', founder: true },
+  { name: 'console-releases-list', path: '/console/releases', founder: true, releases: true },
+  {
+    name: 'console-releases-publish',
+    path: '/console/releases',
+    founder: true,
+    releases: true,
+    opens: 'Publish Cozy platformer 1.4.0 for Windows, stable',
+    firstScreen: true,
+  },
+  {
+    name: 'console-releases-change',
+    path: '/console/releases',
+    founder: true,
+    releases: true,
+    opens: 'Change Horror game for Windows, stable',
+    firstScreen: true,
+    // The command names the key of this run.
+    mask: '[data-copy-block] p',
   },
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
@@ -880,8 +903,15 @@ async function approveOneAnswer(): Promise<void> {
 }
 
 /** Empties the founder queue: a server kept between local runs may hold items other checks left. */
-export const emptyQueue = () =>
+const emptyQueue = () =>
   withAdmin((sql) => sql`DELETE FROM founder_queue_items WHERE status = 'open'`);
+
+/** Takes away what a page's state had to itself: the other pages are without it. */
+export async function closePage(page: Page, state: PageState): Promise<void> {
+  await page.context().close();
+  if (state.queue) await emptyQueue();
+  if (state.releases) await removeReleases();
+}
 
 /** A playtest that runs, one that is over, and a review copy in each state (plan 9.2, T36). */
 async function freeCopies(sql: Sql): Promise<void> {
@@ -934,6 +964,7 @@ let accounts: Awaited<ReturnType<typeof creatorsWithHistory>> | null = null;
  */
 export async function preparePages(): Promise<void> {
   await emptyQueue();
+  await removeReleases();
   replies.legal = await storeLeadReply({
     subject: 'Re: About the revenue from your streams',
     text: 'Hi Alex,\n\nSounds good, but my lawyer wants to see a contract before I sell anything on stream. Can you send me one?\n\nMy channel is twitch.tv/maya_plays.\n\nMaya',
@@ -1103,6 +1134,10 @@ async function openInState(
   const query = state.unsubscribe ? `?t=${e2eState().unsubscribeTokens[state.unsubscribe]}` : '';
   const variant = state.variantStep ? (variantIds.get(state.variantStep) ?? '') : '';
   const items = state.queue ? await fillQueue() : null;
+  if (state.releases) {
+    await removeReleases();
+    await addReleases(releasesInEveryState);
+  }
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
   const account = state.account ? accounts?.[state.account] : '';

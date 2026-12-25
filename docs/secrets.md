@@ -99,7 +99,7 @@ The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp
 
 ## Game builds
 
-`release-cli publish` and `rollback` read these on the computer that uploads a build (`releaseToolEnvironmentSchema` in `@sp/config`, plan 8.4; docs/key-ceremony.md, "Publishing a build"). Keep them in a password manager and set them only for the command.
+`release-cli publish`, `renew` and `rollback` read these on the computer that uploads a build (`releaseToolEnvironmentSchema` in `@sp/config`, plan 8.4; docs/key-ceremony.md, "Publishing a build"). Keep them in a password manager and set them only for the command.
 
 | Variable                                    | Meaning                                                                                                                                                   |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
