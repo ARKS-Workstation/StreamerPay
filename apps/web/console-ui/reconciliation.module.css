@@ -1,0 +1,25 @@
+/* The accountant's file on the reconciliation page (plan 5.7, 14.2). Tokens only (design 2.5). */
+
+.export {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--sp-space-16);
+  max-width: 480px;
+}
+
+.files {
+  display: grid;
+  gap: var(--sp-space-12);
+  max-width: 72ch;
+  margin: 0;
+}
+
+.files dd {
+  margin: var(--sp-space-4) 0 0;
+  color: var(--sp-text-2);
+}

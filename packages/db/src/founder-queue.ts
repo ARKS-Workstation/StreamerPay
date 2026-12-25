@@ -547,20 +547,23 @@ export async function applyQueueRules(
 
 /**
  * The items waiting for a founder: urgent ones first, then the nearest deadline, then the oldest.
- * `total` counts them all, whatever the limit.
+ * `total` counts them all, whatever the limit. Of some `kinds` only, if said.
  */
 export async function openQueueItems(
   sql: postgres.Sql,
-  options: { limit?: number } = {},
+  options: { limit?: number; kinds?: readonly FounderQueueKind[] } = {},
 ): Promise<{ items: QueueItem[]; total: number }> {
+  const waiting = options.kinds
+    ? sql`q.status = 'open' AND q.kind = ANY (${[...options.kinds]}::text[])`
+    : sql`q.status = 'open'`;
   const [rows, [count]] = await Promise.all([
     sql<ItemRow[]>`
-      SELECT ${itemColumns(sql)} FROM founder_queue_items q WHERE q.status = 'open'
+      SELECT ${itemColumns(sql)} FROM founder_queue_items q WHERE ${waiting}
       ORDER BY q.urgent DESC, q.default_at NULLS LAST, q.created_at, q.id
       LIMIT ${options.limit ?? 100}
     `,
     sql<{ total: number }[]>`
-      SELECT count(*)::int AS total FROM founder_queue_items WHERE status = 'open'
+      SELECT count(*)::int AS total FROM founder_queue_items q WHERE ${waiting}
     `,
   ]);
   return { items: rows.map(toItem), total: count?.total ?? 0 };

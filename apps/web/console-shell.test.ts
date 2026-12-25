@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createSessionStore, issueConsoleInvite, migrate, type SessionStore } from '@sp/db';
@@ -6,41 +6,15 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { CONSOLE_SECTION_SLUGS, PLANNED_SECTIONS } from './chrome/console-sections';
 import { CONSOLE_NAV } from './chrome/nav';
 import { consoleViewer } from './lib/console-viewer';
 
-const PROGRESS = readFileSync(join(import.meta.dirname, '..', '..', 'docs', 'PROGRESS.md'), 'utf8');
-
 describe('the console sidebar’s sections (plan 14.2)', () => {
-  it('has a page for every section: built, or saying which task brings it', () => {
-    expect(CONSOLE_SECTION_SLUGS).toHaveLength(CONSOLE_NAV.length);
-    for (const slug of CONSOLE_SECTION_SLUGS) {
-      const built = existsSync(
-        join(import.meta.dirname, 'app', 'console', '(shell)', slug, 'page.tsx'),
-      );
-      // Exactly one of the two: a built section leaves the planned list.
-      expect({ slug, built, planned: slug in PLANNED_SECTIONS }).toEqual({
-        slug,
-        built,
-        planned: !built,
-      });
-    }
-    for (const [slug, planned] of Object.entries(PLANNED_SECTIONS)) {
-      const label = CONSOLE_NAV.find((item) => item.href === `/console/${slug}`)?.label;
-      expect({ slug, label: planned.label }).toEqual({ slug, label });
-    }
-  });
-
-  it('names tasks that exist in the tracker and are still to do', () => {
-    for (const [slug, planned] of Object.entries(PLANNED_SECTIONS)) {
-      const tasks = planned.arrives.match(/M\d[a-z]?\.\d+[a-z]?/g) ?? [];
-      expect({ slug, tasks: tasks.length > 0 }).toEqual({ slug, tasks: true });
-      for (const task of tasks) {
-        const line = PROGRESS.split('\n').find((l) => l.includes(`**${task}**`)) ?? '';
-        // Once the task is ticked, its section is built and leaves PLANNED_SECTIONS.
-        expect({ slug, task, open: line.startsWith('- [ ]') }).toEqual({ slug, task, open: true });
-      }
+  it('has a page for every section', () => {
+    for (const { href } of CONSOLE_NAV) {
+      const slug = href.replace('/console/', '');
+      const page = join(import.meta.dirname, 'app', 'console', '(shell)', slug, 'page.tsx');
+      expect({ slug, built: existsSync(page) }).toEqual({ slug, built: true });
     }
   });
 });

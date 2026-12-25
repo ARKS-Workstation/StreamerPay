@@ -38,6 +38,7 @@ import {
   whilePaused,
 } from './game';
 import { prepareLaunch, undoLaunch } from './launch';
+import { checkedMoney, uncheckMoney } from './money-checks';
 import { leadWithHistory } from './leads';
 import { enoughSales, firstSales, paidSales } from './money';
 import { signupLink } from './notify';
@@ -95,6 +96,8 @@ export interface PageState {
   sales?: 'credited' | 'nobody';
   /** The page of a dispute that is with the bank, or waits for a founder (`/console/disputes/<id>`). */
   dispute?: 'bank' | 'yours';
+  /** After the checks of the money have run on a fixed day, and found something `wrong` or nothing. */
+  checked?: 'wrong' | 'well';
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
@@ -174,6 +177,9 @@ const CHECKOUT = {
 
 /** Its last step before the payment, for somebody who is signed in. */
 const SUMMARY = { ...CHECKOUT, buyer: true, until: '[data-checkout-step="summary"]' } as const;
+
+/** The days of the accountant's file, which are those of last month to begin with. */
+const DAYS_CHOSEN = 'input[type="date"]';
 
 /** The days in the Unlocks list: whoever signs up for these pictures does so on the day. */
 const UNLOCK_DAYS = '[data-unlock] [data-when]';
@@ -483,19 +489,32 @@ export const PAGES: readonly PageState[] = [
     opens: 'Failed for sam_in_the_dark',
     firstScreen: true,
   },
-  // The section that arrives last, so this one stays as it is longest.
-  { name: 'console-section', path: '/console/reconciliation', founder: true },
-  // The command palette with the console's pages, and with nothing found; and the list of keys.
+  {
+    name: 'console-reconciliation',
+    path: '/console/reconciliation',
+    founder: true,
+    mask: DAYS_CHOSEN,
+    checked: 'wrong',
+  },
+  {
+    name: 'console-reconciliation-well',
+    path: '/console/reconciliation',
+    founder: true,
+    mask: DAYS_CHOSEN,
+    checked: 'well',
+  },
+  // The command palette with the console's pages, and with nothing found; and the list of keys. Over a
+  // page that no other check changes.
   {
     name: 'console-palette',
-    path: '/console/reconciliation',
+    path: '/console/settings',
     founder: true,
     press: 'Control+k',
     firstScreen: true,
   },
   {
     name: 'console-palette-none',
-    path: '/console/reconciliation',
+    path: '/console/settings',
     founder: true,
     press: 'Control+k',
     fills: { 'Search the console': 'zzzz' },
@@ -503,7 +522,7 @@ export const PAGES: readonly PageState[] = [
   },
   {
     name: 'console-controls',
-    path: '/console/reconciliation',
+    path: '/console/settings',
     founder: true,
     press: '?',
     firstScreen: true,
@@ -1151,6 +1170,7 @@ const emptyQueue = () =>
 export async function closePage(page: Page, state: PageState): Promise<void> {
   await page.context().close();
   if (state.queue) await emptyQueue();
+  if (state.checked) await uncheckMoney();
   if (state.releases) await removeReleases();
   if (state.playtest) await untellPlaytest();
   if (state.launch) await undoLaunch();
@@ -1444,6 +1464,7 @@ async function openInState(
       await sellersLive(sql, sellers);
     });
   }
+  if (state.checked) await checkedMoney(state.checked);
   const item =
     state.queue === 'support'
       ? await supportItem()
