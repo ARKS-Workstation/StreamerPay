@@ -447,8 +447,8 @@ function received(facts: PaymentFacts) {
  * is queued (6.5). What the sale pays to whom comes after, and never holds this up.
  *
  * Whoever deleted their account on the way from the payment page gets no game with it, since nobody
- * could ever open that library, and their money goes back (`goBack`). Their account is held, so that
- * one that is being deleted at this moment is deleted first, or finds the game and ends it.
+ * could ever open that library, and their money goes back (`goBack`). Deleting an account holds its
+ * orders, as this does: it comes first and is seen here, or finds the game and ends it.
  */
 async function confirm(
   { tx, now }: Applying,
@@ -464,7 +464,7 @@ async function confirm(
   `;
   const [buyer] = await tx<{ gone: boolean }[]>`
     SELECT u.deleted_at IS NOT NULL AS gone FROM users u JOIN orders o ON o.buyer_user_id = u.id
-    WHERE o.id = ${order.id} FOR SHARE OF u
+    WHERE o.id = ${order.id}
   `;
   const tooLate = buyer?.gone ?? false;
   await tx`

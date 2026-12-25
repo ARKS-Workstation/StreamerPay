@@ -320,7 +320,9 @@ async function deleteAccount(
   if (creatorId === null) await tx`DELETE FROM oauth_identities WHERE user_id = ${userId}`;
   else await tx`UPDATE oauth_identities SET scopes = '{}' WHERE user_id = ${userId}`;
   await tx`UPDATE users SET deleted_at = ${now} WHERE id = ${userId}`;
-  // Held first and in order, as an activation holds them: none is under way after this.
+  // Held first and in order, as a payment and an activation hold them: none is under way after this.
+  // A payment that comes later finds the account deleted, and goes back (`confirm` in payments.ts).
+  await tx`SELECT FROM orders WHERE buyer_user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`;
   await tx`SELECT FROM entitlements WHERE user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`;
   await tx`
     UPDATE entitlements SET status = 'revoked', revoked_at = GREATEST(${now}, created_at)
