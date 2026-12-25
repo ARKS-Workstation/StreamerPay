@@ -510,6 +510,7 @@ describe('the price block’s code (design 7.2)', () => {
         terms: gameTerms('horror'),
         code,
         offer: { state: 'open', copy: null },
+        live: [],
         notify: { botCheck: null, again: false },
         links: storeLinks,
       }),

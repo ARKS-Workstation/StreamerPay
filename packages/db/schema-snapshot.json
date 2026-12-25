@@ -533,7 +533,9 @@
         "streamer_safe_auto bool not null default true",
         "updated_at timestamptz not null default now()",
         "milestones_shown _text not null default '{}'::text[]",
-        "time_zone text"
+        "time_zone text",
+        "early_builds bool not null default false",
+        "live_now bool not null default false"
       ],
       "constraints": [
         "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
@@ -920,6 +922,7 @@
         "CREATE UNIQUE INDEX funnel_events_first_sale ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.first_sale'::text, 'creator.first_sale_cleared'::text]))",
         "CREATE UNIQUE INDEX funnel_events_once ON public.funnel_events USING btree (subject_id, event) WHERE (event = ANY (ARRAY['creator.link_live'::text, 'creator.activated'::text, 'referral.first_recruit_activated'::text]))",
         "CREATE UNIQUE INDEX funnel_events_pkey ON public.funnel_events USING btree (id)",
+        "CREATE UNIQUE INDEX funnel_events_proven_seller ON public.funnel_events USING btree (subject_id) WHERE (event = 'creator.proven_seller'::text)",
         "CREATE INDEX funnel_events_subject ON public.funnel_events USING btree (subject_id, occurred_at)"
       ],
       "triggers": [
@@ -2622,7 +2625,8 @@
         "CREATE INDEX streams_creator ON public.streams USING btree (creator_id, started_at)",
         "CREATE INDEX streams_open ON public.streams USING btree (platform_channel_id) WHERE (ended_at IS NULL)",
         "CREATE UNIQUE INDEX streams_pkey ON public.streams USING btree (id)",
-        "CREATE UNIQUE INDEX streams_platform_platform_stream_id_key ON public.streams USING btree (platform, platform_stream_id)"
+        "CREATE UNIQUE INDEX streams_platform_platform_stream_id_key ON public.streams USING btree (platform, platform_stream_id)",
+        "CREATE INDEX streams_showing ON public.streams USING btree (game_id) WHERE (ended_at IS NULL)"
       ],
       "triggers": []
     },

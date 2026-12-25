@@ -1,6 +1,5 @@
 import { MANIFEST_RENEW_DAYS } from '@sp/config';
 import {
-  mayFollow,
   type BuildFailure,
   type ConsoleRelease,
   type ReleaseChannel,
@@ -213,10 +212,8 @@ function warningOf(problem: ReleaseProblem | null, ends: Ends | null): string | 
 const WHO: Record<ReleaseChannel, string> = {
   stable: 'Everyone who has',
   playtest: 'Everyone in the playtest of',
-  early: 'Everyone who gets early builds of',
+  early: 'Every proven seller who asked for early builds of',
 };
-const LICENCES = ['purchase', 'creator', 'playtest', 'review'] as const;
-
 /** What publishing this release does, and the button that does it. */
 function restatement(
   { title, version, required, platform, channel, live }: ConsoleRelease,
@@ -254,9 +251,6 @@ function restatement(
     words.says.push(
       'It is required: whoever has another version must download it before they play on.',
     );
-  }
-  if (!LICENCES.some((kind) => mayFollow(kind, channel))) {
-    words.says.push('Nobody can get this channel yet, so it reaches no player.');
   }
   return words;
 }

@@ -4,7 +4,8 @@ import { DOWNLOAD_URL_MINUTES, DOWNLOADS_PER_LICENCE } from '@sp/config';
 import type postgres from 'postgres';
 
 import type { LicenceKind } from './licences';
-import { currentRelease, mayFollow, type ReleaseChannel, type ReleasePlatform } from './releases';
+import { followsChannel } from './perks';
+import { currentRelease, type ReleaseChannel, type ReleasePlatform } from './releases';
 
 /**
  * Downloads (plan 6.5). The update prompt in the games and the library on the website both ask
@@ -81,7 +82,9 @@ export async function giveDownload(
   if (!licence) return { status: 'no_licence' };
   if (licence.status === 'revoked') return { status: 'ended' };
   if (licence.status === 'suspended') return { status: 'suspended' };
-  if (!mayFollow(licence.kind, channel)) return { status: 'wrong_kind' };
+  if (!(await followsChannel(tx, { entitlementId, kind: licence.kind }, channel))) {
+    return { status: 'wrong_kind' };
+  }
 
   const release = await currentRelease(tx, { game: licence.game, platform, channel });
   if (!release || (version !== undefined && version !== release.version)) {

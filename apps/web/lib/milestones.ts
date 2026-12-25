@@ -13,7 +13,7 @@ import type postgres from 'postgres';
 import { z } from 'zod';
 
 import type { MilestoneCardView, UnlockRow } from '../dashboard-ui/milestones';
-import { UNLOCKS_ID } from '../dashboard-ui/places';
+import { PERKS_ID, UNLOCKS_ID } from '../dashboard-ui/places';
 import { currentCreator } from './creator';
 import { webSessionStore, webSql } from './db';
 import { errorResponse, readJsonBody } from './http';
@@ -26,6 +26,7 @@ const TITLES: Readonly<Record<MilestoneName, string>> = {
   first_sale: 'First sale',
   first_sale_cleared: 'First sale cleared',
   first_payout: 'Payout sent',
+  proven_seller: 'Proven seller',
 };
 
 /** The Unlocks list on Home: every milestone with its date, the latest first (design 7.2). */
@@ -87,6 +88,11 @@ async function lineOf(
       return money
         ? { line: 'is on its way to your bank.', money: { cents: money.cents }, action: null }
         : plain('It’s on its way to your bank.');
+    case 'proven_seller':
+      return plain('Your perks are open: early builds, and a place under “Live now”.', {
+        href: `/dashboard/tools#${PERKS_ID}`,
+        label: 'See your perks',
+      });
   }
 }
 

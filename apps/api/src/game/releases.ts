@@ -1,8 +1,8 @@
 import type { SignedManifest } from '@sp/api-contract';
 import {
   currentRelease,
+  followsChannel,
   giveDownload,
-  mayFollow,
   type BuildStore,
   type CurrentRelease,
 } from '@sp/db';
@@ -21,7 +21,7 @@ export function releaseOperations({ builds, clock = () => new Date() }: ReleaseO
   return (api: GameApi): void => {
     api.on('getManifest', {
       handle: async ({ db, licence, params: { game }, query: { platform, channel } }) => {
-        if (!mayFollow(licence.kind, channel)) return gameError('wrong_licence_kind');
+        if (!(await followsChannel(db, licence, channel))) return gameError('wrong_licence_kind');
         const release = await currentRelease(db, { game, platform, channel });
         return release ? signedManifest(release) : gameError('release_not_found');
       },

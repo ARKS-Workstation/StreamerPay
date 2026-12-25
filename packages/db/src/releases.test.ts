@@ -409,13 +409,13 @@ describe('what the players of a channel get (plan 8.2)', () => {
     expect(await now({ channel: 'early' })).toBeNull();
   });
 
-  it('is `stable` for every licence, `playtest` for playtesters, and `early` for nobody yet', () => {
+  it('is `stable` for every licence, `playtest` for playtesters, and `early` for creator copies', () => {
     const kinds = ['purchase', 'creator', 'playtest', 'review'] as const;
     const followers = (channel: NewRelease['channel']) =>
       kinds.filter((kind) => mayFollow(kind, channel));
     expect(followers('stable')).toEqual(kinds);
     expect(followers('playtest')).toEqual(['playtest']);
-    expect(followers('early')).toEqual([]);
+    expect(followers('early')).toEqual(['creator']);
   });
 });
 

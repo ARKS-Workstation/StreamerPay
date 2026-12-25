@@ -35,6 +35,14 @@
   color: var(--sp-text-2);
 }
 
+/* Switches one under the other, each with its line (Tools, the perks). */
+.switches {
+  display: grid;
+  gap: var(--sp-space-24);
+  justify-items: start;
+  min-width: 0;
+}
+
 /* One row a game: its dot and name, and the link to copy. */
 .links {
   display: grid;

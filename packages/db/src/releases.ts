@@ -392,16 +392,16 @@ const describe = ({ version, manifestSeq, required }: Omit<LiveRelease, 'id'>) =
 });
 
 /**
- * Whose licences follow a channel (plan 8.2, 9.11). `early` is for proven sellers who ask for early
- * builds, and nobody can ask for them before M4.14.
+ * Whose licences can follow a channel (plan 8.2, 9.11). `early` comes with the creator copy of a
+ * proven seller who asked for early builds: `followsChannel` in `perks.ts` knows who did.
  */
 const FOLLOWERS: Record<ReleaseChannel, readonly LicenceKind[]> = {
   stable: ['purchase', 'creator', 'playtest', 'review'],
   playtest: ['playtest'],
-  early: [],
+  early: ['creator'],
 };
 
-/** Whether a licence of this kind gets the releases of a channel. */
+/** Whether a licence of this kind can get the releases of a channel. */
 export const mayFollow = (kind: LicenceKind, channel: ReleaseChannel): boolean =>
   FOLLOWERS[channel].includes(kind);
 

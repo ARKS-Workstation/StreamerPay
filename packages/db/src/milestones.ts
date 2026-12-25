@@ -1,6 +1,7 @@
 import type postgres from 'postgres';
 
 import { lineStates, type LineState } from './balances';
+import { PROVEN_SELLER_EVENT } from './perks';
 
 /**
  * What a streamer has reached (plan 11.7, 12.2; design 6.2, 7.2 "Milestone card and Unlocks list").
@@ -14,6 +15,7 @@ const EVENTS = {
   first_sale: 'creator.first_sale',
   first_sale_cleared: 'creator.first_sale_cleared',
   first_payout: 'creator.first_payout_paid',
+  proven_seller: PROVEN_SELLER_EVENT,
 } as const;
 
 /** In the order that they usually come. */
@@ -24,6 +26,7 @@ export const MILESTONES = [
   'first_sale',
   'first_sale_cleared',
   'first_payout',
+  'proven_seller',
 ] as const;
 export type MilestoneName = (typeof MILESTONES)[number];
 

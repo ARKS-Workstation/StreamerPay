@@ -1,5 +1,5 @@
 import { gameTerms } from '@sp/config';
-import type { StoreGamePage } from '@sp/db';
+import type { LiveSeller, StoreGamePage } from '@sp/db';
 import { storeLinks } from '@sp/domain';
 import { copyProblems } from '@sp/ui';
 import { createElement } from 'react';
@@ -72,7 +72,14 @@ async function render(
     links = storeLinks,
     code = { applied: null, brought: null },
     offer = game.status === 'announced' ? null : { state: 'open', copy: null },
-  }: { assets?: string; links?: typeof storeLinks; code?: PageCode; offer?: Offer | null } = {},
+    live = [],
+  }: {
+    assets?: string;
+    links?: typeof storeLinks;
+    code?: PageCode;
+    offer?: Offer | null;
+    live?: LiveSeller[];
+  } = {},
 ): Promise<string> {
   vi.resetModules();
   vi.stubEnv('APP_ENV', 'test');
@@ -84,6 +91,7 @@ async function render(
       terms: gameTerms(game.slug),
       code,
       offer,
+      live,
       notify: { botCheck: null, again: false },
       links,
     }),
@@ -113,6 +121,40 @@ describe('the game page (design 7.3)', () => {
     for (const [part, at] of order) expect(at, part).toBeGreaterThanOrEqual(0);
     const places = order.map(([, at]) => at);
     expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  it('shows who is live with it between the pictures and the features, and leads to their channel', async () => {
+    const live: LiveSeller[] = [
+      {
+        handle: 'maya',
+        name: 'Maya <Live>',
+        platform: 'twitch',
+        url: 'https://www.twitch.tv/maya',
+        hasPicture: true,
+      },
+      {
+        handle: 'noa',
+        name: 'Noa',
+        platform: 'youtube',
+        url: 'https://www.youtube.com/channel/UCnoa',
+        hasPicture: false,
+      },
+    ];
+    const html = await render(HORROR, { assets: 'https://cdn.example.com', live });
+    const said = text(html);
+    expect(said).toContain('Live now Maya &lt;Live&gt; LIVE on Twitch N Noa LIVE on YouTube');
+    expect(said.indexOf('Trailer and screenshots')).toBeLessThan(said.indexOf('Live now'));
+    expect(said.indexOf('Live now')).toBeLessThan(said.indexOf('No launcher to install.'));
+    // Their channel and nothing else: no code, no link of ours (plan 9.11).
+    const strip = html.slice(html.indexOf('data-live-now'), html.indexOf('id="features-title"'));
+    expect([...strip.matchAll(/href="([^"]*)"/g)].map(([, href]) => href)).toEqual([
+      'https://www.twitch.tv/maya',
+      'https://www.youtube.com/channel/UCnoa',
+    ]);
+    expect([...strip.matchAll(/src="([^"]*)"/g)].map(([, src]) => src)).toEqual([
+      storeLinks.creatorAvatar('maya'),
+    ]);
+    expect(await render(HORROR)).not.toContain('Live now');
   });
 
   it('knows only the game and the links it is given: never the site’s name or address', async () => {

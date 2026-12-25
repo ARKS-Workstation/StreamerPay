@@ -49,6 +49,7 @@ describe('dashboard settings', () => {
       shortcuts: true,
       streamerSafe: false,
       streamerSafeAuto: true,
+      ...{ earlyBuilds: false, liveNow: false },
     });
   });
 
@@ -67,6 +68,7 @@ describe('dashboard settings', () => {
       shortcuts: false,
       streamerSafe: false,
       streamerSafeAuto: false,
+      ...{ earlyBuilds: false, liveNow: false },
     });
     expect(await dashboardSettings(app, other)).toEqual(DASHBOARD_DEFAULTS);
   });
@@ -151,6 +153,7 @@ describe('dashboard settings', () => {
         shortcuts: false,
         streamerSafe: true,
         streamerSafeAuto: true,
+        ...{ earlyBuilds: false, liveNow: false },
       });
       expect(await isSafe(other)).toBe(false);
     });

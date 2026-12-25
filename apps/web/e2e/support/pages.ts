@@ -43,6 +43,7 @@ import { enoughSales, firstSales, paidSales } from './money';
 import { signupLink } from './notify';
 import { payoutMonths } from './payouts';
 import { personWithHistory } from './people';
+import { proves, sellersGone, sellersLive } from './perks';
 import { addReleases, releasesInEveryState, removeReleases } from './releases';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
@@ -116,6 +117,8 @@ export interface PageState {
   releases?: boolean;
   /** With a build in the cozy game's playtest, which people can be told of, or were. */
   playtest?: 'ready' | 'told';
+  /** With proven sellers live with this game (plan 9.11). */
+  sellers?: string;
   /** With the horror game ready to go on sale, or on sale for two hours. */
   launch?: 'ready' | 'out';
   /** Shown by a script, from this width: there before the image is taken. */
@@ -182,6 +185,8 @@ export const PAGES: readonly PageState[] = [
   { name: 'game-horror', path: '/games/horror' },
   { name: 'game-cozy', path: '/games/cozy' },
   { name: 'game-szr', path: '/games/szr' },
+  // Three proven sellers are live with it.
+  { name: 'game-live', path: '/games/szr', sellers: 'szr', only: '[data-live-now]' },
   // A streamer's code (7.2 Price block): applied, unknown, and another streamer's link.
   { name: 'game-code', path: '/games/horror?code=MAYA', only: '[data-price-block]' },
   { name: 'game-code-unknown', path: '/games/horror?typed=MAYAA', only: '[data-price-block]' },
@@ -365,6 +370,19 @@ export const PAGES: readonly PageState[] = [
     only: '[data-youtube-dropped]',
   },
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
+  // The perks of a proven seller (9.11): open, and without the full tier.
+  {
+    name: 'dashboard-tools-perks',
+    path: '/dashboard/tools',
+    creator: 'proven',
+    only: '[data-perks]',
+  },
+  {
+    name: 'dashboard-tools-perks-limited',
+    path: '/dashboard/tools',
+    creator: 'proven, limited',
+    only: '[data-perks]',
+  },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
   { name: 'dashboard-invite-open', path: '/dashboard/invite', creator: 'invites' },
   {
@@ -702,6 +720,8 @@ const AGREED = [
   'first sales',
   'paid',
   'enough',
+  'proven',
+  'proven, limited',
 ] as const;
 type Agreed = (typeof AGREED)[number];
 
@@ -722,6 +742,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     'first sales': { name: 'mayasells', twitchId: '900000014' },
     paid: { name: 'mayaearns', twitchId: '900000015' },
     enough: { name: 'mayareaches', twitchId: '900000016' },
+    proven: { name: 'mayaproves', twitchId: '900000017' },
+    'proven, limited': { name: 'mayaprovest', twitchId: '900000018' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -772,6 +794,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   const seller = { creatorId: creator?.id ?? '', code };
   if (agreed === 'first sales' || agreed === 'live') await firstSales(sql, seller);
   if (agreed === 'enough') await enoughSales(sql, seller);
+  if (agreed === 'proven') await proves(sql, seller.creatorId);
+  if (agreed === 'proven, limited') await proves(sql, seller.creatorId, { tier: 'limited' });
   // Months before those of `payoutMonths`: the console's payouts page shows its newest batch.
   if (agreed === 'paid') await paidSales(sql, seller, ['2025-02-01', '2025-03-01']);
   if (agreed === 'missing links') {
@@ -1111,6 +1135,7 @@ export async function closePage(page: Page, state: PageState): Promise<void> {
   if (state.releases) await removeReleases();
   if (state.playtest) await untellPlaytest();
   if (state.launch) await undoLaunch();
+  if (state.sellers) await withAdmin(sellersGone);
 }
 
 /** A build that the cozy game's playtest has, words for the invitation, and since when it is told. */
@@ -1392,6 +1417,13 @@ async function openInState(
   }
   if (state.playtest) await tellPlaytest(state.playtest === 'told');
   if (state.launch) await prepareLaunch(state.launch === 'out');
+  const { sellers } = state;
+  if (sellers) {
+    await withAdmin(async (sql) => {
+      await sellersGone(sql);
+      await sellersLive(sql, sellers);
+    });
+  }
   const item =
     state.queue === 'support'
       ? await supportItem()

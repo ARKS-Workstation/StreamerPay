@@ -80,6 +80,7 @@ describe('saving a dashboard setting', () => {
       shortcuts: false,
       streamerSafe: false,
       streamerSafeAuto: true,
+      ...{ earlyBuilds: false, liveNow: false },
     });
 
     for (const body of [{}, { setting: 'tier', on: true }, { setting: 'shortcuts', on: 'yes' }]) {
@@ -149,6 +150,7 @@ describe('saving a dashboard setting', () => {
       shortcuts: true,
       streamerSafe: false,
       streamerSafeAuto: true,
+      ...{ earlyBuilds: false, liveNow: false },
     });
   });
 });

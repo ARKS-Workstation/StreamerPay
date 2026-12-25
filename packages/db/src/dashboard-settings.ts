@@ -8,6 +8,10 @@ export interface DashboardSettings {
   streamerSafe: boolean;
   /** It turns itself on when we see them go live (0044). */
   streamerSafeAuto: boolean;
+  /** Early builds, which only a proven seller gets (0195, `perks.ts`). */
+  earlyBuilds: boolean;
+  /** Their channel under "Live now" on a game's page, likewise. */
+  liveNow: boolean;
 }
 
 /** The settings of a creator who has changed none. */
@@ -15,19 +19,24 @@ export const DASHBOARD_DEFAULTS: Readonly<DashboardSettings> = {
   shortcuts: true,
   streamerSafe: false,
   streamerSafeAuto: true,
+  earlyBuilds: false,
+  liveNow: false,
 };
 
 const COLUMN = {
   shortcuts: 'shortcuts',
   streamerSafe: 'streamer_safe',
   streamerSafeAuto: 'streamer_safe_auto',
+  earlyBuilds: 'early_builds',
+  liveNow: 'live_now',
 } as const satisfies Record<keyof DashboardSettings, string>;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
 export async function dashboardSettings(sql: Sql, creatorId: string): Promise<DashboardSettings> {
   const [row] = await sql<DashboardSettings[]>`
-    SELECT shortcuts, streamer_safe AS "streamerSafe", streamer_safe_auto AS "streamerSafeAuto"
+    SELECT shortcuts, streamer_safe AS "streamerSafe", streamer_safe_auto AS "streamerSafeAuto",
+           early_builds AS "earlyBuilds", live_now AS "liveNow"
     FROM dashboard_settings WHERE creator_id = ${creatorId}
   `;
   return row ? { ...row } : { ...DASHBOARD_DEFAULTS };

@@ -1,11 +1,14 @@
+import { PROVEN_SELLER_MIN_CENTS } from '@sp/config';
 import {
   creatorSeenLive,
   pauseCreatorMail,
   saveCreatorMailChoice,
   saveDashboardSetting,
+  savePerk,
   type SessionStore,
 } from '@sp/db';
 import { PREFERENCE_CATEGORIES, type PreferenceCategory } from '@sp/domain';
+import { formatMoney } from '@sp/ui/format';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
@@ -26,6 +29,9 @@ const change = z.object({
     'shortcuts',
     'streamerSafe',
     'streamerSafeAuto',
+    // The perks of a proven seller (plan 9.11).
+    'earlyBuilds',
+    'liveNow',
     // The kinds of email they get, and the pause of all of those (T32).
     ...PREFERENCE_CATEGORIES,
     'mailPaused',
@@ -34,6 +40,12 @@ const change = z.object({
   /** For streamer-safe mode off while live: they held it for a second, or said so in a dialog. */
   sure: z.boolean().optional(),
 });
+
+/** Why a perk stays off (design 7.2): a page may be older than what it takes. */
+const PERK_REFUSED = {
+  locked: `This unlocks once you’ve cleared ${formatMoney(BigInt(PROVEN_SELLER_MIN_CENTS))} in commission from different buyers.`,
+  limited: 'This opens once your channel is at full tier.',
+} as const;
 
 /** What `POST /dashboard/settings/save` takes. */
 export type SettingChange = z.infer<typeof change>;
@@ -75,7 +87,10 @@ export function saveSettingRoute(
             );
       }
     }
-    if (setting === 'mailPaused') await pauseCreatorMail(sql, creator.creatorId, on, now);
+    if (setting === 'earlyBuilds' || setting === 'liveNow') {
+      const saved = await savePerk(sql, creator.creatorId, setting, on, now);
+      if (saved !== 'saved') return errorResponse(request, 409, saved, PERK_REFUSED[saved]);
+    } else if (setting === 'mailPaused') await pauseCreatorMail(sql, creator.creatorId, on, now);
     else if (isMailSwitch(setting)) {
       await saveCreatorMailChoice(sql, creator.creatorId, setting, on, now);
     } else await saveDashboardSetting(sql, creator.creatorId, setting, on, now);

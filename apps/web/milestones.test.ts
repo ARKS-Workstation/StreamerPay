@@ -94,6 +94,11 @@ describe('what a creator unlocked', () => {
       ['first_sale', 'First sale.', 'Someone bought a game with your code.'],
       ['first_sale_cleared', 'First sale cleared.', 'GG.'],
       ['first_payout_paid', 'Payout sent.', 'It’s on its way to your bank.'],
+      [
+        'proven_seller',
+        'Proven seller.',
+        'Your perks are open: early builds, and a place under “Live now”.',
+      ],
     ] as const) {
       await reach(event, 3);
       expect(await card()).toMatchObject({ title, line, money: null });

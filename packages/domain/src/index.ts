@@ -449,7 +449,7 @@ export {
 export { BADGE_DISCLOSURE } from './disclosure';
 export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
 export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';
-export { differentBuyers, sameBuyer, type BuyerTraits } from './buyers';
+export { differentBuyers, salesToDifferentBuyers, sameBuyer, type BuyerTraits } from './buyers';
 export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';
 export {
   ANNOUNCED_CLOSINGS,

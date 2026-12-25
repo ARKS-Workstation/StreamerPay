@@ -62,6 +62,7 @@ const EVENT_NAMES: Readonly<Record<string, string>> = {
   'creator.activated': 'Active: played our game, with a link that works',
   'creator.first_sale': 'First sale',
   'creator.first_sale_cleared': 'First sale cleared',
+  'creator.proven_seller': 'Proven seller: early builds and “Live now” are open to them',
   'creator.first_payout_paid': 'First payout sent',
   'creator.paused': 'Paused our emails',
   'referral.first_recruit_activated': 'Somebody they invited became active',

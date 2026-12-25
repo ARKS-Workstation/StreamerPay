@@ -1178,3 +1178,13 @@ export {
   type FirstClearedSale,
   type ToTell,
 } from './money-notices';
+export {
+  creatorPerks,
+  followsChannel,
+  liveSellers,
+  PROVEN_SELLER_EVENT,
+  savePerk,
+  type LiveSeller,
+  type Perk,
+  type Perks,
+} from './perks';

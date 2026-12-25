@@ -156,7 +156,13 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
         },
       ],
       termsAccepted: [{ document: 'creator', version: '1.0', at: day(-10) }],
-      dashboardSettings: { shortcuts: true, streamerSafe: false, streamerSafeAuto: true },
+      dashboardSettings: {
+        shortcuts: true,
+        streamerSafe: false,
+        streamerSafeAuto: true,
+        earlyBuilds: false,
+        liveNow: false,
+      },
       badgeSettings: {
         ...{ enabled: true, corner: 'top_right', size: 'L', opacity: 90, saleFlash: false },
       },

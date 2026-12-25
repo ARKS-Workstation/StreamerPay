@@ -284,6 +284,15 @@ Migration `0091_missing_links` (plan 10.4). `streams.link_status_at` and `videos
 - **That it was seen** is in `dashboard_settings.milestones_shown` (migration `0106_milestones_shown`), and the page says so itself once the card is on the screen (`POST /dashboard/milestones/shown`). A page that was only fetched ahead marks nothing.
 - **An amount** (`milestoneMoney`) is read from the ledger as the card is made, never kept with the milestone, and only while the sentence around it is true: a first sale while it is pending, a cleared one while it is still theirs. Otherwise the card names the milestone alone. While streamer-safe mode is on, the server leaves the amount out.
 
+### The perks of a proven seller
+
+Migration `0195_perks` (plan 9.11, P16, T45; Creator Terms 22.3).
+
+- **Who is one.** `clearSales` looks after every sale that clears (`proveSeller` in `packages/db/src/perks.ts`): once what is left to a streamer of their cleared sales, the launch boost with it, comes to `PROVEN_SELLER_MIN_CENTS`, it writes the event `creator.proven_seller`. It is a milestone, so they stay one if the bank takes a sale back later. All the sales to one account count, and none to a second account with the same card, address or device (`salesToDifferentBuyers`).
+- **What they switched on** is in `dashboard_settings.early_builds` and `live_now`, both off at first. Each works only while they are a proven seller, so the switch alone gives nothing.
+- **Early builds** are the releases of the `early` channel, and come with a creator copy (`followsChannel`). They stop when they switch them off, are suspended or close their account.
+- **"Live now"** on a game's page (`liveSellers`) has whoever streams that game on Twitch or YouTube at this moment, is at full tier and has a page of their own, the last to begin first and `LIVE_NOW_MOST` at most. It links to their channel and never applies their code.
+
 ### Live on YouTube
 
 Migration `0056_youtube_live` (plan 10.2, 10.6). YouTube tells nobody when a stream begins or ends, so `live_status` has two answers for its streamers, and `packages/db/src/youtube-live.ts` is the only code that writes them:

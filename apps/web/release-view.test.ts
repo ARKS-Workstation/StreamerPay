@@ -224,7 +224,7 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
       'Everyone in the playtest of The horror game on Windows gets this build, the first one there.',
     );
     expect(offer({ channel: 'early' })?.[1]).toBe(
-      'Everyone who gets early builds of The horror game on Windows gets this build, the first one there. Nobody can get this channel yet, so it reaches no player.',
+      'Every proven seller who asked for early builds of The horror game on Windows gets this build, the first one there.',
     );
   });
 

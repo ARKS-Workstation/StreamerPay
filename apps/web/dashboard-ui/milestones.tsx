@@ -3,6 +3,7 @@
 import type { MilestoneName } from '@sp/db';
 import { MilestoneCard, Money, UnlockTile } from '@sp/ui/components';
 import {
+  BadgeCheck,
   Banknote,
   CircleCheck,
   Coins,
@@ -28,6 +29,7 @@ const ICONS: Readonly<Record<MilestoneName, LucideIcon>> = {
   first_sale: Coins,
   first_sale_cleared: CircleCheck,
   first_payout: Banknote,
+  proven_seller: BadgeCheck,
 };
 
 /** A milestone in the Unlocks list. */

@@ -4,6 +4,7 @@ import { boostSale } from './boost';
 import { raiseTier } from './creator-tiers';
 import { DECIDED } from './disputes';
 import { releaseHold } from './holds';
+import { proveSeller } from './perks';
 import { announceSale, RISKY } from './settlement';
 
 /**
@@ -52,6 +53,8 @@ export interface ClearedSales {
   boosted: number;
   /** Streamers who moved to the full tier with their first one. */
   raised: number;
+  /** Streamers who became proven sellers with one of them (9.11). */
+  proven: number;
   /** The orders of those that went wrong; the next run tries them again. */
   failed: { orderId: string; error: unknown }[];
 }
@@ -59,15 +62,16 @@ export interface ClearedSales {
 /**
  * Clears the sales whose refund window is over, all of whose money is with us, and that nothing
  * holds: each is looked at for the launch boost, in the order they clear, and a streamer's first one
- * is a stage of the funnel (11.7 S5) and may bring them to the full tier (9.2). Each in a transaction
- * of its own, and once, whatever comes later: a run that stops half way loses nothing.
+ * is a stage of the funnel (11.7 S5) and may bring them to the full tier (9.2); one of them makes
+ * them a proven seller (9.11). Each in a transaction of its own, and once, whatever comes later: a run
+ * that stops half way loses nothing.
  */
 export async function clearSales(
   sql: postgres.Sql,
   now: Date,
   { signal, lot = MOST }: { signal?: AbortSignal; lot?: number } = {},
 ): Promise<ClearedSales> {
-  const run: ClearedSales = { cleared: 0, boosted: 0, raised: 0, failed: [] };
+  const run: ClearedSales = { cleared: 0, boosted: 0, raised: 0, proven: 0, failed: [] };
   for (;;) {
     const failed = run.failed.map(({ orderId }) => orderId);
     const due = await sql<{ id: string }[]>`
@@ -86,6 +90,7 @@ export async function clearSales(
         run.cleared += 1;
         if (cleared.boosted) run.boosted += 1;
         if (cleared.raised) run.raised += 1;
+        if (cleared.proven) run.proven += 1;
       } catch (error) {
         run.failed.push({ orderId: id, error });
       }
@@ -99,7 +104,7 @@ async function clearSale(
   tx: postgres.TransactionSql,
   orderId: string,
   now: Date,
-): Promise<{ boosted: boolean; raised: boolean } | null> {
+): Promise<{ boosted: boolean; raised: boolean; proven: boolean } | null> {
   await tx`SELECT FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE`;
   // Asked again, now that nothing can happen to the order any more.
   const [sale] = await tx<{ creatorId: string }[]>`
@@ -117,7 +122,11 @@ async function clearSale(
     WHERE id = ${creatorId} AND status <> 'closed'
     ON CONFLICT DO NOTHING
   `;
-  return { boosted, raised: first.count > 0 && (await raiseTier(tx, creatorId)) };
+  return {
+    boosted,
+    raised: first.count > 0 && (await raiseTier(tx, creatorId)),
+    proven: await proveSeller(tx, creatorId, now),
+  };
 }
 
 /** The credited sales that have not cleared: `orders o`, its code `k`, and `sale`, the commission. */

@@ -168,6 +168,7 @@ export {
   PAYOUT_WATCH,
   type EarlierPayoutMinimums,
 } from './payouts';
+export { LIVE_NOW_MOST, PROVEN_SELLER_MIN_CENTS } from './perks';
 export { OWN_PURCHASE } from './own-purchase';
 export { BOOST_PROMISED_BPS } from './boost';
 export { MANIFEST_RENEW_DAYS } from './game-api';

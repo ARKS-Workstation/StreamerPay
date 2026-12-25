@@ -1,11 +1,12 @@
 import { terms } from '@sp/config';
-import { chatReply, freeCopies, textKitFor } from '@sp/db';
+import { chatReply, creatorPerks, freeCopies, textKitFor } from '@sp/db';
 import { chatReplies, textKit, type ChatCommand } from '@sp/domain';
 import { Tabs } from '@sp/ui/components';
 import Link from 'next/link';
 
 import { ChatLines } from '../../../dashboard-ui/chat-lines';
 import styles from '../../../dashboard-ui/dashboard.module.css';
+import { Perks } from '../../../dashboard-ui/perks';
 import { TextKitParts } from '../../../dashboard-ui/text-kit';
 import { dashboardCreator, dashboardGames } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
@@ -16,8 +17,9 @@ import { privatePageMetadata } from '../../../lib/metadata';
 export const metadata = privatePageMetadata('Tools');
 
 /**
- * Dashboard Tools (plan 9.4, 9.8, 9.9): the texts to paste with each game, code and link included,
- * and the lines that have the creator's own chat bot answer with them.
+ * Dashboard Tools (plan 9.4, 9.8, 9.9, 9.11): the texts to paste with each game, code and link
+ * included, the lines that have the creator's own chat bot answer with them, and the perks of a
+ * proven seller.
  */
 export default async function ToolsPage() {
   const { creatorId, code } = await dashboardCreator();
@@ -26,9 +28,10 @@ export default async function ToolsPage() {
   const replies = chatReplies(origin, terms);
   const answer = async (command: ChatCommand) =>
     (await chatReply(sql, replies, command, code)).text;
-  const [games, free, codeAnswer, gameAnswer, earnAnswer] = await Promise.all([
+  const [games, free, perks, codeAnswer, gameAnswer, earnAnswer] = await Promise.all([
     dashboardGames(),
     freeCopies(sql, creatorId),
+    creatorPerks(sql, creatorId),
     answer('code'),
     answer('game'),
     answer('earn'),
@@ -78,6 +81,7 @@ export default async function ToolsPage() {
           replies={{ code: codeAnswer, game: gameAnswer, earn: earnAnswer }}
         />
       </section>
+      <Perks perks={perks} />
     </div>
   );
 }

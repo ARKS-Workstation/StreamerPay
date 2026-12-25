@@ -128,6 +128,8 @@ export const dashboardSettings = pgTable('dashboard_settings', {
   milestonesShown: text('milestones_shown').array().notNull().default([]),
   /** The zone their browser named last (0130; design 4.3). */
   timeZone: text('time_zone'),
+  earlyBuilds: boolean('early_builds').notNull().default(false),
+  liveNow: boolean('live_now').notNull().default(false),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
