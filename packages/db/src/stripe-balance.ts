@@ -73,6 +73,33 @@ export async function noteBalanceRead(sql: postgres.Sql, to: Date, now: Date): P
   `;
 }
 
+/** A payment on our balance that no order and no second payment names. */
+export interface UnheardPayment {
+  chargeId: string;
+  /** What an item about it in the founder queue would be about. */
+  subject: string;
+}
+
+/**
+ * Payments that Stripe's list of movements has and our books have not, the oldest first. Stripe's
+ * message about one never came, or is on its way, or nobody could handle it; or it is no payment of our
+ * checkout. Nothing that a founder has seen already.
+ */
+export async function unheardPayments(sql: postgres.Sql, limit: number): Promise<UnheardPayment[]> {
+  return sql<UnheardPayment[]>`
+    SELECT t.source_id AS "chargeId", 'stripe:' || t.id AS subject
+    FROM stripe_balance_transactions t
+    WHERE t.subject = 'payment' AND t.source_id IS NOT NULL
+      AND NOT EXISTS (SELECT FROM orders WHERE stripe_charge_id = t.source_id)
+      AND NOT EXISTS (SELECT FROM second_payments WHERE charge_id = t.source_id)
+      AND NOT EXISTS (
+        SELECT FROM founder_queue_items q
+        WHERE q.kind = 'reconciliation' AND q.subject = 'stripe:' || t.id
+      )
+    ORDER BY t.created_at, t.id LIMIT ${limit}
+  `;
+}
+
 /** Something that one side has and the other has not, as the founder queue takes it. */
 export interface Unmatched {
   subject: string;

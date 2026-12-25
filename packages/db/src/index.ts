@@ -1192,6 +1192,7 @@ export {
   balanceReadTo,
   noteBalanceRead,
   storeBalanceTransactions,
+  unheardPayments,
   unmatchedMoney,
   type Unmatched,
 } from './stripe-balance';
