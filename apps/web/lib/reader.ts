@@ -18,3 +18,7 @@ export async function readerDateContext(): Promise<DateContext> {
     timeZone: timeZoneFromCookie(cookieStore.get(TIME_ZONE_COOKIE)?.value),
   };
 }
+
+/** The system a reader's browser runs on, as far as our builds go: a Mac's, or else Windows. */
+export const systemOf = (from: Pick<Headers, 'get'>): 'windows' | 'macos' =>
+  (from.get('user-agent') ?? '').includes('Macintosh') ? 'macos' : 'windows';

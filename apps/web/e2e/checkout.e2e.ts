@@ -6,7 +6,7 @@ import { seedOrder } from '@sp/db/fixtures';
 import { expectNoAxeViolations } from './support/axe';
 import { e2eState, signedIn, withAdmin } from './support/db';
 import { askForCode, codeFor, onOwnNetwork } from './support/email-code';
-import { openUntil, whileOnSale } from './support/game';
+import { openUntil, whileOnSale, withBuilds } from './support/game';
 import { press } from './support/press';
 import { CHANGES_GAMES } from './support/tags';
 
@@ -271,6 +271,106 @@ test.describe('the last step before the payment', { tag: CHANGES_GAMES }, () => 
       await expect(heading(page)).toHaveText('What’s your email?');
       await expect(order(page).locator('[data-price]')).toHaveText('$29.99');
     });
+    await context.close();
+  });
+});
+
+test.describe('back from the payment page (design 7.2 Order status)', () => {
+  const step = (page: Page) => page.locator('[data-checkout-step]');
+
+  test(
+    'a buyer pays, and the game is theirs to download',
+    { tag: CHANGES_GAMES },
+    async ({ browser }) => {
+      const { id, email, context, page } = await newBuyer(browser);
+      await whileOnSale('horror', () =>
+        withBuilds('horror', async () => {
+          await openUntil(page, () => page.goto('/games/horror?code=MAYA'), '[data-buy="open"]');
+          await page.goto('/checkout/horror');
+          await lives(page, EU_UK).check();
+          await box(page).check();
+          await press(goOn(page));
+          await onPaymentPage(page);
+          await button(page, 'Pay').click();
+          await page.waitForURL('**/checkout/horror/thank-you');
+          await expect(heading(page)).toHaveText('It’s yours.');
+          await expect(step(page)).toContainText(
+            `Horror game is in your library. Your receipt goes to ${email}.`,
+          );
+          await expect(button(page, 'Download for Windows')).toBeVisible();
+          await expect(step(page)).toContainText(
+            'Your right to withdraw ends when the download starts.',
+          );
+          await expect(page.getByRole('link', { name: 'the activation page' })).toHaveAttribute(
+            'href',
+            '/activate',
+          );
+          await expectNoAxeViolations(page);
+          expect(await ordersOf(id)).toMatchObject([{ status: 'paid', price: '2699' }]);
+          // What they are sold from now on is nothing (AT-27).
+          await page.goto('/checkout/horror');
+          await expect(heading(page)).toHaveText('You already have Horror game');
+          await page.goto('/library');
+          await expect(page.locator('[data-library-item="horror"]')).toHaveAttribute(
+            'data-state',
+            'ready',
+          );
+        }),
+      );
+      await context.close();
+    },
+  );
+
+  test('the page waits for the money, says so when it takes long, and changes by itself', async ({
+    browser,
+  }) => {
+    const { id, context, page } = await newBuyer(browser, { viewport: PHONE });
+    const { orderId } = await withAdmin((sql) =>
+      seedOrder(sql, { status: 'created', buyer: { userId: id } }),
+    );
+    // Until its event comes, nobody knows of the payment: it has no page we could ask Stripe about.
+    await withAdmin(
+      (sql) => sql`UPDATE orders SET stripe_checkout_session_id = NULL WHERE id = ${orderId}`,
+    );
+    await page.clock.install();
+    await page.goto('/checkout/horror/thank-you');
+    await expect(heading(page)).toHaveText('Confirming your payment…');
+    await expect(step(page)).toContainText('You don’t need to pay again.');
+    await expectNoAxeViolations(page);
+    const asked = page.waitForRequest('**/checkout/horror/status');
+    await page.clock.fastForward(61_000);
+    await asked;
+    await expect(heading(page)).toHaveText('Still confirming.');
+    await expect(step(page)).toContainText(
+      'We’ll email you the moment it’s done. Nothing else to do.',
+    );
+    await expectNoAxeViolations(page);
+
+    await withAdmin((sql) => sql`UPDATE orders SET status = 'expired' WHERE id = ${orderId}`);
+    await page.clock.fastForward(16_000);
+    await expect(heading(page)).toHaveText('Checkout timed out.');
+    await expect(step(page)).toContainText('Nothing was charged.');
+    await expect(page.getByRole('link', { name: 'Start again' })).toHaveAttribute(
+      'href',
+      '/checkout/horror',
+    );
+    await expectNoAxeViolations(page);
+    await context.close();
+  });
+
+  test('somebody who paid on another device signs in to see their order', async ({ browser }) => {
+    const email = `phone.${randomInt(1e9)}@example.com`;
+    await withAdmin((sql) => seedOrder(sql, { buyer: { email } }));
+    const context = await browser.newContext({ viewport: PHONE });
+    await onOwnNetwork(context);
+    const page = await context.newPage();
+    await page.goto('/checkout/horror/thank-you');
+    await expect(heading(page)).toHaveText('Sign in to see your order');
+    await askForCode(page, email);
+    await page.keyboard.type(await codeFor(email));
+    await expect(heading(page)).toHaveText('It’s yours.');
+    // No build is published in most checks.
+    await expect(step(page)).toContainText('There’s nothing to download yet.');
     await context.close();
   });
 });

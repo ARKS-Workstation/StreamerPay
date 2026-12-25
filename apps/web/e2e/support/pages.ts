@@ -33,6 +33,7 @@ import {
   typeCode,
   whileOnSale,
   whilePaused,
+  withBuilds,
 } from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
@@ -122,6 +123,12 @@ export interface PageState {
   buyer?: boolean;
   /** Signing in with a code from an email, taken as far as this step. */
   emailSignIn?: EmailSignInStep;
+  /** Signed in as a buyer whose order for the horror game stands like this. */
+  order?: 'created' | 'paid' | 'expired';
+  /** Seen after so many seconds, which the page's own clock jumps over. */
+  afterSeconds?: number;
+  /** With a build of the horror game to download, for both systems. */
+  builds?: boolean;
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
@@ -145,6 +152,8 @@ const CHECKOUT = {
 
 /** Its last step before the payment, for somebody who is signed in. */
 const SUMMARY = { ...CHECKOUT, buyer: true, until: '[data-checkout-step="summary"]' } as const;
+
+const THANK_YOU = { path: '/checkout/horror/thank-you' } as const;
 
 export const PAGES: readonly PageState[] = [
   { name: 'design', path: '/dev/design' },
@@ -268,6 +277,18 @@ export const PAGES: readonly PageState[] = [
     ...SUMMARY,
     path: '/checkout/horror?problem=declined&lives=elsewhere',
   },
+  // Back from Stripe (7.2 Order status): while the money is confirmed, after a minute of that, once
+  // the game is theirs, and when the time to pay had run out.
+  { name: 'thank-you-confirming', ...THANK_YOU, order: 'created' },
+  {
+    name: 'thank-you-still',
+    ...THANK_YOU,
+    order: 'created',
+    afterSeconds: 61,
+    ready: { selector: '[data-checkout-step="still-confirming"]', from: 0 },
+  },
+  { name: 'thank-you', ...THANK_YOU, order: 'paid', builds: true },
+  { name: 'thank-you-expired', ...THANK_YOU, order: 'expired' },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
   {
     name: 'dashboard-controls',
@@ -725,6 +746,22 @@ async function tellThem(sql: Sql, creator: 'told' | 'stopped', creatorId: string
   `;
 }
 
+/** Somebody who has just ordered the horror game, with a build of it to download. */
+async function ordered(status: NonNullable<PageState['order']>): Promise<string> {
+  return withAdmin(async (sql) => {
+    const { id } = await account(`leo.${status}@example.com`);
+    const [earlier] = await sql`SELECT 1 FROM orders WHERE buyer_user_id = ${id}`;
+    if (earlier) return id;
+    const withdrawal = { consentedAt: new Date(), version: '0.1.0-draft' };
+    const { orderId } = await seedOrder(sql, { status, buyer: { userId: id }, withdrawal });
+    // It is confirmed by Stripe alone, which has no such page.
+    await sql`
+      UPDATE orders SET stripe_checkout_session_id = NULL WHERE id = ${orderId} AND status = 'created'
+    `;
+    return id;
+  });
+}
+
 /** A game that somebody bought, long enough ago for its money to be settled. */
 async function boughtGame(userId: string): Promise<void> {
   await withAdmin(async (sql) => {
@@ -939,6 +976,8 @@ const players = { free: '', full: '' };
 /** Who buys something in the pictures. */
 const BUYER = 'maya.buys@example.com';
 let buyerId = '';
+/** Buyers of the horror game, by how their order stands. */
+const orderers = new Map<NonNullable<PageState['order']>, string>();
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
@@ -1006,6 +1045,9 @@ export async function preparePages(): Promise<void> {
   creators.set('referred', await cameThroughInvite());
   await boughtGame(creators.get('told') ?? '');
   buyerId = (await account(BUYER)).id;
+  for (const status of ['created', 'paid', 'expired'] as const) {
+    orderers.set(status, await ordered(status));
+  }
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -1063,8 +1105,9 @@ export function openPage(
   state: PageState,
   look: { width: number; theme: 'dark' | 'light'; touch?: boolean },
 ): Promise<Page> {
-  const open = () => openInState(browser, state, look);
-  const { onSale, paused } = state;
+  const { onSale, paused, builds } = state;
+  const inState = () => openInState(browser, state, look);
+  const open = builds ? () => withBuilds('horror', inState) : inState;
   if (!onSale) return open();
   return whileOnSale(onSale, () => (paused ? whilePaused(onSale, open) : open()));
 }
@@ -1090,8 +1133,11 @@ async function openInState(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : state.buyer
-        ? { userId: buyerId, method: 'email_code' as const }
+      : state.buyer || state.order
+        ? {
+            userId: state.order ? orderers.get(state.order) : buyerId,
+            method: 'email_code' as const,
+          }
         : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
   const context = state.founder
     ? await asFounder(browser, { ...options, cookies })
@@ -1123,6 +1169,7 @@ async function openInState(
   const items = state.queue ? await fillQueue() : null;
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
+  if (state.afterSeconds) await page.clock.install();
   const account = state.account ? accounts?.[state.account] : '';
   const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}${account ?? ''}`;
   const open = () =>
@@ -1136,6 +1183,15 @@ async function openInState(
     );
   if (state.until) await openUntil(page, open, state.until);
   else await (state.metrics ? withMetrics(open) : open());
+  if (state.afterSeconds) {
+    // Its timers are set once React has the page.
+    await page.waitForFunction(() =>
+      Object.keys(document.querySelector('main section') ?? {}).some((key) =>
+        key.startsWith('__reactProps$'),
+      ),
+    );
+    await page.clock.fastForward(state.afterSeconds * 1000);
+  }
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);
     await page.keyboard.press('Enter');

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatDate,
   formatMoney,
+  formatSize,
   formatTime,
   formatUserCode,
   localeFromAcceptLanguage,
@@ -102,6 +103,16 @@ describe('dates in the reader’s locale and time zone (design 4.3)', () => {
     ]) {
       expect(timeZoneFromCookie(value)).toBe('UTC');
     }
+  });
+});
+
+describe('the size of a download', () => {
+  it('is in the unit that people know, with a decimal from a gigabyte on', () => {
+    expect(formatSize(5_368_709_120)).toBe('5.4 GB');
+    expect(formatSize(1_000_000_000)).toBe('1.0 GB');
+    expect(formatSize(999_400_000)).toBe('999 MB');
+    expect(formatSize(82_345_678)).toBe('82 MB');
+    expect(formatSize(1)).toBe('1 MB');
   });
 });
 

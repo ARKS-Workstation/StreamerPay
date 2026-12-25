@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, type Page } from '@playwright/test';
 import { pollActivation, startActivation } from '@sp/db';
+import type { TransactionSql } from 'postgres';
 
 import { withAdmin } from './db';
 
@@ -104,6 +105,44 @@ export async function whilePaused<T>(slug: string, body: () => Promise<T>): Prom
     return await body();
   } finally {
     await set(true);
+  }
+}
+
+/**
+ * With a build of a game that players can download, for each system, while `body` runs. Every other
+ * check starts without any.
+ */
+export async function withBuilds<T>(slug: string, body: () => Promise<T>): Promise<T> {
+  const key = 'release-of-the-browser-checks';
+  const asOwner = (change: (sql: TransactionSql) => Promise<unknown>) =>
+    withAdmin((sql) =>
+      sql.begin(async (tx) => {
+        // No signed manifest here, which the database asks for otherwise.
+        await tx`SET LOCAL session_replication_role = replica`;
+        await change(tx);
+      }),
+    );
+  await asOwner(
+    (tx) => tx`
+      INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                            min_supported, size_bytes, sha256, object_key, manifest, signature,
+                            key_id, created_at, hash_verified_at, published_at)
+      SELECT g.id, build.platform, 'stable', '1.0.2', 9000, false, '1.0.0', build.size,
+             repeat('ab', 32), format('builds/%s/%s/%s-1.0.2.zip', slug, platform, slug), 'x', 'x',
+             ${key}, now(), now(), now()
+      FROM games g, (VALUES ('windows', 2140000000), ('macos', 2210000000)) AS build (platform, size)
+      WHERE g.slug = ${slug}
+    `,
+  );
+  try {
+    return await body();
+  } finally {
+    await asOwner(async (tx) => {
+      await tx`
+        DELETE FROM downloads WHERE release_id IN (SELECT id FROM releases WHERE key_id = ${key})
+      `;
+      await tx`DELETE FROM releases WHERE key_id = ${key}`;
+    });
   }
 }
 

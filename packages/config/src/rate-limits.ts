@@ -80,6 +80,12 @@ export const ROUTE_LIMITS = {
     ip: { limit: 20, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 3600 },
   },
+  // The page after the payment, which asks every few seconds until the money is confirmed. Each
+  // time we ask Stripe.
+  'checkout.status': {
+    ip: { limit: 240, windowSeconds: 60 },
+    account: { limit: 40, windowSeconds: 60 },
+  },
   // Crash reports before the game is activated, when nobody vouches for the install: the account is
   // its ID. The second is for an activated device.
   'crash.upload': {
