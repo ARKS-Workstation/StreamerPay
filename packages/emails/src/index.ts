@@ -123,3 +123,16 @@ export {
   type LinkCheck,
   type StallFacts,
 } from './templates/series';
+export { PayoutBar, type PayoutBarProps } from './payout-bar';
+export {
+  FirstSaleClearedEmail,
+  firstSaleClearedSubject,
+  type ClearedSale,
+  type FirstSaleClearedEmailProps,
+} from './templates/first-sale-cleared';
+export {
+  BANK_DETAILS_SUBJECT,
+  BankDetailsEmail,
+  type BankDetailsEmailProps,
+  type WaitingMoney,
+} from './templates/bank-details';

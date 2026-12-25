@@ -160,8 +160,11 @@ test('streamer-safe mode hides every amount and reason, and the server sends non
   const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
   await page.goto('/dashboard/money');
   await expect(page.locator('[data-sale]')).toHaveCount(6);
-  /** An amount as people read it, as it travels to the browser, and why something is on hold. */
-  const PRIVATE = /\$\d|\$n-?\d|higher risk/;
+  /**
+   * An amount as people read it, as it travels to the browser, and why something is on hold. A
+   * dollar sign and a number alone is how one part of the answer points at another.
+   */
+  const PRIVATE = /\$\d[\d,]*\.\d\d|\$n-?\d|higher risk/;
   /** What a payout takes is the same for everybody, and stays. */
   const theirs = (html: string) => html.replaceAll('of $25.00', '');
   expect(theirs(await page.content())).toMatch(PRIVATE);
