@@ -55,7 +55,7 @@ export async function prepareLaunch(out: boolean): Promise<void> {
       `;
       await tx`
         INSERT INTO messages (recipient, kind, template_id, idempotency_key, notify_signup_id, sent_at)
-        SELECT email, 'launch', ${LAUNCH_TEMPLATE_ID}, 'e2e-launch:' || id, id, now()
+        SELECT email, 'launch', ${LAUNCH_TEMPLATE_ID}, 'launch:' || id, id, now()
         FROM notify_signups WHERE email LIKE 'launch%@list.example.test' ORDER BY id LIMIT 182
       `;
     }),
