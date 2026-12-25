@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_PATH,
   ACTIVATE_PATH,
   checkoutSlugOf,
   creatorHandleOf,
@@ -18,6 +19,7 @@ import { ASK_PATH, CONTACT_PATH } from './paths';
 export function hasOwnPolicy(href: string): boolean {
   const [path = ''] = href.split(/[?#]/, 1);
   return (
+    path === ACCOUNT_PATH ||
     path === ACTIVATE_PATH ||
     path === LIBRARY_PATH ||
     path === ASK_PATH ||

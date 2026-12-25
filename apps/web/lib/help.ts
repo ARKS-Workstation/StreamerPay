@@ -87,9 +87,7 @@ export interface HelpPage {
  * Pages of the site that the texts lead to and that another task builds, with where the link goes
  * until then: to a person. `help.test.ts` fails once the task is done and its line is still here.
  */
-export const NOT_THERE_YET: Readonly<Record<string, { task: string; until: string }>> = {
-  '/account': { task: 'M2.32', until: CONTACT_PATH },
-};
+export const NOT_THERE_YET: Readonly<Record<string, { task: string; until: string }>> = {};
 
 const SETTINGS = ['page', 'title', 'summary'] as const;
 

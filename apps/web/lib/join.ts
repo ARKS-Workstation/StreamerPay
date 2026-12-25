@@ -1,5 +1,6 @@
 import { recordJoinClick } from '@sp/db';
 import {
+  ACCOUNT_PATH,
   ACTIVATE_PATH,
   fromOwnPage,
   JOIN_PATH,
@@ -51,6 +52,7 @@ export const DASHBOARD_PATH = '/dashboard';
 
 /** The pages that ask for a sign-in of their own, and where each of them is. */
 export const RETURN_PATH: Record<SignInReturn, string> = {
+  account: ACCOUNT_PATH,
   activate: ACTIVATE_PATH,
   library: LIBRARY_PATH,
   new_address: NEW_ADDRESS_PATH,

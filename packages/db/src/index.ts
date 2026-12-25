@@ -772,12 +772,16 @@ export {
   closeCreator,
   closeUnfinishedSignups,
   closingChoice,
+  deleteForBuyer,
+  DeletionError,
   emptyClosedCreators,
   emptyDeletedAccounts,
   forgetReviewAccounts,
   type ClosingCause,
   type ClosingChoice,
   type ClosingScope,
+  type DeletionCause,
+  type DeletionProblem,
 } from './closing';
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';

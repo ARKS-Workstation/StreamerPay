@@ -1,7 +1,9 @@
 import { CLOSED_ACCOUNT_DAYS } from '@sp/config';
-import type { ClosingReason } from '@sp/domain';
+import { isUuid, type ClosingReason } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { founderActor } from './account-change';
+import { withAudit } from './audit';
 import { forgetTwitchChannel } from './eventsub';
 import type { OldRows } from './forgetting';
 import { revokeUserSessions } from './sessions';
@@ -244,9 +246,18 @@ export interface ClosingChoice {
   creator: boolean;
   /** They have a game of their own, not only a streamer's free copy. */
   games: boolean;
+  /** Those games, by name. */
+  titles: string[];
   /** Money is on its way to them, or may be: their address stays until it has arrived. */
   waits: boolean;
 }
+
+/** The games that are an account's own, by name. */
+const ownTitles = (sql: Sql, userId: Id) => sql`ARRAY(
+  SELECT DISTINCT g.title FROM entitlements e JOIN games g ON g.id = e.game_id
+  WHERE e.user_id = ${userId} AND e.kind IN ('purchase', 'review') AND e.status <> 'revoked'
+  ORDER BY g.title
+)`;
 
 /** Whether an account has a game that is its own, and not a streamer's free copy. */
 const ownsGame = (sql: Sql, userId: Id) => sql`EXISTS (
@@ -260,12 +271,13 @@ export async function closingChoice(
   now: Date,
 ): Promise<ClosingChoice> {
   const id = sql`${userId}::uuid`;
-  const [row] = await sql<{ founder: boolean; game: boolean; waits: boolean }[]>`
-    SELECT ${isFounder(sql, id)} AS founder, ${ownsGame(sql, id)} AS game,
+  const [row] = await sql<{ founder: boolean; titles: string[]; waits: boolean }[]>`
+    SELECT ${isFounder(sql, id)} AS founder, ${ownTitles(sql, id)} AS titles,
            ${unsettled(sql, id, cutOff(now))} AS waits
   `;
-  const { founder, game, waits } = row ?? { founder: false, game: false, waits: false };
-  return { account: !founder, creator: founder || game, games: game, waits };
+  const { founder, titles, waits } = row ?? { founder: false, titles: [], waits: false };
+  const games = titles.length > 0;
+  return { account: !founder, creator: founder || games, games, titles, waits };
 }
 
 /**
@@ -350,6 +362,74 @@ export async function closeAccount(
     await deleteAccount(tx, { userId, creatorId: creator?.id ?? null, cause: 'asked', now });
     return 'account';
   }) as Promise<ClosingScope | 'founder'>;
+}
+
+/** Why a founder deletes the account of somebody who is no streamer. */
+export type DeletionCause =
+  /** They wrote to us and asked (policy 22.2). */
+  | 'asked'
+  /** Misuse that no milder step could stop (Buyer Terms 18.4). */
+  | 'misuse';
+
+export type DeletionProblem =
+  /** There is no such account, or it is deleted already. */
+  | 'not_found'
+  /** The console opens with it. */
+  | 'founder'
+  /** It has a streamer's side, which closes on that streamer's page. */
+  | 'creator'
+  /** They would lose a game that they paid for (Buyer Terms 18.9). */
+  | 'has_games';
+
+/** An account that a founder cannot delete now; nothing was changed. */
+export class DeletionError extends Error {
+  constructor(
+    readonly code: DeletionProblem,
+    /** The games that stand in the way, by name. */
+    readonly titles: readonly string[] = [],
+  ) {
+    super(`the account cannot be deleted: ${code}`);
+    this.name = 'DeletionError';
+  }
+}
+
+/**
+ * Deletes somebody's account for a founder, as if they had pressed the button themselves
+ * (`closeAccount`). For misuse it takes no game along that they paid for: the licences that the misuse
+ * was about have ended by their own cases by then, and any other one stays theirs or is refunded first
+ * (Buyer Terms 18.9). A dispute has its licence on hold, so that one waits as well.
+ */
+export function deleteForBuyer(
+  sql: postgres.Sql,
+  change: { userId: string; founderId: string; reason: string; cause: DeletionCause; now: Date },
+): Promise<void> {
+  const { userId, founderId, reason, cause, now } = change;
+  if (!isUuid(userId)) return Promise.reject(new DeletionError('not_found'));
+  return withAudit(
+    sql,
+    {
+      ...{ actor: founderActor(founderId), action: 'account.delete', entity: `user:${userId}` },
+      ...{ reason, now },
+    },
+    async (tx) => {
+      if (!(await holdUser(tx, userId, { alone: false }))) throw new DeletionError('not_found');
+      const streams = await tx`SELECT FROM creators WHERE user_id = ${userId} FOR UPDATE`;
+      if (streams.count > 0) throw new DeletionError('creator');
+      if ((await keepsOwn(tx, userId)).founder) throw new DeletionError('founder');
+      const [paid] = await tx<{ titles: string[] }[]>`
+        SELECT ARRAY(
+          SELECT DISTINCT g.title FROM entitlements e JOIN games g ON g.id = e.game_id
+          WHERE e.user_id = ${userId} AND e.kind = 'purchase' AND e.status <> 'revoked'
+          ORDER BY g.title
+        ) AS titles
+      `;
+      if (cause === 'misuse' && paid && paid.titles.length > 0) {
+        throw new DeletionError('has_games', paid.titles);
+      }
+      await deleteAccount(tx, { userId, creatorId: null, cause: 'asked', now });
+      return { before: null, after: { cause }, result: undefined };
+    },
+  );
 }
 
 /** What stays somebody's own when their streamer's account is closed. */

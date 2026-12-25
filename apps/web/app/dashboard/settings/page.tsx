@@ -8,6 +8,7 @@ import {
   type CreatorChannel,
 } from '@sp/db';
 import {
+  ACCOUNT_PATH,
   channelPageUrl,
   EMAIL_PAUSE_DAYS,
   NEW_ADDRESS_PATH,
@@ -23,7 +24,6 @@ import { THEME_COOKIE, themeFromCookie } from '@sp/ui/theme';
 import { ArrowUpRight } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
 
 import { CloseAccount } from '../../../dashboard-ui/close-account';
 import pageStyles from '../../../dashboard-ui/dashboard.module.css';
@@ -32,6 +32,7 @@ import { PauseEmails } from '../../../dashboard-ui/pause-emails';
 import { CLOSE_ACCOUNT_ID, SHORTCUTS_ID } from '../../../dashboard-ui/places';
 import { SafeSetting } from '../../../dashboard-ui/safe-setting';
 import { SettingSwitch } from '../../../dashboard-ui/setting-switch';
+import { Part } from '../../../dashboard-ui/settings-part';
 import styles from '../../../dashboard-ui/settings.module.css';
 import { creatorTermsVersion } from '../../../lib/creator-terms';
 import { dashboardCreator, dashboardFrame, hidePrivate } from '../../../lib/dashboard-viewer';
@@ -48,32 +49,6 @@ export const metadata = privatePageMetadata('Settings');
 
 /** The kinds of email a creator can turn off, those about their own streams first. */
 const MAIL: readonly PreferenceCategory[] = ['nudges', 'recaps', 'lead_mail'];
-
-function Part({
-  id,
-  title,
-  danger = false,
-  children,
-}: {
-  id: string;
-  title: string;
-  /** What is done here cannot be undone (design 7.3). */
-  danger?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      id={id}
-      className={danger ? `${styles.part} ${styles.danger}` : styles.part}
-      aria-labelledby={`${id}-title`}
-    >
-      <h2 id={`${id}-title`} className="t-h4">
-        {title}
-      </h2>
-      <div className={styles.controls}>{children}</div>
-    </section>
-  );
-}
 
 /** A channel they have proved, by its name, with the way to its page. */
 function Channel({ channel }: { channel: CreatorChannel }) {
@@ -261,6 +236,13 @@ export default async function SettingsPage() {
           <p className={`t-body-sm ${styles.quiet}`}>
             Fraud checks and payout details aren’t in it.{' '}
             <Link href={LEGAL_PLACES.contact.path}>Write to us</Link> if you want those too.
+            {closing.games ? (
+              <>
+                {' '}
+                Your own games and orders have a file on <a href={ACCOUNT_PATH}>your account’s page</a>
+                .
+              </>
+            ) : null}
           </p>
         </Part>
         <Part id="sign-out" title="Sign out">

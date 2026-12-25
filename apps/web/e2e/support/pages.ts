@@ -510,6 +510,18 @@ export const PAGES: readonly PageState[] = [
     only: '#close-account',
   },
   { name: 'goodbye', path: '/goodbye' },
+  { name: 'account-sign-in', path: '/account' },
+  { name: 'account', path: '/account', asks: true },
+  {
+    name: 'account-delete',
+    path: '/account',
+    asks: true,
+    opens: 'Delete account',
+    firstScreen: true,
+  },
+  // A streamer reads in their dashboard what becomes of their code and their money.
+  { name: 'account-creator', path: '/account', creator: 'agreed', only: '#close-account' },
+  { name: 'goodbye-buyer', path: '/goodbye?closed=buyer' },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
   {
@@ -686,6 +698,14 @@ export const PAGES: readonly PageState[] = [
     person: 'games',
     opens: 'Pause the copy',
     fills: { 'What we think happened': 'It was uploaded again on October 4.', 'Signed by': 'Alex' },
+    firstScreen: true,
+  },
+  {
+    name: 'console-person-delete',
+    path: '/console/messages/people/',
+    founder: true,
+    person: 'games',
+    opens: 'Delete account',
     firstScreen: true,
   },
   {

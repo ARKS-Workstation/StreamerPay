@@ -40,3 +40,17 @@ their dashboard, in words that you see before you send them, and is in the audit
   and before the code's first sale. Ask the channel for proof, as for a lost sign-in; they need an
   account of their own first, with that channel. Then move the code on the page of the streamer who
   has it. They get a new one at that moment, a T or a Y and five digits, and we tell them why.
+
+## Somebody who bought a game
+
+They delete their account themselves on `/account`, and get their data there as a file (Buyer Terms
+4.8 and 21). You do it on their page (console, Messages, find them), and it is in the audit log:
+
+- **They ask us to** (Privacy Policy 22.2): only for a request from the address of the account.
+  Tell them first that their games go with it, for good, and that a refund has to be asked for
+  before.
+- **Misuse** (Buyer Terms 18.4): the last step, when no milder one stops it. First write to them
+  with the reason, and give them 14 days to answer (18.5). Then end the licences that it was about,
+  on the same page, and refund their other games at Stripe: with a paid game left, the console
+  refuses (18.9).
+- While a refund or dispute is open, their address stays, and goes by itself when that is over.

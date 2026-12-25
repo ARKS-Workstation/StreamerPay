@@ -23,7 +23,7 @@ export function SignInChoices({ back = 'activate' }: { back?: SignInReturn }) {
 }
 
 /** For a streamer, whose free copies are on the account they signed up with. */
-export function StreamerSignIn({ back }: { back?: SignInReturn }) {
+export function StreamerSignIn({ back = 'activate' }: { back?: SignInReturn }) {
   return (
     <div className={styles.streamers}>
       <p className={`t-body-sm ${styles.quiet}`}>Streamer? Sign in the way you signed up.</p>
