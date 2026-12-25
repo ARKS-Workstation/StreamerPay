@@ -5,6 +5,7 @@ import { MailCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { BotCheckWidget } from '../lib/bot-check';
+import { formProblem, postForm, SEND_AGAIN } from './email-form';
 import styles from './game-page.module.css';
 import {
   NOTIFY_ACTION,
@@ -13,50 +14,22 @@ import {
   notifyConsent,
   type NotifyAnswer,
 } from './notify-me';
-import { createBotCheck, type BotCheck } from './turnstile';
+import { useBotCheck } from './use-bot-check';
 
-const NOT_AN_ADDRESS = 'That doesn’t look like an email address. Check it and try again.';
-const AGAIN = 'That didn’t go through. Enter your email again.';
-const OUR_SIDE = 'Something broke on our side. Try again in a minute.';
+type Reply = NotifyAnswer | { status: 'offline' | 'unavailable' | 'no_bot_check' };
 
 /** Every way a sign-up does not go through: what happened, and what to do (design 9.3). */
 function problemOf(answer: Exclude<Reply, { status: 'sent' }>): string {
   switch (answer.status) {
-    case 'bad_email':
-      return NOT_AN_ADDRESS;
     case 'rate_limited':
       return answer.retryAfterSeconds <= 90
         ? 'Too many tries. Wait a minute, then try again.'
         : 'Too many sign-ups from this network today. Try again tomorrow.';
-    case 'bot_check':
-      return 'Our bot check didn’t pass. Try again.';
-    case 'no_bot_check':
-      return 'We couldn’t run our bot check. If you block scripts, allow challenges.cloudflare.com, then try again.';
     case 'stale':
       return 'This page is out of date. Reload it to see what’s new.';
-    case 'offline':
-      return 'That didn’t go through. Check your connection, then try again.';
-    case 'unavailable':
-      return OUR_SIDE;
+    default:
+      return formProblem(answer.status);
   }
-}
-
-type Reply = NotifyAnswer | { status: 'offline' } | { status: 'no_bot_check' };
-
-async function post(action: string, body: URLSearchParams): Promise<Reply> {
-  let response: Response;
-  try {
-    response = await fetch(action, {
-      method: 'POST',
-      headers: { Accept: 'application/json' },
-      body,
-      credentials: 'same-origin',
-    });
-  } catch {
-    return { status: 'offline' };
-  }
-  if (!response.ok && response.status !== 429) return { status: 'unavailable' };
-  return response.json().catch(() => ({ status: 'unavailable' }) as const) as Promise<Reply>;
 }
 
 /**
@@ -87,34 +60,19 @@ export function NotifyForm({
   linkHours: number;
 }) {
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [problem, setProblem] = useState(again ? AGAIN : undefined);
+  const [problem, setProblem] = useState(again ? SEND_AGAIN : undefined);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const message = useRef<HTMLParagraphElement>(null);
-  const widget = useRef<HTMLDivElement>(null);
-  const check = useRef<BotCheck | null>(null);
+  const { container, ready } = useBotCheck(botCheck, NOTIFY_ACTION);
   const shown = useRef(sentTo);
 
-  useEffect(
-    () => () => {
-      check.current?.stop();
-      check.current = null;
-    },
-    [],
-  );
   // Whichever has taken the other's place takes the focus, so the keyboard never loses its own.
   useEffect(() => {
     if (shown.current === sentTo) return;
     shown.current = sentTo;
     (sentTo === null ? field : message).current?.focus();
   }, [sentTo]);
-
-  const ready = () => {
-    if (botCheck && widget.current) {
-      check.current ??= createBotCheck(botCheck, NOTIFY_ACTION, widget.current);
-    }
-    return check.current;
-  };
 
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -126,7 +84,7 @@ export function NotifyForm({
       ready()?.start();
     };
     const email = input.value.trim();
-    if (email === '' || !input.validity.valid) return refuse(NOT_AN_ADDRESS);
+    if (email === '' || !input.validity.valid) return refuse(formProblem('bad_email'));
     const form = new URLSearchParams({
       game: slug,
       email,
@@ -135,7 +93,9 @@ export function NotifyForm({
     setBusy(true);
     const token = await ready()?.token();
     if (token) form.set('token', token);
-    const reply = token ? await post(action, form) : ({ status: 'no_bot_check' } as const);
+    const reply: Reply = token
+      ? await postForm<NotifyAnswer>(action, form)
+      : { status: 'no_bot_check' };
     setBusy(false);
     if (reply.status !== 'sent') return refuse(problemOf(reply));
     setProblem(undefined);
@@ -200,7 +160,7 @@ export function NotifyForm({
           </Button>
         </div>
       )}
-      <div ref={widget} data-bot-check="" />
+      <div ref={container} data-bot-check="" />
       <p className="sp-visually-hidden" role="status">
         {busy ? '' : problem}
       </p>

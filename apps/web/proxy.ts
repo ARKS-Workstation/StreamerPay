@@ -14,7 +14,7 @@ import {
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 
 import { assetsOrigin } from './lib/assets';
-import { gamePageBotCheck } from './lib/bot-check';
+import { emailSignInBotCheck, gamePageBotCheck } from './lib/bot-check';
 import { followCodeLink } from './lib/creator-code';
 import { webPublicOrigin } from './lib/env';
 import { creatorPagePlayer } from './lib/live-player';
@@ -34,12 +34,16 @@ import { logVisit } from './lib/visits';
  */
 const CSRF_EXEMPT_PATHS: ReadonlySet<string> = new Set([ONE_CLICK_PATH]);
 
-/** What the page at `pathname` may load from beyond our own origin, and no more than it uses. */
-async function policyOpening(pathname: string): Promise<PolicyOpening> {
+/** What the page a request opens may load from beyond our own origin, and no more than it uses. */
+async function policyOpening({
+  headers,
+  nextUrl: { pathname },
+}: Pick<NextRequest, 'headers' | 'nextUrl'>): Promise<PolicyOpening> {
   const slug = gameSlugOf(pathname);
   if (slug) return { media: assetsOrigin(), botCheck: await gamePageBotCheck(slug) };
   const handle = creatorHandleOf(pathname);
-  return handle ? { player: await creatorPagePlayer(handle) } : {};
+  if (handle) return { player: await creatorPagePlayer(handle) };
+  return { botCheck: await emailSignInBotCheck(pathname, headers) };
 }
 
 /**
@@ -87,7 +91,7 @@ export async function proxy(
       requestLogger(headers).error({ event: 'code.follow_failed', err: error }, 'code not applied');
       return null;
     }),
-    policyOpening(request.nextUrl.pathname).catch((error: unknown) => {
+    policyOpening(request).catch((error: unknown) => {
       requestLogger(headers).error({ event: 'policy.opening_failed', err: error }, 'policy kept');
       return {};
     }),

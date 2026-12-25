@@ -1,11 +1,11 @@
-import { NOTICE_KINDS } from '@sp/domain';
+import { NOTICE_KINDS, TERMS_RULES } from '@sp/domain';
 import { sql } from 'drizzle-orm';
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { date, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { messages } from './messages';
-import { creators } from './people';
+import { creators, users } from './people';
 
-/** Typed view of the table created by migrations/0066_account_notices.sql. */
+/** Typed view of the tables created by migrations 0066_account_notices and 0069_terms_announcements. */
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -26,4 +26,17 @@ export const accountNotices = pgTable('account_notices', {
   shownAt: at('shown_at'),
   readAt: at('read_at'),
   createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** A new version of the Creator Terms that a founder announced, in the words that everybody got. */
+export const termsAnnouncements = pgTable('terms_announcements', {
+  version: text('version').primaryKey(),
+  startsOn: date('starts_on').notNull(),
+  rule: text('rule', { enum: TERMS_RULES }).notNull(),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  announcedBy: uuid('announced_by')
+    .notNull()
+    .references(() => users.id),
+  announcedAt: at('announced_at').notNull(),
 });

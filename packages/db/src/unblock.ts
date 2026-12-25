@@ -3,6 +3,8 @@ import type postgres from 'postgres';
 
 import { writeAudit } from './audit';
 import { openQueueItem } from './founder-queue';
+import type { FounderChange } from './free-copies';
+import { readAddress } from './stop-emails';
 import { unsubscribeWithin, type SuppressionReason } from './suppressions';
 
 /**
@@ -96,4 +98,20 @@ export async function liftBlock(
     });
   }
   return { because, unsubscribed };
+}
+
+/**
+ * Lets mail to an address through again for somebody who wrote to us from another one, once a
+ * founder knows that it is theirs (Privacy Policy 17.5). Null when nothing of ours stops it:
+ * no block, or an unsubscribe, which only they can change. What a founder typed is refused as it
+ * is in `stopEmails`.
+ */
+export async function unblockAddress(
+  sql: postgres.Sql,
+  address: string,
+  { founderId, reason, now }: FounderChange,
+): Promise<{ email: string; lifted: LiftedBlock | null }> {
+  const email = readAddress(address, reason);
+  const by = { founderId, reason };
+  return { email, lifted: await sql.begin((tx) => liftBlock(tx, { email, by, now })) };
 }

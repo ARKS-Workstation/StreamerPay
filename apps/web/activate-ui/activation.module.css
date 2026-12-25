@@ -47,9 +47,10 @@
   text-wrap: pretty;
 }
 
-/* The focus moves here with each step: its ring goes round the words, not across the card. */
-.step h1 {
-  justify-self: start;
+/* The focus moves here with each step; it is a place to read from, not a control. */
+.step h1:focus {
+  outline: none;
+  box-shadow: none;
 }
 
 .quiet {
@@ -65,7 +66,15 @@
 .buttons {
   display: grid;
   gap: var(--sp-space-16);
+}
+
+/* The other way in, under the form: a rule between the two. */
+.streamers {
+  display: grid;
+  gap: var(--sp-space-12);
   margin-top: var(--sp-space-8);
+  padding-top: var(--sp-space-24);
+  border-top: 1px solid var(--sp-border);
 }
 
 /* Side by side where both fit, one under the other where not. */

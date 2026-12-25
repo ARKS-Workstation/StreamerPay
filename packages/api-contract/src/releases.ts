@@ -111,8 +111,10 @@ export const DownloadResponse = Type.Object(
     url: Type.String({
       format: 'uri',
       description:
-        `Open it in the player's browser. It works for ${DOWNLOAD_URL_MINUTES} minutes. A download ` +
-        'that has started keeps going after that, but resuming it needs a new URL.',
+        "Open it in the player's browser, if its scheme is that of the API's own address: `https`. " +
+        'An address of another kind could start a program on the device. It works for ' +
+        `${DOWNLOAD_URL_MINUTES} minutes. A download that has started keeps going after that, but ` +
+        'resuming it needs a new URL.',
     }),
     expires_at: Timestamp,
     file_name: Type.String({ minLength: 1, maxLength: 255 }),

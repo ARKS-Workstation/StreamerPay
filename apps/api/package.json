@@ -28,6 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@sp/conformance": "workspace:*",
     "@sp/testing": "workspace:*",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"

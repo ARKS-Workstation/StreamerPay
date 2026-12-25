@@ -152,8 +152,20 @@ describe('reading a legal text (M1a.28)', () => {
   it('refuses settings it cannot use', () => {
     expect(() => parse('', { status: 'ready' })).toThrow('status is draft or final');
     expect(() => parse('', { updated: '10 January' })).toThrow('a day is written 2027-01-31');
+    // A day that there is not would start on another one.
+    for (const effective of ['2027-02-29', '2027-02-31', '2027-13-01', '2027-1-31']) {
+      expect(() => parse('', { effective })).toThrow('a day is written 2027-01-31');
+    }
+    for (const version of ["'1.0 (new)'", "'1.0: final'", "''", `'${'1'.repeat(51)}'`]) {
+      expect(() => parse('', { version })).toThrow(
+        /a version is letters, digits|needs the setting/,
+      );
+    }
     expect(() => parse('', { status: 'final' })).toThrow('needs the setting effective');
     expect(parse('', { status: 'final', effective: '2027-02-01' }).effective).toBe('2027-02-01');
+    expect(parse('', { effective: '2028-02-29', version: '2.0-rc.1' })).toMatchObject({
+      ...{ effective: '2028-02-29', version: '2.0-rc.1' },
+    });
     expect(() => parseLegalDocument('sample.md', '## 1. No settings')).toThrow('starts with ---');
   });
 

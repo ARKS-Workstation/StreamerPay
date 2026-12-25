@@ -437,6 +437,13 @@
       "breakpoints": true
     },
     {
+      "idx": 69,
+      "version": "7",
+      "when": 1797809600000,
+      "tag": "0069_terms_announcements",
+      "breakpoints": true
+    },
+    {
       "idx": 70,
       "version": "7",
       "when": 1797810000000,
@@ -542,6 +549,13 @@
       "breakpoints": true
     },
     {
+      "idx": 93,
+      "version": "7",
+      "when": 1798004500000,
+      "tag": "0093_link_fix_drafts",
+      "breakpoints": true
+    },
+    {
       "idx": 100,
       "version": "7",
       "when": 1798005000000,
@@ -602,6 +616,27 @@
       "version": "7",
       "when": 1798011000000,
       "tag": "0111_confirmed_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798012000000,
+      "tag": "0112_attribution_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798013000000,
+      "tag": "0113_posted_sales",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798070000000,
+      "tag": "0170_sign_in_codes",
       "breakpoints": true
     },
     {

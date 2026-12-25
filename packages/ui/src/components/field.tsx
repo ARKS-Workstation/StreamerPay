@@ -251,9 +251,13 @@ export function SelectField({
   );
 }
 
-/** On submit, focus moves to the first invalid field (design 7.1). True if there was one. */
+/**
+ * On submit, focus moves to the first invalid field (design 7.1), or to the first choice of a group
+ * that is. True if there was one.
+ */
 export function focusFirstInvalid(form: HTMLFormElement): boolean {
   const first = form.querySelector<HTMLElement>('[aria-invalid="true"]');
-  first?.focus();
+  const field = first?.matches('fieldset') ? first.querySelector<HTMLElement>('input') : first;
+  field?.focus();
   return first !== null;
 }

@@ -156,6 +156,8 @@ export {
 } from './youtube-channel';
 export { channelAvatarUrl } from './avatars';
 export {
+  checkoutPath,
+  checkoutSlugOf,
   CODE_PARAM,
   creatorAvatarPath,
   creatorHandleOf,
@@ -327,9 +329,11 @@ export {
 export { givesCode } from './stream-match';
 export {
   afterLook,
+  isStillMissing,
   linkHealth,
   linksIn,
   mayBeShort,
+  QUICK_LOOKS,
   type LinkHealth,
   type LinkLook,
   type LinkStatus,
@@ -393,11 +397,15 @@ export {
   type NudgeWordingFacts,
 } from './message-gate';
 export {
+  earliestTermsStart,
   NOTICE_KINDS,
   noticeStart,
+  TERMS_NOTICE_DAYS,
+  TERMS_RULES,
   type NoticeDelivery,
   type NoticeKind,
   type NoticeText,
+  type TermsRule,
 } from './notices';
 export { emailChangeToken, emailChangeUrl, readEmailChangeToken } from './email-change';
 export { NEW_ADDRESS_PATH, NOTICES_PATH } from './dashboard-paths';
@@ -455,3 +463,4 @@ export {
   type ReviewWait,
   type SuspensionReason,
 } from './account-cases';
+export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';

@@ -22,12 +22,15 @@ interface Wording {
 export function VariantFooter({
   id,
   status,
+  wording,
   approveBlockedBy,
   signature,
   describe,
 }: {
   id: string;
   status: 'draft' | 'approved' | 'retired';
+  /** What the page shows: only this wording is approved, not one that somebody saved since. */
+  wording: Wording;
   /** Why Approve is off, if it is. */
   approveBlockedBy: string | null;
   signature: string | null;
@@ -35,7 +38,8 @@ export function VariantFooter({
   describe: string;
 }) {
   const router = useRouter();
-  const [approving, setApproving] = useState(false);
+  // What the page showed as the dialog opened: a refresh behind it must not change what is approved.
+  const [read, setRead] = useState<Wording | null>(null);
   const [retiring, setRetiring] = useState(false);
   const [name, setName] = useState(signature ?? '');
   const [reason, setReason] = useState('');
@@ -54,11 +58,13 @@ export function VariantFooter({
     const problem = await consolePost(`/console/api/variants/${id}/approve`, {
       signature: signed,
       reason: why,
+      read,
     });
     setBusy(false);
-    if (problem) return setError(problem);
-    setApproving(false);
+    // Refused or not, the page behind the dialog shows the variant as it is now.
     router.refresh();
+    if (problem) return setError(problem);
+    setRead(null);
   };
 
   if (status === 'retired') return null;
@@ -67,7 +73,7 @@ export function VariantFooter({
       {status === 'draft' ? (
         <Button
           variant="primary"
-          onClick={() => setApproving(true)}
+          onClick={() => setRead(wording)}
           {...(approveBlockedBy ? { disabledReason: approveBlockedBy } : {})}
         >
           Approve
@@ -77,10 +83,10 @@ export function VariantFooter({
         Retire
       </Button>
       <Dialog
-        open={approving}
+        open={read !== null}
         onOpenChange={(open) => {
-          if (busy) return;
-          setApproving(open);
+          if (busy || open) return;
+          setRead(null);
           setError(null);
         }}
         title="Approve this variant?"

@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import {
   addNotifySignup,
   createRateLimiter,
+  createSessionStore,
   MESSAGE_SEND_JOB,
   migrate,
   notifyCounts,
@@ -18,6 +19,7 @@ import {
   parseKeyring,
   rateLimitHash,
   serializeCodeCookie,
+  serializeSessionCookie,
   uuidv7,
 } from '@sp/domain';
 import type { TurnstileResult } from '@sp/integrations';
@@ -44,6 +46,7 @@ describe('notify-me sign-ups (plan 9.5)', () => {
   const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
   const ipHash = parseKeyring(generateKeyEntry(2), { min: 32, max: 64 }, 'IP_HASH_KEYS');
   const creatorIds: Record<string, string> = {};
+  const userIds: Record<string, string> = {};
   let app: postgres.Sql;
   let queue: MessageQueue;
   const queueErrors: unknown[] = [];
@@ -64,7 +67,10 @@ describe('notify-me sign-ups (plan 9.5)', () => {
       onnotice: () => undefined,
     });
     const creators = await seedStoreCreators(db.sql);
-    for (const [handle, { creatorId }] of Object.entries(creators)) creatorIds[handle] = creatorId;
+    for (const [handle, { creatorId, userId }] of Object.entries(creators)) {
+      creatorIds[handle] = creatorId;
+      userIds[handle] = userId;
+    }
     queue = await startMessageQueue(app, (error) => queueErrors.push(error));
   }, DATABASE_HOOK_TIMEOUT_MS);
   afterAll(async () => {
@@ -85,6 +91,7 @@ describe('notify-me sign-ups (plan 9.5)', () => {
   const routes = (over: Partial<NotifyDeps> = {}) =>
     notifyRoutes(() => ({
       sql: app,
+      sessions: createSessionStore(app),
       queue: async () => queue,
       limiter: createRateLimiter(app, (scope, value) => rateLimitHash(ipHash, scope, value)),
       sealing,
@@ -237,6 +244,19 @@ describe('notify-me sign-ups (plan 9.5)', () => {
       INSERT INTO terms_acceptances (user_id, document, version)
       SELECT user_id, 'creator', '1.0' FROM creators WHERE handle = 'alex'
     `;
+  });
+
+  it('credits no streamer with a sign-up of their own, which another’s link still can (6.2)', async () => {
+    const { token } = await createSessionStore(app).signIn({
+      userId: userIds.maya ?? '',
+      method: 'twitch',
+    });
+    const maya = serializeSessionCookie(token, 60).split(';')[0] ?? '';
+    const by = (code: string) => ({ cookie: `${from(code).cookie}; ${maya}` });
+    await signUpAndConfirm('maya.herself@example.com', by('MAYA_OLD'));
+    await signUpAndConfirm('maya.at.alex@example.com', by('ALEX'));
+    expect((await rows()).map(({ code }) => code)).toEqual([null, 'ALEX']);
+    expect([await counted('maya'), await counted('alex')]).toEqual([0, 1]);
   });
 
   it('AT-39 Notify-me emails are never visible to streamers', async () => {

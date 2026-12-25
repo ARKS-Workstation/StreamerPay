@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream';
 
-import type { Alerter } from '@sp/db';
+import type { Alerter, TransactionalQueue } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
@@ -23,6 +23,7 @@ const jobsWith = (env: Parameters<typeof youTubeJobs>[0]['env'], origin: string)
     // None is used until a job runs.
     sql: undefined as unknown as postgres.Sql,
     boss: undefined as unknown as PgBoss,
+    queue: undefined as unknown as TransactionalQueue,
     alerter: undefined as unknown as Alerter,
     log: createLogger(
       { level: 'warn' },

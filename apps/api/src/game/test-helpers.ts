@@ -10,7 +10,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll } from 'vitest';
 
 import { buildServer, type ApiServer } from '../server';
-import { gameApi } from './index';
+import { gameApi, type GameApiOptions } from './index';
 
 /** Somebody's copy of a game. */
 export interface TestLicence {
@@ -44,15 +44,24 @@ const crashLogs = spacesStorage({
   secretAccessKey: CRASH_LOGS_SECRET,
 });
 
+const eula = { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' };
+
+function newLicenceKey(): SigningKey {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
+  return new SigningKey(signingKeyId('licence', privateKey), privateKey);
+}
+
 /**
  * The game API for the calling test file: a database of its own, two api processes on it, and one
- * clock for both, which stands still until a test sets it.
+ * clock for both, which stands still until a test sets it. A test can bring its own licence key, and
+ * what the api is given beside the database.
  */
-export function useGameApi() {
+export function useGameApi({
+  key = newLicenceKey(),
+  ...given
+}: { key?: SigningKey } & Partial<Pick<GameApiOptions, 'eula' | 'builds' | 'crashLogs'>> = {}) {
   const db = useTestDatabase();
   const keyring = new Keyring(new Map([[1, randomBytes(32)]]));
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
-  const key = new SigningKey(signingKeyId('licence', privateKey), privateKey);
   const keys: LicenceKeys = { key, trusted: new TrustedKeys([key]), issuer: 'streamerpay-test' };
   const lines: string[] = [];
   const clock = { now: new Date('2027-03-01T10:00:00Z') };
@@ -76,9 +85,7 @@ export function useGameApi() {
         sql,
         sealing: keyring,
         publicOrigin: 'https://streamerpay.example',
-        eula: { version: '1.2.0', url: 'https://streamerpay.example/terms/game-licence' },
-        builds: null,
-        crashLogs,
+        ...{ eula, builds: null, crashLogs, ...given },
         keys,
         clock: () => clock.now,
       }),

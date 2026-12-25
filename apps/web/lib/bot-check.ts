@@ -4,10 +4,13 @@ import {
   turnstileEnvironmentSchema,
   type TurnstileEnvironment,
 } from '@sp/config';
-import { notifyListOpen } from '@sp/db';
+import { gameOnSale, notifyListOpen, type SessionStore } from '@sp/db';
+import { ACTIVATE_PATH, checkoutSlugOf } from '@sp/domain';
 import type postgres from 'postgres';
 
-import { webSql } from './db';
+import { webSessionStore, webSql } from './db';
+import { takesPayments } from './sales';
+import { currentSession, type HeaderSource } from './session';
 
 /**
  * The bot check on our public forms (plan 3.10): Cloudflare Turnstile, invisible. Its script loads
@@ -50,4 +53,27 @@ export async function gamePageBotCheck(
 ): Promise<string | null> {
   if (!botCheckWidget()) return null;
   return (await notifyListOpen(sql(), slug)) ? botCheckOrigin() : null;
+}
+
+/**
+ * What the policy of a page that signs people in by email opens for: the bot check's origin on
+ * `/activate`, where somebody who is signed in can change accounts too, and on the checkout of a
+ * game that is sold, until its buyer is signed in. It does not ask whether a founder has paused the
+ * sales: the switch reaches the page and this policy up to five seconds apart, and a form whose
+ * check cannot run is worse than an opening that nothing uses.
+ */
+export async function emailSignInBotCheck(
+  pathname: string,
+  headers: HeaderSource,
+  deps: { sql: () => postgres.Sql; sessions: () => SessionStore } = {
+    sql: webSql,
+    sessions: webSessionStore,
+  },
+): Promise<string | null> {
+  if (!botCheckWidget()) return null;
+  if (pathname === ACTIVATE_PATH) return botCheckOrigin();
+  const slug = checkoutSlugOf(pathname);
+  if (!slug || !takesPayments()) return null;
+  if (await currentSession(headers, deps.sessions())) return null;
+  return (await gameOnSale(deps.sql(), slug)) ? botCheckOrigin() : null;
 }

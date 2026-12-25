@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   afterLook,
+  isStillMissing,
   linkHealth,
   linksIn,
   mayBeShort,
@@ -109,6 +110,17 @@ describe('one look after another (plan 10.4, 10.5)', () => {
       ...[20 * DAY, 20 * DAY],
     ]);
     expect(states.at(-1)?.looks).toBe(19);
+  });
+
+  it('one that is missing is so still after the quick looks, 35 minutes later (10.4)', () => {
+    const states = through(NEW, ['none', 'none', 'none', 'none', 'none']);
+    expect(states.map(isStillMissing)).toEqual([false, false, false, true, true]);
+    expect(states.slice(0, 3).reduce((sum, { next }) => sum + next, 0)).toBe(35);
+    // Not while it works, nor when an edit has made it start again.
+    expect(through(NEW, ['none', 'none', 'none', 'link', 'none']).map(isStillMissing)).toEqual([
+      ...[false, false, false, false, false],
+    ]);
+    expect(isStillMissing({ status: 'unknown', looks: 4 })).toBe(false);
   });
 
   it('a link that gives no answer is missing within the hour, not before', () => {

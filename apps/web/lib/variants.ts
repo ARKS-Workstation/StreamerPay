@@ -6,15 +6,24 @@ import {
   VariantStateError,
   type Variant,
 } from '@sp/db';
+import { offerText } from '@sp/domain';
 import {
   checkVariant,
   LeadNote,
+  linkFixPlatform,
+  linkFixValues,
+  linkFixWords,
+  NoteEmail,
+  nudgeNote,
   recipientSlotValues,
   renderEmail,
+  slotKeys,
+  slotsIn,
   termSlotValues,
+  type SlotValues,
   type VariantProblem,
 } from '@sp/emails';
-import { createElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { z } from 'zod';
 
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
@@ -34,22 +43,62 @@ export const variantText = (v: Variant) => ({
   body: v.body,
 });
 
-/** What the validator finds in a variant; only links to our own hosts may be in it. */
+/**
+ * What the validator finds in a variant. Only links to our own hosts may be in it, and only slots
+ * that its step can fill: with another one it would be approved and never sent.
+ */
 export function variantProblems(v: Variant): VariantProblem[] {
-  const problems = checkVariant(variantText(v), { ourHosts: webOurHosts() });
+  const text = variantText(v);
+  const problems = checkVariant(text, { ourHosts: webOurHosts() });
   if (!v.preheader)
     problems.push({ field: 'preheader', kind: 'paragraphs', found: 'no preheader' });
+  const [every, filled] = [slotKeys(), previewValues(v.step)];
+  for (const field of ['subject', 'preheader', 'body'] as const) {
+    for (const slot of slotsIn(text[field])) {
+      // One that no message has is found above.
+      if (Object.hasOwn(filled, slot) || !every.includes(slot)) continue;
+      problems.push({ field, kind: 'unknown_slot', found: `{{${slot}}}` });
+    }
+  }
   return problems;
 }
 
-/** The example values a preview fills its slots with: the terms in force and a sample form date. */
-export const PREVIEW_FORM_DATE = new Date('2026-11-12T00:00:00Z');
-export function previewValues(now: Date = new Date()) {
+/** The example of a form date in a preview. Its year is over, so the preview says the year. */
+export const PREVIEW_FORM_DATE = new Date('2025-11-12T00:00:00Z');
+/** The example of a stream's or a video's title. */
+export const PREVIEW_TITLE = 'Horror, part 1: the first night';
+
+/** What a preview fills the slots of a step with: the terms in force, and an example of the rest. */
+export function previewValues(step: string, now: Date = new Date()): SlotValues {
+  const platform = linkFixPlatform(step);
+  if (platform) return linkFixValues({ platform, title: PREVIEW_TITLE }, webOurHosts());
   return { ...termSlotValues(), ...recipientSlotValues({ formDate: PREVIEW_FORM_DATE, now }) };
 }
 
 /** A founder's first name: letters (any Latin, accents included), spaces, dots, hyphens, apostrophes. */
 export const SIGNATURE = /^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .'-]{0,39}$/u;
+
+/** The email of a variant with the examples in it: to a lead, or about a missing link (10.4). */
+function previewEmail(v: Variant, origin: string): ReactElement {
+  const variant = { ...variantText(v), signature: v.signature ?? 'First name' };
+  const unsubscribeUrl = `${origin}/unsubscribe?t=preview`;
+  const frame = { company: webCompany(), origin, unsubscribeUrl };
+  const platform = linkFixPlatform(v.step);
+  if (!platform) {
+    return createElement(LeadNote, {
+      ...{ ...frame, variant },
+      values: previewValues(v.step),
+      joinUrl: `${origin}/join?t=preview`,
+    });
+  }
+  const kit = {
+    ...{ game: { slug: 'horror', title: 'Horror' }, code: 'MAYA', origin },
+    ...{ preLaunch: false, cheaper: true, freeCopy: false },
+  };
+  const fix = { platform, title: PREVIEW_TITLE, text: offerText(kit, 'preview') };
+  const words = linkFixWords(variant, fix, { origin, ourHosts: webOurHosts() });
+  return createElement(NoteEmail, nudgeNote(words, frame));
+}
 
 /** The email a variant sends, as HTML for the preview frame: light, or dark forced on. */
 export async function previewHtml(
@@ -57,16 +106,7 @@ export async function previewHtml(
   scheme: 'light' | 'dark',
   origin: string,
 ): Promise<string> {
-  const { html } = await renderEmail(
-    createElement(LeadNote, {
-      variant: { ...variantText(v), signature: v.signature ?? 'First name' },
-      values: previewValues(),
-      company: webCompany(),
-      origin,
-      joinUrl: `${origin}/join?t=preview`,
-      unsubscribeUrl: `${origin}/unsubscribe?t=preview`,
-    }),
-  );
+  const { html } = await renderEmail(previewEmail(v, origin));
   // The email's own dark block, applied whatever the viewer's setting (the dark tab).
   return scheme === 'dark'
     ? html.replaceAll('@media (prefers-color-scheme: dark)', '@media all')
@@ -109,7 +149,10 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
     );
 
   return {
-    /** POST `{ signature, reason }`: approves a draft that passes the validator. */
+    /**
+     * POST `{ signature, reason, read }`: approves a draft in the wording that the founder read
+     * (`read`), which is what the validator checks too.
+     */
     approve: (request: Request, id: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
         const deps = getDeps();
@@ -118,12 +161,18 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
           z.object({
             signature: z.string().trim().regex(SIGNATURE),
             reason: plainText(500),
+            read: z.strictObject({
+              subject: z.string().max(200),
+              preheader: z.string().max(300),
+              body: z.string().max(5000),
+            }),
           }),
         );
         if (!body.ok) return body.response;
+        const { signature, reason, read } = body.value;
         const variant = await getVariant(deps.sql, id);
         if (!variant) return errorResponse(request, 404, 'not_found', 'There is no such variant.');
-        const problems = variantProblems(variant);
+        const problems = variantProblems({ ...variant, ...read });
         if (problems.length > 0) {
           return Response.json(
             {
@@ -137,11 +186,8 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
           );
         }
         const result = await run(request, () =>
-          approveVariant(deps.sql, id, {
-            founderId: founder.userId,
-            signature: body.value.signature,
-            reason: body.value.reason,
-            now: now(deps),
+          approveVariant(deps.sql, id, read, {
+            ...{ founderId: founder.userId, signature, reason, now: now(deps) },
           }),
         );
         return result.ok ? json(result.value) : result.response;

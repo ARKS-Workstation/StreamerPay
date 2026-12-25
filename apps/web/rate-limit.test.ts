@@ -20,7 +20,7 @@ describe('rate limits on web route handlers (plan 3.10)', () => {
       { min: 32, max: 64 },
       'IP_HASH_KEYS',
     );
-    const POST = withRateLimit('email_code.send', async () => Response.json({ sent: true }), {
+    const POST = withRateLimit('email_code.address', async () => Response.json({ sent: true }), {
       limiter: createRateLimiter(db.sql, (scope, value) => rateLimitHash(keyring, scope, value)),
       env: { TRUSTED_PROXY_HEADER: 'do-connecting-ip' },
       account: async (request) => ((await request.clone().json()) as { email: string }).email,

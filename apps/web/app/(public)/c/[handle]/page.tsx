@@ -12,7 +12,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
-import { currentCode } from '../../../../lib/creator-code';
+import { currentCode, readingCreator } from '../../../../lib/creator-code';
 import { codeOnPage, creatorAt } from '../../../../lib/creator-page';
 import { webSql } from '../../../../lib/db';
 import { oneParam } from '../../../../lib/join';
@@ -54,9 +54,11 @@ export default async function CreatorRoute({
   const creator = await creatorAt((await params).handle);
   if (!creator) notFound();
   const sql = webSql();
-  const [games, current, search, stream, videos, dates] = await Promise.all([
+  const from = await headers();
+  const [games, current, reader, search, stream, videos, dates] = await Promise.all([
     listStoreGames(sql),
-    currentCode(await headers()),
+    currentCode(from),
+    readingCreator(from),
     searchParams,
     creatorPageStream(sql, creator.handle),
     creatorPageVideos(sql, creator.creatorId),
@@ -66,7 +68,7 @@ export default async function CreatorRoute({
     <CreatorPage
       creator={creator}
       games={games}
-      code={codeOnPage(creator, current)}
+      code={codeOnPage(creator, current, reader)}
       tag={readTrackingTag(oneParam(search[TAG_PARAM]))}
       links={storeLinks}
       stream={stream && { ...stream, player: playerUrl(stream.login) }}

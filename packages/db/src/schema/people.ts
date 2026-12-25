@@ -1,6 +1,6 @@
 import { CLOSING_REASONS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
-import { boolean, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /** Typed views of the tables created by migrations/0001_people.sql. */
 
@@ -31,6 +31,19 @@ export const sessions = pgTable('sessions', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   rotatedFrom: text('rotated_from'),
   method: text('method', { enum: ['email_code', 'twitch', 'google', 'passkey'] }).notNull(),
+});
+
+/** 0170: a buyer's sign-in code (plan 6.1 step 2). The code is not here, only a keyed hash of it. */
+export const signInCodes = pgTable('sign_in_codes', {
+  /** Made by the application: the code comes from it. */
+  id: uuid('id').primaryKey(),
+  /** Where it was sent. */
+  email: text('email').notNull(),
+  emailNormalized: text('email_normalized').notNull(),
+  codeHash: text('code_hash').notNull(),
+  wrongTries: smallint('wrong_tries').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
 });
 
 export const oauthIdentities = pgTable('oauth_identities', {

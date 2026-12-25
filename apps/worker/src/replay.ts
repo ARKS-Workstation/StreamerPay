@@ -1,9 +1,9 @@
-import { missingLinks } from '@sp/db';
+import { contentOfLinkEmail, missingLinks } from '@sp/db';
 import type postgres from 'postgres';
 
 /**
  * What the replay tests share: an order that can be played again, a search of everything kept, who
- * became active, and which links the dashboards said were missing.
+ * became active, which links the dashboards said were missing, and the emails about those.
  */
 
 /** A seeded generator (mulberry32), so that an order that failed can be replayed. */
@@ -75,6 +75,8 @@ export async function activations(
 export interface CardTimes {
   from: number;
   to?: number;
+  /** Our own IDs of the stream or the video: one that went and came back has another. */
+  contentIds: string[];
 }
 
 /**
@@ -87,10 +89,45 @@ export async function noteCards(
   { now, minute }: { now: Date; minute: number },
 ): Promise<void> {
   const creators = await sql<{ id: string }[]>`SELECT id FROM creators`;
-  const each = creators.map(({ id }) => missingLinks(sql, { creatorId: id, now, limit: 100 }));
-  const up = (await Promise.all(each)).flatMap(({ missing }) => missing.map(({ id }) => id));
-  for (const id of up) cards.set(id, { from: cards.get(id)?.from ?? minute });
-  for (const [id, card] of cards) if (!up.includes(id)) card.to ??= minute;
+  const each = creators.map(({ id }) =>
+    missingLinks(sql, { creatorId: id, now, limit: 100, origin: 'https://streamerpay.example' }),
+  );
+  const up = (await Promise.all(each)).flatMap(({ missing }) => missing);
+  for (const { id, contentId } of up) {
+    const { from = minute, contentIds = [] } = cards.get(id) ?? {};
+    cards.set(id, { from, contentIds: [...new Set([...contentIds, contentId])] });
+  }
+  for (const [id, card] of cards) if (!up.some((one) => one.id === id)) card.to ??= minute;
+}
+
+/** Approves the first wording of the emails about missing links, so that they are offered. */
+export async function approveLinkEmails(sql: postgres.Sql): Promise<void> {
+  await sql`
+    WITH u AS (
+      INSERT INTO users (email, email_normalized) VALUES ('alex@example.test', 'alex@example.test')
+      RETURNING id
+    ), f AS (INSERT INTO founders (user_id) SELECT id FROM u RETURNING user_id)
+    UPDATE message_variants
+    SET status = 'approved', signature = 'Alex', approved_by = f.user_id, approved_at = now()
+    FROM f WHERE step LIKE 'missing_link%'
+  `;
+}
+
+/** The emails about missing links that were offered: to whom, about which card, and what of it. */
+export async function linkEmails(
+  sql: postgres.Sql,
+  cards: ReadonlyMap<string, CardTimes>,
+): Promise<{ to: string; about: string | undefined; offered: Date; stopped: Date | null }[]> {
+  const rows = await sql<{ to: string; key: string; offered: Date; stopped: Date | null }[]>`
+    SELECT c.handle AS "to", m.idempotency_key AS key, m.created_at AS offered,
+           m.cancelled_at AS stopped
+    FROM messages m JOIN creators c ON c.id = m.creator_id ORDER BY c.handle, m.created_at
+  `;
+  return rows.map(({ key, ...row }) => {
+    const contentId = contentOfLinkEmail(key) ?? '';
+    const about = [...cards].find(([, card]) => card.contentIds.includes(contentId));
+    return { ...row, about: about?.[0] };
+  });
 }
 
 /** Nobody is active, for the next replay. */

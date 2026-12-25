@@ -1,4 +1,5 @@
 import {
+  forgetSignInCodes,
   pruneChannelChecks,
   pruneDeviceCodes,
   pruneIdempotency,
@@ -110,5 +111,21 @@ export const refreshTokenPruneJob = (sql: postgres.Sql) =>
     handler: async (_payload, context) => {
       const deleted = await pruneRefreshTokens(sql);
       context.log.info({ deleted }, 'pruned expired refresh tokens');
+    },
+  });
+
+/**
+ * Deletes sign-in codes, and the emails they came in, before they are a day old (Privacy Policy
+ * 8.1), at 47 minutes past each hour.
+ */
+export const signInCodePruneJob = (sql: postgres.Sql) =>
+  defineJob<Record<string, never>>({
+    name: 'sign-in-code-prune',
+    cron: '47 * * * *',
+    retryLimit: 2,
+    retryDelaySeconds: 60,
+    handler: async (_payload, context) => {
+      const deleted = await forgetSignInCodes(sql);
+      context.log.info({ deleted }, 'pruned sign-in codes');
     },
   });

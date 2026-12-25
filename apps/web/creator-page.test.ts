@@ -30,7 +30,7 @@ const MAYA: Creator = {
   avatarUrl: 'https://static-cdn.jtvnw.net/jtv_user_pictures/maya.png',
   invites: true,
 };
-const APPLIED: CodeOnPage = { code: 'MAYA', applied: true, other: null };
+const APPLIED: CodeOnPage = { code: 'MAYA', applied: true, other: null, own: false };
 
 const game = (over: Partial<StoreGame> = {}): StoreGame => ({
   slug: 'horror',
@@ -163,14 +163,14 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
     // Without a code the list price is the price.
     const without = render({
       games: [game({ status: 'on_sale' })],
-      code: { code: 'MAYA', applied: false, other: null },
+      code: { code: 'MAYA', applied: false, other: null, own: false },
     });
     expect(text(without)).toContain('$29.99');
     expect(text(without)).not.toContain('$26.99');
   });
 
   it('T11 leaves another streamer’s code to the buyer’s own hand', () => {
-    const code = { code: 'MAYA', applied: false, other: 'ALEX' };
+    const code = { code: 'MAYA', applied: false, other: 'ALEX', own: false };
     const said = banner(render({ code, tag: 'profile' }));
     expect(text(said)).toBe(
       'Your code is still ALEX This page has code MAYA, which takes off the same 10%. ' +
@@ -185,11 +185,31 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
   });
 
   it('offers the code by hand to a visitor who came without opening the page’s address', () => {
-    const said = text(banner(render({ code: { code: 'MAYA', applied: false, other: null } })));
+    const said = text(
+      banner(render({ code: { code: 'MAYA', applied: false, other: null, own: false } })),
+    );
     expect(said).toBe(
       'Code MAYA It takes 10% off each game once it’s out. ' +
         'Maya earns a commission when you buy with code MAYA. Use code MAYA',
     );
+  });
+
+  it('AT-25 tells the streamer whose page it is what it does for viewers, with nothing to press', () => {
+    const own = { code: 'MAYA', applied: false, other: null, own: true };
+    const said = banner(render({ code: own }));
+    expect(text(said)).toBe(
+      'Your code MAYA Your viewers get 10% off each game once it’s out. ' +
+        'You can’t use your own code. ' +
+        'They read here that you earn a commission when they buy with it.',
+    );
+    expect(said).not.toContain('<form');
+    // They pay the full price, or less with the code of another that goes on applying.
+    const onSale = [game({ status: 'on_sale' })];
+    expect(text(render({ code: own, games: onSale }))).not.toContain('$26.99');
+    const beside = render({ code: { ...own, other: 'ALEX' }, games: onSale });
+    expect(text(banner(beside))).toContain('You can’t use your own code, and ALEX still applies.');
+    expect(text(beside)).toContain('$26.99');
+    for (const words of said.split(/<[^>]+>/)) expect(copyProblems(words), words).toEqual([]);
   });
 
   it('leads to every game through their link, with the tag it was opened with', () => {
@@ -201,9 +221,9 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       '/games/szr?code=MAYA&amp;s=profile',
     ]);
     // Theirs even while another's applies: the game's page then asks the same question.
-    expect(cards(render({ code: { code: 'MAYA', applied: false, other: 'ALEX' } }))[0]).toBe(
-      '/games/horror?code=MAYA',
-    );
+    expect(
+      cards(render({ code: { code: 'MAYA', applied: false, other: 'ALEX', own: false } }))[0],
+    ).toBe('/games/horror?code=MAYA');
   });
 
   it('knows only the links it is given: never the site’s name or address', () => {
@@ -214,12 +234,14 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       creatorAvatar: (handle) => `/of/by/${handle}/picture`,
       creatorVideoPicture: (handle, id) => `/of/by/${handle}/video/${id}`,
       invite: (invited) => `/of/join/${invited}`,
+      checkout: (slug) => `/of/${slug}/buy`,
+      library: '/of/mine',
       applyCode: '/of/apply',
       removeCode: '/of/remove',
       notify: '/of/notify',
       privacy: '/of/privacy',
     };
-    const code = { code: 'MAYA', applied: false, other: 'ALEX' };
+    const code = { code: 'MAYA', applied: false, other: 'ALEX', own: false };
     const stream = { ...STREAM, player: 'https://player.example/?channel=maya' };
     const html = render({ links, code, tag: 'clip', stream, videos: [video()] });
     expect(html).not.toMatch(/streamerpay/i);
@@ -248,7 +270,7 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
     const invite = (html: string) =>
       /<section[^>]*data-invite="".*?<\/section>/s.exec(html)?.[0] ?? '';
     // By her own code, whichever one the buyer goes on with.
-    const code = { code: 'MAYA_OLD', applied: true, other: null };
+    const code = { code: 'MAYA_OLD', applied: true, other: null, own: false };
     const said = invite(render({ code }));
     expect(text(said)).toBe(
       'Do you stream too? ' +
@@ -337,8 +359,8 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
   it('keeps to the copy rules in every state', () => {
     for (const code of [
       APPLIED,
-      { code: 'MAYA', applied: false, other: 'ALEX' },
-      { code: 'MAYA', applied: false, other: null },
+      { code: 'MAYA', applied: false, other: 'ALEX', own: false },
+      { code: 'MAYA', applied: false, other: null, own: false },
     ]) {
       for (const stream of [STREAM, { ...STREAM, game: null }]) {
         const videos = [video(), video({ id: 'bare', title: null })];
@@ -363,8 +385,14 @@ describe('which code a streamer’s page speaks of (T11)', () => {
       code: 'MAYA',
       applied: false,
       other: 'ALEX',
+      own: false,
     });
-    expect(codeOnPage(maya, null)).toEqual({ code: 'MAYA', applied: false, other: null });
+    expect(codeOnPage(maya, null)).toEqual({
+      code: 'MAYA',
+      applied: false,
+      other: null,
+      own: false,
+    });
   });
 });
 

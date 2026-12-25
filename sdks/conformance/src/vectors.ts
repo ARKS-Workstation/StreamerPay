@@ -138,9 +138,9 @@ export function newTestKeys(): TestKey[] {
 const NOW = '2027-03-01T12:00:00Z';
 const TARGET: Target = { game: 'horror', platform: 'windows', channel: 'stable' };
 
-/** Every file, from the TEST keys. */
-export function buildVectors(keys: readonly TestKey[]): Vectors {
-  const key = (purpose: TestKeyPurpose, slot: TestKeySlot): Signer => {
+const keyOf =
+  (keys: readonly TestKey[]): KeyOf =>
+  (purpose, slot) => {
     const found = keys.find(
       (candidate) => candidate.purpose === purpose && candidate.slot === slot,
     );
@@ -151,6 +151,10 @@ export function buildVectors(keys: readonly TestKey[]): Vectors {
       pem: found.public_pem,
     };
   };
+
+/** Every file, from the TEST keys. */
+export function buildVectors(keys: readonly TestKey[]): Vectors {
+  const key = keyOf(keys);
   const trusted = (purpose: TestKeyPurpose) => [
     key(purpose, 'current').kid,
     key(purpose, 'next').kid,
@@ -194,7 +198,7 @@ export function buildVectors(keys: readonly TestKey[]): Vectors {
       now: seconds(NOW),
       trusted_kids: trusted('licence'),
       expected: EXPECTED,
-      cases: tokenCases(key),
+      cases: tokenCases(key, seconds(NOW), EXPECTED),
     },
   };
 }
@@ -263,6 +267,14 @@ const refused = (name: string, reason: string, signed: SignedManifest): Manifest
   accept: false,
   reason,
 });
+
+/** A good manifest, with this changed in it. Every other one is for a build of the same game. */
+export const testManifest = (
+  keys: readonly TestKey[],
+  change: Partial<typeof MANIFEST> & Record<string, unknown>,
+  slot: TestKeySlot = 'current',
+): SignedManifest =>
+  signedBy(keyOf(keys)('release', slot), utf8(JSON.stringify({ ...MANIFEST, ...change })));
 
 function manifestCases(key: KeyOf): ManifestCase[] {
   const current = key('release', 'current');
@@ -456,23 +468,32 @@ const EXPECTED = {
 };
 const DAY = 86_400;
 
-function tokenCases(key: KeyOf): TokenCase[] {
+/** The licence tokens that a game must refuse, made for this install and this moment. */
+export const forgedLicences = (
+  keys: readonly TestKey[],
+  { now, installId }: { now: Date; installId: string },
+): TokenCase[] =>
+  tokenCases(keyOf(keys), Math.floor(now.getTime() / 1000), {
+    ...EXPECTED,
+    install_id: installId,
+  }).filter(({ accept }) => !accept);
+
+function tokenCases(key: KeyOf, now: number, expected: typeof EXPECTED): TokenCase[] {
   const current = key('licence', 'current');
   const next = key('licence', 'next');
   const unknown = key('licence', 'unknown');
   const release = key('release', 'current');
-  const now = seconds(NOW);
   const iat = now - 3 * DAY;
   const claims = {
-    iss: EXPECTED.iss,
-    aud: EXPECTED.aud,
+    iss: expected.iss,
+    aud: expected.aud,
     jti: '0195508e-4c00-7a61-8d3f-2b9e60c4a715',
     iat,
     exp: iat + 30 * DAY,
     entitlement_id: '01945d2a-9800-7c14-b2e7-61f0a83d5c92',
-    game: EXPECTED.game,
+    game: expected.game,
     kind: 'purchase',
-    install_id: EXPECTED.install_id,
+    install_id: expected.install_id,
   };
   const part = (value: object | string): string =>
     utf8(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
@@ -523,7 +544,7 @@ function tokenCases(key: KeyOf): TokenCase[] {
     ]),
     bad('one byte of the claims changed: the install', 'bad_signature', [
       goodHeader,
-      changed(payload, find(payload, EXPECTED.install_id)).toString('base64url'),
+      changed(payload, find(payload, expected.install_id)).toString('base64url'),
       goodSignature,
     ]),
     bad('one byte of the signature changed: the first', 'bad_signature', [

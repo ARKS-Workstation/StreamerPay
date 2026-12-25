@@ -3,6 +3,7 @@ import { devices, expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf, goLive, newCreator } from './support/creator';
 import { E2E_PORT } from './support/db';
+import { sideways } from './support/sideways';
 import { E2E_IP_HEADER } from './support/state';
 
 /** How a streamer's invites unlock (plan 12.2, T49), and where they are from then on (9.4, 9.9). */
@@ -14,8 +15,6 @@ const ORIGIN = `http://localhost:${E2E_PORT}`;
 const { userAgent } = devices['Desktop Chrome'];
 
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test('T49 a viewer who opens the link during a stream unlocks the invites', async ({ browser }) => {
   const creator = await newCreator();
@@ -66,7 +65,7 @@ test('T49 a viewer who opens the link during a stream unlocks the invites', asyn
     await page.goto(path);
     for (const width of [PHONE.width, 320]) {
       await page.setViewportSize({ ...PHONE, width });
-      expect(await sideways(page), `${path} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(await sideways(page), `${path} at ${width}px`).toEqual([]);
     }
   }
   await page.context().close();

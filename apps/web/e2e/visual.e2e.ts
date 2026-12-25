@@ -19,6 +19,20 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(preparePages);
 
 /**
+ * The images that differ from the committed ones, and by how much. A failure ends this series, so a
+ * difference is only noted, and the others are compared all the same; they fail the run at its end.
+ */
+const differ: string[] = [];
+const note = (file: string, error: unknown) => {
+  // eslint-disable-next-line no-control-regex
+  const said = String(error).replace(/\u001b\[[0-9;]*m/g, '');
+  differ.push(`${file}: ${/^.*(?:pixels|image).*$/m.exec(said)?.[0].trim() ?? said}`);
+};
+test.afterAll(() => {
+  expect(differ, 'images that differ from the committed ones').toEqual([]);
+});
+
+/**
  * Each checkout serves the site on a port of its own (`E2E_PORT`); the images all show CI's.
  * React puts text back that it finds changed while it takes over the server's page, so this
  * waits for its mark on every element that shows the port.
@@ -54,9 +68,16 @@ for (const theme of ['dark', 'light'] as const) {
           ...(state.mask ? { mask: [page.locator(state.mask)] } : {}),
           maxDiffPixelRatio: 0.002,
         } as const;
-        if (state.only) await expect(page.locator(state.only)).toHaveScreenshot(file, compared);
-        else
-          await expect(page).toHaveScreenshot(file, { ...compared, fullPage: !state.firstScreen });
+        try {
+          if (state.only) await expect(page.locator(state.only)).toHaveScreenshot(file, compared);
+          else
+            await expect(page).toHaveScreenshot(file, {
+              ...compared,
+              fullPage: !state.firstScreen,
+            });
+        } catch (error) {
+          note(file, error);
+        }
         if (state.queue) await emptyQueue();
         await page.context().close();
       });

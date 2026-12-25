@@ -1,5 +1,6 @@
 import {
   createSessionStore,
+  getVariant,
   issueConsoleInvite,
   migrate,
   type RateLimiter,
@@ -12,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { variantResults } from './chrome/variant-copy';
 import { FRAMEABLE_PREFIX } from './lib/security-headers';
-import { PREVIEW_POLICY, variantRoutes } from './lib/variants';
+import { PREVIEW_POLICY, previewValues, variantRoutes } from './lib/variants';
 import nextConfig from './next.config';
 import { proxy } from './proxy';
 
@@ -44,6 +45,17 @@ describe('variant review routes (plan 11.6)', () => {
       headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify(body),
     });
+  /** Approves a variant as it stands, as a founder does who has just read it. */
+  const approve = async (id: string, body: object = { signature: 'Alex', reason: 'Go' }) => {
+    const [read] = await db.sql`
+      SELECT subject_template AS subject, preheader_template AS preheader, body_template AS body
+      FROM message_variants WHERE id = ${id}
+    `;
+    return routes().approve(
+      post(`/console/api/variants/${id}/approve`, { read: { ...read }, ...body }),
+      id,
+    );
+  };
   const get = (path: string, cookie = founderCookie) =>
     new Request(`${ORIGIN}${path}`, { headers: { cookie } });
   const e1 = async () =>
@@ -91,10 +103,7 @@ describe('variant review routes (plan 11.6)', () => {
 
   it('approves the E1 draft, signed with an accented name, into slot 1, audited', async () => {
     const id = await e1();
-    const response = await routes().approve(
-      post(`/console/api/variants/${id}/approve`, { signature: 'Björn', reason: 'Reads well' }),
-      id,
-    );
+    const response = await approve(id, { signature: 'Björn', reason: 'Reads well' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ id, status: 'approved', slot: 1 });
     const [row] = await db.sql<{ signature: string }[]>`
@@ -109,10 +118,7 @@ describe('variant review routes (plan 11.6)', () => {
 
   it('refuses a draft the check finds a figure in, naming it, and refuses a bad signature', async () => {
     const id = await draft('checked', 'Earn 30 a copy.\n\nSecond paragraph.');
-    const refused = await routes().approve(
-      post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Go' }),
-      id,
-    );
+    const refused = await approve(id);
     expect(refused.status).toBe(422);
     expect(await refused.json()).toMatchObject({
       error: {
@@ -125,23 +131,41 @@ describe('variant review routes (plan 11.6)', () => {
       'Earn {{creator_share}} of each sale after sales tax and card fees.\n\nSecond.',
     );
     for (const signature of ['', 'Alex2', '{{name}}']) {
-      const response = await routes().approve(
-        post(`/console/api/variants/${clean}/approve`, { signature, reason: 'Go' }),
-        clean,
-      );
+      const response = await approve(clean, { signature, reason: 'Go' });
       expect({ signature, status: response.status }).toEqual({ signature, status: 400 });
     }
   });
 
+  it('approves what the founder read and the check passed, not what somebody saved since', async () => {
+    const id = await draft('reread', 'First.\n\nSecond.');
+    const read = { subject: 'A subject', preheader: 'A preheader.', body: 'First.\n\nSecond.' };
+    // Saved while the review page was open: it promises a figure, which the check would refuse.
+    await db.sql`
+      UPDATE message_variants SET body_template = 'Earn 5000 a month.\n\nSecond.' WHERE id = ${id}
+    `;
+    const behind = await approve(id, { signature: 'Alex', reason: 'Go', read });
+    expect(behind.status).toBe(409);
+    expect(await behind.json()).toMatchObject({
+      error: {
+        code: 'changed',
+        message: 'Someone changed this draft. Close this and read it again.',
+      },
+    });
+    expect((await approve(id)).status).toBe(422);
+    for (const body of [{ read: undefined }, { read: { ...read, body: 'x'.repeat(5001) } }]) {
+      expect((await approve(id, { signature: 'Alex', reason: 'Go', ...body })).status).toBe(400);
+    }
+    const [row] = await db.sql`SELECT status FROM message_variants WHERE id = ${id}`;
+    expect(row).toEqual({ status: 'draft' });
+  });
+
   it('lets a draft link to any host of ours, and to no other', async () => {
-    const approve = async (step: string, host: string) => {
-      const id = await draft(step, `See https://${host}/join first.\n\nSecond paragraph.`);
-      const body = { signature: 'Alex', reason: 'Go' };
-      return (await routes().approve(post(`/console/api/variants/${id}/approve`, body), id)).status;
-    };
-    expect(await approve('linked_site', 'streamerpay.example')).toBe(200);
-    expect(await approve('linked_second', 'play.example')).toBe(200);
-    expect(await approve('linked_other', 'another.example')).toBe(422);
+    const linked = async (step: string, host: string) =>
+      (await approve(await draft(step, `See https://${host}/join first.\n\nSecond paragraph.`)))
+        .status;
+    expect(await linked('linked_site', 'streamerpay.example')).toBe(200);
+    expect(await linked('linked_second', 'play.example')).toBe(200);
+    expect(await linked('linked_other', 'another.example')).toBe(422);
   });
 
   it('caps a step at three approved, and retiring one frees its slot', async () => {
@@ -153,16 +177,9 @@ describe('variant review routes (plan 11.6)', () => {
       await draft('capped', body),
     ];
     for (const id of ids.slice(0, 3)) {
-      const ok = await routes().approve(
-        post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Go' }),
-        id,
-      );
-      expect(ok.status).toBe(200);
+      expect((await approve(id)).status).toBe(200);
     }
-    const full = await routes().approve(
-      post(`/console/api/variants/${ids[3]}/approve`, { signature: 'Alex', reason: 'Go' }),
-      ids[3] ?? '',
-    );
+    const full = await approve(ids[3] ?? '');
     expect(full.status).toBe(409);
     expect(await full.json()).toMatchObject({
       error: { code: 'full', message: 'Retire one first: at most 3 approved per step.' },
@@ -172,10 +189,7 @@ describe('variant review routes (plan 11.6)', () => {
       ids[0] ?? '',
     );
     expect(await retired.json()).toMatchObject({ status: 'retired' });
-    const again = await routes().approve(
-      post(`/console/api/variants/${ids[3]}/approve`, { signature: 'Alex', reason: 'Go' }),
-      ids[3] ?? '',
-    );
+    const again = await approve(ids[3] ?? '');
     expect(await again.json()).toMatchObject({ status: 'approved', slot: 1 });
   });
 
@@ -239,6 +253,49 @@ describe('variant review routes (plan 11.6)', () => {
     }
     const missing = await routes().preview(get('/console/preview/variants/x'), 'x');
     expect(missing.status).toBe(404);
+  });
+
+  it('shows the emails about a missing link as a streamer gets them, text to paste and all', async () => {
+    for (const [step, subject] of [
+      ['missing_link_video', 'Your link is missing on “Horror, part 1: the first night”'],
+      ['missing_link_stream', 'Nobody has used your link since “Horror, part 1: the first night”'],
+    ] as const) {
+      const [row] = await db.sql<{ id: string }[]>`
+        SELECT id FROM message_variants WHERE step = ${step} AND status = 'draft'
+      `;
+      const id = row?.id ?? '';
+      const html = await (
+        await routes().preview(get(`/console/preview/variants/${id}`), id)
+      ).text();
+      expect(html).toContain('“Horror, part 1: the first night”');
+      expect(html).toContain('Get Horror for less with code MAYA. I earn a commission');
+      expect(html).toContain('/games/horror?code=MAYA&amp;s=preview');
+      expect(html).toContain(`href="${ORIGIN}/dashboard"`);
+      expect(html).not.toContain('/join');
+      expect(html).not.toContain('{{');
+      const variant = await getVariant(db.sql, id);
+      expect(previewValues(step).title).toBe('“Horror, part 1: the first night”');
+      expect(variant?.subject.replace('{{title}}', previewValues(step).title ?? '')).toBe(subject);
+      expect((await approve(id)).status).toBe(200);
+    }
+  });
+
+  it('refuses a slot that emails of its step cannot fill, since it would never be sent', async () => {
+    const refusal = async (step: string, slot: string) => {
+      const id = await draft(step, `About {{${slot}}} first.\n\nSecond paragraph.`);
+      const response = await approve(id);
+      return response.status === 200 ? null : await response.json();
+    };
+    const unknown = (slot: string) => ({
+      error: {
+        code: 'draft_refused',
+        problems: [{ field: 'body', kind: 'unknown_slot', found: `{{${slot}}}` }],
+      },
+    });
+    expect(await refusal('missing_link_video', 'title')).toBeNull();
+    expect(await refusal('missing_link_video', 'form_date')).toMatchObject(unknown('form_date'));
+    expect(await refusal('e2', 'form_date')).toBeNull();
+    expect(await refusal('e2', 'title')).toMatchObject(unknown('title'));
   });
 
   it('lets only the preview be framed: the proxy leaves its policy alone, and no other page frames', async () => {

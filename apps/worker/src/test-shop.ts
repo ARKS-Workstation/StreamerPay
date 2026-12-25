@@ -5,9 +5,8 @@ import {
   recipientState,
   storeStripeEvent,
   type Alerter,
+  type FollowedPayment,
   type Incident,
-  type PaymentDeps,
-  type PaymentOutcome,
 } from '@sp/db';
 import { seedOrder, type OrderToSeed, type SeededOrder } from '@sp/db/fixtures';
 import { createLogger, generateKeyEntry, parseKeyring } from '@sp/domain';
@@ -19,7 +18,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll } from 'vitest';
 
 import { sendQueuedMessage, type SendDeps, type SendOutcome } from './messages';
-import { handleStripeEvent } from './payments';
+import { handleStripeEvent, type CardFeeLook, type PaymentJobDeps } from './payments';
 import { messageTemplates } from './templates';
 import { withdrawalText } from './withdrawal-text';
 
@@ -35,6 +34,8 @@ export interface ShopOrder extends SeededOrder {
   /** The buyer's address. */
   email: string;
 }
+
+export type LedgerRow = [group: string, line: string, whose: string, cents: number];
 
 const company = {
   legalName: 'StreamerPay Games AB',
@@ -53,6 +54,8 @@ export class Shop {
   readonly logged: string[] = [];
   /** Jobs that were queued along with a change, such as the sending of a receipt. */
   readonly queued: { name: string; payload: unknown }[] = [];
+  /** Later looks at a payment that had no card fee yet, and when each is due. */
+  readonly looks: { look: CardFeeLook; at: Date }[] = [];
   /** The application's own connection. */
   app!: postgres.Sql;
   private heard = 0;
@@ -72,7 +75,7 @@ export class Shop {
     return this.db.sql;
   }
 
-  get deps(): PaymentDeps {
+  get deps(): PaymentJobDeps {
     return {
       sql: this.app,
       stripe: stripeClient(this.standIn.settings),
@@ -83,6 +86,10 @@ export class Shop {
         },
       },
       clock: () => this.now,
+      alerter: this.alerter,
+      lookAgain: async (look, _requestId, seconds) => {
+        this.looks.push({ look, at: new Date(this.now.getTime() + seconds * 1000) });
+      },
     };
   }
 
@@ -135,7 +142,7 @@ export class Shop {
   }
 
   /** Stores an event as the api does, and runs its job. */
-  async hear(event: StandInEvent): Promise<PaymentOutcome | null> {
+  async hear(event: StandInEvent): Promise<FollowedPayment | null> {
     await storeStripeEvent(this.app, {
       eventId: event.id,
       type: event.type,
@@ -146,8 +153,8 @@ export class Shop {
   }
 
   /** Hears every event since the last time, one after another, and says what each did. */
-  async hearAll(): Promise<(PaymentOutcome | null)[]> {
-    const outcomes: (PaymentOutcome | null)[] = [];
+  async hearAll(): Promise<(FollowedPayment | null)[]> {
+    const outcomes: (FollowedPayment | null)[] = [];
     for (const event of this.news()) outcomes.push(await this.hear(event));
     return outcomes;
   }
@@ -216,6 +223,17 @@ export class Shop {
       SELECT template_id, recipient, idempotency_key FROM messages WHERE order_id = ${orderId}
       ORDER BY created_at, id
     `;
+  }
+
+  /** What the ledger says of an order, oldest line first: the group, the line, whose, the cents. */
+  async ledger(orderId: string): Promise<LedgerRow[]> {
+    const rows = await this.sql<{ kind: string; line: string; whose: string; cents: string }[]>`
+      SELECT g.kind, e.line, coalesce(e.account_id::text, e.account_type) AS whose,
+        e.amount_cents AS cents
+      FROM ledger_entries e JOIN ledger_entry_groups g ON g.id = e.entry_group_id
+      WHERE e.order_id = ${orderId} ORDER BY e.created_at, g.id, e.position
+    `;
+    return rows.map(({ kind, line, whose, cents }) => [kind, line, whose, Number(cents)]);
   }
 
   /** Resolves once a job waits for something that a transaction of the test holds. */

@@ -13,7 +13,7 @@ import { recipientState } from './suppressions';
  */
 
 /** Ways a nudge ends that may still have reached the creator: they count as one they got. */
-const MAY_HAVE_ARRIVED = [
+export const MAY_HAVE_ARRIVED = [
   'refused_maybe_sent',
   'send_failed',
   'maybe_sent',
@@ -89,9 +89,11 @@ export async function offerNudge(
     idempotencyKey: string;
     requestId: string;
     now: Date;
+    /** When what it is about came up, if that was earlier: they may have acted on it since. */
+    since?: Date;
   },
 ): Promise<NudgeOffer> {
-  const { kind, creatorId, idempotencyKey, now } = nudge;
+  const { kind, creatorId, idempotencyKey, now, since = now } = nudge;
   // Two offers for one creator take turns, so the second sees the first.
   const [creator] = await tx<{ email: string | null }[]>`
     SELECT u.email FROM creators c JOIN users u ON u.id = c.user_id
@@ -110,7 +112,7 @@ export async function offerNudge(
   if (earlier.length > 0) return { status: 'blocked', reason: 'nudge_waiting' };
 
   const { email: recipient } = creator;
-  const facts = await nudgeFacts(tx, { kind, creatorId, recipient, queuedAt: now }, now);
+  const facts = await nudgeFacts(tx, { kind, creatorId, recipient, queuedAt: since }, now);
   const decision = mayNudge(facts);
   if (!decision.send && !decision.wait) return { status: 'blocked', reason: decision.reason };
   const { id } = await queueMessage(tx, queue, { ...nudge, recipient });

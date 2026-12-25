@@ -25,6 +25,8 @@ export interface E2eState {
   assetsOrigin: string;
   /** The stand-in for Cloudflare Turnstile (`support/mock-turnstile.ts`). */
   turnstileOrigin: string;
+  /** The stand-in for Stripe (`StripeStandIn` of `@sp/integrations/fixtures`). */
+  stripeOrigin: string;
 }
 
 /**

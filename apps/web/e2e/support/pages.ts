@@ -25,10 +25,20 @@ import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { creatorsWithHistory } from './creators';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
-import { codeField, giveCopy, startGame, typeCode } from './game';
+import { askForCode, emailCodeField, wrongCodeFor } from './email-code';
+import {
+  codeField,
+  giveCopy,
+  openUntil,
+  startGame,
+  typeCode,
+  whileOnSale,
+  whilePaused,
+} from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
+import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
 import { OUR_SITE } from './server-env';
@@ -66,6 +76,11 @@ export interface PageState {
   repliesRead?: boolean;
   /** The page of a lead who had an email, wrote back and got an answer (`/console/leads/<id>`). */
   lead?: boolean;
+  /**
+   * The page of a creator who was a lead at another address, which our emails do not reach any more
+   * (`/console/messages/people/<id>`).
+   */
+  person?: boolean;
   /** The page of a creator whose account stands like this (`/console/creators/<id>`). */
   account?: 'works' | 'suspended' | 'fresh';
   /** Screenshots: only what shows without scrolling. */
@@ -97,12 +112,38 @@ export interface PageState {
   signedInAgo?: boolean;
   /** Opened through the link in an email to the new address of a creator (`?t=`). */
   newAddressLink?: boolean;
+  /** With this game on sale. */
+  onSale?: string;
+  /** With its sales paused by a founder. */
+  paused?: boolean;
+  /** Opened again until it shows this: a founder's switch takes a few seconds to reach a page. */
+  until?: string;
+  /** Signed in as somebody who has an account and nothing else. */
+  buyer?: boolean;
+  /** Signing in with a code from an email, taken as far as this step. */
+  emailSignIn?: EmailSignInStep;
   /** With the card of what this creator has unlocked: everything, or their invites alone. */
   unlocks?: 'all' | 'invites';
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
 const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
+
+/** The horror game's page once it is on sale: the price, the Buy button and what the game needs. */
+const ON_SALE = {
+  path: '/games/horror',
+  onSale: 'horror',
+  until: '[data-buy="open"]',
+  only: '[data-offer]',
+} as const;
+
+/** Buying the horror game, by a streamer's link. */
+const CHECKOUT = {
+  path: '/checkout/horror',
+  onSale: 'horror',
+  after: '/games/horror?code=MAYA',
+  until: '[data-sign-in]',
+} as const;
 
 /** The days in the Unlocks list: whoever signs up for these pictures does so on the day. */
 const UNLOCK_DAYS = '[data-unlock] [data-when]';
@@ -123,6 +164,18 @@ export const PAGES: readonly PageState[] = [
     path: '/games/horror?code=ALEX',
     only: '[data-price-block]',
   },
+  // On sale, by a streamer's link; and the button (7.2) without one, for the streamer whose code
+  // it is, for somebody who has bought the game, and while a founder has its sales paused.
+  { name: 'game-on-sale', ...ON_SALE, path: '/games/horror?code=MAYA', only: '#game' },
+  { name: 'game-buy', ...ON_SALE },
+  {
+    name: 'game-buy-own-code',
+    ...ON_SALE,
+    path: '/games/horror?code=MAYAPLAYSY',
+    creator: 'agreed',
+  },
+  { name: 'game-buy-owned', ...ON_SALE, creator: 'told', until: '[data-buy="owned"]' },
+  { name: 'game-buy-paused', ...ON_SALE, paused: true, until: '[data-buy="paused"]' },
   // A streamer's own page: their code applied, a YouTube channel without a picture, and the
   // banner while another streamer's code holds its place.
   { name: 'creator', path: '/c/maya' },
@@ -131,6 +184,13 @@ export const PAGES: readonly PageState[] = [
     name: 'creator-code-other',
     after: '/games/horror?code=ALEX',
     path: '/c/maya',
+    only: '[data-code-banner]',
+  },
+  // As the streamer whose page it is reads it.
+  {
+    name: 'creator-code-own',
+    path: '/c/mayaplaysy',
+    creator: 'agreed',
     only: '[data-code-banner]',
   },
   // Live on Twitch, with videos.
@@ -173,11 +233,28 @@ export const PAGES: readonly PageState[] = [
     mask: '[data-version]',
   },
   { name: 'activate-sign-in', path: '/activate' },
+  { name: 'activate-email-code', path: '/activate', emailSignIn: 'code' },
   { name: 'activate-code', path: '/activate', activate: 'code' },
   { name: 'activate-wrong-code', path: '/activate', activate: 'wrong code' },
   { name: 'activate-approve', path: '/activate', activate: 'approve' },
   { name: 'activate-approved', path: '/activate', activate: 'approved' },
   { name: 'activate-devices', path: '/activate', activate: 'devices' },
+  { name: 'checkout-email', ...CHECKOUT },
+  { name: 'checkout-code', ...CHECKOUT, emailSignIn: 'code' },
+  { name: 'checkout-wrong-code', ...CHECKOUT, emailSignIn: 'wrong code' },
+  { name: 'checkout-code-ended', ...CHECKOUT, emailSignIn: 'ended' },
+  {
+    name: 'checkout-paused',
+    ...CHECKOUT,
+    paused: true,
+    until: '[data-checkout-step="paused"]',
+  },
+  {
+    name: 'checkout-closed',
+    ...CHECKOUT,
+    buyer: true,
+    until: '[data-checkout-step="closed"]',
+  },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed', mask: UNLOCK_DAYS },
   // The card of a milestone, alone and with others (6.2, 7.2).
   {
@@ -335,13 +412,24 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
-  { name: 'console-messages', path: '/console/messages', founder: true, mask: '[data-when]' },
+  {
+    name: 'console-messages',
+    path: '/console/messages',
+    founder: true,
+    // With a question that waits for an answer.
+    queue: 'list',
+    mask: '[data-when], [data-terms]',
+  },
+  { name: 'console-person', path: '/console/messages/people/', founder: true, person: true },
   {
     name: 'console-answers',
     path: '/console/messages/answers',
     founder: true,
     mask: '[data-when]',
   },
+  // While there are new terms to announce, and once they are: the text on the site is a draft.
+  { name: 'console-terms', path: '/console/dev/terms?state=ready', founder: true },
+  { name: 'console-terms-announced', path: '/console/dev/terms?state=announced', founder: true },
   {
     name: 'console-leads',
     path: '/console/leads',
@@ -416,6 +504,9 @@ export const PAGES: readonly PageState[] = [
 type ChannelCheckStep = 'link' | 'code';
 
 type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
+
+/** A code went out; a wrong one was typed; it has no tries left. */
+type EmailSignInStep = 'code' | 'wrong code' | 'ended';
 
 /** Where a notify-me sign-up's link stands: its button to press, pressed, or too old. */
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
@@ -682,23 +773,46 @@ async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string>
   return userId;
 }
 
-/** Someone with a copy of the horror game, played on `devices`. */
-async function player(name: string, devices: readonly string[]): Promise<string> {
-  const email = `visual.${name}@example.test`;
+/** The account with this address; a server kept between local runs has it already. */
+async function account(email: string): Promise<{ id: string; made: boolean }> {
   const [made] = await withAdmin(
     (sql) => sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized) VALUES (${email}, ${email})
       ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING RETURNING id
     `,
   );
-  if (made) {
-    await giveCopy(made.id, { devices, lastSeen: new Date('2025-09-03T12:00:00Z') });
-    return made.id;
-  }
+  if (made) return { id: made.id, made: true };
   const [user] = await withAdmin(
     (sql) => sql<{ id: string }[]>`SELECT id FROM users WHERE email_normalized = ${email}`,
   );
-  return user?.id ?? '';
+  return { id: user?.id ?? '', made: false };
+}
+
+/** Someone with a copy of the horror game, played on `devices`. */
+async function player(name: string, devices: readonly string[]): Promise<string> {
+  const { id, made } = await account(`visual.${name}@example.test`);
+  if (made) await giveCopy(id, { devices, lastSeen: new Date('2025-09-03T12:00:00Z') });
+  return id;
+}
+
+/** Signs in with a code from an email, as far as `step`. */
+async function emailSignInUntil(page: Page, step: EmailSignInStep): Promise<void> {
+  // One address in every picture, which may be sent five codes in 15 minutes.
+  await withAdmin((sql) => sql`DELETE FROM rate_limit_hits WHERE bucket LIKE 'email_code.%'`);
+  await askForCode(page, BUYER);
+  if (step === 'code') return;
+  if (step === 'ended')
+    // Of the codes that still work: one that ended in another picture never changes again.
+    await withAdmin(
+      (sql) => sql`
+        UPDATE sign_in_codes SET wrong_tries = 4
+        WHERE email = ${BUYER} AND wrong_tries < 4 AND used_at IS NULL
+      `,
+    );
+  await page.keyboard.type(await wrongCodeFor(BUYER));
+  if (step === 'ended')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get a new code');
+  else await expect(emailCodeField(page)).toHaveAttribute('aria-invalid', 'true');
 }
 
 /** Types a code on `/activate` and presses on, as far as `step`. */
@@ -835,10 +949,14 @@ const replies = { legal: '', question: '' };
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
+/** Who buys something in the pictures. */
+const BUYER = 'maya.buys@example.com';
+let buyerId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
 let leadId = '';
+let personId = '';
 let accounts: Awaited<ReturnType<typeof creatorsWithHistory>> | null = null;
 
 /**
@@ -900,6 +1018,7 @@ export async function preparePages(): Promise<void> {
   newAddressLink = await askedLink(stopped?.id ?? '', 'visual.maya.new@example.test');
   creators.set('referred', await cameThroughInvite());
   await boughtGame(creators.get('told') ?? '');
+  buyerId = (await account(BUYER)).id;
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -938,6 +1057,7 @@ export async function preparePages(): Promise<void> {
   // `3:20 PM`, so the pictures always have the same hour.
   await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);
   leadId = await leadWithHistory();
+  personId = await personWithHistory();
   accounts = await creatorsWithHistory();
   inviteToken = (
     await withAdmin((sql) =>
@@ -961,7 +1081,18 @@ const seeUnlocks = (userId: string, unlocks: PageState['unlocks']) =>
  * Opens a page in its state, in a browser context of its own, and waits until it looks as it will
  * stay. Motion is reduced and the clock's zone fixed, so nothing moves between runs.
  */
-export async function openPage(
+export function openPage(
+  browser: Browser,
+  state: PageState,
+  look: { width: number; theme: 'dark' | 'light'; touch?: boolean },
+): Promise<Page> {
+  const open = () => openInState(browser, state, look);
+  const { onSale, paused } = state;
+  if (!onSale) return open();
+  return whileOnSale(onSale, () => (paused ? whilePaused(onSale, open) : open()));
+}
+
+async function openInState(
   browser: Browser,
   state: PageState,
   { width, theme, touch }: { width: number; theme: 'dark' | 'light'; touch?: boolean },
@@ -982,7 +1113,9 @@ export async function openPage(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
+      : state.buyer
+        ? { userId: buyerId, method: 'email_code' as const }
+        : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
   const context = state.founder
     ? await asFounder(browser, { ...options, cookies })
     : person.userId
@@ -1015,7 +1148,8 @@ export async function openPage(
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
   const account = state.account ? accounts?.[state.account] : '';
-  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${account ?? ''}`;
+  const theirs = [state.lead ? leadId : '', state.person ? personId : '', account ?? ''].join('');
+  const address = `${state.path}${variant}${item}${theirs}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??
@@ -1025,7 +1159,8 @@ export async function openPage(
             ? `${state.path}#${token}`
             : `${address}${query}`),
     );
-  await (state.metrics ? withMetrics(open) : open());
+  if (state.until) await openUntil(page, open, state.until);
+  else await (state.metrics ? withMetrics(open) : open());
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);
     await page.keyboard.press('Enter');
@@ -1042,6 +1177,7 @@ export async function openPage(
   if (state.invite)
     await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
   if (state.activate) await activateUntil(page, state.activate);
+  if (state.emailSignIn) await emailSignInUntil(page, state.emailSignIn);
   if (state.repliesRead) await readOldReplies(page);
   const { press, opens } = state;
   if (press || opens) {

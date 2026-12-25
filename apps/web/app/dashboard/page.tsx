@@ -45,7 +45,7 @@ export default async function DashboardHome() {
   const { creatorId, code, handle } = await dashboardCreator();
   const [fixLinks, youtube, games, counts, latest, invite, milestones, off, dates, hide] =
     await Promise.all([
-      fixLinkCards({ creatorId, code }),
+      fixLinkCards(creatorId),
       youTubeState(webSql(), { creatorId, now: new Date() }),
       dashboardGames(),
       notifyCounts(webSql(), creatorId),

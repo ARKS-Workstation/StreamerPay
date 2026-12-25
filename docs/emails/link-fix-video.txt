@@ -1,0 +1,20 @@
+StreamerPay
+
+Hi,
+
+We looked at the description of “Horror, part 1: the first night” and found no working link with your code. A viewer who buys without your link or your code doesn’t count for you.
+
+Already added it? Then you’re done, because we check again by ourselves.
+
+If not, paste this at the top of the description:
+
+Get Horror for less with code MAYA. I earn a commission when you buy with my code.
+https://streamerpay.example/games/horror?code=MAYA&s=sample-video
+
+Open your dashboard https://streamerpay.example/dashboard
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

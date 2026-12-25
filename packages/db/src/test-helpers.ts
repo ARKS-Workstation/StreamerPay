@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
 import { snapshot } from '@sp/config';
-import { newOrderSnapshot, orderSnapshotJson } from '@sp/domain';
+import {
+  newOrderSnapshot,
+  orderSnapshotJson,
+  type ChargeFacts,
+  type StripeFeeFacts,
+} from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, type TestDatabase, useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
 import { beforeAll } from 'vitest';
 
+import type { SeededOrder } from './fixtures';
 import { migrate } from './migrate';
 import type { NewRelease } from './releases';
 
@@ -213,10 +219,11 @@ export async function seedPaidOrder(
   const [order] = await sql<{ id: string }[]>`
     INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, status,
       list_price_cents, discount_cents, price_cents, snapshot, tax_cents, total_cents, fee_cents,
-      n_cents, attribution, paid_at)
+      n_cents, attribution, attribution_reasons, paid_at)
     VALUES (${buyer?.id ?? ''}, ${game?.id ?? ''}, ${streamer.codeId}, 'link', 'paid', 2999, 300, 2699,
       ${sql.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)}, 0, ${totalCents}, 159,
-      ${totalCents - 159}, ${attribution}, now())
+      ${totalCents - 159}, ${attribution},
+      ${attribution === 'self_purchase' ? ['account'] : null}::text[], now())
     RETURNING id
   `;
   return { ...streamer, orderId: order?.id ?? '', publisherId: game?.publisher_id ?? '' };
@@ -337,5 +344,30 @@ export function unsignedRelease(change: Partial<NewRelease> = {}): NewRelease {
     signature: Buffer.from('signature'),
     keyId: 'release-1',
     ...change,
+  };
+}
+
+/**
+ * What Stripe says of the charge of an order from `seedOrder` once it has settled it, with `fee` as
+ * what it took for the card, or with these `fees`.
+ */
+export function settledCharge(
+  { orderId, chargeId, snapshot: { priceCents } }: SeededOrder,
+  fee: bigint | StripeFeeFacts[],
+): ChargeFacts {
+  const at = new Date('2027-01-01T00:00:00Z');
+  const fees =
+    typeof fee === 'bigint'
+      ? [{ type: 'stripe_fee', description: 'Stripe processing fees', amount: fee }]
+      : fee;
+  const taken = fees.reduce((sum, { amount }) => sum + amount, 0n);
+  return {
+    ...{ id: chargeId ?? '', status: 'succeeded', amountCents: priceCents, currency: 'usd' },
+    ...{ createdAt: at, riskLevel: 'normal', cardFingerprint: null },
+    transaction: {
+      ...{ id: `txn_of_${orderId}`, type: 'charge', reportingCategory: 'charge' },
+      ...{ amount: priceCents, fee: taken, net: priceCents - taken, currency: 'usd' },
+      ...{ exchangeRate: null, fees, sourceId: chargeId, createdAt: at },
+    },
   };
 }

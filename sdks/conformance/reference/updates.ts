@@ -1,0 +1,96 @@
+import { randomUUID } from 'node:crypto';
+
+import type { ReleaseManifest } from '@sp/api-contract';
+import type { TrustedKeys } from '@sp/domain';
+import { acceptManifest, compareVersions } from '@sp/domain/game';
+
+import type { GameConfig } from '../src/control';
+import type { Engine } from './engine';
+import { Task, type Background } from './http';
+import { trustedKeys, type Licence } from './licence';
+import type { Store } from './store';
+
+const CHECK_EVERY = 6 * 3600;
+
+/** Looks for another version (plan 8.4). Whatever goes wrong here, the running one stays. */
+export class Updates {
+  readonly #config: GameConfig;
+  readonly #engine: Engine;
+  readonly #background: Background;
+  readonly #licence: Licence;
+  readonly #store: Store;
+  readonly #trusted: TrustedKeys;
+  readonly #check: Task;
+  #latest: ReleaseManifest | null = null;
+
+  constructor(
+    config: GameConfig,
+    engine: Engine,
+    background: Background,
+    licence: Licence,
+    store: Store,
+  ) {
+    this.#config = config;
+    this.#engine = engine;
+    this.#background = background;
+    this.#licence = licence;
+    this.#store = store;
+    this.#trusted = trustedKeys(config.release_keys);
+    this.#check = new Task(engine, background);
+  }
+
+  /** The version to offer, if it is not the running one. It can be older: that is a rollback. */
+  get offer(): { version: string; required: boolean; notes: string } | null {
+    if (!this.#latest || this.#latest.version === this.#config.version) return null;
+    const { version, required, min_supported, notes } = this.#latest;
+    const unsupported = compareVersions(this.#config.version, min_supported) < 0;
+    return { version, required: required || unsupported, notes };
+  }
+
+  update(): void {
+    if (!this.#licence.holds) return;
+    const { game, platform, channel, version } = this.#config;
+    this.#check.attempt(async () => {
+      const answer = await this.#licence.send('getManifest', {
+        params: { game },
+        query: { platform, channel, version },
+      });
+      if (answer.ok) {
+        const { queue } = this.#store;
+        const verdict = acceptManifest(answer.body, {
+          trusted: this.#trusted,
+          target: { game, platform, channel },
+          now: this.#engine.now,
+          lastSeq: queue.manifest_seq[channel] ?? null,
+        });
+        if (verdict.ok) {
+          this.#latest = verdict.manifest;
+          queue.manifest_seq[channel] = verdict.manifest.manifest_seq;
+          this.#store.save();
+        }
+        this.#check.rest(CHECK_EVERY);
+      }
+      return answer;
+    });
+  }
+
+  /** The player chose "Download". The browser gets the file, and the system checks it there. */
+  download(): void {
+    const { offer } = this;
+    if (!offer) return;
+    const { api, game, platform, channel } = this.#config;
+    this.#background.run(async () => {
+      const answer = await this.#licence.send('createDownload', {
+        params: { game },
+        body: { platform, channel, version: offer.version },
+        key: randomUUID(),
+      });
+      // An address of another kind could start a program on the device.
+      if (answer.ok && URL.parse(answer.body.url)?.protocol === new URL(api).protocol) {
+        this.#engine.openUrl(answer.body.url);
+      }
+      // Another release has taken its place.
+      if (!answer.ok && answer.code === 'release_not_found') this.#check.rest(0);
+    });
+  }
+}

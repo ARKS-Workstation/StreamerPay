@@ -4,6 +4,7 @@ import { expectNoAxeViolations } from './support/axe';
 import { addStream, addVideo, channelOf, connectYouTube } from './support/content';
 import { dashboardOf, newCreator, type E2eCreator } from './support/creator';
 import { E2E_PORT, withAdmin } from './support/db';
+import { sideways } from './support/sideways';
 import { videoOnYouTube } from './support/sign-up';
 
 /** The creator's streams and videos on their dashboard (plan 9.3, 9.4, design 7.2 Content row). */
@@ -14,8 +15,6 @@ const ORIGIN = `http://localhost:${E2E_PORT}`;
 const ANSWERS = { timeout: 30_000 };
 
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 /** An ID no other check uses: one of a video has 11 characters, one of a stream only digits. */
 const ids = ({ code }: E2eCreator) => {
@@ -86,7 +85,7 @@ test('lists their streams and videos, how the link of each is, and the link to c
   await expectNoAxeViolations(page);
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 812 });
-    expect(await sideways(page), `at ${width}px`).toBeLessThanOrEqual(0);
+    expect(await sideways(page), `at ${width}px`).toEqual([]);
   }
   await expectNoAxeViolations(page);
 

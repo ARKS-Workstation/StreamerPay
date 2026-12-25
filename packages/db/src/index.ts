@@ -191,6 +191,7 @@ export {
   type Variant,
   type VariantChange,
   type VariantStatus,
+  type VariantWording,
 } from './variants';
 export {
   approvedSequenceVariants,
@@ -242,7 +243,7 @@ export {
   type WaveErrorCode,
   type WaveStatus,
 } from './waves';
-export { isPreLaunch, listStoreGames, type StoreGame } from './games';
+export { gameOnSale, isOnSale, isPreLaunch, listStoreGames, type StoreGame } from './games';
 export {
   recordJoinClick,
   recordLeadEngaged,
@@ -250,6 +251,7 @@ export {
   type LeadEventOutcome,
 } from './engagement';
 export {
+  creatorOf,
   creatorPageCode,
   issueCreatorCode,
   usableCodes,
@@ -284,6 +286,7 @@ export { creatorChannels, type CreatorChannel } from './channels';
 export {
   freeCopies,
   getStoreGame,
+  textKitFor,
   type GamePicture,
   type GameRequirements,
   type GameTrailer,
@@ -607,9 +610,11 @@ export {
   REPLY_DRAFT_POLICY,
   REPLY_DRAFT_WINDOW_HOURS,
   reviveDrafts,
+  waitingAnswers,
   whyNoAnswer,
   type DraftFinding,
   type DraftWords,
+  type WaitingAnswer,
 } from './answers';
 export {
   AnswerBankError,
@@ -715,7 +720,7 @@ export {
   type EmailChangeLink,
   type EmailChangeState,
 } from './email-change';
-export { liftBlock, type LiftedBlock, type UnblockedBy } from './unblock';
+export { liftBlock, unblockAddress, type LiftedBlock, type UnblockedBy } from './unblock';
 export { STRIPE_EVENT_JOB, STRIPE_EVENT_POLICY, storeStripeEvent } from './stripe-events';
 export {
   BADGE_DEFAULTS,
@@ -755,7 +760,20 @@ export {
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';
 export { inviteWorks } from './invites';
-export { linkWorked, missingLinks, type MissingLink, type MissingLinks } from './missing-links';
+export {
+  contentOfLinkEmail,
+  LINK_FIX_TEMPLATE_ID,
+  linkEmailKey,
+  linksForRecap,
+  linkWorked,
+  missingLink,
+  missingLinks,
+  type FoundMissing,
+  type MissingLink,
+  type MissingLinks,
+  type MissingLinksOf,
+  type OnMissing,
+} from './missing-links';
 export {
   engagementByWeek,
   postingByMonth,
@@ -774,6 +792,8 @@ export {
   RECEIPT_TEMPLATE,
   syncPayment,
   unpaidPages,
+  unsettledPage,
+  unsettledPages,
   type OrderStatus,
   type PaymentChange,
   type PaymentDeps,
@@ -808,7 +828,16 @@ export { sameBuyer } from './buyers';
 export { exportCreator, type CreatorExport } from './account-export';
 export { findLeads, getLead, type LeadDetail } from './leads';
 export { leadNextStep, type LeadNext } from './sequence';
-export { addressMail, personOf, type AddressMail, type Person } from './people';
+export {
+  addressMail,
+  findPeople,
+  personFacts,
+  personOf,
+  type AddressMail,
+  type FoundPerson,
+  type Person,
+  type PersonFacts,
+} from './people';
 export {
   personEvents,
   personHistory,
@@ -872,3 +901,30 @@ export {
   type MilestoneMoney,
   type MilestoneName,
 } from './milestones';
+export { attributeOrder, type Attribution, type AttributionReason } from './attribution';
+export type { SalePosting } from './sale';
+export { followPayment, settleOrder, type FollowedPayment, type Settlement } from './settlement';
+export {
+  announceTerms,
+  tellAboutTerms,
+  TERMS_NOTICES_AT_ONCE,
+  TermsAnnouncementError,
+  termsAnnouncements,
+  termsAudience,
+  type NewTerms,
+  type TermsAnnouncement,
+  type TermsAnnouncementProblem,
+} from './terms-announcements';
+export {
+  addSignInCode,
+  forgetSignInCodes,
+  readSentCode,
+  redeemSignInCode,
+  SIGN_IN_CODE_TEMPLATE_ID,
+  signInCodeHash,
+  type NewSignInCode,
+  type SentSignInCode,
+  type SignInCodeResult,
+} from './sign-in-codes';
+export { accountEmail } from './accounts';
+export { copyOf, type Copy } from './library';

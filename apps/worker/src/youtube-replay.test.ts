@@ -31,7 +31,9 @@ import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from '
 import { createBoss } from './queue';
 import {
   activations,
+  approveLinkEmails,
   forgetActivations,
+  linkEmails,
   noteCards,
   seeded,
   tablesByWord,
@@ -59,6 +61,8 @@ const MINUTE = 60_000;
 const at = (minutes: number) => new Date(EVENING + minutes * MINUTE);
 /** The minute by which everything has happened, and has been looked at once more. */
 const OVER = 150;
+/** They have been with us since long before it. */
+const MONTH = 30 * 24 * 60;
 /** Midnight in California, when the quota starts again. */
 const QUOTA_DAY = 14 * 60;
 
@@ -307,6 +311,9 @@ const MISSED = [
   { id: 'rR4gFk9HtUp', published: 16 },
 ];
 
+/** Of those, the one whose link comes with an edit. */
+const MENDED = 'mR1xNq7ZtLw';
+
 /** Who is live by then, and since when, or since when no longer. */
 const LIVE = [
   { creator: 'creakydoor', live: false, since: at(65) },
@@ -375,6 +382,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     });
     await db.sql`UPDATE games SET stream_names = ARRAY['NightShift'] WHERE slug = 'horror'`;
     await db.sql`UPDATE games SET stream_names = ARRAY['SZR'] WHERE slug = 'szr'`;
+    await approveLinkEmails(db.sql);
     for (const { creator } of CHANNELS) {
       const email = `${creator}@example.test`;
       const [row] = await db.sql<{ id: string }[]>`
@@ -384,6 +392,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
         INSERT INTO creators (user_id, handle) SELECT id, ${creator} FROM u RETURNING id
       `;
       creators.set(creator, row?.id ?? '');
+      await db.sql`UPDATE creators SET created_at = ${at(-MONTH)} WHERE id = ${row?.id ?? ''}`;
       await db.sql`
         INSERT INTO creator_codes (creator_id, code, is_primary)
         VALUES (${row?.id ?? ''}, ${creator.toUpperCase()}, true)
@@ -406,8 +415,9 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     liveJob = youTubeLiveJob(deps);
     uploadJob = uploadPollJob(deps);
     linkJob = linkCheckJob({
-      ...deps,
-      ourHosts: ['streamerpay.example'],
+      ...{ ...deps, origin: SITE, ourHosts: ['streamerpay.example'] },
+      // The send job does not run here: what waits stays to be seen.
+      queue: { send: () => Promise.resolve('job') },
       // Its page does not say, as for visitors from Europe: the shape of the video does.
       opensAsShort: () => Promise.resolve(null),
       follow: (link) =>
@@ -446,6 +456,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     await db.sql`DELETE FROM websub_subscriptions`;
     await db.sql`DELETE FROM live_status`;
     await db.sql`DELETE FROM youtube_quota`;
+    await db.sql`DELETE FROM messages`;
     await forgetActivations(db.sql);
     for (const { creator, id: channelId } of CHANNELS) {
       const watched = { creatorId: creators.get(creator) ?? '', channelId, now: at(0) };
@@ -613,6 +624,19 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
           expect(cards.get(id)?.from).toBeLessThanOrEqual(published + 60);
         }
       }
+      // An email about a card is offered once nobody looks for its link every few minutes any more,
+      // and an edit that puts the link there stops it while it waits.
+      const emails = await linkEmails(db.sql, cards);
+      const minutes = (then: Date) => (then.getTime() - EVENING) / MINUTE;
+      for (const { about, offered, stopped } of emails) {
+        const { from = Number.NaN, to = Infinity } = cards.get(about ?? '') ?? {};
+        expect(minutes(offered)).toBeGreaterThan(from + 34);
+        expect(minutes(offered)).toBeLessThanOrEqual(to);
+        if (about === MENDED) expect(minutes(stopped ?? at(0))).toBeCloseTo(to, 2);
+        else expect(stopped).toBeNull();
+      }
+      // Whoever did something in between, such as becoming active, may well have none.
+      if (!unseen) expect(emails.map(({ about }) => about)).toContain('rR4gFk9HtUp');
       // Not who only has their code in the words, or a link that sells for somebody else.
       expect(await activations(db.sql)).toEqual([
         { who: 'mossyrook', since: expect.any(Date), source: 'link_check' },

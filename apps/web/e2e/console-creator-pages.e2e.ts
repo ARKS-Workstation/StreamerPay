@@ -4,6 +4,7 @@ import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf, newCreator, publish, type E2eCreator } from './support/creator';
 import { e2eState, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
+import { press } from './support/press';
 
 /**
  * Taking a creator's page, its picture or a video on it down after a report, and putting it back
@@ -36,7 +37,7 @@ const part = (page: Page, creator: E2eCreator, name: 'page' | 'picture' | 'video
 /** Takes one part down, or puts it back, for this reason. */
 async function change(page: Page, creator: E2eCreator, button: string, reason: string) {
   const verb = button.split(':')[0] ?? '';
-  await region(page, creator).getByRole('button', { name: button }).click();
+  await press(region(page, creator).getByRole('button', { name: button }));
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Reason')).toBeFocused();
   await dialog.getByLabel('Reason').fill(reason);
@@ -71,7 +72,7 @@ test('takes a picture, a video and the whole page down, and puts the page back (
   await expect(found.getByRole('listitem')).toHaveCount(3);
 
   // The picture, with the reason the creator will read. Without one nothing happens.
-  await found.getByRole('button', { name: 'Take down: The picture' }).click();
+  await press(found.getByRole('button', { name: 'Take down: The picture' }));
   const dialog = page.getByRole('dialog', { name: `Take down ${handle}’s picture?` });
   await expect(dialog).toContainText('The creator reads this on their dashboard.');
   await expectNoAxeViolations(page);
@@ -153,7 +154,7 @@ test('keeps the note to the creator off their stream (8.1)', async ({ browser, p
   const note = dashboard.locator('[data-page-notice]');
   await expect(note).toContainText('It is a photo of somebody else.');
   const saved = dashboard.waitForResponse('**/dashboard/settings/save');
-  await dashboard.getByRole('button', { name: 'Streamer-safe' }).click();
+  await press(dashboard.getByRole('button', { name: 'Streamer-safe' }));
   await expect(note).toHaveText(
     'There’s a note from us about your page. Turn off streamer-safe mode to read it.',
   );

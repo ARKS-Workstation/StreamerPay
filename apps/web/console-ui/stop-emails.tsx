@@ -2,10 +2,10 @@
 
 import { Button, TextField } from '@sp/ui/components';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
+import { AddressButton } from './address-button';
 import { consoleRequest, LOST_QUESTION } from './console-request';
-import styles from './console.module.css';
 import { ReasonDialog } from './reason-dialog';
 
 /**
@@ -105,33 +105,13 @@ export function StopEmails() {
 
 /** For an address that the page is about. The button goes once nothing is left to stop there. */
 export function StopEmailsButton({ address, stops }: { address: string; stops: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState('');
-  const said = useRef<HTMLParagraphElement>(null);
-  // What was done then has the place that the keyboard was at.
-  useEffect(() => {
-    if (!stops && status) said.current?.focus();
-  }, [stops, status]);
   return (
-    <>
-      {stops ? (
-        <div>
-          <Button onClick={() => setOpen(true)}>Stop emails</Button>
-        </div>
-      ) : null}
-      <p
-        ref={said}
-        role="status"
-        tabIndex={-1}
-        className={status ? `t-body-sm ${styles.said}` : 'sp-visually-hidden'}
-      >
-        {status}
-      </p>
-      <StopDialog
-        address={open ? address : null}
-        onClose={() => setOpen(false)}
-        onStopped={setStatus}
-      />
-    </>
+    <AddressButton
+      label="Stop emails"
+      shown={stops}
+      dialog={({ open, onClose, onDone }) => (
+        <StopDialog address={open ? address : null} onClose={onClose} onStopped={onDone} />
+      )}
+    />
   );
 }

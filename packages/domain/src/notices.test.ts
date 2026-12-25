@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { noticeStart, type NoticeDelivery } from './notices';
+import { earliestTermsStart, noticeStart, TERMS_RULES, type NoticeDelivery } from './notices';
 
 const at = (day: number) => new Date(Date.UTC(2027, 0, day, 12));
 
@@ -39,5 +39,23 @@ describe('when a period that begins with a notice begins (Creator Terms 34.8)', 
     expect(noticeStart({ ...lost, shownAt: at(40) }, at(41))).toEqual(end);
     // Never sent at all, since the address was blocked before: from when it was written.
     expect(noticeStart({ ...lost, emailedAt: null }, at(31))).toEqual(at(31));
+  });
+});
+
+describe('how soon new Creator Terms can start (29.2, 29.3, 29.5)', () => {
+  it('is after the whole notice that each rule promises, whatever the hour', () => {
+    for (const hour of ['00:00:00', '23:59:59']) {
+      const now = new Date(`2027-01-10T${hour}Z`);
+      const first = Object.fromEntries(
+        TERMS_RULES.map((rule) => [rule, earliestTermsStart(rule, now)]),
+      );
+      expect(first).toEqual({
+        // February 9 and April 10 are the 30th and the 90th day after it.
+        usual: '2027-02-11',
+        lower_rate: '2027-04-12',
+        better_for_you: '2027-01-10',
+        law: '2027-01-10',
+      });
+    }
   });
 });

@@ -22,6 +22,12 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
       INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template)
       VALUES (${step}, 1, ${subject}, 'Preheader', 'First.\n\nSecond.') RETURNING id
     `.then(([row]) => row?.id ?? '');
+  /** Approves a draft as it stands, as a founder does who has just read it. */
+  const approve = async (id: string, change: Parameters<typeof approveVariant>[3]) => {
+    const read = await getVariant(db.sql, id);
+    if (!read) throw new Error('no such draft');
+    return approveVariant(db.sql, id, read, change);
+  };
   const audit = (entity: string) =>
     db.sql<{ action: string; actor: string; reason: string; before: unknown; after: unknown }[]>`
       SELECT action, actor, reason, before, after FROM audit_log WHERE entity = ${entity} ORDER BY at, id
@@ -42,7 +48,7 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
     const ids = [await draft('cap'), await draft('cap'), await draft('cap'), await draft('cap')];
     const slots: number[] = [];
     for (const id of ids.slice(0, 3)) {
-      const approved = await approveVariant(db.sql, id, {
+      const approved = await approve(id, {
         founderId: f,
         signature: 'Alex',
         reason: 'Reads well',
@@ -52,7 +58,7 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
     }
     expect(slots).toEqual([1, 2, 3]);
     await expect(
-      approveVariant(db.sql, ids[3] ?? '', { founderId: f, signature: 'Alex', reason: 'One more' }),
+      approve(ids[3] ?? '', { founderId: f, signature: 'Alex', reason: 'One more' }),
     ).rejects.toMatchObject({
       code: 'full',
       message: 'Retire one first: at most 3 approved per step.',
@@ -60,7 +66,7 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
 
     // Retiring one frees its slot for the next approval.
     await retireVariant(db.sql, ids[1] ?? '', { founderId: f, reason: 'Weakest of the three' });
-    const fourth = await approveVariant(db.sql, ids[3] ?? '', {
+    const fourth = await approve(ids[3] ?? '', {
       founderId: f,
       signature: 'Sam',
       reason: 'Replaces the weakest',
@@ -88,15 +94,38 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
       await draft('race'),
     ];
     for (const id of [a, b]) {
-      await approveVariant(db.sql, id ?? '', { founderId: f, signature: 'Alex', reason: 'Go' });
+      await approve(id ?? '', { founderId: f, signature: 'Alex', reason: 'Go' });
     }
     const results = await Promise.allSettled([
-      approveVariant(db.sql, c ?? '', { founderId: f, signature: 'Alex', reason: 'Race c' }),
-      approveVariant(db.sql, d ?? '', { founderId: f, signature: 'Alex', reason: 'Race d' }),
+      approve(c ?? '', { founderId: f, signature: 'Alex', reason: 'Race c' }),
+      approve(d ?? '', { founderId: f, signature: 'Alex', reason: 'Race d' }),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const failed = results.find((r) => r.status === 'rejected');
     expect(failed?.status === 'rejected' ? failed.reason : null).toBeInstanceOf(VariantStateError);
+  });
+
+  it('approves the wording that the founder read, and no other', async () => {
+    const f = await founder('reader');
+    const id = await draft('read');
+    const read = { subject: 'Subject', preheader: 'Preheader', body: 'First.\n\nSecond.' };
+    const change = { founderId: f, signature: 'Alex', reason: 'Reads well' };
+    // Another founder saved this in the meantime.
+    const words = { subject: 'Subject', preheader: 'Preheader', body: 'First.\n\nThird.' };
+    await saveVariantDraft(db.sql, { id, step: 'read', ...words }, { founderId: f, reason: 'No' });
+    for (const other of [
+      read,
+      { ...words, subject: 'Another' },
+      { ...words, preheader: null },
+      { ...words, body: 'First.\n\nThird. ' },
+    ]) {
+      await expect(approveVariant(db.sql, id, other, change)).rejects.toMatchObject({
+        code: 'changed',
+        message: 'Someone changed this draft. Close this and read it again.',
+      });
+    }
+    expect(await getVariant(db.sql, id)).toMatchObject({ status: 'draft', approvedBy: null });
+    expect(await approveVariant(db.sql, id, words, change)).toMatchObject({ status: 'approved' });
   });
 
   it('edits only drafts, writes a founder’s rewrite as a new draft, and audits both', async () => {
@@ -108,7 +137,7 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
       { founderId: f, reason: 'Tighter subject' },
     );
     expect(edited).toMatchObject({ subject: 'New subject', status: 'draft' });
-    await approveVariant(db.sql, id, { founderId: f, signature: 'Alex', reason: 'Good' });
+    await approve(id, { founderId: f, signature: 'Alex', reason: 'Good' });
     await expect(
       saveVariantDraft(
         db.sql,
@@ -142,9 +171,9 @@ describe('message variants and their approval (plan 11.6, T34, P25)', () => {
       ...{ status: 'retired', approvedBy: null, signature: null },
     });
     await expect(retireVariant(db.sql, id, change)).rejects.toMatchObject({ code: 'retired' });
-    await expect(
-      approveVariant(db.sql, id, { ...change, signature: 'Alex' }),
-    ).rejects.toMatchObject({ code: 'not_draft' });
+    await expect(approve(id, { ...change, signature: 'Alex' })).rejects.toMatchObject({
+      code: 'not_draft',
+    });
   });
 
   it('counts what became of its emails (T34, P25)', async () => {

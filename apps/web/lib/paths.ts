@@ -4,7 +4,7 @@ export const SIGN_OUT_PATH = '/sign-out';
 export const GOODBYE_PATH = '/goodbye';
 /** Where a founder signs in, and where the console sends anyone who has not. */
 export const CONSOLE_SIGN_IN = '/console/sign-in';
-/** A person we write to or hear from, by the ID of what they are to us (`personOf`). */
+/** Somebody's page in the console, by the ID of a creator, lead, sign-up or account of theirs. */
 export const personPath = (id: string) => `/console/messages/people/${id}`;
 
 /**

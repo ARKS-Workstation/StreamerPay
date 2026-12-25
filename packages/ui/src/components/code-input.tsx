@@ -83,8 +83,11 @@ export function CodeInput({
 >) {
   const { clean, show, pattern, attributes } = KINDS[kind];
   // A new object for every change, also for one that leaves the code as it was (the hyphen was
-  // deleted): the caret has to be put back either way.
-  const [field, setField] = useState({ code: '', caret: 0 });
+  // deleted): the caret has to be put back either way. Until the first one it stays where it is.
+  const [field, setField] = useState<{ code: string; caret: number | null }>({
+    code: '',
+    caret: null,
+  });
   const input = useRef<HTMLInputElement>(null);
   // Submit once the cleaned code is in the field: during the change event it still holds what was
   // typed or pasted, which would fail the field's own pattern.
@@ -92,7 +95,7 @@ export function CodeInput({
 
   useLayoutEffect(() => {
     // The caret jumps to the end whenever the field shows something else than what was typed.
-    if (input.current && document.activeElement === input.current) {
+    if (field.caret !== null && input.current && document.activeElement === input.current) {
       input.current.setSelectionRange(field.caret, field.caret);
     }
   }, [field]);
@@ -120,12 +123,13 @@ export function CodeInput({
     }
   };
 
-  // Typed before the page's scripts ran, as on a slow phone: in the field, and not ours yet.
+  // Typed before the page's scripts ran, as on a slow phone: in the field, and not ours yet. It is
+  // taken before the next letter can come.
   const takeEarly = useEffectEvent(() => {
     const early = clean(input.current?.value ?? '').slice(0, length);
     if (early) take(early, show(early).length);
   });
-  useEffect(() => takeEarly(), []);
+  useLayoutEffect(() => takeEarly(), []);
 
   const message =
     error && triesLeft !== undefined

@@ -29,8 +29,8 @@ describe('email templates (design 10)', () => {
     for (const email of await rendered) {
       await expect(email.html).toMatchFileSnapshot(`./__snapshots__/${email.name}.html`);
       await expect(email.text).toMatchFileSnapshot(`./__snapshots__/${email.name}.txt`);
-      // The founders' previews of the lead emails stay current with the drafts (docs/emails).
-      if (email.name.startsWith('lead-')) {
+      // The founders' previews stay current with the drafts (docs/emails).
+      if (email.draft) {
         await expect(email.html).toMatchFileSnapshot(`../../../docs/emails/${email.name}.html`);
         await expect(email.text).toMatchFileSnapshot(`../../../docs/emails/${email.name}.txt`);
       }
@@ -159,10 +159,13 @@ describe('Note (design 10.2)', () => {
     expect(text).toContain(`${SAMPLE_ORIGIN}/unsubscribe?t=x`);
   });
 
-  it('sets the text to paste apart in mono', async () => {
-    const lead = (await rendered).find((e) => e.name === 'note-link-fix');
-    expect(lead?.html).toMatch(/JetBrains Mono[^"]*">Get the game: /);
-    expect(lead?.text).toContain(`Get the game: ${SAMPLE_ORIGIN}/games/horror?code=MAYA`);
+  it('sets the text to paste apart in mono, its line break kept', async () => {
+    const video = (await rendered).find((e) => e.name === 'link-fix-video');
+    const link = `${SAMPLE_ORIGIN}/games/horror?code=MAYA&s=sample-video`;
+    expect(video?.html).toMatch(/JetBrains Mono[^"]*">Get Horror for less with code MAYA\. /);
+    expect(video?.html).toContain(`with my code.<br/>${link.replace('&', '&amp;')}</p>`);
+    expect(video?.text).toContain(`\n\nGet Horror for less with code MAYA. `);
+    expect(video?.text).toContain(`with my code.\n${link}\n\n`);
   });
 });
 

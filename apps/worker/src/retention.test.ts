@@ -213,7 +213,7 @@ describe('the retention job', () => {
       INSERT INTO suppressions (email_normalized, reason, source) VALUES (${email}, 'unsubscribe', 'x')
     `;
 
-    const words = [email, twitchId, 'Wander Vale', 'WanderV', leadId, 'c1c1c1c1', 'mail-came'];
+    const words = [email, twitchId, 'Wander Vale', 'WanderV', 'c1c1c1c1', 'mail-came'];
     const log = await run();
     expect(log).toContain(
       '"notify-me sign-ups":1,"networks of notify-me sign-ups":0,"unfinished sign-ups":1',
@@ -224,6 +224,8 @@ describe('the retention job', () => {
     expect(await tablesHolding(db.sql, words)).toEqual([
       ...['public.eventsub_subscriptions', 'public.suppressions'],
     ]);
+    // That somebody from the form joined still counts, under a number that is nobody's any more.
+    expect(await tablesHolding(db.sql, [leadId])).toEqual(['public.funnel_events']);
     const again = await run();
     expect(again).toContain('"unfinished sign-ups":0');
     expect(again).toContain('"leads":0,"replies":0');

@@ -32,7 +32,9 @@ import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from '
 import { createBoss } from './queue';
 import {
   activations,
+  approveLinkEmails,
   forgetActivations,
+  linkEmails,
   noteCards,
   seeded,
   tablesHolding,
@@ -55,6 +57,7 @@ import { twitchEventJob } from './twitch-events';
 
 const EVENING = Date.parse('2026-12-24T18:00:00.000Z');
 const MINUTE = 60_000;
+const ORIGIN = 'https://streamerpay.example';
 
 /** What a channel is set to, from this minute on. */
 interface Setting {
@@ -246,6 +249,7 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     await db.sql`
       UPDATE games SET twitch_category_id = ${CATEGORIES.horror.id} WHERE slug = 'horror'
     `;
+    await approveLinkEmails(db.sql);
     for (const { creator, userId } of CHANNELS) {
       if (creator === '') continue;
       await db.sql`
@@ -281,7 +285,9 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     twitch = new TwitchStandIn();
     const helix = twitchHelix(twitch.settings);
     pollJob = streamPollJob({ sql, helix, clock });
-    checkJob = activationCheckJob(sql, clock);
+    // The send job does not run here: what waits stays to be seen.
+    const mail = { queue: { send: () => Promise.resolve('job') }, origin: ORIGIN };
+    checkJob = activationCheckJob({ sql, ...mail, clock });
     const handlers = twitchEventHandlers({
       sql,
       helix,
@@ -322,6 +328,7 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     await db.sql`DELETE FROM streams`;
     await db.sql`DELETE FROM live_status`;
     await db.sql`DELETE FROM visits`;
+    await db.sql`DELETE FROM messages`;
     await forgetActivations(db.sql);
 
     const runJobs = async () => {
@@ -355,7 +362,8 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
         if (again) actions.push({ at: minute + 1, run: () => runPoll(false) });
       }
     };
-    const runCheck = () => checkJob.handler({}, { log } as unknown as JobContext);
+    const runCheck = () =>
+      checkJob.handler({}, { requestId: 'req_check', log } as unknown as JobContext);
     const visit = async ({ to, at, from }: (typeof VISITS)[number]) => {
       const [code] = await db.sql<{ id: string }[]>`
         SELECT id FROM creator_codes WHERE code = ${to.toUpperCase()}
@@ -521,6 +529,16 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
         // Of two streams, the later one has the card.
         else expect(card?.to).toBeLessThanOrEqual(until + 0.2);
       }
+      // One email each: whoever has one waiting is offered no other, and a viewer ends the wait.
+      const minutes = (at: Date | null) => at && (at.getTime() - EVENING) / MINUTE;
+      const emails = (await linkEmails(db.sql, cards)).map(({ offered, stopped, ...email }) => {
+        expect(minutes(offered)).toBeCloseTo(cards.get(email.about ?? '')?.from ?? 0, 2);
+        return { ...email, stopped: minutes(stopped) };
+      });
+      expect(emails).toEqual([
+        { to: 'riverrat', about: '9373518261', stopped: 170 },
+        { to: 'teapot', about: '9473518261', stopped: null },
+      ]);
       expect(live).toEqual([
         { who: 'blinker', live: false, since: about(33) },
         { who: 'creakydoor', live: false, since: about(150) },

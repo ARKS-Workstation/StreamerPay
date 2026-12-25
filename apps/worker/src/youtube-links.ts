@@ -29,13 +29,15 @@ import type postgres from 'postgres';
 
 import { defineJob } from './jobs';
 import { inLanes } from './lanes';
+import { offerLinkFix, type LinkFixDeps } from './link-fix';
 
 /**
  * Looks at the descriptions of our videos for a link that sells for their streamer (plan 10.2,
  * 10.4): under a new or an edited video within minutes, and again as `afterLook` in @sp/domain
  * says. Links are followed as strangers' (`linkChecker`), and of a Short, whose links cannot be
  * pressed, only the text is read (10.5). The descriptions are fetched for this and not kept: fifty
- * of them cost one unit of the quota. What is written down is what each look found.
+ * of them cost one unit of the quota. What is written down is what each look found, and a link that
+ * is still missing after half an hour has an email offered to its streamer (10.4).
  */
 
 /** Videos in one run: what one call gives. */
@@ -51,7 +53,7 @@ const AT_ONCE = 5;
  */
 const NOT_SHOWN_LOOKS = 3;
 
-export interface LinkCheckDeps {
+export interface LinkCheckDeps extends LinkFixDeps {
   sql: postgres.Sql;
   youTube: Pick<YouTubeApi, 'videos'>;
   opensAsShort: ShortsPage;
@@ -79,6 +81,7 @@ export interface LinkChecks {
  */
 export async function checkVideoLinks(
   deps: LinkCheckDeps,
+  requestId: string,
   signal?: AbortSignal,
 ): Promise<LinkChecks | null> {
   const { sql, youTube, clock = () => new Date(), budgetMs = 90_000 } = deps;
@@ -101,7 +104,7 @@ export async function checkVideoLinks(
     const look: LinkLook = video
       ? await lookAt(video, { ...deps, at, streamer, sells, signal })
       : { found: 'nothing' };
-    const after = await recordLinkLook(sql, { videoId, look, at });
+    const after = await recordLinkLook(sql, { videoId, look, at }, offerLinkFix(deps, requestId));
     // Edited in the meantime: the next run looks at it as it is now.
     if (!after) checks.undecided += 1;
     else if (!video && after.looks > NOT_SHOWN_LOOKS) {
@@ -212,9 +215,9 @@ export const linkCheckJob = (deps: LinkCheckDeps) =>
     retryLimit: 0,
     retryDelaySeconds: 1,
     expireInSeconds: 300,
-    handler: async (_payload, { log, signal }) => {
+    handler: async (_payload, { requestId, log, signal }) => {
       try {
-        const checks = await checkVideoLinks(deps, signal);
+        const checks = await checkVideoLinks(deps, requestId, signal);
         if (checks) log.info(checks, 'looked at the links under videos');
       } catch (error) {
         if (!(error instanceof YouTubeApiError)) throw error;

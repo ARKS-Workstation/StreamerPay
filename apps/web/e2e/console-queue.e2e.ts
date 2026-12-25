@@ -153,7 +153,9 @@ test('decides an item from the keyboard alone, and the audit log shows who and w
   // Among the decided ones too.
   await page.goto('/console/queue/decided');
   await expect(
-    page.getByRole('link', { name: new RegExp(`${title('Second Night')}.*Refund declined by`) }),
+    page
+      .getByRole('link', { name: new RegExp(`${title('Second Night')}.*Refund declined by`) })
+      .and(page.locator(`[href="/console/queue/${second}"]`)),
   ).toBeVisible();
   await expectNoAxeViolations(page);
 });
@@ -447,6 +449,30 @@ test('puts Claude’s draft in when it comes, and never over what a founder has 
   await take.click();
   await expect(answerField(page)).toHaveValue(DRAFT);
   await expect(take).toHaveCount(0);
+});
+
+test('has the questions that wait on the Messages page too, with how far a draft is', async ({
+  page,
+}) => {
+  const { replyId, id } = await openQuestion('How much do I get?');
+  await openRefund('Another Night');
+  await page.goto('/console/messages');
+  const waiting = page.getByRole('list', { name: 'Questions to answer' }).getByRole('listitem');
+  await expect(waiting).toHaveCount(1);
+  await expect(waiting).toContainText(JOIN_LEADS.writer);
+  await expect(waiting).toContainText('No draft');
+  await askDraft(replyId);
+  await page.reload();
+  await expect(waiting).toContainText('Claude is writing a draft');
+  await endDraft(replyId, 'drafted', { text: DRAFT });
+  await page.reload();
+  await expect(waiting).toContainText('Draft ready');
+  await waiting.getByRole('link').click();
+  await expect(page).toHaveURL(`/console/queue/${id}`, OPENS);
+
+  await clearQueue();
+  await page.goto('/console/messages');
+  await expect(page.getByText('Nobody is waiting for an answer.')).toBeVisible();
 });
 
 test('offers no answer to someone who left us no address', async ({ page }) => {

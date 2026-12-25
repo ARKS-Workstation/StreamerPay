@@ -4,6 +4,7 @@ import { CODE_COOKIE_NAME } from '@sp/domain';
 import { expectNoAxeViolations } from './support/axe';
 import { newCreator } from './support/creator';
 import { withAdmin } from './support/db';
+import { sideways } from './support/sideways';
 import { CHANGES_GAMES } from './support/tags';
 
 /**
@@ -275,10 +276,7 @@ for (const theme of ['dark', 'light'] as const) {
       ]) {
         await page.goto(path);
         await expectNoAxeViolations(page);
-        const sideways = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(sideways, path).toBe(0);
+        expect(await sideways(page), path).toEqual([]);
       }
       await context.close();
     });

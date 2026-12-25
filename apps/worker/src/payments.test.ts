@@ -3,13 +3,12 @@ import {
   storeStripeEvent,
   syncPayment,
   unpaidPages,
-  type PaymentDeps,
   type PaymentSource,
 } from '@sp/db';
 import { StripeApiError, stripeClient } from '@sp/integrations/stripe';
 import { describe, expect, it } from 'vitest';
 
-import { handleStripeEvent, sweepPayments } from './payments';
+import { handleStripeEvent, sweepPayments, type PaymentJobDeps } from './payments';
 import { useShop, type ShopOrder } from './test-shop';
 
 /** The order as it stands, in the few words the tests are about. */
@@ -36,7 +35,14 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
       riskLevel: 'normal',
     });
     expect(await shop.hearAll()).toEqual([
-      { result: 'synced', orderId: order.orderId, changes: ['paid'], leftOpen: [] },
+      {
+        result: 'synced',
+        orderId: order.orderId,
+        changes: ['paid'],
+        leftOpen: [],
+        attributed: 'no_code',
+        sale: 'posted',
+      },
     ]);
     expect(await shop.row(order.orderId)).toMatchObject({
       status: 'paid',
@@ -218,12 +224,18 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
     expect(await standing(order)).toEqual(PAID);
   });
 
-  it('writes to nobody when the account was deleted while its owner was paying', async () => {
-    const order = await shop.order();
-    await shop.sql`UPDATE users SET deleted_at = now() WHERE id = ${order.buyerUserId}`;
-    shop.standIn.pay(order.checkoutId);
+  it('writes also to somebody who deleted their account while paying, as long as it can', async () => {
+    const [deleted, emptied] = [await shop.order(), await shop.order()];
+    await shop.sql`UPDATE users SET deleted_at = now() WHERE id = ${deleted.buyerUserId}`;
+    await shop.sql`
+      UPDATE users SET deleted_at = now(), email = NULL, email_normalized = NULL
+      WHERE id = ${emptied.buyerUserId}
+    `;
+    for (const { checkoutId } of [deleted, emptied]) shop.standIn.pay(checkoutId);
     await shop.hearAll();
-    expect(await standing(order)).toEqual({ status: 'paid', licences: ['active'], mails: [] });
+    const paid = { status: 'paid', licences: ['active'] };
+    expect(await standing(deleted)).toEqual({ ...paid, mails: ['receipt'] });
+    expect(await standing(emptied)).toEqual({ ...paid, mails: [] });
   });
 
   it('knows its own payments: a page made by hand, whoever it names, changes no order', async () => {
@@ -341,7 +353,7 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
   it('is kept from happening: the page of another open order is closed once one is paid', async () => {
     const [first, second] = await two();
     shop.standIn.pay(first.checkoutId);
-    expect(await shop.hearAll()).toEqual([
+    expect(await shop.hearAll()).toMatchObject([
       { result: 'synced', orderId: first.orderId, changes: ['paid'], leftOpen: [] },
     ]);
     expect((await shop.row(second.orderId)).status).toBe('expired');
@@ -460,7 +472,7 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
 
 describe('payments that no webhook told us about', () => {
   const shop = useShop();
-  const sweep = (deps: PaymentDeps = shop.deps) => sweepPayments(deps, shop.context);
+  const sweep = (deps: PaymentJobDeps = shop.deps) => sweepPayments(deps, shop.context);
   const status = async ({ orderId }: ShopOrder) => String((await shop.row(orderId)).status);
 
   it('are found within minutes: the paid ones, those that ran out and no other', async () => {
@@ -473,7 +485,15 @@ describe('payments that no webhook told us about', () => {
     expect(await sweep()).toMatchObject({ asked: 0, changed: 0 });
 
     shop.later(0, 0.2);
-    expect(await sweep()).toEqual({ asked: 3, changed: 2, abandoned: 0, events: 0, failed: 0 });
+    expect(await sweep()).toEqual({
+      asked: 3,
+      changed: 2,
+      abandoned: 0,
+      settled: 0,
+      waiting: 0,
+      events: 0,
+      failed: 0,
+    });
     expect(await status(paid)).toBe('paid');
     expect(await status(left)).toBe('expired');
     expect(await status(waiting)).toBe('created');

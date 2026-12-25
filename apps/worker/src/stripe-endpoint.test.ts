@@ -4,6 +4,7 @@ import { createLogger } from '@sp/domain';
 import { STRIPE_EVENTS, StripeApiError, stripeClient } from '@sp/integrations/stripe';
 import { StripeStandIn } from '@sp/integrations/fixtures';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
+import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { stripeJobs } from './stripe';
@@ -94,6 +95,8 @@ describe('our webhook endpoint at Stripe (plan 3.8)', () => {
         env: loadEnvironment(stripeEnvironmentSchema, { APP_ENV: 'test', ...env }),
         origin,
         sql: db.sql,
+        // Not used until a job runs.
+        boss: undefined as unknown as PgBoss,
         queue: { send: () => Promise.resolve(null) },
         alerter,
         log: createLogger({ level: 'silent' }),

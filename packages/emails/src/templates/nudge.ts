@@ -55,8 +55,10 @@ export function checkNudge(
 ): NudgeCheck {
   const { subject, preheader, paragraphs, paste = '', button, values } = words;
   const written = [subject, preheader, ...paragraphs, button.label];
+  // Every slot that code has given a value is one that this message may have.
+  const ownSlots = Object.keys(values);
   const problems = new Set(
-    written.flatMap((text) => checkDraft(text, { ourHosts })).map(({ kind }) => kind),
+    written.flatMap((text) => checkDraft(text, { ourHosts, ownSlots })).map(({ kind }) => kind),
   );
   if (problems.size === 0) {
     const site = new URL(origin).origin;

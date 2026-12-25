@@ -4,6 +4,7 @@ import { expectNoAxeViolations } from './support/axe';
 import { addStream, addVideo } from './support/content';
 import { dashboardOf, newCreator } from './support/creator';
 import { E2E_PORT, withAdmin } from './support/db';
+import { sideways } from './support/sideways';
 import { E2E_IP_HEADER } from './support/state';
 
 /** The cards for missing links on Home (plan 10.4, design 7.2). */
@@ -14,18 +15,13 @@ const ORIGIN = `http://localhost:${E2E_PORT}`;
 const { userAgent } = devices['Desktop Chrome'];
 
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 /**
- * An open page is asked for again every minute. This is one, on the page's own clock, until its
- * answer is in: a card that is fixed stays for three seconds, so a second one would hide it.
+ * An open page asks for itself again every minute, on the page's own clock. One at a time, and the
+ * check after it waits for the answer: a card that is fixed stays for three seconds, so a second
+ * minute would hide it.
  */
-const aMinute = async (page: Page) => {
-  const answered = page.waitForResponse((response) => response.url().includes('_rsc='));
-  await page.clock.runFor(61_000);
-  await (await answered).finished();
-};
+const aMinute = (page: Page) => page.clock.runFor(61_000);
 
 test('a video without its link has the text to paste at the top of Home, until it is fixed', async ({
   browser,
@@ -89,7 +85,7 @@ test('a video without its link has the text to paste at the top of Home, until i
   await expect(left).toHaveAttribute('data-fix-link', other);
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 812 });
-    expect(await sideways(page), `at ${width}px`).toBeLessThanOrEqual(0);
+    expect(await sideways(page), `at ${width}px`).toEqual([]);
   }
   await page.context().close();
 });
@@ -98,6 +94,7 @@ test('a stream nobody came from has one, until a viewer opens the link', async (
   const creator = await newCreator();
   const { creatorId, code } = creator;
   const stream = code.replace(/\D/g, '').padStart(12, '9');
+  const video = code.slice(-10).padStart(11, 'x');
   await withAdmin((sql) =>
     addStream(sql, { creatorId, id: stream, title: 'Lights off', link: 'missing' }),
   );
@@ -119,12 +116,17 @@ test('a stream nobody came from has one, until a viewer opens the link', async (
         SELECT from_viewer AS viewer FROM visits WHERE tracking_tag = ${stream}
       `,
     ).then((rows) => rows.map(({ viewer }) => viewer));
-  // They try it themselves, which shows nothing.
+  // They try it themselves, which shows nothing: the page has been asked for since, for it has the
+  // card of a video that came in after that.
   const own = await page.context().newPage();
   await own.goto(link);
   await expect.poll(visits).toEqual([false]);
   await own.close();
+  await withAdmin((sql) =>
+    addVideo(sql, { creatorId, id: video, title: 'Night one', link: 'missing' }),
+  );
   await aMinute(page);
+  await expect(page.locator(`[data-fix-link="${video}"]`)).toBeVisible();
   await expect(card).toHaveAttribute('data-state', 'open');
 
   const viewer = await browser.newContext({

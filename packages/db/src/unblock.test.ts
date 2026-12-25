@@ -22,7 +22,7 @@ import {
   type SuppressionReason,
 } from './suppressions';
 import { atOnce, useMigratedDatabase } from './test-helpers';
-import { liftBlock } from './unblock';
+import { liftBlock, unblockAddress } from './unblock';
 
 /** Mail to an address that was stopped starts again (Privacy Policy 17.5), as the app's role. */
 describe('letting mail to an address through again', () => {
@@ -287,6 +287,27 @@ describe('letting mail to an address through again', () => {
     // An unsubscribe is theirs to change, by the switches.
     expect(await lift('They asked')).toBeNull();
     expect((await blockNow())?.reason).toBe('unsubscribe');
+  });
+
+  it('is asked for by address, in any spelling, and never with the address as the reason', async () => {
+    const change = { founderId: randomUUID(), reason: 'They wrote from their work', now: WROTE };
+    const typed = `  Maya.Plays${n}+games@gmail.com `;
+    const normalized = `mayaplays${n}@gmail.com`;
+    expect(await unblockAddress(app, typed, change)).toEqual({
+      ...{ email: typed.trim().toLowerCase(), lifted: null },
+    });
+    const id = await block('bounce', normalized);
+    await expect(unblockAddress(app, 'maya', change)).rejects.toMatchObject({ code: 'email' });
+    await expect(
+      unblockAddress(app, typed, { ...change, reason: `They wrote from ${email}` }),
+    ).rejects.toMatchObject({ code: 'reason' });
+    expect(await audited(id)).toEqual([]);
+
+    expect(await unblockAddress(app, typed, change)).toMatchObject({
+      lifted: { because: 'bounce', unsubscribed: false },
+    });
+    expect((await state(normalized)).suppression).toBeNull();
+    expect(await audited(id)).toMatchObject([{ actor: `founder:${change.founderId}` }]);
   });
 
   it('lifts it once for two replies at once', async () => {

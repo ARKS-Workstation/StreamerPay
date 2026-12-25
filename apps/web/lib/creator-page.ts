@@ -21,14 +21,20 @@ export interface CodeOnPage {
   applied: boolean;
   /** Another streamer's code, which came from a link and so holds its place. */
   other: string | null;
+  /** The page is the reader's own: their viewers use the code, and they cannot (6.2). */
+  own: boolean;
 }
 
 export function codeOnPage(
   creator: Pick<CreatorPage, 'creatorId' | 'code'>,
+  /** The code that applies for the reader (`currentCode`). */
   current: { code: string; creatorId: string } | null,
+  /** The streamer who is reading. */
+  reader: string | null = null,
 ): CodeOnPage {
   if (current?.creatorId === creator.creatorId) {
-    return { code: current.code, applied: true, other: null };
+    return { code: current.code, applied: true, other: null, own: false };
   }
-  return { code: creator.code, applied: false, other: current?.code ?? null };
+  const own = reader === creator.creatorId;
+  return { code: creator.code, applied: false, other: current?.code ?? null, own };
 }

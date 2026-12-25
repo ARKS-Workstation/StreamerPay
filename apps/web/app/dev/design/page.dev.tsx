@@ -131,7 +131,7 @@ const rows = (entries: [string, string][]) =>
 
 /** Sample figures and dates, formatted for this reader (design 4.3). */
 const SAMPLE_CENTS = [120_450n, 762n, 0n, -420n] as const;
-const SAMPLE_DATE = new Date('2027-01-12T03:00:00Z');
+const SAMPLE_DATE = new Date('2025-01-12T03:00:00Z');
 
 export default async function DesignGallery() {
   const cookieStore = await cookies();
@@ -239,7 +239,7 @@ export default async function DesignGallery() {
                 ]),
                 ['762 cents, as a change', formatMoney(762n, { delta: true })],
                 ['-420 cents, plain text', formatMoney(-420n, { plain: true })],
-                ['12 Jan 2027, 03:00 UTC', formatDate(SAMPLE_DATE, reader)],
+                ['12 Jan 2025, 03:00 UTC', formatDate(SAMPLE_DATE, reader)],
                 ['user code', formatUserCode('wdjbmjht')],
               ])}
             </tbody>

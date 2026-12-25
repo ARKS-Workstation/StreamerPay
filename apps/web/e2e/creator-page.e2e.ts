@@ -5,6 +5,7 @@ import { expectNoAxeViolations } from './support/axe';
 import { goLive, newCreator, publish, streams } from './support/creator';
 import { e2eState, withAdmin } from './support/db';
 import type { MockTwitchRecord } from './support/mock-twitch';
+import { sideways } from './support/sideways';
 import { CHANGES_GAMES } from './support/tags';
 
 /**
@@ -28,8 +29,6 @@ const address = (page: Page) => {
   const { pathname, search, hash } = new URL(page.url());
   return `${pathname}${search}${hash}`;
 };
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 /** Every address outside our own site that the page asks for from now on. */
 const askedElsewhere = (page: Page, ours: string | undefined): string[] => {
   const elsewhere: string[] = [];
@@ -205,7 +204,7 @@ test('says who is live over the player on a phone, and nothing once they stop', 
   const player = await page.locator('[data-live-player]').boundingBox();
   expect(words?.y).toBeLessThan(player?.y ?? 0);
   expect(player?.width).toBe(PHONE.width - 32);
-  expect(await sideways(page)).toBe(0);
+  expect(await sideways(page)).toEqual([]);
 
   await withAdmin(
     (sql) => sql`UPDATE live_status SET is_live = false WHERE creator_id = ${creator.creatorId}`,
@@ -266,7 +265,7 @@ test('shows their latest videos about our games, each a link to YouTube (9.9)', 
   await expectNoAxeViolations(page);
 
   await page.setViewportSize(SMALLEST);
-  expect(await sideways(page)).toBe(0);
+  expect(await sideways(page)).toEqual([]);
   await videos.first().focus();
   expect(await videos.first().evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
 });
@@ -402,7 +401,7 @@ test('holds the longest name, login and code, and is easy to touch', async ({ br
   const fits = async () => {
     // After a click the next page can be read before its styles are there.
     await page.waitForLoadState();
-    expect(await sideways(page), page.url()).toBe(0);
+    expect(await sideways(page), page.url()).toEqual([]);
     const wide = await page
       .locator('main :is(h1, h2, p, a, button)')
       .evaluateAll((all) =>
@@ -457,7 +456,7 @@ for (const theme of ['dark', 'light'] as const) {
         await page.goto(`/c/${handle}`);
         await expect(banner(page)).toHaveAttribute('data-code-banner', state);
         await expectNoAxeViolations(page);
-        expect(await sideways(page), handle).toBe(0);
+        expect(await sideways(page), handle).toEqual([]);
       }
       await context.close();
     });

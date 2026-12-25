@@ -6,6 +6,7 @@ import {
   createAlerter,
   retireVariant,
   createLeadWave,
+  listVariants,
   migrate,
   queueMessage,
   recipientState,
@@ -237,10 +238,11 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
     await db.sql`INSERT INTO founders (user_id) VALUES (${founderId})`;
     // The seeded E1 and E2 drafts (M1a.15), approved and signed as M1a.17 will.
     for (const step of ['e1', 'e2']) {
-      const [draft] = await db.sql<{ id: string }[]>`
-        SELECT id FROM message_variants WHERE step = ${step} AND status = 'draft'
-      `;
-      await approveVariant(db.sql, draft?.id ?? '', {
+      const draft = (await listVariants(db.sql)).find(
+        (variant) => variant.step === step && variant.status === 'draft',
+      );
+      if (!draft) throw new Error(`no draft of ${step}`);
+      await approveVariant(db.sql, draft.id, draft, {
         founderId,
         signature: 'Alex',
         reason: 'Approved for the test wave',
@@ -868,7 +870,8 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       { ...E2_DRAFT, subject: 'Your launch list, credited to you' },
       { founderId, reason: 'A new E2' },
     );
-    await approveVariant(db.sql, saved.id, { founderId, signature: 'Alex', reason: 'Reads well' });
+    const alex = { founderId, signature: 'Alex', reason: 'Reads well' };
+    await approveVariant(db.sql, saved.id, saved, alex);
     advance(MINUTE);
     await tick();
     expect(sentTo(due.email).map((m) => m.subject)).toEqual([
@@ -1293,7 +1296,8 @@ describe('the pre-engagement sequence (plan 11.2, T31)', () => {
       },
       { founderId, reason: 'A variant for leads without a date' },
     );
-    await approveVariant(db.sql, saved.id, { founderId, signature: 'Åsa', reason: 'Fits all' });
+    const asa = { founderId, signature: 'Åsa', reason: 'Fits all' };
+    await approveVariant(db.sql, saved.id, saved, asa);
     advance(MINUTE);
     alerts = [];
     await tick();

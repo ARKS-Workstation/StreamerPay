@@ -112,10 +112,10 @@ for (const [locale, timezoneId] of [
     await page.goto('/dashboard');
     await expect.poll(zone).toBe(timezoneId);
     await page.goto('/dev/design');
-    // 03:00 UTC on 12 Jan 2027 is still 11 Jan in Los Angeles.
-    const expected = formatDate(new Date('2027-01-12T03:00:00Z'), { locale, timeZone: timezoneId });
+    // 03:00 UTC on 12 Jan 2025 is still 11 Jan in Los Angeles.
+    const expected = formatDate(new Date('2025-01-12T03:00:00Z'), { locale, timeZone: timezoneId });
     await expect(page.locator('[data-sample="date"]')).toHaveText(expected);
-    expect(expected).toBe(locale === 'en-GB' ? '11 Jan 2027' : 'Jan 12, 2027');
+    expect(expected).toBe(locale === 'en-GB' ? '11 Jan 2025' : 'Jan 12, 2025');
     await context.close();
   });
 }

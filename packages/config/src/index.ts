@@ -56,7 +56,7 @@ export {
   RELEASE_TOKEN_HOURS,
   WEBAUTHN_CHALLENGE_SECONDS,
 } from './console';
-export { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from './email';
+export { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS, SIGN_IN_CODE_TRIES } from './email';
 export { termSettings, type SettingKind, type TermSetting } from './term-settings';
 export {
   CARD_FEE_ESTIMATE,
@@ -162,3 +162,4 @@ export {
   EARLIER_PAYOUT_MINIMUMS,
   type EarlierPayoutMinimums,
 } from './payouts';
+export { OWN_PURCHASE } from './own-purchase';

@@ -154,6 +154,20 @@ describe('text fields (design 7.1, 7.2)', () => {
     expect(focusFirstInvalid(document.querySelector('form') as HTMLFormElement)).toBe(true);
     expect(document.activeElement).toBe(screen.getByLabelText('Email'));
   });
+
+  it('moves focus to the first choice of a group that is invalid', () => {
+    render(
+      <form>
+        <RadioGroup legend="Payout method" error="Choose one.">
+          <Radio name="method" value="iban" label="IBAN" />
+          <Radio name="method" value="local" label="Local account" />
+        </RadioGroup>
+        <TextField label="Email" error="Enter your email." />
+      </form>,
+    );
+    expect(focusFirstInvalid(document.querySelector('form') as HTMLFormElement)).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'IBAN' }));
+  });
 });
 
 describe('the 6-digit code (design 7.2)', () => {
@@ -311,6 +325,20 @@ describe('the code of a game’s screen (design 7.2, 7.3)', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(typedEarly('wdjb-mjht').value).toBe('WDJB-MJHT');
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('never puts the caret before a letter that was typed while the scripts loaded', () => {
+    const container = document.body.appendChild(document.createElement('div'));
+    const field = <CodeInput kind="activation" label="Code" />;
+    container.innerHTML = renderToString(field);
+    const input = container.querySelector('input') as HTMLInputElement;
+    input.focus();
+    input.value = 'WDJBM';
+    // Where the next letter would go, however soon it comes.
+    const puts = vi.spyOn(input, 'setSelectionRange');
+    render(field, { container, hydrate: true });
+    expect(puts.mock.calls).toEqual([[6, 6]]);
+    expect(input.selectionStart).toBe(6);
   });
 });
 

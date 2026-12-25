@@ -10,6 +10,7 @@ import {
   getReply,
   issueConsoleInvite,
   letterStart,
+  listVariants,
   migrate,
   recipientState,
   REPLY_DRAFT_POLICY,
@@ -452,11 +453,11 @@ describe('drafting an answer to a question (plan 11.3, P22)', () => {
   it('sends nothing by itself: nothing goes out until a founder presses Send, and then once', async () => {
     // The sign-in reply and E1 are approved, so every email that code may start on its own can go.
     for (const step of ['e1', 'e2', 'reply_sign_in']) {
-      const [variant] = await db.sql<{ id: string }[]>`
-        SELECT id FROM message_variants WHERE step = ${step} AND status = 'draft'
-      `;
+      const variant = (await listVariants(db.sql)).find(
+        (one) => one.step === step && one.status === 'draft',
+      );
       if (!variant) continue;
-      await approveVariant(db.sql, variant.id, {
+      await approveVariant(db.sql, variant.id, variant, {
         founderId,
         signature: 'Alex',
         reason: 'Reads well',

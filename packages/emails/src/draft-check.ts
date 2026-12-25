@@ -52,6 +52,8 @@ export interface DraftCheckOptions {
   ourHosts: readonly string[];
   /** The terms whose games the per-game slots may name. */
   terms?: Readonly<Terms>;
+  /** Slots that this kind of message has beside those that any may use (`SLOTS`). */
+  ownSlots?: readonly string[];
 }
 
 const BRACED = /\{\{([^{}]*)\}\}/g;
@@ -352,7 +354,7 @@ export function checkDraft(draft: string, options: DraftCheckOptions): DraftProb
     if (HIDDEN.test(char)) report('hidden_character', codePoint(char));
   }
 
-  const known = new Set(slotKeys(options.terms ?? agreedTerms));
+  const known = new Set([...slotKeys(options.terms ?? agreedTerms), ...(options.ownSlots ?? [])]);
   for (const joined of joinedSlots(draft)) report('joined_slot', joined);
   for (const match of draft.matchAll(BRACKETED_MONEY)) report('joined_slot', match[0]);
   const outside = draft.replace(BRACED, (whole, inside: string) => {

@@ -7,8 +7,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import type { ActivateAnswer, ActivationView, DeviceView } from '../lib/activate';
+import type { EmailSignInStart } from '../lib/email-sign-in';
 import { tooManyTries } from '../lib/too-many';
+import { EmailSignIn } from '../sign-in-ui/email-sign-in';
 import styles from './activation.module.css';
+import { SIGN_IN_FOR_GAME } from './words';
 
 type Step =
   /** `field` numbers the empty fields there have been, `tries` the wrong codes in this one. */
@@ -52,10 +55,22 @@ async function post(path: string, body: Record<string, string>): Promise<Reply> 
 /**
  * Activating a game on a device (design 7.2, 7.3): the code from its screen, then who is asking and
  * "Approve this device". Every answer says what happened and what to do next, and is announced; a
- * new step takes the focus to its heading, and an empty field takes it back.
+ * new step takes the focus to its heading, and an empty field takes it back. A reload while a code
+ * for another account is in the mail goes on with that (`signIn.sent`).
  */
-export function Activation({ signIn, dates }: { signIn: ReactNode; dates: DateContext }) {
-  const [step, setStep] = useState<Step>({ at: 'code', field: 0, tries: 0 });
+export function Activation({
+  signIn,
+  otherWays,
+  dates,
+}: {
+  signIn: EmailSignInStart;
+  /** Other ways to sign in to another account. */
+  otherWays: ReactNode;
+  dates: DateContext;
+}) {
+  const [step, setStep] = useState<Step>(
+    signIn.sent ? { at: 'other_account' } : { at: 'code', field: 0, tries: 0 },
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -314,13 +329,9 @@ export function Activation({ signIn, dates }: { signIn: ReactNode; dates: DateCo
 
     case 'other_account':
       return (
-        <section className={styles.step} aria-labelledby="activate-title">
-          {title('Use another account')}
-          <p className={`t-body ${styles.quiet}`}>
-            Sign in with the account that has the game. Then type the code from your game’s screen.
-          </p>
-          {signIn}
-        </section>
+        <EmailSignIn start={signIn} title="Use another account" {...SIGN_IN_FOR_GAME} focusTitle>
+          {otherWays}
+        </EmailSignIn>
       );
 
     case 'on_hold':

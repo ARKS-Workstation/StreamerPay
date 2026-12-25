@@ -50,6 +50,7 @@ import {
   rateLimitPruneJob,
   refreshTokenPruneJob,
   sessionPruneJob,
+  signInCodePruneJob,
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { createBoss, stopGracefully } from './queue';
@@ -61,6 +62,7 @@ import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
 import { checkTemplates, messageTemplates } from './templates';
+import { termsNoticesJob } from './terms';
 import { twitchJobs } from './twitch';
 import { variantHarmJob } from './variants';
 import { watchdogJob } from './watchdog';
@@ -169,6 +171,8 @@ const replyDeps = {
   alerter,
 };
 
+const mailQueue = transactionalQueue(boss, [sendJob]);
+
 await boss.start();
 await registerJobs(
   boss,
@@ -181,27 +185,29 @@ await registerJobs(
     idempotencyPruneJob(sql),
     deviceCodePruneJob(sql),
     refreshTokenPruneJob(sql),
+    signInCodePruneJob(sql),
     freeCopiesJob(sql),
     retentionJob(sql),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,
-    // After the send job, whose queue its messages go to.
-    sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
+    // After the send job, whose queue their messages go to.
+    sequenceTickJob({ sql, queue: mailQueue, alerter }),
+    termsNoticesJob(sql, mailQueue),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
     ...youTubeJobs({
-      ...{ env: youTubeEnv, origin, sql, boss, alerter, log },
+      ...{ env: youTubeEnv, origin, sql, boss, queue: mailQueue, alerter, log },
       ourHosts: ourHosts(backupEnv),
     }),
     ...stripeJobs({
-      ...{ env: stripeEnv, origin, sql, alerter, log },
+      ...{ env: stripeEnv, origin, sql, boss, alerter, log },
       queue: transactionalQueue(boss, [sendJob]),
     }),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
-    activationCheckJob(sql),
+    activationCheckJob({ sql, queue: mailQueue, origin }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),

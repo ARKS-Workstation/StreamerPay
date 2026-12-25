@@ -1,18 +1,26 @@
 import { expect, type Page } from '@playwright/test';
 import { E1_DRAFT } from '@sp/emails';
 
+import { creatorTermsVersion } from '../lib/creator-terms';
+import { stopMail } from './support/account-news';
 import { expectNoAxeViolations } from './support/axe';
+import { newCreator } from './support/creator';
 import { e2eState, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
 
 /**
- * The console's variant review (plan 11.6, design 7.2 Variant review): a founder opens a draft,
- * sees it as a lead does in four frames, reads the check and the slots, approves it signed, edits
- * a failing draft until it passes, meets the three-per-step cap and retires one. Each step uses its
- * own step name, so a server kept between local runs changes nothing.
+ * The console's Messages section (plan 14.2). The variant review (11.6, design 7.2): a founder
+ * opens a draft, sees it as it goes out in four frames, reads the check and the slots, approves it
+ * signed, edits a failing draft until it passes, meets the three-per-step cap and retires one. Then
+ * the people: a founder finds one, reads what went between us, and lets our emails through again.
+ * And new Creator Terms: they read the notice as every creator gets it before they announce it.
+ * Each check uses names of its own, so a server kept between local runs changes nothing. The
+ * questions that wait for an answer are in `console-queue.e2e.ts`, which has the queue to itself.
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
+/** The dev server may still have to compile the page that opens. */
+const OPENS = { timeout: 30_000 };
 const unique = (name: string) => `${name}_${process.pid}_${test.info().workerIndex}`;
 /** A step's name in letters only, for its subject: a digit there would fail the check. */
 const lettersOf = (step: string) =>
@@ -62,7 +70,7 @@ test('shows a draft as a lead gets it and approves it, signed', async ({ page })
   await expect(light.getByText('about $7.62 a copy')).toBeVisible();
   await expect(light.getByRole('link', { name: 'Sign in with Twitch or YouTube' })).toBeVisible();
   await expect(
-    page.frameLocator('iframe[title="The email at 375px, light"]').getByText('Nov 12'),
+    page.frameLocator('iframe[title="The email at 375px, light"]').getByText('Nov 12, 2025'),
   ).toBeVisible();
   await page.getByRole('tab', { name: 'Dark' }).click();
   await expect(
@@ -91,6 +99,34 @@ test('shows a draft as a lead gets it and approves it, signed', async ({ page })
   `,
   );
   expect(audit.map((row) => row.reason)).toEqual(['First draft reads well']);
+});
+
+test('shows the email about a missing link as a streamer gets it (plan 10.4)', async ({ page }) => {
+  const id = await withAdmin(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      SELECT id FROM message_variants WHERE step = 'missing_link_video' ORDER BY created_at LIMIT 1
+    `;
+    return row?.id ?? '';
+  });
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/messages');
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Missing link, after a stream' }),
+  ).toBeVisible();
+  const own = page.getByRole('region', { name: 'Missing link, on a video' });
+  await own.getByRole('link', { name: 'Your link is missing on {{title}}' }).click();
+  await expect(page).toHaveURL(`/console/messages/${id}`);
+
+  for (const width of [600, 375]) {
+    const email = page.frameLocator(`iframe[title="The email at ${width}px, light"]`);
+    await expect(email.getByText('the description of “Horror, part 1: the first')).toBeVisible();
+    await expect(email.getByText('Get Horror for less with code MAYA.')).toBeVisible();
+    await expect(email.getByRole('link', { name: 'Open your dashboard' })).toBeVisible();
+  }
+  await expect(page.getByRole('rowheader', { name: '{{title}}' })).toBeVisible();
+  await expect(page.getByText('The title is an example; each email has its own.')).toBeVisible();
+  await expect(page.getByText('Every figure is a slot and every link is ours.')).toBeVisible();
+  await expectNoAxeViolations(page);
 });
 
 test('blocks a draft the check fails, naming the text, until an edit fixes it', async ({
@@ -168,4 +204,197 @@ test('copies an approved variant into a new draft of its step', async ({ page })
   await expect(page.getByRole('heading', { level: 1, name: 'A sharper subject' })).toBeVisible();
   await expect(page.locator('[data-variant-review="draft"]')).toBeVisible();
   expect(page.url()).not.toContain(source);
+});
+
+test('finds a creator, shows what went between us, and lets our emails through again', async ({
+  page,
+}) => {
+  const creator = await newCreator();
+  await stopMail(creator.email, 'bounce');
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/messages');
+  const search = page.getByLabel('Find a person');
+  await search.fill(`@${creator.handle}`);
+  await search.press('Enter');
+  await expect(
+    page.getByRole('status').filter({ hasText: `1 person matches “@${creator.handle}”.` }),
+  ).toBeVisible();
+  const row = page
+    .getByRole('table', { name: 'People found' })
+    .getByRole('row')
+    .filter({ hasText: creator.email });
+  await expect(row).toContainText('Creator');
+  await expectNoAxeViolations(page);
+  await row.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(page).toHaveURL(`/console/messages/people/${creator.creatorId}`, OPENS);
+  await expect(
+    page.getByRole('heading', { level: 1, name: `@${creator.handle}`, exact: true }),
+  ).toBeVisible();
+  const facts = page.locator('[data-person]');
+  await expect(facts).toContainText('Nothing, not even receipts: an email to it bounced.');
+  await expect(facts).toContainText('The account is open.');
+  // There is nothing left to stop.
+  await expect(page.getByRole('button', { name: 'Stop emails' })).toHaveCount(0);
+  await expectNoAxeViolations(page);
+
+  const unblock = page.getByRole('button', { name: 'Let emails through' });
+  await unblock.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Let emails through again?' });
+  await expect(dialog).toContainText(
+    `Everything they had turned on goes to ${creator.email} again`,
+  );
+  await expect(dialog.getByLabel('Reason')).toBeFocused();
+  // An address would stay in the log for good.
+  await page.keyboard.type(`${creator.email} works again`);
+  await dialog.getByRole('button', { name: 'Let emails through' }).click();
+  await expect(dialog.getByLabel('Reason')).toHaveAccessibleDescription(
+    /^Leave the address out of the reason/,
+  );
+  await dialog.getByLabel('Reason').fill('They wrote from another address');
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Let emails through' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(unblock).toHaveCount(0);
+  const said = page.getByRole('status').filter({ hasText: `Emails go to ${creator.email} again.` });
+  await expect(said).toBeFocused();
+  await expect(facts).toContainText('Everything.');
+  await expect(page.getByRole('button', { name: 'Stop emails' })).toBeVisible();
+  const audit = await withAdmin(
+    (sql) => sql<{ entity: string }[]>`
+      SELECT entity FROM audit_log
+      WHERE action = 'email.unblock' AND reason = 'They wrote from another address'
+      ORDER BY at DESC, id DESC LIMIT 1
+    `,
+  );
+  expect(audit[0]?.entity).toMatch(/^suppression:[0-9a-f-]{36}$/);
+});
+
+test('lets emails through to an address that nobody here has any more', async ({ page }) => {
+  const address = `gone.${process.pid}.${Date.now()}@example.test`;
+  await stopMail(address, 'complaint');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/console/messages');
+  const search = page.getByLabel('Find a person');
+  await search.fill(address);
+  await search.press('Enter');
+  await expect(
+    page.getByRole('status').filter({ hasText: `Nobody here has ${address}.` }),
+  ).toBeVisible();
+  await expect(page.getByText(`${address} is still on our list.`)).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.getByRole('button', { name: 'Let emails through' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Let emails through again?' });
+  await expect(dialog).toContainText('They stay unsubscribed');
+  await dialog.getByLabel('Reason').fill('They want their receipts');
+  await dialog.getByRole('button', { name: 'Let emails through' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: `Emails go to ${address} again.` }),
+  ).toBeFocused();
+  await expect(page.getByText('is still on our list')).toHaveCount(0);
+
+  // Another search starts anew.
+  await search.fill('nobody by this name');
+  await search.press('Enter');
+  await expect(page.getByText('Nobody matches “nobody by this name”.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear the search' }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+});
+
+test('has no page for somebody who is not here', async ({ page }) => {
+  for (const id of ['nobody', '01890a5d-ac96-774b-bcce-b302099a8057']) {
+    const response = await page.goto(`/console/messages/people/${id}`);
+    expect(response?.status()).toBe(404);
+  }
+});
+
+test('says where the Creator Terms on the site stand', async ({ page }) => {
+  await page.goto('/console/messages');
+  await page.getByRole('link', { name: 'New Creator Terms' }).click();
+  await expect(page).toHaveURL('/console/messages/terms', OPENS);
+  await expect(page.locator('[data-stand]')).toContainText(`ersion ${creatorTermsVersion()}`);
+  await expectNoAxeViolations(page);
+});
+
+test('announces new terms only once the notice has been read, exactly as it was', async ({
+  page,
+}) => {
+  // The text on the site is a draft: this page is about one that is not, and these answers are what
+  // the routes give for it (`terms-notice.test.ts`).
+  const asked: Record<string, unknown>[] = [];
+  const shown = {
+    subject: 'Our Creator Terms change on Dec 1, 2026',
+    body: `What’s new: <b>You</b> get 28% of each sale.\n\nWhy: ${'A long story. '.repeat(120)}`,
+    ...{ creators: 41, doubts: ['The figure “28%”'], seen: 'just this one' },
+  };
+  await page.route('**/console/api/terms/check', async (route) => {
+    asked.push(route.request().postDataJSON() as Record<string, unknown>);
+    await (asked.length === 1
+      ? route.fulfill({
+          status: 422,
+          json: {
+            error: {
+              ...{ code: 'refused', message: 'It can’t go out like this.' },
+              problems: [{ field: 'why', says: 'A link that isn’t ours, “evil.example”' }],
+            },
+          },
+        })
+      : route.fulfill({ json: shown }));
+  });
+  await page.route('**/console/api/terms/announce', async (route) => {
+    asked.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({ json: { creators: 41 } });
+  });
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/dev/terms?state=ready');
+  const look = page.getByRole('button', { name: 'Look at the notice' });
+  await look.click();
+  // Nothing is chosen for the founder, and the first gap has the keyboard.
+  const usual = page.getByRole('radio', { name: 'An ordinary change' });
+  await expect(usual).toBeFocused();
+  await expect(usual).not.toBeChecked();
+  const kinds = page.getByRole('group', { name: 'What kind of change is it?' });
+  await expect(kinds).toContainText('Say what kind of change it is.');
+  // Its start day is too near for a lower rate.
+  const lower = page.getByRole('radio', { name: 'It lowers a commission rate' });
+  await expect(lower).toBeDisabled();
+  await expect(lower).toHaveAccessibleDescription(/it could start on Jan 2, 2027 at the earliest/);
+  await expectNoAxeViolations(page);
+
+  await page.keyboard.press('Space');
+  await expect(usual).toBeChecked();
+  await page.getByLabel('What’s new').fill('You get 28% of each sale.');
+  await page.getByLabel('Why').fill('See evil.example');
+  await look.click();
+  await expect(page.getByLabel('Why')).toHaveAccessibleDescription(/A link that isn’t ours/);
+  await expect(page.getByLabel('Why')).toBeFocused();
+  await page.getByLabel('Why').fill('A long story.');
+  await look.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Announce the new Creator Terms?' });
+  await expect(dialog).toContainText('41 creators get this by email and on their dashboard');
+  // What is to be read comes first: the keyboard is not at the reason yet.
+  await expect(dialog.getByLabel('Reason')).not.toBeFocused();
+  const notice = dialog.getByRole('region', { name: 'The notice' });
+  await expect(notice).toContainText('What’s new: <b>You</b> get 28% of each sale.');
+  await expect(dialog.getByRole('listitem')).toHaveText(['The figure “28%”']);
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Announce' }).click();
+  await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+  await dialog.getByLabel('Reason').fill('The lawyer approved it');
+  await dialog.getByRole('button', { name: 'Announce' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const typed = { rule: 'usual', whatIsNew: 'You get 28% of each sale.' };
+  expect(asked).toEqual([
+    { ...typed, why: 'See evil.example' },
+    { ...typed, why: 'A long story.' },
+    {
+      ...{ ...typed, why: 'A long story.', seen: 'just this one' },
+      reason: 'The lawyer approved it',
+    },
+  ]);
 });

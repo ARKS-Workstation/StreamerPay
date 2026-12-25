@@ -7,7 +7,7 @@ import { useState, type ReactNode } from 'react';
  * A console change that needs a reason (plan 3.8, design 7.2): the dialog restates exactly what
  * happens, asks why (it goes in the audit log), and the confirm button repeats the verb. Focus
  * starts in the reason; Esc or Cancel changes nothing. `children` go above the reason: a question
- * the change needs answered.
+ * the change needs answered, or something to read before it.
  */
 export function ReasonDialog({
   open,
@@ -17,6 +17,7 @@ export function ReasonDialog({
   confirmLabel,
   destructive = false,
   reasonOptional = false,
+  toRead = false,
   help = 'Goes in the audit log, with your name.',
   children,
   onConfirm,
@@ -29,6 +30,8 @@ export function ReasonDialog({
   destructive?: boolean;
   /** The change can go ahead without one; `onConfirm` then gets an empty string. */
   reasonOptional?: boolean;
+  /** `children` are to be read first, so the focus starts above them. */
+  toRead?: boolean;
   /** Who reads the reason. */
   help?: string;
   children?: ReactNode;
@@ -80,6 +83,7 @@ export function ReasonDialog({
       onOpenChange={close}
       title={title}
       description={restatement}
+      toRead={toRead}
       footer={
         <>
           <Button variant="secondary" onClick={() => close(false)}>
@@ -102,7 +106,7 @@ export function ReasonDialog({
         value={reason}
         maxLength={500}
         rows={3}
-        autoFocus
+        autoFocus={!toRead}
         {...(error ? { error } : {})}
         onChange={(event) => setReason(event.target.value)}
       />

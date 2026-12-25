@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { creatorPageCode, issueCreatorCode, usableCodes } from './codes';
+import { creatorOf, creatorPageCode, issueCreatorCode, usableCodes } from './codes';
 import { useMigratedDatabase } from './test-helpers';
 
 /** Issuing creator codes (plan 9.1 P13, T8) on a real database, as the app role. */
@@ -233,6 +233,15 @@ describe('issuing creator codes', () => {
       }
       expect(await found('ROBI', 'ROBINN', '', "robin' OR true --")).toEqual([]);
       expect(await found()).toEqual([]);
+    });
+
+    it('AT-25 is known as a streamer’s own by whose account it is', async () => {
+      const id = await creator();
+      const [row] = await db.sql<
+        { user_id: string }[]
+      >`SELECT user_id FROM creators WHERE id = ${id}`;
+      expect(await creatorOf(app, row?.user_id ?? '')).toBe(id);
+      expect(await creatorOf(app, await makeFounder())).toBeNull();
     });
 
     it('waits for “I agree” to the Creator Terms, whichever version it was (1.7, 29.9)', async () => {

@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 
 import { issueConsoleInvite, migrate, unsubscribeAddress } from '@sp/db';
 import { leadToken, loadKeyrings, normalizeEmail, unsubscribeToken } from '@sp/domain';
+import { StripeStandIn } from '@sp/integrations/fixtures';
 import { startThrowawayCluster } from '@sp/testing/cluster';
 import postgres from 'postgres';
 
@@ -51,6 +52,9 @@ const youtube = await startMockYouTube(port + 52);
 const assets = await startMockAssets(port + 53);
 // Cloudflare Turnstile's (M1a.31): the bot check on the notify-me form.
 const turnstile = await startMockTurnstile(port + 54);
+// Stripe's (M2.2): with its key the store takes payments, on the stand-in's own page.
+const stripe = new StripeStandIn();
+const stripeOrigin = await stripe.listen(port + 55);
 
 function withDatabase(url: string, database: string, login?: { user: string; password: string }) {
   const next = new URL(url);
@@ -75,6 +79,7 @@ async function cleanUp(): Promise<void> {
   youtube.server.close();
   assets.server.close();
   turnstile.server.close();
+  await stripe.close();
   if (cluster) {
     await cluster.stop();
     return;
@@ -169,6 +174,7 @@ async function prepare(): Promise<string> {
       youtubeOrigin: youtube.origin,
       assetsOrigin: assets.origin,
       turnstileOrigin: turnstile.origin,
+      stripeOrigin,
     };
   } finally {
     await sql.end();
@@ -217,6 +223,8 @@ const next = spawn(
       TURNSTILE_SITE_KEY: MOCK_TURNSTILE.siteKey,
       TURNSTILE_SECRET_KEY: MOCK_TURNSTILE.secret,
       TURNSTILE_ORIGIN: turnstile.origin,
+      STRIPE_SECRET_KEY: stripe.secretKey,
+      STRIPE_API_ORIGIN: stripeOrigin,
       TRUSTED_PROXY_HEADER: E2E_IP_HEADER,
     },
   },

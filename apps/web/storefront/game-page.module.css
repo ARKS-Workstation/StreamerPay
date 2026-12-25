@@ -112,7 +112,7 @@
 .buy p,
 .codeRow p,
 .content p,
-.barPrice,
+.bar p,
 .toCome {
   margin: 0;
 }
@@ -192,6 +192,7 @@
 
 /* A chip as the system's are: pill, 24 high, body-sm 500. */
 .codeChip {
+  margin: 0;
   display: inline-flex;
   gap: 0.5ch;
   align-items: center;
@@ -265,6 +266,37 @@
   display: grid;
   justify-items: start;
   color: var(--sp-text-2);
+}
+
+/* The Buy button and what the game needs (7.2), as wide as the column on a desktop. */
+.buyAction {
+  display: grid;
+  gap: var(--sp-space-12);
+  width: 100%;
+  max-width: 384px;
+}
+
+/* A button that says why it is off stands in a box with its reason: as wide there. */
+.buyAction > span {
+  justify-items: stretch;
+}
+
+/* The price is in it or beside it, and a price never moves (6.3): a press only changes its colour. */
+.still {
+  --sp-press-scale: 1;
+}
+
+.needs {
+  display: grid;
+  gap: var(--sp-space-4);
+  padding: 0;
+  margin: 0;
+  color: var(--sp-text-2);
+  list-style: none;
+}
+
+.needs li {
+  text-wrap: pretty;
 }
 
 /* The notify-me form (7.2), as wide as the column on a desktop: the field, the button, the consent. */
