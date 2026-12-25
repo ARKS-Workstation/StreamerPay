@@ -66,6 +66,10 @@ describe('the payout bar before the first payout (plan 9.10)', () => {
     expect(label({ clearedCents: 9000n, sells: horror(12), first: buyers(2) })).toBe(
       '1 more Night Shift sale to your payout',
     );
+    // Three buyers are all it takes, so nothing is said of them any more.
+    expect(bar({ clearedCents: 744n, sells: horror(3, 744n), first: buyers(3) })).toMatchObject({
+      ...{ label: '8 more Night Shift sales to your payout', facts: [] },
+    });
     // A founder looked at the sales by hand: their number no longer matters, and is not shown.
     const byHand = { buyers: 1, byHand: true, oldEnoughOn: null };
     expect(bar({ clearedCents: 2286n, sells: horror(3), first: byHand })).toMatchObject({
