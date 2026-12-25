@@ -427,3 +427,22 @@ export function linkReferences<Name extends string>(
     }),
   ) as Record<Name, LegalDocument>;
 }
+
+/**
+ * One clause of a text in plain words, for a page that has to say exactly that. It throws when the
+ * clause is not there or has a slot in it, so a text that was renumbered fails a test.
+ */
+export function clauseWords(document: LegalDocument, number: string): string {
+  const clause = document.sections
+    .flatMap(({ blocks }) => blocks)
+    .find((block) => block.kind === 'clause' && block.number === number);
+  if (clause?.kind !== 'clause') {
+    throw new Error(`${document.document}.md has no clause ${number}`);
+  }
+  return clause.text
+    .map((part) => {
+      if (part.kind === 'slot') throw new Error(`${document.document}.md ${number} has a slot`);
+      return part.text;
+    })
+    .join('');
+}
