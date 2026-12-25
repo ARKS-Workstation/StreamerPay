@@ -1,5 +1,6 @@
 import { NEW_ADDRESS_PATH } from '@sp/domain/links';
 
+import type { BadgeSave } from '../lib/badge';
 import type { SettingChange } from '../lib/dashboard-settings';
 import type { OverlaySave, OverlayUrl } from '../lib/overlay';
 
@@ -55,6 +56,10 @@ const OVERLAY = '/dashboard/tools/overlay';
 /** Changes how their stream overlay looks and what it counts. */
 export const saveOverlay = (change: OverlaySave): Promise<Saved> =>
   postJson(`${OVERLAY}/save`, change);
+
+/** Changes the badge in the games they play. */
+export const saveBadge = (change: BadgeSave): Promise<Saved> =>
+  postJson('/dashboard/tools/badge/save', change);
 
 /** What there is to do with an overlay: a test alert, a counter at 0, another address. */
 export const pressOverlay = (what: 'test' | 'reset' | 'renew'): Promise<Saved> =>

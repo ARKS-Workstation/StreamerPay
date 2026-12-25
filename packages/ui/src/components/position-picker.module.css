@@ -99,6 +99,13 @@
   pointer-events: none;
 }
 
+.rest {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
 .target[data-row='bottom'] .part {
   align-items: flex-end;
 }

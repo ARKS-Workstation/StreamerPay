@@ -735,7 +735,10 @@ export { STRIPE_EVENT_JOB, STRIPE_EVENT_POLICY, storeStripeEvent } from './strip
 export {
   BADGE_DEFAULTS,
   badgeEvents,
+  badgeSettings,
   creatorBadge,
+  saveBadgeSettings,
+  type BadgeChange,
   type BadgeEvent,
   type BadgeEvents,
   type BadgeSettings,

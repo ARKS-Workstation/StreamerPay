@@ -122,3 +122,106 @@
   font-weight: 500;
   line-height: 1.2;
 }
+
+.quiet {
+  margin: 0;
+  color: var(--sp-text-2);
+}
+
+/*
+ * The badge (design 8.4): 32, 40 or 52 pixels high. Only the panel behind the words lets the game
+ * through, so it is a layer of its own.
+ */
+.badge {
+  --px: calc(100cqw / 1920);
+  --code: 20;
+  --tag: 12;
+
+  position: relative;
+  display: inline-flex;
+  gap: calc(8 * var(--px));
+  align-items: center;
+  box-sizing: border-box;
+  height: calc(40 * var(--px));
+  padding: 0 calc(12 * var(--px));
+  color: var(--sp-text-2);
+  font-size: calc(var(--code) * 0.875 * var(--px));
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.badge[data-size='S'] {
+  --code: 16;
+
+  height: calc(32 * var(--px));
+}
+
+.badge[data-size='L'] {
+  --code: 26;
+  --tag: 14;
+
+  height: calc(52 * var(--px));
+}
+
+.badge::before {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: calc(8 * var(--px));
+  background-color: var(--sp-bg);
+  opacity: 0.9;
+  content: '';
+}
+
+.badge[data-opacity='80']::before {
+  opacity: 0.8;
+}
+
+.badge[data-opacity='85']::before {
+  opacity: 0.85;
+}
+
+.badge[data-opacity='95']::before {
+  opacity: 0.95;
+}
+
+.badge[data-opacity='100']::before {
+  opacity: 1;
+}
+
+.badge::after {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--sp-overlay-border);
+  border-radius: calc(8 * var(--px));
+  content: '';
+  transition: border-color var(--sp-dur-s) var(--sp-ease-standard);
+}
+
+.badge[data-lit]::after {
+  border-color: var(--sp-accent);
+}
+
+.badge > span {
+  position: relative;
+}
+
+.pixel {
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
+  background-color: var(--sp-accent);
+}
+
+.badgeCode {
+  color: var(--sp-text);
+  font-family: var(--sp-font-mono);
+  font-size: calc(var(--code) * var(--px));
+  letter-spacing: 0.04em;
+}
+
+.tag {
+  font-size: calc(var(--tag) * var(--px));
+  letter-spacing: 0.08em;
+}

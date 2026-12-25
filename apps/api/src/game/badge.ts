@@ -1,6 +1,6 @@
 import { BADGE_POLL_SECONDS } from '@sp/config';
 import { badgeEvents, creatorBadge } from '@sp/db';
-import { BADGE_DISCLOSURE } from '@sp/domain';
+import { BADGE_DISCLOSURE, BADGE_LABEL } from '@sp/domain';
 
 import type { GameApi } from './scope';
 
@@ -8,9 +8,6 @@ export interface BadgeOptions {
   /** Where the site is, such as `https://streamerpay.example`. */
   publicOrigin: string;
 }
-
-/** The word before the code. */
-const LABEL = 'Code';
 
 /** The badge of a creator copy (plan 8.2, 9.6). Nothing here knows a price or a buyer (AT-37). */
 export function badgeOperations({ publicOrigin }: BadgeOptions) {
@@ -23,8 +20,8 @@ export function badgeOperations({ publicOrigin }: BadgeOptions) {
         return {
           // Without a code there is nothing to show.
           enabled: badge.enabled && code !== null,
-          text: code === null ? site : `${LABEL} ${code} - ${site}`,
-          label: LABEL,
+          text: code === null ? site : `${BADGE_LABEL} ${code} - ${site}`,
+          label: BADGE_LABEL,
           code,
           site,
           tag: BADGE_DISCLOSURE,

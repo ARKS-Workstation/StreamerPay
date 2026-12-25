@@ -1,5 +1,6 @@
 import { terms } from '@sp/config';
 import {
+  badgeSettings,
   chatReply,
   creatorPerks,
   freeCopies,
@@ -8,10 +9,18 @@ import {
   overlayState,
   textKitFor,
 } from '@sp/db';
-import { chatReplies, overlayUrl, textKit, type ChatCommand } from '@sp/domain';
+import {
+  BADGE_DISCLOSURE,
+  BADGE_LABEL,
+  chatReplies,
+  overlayUrl,
+  textKit,
+  type ChatCommand,
+} from '@sp/domain';
 import { Tabs } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { BadgeCard } from '../../../dashboard-ui/badge-card';
 import { ChatLines } from '../../../dashboard-ui/chat-lines';
 import styles from '../../../dashboard-ui/dashboard.module.css';
 import { OverlayCard } from '../../../dashboard-ui/overlay-card';
@@ -27,9 +36,9 @@ import { ALERTS_PAUSED } from '../../../lib/overlay';
 export const metadata = privatePageMetadata('Tools');
 
 /**
- * Dashboard Tools (plan 9.4, 9.7 to 9.9, 9.11): the texts to paste with each game, code and link
+ * Dashboard Tools (plan 9.4, 9.6 to 9.9, 9.11): the texts to paste with each game, code and link
  * included, the lines that have the creator's own chat bot answer with them, their stream overlay,
- * and the perks of a proven seller.
+ * the badge in their games, and the perks of a proven seller.
  */
 export default async function ToolsPage() {
   const { creatorId, code } = await dashboardCreator();
@@ -46,10 +55,11 @@ export default async function ToolsPage() {
     answer('game'),
     answer('earn'),
   ]);
-  const [overlay, { counter }, paused] = await Promise.all([
+  const [overlay, { counter }, paused, badge] = await Promise.all([
     overlaySettings(sql, creatorId),
     overlayState(sql, creatorId, new Date()),
     webSwitches().isPaused('overlay_alerts'),
+    badgeSettings(sql, creatorId),
   ]);
   return (
     <div className={styles.page}>
@@ -117,6 +127,22 @@ export default async function ToolsPage() {
           calm={overlay.calm}
           launch={games.some(isPreLaunch)}
           paused={paused ? ALERTS_PAUSED : null}
+        />
+      </section>
+      <section className={styles.section} aria-labelledby="badge">
+        <div className={styles.heading}>
+          <h2 id="badge" className="t-h4">
+            In-game badge
+          </h2>
+          <p className={`t-body ${styles.quiet}`}>
+            Play one of our games with your free copy, and your code stands in a corner of it, on
+            stream and in every clip. In most games F8 hides it and brings it back.
+          </p>
+        </div>
+        <BadgeCard
+          code={code}
+          words={{ label: BADGE_LABEL, site: new URL(origin).host, tag: BADGE_DISCLOSURE }}
+          settings={badge}
         />
       </section>
       <Perks perks={perks} />

@@ -2,7 +2,7 @@ import type { Keyring, NoticeKind } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { answerMail } from './answers';
-import { BADGE_DEFAULTS, type BadgeSettings } from './badge';
+import { badgeSettings, type BadgeSettings } from './badge';
 import { dashboardSettings, type DashboardSettings } from './dashboard-settings';
 import { overlaySettings, type OverlaySettings } from './overlay';
 import type { PagePart } from './page-takedowns';
@@ -145,10 +145,6 @@ export async function exportCreator(
         ...{ receivedAt, from, subject: words?.subject ?? null, text: words?.text ?? null },
       });
     }
-    const [badge] = await tx<BadgeSettings[]>`
-      SELECT enabled, corner, size, opacity, sale_flash AS "saleFlash" FROM badge_settings
-      WHERE creator_id = ${creatorId}
-    `;
     const { version: _, ...overlay } = await overlaySettings(tx, creatorId);
 
     return {
@@ -166,7 +162,7 @@ export async function exportCreator(
         ORDER BY accepted_at, id
       `,
       dashboardSettings: await dashboardSettings(tx, creatorId),
-      badgeSettings: badge ? { ...badge } : { ...BADGE_DEFAULTS },
+      badgeSettings: await badgeSettings(tx, creatorId),
       overlaySettings: overlay,
       emailChoices: { stopped: mail.suppression, ...mail.preferences },
       codes: await tx<CreatorExport['codes']>`

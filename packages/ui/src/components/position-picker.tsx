@@ -55,6 +55,7 @@ export function PositionPicker<P extends string>({
   value,
   onChange,
   part,
+  rest,
   other,
 }: {
   /** What is placed: "Where alerts show". */
@@ -65,6 +66,8 @@ export function PositionPicker<P extends string>({
   onChange: (value: P) => void;
   /** What stands there, drawn. */
   part: ReactNode;
+  /** What the middle of the picture shows while nobody has picked a place. */
+  rest?: ReactNode;
   /** What has a place already, and why that one is not free: "The counter is here". */
   other?: { at: P; says: string; part: ReactNode };
 }) {
@@ -92,6 +95,11 @@ export function PositionPicker<P extends string>({
         data-columns={targets.some(({ column }) => column === 'center') ? 3 : 2}
         onKeyDown={onKeyDown}
       >
+        {value === null && rest ? (
+          <span className={styles.rest} aria-hidden="true">
+            {rest}
+          </span>
+        ) : null}
         {targets.map((target) => {
           const taken = target.value === other?.at;
           return (

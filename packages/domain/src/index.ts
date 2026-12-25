@@ -448,7 +448,7 @@ export {
   type RiskLevel,
   type StripeFeeFacts,
 } from './payments';
-export { BADGE_DISCLOSURE } from './disclosure';
+export { BADGE_DISCLOSURE, BADGE_LABEL } from './disclosure';
 export {
   refundEligibility,
   refundWindowEnds,
