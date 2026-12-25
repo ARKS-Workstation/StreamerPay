@@ -8,6 +8,7 @@ import {
   giveReviewCopy,
   issueConsoleInvite,
   issueCreatorCode,
+  MILESTONES,
   openQueueItem,
   saveBankDraft,
   signInCreator,
@@ -96,10 +97,15 @@ export interface PageState {
   signedInAgo?: boolean;
   /** Opened through the link in an email to the new address of a creator (`?t=`). */
   newAddressLink?: boolean;
+  /** With the card of what this creator has unlocked: everything, or their invites alone. */
+  unlocks?: 'all' | 'invites';
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
 const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
+
+/** The days in the Unlocks list: whoever signs up for these pictures does so on the day. */
+const UNLOCK_DAYS = '[data-unlock] [data-when]';
 
 export const PAGES: readonly PageState[] = [
   { name: 'design', path: '/dev/design' },
@@ -172,7 +178,23 @@ export const PAGES: readonly PageState[] = [
   { name: 'activate-approve', path: '/activate', activate: 'approve' },
   { name: 'activate-approved', path: '/activate', activate: 'approved' },
   { name: 'activate-devices', path: '/activate', activate: 'devices' },
-  { name: 'dashboard-home', path: '/dashboard', creator: 'agreed' },
+  { name: 'dashboard-home', path: '/dashboard', creator: 'agreed', mask: UNLOCK_DAYS },
+  // The card of a milestone, alone and with others (6.2, 7.2).
+  {
+    name: 'dashboard-milestone',
+    path: '/dashboard',
+    creator: 'invites',
+    unlocks: 'invites',
+    mask: UNLOCK_DAYS,
+    firstScreen: true,
+  },
+  {
+    name: 'dashboard-milestones',
+    path: '/dashboard',
+    creator: 'invites',
+    unlocks: 'all',
+    only: '[data-milestone-card]',
+  },
   {
     name: 'dashboard-controls',
     path: '/dashboard',
@@ -476,6 +498,10 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   if (agreed === 'told' || agreed === 'stopped') await tellThem(sql, agreed, creator?.id ?? '');
   if (agreed === 'invites') {
     await sql`UPDATE creators SET invite_unlocked_at = ${now} WHERE id = ${creator?.id ?? ''}`;
+    await sql`
+      INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+      VALUES (${creator?.id ?? ''}, 'creator.link_live', ${now}, 'visit_logger') ON CONFLICT DO NOTHING
+    `;
   }
   if (agreed === 'missing links') {
     const content = { creatorId: creator?.id ?? '', link: 'missing' } as const;
@@ -920,6 +946,17 @@ export async function preparePages(): Promise<void> {
   ).token;
 }
 
+/** Lets a creator have seen the card of everything that they unlocked, but for what a state shows. */
+const seeUnlocks = (userId: string, unlocks: PageState['unlocks']) =>
+  withAdmin(async (sql) => {
+    const seen = MILESTONES.filter((name) => unlocks !== 'all' && name !== unlocks);
+    await sql`
+      INSERT INTO dashboard_settings (creator_id, milestones_shown)
+      SELECT id, ${seen}::text[] FROM creators WHERE user_id = ${userId}
+      ON CONFLICT (creator_id) DO UPDATE SET milestones_shown = excluded.milestones_shown
+    `;
+  });
+
 /**
  * Opens a page in its state, in a browser context of its own, and waits until it looks as it will
  * stay. Motion is reduced and the clock's zone fixed, so nothing moves between runs.
@@ -969,6 +1006,7 @@ export async function openPage(
       `,
     );
   }
+  if (state.creator && person.userId) await seeUnlocks(person.userId, state.unlocks);
   const page = await context.newPage();
   const token = state.invite ? inviteToken : null;
   const query = state.unsubscribe ? `?t=${e2eState().unsubscribeTokens[state.unsubscribe]}` : '';
@@ -1020,6 +1058,8 @@ export async function openPage(
     for (const [label, text] of Object.entries(state.fills ?? {}))
       await dialog.getByLabel(label).fill(text);
   }
+  // It stays for as long as somebody points at it.
+  if (state.unlocks) await page.locator('[data-milestone-card]').hover();
   if (state.ready && width >= state.ready.from)
     await expect(page.locator(state.ready.selector)).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));

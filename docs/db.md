@@ -259,6 +259,15 @@ Migration `0091_missing_links` (plan 10.4). `streams.link_status_at` and `videos
 
 `unlockInvites` in `packages/db/src/invites.ts` asks this and writes the time once. Whoever writes down one of these calls it in the same transaction: `recordVisit`, `countCommand`, `confirmNotifySignup`, and `streams.ts` when a streamer turns out to be live, because word of a stream may come after its first viewer. It takes the streamer's row before it looks, so a viewer and the word of a stream that come at the same moment do not miss each other, and before anything that holds on to one of their codes, because a sign-in takes the two in that order. The Invite page, the card on Home, the streamer's own page and `!earn` then have the link, `/join?ref=<code>` (`invitePath`), as long as `canInvite` is true of the streamer: a suspended one's does not work until they are reinstated.
 
+### What a streamer has unlocked
+
+`creatorMilestones` (`packages/db/src/milestones.ts`; design 6.2, 7.2) reads a streamer's milestones out of what is recorded anyway: the stages in `funnel_events` (their code, link live, first sale, first sale cleared, first payout) and `creators.invite_unlocked_at`. A milestone that comes later is one more line in `EVENTS` there, with its words in `apps/web/lib/milestones.ts` and its icon in `dashboard-ui/milestones.tsx`; it shows as soon as its event exists.
+
+- **The Unlocks list** at the end of Home has every one with its date.
+- **The card** comes once for each, on whichever dashboard page the streamer has open: one in a page view, and several at once are one card with their count. The code has none, because it was revealed at the sign-up. Nor has what they reached before they closed an account that they came back to, and a suspended streamer's waits until they are reinstated.
+- **That it was seen** is in `dashboard_settings.milestones_shown` (migration `0106_milestones_shown`), and the page says so itself once the card is on the screen (`POST /dashboard/milestones/shown`). A page that was only fetched ahead marks nothing.
+- **An amount** (`milestoneMoney`) is read from the ledger as the card is made, never kept with the milestone, and only while the sentence around it is true: a first sale while it is pending, a cleared one while it is still theirs. Otherwise the card names the milestone alone. While streamer-safe mode is on, the server leaves the amount out.
+
 ### Live on YouTube
 
 Migration `0056_youtube_live` (plan 10.2, 10.6). YouTube tells nobody when a stream begins or ends, so `live_status` has two answers for its streamers, and `packages/db/src/youtube-live.ts` is the only code that writes them:
