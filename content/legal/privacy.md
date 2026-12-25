@@ -455,7 +455,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 | ------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------- | -------------------- |
 | Invitations to join                                    | Streamers who filled in our form         | 3 in total                                                                | News and invitations |
 | Launch email                                           | People who confirmed a notify-me sign-up | 1 per Game                                                                | News and invitations |
-| Playtest invitation                                    | Creators who can get playtest builds     | When a playtest opens                                                     | News and invitations |
+| Playtest invitation                                    | Creators who can get playtest builds     | When a playtest opens, and when its end moves                             | News and invitations |
 | Tips: link fixes, ideas and reminders to invite others | Creators                                 | 1 every 14 days, and not while you are live unless it has waited 24 hours | Tips                 |
 | Recap after a stream                                   | Creators                                 | 1 a day                                                                   | Recaps               |
 | Receipts and refund messages                           | Buyers                                   | One per event                                                             | None                 |
