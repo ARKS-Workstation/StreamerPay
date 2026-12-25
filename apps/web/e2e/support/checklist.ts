@@ -210,13 +210,26 @@ export async function textSpacing(page: Page): Promise<string[]> {
     page.evaluate(() => {
       const { name, seen } = (window as unknown as { checklist: Tools }).checklist;
       const found: string[] = [];
+      // The box round a text's words: a space at the end of a line may hang out of its box.
+      const wordsBox = (node: Node) => {
+        const range = document.createRange();
+        const words = [...(node.textContent ?? '').matchAll(/\S+/g)].map((word) => {
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          return range.getBoundingClientRect();
+        });
+        return {
+          left: Math.min(...words.map((box) => box.left)),
+          right: Math.max(...words.map((box) => box.right)),
+          top: Math.min(...words.map((box) => box.top)),
+          bottom: Math.max(...words.map((box) => box.bottom)),
+        };
+      };
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const el = node.parentElement;
         if (!el || !/\S/.test(node.textContent ?? '') || !seen(el)) continue;
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        const text = range.getBoundingClientRect();
+        const text = wordsBox(node);
         for (let up: Element | null = el; up && up !== document.body; up = up.parentElement) {
           const style = getComputedStyle(up);
           const box = up.getBoundingClientRect();

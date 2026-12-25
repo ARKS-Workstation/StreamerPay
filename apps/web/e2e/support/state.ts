@@ -29,7 +29,8 @@ export interface E2eState {
 
 /**
  * Leads the server sends E1 to, for `/join` (plan 11.2). `scanner`'s link is only ever opened and
- * crawled, never pressed, so it stays unengaged across reruns; `clicker` presses a button.
+ * crawled, never pressed, and nothing else may touch this lead: it has to stay unengaged across
+ * reruns. `clicker` presses a button.
  */
 export const JOIN_LEADS = {
   scanner: 'scanned.link@example.test',
@@ -40,6 +41,8 @@ export const JOIN_LEADS = {
   canceller: 'cancelled.at.twitch@example.test',
   /** Signs in with Google from E1's button (M1a.25). */
   tuber: 'signed.up.tuber@example.test',
+  /** Writes back: the replies in the founder queue are theirs (`support/replies.ts`). */
+  writer: 'wrote.back@example.test',
 } as const;
 
 export type JoinLead = keyof typeof JOIN_LEADS;

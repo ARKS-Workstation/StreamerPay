@@ -171,12 +171,6 @@
   background-color: var(--sp-surface-1);
 }
 
-/* The footer floats over the end of the page: what the keyboard reaches stays above it. */
-.section summary,
-.text {
-  scroll-margin-block-end: var(--sp-space-96);
-}
-
 .section summary {
   padding: var(--sp-space-12) var(--sp-space-16);
   border-radius: var(--sp-radius-lg);
@@ -228,13 +222,6 @@
   display: grid;
   gap: var(--sp-space-16);
   min-width: 0;
-}
-
-/* The footer floats over the end of the page: a field the keyboard reaches stays above it. */
-.letter input,
-.letter textarea,
-.letter button {
-  scroll-margin-block-end: var(--sp-space-96);
 }
 
 .letter h3,
@@ -307,6 +294,11 @@
   background-color: var(--sp-bg);
 }
 
+/* What has the focus, and the line being typed, are scrolled clear of the footer (design 11). */
+:global(html):has(.footer) {
+  scroll-padding-block-end: var(--sp-space-96);
+}
+
 .pager {
   display: flex;
   gap: var(--sp-space-16);
@@ -314,12 +306,8 @@
 
 /* On a phone the footer's buttons take two or three rows. */
 @media (max-width: 767.98px) {
-  .section summary,
-  .text,
-  .letter input,
-  .letter textarea,
-  .letter button {
-    scroll-margin-block-end: calc(2 * var(--sp-space-96));
+  :global(html):has(.footer) {
+    scroll-padding-block-end: calc(2 * var(--sp-space-96));
   }
 }
 

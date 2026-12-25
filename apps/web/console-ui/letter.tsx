@@ -149,6 +149,10 @@ export function LetterFields({
         rows={10}
         help="Separate paragraphs with a blank line. A figure from our terms goes in as a slot, such as {{creator_share}}."
         onChange={(event) => onType({ text: event.target.value })}
+        // The browser scrolls to the caret's line; the rest of the box would stay under the footer.
+        onKeyUp={(event) => {
+          if (event.key === 'Tab') event.currentTarget.scrollIntoView({ block: 'nearest' });
+        }}
         {...(errors.text ? { error: errors.text } : {})}
       />
       {letter.text && typed.text !== letter.text ? (

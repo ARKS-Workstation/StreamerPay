@@ -26,8 +26,9 @@ export interface StoredReplyFixture {
 const sealing = () => parseKeyring(e2eState().sealingKeys, { min: 32, max: 32 }, 'SEALING_KEYS');
 
 /**
- * Stores a reply of the lead whose email is never pressed, sealed with the server's own key, and
- * returns its ID. The row goes in by itself: no job runs, and nothing changes for the lead.
+ * Stores a reply of the lead who writes back, sealed with the server's own key, and returns its
+ * ID. The row goes in by itself: no job runs, and nothing changes for the lead until a founder
+ * decides.
  */
 export function storeLeadReply({
   subject,
@@ -38,15 +39,15 @@ export function storeLeadReply({
   const { joinLinks } = e2eState();
   const keyring = sealing();
   const id = randomUUID();
-  const words = { subject, text, whole: false, attachments: 0, quotedFor: [JOIN_LEADS.scanner] };
+  const words = { subject, text, whole: false, attachments: 0, quotedFor: [JOIN_LEADS.writer] };
   const sealed = sealReplyWords(keyring, id, words);
   return withAdmin(async (sql) => {
     await sql`
       INSERT INTO inbound_replies (id, sender, sender_check, lead_id, provider_message_id,
                                    body_encrypted, body_key_version, received_at, model,
                                    classification)
-      VALUES (${id}, ${stranger ?? JOIN_LEADS.scanner}, 'pass',
-              ${stranger ? null : joinLinks.scanner.leadId}, ${`e2e:${id}`},
+      VALUES (${id}, ${stranger ?? JOIN_LEADS.writer}, 'pass',
+              ${stranger ? null : joinLinks.writer.leadId}, ${`e2e:${id}`},
               ${sealed.ciphertext}, ${sealed.keyVersion}, '2026-11-02T08:14:00Z', 'claude-e2e',
               ${sql.json({ ...classification })})
     `;

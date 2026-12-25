@@ -260,7 +260,7 @@ test('shows what a lead wrote, and files it under the category a founder picks',
   await expect(page.getByRole('heading', { level: 2, name: why })).toBeFocused();
   const sections = page.locator('main details');
   await expect(sections.first()).toContainText('<b>Count me in</b>');
-  await expect(sections.nth(1)).toContainText(JOIN_LEADS.scanner);
+  await expect(sections.nth(1)).toContainText(JOIN_LEADS.writer);
   await expect(sections.nth(1)).toContainText('Re: <i>Hi</i>');
   await expect(sections.nth(2)).toContainText('Wants to join, or only asks about the games.');
   await expect(page.locator('main').locator('b, i')).toHaveCount(0);
@@ -341,7 +341,7 @@ test('answers a question from the keyboard: from Claude’s draft, read as it go
   await page.setViewportSize(PHONE);
   await page.goto(`/console/queue/${id}`);
 
-  const form = page.getByRole('form', { name: `Your answer to ${JOIN_LEADS.scanner}` });
+  const form = page.getByRole('form', { name: `Your answer to ${JOIN_LEADS.writer}` });
   await expect(form.getByLabel('Subject')).toHaveValue('Re: About the revenue');
   await expect(answerField(page)).toHaveValue(DRAFT);
   await expect(form.getByRole('status')).toContainText(
@@ -376,7 +376,7 @@ test('answers a question from the keyboard: from Claude’s draft, read as it go
     'You get 30% of each sale after sales tax and card fees. We pay by bank transfer, within 3 days.',
   );
   await expect(dialog.getByRole('region', { name: 'The email' })).toContainText('Åsa');
-  await expect(dialog).toContainText(JOIN_LEADS.scanner);
+  await expect(dialog).toContainText(JOIN_LEADS.writer);
   await expect(dialog).toContainText('A figure outside a slot, “3”');
   await expectNoAxeViolations(page);
   const confirm = dialog.getByRole('button', { name: 'Send answer' });
@@ -409,7 +409,7 @@ test('answers a question from the keyboard: from Claude’s draft, read as it go
   await expect(page).toHaveURL(`/console/queue/${other}`, OPENS);
   await expect(page.getByRole('status').filter({ hasText: 'Answer sent.' })).toBeVisible();
   expect(await sentFor(replyId)).toEqual([
-    { recipient: JOIN_LEADS.scanner, signature: 'Åsa', jobs: 1 },
+    { recipient: JOIN_LEADS.writer, signature: 'Åsa', jobs: 1 },
   ]);
 
   // The item keeps what went out, and nothing there can send it again.
