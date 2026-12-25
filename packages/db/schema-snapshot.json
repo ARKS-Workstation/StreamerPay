@@ -674,6 +674,7 @@
         "downloads_release_id_fkey: FOREIGN KEY (release_id) REFERENCES releases(id)"
       ],
       "indexes": [
+        "CREATE INDEX downloads_created ON public.downloads USING btree (created_at)",
         "CREATE INDEX downloads_entitlement ON public.downloads USING btree (entitlement_id, created_at)",
         "CREATE UNIQUE INDEX downloads_pkey ON public.downloads USING btree (id)"
       ],
@@ -720,11 +721,13 @@
         "order_id uuid",
         "status text not null default 'active'::text",
         "created_at timestamptz not null default now()",
-        "revoked_at timestamptz"
+        "revoked_at timestamptz",
+        "earlier_minutes int4 not null default 0"
       ],
       "constraints": [
         "entitlements_check: CHECK (((kind = 'purchase'::text) = (order_id IS NOT NULL)))",
         "entitlements_check1: CHECK (((status = 'revoked'::text) = (revoked_at IS NOT NULL)))",
+        "entitlements_earlier_minutes_check: CHECK ((earlier_minutes >= 0))",
         "entitlements_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "entitlements_kind_check: CHECK ((kind = ANY (ARRAY['purchase'::text, 'creator'::text, 'playtest'::text, 'review'::text])))",
         "entitlements_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
@@ -733,6 +736,7 @@
         "entitlements_user_id_fkey: FOREIGN KEY (user_id) REFERENCES users(id)"
       ],
       "indexes": [
+        "CREATE INDEX entitlements_gone ON public.entitlements USING btree (revoked_at) WHERE (status = 'revoked'::text)",
         "CREATE UNIQUE INDEX entitlements_one_live_free_copy ON public.entitlements USING btree (user_id, game_id, kind) WHERE ((kind <> 'purchase'::text) AND (status <> 'revoked'::text))",
         "CREATE UNIQUE INDEX entitlements_one_live_purchase ON public.entitlements USING btree (user_id, game_id) WHERE ((kind = 'purchase'::text) AND (status = ANY (ARRAY['active'::text, 'suspended'::text])))",
         "CREATE UNIQUE INDEX entitlements_one_per_order ON public.entitlements USING btree (order_id) WHERE (order_id IS NOT NULL)",
@@ -1616,12 +1620,14 @@
       "indexes": [
         "CREATE INDEX orders_card_fingerprint ON public.orders USING btree (card_fingerprint) WHERE (card_fingerprint IS NOT NULL)",
         "CREATE INDEX orders_creator_code ON public.orders USING btree (creator_code_id) WHERE (creator_code_id IS NOT NULL)",
+        "CREATE INDEX orders_networks_kept ON public.orders USING btree (created_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_one_open_per_buyer_and_game ON public.orders USING btree (buyer_user_id, game_id) WHERE (status = ANY (ARRAY['created'::text, 'paid'::text, 'partially_refunded'::text, 'disputed'::text]))",
         "CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id)",
         "CREATE UNIQUE INDEX orders_stripe_charge_id_key ON public.orders USING btree (stripe_charge_id)",
         "CREATE UNIQUE INDEX orders_stripe_checkout_session_id_key ON public.orders USING btree (stripe_checkout_session_id)",
         "CREATE UNIQUE INDEX orders_stripe_payment_intent_id_key ON public.orders USING btree (stripe_payment_intent_id)",
         "CREATE INDEX orders_to_clear ON public.orders USING btree (paid_at) WHERE ((attribution = 'credited'::text) AND (cleared_at IS NULL) AND (status = ANY (ARRAY['paid'::text, 'partially_refunded'::text])))",
+        "CREATE INDEX orders_traces_kept ON public.orders USING btree (created_at) WHERE ((device_id IS NOT NULL) OR (ip_country IS NOT NULL) OR (card_fingerprint IS NOT NULL))",
         "CREATE INDEX orders_unpaid ON public.orders USING btree (created_at) WHERE (status = 'created'::text)",
         "CREATE INDEX orders_unsettled ON public.orders USING btree (unsettled_since) WHERE (unsettled_since IS NOT NULL)"
       ],
@@ -1928,7 +1934,8 @@
       ],
       "indexes": [
         "CREATE INDEX play_sessions_entitlement ON public.play_sessions USING btree (entitlement_id)",
-        "CREATE UNIQUE INDEX play_sessions_pkey ON public.play_sessions USING btree (session_id)"
+        "CREATE UNIQUE INDEX play_sessions_pkey ON public.play_sessions USING btree (session_id)",
+        "CREATE INDEX play_sessions_started ON public.play_sessions USING btree (started_at)"
       ],
       "triggers": [
         "CREATE TRIGGER play_sessions_grow BEFORE UPDATE ON public.play_sessions FOR EACH ROW EXECUTE FUNCTION play_sessions_grow()"
@@ -2268,6 +2275,20 @@
       ],
       "triggers": []
     },
+    "retention_periods": {
+      "columns": [
+        "what text not null",
+        "days int4 not null"
+      ],
+      "constraints": [
+        "retention_periods_days_check: CHECK ((days > 0))",
+        "retention_periods_pkey: PRIMARY KEY (what)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX retention_periods_pkey ON public.retention_periods USING btree (what)"
+      ],
+      "triggers": []
+    },
     "runtime_switches": {
       "columns": [
         "name text not null",
@@ -2471,6 +2492,7 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX stripe_events_pkey ON public.stripe_events USING btree (event_id)",
+        "CREATE INDEX stripe_events_processed ON public.stripe_events USING btree (processed_at) WHERE (processed_at IS NOT NULL)",
         "CREATE INDEX stripe_events_unprocessed ON public.stripe_events USING btree (received_at) WHERE (processed_at IS NULL)"
       ],
       "triggers": []
@@ -2848,9 +2870,15 @@
     "forget_account_cases(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=741195f4e902d5d5f3b106476ac210e2",
     "forget_closed_counts(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=374d9ace7f83c91c23695d6a72c817e6",
     "forget_closed_creator(uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=5bc8caf3872b4efdc0c80135f25d2fd6",
+    "forget_downloads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=91f6e9241cc6b44bbc50d9293ef608ef",
     "forget_email_notices(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=d466ef52ee95a43a6e19bb7b50167f3b",
+    "forget_gone_games(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=5881d821de6c338371b41a486f9a4d44",
     "forget_launch_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=61a07dee79a00ff624ff4f90c9604be2",
     "forget_leads(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=3216b3ab9b831e70f05d6015db3ac45f",
+    "forget_order_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f9c8417bcc87d7a8a53f75c9f3bd5dec",
+    "forget_order_traces(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=06ca61c4497d911088971a5275ec8aa1",
+    "forget_payment_messages(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=2e4ae0c15f284bbf42123b02e0e70c74",
+    "forget_play_sessions(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=4a38396f2212435c960e8c68ae6815a7",
     "forget_player(uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=26352640cde690ac0f2f564161586311",
     "forget_queue_items(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b3071be7f9e7915584aa3bb8848813b1",
     "forget_replies(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=47bb734fe5ad0f65bb3ef7ee432f1b08",
@@ -2916,7 +2944,7 @@
     "release_tokens_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=57eedc750f6c67ad72698f07942aeee3",
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
     "reopen_closed_creator(uuid,uuid,timestamp with time zone) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=69020b4445996f5e9e6db15a610dcd63",
-    "retention_days(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=9cb2bbd2b15792808c673319139dc369",
+    "retention_days(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=95489044d6c7f230923e5c0731d70872",
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
     "sale_events_number() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f6c71014de7088196b21171646987948",
@@ -3152,6 +3180,7 @@
     "sp_app SELECT releases",
     "sp_app SELECT reply_answers",
     "sp_app SELECT reply_drafts",
+    "sp_app SELECT retention_periods",
     "sp_app SELECT runtime_switches",
     "sp_app SELECT sale_events",
     "sp_app SELECT second_payments",
@@ -3418,6 +3447,7 @@
     "sp_definer DELETE reply_answers",
     "sp_definer DELETE sale_events",
     "sp_definer DELETE sign_in_codes",
+    "sp_definer DELETE stripe_events",
     "sp_definer DELETE support_threads",
     "sp_definer DELETE visit_totals",
     "sp_definer INSERT audit_log",
@@ -3461,8 +3491,10 @@
     "sp_definer SELECT refresh_tokens",
     "sp_definer SELECT refunds",
     "sp_definer SELECT reply_answers",
+    "sp_definer SELECT retention_periods",
     "sp_definer SELECT sale_events",
     "sp_definer SELECT sign_in_codes",
+    "sp_definer SELECT stripe_events",
     "sp_definer SELECT support_threads",
     "sp_definer SELECT terms_acceptances",
     "sp_definer SELECT users",
@@ -3476,11 +3508,18 @@
     "sp_definer UPDATE creators(invite_unlocked_at)",
     "sp_definer UPDATE creators(status)",
     "sp_definer UPDATE creators(user_id)",
+    "sp_definer UPDATE entitlements(earlier_minutes)",
     "sp_definer UPDATE inbound_replies(creator_id)",
     "sp_definer UPDATE inbound_replies(lead_id)",
     "sp_definer UPDATE leads(creator_id)",
     "sp_definer UPDATE notify_signups(ip_hmac)",
     "sp_definer UPDATE notify_signups(ip_key_version)",
+    "sp_definer UPDATE orders(card_fingerprint)",
+    "sp_definer UPDATE orders(device_id)",
+    "sp_definer UPDATE orders(ip_country)",
+    "sp_definer UPDATE orders(ip_hmac)",
+    "sp_definer UPDATE orders(ip_hmac_earlier)",
+    "sp_definer UPDATE orders(ip_key_version)",
     "sp_definer UPDATE referrals(corrected_at)",
     "sp_definer UPDATE referrals(correction_reason)",
     "sp_definer UPDATE referrals(referrer_creator_id)",

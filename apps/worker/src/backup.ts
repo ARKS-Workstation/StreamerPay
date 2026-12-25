@@ -4,6 +4,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { BACKUP_DAYS } from '@sp/config';
 import { postgresSsl } from '@sp/db';
 import type { ObjectStorage } from '@sp/integrations';
 import postgres from 'postgres';
@@ -31,7 +32,8 @@ export interface DumpManifest {
 /** The schemas whose tables are counted: ours and the job queue's. */
 const COUNTED_SCHEMAS = ['public', 'pgboss'];
 
-const stamp = (date: Date): string =>
+/** A time as the names of what is stored have it: `20261224T045300Z`. */
+export const stamp = (date: Date): string =>
   date
     .toISOString()
     .replace(/[-:]/g, '')
@@ -154,11 +156,22 @@ export async function dumpDatabase(options: {
     await options.storage.put(`${base}.json`, Buffer.from(JSON.stringify(manifest, null, 2)), {
       contentType: 'application/json',
     });
+    await dropOldDumps(options.storage, now);
     return manifest;
   } finally {
     await sql.end({ timeout: 5 });
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Deletes the dumps that would be older than a backup may be (Privacy Policy 20.3) before the next
+ * weekly one. Only a dump that was just finished calls it, so the latest is never among them.
+ */
+async function dropOldDumps(storage: ObjectStorage, now: Date): Promise<void> {
+  const oldest = `${DUMP_PREFIX}${stamp(new Date(now.getTime() - (BACKUP_DAYS - 7) * 86_400_000))}`;
+  for (const { key } of await storage.list(DUMP_PREFIX))
+    if (key < oldest) await storage.delete(key);
 }
 
 export interface DrillResult {

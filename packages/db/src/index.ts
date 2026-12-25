@@ -735,9 +735,15 @@ export { invitedBy, inviterWith, type Inviter } from './referrals';
 export {
   forgetAccountCases,
   forgetClosedCounts,
+  forgetDownloads,
   forgetEmailNotices,
+  forgetGoneGames,
   forgetLaunchSignups,
   forgetLeads,
+  forgetOrderNetworks,
+  forgetOrderTraces,
+  forgetPaymentMessages,
+  forgetPlaySessions,
   forgetQueueItems,
   forgetReplies,
   forgetSightings,
@@ -955,3 +961,9 @@ export {
   type PayoutResultContext,
 } from './payout-results';
 export { PAYOUT_ALERTS, payoutAlerts } from './payout-watch';
+export {
+  closeAgain,
+  closedAccounts,
+  type ClosedAccount,
+  type ClosedAgain,
+} from './closed-accounts';

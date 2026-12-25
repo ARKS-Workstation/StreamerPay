@@ -77,11 +77,11 @@ anything, so such a deploy fails without a half-applied migration.
 
 Private Spaces, each with access keys of its own, so that a key opens one bucket only.
 
-| Bucket     | Holds                                                    | Written by                                                       | Read by                                                                                                           |
-| ---------- | -------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| backups    | The weekly dumps                                         | the worker (`BACKUPS_*`)                                         | the worker                                                                                                        |
-| crash-logs | The logs that games send after a crash, for 90 days      | the games, through links that the api signs (`CRASH_LOGS_*`)     | nobody yet                                                                                                        |
-| builds     | Game builds and their signed manifests, under their hash | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
+| Bucket     | Holds                                                                     | Written by                                                       | Read by                                                                                                           |
+| ---------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| backups    | The weekly dumps for 90 days, and which accounts were closed in that time | the worker (`BACKUPS_*`)                                         | the worker                                                                                                        |
+| crash-logs | The logs that games send after a crash, for 90 days                       | the games, through links that the api signs (`CRASH_LOGS_*`)     | nobody yet                                                                                                        |
+| builds     | Game builds and their signed manifests, under their hash                  | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
 
 - The builds bucket has two keys. No service ever gets the one that may write (docs/secrets.md, "Game builds").
 - Give the builds bucket a lifecycle rule that aborts multipart uploads left unfinished for 7 days. `release-cli` clears away an upload that fails or is stopped, but not one whose computer lost power, and its parts cost money until they go.

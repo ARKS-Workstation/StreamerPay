@@ -40,3 +40,15 @@ export const forgetQueueItems = forget('forget_queue_items');
 export const forgetAccountCases = forget('forget_account_cases');
 /** The totals and milestones of closed accounts; the count is of accounts. */
 export const forgetClosedCounts = forget('forget_closed_counts');
+/** The hash of the network that an order came from, and not the order. */
+export const forgetOrderNetworks = forget('forget_order_networks');
+/** An order's device, the country of its network and the fingerprint of its card. */
+export const forgetOrderTraces = forget('forget_order_traces');
+/** What Stripe told us of payments, once it was handled. */
+export const forgetPaymentMessages = forget('forget_payment_messages');
+/** What somebody downloaded, and when. */
+export const forgetDownloads = forget('forget_downloads');
+/** Old play sessions, of which the number of minutes stays; `limit` licences at a time. */
+export const forgetPlaySessions = forget('forget_play_sessions');
+/** The devices, licence records, chapters and playtime of games that somebody no longer has. */
+export const forgetGoneGames = forget('forget_gone_games');

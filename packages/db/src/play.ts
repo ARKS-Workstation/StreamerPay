@@ -111,14 +111,20 @@ export async function endPlaySession(
   return session ? { status: 'ok', session } : { status: 'not_found' };
 }
 
-/** How many minutes a licence was played, on all its devices together. */
+/**
+ * How many minutes a licence was played, on all its devices together: those of its sessions, and as
+ * a number those of the sessions that are deleted by now (`forgetPlaySessions`).
+ */
 export async function playedMinutes(
   sql: postgres.Sql | postgres.TransactionSql,
   entitlementId: string,
 ): Promise<number> {
   const [total] = await sql<{ minutes: number }[]>`
-    SELECT ${minutesIn(sql, sql`range_agg(covered)`)} AS minutes
-    FROM play_sessions WHERE entitlement_id = ${entitlementId}
+    SELECT e.earlier_minutes + (
+      SELECT ${minutesIn(sql, sql`range_agg(covered)`)} FROM play_sessions
+      WHERE entitlement_id = e.id
+    ) AS minutes
+    FROM entitlements e WHERE e.id = ${entitlementId}
   `;
   return total?.minutes ?? 0;
 }

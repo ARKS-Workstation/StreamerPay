@@ -135,7 +135,12 @@ export {
   type YouTubeMonitoringEnvironment,
 } from './environment';
 export { YOUTUBE_ALERT_UNITS, YOUTUBE_DAILY_UNITS, YOUTUBE_MONITORING_UNITS } from './youtube';
-export { CLOSED_ACCOUNT_DAYS, RETENTION_DAYS, YOUTUBE_REFRESH_DAYS } from './retention';
+export {
+  BACKUP_DAYS,
+  CLOSED_ACCOUNT_DAYS,
+  RETENTION_DAYS,
+  YOUTUBE_REFRESH_DAYS,
+} from './retention';
 export { SHORT_MAX_SECONDS } from './youtube';
 export { BUILDS_AT_CDN } from './game-api';
 export { DOWNLOADS_PER_LICENCE } from './rate-limits';

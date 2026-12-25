@@ -33,6 +33,7 @@ import postgres from 'postgres';
 import { activationCheckJob } from './activation';
 import { weeklyDumpJob } from './backup';
 import { clearingJob } from './clearing';
+import { closedAccountsJob } from './closed-accounts';
 import {
   accountCasesJob,
   founderDigestJob,
@@ -222,6 +223,7 @@ await registerJobs(
     variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
+    ...(backupTarget ? [closedAccountsJob(sql, backupTarget)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({

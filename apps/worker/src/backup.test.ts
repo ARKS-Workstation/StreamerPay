@@ -73,6 +73,26 @@ describe('weekly dump and restore drill (plan 3.9, M0 exit)', () => {
     expect(left?.n).toBe(0);
   }, 120_000);
 
+  it('deletes the dumps that would be too old before the next one, and nothing else', async () => {
+    const storage = localDirectoryStorage(join(dir, 'old'));
+    const dump = (now: Date) => dumpDatabase({ databaseUrl: db.url, storage, pgBin, now });
+    const names = async () => (await storage.list('')).map(({ key }) => key);
+    for (const name of ['20270101T022300Z', '20270912T022259Z', '20270912T022300Z']) {
+      await storage.put(`dumps/${name}.dump`, Buffer.from('x'));
+      await storage.put(`dumps/${name}.json`, Buffer.from('{}'));
+    }
+    await storage.put('closed/20270101T000000Z-x.json', Buffer.from('{}'));
+    // 83 days after the last two, and so 90 days when the next dump comes.
+    await dump(new Date('2027-12-04T02:23:00Z'));
+    expect(await names()).toEqual([
+      'closed/20270101T000000Z-x.json',
+      ...['20270912T022300Z', '20271204T022300Z'].flatMap((name) => [
+        `dumps/${name}.dump`,
+        `dumps/${name}.json`,
+      ]),
+    ]);
+  }, 120_000);
+
   it('restores the latest dump, and fails when a count differs', async () => {
     const storage = localDirectoryStorage(join(dir, 'tampered'));
     await dumpDatabase({

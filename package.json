@@ -23,6 +23,7 @@
     "console:invite": "pnpm --filter @sp/db console:invite",
     "db:dump": "pnpm --filter @sp/worker db:dump",
     "db:restore-drill": "pnpm --filter @sp/worker restore-drill",
+    "db:close-again": "pnpm --filter @sp/worker close-again",
     "infra:check": "tsx tools/infra-check/src/cli.ts",
     "leads:import": "tsx tools/leads-import/src/cli.ts",
     "leads:import-replies": "tsx tools/leads-import/src/replies-cli.ts",

@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { CLOSED_ACCOUNT_DAYS, RETENTION_DAYS, YOUTUBE_REFRESH_DAYS } from './retention';
+import { DEVICE_CODE_RETENTION_HOURS } from './game-api';
+import {
+  BACKUP_DAYS,
+  CLOSED_ACCOUNT_DAYS,
+  RETENTION_DAYS,
+  YOUTUBE_REFRESH_DAYS,
+} from './retention';
 
 const legal = (name: string) =>
   readFileSync(
@@ -29,9 +35,9 @@ const rows = policy.split(/^## /m).flatMap((section) =>
 const clause = (text: string, number: string) =>
   text.split('\n').find((line) => line.startsWith(`**${number}** `)) ?? '';
 
-/** A period as the policy writes it: a year is 12 months, and all else is counted in days. */
-const inWords = (days: number) =>
-  days % 365 === 0 ? `${(days / 365) * 12} months` : `${days} days`;
+/** A period as the policy writes it: in days, but for those that it counts in months. */
+const MONTHS: Readonly<Record<number, number>> = { 365: 12, 393: 13, 730: 24 };
+const inWords = (days: number) => (MONTHS[days] ? `${MONTHS[days]} months` : `${days} days`);
 
 type Promise =
   /** A row of a table: its section, how it starts, and words of its last cell. */
@@ -83,6 +89,22 @@ const PROMISED: Record<keyof typeof RETENTION_DAYS, readonly Promise[]> = {
   queueItems: [['privacy', '20.8', 'stays with its evidence for {} after the decision']],
   accountCases: [['privacy', '20.8', 'stays with its evidence for {} after the decision']],
   closedCounts: [['privacy', '20.6', 'When a Creator account closes, we keep both for {}.']],
+  orderNetworks: [[8, 'A keyed hash of your IP address, at checkout', '{} after the Order']],
+  orderTraces: [
+    [8, 'A hash of your device ID, at checkout', '{} after the Order'],
+    [8, 'The country your IP address points to, at checkout', '{} after the Order'],
+    [8, 'Card fingerprint', '{} after the Order'],
+  ],
+  paymentMessages: [[8, 'Payment messages from Stripe', '{} after we handle the message']],
+  downloads: [[8, 'Your downloads', '{} after the download']],
+  playSessions: [[9, 'Play sessions', '{} after the session. After that we keep only your total']],
+  goneGames: [
+    [9, 'Install ID', '{} after you no longer have it'],
+    [9, 'Your devices', '{} after you no longer have it'],
+    [9, 'Licence records', '{} after you no longer have it'],
+    [9, 'In a Creator copy only: chapters', '{} after you no longer have it'],
+    [9, 'Play sessions', 'and {} after you no longer have it'],
+  ],
 };
 
 describe('how long things are kept (plan 10.6, 17.2, P20)', () => {
@@ -120,6 +142,18 @@ describe('how long things are kept (plan 10.6, 17.2, P20)', () => {
     expect(clause(policy, '23.1')).toContain('We finish deleting within 30 days');
     expect(clause(policy, '23.1')).toContain('We delete it within 30 days after that');
     expect(CLOSED_ACCOUNT_DAYS).toBeLessThanOrEqual(27);
+  });
+
+  it('forgets an activation long before the policy says so', () => {
+    const [row] = rows.filter(
+      ({ section, data }) => section === 9 && data.startsWith('Activation'),
+    );
+    expect(row?.kept).toBe('30 days after the code expires');
+    expect(DEVICE_CODE_RETENTION_HOURS / 24).toBeLessThan(30);
+  });
+
+  it('keeps a backup for no longer than the policy says', () => {
+    expect(clause(policy, '20.3')).toContain(`can stay in a backup for up to ${BACKUP_DAYS} days`);
   });
 
   it('leaves YouTube more than a week to answer before its data goes', () => {

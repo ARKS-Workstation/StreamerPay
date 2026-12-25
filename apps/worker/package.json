@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "db:dump": "tsx src/cli/dump.ts",
     "restore-drill": "tsx src/cli/restore-drill.ts",
+    "close-again": "tsx src/cli/close-again.ts",
     "render-check": "node dist/render-check.js"
   },
   "devDependencies": {

@@ -102,6 +102,8 @@ Each clears itself when its condition is gone; a new one alerts again. The keys:
 Managed backups and point-in-time restore, plus the weekly dump. Test a restore with
 `pnpm db:restore-drill` (docs/db.md); log each drill here.
 
+To restore one, follow docs/db.md, "Restoring a backup". The worker stays off meanwhile.
+
 ## Vendor contacts
 
 | Vendor           | For                              | Account owner       | Support                                 |

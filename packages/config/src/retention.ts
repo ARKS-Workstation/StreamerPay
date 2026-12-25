@@ -1,8 +1,11 @@
+/** 13 months, at the shortest that they can be. */
+const MONTHS_13 = 393;
+
 /**
  * How long we keep what we store, in days (plan 10.2, 10.6, 17.2, P20). The Privacy Policy promises
  * each of these (`content/legal/privacy.md`), and `retention.test.ts` compares the two: a period
- * changes in both, or in neither. Those that a database function holds to are in `retention_days()`
- * too (migration 0101), which a test in @sp/db compares with these.
+ * changes in both, or in neither. Those that a database function holds to are rows of
+ * `retention_periods` too (migration 0210), which a test in @sp/db compares with these.
  */
 export const RETENTION_DAYS = {
   /** Each visit through a streamer's link. How many there were is kept (`visit_totals`). */
@@ -39,6 +42,18 @@ export const RETENTION_DAYS = {
   accountCases: 730,
   /** The totals and milestones of a streamer's account that was closed. */
   closedCounts: 730,
+  /** The hash of the network that an order came from. */
+  orderNetworks: 90,
+  /** An order's device, the country of its network, and the fingerprint of its card. */
+  orderTraces: MONTHS_13,
+  /** What Stripe told us of a payment, once it was handled. */
+  paymentMessages: 90,
+  /** What somebody downloaded, and when. */
+  downloads: MONTHS_13,
+  /** A play session with its minutes. How many there were is kept while they have the game. */
+  playSessions: MONTHS_13,
+  /** The devices, licence records, chapters and playtime of a game that somebody no longer has. */
+  goneGames: 30,
 } as const;
 
 /**
@@ -48,6 +63,9 @@ export const RETENTION_DAYS = {
  * the job that deletes them may miss a day.
  */
 export const CLOSED_ACCOUNT_DAYS = 25;
+
+/** How long a backup can still hold what was deleted since it was taken (policy 20.3). */
+export const BACKUP_DAYS = 90;
 
 /** At this age YouTube is asked again, which leaves more than a week to get an answer. */
 export const YOUTUBE_REFRESH_DAYS = 20;

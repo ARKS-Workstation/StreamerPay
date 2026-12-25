@@ -11,6 +11,7 @@ import {
   watchYouTubeChannel,
   type VideoFacts,
 } from '@sp/db';
+import { seedOrder } from '@sp/db/fixtures';
 import { createLogger } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -229,6 +230,60 @@ describe('the retention job', () => {
     const again = await run();
     expect(again).toContain('"unfinished sign-ups":0');
     expect(again).toContain('"leads":0,"replies":0');
+  });
+
+  it('keeps of an old order what the books need, and of the game how long it was played', async () => {
+    const [device, network] = ['d1'.repeat(32), 'e2'.repeat(32)] as const;
+    const [session, install] = [randomUUID(), randomUUID()];
+    const order = await seedOrder(db.sql, {
+      ...{ at: days(-400), deviceHash: device, cardFingerprint: 'fpOfTheirCard' },
+      ip: [{ hash: network, keyVersion: 1 }],
+    });
+    const { orderId, entitlementId, buyerUserId } = order;
+    await db.sql`UPDATE orders SET ip_country = 'SE' WHERE id = ${orderId}`;
+    await db.sql.begin(async (tx) => {
+      // Its sale was posted, so nothing more comes of the payment.
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        INSERT INTO ledger_entry_groups (idempotency_key, kind, order_id)
+        VALUES (${`sale:${orderId}`}, 'sale', ${orderId})
+      `;
+    });
+    await db.sql`
+      INSERT INTO stripe_events (event_id, type, payload, received_at, processed_at)
+      VALUES ('evt_theirs', 'checkout.session.completed', '{"name":"Maya Lind"}', ${days(-400)}, ${days(-400)})
+    `;
+    await db.sql`
+      INSERT INTO play_sessions
+        (session_id, entitlement_id, install_id, version, platform, started_at, ended_at, covered)
+      VALUES (${session}, ${entitlementId}, ${install}, '1.0.0', 'windows', ${days(-399)}, ${days(-399)},
+              '{[29000000,29000045)}')
+    `;
+    const words = [device, network, 'fpOfTheirCard', 'evt_theirs', 'Maya Lind', session, install];
+    expect(await tablesHolding(db.sql, words)).toHaveLength(3);
+    const log = await run();
+    for (const gone of [
+      ...['"networks of orders":1', '"devices, countries and cards of orders":1'],
+      ...['"messages from Stripe":1', '"play sessions":1', '"games that are gone":0'],
+    ]) {
+      expect(log).toContain(gone);
+    }
+    expect(log).not.toMatch(/d1d1|e2e2|fpOf|evt_|Maya/);
+    expect(await tablesHolding(db.sql, words)).toEqual([]);
+    const [kept] = await db.sql`
+      SELECT o.total_cents IS NOT NULL AS paid, o.buyer_user_id AS buyer, e.earlier_minutes AS minutes
+      FROM orders o JOIN entitlements e ON e.order_id = o.id WHERE o.id = ${orderId}
+    `;
+    expect(kept).toEqual({ paid: true, buyer: buyerUserId, minutes: 45 });
+
+    // Once the game is gone, that goes too, a month later.
+    const gone = (at: Date) => db.sql`
+      UPDATE entitlements SET status = 'revoked', revoked_at = ${at} WHERE id = ${entitlementId}
+    `;
+    await gone(days(-30 + MINUTE));
+    expect(await run()).toContain('"games that are gone":0');
+    await gone(days(-30 - MINUTE));
+    expect(await run()).toContain('"games that are gone":1');
   });
 
   it('has nothing to add for what Twitch and YouTube tell us about other games', () => {

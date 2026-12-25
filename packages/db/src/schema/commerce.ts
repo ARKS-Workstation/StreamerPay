@@ -227,6 +227,8 @@ export const entitlements = pgTable('entitlements', {
     .default('active'),
   createdAt: at('created_at').notNull().defaultNow(),
   revokedAt: at('revoked_at'),
+  /** 0210: minutes played in the sessions that are deleted by now. */
+  earlierMinutes: integer('earlier_minutes').notNull().default(0),
 });
 
 export const refunds = pgTable('refunds', {

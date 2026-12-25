@@ -9,9 +9,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   forgetAccountCases,
   forgetClosedCounts,
+  forgetDownloads,
   forgetEmailNotices,
+  forgetGoneGames,
   forgetLaunchSignups,
   forgetLeads,
+  forgetOrderNetworks,
+  forgetOrderTraces,
+  forgetPaymentMessages,
+  forgetPlaySessions,
   forgetQueueItems,
   forgetReplies,
   forgetSightings,
@@ -99,20 +105,22 @@ describe('forgetting what was kept long enough', () => {
     return row?.id ?? '';
   };
 
-  it('holds to the periods of the configuration', async () => {
-    const held = Object.entries(RETENTION_DAYS).filter(([name]) =>
-      [
-        ...['sightings', 'unconfirmedSignups', 'launchSignups', 'signupNetworks', 'leads'],
-        ...['replies', 'notices', 'queueItems', 'accountCases', 'closedCounts'],
-      ].includes(name),
-    );
-    expect(held).toHaveLength(10);
-    for (const [name, days] of held) {
-      const [row] = await db.sql`SELECT retention_days(${name}) AS days`;
-      expect([name, row?.days]).toEqual([name, days]);
-    }
+  it('holds to the periods of the configuration, each function to one', async () => {
+    const held = await db.sql<{ what: keyof typeof RETENTION_DAYS; days: number }[]>`
+      SELECT what, retention_days(what) AS days FROM retention_periods ORDER BY what
+    `;
+    for (const { what, days } of held) expect([what, days]).toEqual([what, RETENTION_DAYS[what]]);
+    const asked = await db.sql<{ what: string }[]>`
+      SELECT DISTINCT (regexp_match(prosrc, 'PERFORM check_period_over\\(''(\\w+)'''))[1] AS what
+      FROM pg_proc WHERE proname LIKE 'forget%' AND prosrc LIKE '%check_period_over(%' ORDER BY 1
+    `;
+    expect(asked.length).toBeGreaterThan(15);
+    expect(held.map(({ what }) => what)).toEqual(asked.map(({ what }) => what));
     const [none] = await db.sql`SELECT retention_days('anything else') AS days`;
     expect(none).toEqual({ days: null });
+    // The application can read them, and that is all.
+    await expect(app`UPDATE retention_periods SET days = 1`).rejects.toThrow('permission denied');
+    await expect(app`DELETE FROM retention_periods`).rejects.toThrow('permission denied');
   });
 
   it('refuses to forget what is younger than its period, whatever it is asked', async () => {
@@ -127,6 +135,12 @@ describe('forgetting what was kept long enough', () => {
       [forgetQueueItems, RETENTION_DAYS.queueItems],
       [forgetAccountCases, RETENTION_DAYS.accountCases],
       [forgetClosedCounts, RETENTION_DAYS.closedCounts],
+      [forgetOrderNetworks, RETENTION_DAYS.orderNetworks],
+      [forgetOrderTraces, RETENTION_DAYS.orderTraces],
+      [forgetPaymentMessages, RETENTION_DAYS.paymentMessages],
+      [forgetDownloads, RETENTION_DAYS.downloads],
+      [forgetPlaySessions, RETENTION_DAYS.playSessions],
+      [forgetGoneGames, RETENTION_DAYS.goneGames],
     ] as const;
     for (const [forget, days] of functions) {
       // This is held against the database's own clock, with a day to spare for another one.
@@ -143,7 +157,8 @@ describe('forgetting what was kept long enough', () => {
       ...['leads', 'messages', 'inbound_replies', 'reply_answers', 'notify_signups', 'users'],
       ...['account_sightings', 'founder_queue_items', 'email_harm', 'funnel_events', 'creators'],
       ...['visit_totals', 'creator_closures', 'terms_acceptances', 'audit_log', 'account_notices'],
-      'account_cases',
+      ...['account_cases', 'orders', 'stripe_events', 'downloads', 'play_sessions', 'game_events'],
+      ...['licence_tokens', 'entitlements'],
     ];
     for (const table of tables) {
       await expect(app`DELETE FROM ${app(table)}`, table).rejects.toThrow('permission denied');

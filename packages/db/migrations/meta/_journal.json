@@ -680,6 +680,13 @@
       "when": 1798092000000,
       "tag": "0192_payout_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1798291000000,
+      "tag": "0210_buyers_forgotten",
+      "breakpoints": true
     }
   ]
 }

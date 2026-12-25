@@ -373,3 +373,9 @@ export const youtubeQuota = pgTable('youtube_quota', {
   units: integer('units').notNull(),
   refusedAt: at('refused_at'),
 });
+
+/** The periods that the functions which delete things hold to, by their names in @sp/config (0210). */
+export const retentionPeriods = pgTable('retention_periods', {
+  what: text('what').primaryKey(),
+  days: integer('days').notNull(),
+});
