@@ -439,3 +439,17 @@ export { refundEligibility, type RefundEligibility, type RefundOrder } from './r
 export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';
 export { differentBuyers, sameBuyer, type BuyerTraits } from './buyers';
 export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';
+export {
+  isSupportTopic,
+  newSupportReference,
+  SUPPORT_AUTHORS,
+  SUPPORT_MESSAGE_MAX,
+  SUPPORT_STARTS,
+  SUPPORT_TOPIC_NAMES,
+  SUPPORT_TOPICS,
+  supportReferenceIn,
+  supportSubject,
+  type SupportAuthor,
+  type SupportStart,
+  type SupportTopic,
+} from './support';

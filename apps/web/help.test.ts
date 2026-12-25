@@ -341,6 +341,19 @@ describe('the search of the help pages (design 7.3)', () => {
     }
   });
 
+  it('leaves out what is far behind the best, and shows the line that fits', () => {
+    // "Steam" alone is in what people look for keys by.
+    expect(found('steam deck')).toEqual(['system-requirements#mac-linux-consoles-and-phones']);
+    const [stolen] = searchHelp('stolen laptop');
+    expect(stolen?.excerpt).toBe('Lost or stolen: remove it as soon as you can.');
+    // A line that is too long ends at a word.
+    const limits = searchHelp('keeps crashing').find((one) => one.title === 'Past the limits');
+    expect(limits?.excerpt).toMatch(
+      /^You find both behind Request refund: The game doesn’t work, .* \w+…$/,
+    );
+    expect(limits?.excerpt.length).toBeGreaterThan(HELP_SEARCH.excerpt - 20);
+  });
+
   it('finds nothing for words that no page has, or that every question has', () => {
     for (const query of [
       '',

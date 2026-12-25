@@ -865,3 +865,27 @@ export {
 export { accountEmail } from './accounts';
 export { copyOf, type Copy } from './library';
 export { listGameNeeds, type GameNeeds } from './games';
+export {
+  countSupportMessages,
+  forgetSupport,
+  getSupportThread,
+  sendSupportRequest,
+  supportGames,
+  supportMessages,
+  supportWaiting,
+  type SupportGame,
+  type SupportMessage,
+  type SupportRequest,
+  type SupportSent,
+  type SupportThread,
+  type SupportWords,
+} from './support';
+export { SUPPORT_TEMPLATE_ID, supportMail, type SupportMail } from './support-answers';
+export {
+  copyDetails,
+  copyDetailSections,
+  type CopyDetails,
+  type CrashLogReader,
+} from './copy-details';
+export { refundOrder } from './refund-order';
+export { readUpTo } from './founder-queue';

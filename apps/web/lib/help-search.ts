@@ -149,10 +149,9 @@ export function searchHelp(query: string, pages: readonly HelpPage[] = helpPages
   });
   const scored = entries.map((entry) => {
     const worth = words.map((word, at) => worthOf(word, entry) * (weights[at] ?? 0));
-    const found = worth.filter((value) => value > 0).length;
-    const total = worth.reduce((sum, value) => sum + value, 0);
-    const phrase = longestPhrase(asked, entry) * IN_PHRASE;
-    return { entry, score: total * (found / words.length) + (found > 0 ? phrase : 0) };
+    const share = worth.filter((value) => value > 0).length / words.length;
+    const total = worth.reduce((sum, value) => sum + value, 0) * share;
+    return { entry, score: total > 0 ? total + longestPhrase(asked, entry) * IN_PHRASE : 0 };
   });
   const best = Math.max(...scored.map(({ score }) => score));
   if (best === 0) return [];
