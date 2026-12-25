@@ -225,14 +225,10 @@ interface KindDefinition<E extends object> {
   /**
    * How far `detail` had got when it was read, as a word that is another once there is more: for a
    * conversation that can go on while its item is open. A decision made on less is refused, so
-   * nobody closes or answers what they have not read. `lock` holds the subject as it is for the
-   * decision's transaction.
+   * nobody closes or answers what they have not read. Whatever adds to it locks the open item
+   * first, as a decision does.
    */
-  readUpTo?: (
-    sql: postgres.Sql | postgres.TransactionSql,
-    subjectId: string,
-    options: { lock: boolean },
-  ) => Promise<string>;
+  readUpTo?: (sql: postgres.Sql | postgres.TransactionSql, subjectId: string) => Promise<string>;
   /** Founders are told at once, not at the weekly review. */
   urgent?: (evidence: E) => boolean;
   rule?: QueueRule<E>;

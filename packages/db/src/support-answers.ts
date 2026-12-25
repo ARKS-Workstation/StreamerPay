@@ -465,15 +465,8 @@ export async function closeSupport(tx: postgres.TransactionSql, threadId: string
 }
 
 /** How much of a conversation there is to have read, as a founder decides about it. */
-export async function supportReadUpTo(
-  sql: Sql,
-  threadId: string,
-  { lock }: { lock: boolean },
-): Promise<string> {
-  if (!isUuid(threadId)) return '';
-  if (lock) await sql`SELECT 1 FROM support_threads WHERE id = ${threadId} FOR UPDATE`;
-  return String(await countSupportMessages(sql, threadId));
-}
+export const supportReadUpTo = async (sql: Sql, threadId: string): Promise<string> =>
+  isUuid(threadId) ? String(await countSupportMessages(sql, threadId)) : '';
 
 /** An answer as the send job renders it, with what it answers. */
 export interface SupportMail extends Letter {

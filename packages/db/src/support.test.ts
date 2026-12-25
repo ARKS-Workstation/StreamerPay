@@ -464,6 +464,11 @@ describe('buyer support (M2.28)', () => {
         ...{ subject: `The game doesn’t work (#${thread.reference})`, signature: 'Ada' },
         ...{ text: 'Try the newest version.', answers: 'It stops at the menu.' },
       });
+      // What the buyer wrote is no email of ours.
+      const [theirs] = await db.sql<{ id: string }[]>`
+        SELECT id FROM support_messages WHERE thread_id = ${thread.threadId} AND author = 'buyer'
+      `;
+      expect(await supportMail(app, sealing, theirs?.id ?? '')).toBeNull();
       expect(await getSupportThread(app, thread.threadId)).toMatchObject({
         ...{ status: 'answered', waitingSince: null },
       });

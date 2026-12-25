@@ -130,7 +130,7 @@ export const readUpTo = async (
   item: Pick<QueueItem, 'kind' | 'subject'>,
   kinds: QueueKinds = QUEUE_KINDS,
 ): Promise<string | null> =>
-  (await kinds[item.kind].readUpTo?.(sql, splitSubject(item.subject)[1], { lock: false })) ?? null;
+  (await kinds[item.kind].readUpTo?.(sql, splitSubject(item.subject)[1])) ?? null;
 
 /**
  * What a founder starts the email from that a decision on this item sends (`QueueDecision.letter`),
@@ -345,7 +345,7 @@ export async function decideQueueItem(
       }
       const { readUpTo } = kinds[item.kind];
       if (readUpTo && input.readUpTo !== undefined) {
-        const there = await readUpTo(tx, splitSubject(item.subject)[1], { lock: true });
+        const there = await readUpTo(tx, splitSubject(item.subject)[1]);
         if (there !== input.readUpTo) {
           throw new QueueError('more_to_read', 'there is more to read than the founder had seen');
         }

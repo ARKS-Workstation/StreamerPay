@@ -203,7 +203,10 @@ export async function writeSupportMessage(
   return written.count > 0 ? id : null;
 }
 
-/** Holds the open item of a conversation, if it has one: the first of the two locks. */
+/**
+ * Holds the open item of a conversation, if it has one, before the conversation itself: so a message
+ * and a founder's decision on what was there before it take turns (`QueueKind.readUpTo`).
+ */
 const lockOpenItem = (tx: postgres.TransactionSql, threadId: string) => tx`
   SELECT id FROM founder_queue_items
   WHERE kind = 'support' AND subject = ${`support_thread:${threadId}`} AND status = 'open'
