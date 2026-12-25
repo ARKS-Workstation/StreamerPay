@@ -25,6 +25,7 @@ import {
   type DuePlaytestMail,
   type PlaytestNews,
 } from './playtest-mail';
+import { blockAddress } from './provider-events';
 import type { MessageCancelReason } from './schema/messages';
 import { e3Outlook } from './sequence';
 import { atOnce, seedCreator, useMigratedDatabase } from './test-helpers';
@@ -110,7 +111,7 @@ describe('telling people of a playtest', () => {
   const NOBODY = { invite: [], moved: [], over: [] };
 
   /** Queues what is due as the worker does. */
-  const queued = (mail: DuePlaytestMail, news: PlaytestNews = 'invite') =>
+  const queued = (mail: DuePlaytestMail, news: PlaytestNews = 'invite', now = NOW) =>
     sql.begin(async (tx) => {
       const { id: messageId } = await queueMessage(
         tx,
@@ -122,6 +123,7 @@ describe('telling people of a playtest', () => {
           idempotencyKey: `playtest:${mail.copyId}:${mail.before + 1}`,
           creatorId: mail.creatorId,
           requestId: 'test',
+          now,
         },
       );
       await notePlaytestMail(tx, { messageId, ...mail });
@@ -133,7 +135,7 @@ describe('telling people of a playtest', () => {
   const goes = async (news: PlaytestNews, outcome: 'sent' | MessageCancelReason, now = NOW) => {
     const [mail] = await due(news, now);
     if (!mail) throw new Error(`no ${news} is due`);
-    const id = await queued(mail, news);
+    const id = await queued(mail, news, now);
     if (outcome === 'sent') await send(id, now);
     else await sql.begin((tx) => cancelMessage(tx, id, outcome, now));
     return id;
@@ -328,13 +330,77 @@ describe('telling people of a playtest', () => {
       const { creatorId } = await creator();
       await open(days(21));
       await told();
-      for (const reason of ['unsubscribed', 'opted_out', 'bounce', 'complaint'] as const) {
+      for (const reason of ['unsubscribed', 'opted_out', 'complaint'] as const) {
         await goes('invite', reason);
         expect(await turns()).toEqual(NOBODY);
         const { playtestEndsAt } = (await listGameCopies(sql))[0] ?? {};
         await open(new Date((playtestEndsAt ?? NOW).getTime() + 86_400_000));
         expect(await turns()).toEqual({ ...NOBODY, invite: [creatorId] });
       }
+    });
+
+    it('that bounced: once mail reaches them again, at a new address or at the same', async () => {
+      const [moves, writes] = [await creator(), await creator()];
+      const key = async ({ userId }: { userId: string }) => {
+        const [user] = await db.sql<{ key: string }[]>`
+          SELECT email_normalized AS key FROM users WHERE id = ${userId}
+        `;
+        return user?.key ?? '';
+      };
+      await open(days(21));
+      await told();
+      const mails = await due('invite');
+      expect(mails).toHaveLength(2);
+      for (const mail of mails) {
+        const id = await queued(mail);
+        await send(id);
+        await db.sql`UPDATE messages SET provider_id = ${`re_${id}`} WHERE id = ${id}`;
+        await db.sql`
+          INSERT INTO email_harm (provider_id, reason, at) VALUES (${`re_${id}`}, 'bounce', ${NOW})
+        `;
+      }
+      for (const who of [moves, writes]) {
+        const block = { address: await key(who), reason: 'bounce', source: 'test' } as const;
+        await sql.begin((tx) => blockAddress(tx, { ...block, now: NOW }));
+      }
+      // It went, and they have not heard. The next one finds the address blocked, and that is all.
+      for (const mail of await due('invite')) {
+        const id = await queued(mail);
+        await sql.begin((tx) => cancelMessage(tx, id, 'bounce', NOW));
+      }
+      expect(await turns(days(1))).toEqual(NOBODY);
+      expect(await playtestReach(sql, NOW)).toMatchObject([{ creators: 0 }]);
+
+      await db.sql`
+        UPDATE users SET email = 'new.kai@example.com', email_normalized = 'new.kai@example.com'
+        WHERE id = ${moves.userId}
+      `;
+      expect(await turns(days(1))).toEqual({ ...NOBODY, invite: [moves.creatorId] });
+      expect(await due('invite', days(1))).toMatchObject([{ email: 'new.kai@example.com' }]);
+      await db.sql`DELETE FROM suppressions WHERE email_normalized = ${await key(writes)}`;
+      expect((await turns(days(1))).invite).toHaveLength(2);
+      await goes('invite', 'sent', days(1));
+      await goes('invite', 'sent', days(1));
+      expect(await turns(days(1))).toEqual(NOBODY);
+    });
+
+    it('that they had about a copy that a suspension ended: the next copy brings no second one', async () => {
+      const { creatorId } = await creator();
+      await open(days(21));
+      await told();
+      const first = await goes('invite', 'sent');
+      await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${creatorId}`;
+      expect((await syncFreeCopies(sql, days(1))).ended.playtest).toBe(1);
+      await db.sql`UPDATE creators SET status = 'active' WHERE id = ${creatorId}`;
+      expect((await syncFreeCopies(sql, days(2))).given.playtest).toBe(1);
+      expect(await turns(days(2))).toEqual(NOBODY);
+      // They hear of a new end against the one that they were told, and only once.
+      await open(days(28), days(3));
+      expect(await turns(days(3))).toEqual({ ...NOBODY, moved: [creatorId] });
+      const moved = await goes('moved', 'sent', days(3));
+      expect(moved).not.toBe(first);
+      expect(await playtestMail(sql, moved, days(3))).toMatchObject({ state: 'runs' });
+      expect(await turns(days(3))).toEqual(NOBODY);
     });
 
     it('that a pause held back: once the pause is over, if the playtest still runs', async () => {
@@ -415,6 +481,7 @@ describe('telling people of a playtest', () => {
     // Word that it is over holds until the next one opens.
     await db.sql`UPDATE creators SET tier = 'full' WHERE id = ${creatorId}`;
     await syncFreeCopies(sql, NOW);
+    await sql.begin((tx) => cancelMessage(tx, id, 'overtaken', NOW));
     await goes('invite', 'sent');
     await endPlaytest(sql, 'horror', by(days(2)));
     const [last] = await due('over', days(2));

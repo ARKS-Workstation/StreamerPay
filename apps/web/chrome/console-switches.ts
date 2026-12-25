@@ -28,8 +28,9 @@ export function switchCopy(name: string): SwitchCopy {
     },
     lead_waves: {
       label: 'Lead waves',
-      running: 'Scheduled lead emails go out in waves.',
-      pausing: 'No lead wave goes out until it resumes. Replies and sign-ins still work.',
+      running: 'Emails to leads, about launches and about playtests go out.',
+      pausing:
+        'No lead wave, launch email or playtest email goes out until it resumes, also none that waits already. Replies and sign-ins still work.',
     },
     agent_nudges: {
       label: 'Agent nudges',

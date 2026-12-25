@@ -1,5 +1,6 @@
 import type postgres from 'postgres';
 
+import { simplifiedAddress } from './accounts';
 import type { GamePicture } from './games';
 import { MAY_HAVE_ARRIVED } from './nudges';
 
@@ -29,15 +30,29 @@ const toldAndRuns = (sql: Sql, now: Date) => sql`
   g.status = 'playtest' AND g.playtest_ends_at > ${now} AND g.playtest_told_at IS NOT NULL
 `;
 
-/** That an email `m` reached its creator, or may have. */
+/** That an email `m` reached its creator, or may have: it went, and did not bounce. */
 const heard = (sql: Sql) => sql`
-  (m.sent_at IS NOT NULL OR m.cancel_reason = ANY (${MAY_HAVE_ARRIVED}::text[]))
+  ((m.sent_at IS NOT NULL OR m.cancel_reason = ANY (${MAY_HAVE_ARRIVED}::text[]))
+   AND NOT EXISTS (
+     SELECT FROM email_harm h WHERE h.provider_id = m.provider_id AND h.reason = 'bounce'))
+`;
+
+/**
+ * The emails `m` about this playtest of the game `g` to the owner of a copy `e`, noted as `p`: about any
+ * copy they had, since a suspension that is over gives them another one. This playtest is the one that
+ * was told of last, give or take what the clocks of the site and of the worker differ by.
+ */
+const theirMails = (sql: Sql) => sql`
+  FROM playtest_mails p
+  JOIN messages m ON m.id = p.message_id
+    AND m.created_at > g.playtest_told_at - interval '5 minutes'
+  JOIN entitlements had ON had.id = p.entitlement_id
+    AND had.user_id = e.user_id AND had.game_id = g.id AND had.kind = 'playtest'
 `;
 
 /** The end of the playtest that the owner of a copy was told last; null when they were told none. */
-const lastHeard = (sql: Sql, copyId: postgres.PendingQuery<postgres.Row[]>) => sql`
-  (SELECT p.ends_at FROM playtest_mails p JOIN messages m ON m.id = p.message_id
-   WHERE p.entitlement_id = ${copyId} AND ${heard(sql)}
+const lastHeard = (sql: Sql) => sql`
+  (SELECT p.ends_at ${theirMails(sql)} WHERE ${heard(sql)}
    ORDER BY m.created_at DESC, m.id DESC LIMIT 1)
 `;
 
@@ -50,7 +65,7 @@ export interface DuePlaytestMail {
   gameId: string;
   /** The end to tell them. */
   endsAt: Date;
-  /** How many emails there were about this copy before. */
+  /** How many emails they had about this playtest before. */
   before: number;
 }
 
@@ -63,7 +78,8 @@ export interface DuePlaytestInput {
 /**
  * Who has to hear `news`, as a FROM and WHERE: nobody who has an email about their copy on its way,
  * nor who was found to get none (an unsubscribe, a switch turned off, a bounce) since the end was set
- * to what it is. A creator who had paused our emails gets it when their pause is over.
+ * to what it is. A creator who had paused our emails gets it when their pause is over, and one whose
+ * address did not take our mail once mail reaches them again.
  */
 const due = (tx: Sql, news: PlaytestNews, { now, maxAttempts }: DuePlaytestInput) => {
   const which = {
@@ -83,7 +99,7 @@ const due = (tx: Sql, news: PlaytestNews, { now, maxAttempts }: DuePlaytestInput
     JOIN users u ON u.id = e.user_id AND u.email IS NOT NULL
     CROSS JOIN LATERAL (
       SELECT count(*)::int AS before,
-             ${lastHeard(tx, tx`e.id`)} AS told,
+             ${lastHeard(tx)} AS told,
              count(*) FILTER (WHERE m.sent_at IS NULL AND m.cancelled_at IS NULL) AS waiting,
              count(*) FILTER (WHERE this_end AND m.cancel_reason = 'refused') AS refused,
              count(*) FILTER (
@@ -91,11 +107,13 @@ const due = (tx: Sql, news: PlaytestNews, { now, maxAttempts }: DuePlaytestInput
                  WHEN 'refused' THEN false
                  WHEN 'overtaken' THEN false
                  WHEN 'paused' THEN coalesce(c.paused_until > ${now}, false)
+                 WHEN 'bounce' THEN EXISTS (
+                   SELECT FROM suppressions s
+                   WHERE s.email_normalized = ${simplifiedAddress(tx, 'u')} AND s.reason = 'bounce')
                  ELSE m.cancel_reason IS NOT NULL END
              ) AS stopped
-      FROM playtest_mails p JOIN messages m ON m.id = p.message_id
+      ${theirMails(tx)}
       CROSS JOIN LATERAL (SELECT p.ends_at = g.playtest_ends_at AS this_end) same
-      WHERE p.entitlement_id = e.id
     ) mail
     WHERE ${which} AND mail.waiting = 0 AND mail.stopped = 0 AND mail.refused < ${maxAttempts}
   `;
@@ -169,7 +187,7 @@ export async function playtestMail(
     (Omit<PlaytestMail, 'keyArt'> & { file: string | null; alt: string | null })[]
   >`
     SELECT g.title AS game, art.file, art.alt, mine.ends_at AS "endsAt",
-           ${lastHeard(sql, sql`e.id`)} AS "toldEnd",
+           ${lastHeard(sql)} AS "toldEnd",
            CASE
              WHEN g.playtest_ends_at <> mine.ends_at THEN NULL
              WHEN ${toldAndRuns(sql, now)} AND e.status = 'active' THEN 'runs'
@@ -243,7 +261,7 @@ export async function playtestReach(sql: Sql, now: Date): Promise<PlaytestReach[
     SELECT g.slug,
            (SELECT count(*)::int FROM entitlements e
             WHERE e.game_id = g.id AND e.kind = 'playtest' AND e.status = 'active'
-              AND ${lastHeard(sql, sql`e.id`)} = g.playtest_ends_at) AS creators,
+              AND ${lastHeard(sql)} = g.playtest_ends_at) AS creators,
            (SELECT count(*)::int FROM playtest_mails p JOIN messages m ON m.id = p.message_id
             WHERE p.game_id = g.id AND p.entitlement_id IS NULL
               AND m.sent_at >= g.playtest_told_at) AS leads

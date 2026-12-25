@@ -15,9 +15,14 @@ import { unsubscribeWithin, type SuppressionReason } from './suppressions';
  * first. The database lifts nothing that the audit log does not name (migration 0067).
  */
 
-/** Who lets the mail through: the email that proves the address, or a founder who says why. */
+/**
+ * Who lets the mail through: the email that proves the address, with when it reached us, or a founder
+ * who says why.
+ */
 export type UnblockedBy =
-  { replyId: string } | { supportMessageId: string } | { founderId: string; reason: string };
+  | { replyId: string; wroteAt: Date }
+  | { supportMessageId: string; wroteAt: Date }
+  | { founderId: string; reason: string };
 
 export interface LiftedBlock {
   /** Why the mail was stopped. */
@@ -28,9 +33,9 @@ export interface LiftedBlock {
 
 /**
  * Lets mail to an address through again, in the caller's transaction. Null when nothing stops it
- * but an unsubscribe, which is theirs to change by the switches, and for a founder's block that no
- * founder lifts. After a complaint they count as unsubscribed, and so does whoever had
- * unsubscribed before the block.
+ * but an unsubscribe, which is theirs to change by the switches, for a founder's block that no founder
+ * lifts, and for an email that they had written before the block, however late we stored it. After a
+ * complaint they count as unsubscribed, and so does whoever had unsubscribed before the block.
  */
 export async function liftBlock(
   tx: postgres.TransactionSql,
@@ -43,11 +48,16 @@ export async function liftBlock(
     // Not an address that we could ever write to.
     return null;
   }
-  const [block] = await tx<{ id: string; reason: SuppressionReason; at: Date }[]>`
-    SELECT id, reason, created_at AS at FROM suppressions
-    WHERE email_normalized = ${address} FOR UPDATE
+  // A block that took the place of an unsubscribe keeps its day, so what told us of it says when.
+  const [block] = await tx<{ id: string; reason: SuppressionReason; at: Date; since: Date }[]>`
+    SELECT s.id, s.reason, s.created_at AS at, greatest(s.created_at, (
+      SELECT e.received_at FROM provider_events e
+      WHERE e.provider = 'resend' AND s.source = 'resend:' || e.event_id
+    )) AS since
+    FROM suppressions s WHERE s.email_normalized = ${address} FOR UPDATE OF s
   `;
   if (!block || block.reason === 'unsubscribe') return null;
+  if ('wroteAt' in by && by.wroteAt <= block.since) return null;
   const because = block.reason;
   const founder = 'founderId' in by ? by : null;
   const wrote =

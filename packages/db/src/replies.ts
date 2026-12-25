@@ -159,32 +159,37 @@ interface PastLimit {
 }
 
 /**
- * The limit that a reply just stored is past, or null. Everything that one address sends counts
- * towards its own, so a machine that goes on writing stays unread. Of the mail of people we do not
- * know only what was read counts, so a flood of it does not shut everyone out.
+ * The limit that a reply just stored is past, or null. Everything that one person sends counts towards
+ * their own, however they spell their address, so a machine that goes on writing stays unread. What
+ * their mail provider does not vouch for has a count of its own: a flood in their name does not use up
+ * what they may write themselves. Of the mail of people we do not know only what was read counts, so a
+ * flood of it does not shut everyone out.
  */
 async function pastLimit(
   tx: postgres.TransactionSql,
   reply: IncomingReply,
-  known: boolean,
+  from: Sender,
 ): Promise<PastLimit | null> {
-  const { sender, receivedAt } = reply;
+  const { sender, senderCheck, receivedAt } = reply;
+  const { leadId, creatorId, waits } = from;
   const thatDay = tx`
     received_at > ${receivedAt}::timestamptz - interval '24 hours' AND received_at <= ${receivedAt}
   `;
   const [theirs] = await tx<{ sent: number; told: boolean }[]>`
     SELECT count(*) FILTER (WHERE model IS DISTINCT FROM 'headers')::int AS sent,
            count(*) FILTER (WHERE model = 'sender_limit') > 0 AS told
-    FROM inbound_replies WHERE sender = ${sender} AND ${thatDay}
+    FROM inbound_replies
+    WHERE (sender = ${sender} OR lead_id = ${leadId}::uuid OR creator_id = ${creatorId}::uuid)
+      AND (sender_check = 'pass') = ${senderCheck === 'pass'} AND ${thatDay}
   `;
   if ((theirs?.sent ?? 0) > REPLIES_READ_PER_SENDER) {
     return {
       sorted: sortedBy('sender_limit', 'other', UNREAD, false),
-      why: `This address wrote over ${REPLIES_READ_PER_SENDER} times in a day; later ones wait unread`,
+      why: `They wrote over ${REPLIES_READ_PER_SENDER} times in a day; later ones wait unread`,
       first: !theirs?.told,
     };
   }
-  if (known) return null;
+  if (leadId || creatorId || waits) return null;
   const [strangers] = await tx<{ read: number; told: boolean }[]>`
     SELECT count(*) FILTER (
              WHERE model IS NULL OR model NOT IN ('headers', 'sender_limit', 'strangers_limit')
@@ -228,7 +233,8 @@ export async function storeReply(
     SELECT 1 FROM inbound_replies WHERE provider_message_id = ${reply.providerMessageId}
   `;
   if (seen || (await hasSupportEmail(sql, reply.providerMessageId))) return { status: 'repeated' };
-  const { leadId, creatorId, waits } = await senderOf(sql, reply.sender);
+  const who = await senderOf(sql, reply.sender);
+  const { leadId, creatorId, waits } = who;
   const from = creatorId ? 'creator' : leadId ? 'lead' : 'unknown';
   const known = from !== 'unknown' || waits;
   // Some tools people write with add a mailing list's headers, so whoever we know is read.
@@ -243,13 +249,13 @@ export async function storeReply(
     await sql.begin((tx) => stopWriting(tx, [reply.sender, ...quotedFor], input));
   }
   const read = stop && (stop.only || automatic) ? BY_KEYWORDS : automatic ? BY_HEADERS : null;
+  const wrote = { email: reply.sender, now: context.now };
+  const wroteAt = reply.receivedAt;
   if (!read) {
-    const lift = (tx: postgres.TransactionSql, supportMessageId: string) =>
-      stop || reply.senderCheck !== 'pass'
-        ? Promise.resolve()
-        : liftBlock(tx, { email: reply.sender, by: { supportMessageId }, now: context.now }).then(
-            () => undefined,
-          );
+    const lift = async (tx: postgres.TransactionSql, supportMessageId: string) => {
+      if (stop || reply.senderCheck !== 'pass') return;
+      await liftBlock(tx, { ...wrote, by: { supportMessageId, wroteAt } });
+    };
     const taken = await takeSupportEmail(sql, deps.sealing, { ...reply, words }, context.now, lift);
     if (taken) {
       const { messageId, threadId } = taken;
@@ -271,9 +277,9 @@ export async function storeReply(
     if (stored.count === 0) return { status: 'repeated' };
     // Mail reaches the address that they wrote from, and it is theirs.
     if (!stop && !automatic && reply.senderCheck === 'pass') {
-      await liftBlock(tx, { email: reply.sender, by: { replyId: id }, now: context.now });
+      await liftBlock(tx, { ...wrote, by: { replyId: id, wroteAt } });
     }
-    const past = read ? null : await pastLimit(tx, reply, known);
+    const past = read ? null : await pastLimit(tx, reply, who);
     const sorted = read ?? past?.sorted;
     if (sorted) {
       // Nobody reads what is past a limit, except the first of a day, which says so to a founder.

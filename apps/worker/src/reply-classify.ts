@@ -215,9 +215,9 @@ async function answerWithSignIn(
   now: Date,
 ): Promise<'answered' | 'answering' | 'waiting' | { founder: string }> {
   const { leadId } = reply;
-  const state = await signInAnswer(tx, leadId);
-  // They found the way in by themselves.
-  if (!state || state.signedUp) return 'answered';
+  const state = await signInAnswer(tx, leadId, reply.receivedAt);
+  // They found the way in by themselves, or wrote after this that they do not stream (policy 6.5).
+  if (!state || state.signedUp || state.closedSince) return 'answered';
   if (state.sentAt) {
     return state.sentAt >= reply.receivedAt
       ? 'answered'

@@ -314,15 +314,28 @@ export interface SignInAnswer {
   formDate: string | null;
   /** They have an account by now. */
   signedUp: boolean;
+  /** What they wrote after the reply that asks for it closed the lead: they do not stream. */
+  closedSince: boolean;
   /** Null until it is queued. */
   queuedAt: Date | null;
   sentAt: Date | null;
   cancelReason: MessageCancelReason | null;
 }
 
-export async function signInAnswer(sql: Sql, leadId: string): Promise<SignInAnswer | null> {
+export async function signInAnswer(
+  sql: Sql,
+  leadId: string,
+  /** When the reply came that it would answer. */
+  receivedAt: Date | null = null,
+): Promise<SignInAnswer | null> {
   const [row] = await sql<SignInAnswer[]>`
     SELECT l.email, l.form_date::text AS "formDate", l.creator_id IS NOT NULL AS "signedUp",
+           l.status = 'not_a_streamer' AND EXISTS (
+             SELECT FROM inbound_replies r
+             WHERE r.lead_id = l.id AND r.settled_at IS NOT NULL
+               AND r.received_at > ${receivedAt}::timestamptz
+               AND coalesce(r.human_label, r.classification ->> 'category') = 'not_a_streamer'
+           ) AS "closedSince",
            m.created_at AS "queuedAt", m.sent_at AS "sentAt", m.cancel_reason AS "cancelReason"
     FROM leads l LEFT JOIN messages m ON m.idempotency_key = ${replySignInKey(leadId)}
     WHERE l.id = ${leadId}

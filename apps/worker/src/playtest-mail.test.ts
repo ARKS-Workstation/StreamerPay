@@ -438,6 +438,43 @@ describe('telling people of a playtest', () => {
         people.map(({ email }) => email).sort(),
       );
     });
+
+    it('get none that waits already once that switch is off, and all of them when it is on', async () => {
+      const [live, other] = [await creator(), await creator()];
+      await db.sql`
+        INSERT INTO live_status (creator_id, platform, is_live, since)
+        VALUES (${live.id}, 'twitch', true, ${now})
+      `;
+      await open(20);
+      await tell();
+      // One would be held while they stream, and one is on its way when a founder stops them all.
+      expect((await look()).creators.queued.invite).toBe(2);
+      const by_ = { founderId, reason: 'Complaints', now };
+      await setSwitch(db.sql, 'lead_waves', false, by_);
+      expect(await send()).toEqual(['paused', 'paused']);
+      now = new Date(now.getTime() + 3 * HOUR);
+      expect(await minute()).toEqual([]);
+      expect(transport.sent).toEqual([]);
+      await db.sql`UPDATE live_status SET is_live = false WHERE creator_id = ${live.id}`;
+      await setSwitch(db.sql, 'lead_waves', true, by_);
+      expect(await minute()).toEqual(['sent', 'sent']);
+      expect(transport.sent.map(({ to }) => to).sort()).toEqual([live.email, other.email].sort());
+    });
+
+    it('get one that may have reached them again under its own key, once the switch is back on', async () => {
+      await creator();
+      await open(20);
+      await tell();
+      losingAnswers = true;
+      expect(await minute()).toEqual(['lost']);
+      losingAnswers = false;
+      const by_ = { founderId, reason: 'Complaints', now };
+      await setSwitch(db.sql, 'lead_waves', false, by_);
+      expect(await send()).toEqual(['held']);
+      await setSwitch(db.sql, 'lead_waves', true, by_);
+      expect(await send()).toEqual(['sent']);
+      expect(await minute()).toEqual([]);
+    });
   });
 
   describe('leads who are still in the sequence', () => {
@@ -533,6 +570,40 @@ describe('telling people of a playtest', () => {
       expect(await minute()).toEqual(['sent']);
       expect(transport.sent.map(({ to }) => to)).toEqual([held?.one.email]);
       expect(await stepsOf(held?.one.id ?? '')).toEqual([1, 2, '3 paused', 3]);
+    });
+
+    it('get none once one of their wave marked E2 as spam, until a founder resumes it (P21)', async () => {
+      const { waveId, all } = await leads(10, 30, 26);
+      /** Marks the E2 of one of them as spam. */
+      const complains = async ({ id } = { id: '' }) => {
+        await db.sql`
+          UPDATE messages SET provider_id = ${`re_${id}`} WHERE lead_id = ${id} AND sequence_step = 2
+        `;
+        await db.sql`
+          INSERT INTO email_harm (provider_id, reason, at) VALUES (${`re_${id}`}, 'complaint', ${now})
+        `;
+        await db.sql`UPDATE leads SET status = 'complained' WHERE id = ${id}`;
+      };
+      const wave = async () => {
+        const [row] = await db.sql<{ at: Date | null; by: string | null }[]>`
+          SELECT paused_at AS at, paused_by AS by FROM lead_waves WHERE id = ${waveId}
+        `;
+        return row && { ...row };
+      };
+      // The last E2 went long ago, and there is no news yet.
+      await complains(all[0]);
+      await look();
+      expect(await wave()).toEqual({ at: now, by: null });
+      expect(alerts.map(({ key }) => key)).toEqual([expect.stringContaining(waveId)]);
+      await open(20);
+      await tell();
+      expect(await minute()).toEqual([]);
+      await setWavePaused(db.sql, waveId, false, { founderId, reason: 'One of ten', now });
+      expect((await minute()).filter((outcome) => outcome === 'sent')).toHaveLength(9);
+      // Once E3 has gone too there is nothing left to pause.
+      await complains(all[1]);
+      await look();
+      expect(await wave()).toEqual({ at: null, by: null });
     });
 
     it('get none about a playtest that is over, or nearly: theirs waits for the next', async () => {

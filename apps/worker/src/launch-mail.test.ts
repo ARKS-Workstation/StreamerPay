@@ -342,6 +342,20 @@ describe('the emails of a launch', () => {
     expect(told).toEqual({ emails: 700, people: 700 });
   });
 
+  it('stop with the switch although they wait already, and go once it is back on', async () => {
+    const [one, other] = await listed(2);
+    await launch();
+    expect((await look()).queued).toBe(2);
+    await switchWaves(false);
+    expect(await send()).toEqual(['paused', 'paused']);
+    expect(transport.sent).toEqual([]);
+    await switchWaves(true);
+    now = new Date(now.getTime() + 2 * HOUR);
+    expect(await minute()).toEqual(['sent', 'sent']);
+    for (const who of [one, other]) expect(to(who?.email ?? '')).toHaveLength(1);
+    expect((await look()).queued).toBe(0);
+  });
+
   it('do not go to whoever left the list or got the game while theirs waited', async () => {
     const [left, bought, stays] = await listed(3);
     await launch();

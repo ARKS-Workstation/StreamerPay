@@ -162,7 +162,8 @@ export interface DueLaunchInput {
 /**
  * Who has to hear that a game is on sale, as a FROM and WHERE: whoever is on its list, does not have
  * it, and has had no email about it nor has one on its way. One that was not sent because they had
- * left the list counts for nothing: whoever comes back in time gets it after all.
+ * left the list counts for nothing: whoever comes back in time gets it after all. Nor does one that the
+ * `lead_waves` switch held back.
  */
 const due = (sql: Sql, { now, maxAttempts }: DueLaunchInput) => sql`
   FROM games g JOIN notify_signups s ON s.game_id = g.id
@@ -171,7 +172,7 @@ const due = (sql: Sql, { now, maxAttempts }: DueLaunchInput) => sql`
            count(*) FILTER (WHERE m.cancel_reason = 'refused') AS refused,
            count(*) FILTER (
              WHERE m.cancel_reason IS NULL
-                OR m.cancel_reason NOT IN ('refused', 'unsubscribed', 'overtaken')
+                OR m.cancel_reason NOT IN ('refused', 'unsubscribed', 'overtaken', 'paused')
            ) AS had
     FROM messages m WHERE m.notify_signup_id = s.id AND m.kind = 'launch'
   ) mail

@@ -21,7 +21,7 @@ import {
   unsubscribeAddress,
   type SuppressionReason,
 } from './suppressions';
-import { atOnce, useMigratedDatabase } from './test-helpers';
+import { atOnce, seedCreator, useMigratedDatabase } from './test-helpers';
 import { liftBlock, unblockAddress } from './unblock';
 
 /** Mail to an address that was stopped starts again (Privacy Policy 17.5), as the app's role. */
@@ -215,6 +215,57 @@ describe('letting mail to an address through again', () => {
     await block('bounce', `mayaplays${n}@gmail.com`);
     await write('Hi', { sender: `maya.plays${n}+games@googlemail.com` });
     expect((await state(`mayaplays${n}@gmail.com`)).suppression).toBeNull();
+  });
+
+  it('names the address as we write it, which is how Resend’s list has it', async () => {
+    const kind = QUEUE_KINDS.email_unblock;
+    const sender = `maya.plays${n}+games@googlemail.com`;
+    email = `mayaplays${n}@gmail.com`;
+    await block('bounce');
+    await db.sql`
+      INSERT INTO leads (email, email_normalized, import_batch_id, mx_ok, status)
+      VALUES (${`maya.plays${n}@gmail.com`}, ${email}, ${randomUUID()}, true, 'bounced')
+    `;
+    const rows = async (id: string) => (await kind.detail?.({ sql: app, sealing }, id))?.[0]?.rows;
+    const reply = await write('Hi', { sender });
+    const from = { label: 'They wrote from', value: { code: sender } };
+    expect(await rows(reply)).toEqual([
+      { label: 'Address', value: { code: `maya.plays${n}@gmail.com` } },
+      from,
+    ]);
+    // A streamer whose account has it in a third way.
+    const { userId } = await seedCreator(db.sql, `spelled_${n}`);
+    await db.sql`
+      UPDATE users SET email = ${email}, email_normalized = ${email} WHERE id = ${userId}
+    `;
+    expect(await rows(reply)).toEqual([
+      { label: 'Address', value: { code: `maya.plays${n}@gmail.com` } },
+      { label: 'Address', value: { code: email } },
+      from,
+    ]);
+  });
+
+  it('lifts nothing for what they wrote before the block, however late it is stored', async () => {
+    await lead('complained');
+    const id = await block('complaint');
+    const early = { receivedAt: new Date(BLOCKED.getTime() - 5 * 60_000) };
+    await write('Who are you?', early);
+    expect(await blockNow()).toEqual({ id, reason: 'complaint' });
+    expect(await leadStatus()).toBe('complained');
+    expect(await audited(id)).toEqual([]);
+
+    // One that took the place of an unsubscribe counts from what told us of it.
+    somebodyElse();
+    await unsubscribeAddress(app, email, { source: 'test', now: EARLIER });
+    const eventId = `evt_later_${n}`;
+    const event = { provider: 'resend', eventId, type: 'email.complained', payload: {} } as const;
+    await storeProviderEvent(app, { ...event, now: BLOCKED });
+    const harm = () => ({ reason: 'complaint', recipients: [email], emailId: null }) as const;
+    await applyResendEvent(app, eventId, harm, BLOCKED);
+    await write('Who are you?', early);
+    expect((await blockNow())?.reason).toBe('complaint');
+    await write('I am back');
+    expect((await blockNow())?.reason).toBe('unsubscribe');
   });
 
   it('lifts nothing for a stop, a program, an unverified sender or another address', async () => {

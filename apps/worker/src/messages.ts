@@ -1,6 +1,7 @@
 import type { CompanyIdentity } from '@sp/config';
 import {
   cancelMessage,
+  leadMailRuns,
   leadSequenceStop,
   clearSendAttempts,
   isCreatorLive,
@@ -262,6 +263,14 @@ export async function sendQueuedMessage(
         await cancelMessage(tx, message.id, reason, now);
         return { status: 'cancelled', reason };
       };
+      // Held back for now, and not for good. One that never reached Resend is cancelled, and its job
+      // queues it again once the hold lifts. One that may have reached it waits under its own key,
+      // re-checked every HOLD_RECHECK_SECONDS without spending a retry, until its window runs out.
+      const holdBack = async (hold: SequenceHold): Promise<SendOutcome> => {
+        if (maybeSent) return { status: 'held', hold };
+        await cancelMessage(tx, message.id, 'paused', now);
+        return { status: 'cancelled', reason: 'paused' };
+      };
       const staleAfter = 'staleAfterSeconds' in template ? template.staleAfterSeconds : undefined;
       if (staleAfter && now.getTime() - message.createdAt.getTime() >= staleAfter * 1000) {
         return refuse(`it waited for ${staleAfter} seconds or more, and is of no use by now`);
@@ -298,17 +307,13 @@ export async function sendQueuedMessage(
       }
 
       if (message.kind === 'sequence' && message.leadId) {
-        // Held back while the `lead_waves` switch is off, the lead's wave is paused, a reply of
-        // theirs still waits for what follows from it, or the playtest that it is about is over. One
-        // that never reached Resend is cancelled, and the sequence job queues the step again once
-        // the hold lifts. One that may have reached it waits under its own key, re-checked every
-        // HOLD_RECHECK_SECONDS without spending a retry, until the window above runs out.
+        // The `lead_waves` switch is off, the lead's wave is paused, a reply of theirs still waits for
+        // what follows from it, or the playtest that it is about is over.
         const hold = await sequenceHold(tx, message.leadId, { id: message.id, now });
-        if (hold) {
-          if (maybeSent) return { status: 'held', hold };
-          await cancelMessage(tx, message.id, 'paused', now);
-          return { status: 'cancelled', reason: 'paused' };
-        }
+        if (hold) return holdBack(hold);
+      } else if (template.kind === 'playtest_invite' || template.kind === 'launch') {
+        // That switch holds these too, also what was queued before it went off.
+        if (!(await leadMailRuns(tx))) return holdBack('switch');
       }
 
       const links = isCommercial(template.kind)
