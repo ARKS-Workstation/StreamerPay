@@ -10,6 +10,7 @@ import { currentViewer } from '../lib/viewer';
 import styles from './chrome.module.css';
 import { FOOTER_NAV, publicNav } from './nav';
 import { NavList } from './nav-list';
+import { ReaderTimeZone } from './reader-time-zone';
 import { SiteMenu } from './site-menu';
 import { MAIN_ID, SkipLink } from './skip-link';
 import { StatusBanner } from './status-banner';
@@ -19,7 +20,8 @@ import { ThemeSelect } from './theme-select';
  * The public layout (design 7.3): the 64px header (the wordmark home on the left; Games, For
  * streamers or Dashboard, Help and Library on the right, in a menu below `md`), the status banner
  * under it, the page, and the footer with the links, the company's legal name and postal address
- * and the theme select, or for whoever is signed in the way to their account, which has it.
+ * and the theme select, or for whoever is signed in the way to their account, which has it. Their
+ * dates are in their own time zone, as in the library (4.3).
  */
 export async function PublicChrome({ children }: { children: ReactNode }) {
   const [viewer, cookieStore] = await Promise.all([
@@ -31,6 +33,7 @@ export async function PublicChrome({ children }: { children: ReactNode }) {
   return (
     <div className={styles.publicPage} data-layout="public">
       <SkipLink />
+      {viewer.signedIn ? <ReaderTimeZone /> : null}
       <header className={styles.header}>
         <div className={`${styles.container} ${styles.headerBar}`}>
           <Link href="/" className={styles.brand} aria-label="StreamerPay home">

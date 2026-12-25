@@ -35,6 +35,7 @@ async function buyer(
   );
   const context = await signedIn(browser, buyerUserId, 'email_code', {
     viewport: DESKTOP,
+    timezoneId: 'Europe/Stockholm',
     cookies: { tz: 'Europe/Stockholm' },
     ...options,
   });
