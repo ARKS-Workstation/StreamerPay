@@ -362,6 +362,12 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
       ['creator', '29.5', `at least ${lowerRate} days before it starts`],
       [
         'creator',
+        '36.10',
+        `no more than ${terms.referral_correction_days} days since the invited streamer signed up`,
+      ],
+      ['creator', '36.24', `give you ${NOTICE_DAYS.explain} days to explain`],
+      [
+        'creator',
         '30.10',
         `with at least ${NOTICE_DAYS.closing} days’ notice by email, if we stop`,
       ],

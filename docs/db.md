@@ -22,6 +22,8 @@ The `SECURITY DEFINER` functions (`0007_definer_functions`), each owned by `sp_d
 - `record_referral_void(recruit, reason, founder)`: records a confirmed self-referral with the confirming founder (P33). Moving the referral lines still held is the identity-check job's posting.
 - `reassign_code(code, new_creator, reason, founder)`: hands a code to another creator only before the code has any credited sale (P13).
 
+The console calls them through `correctReferral`, `voidReferral` and `moveCode` (`packages/db/src/corrections.ts`), which hold the streamers' rows first and do the rest in the same transaction: the notices to those it concerns, the new inviter's `referral.first_recruit_activated` when the recruit is active already, and for a moved code the new code of whoever had it. Never call one of the three by itself: nobody would hear of it, and a streamer would be left without a code.
+
 Each runs under READ COMMITTED, needs a reason and a founder on the `founders` list (which only the owners fill; the application can only read it), and takes the same advisory lock as the ledger check or order update it must not race. A paid order still awaiting attribution counts as a sale, and marking an order paid through a code takes the code's lock and its owner's referral lock. Only these functions may write `referral.correct`, `referral.void` and `code.reassign` audit entries. `sp_definer` holds only the privileges these functions need and cannot create objects.
 
 The functions that delete what we no longer keep (`0101_forgetting`), and those that empty a closed account or give it back to its owner (`0102_deleting_accounts`), are its too: the application has no DELETE on those tables, and each function refuses what is younger than its period, or an account that is not closed (below, "How long things are kept").
@@ -436,7 +438,7 @@ Migration `0065_message_gate` (plan 11.4, T32, T33). A nudge is a message that w
 
 ### Notices to creators
 
-Migration `0066_account_notices` (Creator Terms 26.1 (d), 26.6, 34.6, 34.8). `account_notices` keeps what we told a creator about our terms or their account (`terms`, `hold`, `warning`, `suspension`, `closing`, `review` for how a case goes on, `sign_in`), word for word.
+Migration `0066_account_notices` (Creator Terms 26.1 (d), 26.6, 34.6, 34.8). `account_notices` keeps what we told a creator about our terms or their account (`terms`, `hold`, `warning`, `suspension`, `closing`, `review` for how a case goes on or something is settled, `sign_in`, `code`), word for word.
 
 - **Telling somebody.** `tellCreator` writes the notice and queues its email (kind `account_notice`, which no switch stops) in the transaction of the decision behind it, once for each `key`, such as `hold:<hold event>`. The texts are functions in `@sp/emails` (`termsNotice`, `holdNotice`, `warningNotice`, `suspensionNotice`, `closingNotice`, and those of `account-notices.ts`): each says what its clause promises to say, with the periods in `NOTICE_DAYS` (`@sp/config`, held to the clauses by a test). A founder's own part goes in as written, and never names a buyer.
 - **On the dashboard.** A banner on every page says that there is one, and `/dashboard/notices` shows them all. `shown_at` is when the dashboard first showed it, `read_at` when they had the page open. The browser reports both once the page is really on the screen (`POST /dashboard/notices/seen`), so nothing that only fetches a page counts, and neither ever changes again. In streamer-safe mode the banner says only that there is a notice, and nothing counts.

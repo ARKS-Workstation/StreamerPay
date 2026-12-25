@@ -10,10 +10,12 @@ export const NOTICE_KINDS = [
   'warning',
   'suspension',
   'closing',
-  /** How a review goes on, or that something is settled: never bad news by itself. */
+  /** How a review goes on, or that something is settled. */
   'review',
   /** How they sign in was changed for them (4.8, 4.10). */
   'sign_in',
+  /** Their code is another one now (6.8). */
+  'code',
 ] as const;
 
 export type NoticeKind = (typeof NOTICE_KINDS)[number];

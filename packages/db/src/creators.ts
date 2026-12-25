@@ -165,8 +165,11 @@ export interface CreatorProfile extends CreatorRow {
   agreed: { version: string; at: Date } | null;
   /** The Twitch and Google accounts that they sign in with. */
   signIns: { provider: 'twitch' | 'google'; lastAt: Date }[];
-  /** Every code of theirs, the one they share first. */
-  codes: { code: string; primary: boolean; since: Date }[];
+  /**
+   * Every code of theirs: the one they share first, then the newest. One that has `sold` had a
+   * credited sale, or a paid one that is not attributed yet, and stays theirs (6.9).
+   */
+  codes: { code: string; primary: boolean; since: Date; sold: boolean }[];
   channels: {
     platform: 'twitch' | 'youtube';
     platformChannelId: string;
@@ -231,7 +234,11 @@ export async function getCreator(
       WHERE user_id = ${userId} ORDER BY updated_at DESC, id
     `,
     sql<CreatorProfile['codes']>`
-      SELECT code, is_primary AS primary, created_at AS since FROM creator_codes
+      SELECT code, is_primary AS primary, created_at AS since, EXISTS (
+        SELECT FROM orders o WHERE o.creator_code_id = creator_codes.id
+          AND (o.attribution = 'credited' OR (o.attribution IS NULL AND o.paid_at IS NOT NULL))
+      ) AS sold
+      FROM creator_codes
       WHERE creator_id = ${id} ORDER BY is_primary DESC, created_at DESC, id DESC
     `,
     sql<CreatorProfile['channels']>`

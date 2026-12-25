@@ -50,10 +50,13 @@ const mailGoes = (sql: Sql, creatorId: string, day: string) => sql`
 
 /**
  * Two creators whose pages in the console have everything on them, on fixed days: the account of one
- * works, and a founder suspended the other's and did not finish the review in time. Made once for
- * each server; returns their IDs.
+ * works, and a founder suspended the other's and did not finish the review in time. A third joined
+ * two days ago, so that who invited them can still be corrected. Made once for each server; returns
+ * their IDs.
  */
-export async function creatorsWithHistory(): Promise<Record<'works' | 'suspended', string>> {
+export async function creatorsWithHistory(): Promise<
+  Record<'works' | 'suspended' | 'fresh', string>
+> {
   const by = { founderId: e2eState().founderUserId, requestId: 'req_e2e' };
   const notices = (day: string) => accountNotices({ origin: OUR_SITE, now: on(day) });
   return withAdmin(async (sql) => {
@@ -61,8 +64,11 @@ export async function creatorsWithHistory(): Promise<Record<'works' | 'suspended
     const works = await signedUp(sql, { ...kim, day: '03-03' });
     const nour = { login: 'nourstreams', name: 'NourStreams', subject: '900000021' };
     const suspended = await signedUp(sql, { ...nour, day: '04-07' });
+    const lea = { login: 'leaatnight', name: 'LeaAtNight', subject: '900000022' };
+    const fresh = await signedUp(sql, { ...lea, day: '06-20' });
+    await sql`UPDATE creators SET created_at = now() - interval '2 days' WHERE id = ${fresh}`;
     const [made] = await sql`SELECT 1 FROM creator_notes WHERE creator_id = ${works}`;
-    if (made) return { works, suspended };
+    if (made) return { works, suspended, fresh };
 
     await sql.begin(async (tx) => {
       // The database takes a referral only as an account is made, and says itself when that was.
@@ -102,6 +108,6 @@ export async function creatorsWithHistory(): Promise<Record<'works' | 'suspended
       notice: notices('06-16').suspended('fraud', facts),
     });
     await mailGoes(sql, suspended, '06-16');
-    return { works, suspended };
+    return { works, suspended, fresh };
   });
 }

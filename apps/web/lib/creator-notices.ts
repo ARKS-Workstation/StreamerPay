@@ -12,6 +12,11 @@ import {
   closedNotice,
   closingNotice,
   closingOffNotice,
+  codeMovedNotice,
+  codeReceivedNotice,
+  referralGivenNotice,
+  referralTakenNotice,
+  referralVoidedNotice,
   reinstatedNotice,
   reviewEndNotice,
   reviewWaitNotice,
@@ -20,6 +25,7 @@ import {
   suspensionNotice,
   warningNotice,
   warningSettledNotice,
+  type OnePerson,
 } from '@sp/emails';
 
 /**
@@ -64,6 +70,14 @@ export const accountNotices = ({ origin, now }: { origin: string; now: Date }) =
   ) => closedNotice({ reason: cause, suspended, ...(facts ? { facts } : {}), on: now, origin }),
   signIn: signInNotice,
   oneAccount: secondAccountNotices,
+  /** Who invited a streamer is corrected: for who counts from now on, and who did (36.10). */
+  referral: { given: referralGivenNotice(), taken: referralTakenNotice({ origin }) },
+  /** An inviter and the streamer they invited are one person (36.24). */
+  onePerson: (by: OnePerson) => referralVoidedNotice({ by, origin }),
+  /** A code goes to the channel whose name it is: for who had it, and who gets it (6.7, 6.8). */
+  codeMoved: (was: string, left: { code: string; isNew: boolean; works: boolean }) =>
+    codeMovedNotice({ was, ...left, origin }),
+  codeReceived: (code: string) => codeReceivedNotice({ code }),
 });
 
 export type AccountNotices = ReturnType<typeof accountNotices>;

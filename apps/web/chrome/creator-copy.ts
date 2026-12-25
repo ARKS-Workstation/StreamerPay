@@ -18,6 +18,7 @@ import {
   type ReviewWait,
   type SuspensionReason,
 } from '@sp/domain';
+import type { OnePerson } from '@sp/emails';
 import type { StatusTone } from '@sp/ui/components';
 
 /**
@@ -153,6 +154,21 @@ export function referralWords({
         : 'It counts once both have agreed to the terms.';
   return corrected ? `${now} A founder corrected it.` : now;
 }
+
+const SHARED = 'Families and streaming partners can share this, so it is no proof by itself.';
+
+/** What shows that an inviter and the streamer they invited are one person (Creator Terms 36.20). */
+export const SHOWS_ONE_PERSON: Readonly<Record<OnePerson, { label: string; says: string }>> = {
+  told: {
+    label: 'They told us themselves',
+    says: 'Two accounts of one person who wrote to us (Creator Terms 4.10).',
+  },
+  bank_account: { label: 'The same bank account', says: '' },
+  card: { label: 'The same card', says: '' },
+  payout_name: { label: 'The same payout name', says: SHARED },
+  device: { label: 'The same device', says: SHARED },
+  ip: { label: 'The same internet address', says: SHARED },
+};
 
 /** Whom they invited, as far as it counts (plan section 12: one level). */
 export function invitedWords({ joined, active }: CreatorProfile['invited']): string {

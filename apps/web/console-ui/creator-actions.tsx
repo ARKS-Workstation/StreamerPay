@@ -5,7 +5,7 @@ import { Button, Checkbox, SelectField, TextArea, TextField } from '@sp/ui/compo
 import { useId, useState, type ReactNode } from 'react';
 
 import { filledNotice, WORDS_MAX, WORDS_MISSING, type NoticeView } from '../chrome/notice-words';
-import type { ActionView, SignInNotices } from '../lib/creator-actions';
+import type { ActionView, PageActionView, SignInNotices } from '../lib/creator-actions';
 import { reportedHandle } from '../lib/reported-handle';
 import styles from './console.module.css';
 import own from './creators.module.css';
@@ -231,58 +231,54 @@ function SignInDialog({
   );
 }
 
-/** Somebody with two accounts goes on with this one (4.10). */
-function SecondAccountDialog({
+/** The dialog of a change that names another creator: it says the change again with their page. */
+function PageDialog({
   creatorId,
-  notices,
+  action,
   onClose,
   onDone,
-}: DialogProps & { notices: SignInNotices }) {
-  const [page, setPage] = useState('');
-  const handle = reportedHandle(page);
+}: DialogProps & { action: PageActionView }) {
+  const [typed, setTyped] = useState('');
+  const handle = reportedHandle(typed);
   return (
     <FormDialog
-      title="Close their second account"
-      description="Only for one person who told us about both (Creator Terms 4.10). They go on with this account, and sign in to it with the Twitch and Google accounts of both. What each has earned stays theirs."
-      submitLabel="Close the second one"
+      title={action.title}
+      description={action.says}
+      submitLabel={action.label}
       destructive
-      fields={['second']}
+      fields={['page']}
       read={() =>
         handle
-          ? { path: pathOf(creatorId, 'close-second'), body: { second: handle } }
-          : { errors: { second: 'Type the page of the account that closes.' } }
+          ? { path: pathOf(creatorId, action.change), body: { ...action.body, page: handle } }
+          : { errors: { page: 'Type the address of their page, or the name at its end.' } }
       }
-      about={{ no_page: 'second', no_change: 'second', closed: 'second' }}
-      reason={PROOF}
+      about={Object.fromEntries(action.about.map((code) => [code, 'page' as const]))}
+      reason={action.reason}
       preview={
         handle ? (
           <>
-            <TheyRead
-              title="What this account reads"
-              notice={notices.second.stays}
-              words={handle}
-            />
-            <TheyRead
-              title="What the second account reads"
-              notice={notices.second.closes}
-              words={handle}
-            />
+            <p className="t-body" data-restates="">
+              {filledNotice(action.restates, handle, null)}
+            </p>
+            {action.notices.map(({ title, notice }) => (
+              <TheyRead key={title} title={title} notice={notice} words={handle} />
+            ))}
           </>
         ) : null
       }
       onClose={onClose}
-      onDone={() => onDone('The second account is closed.')}
+      onDone={() => onDone(action.done)}
     >
-      {({ second }) => (
+      {({ page }) => (
         <TextField
-          label="Page of the account that closes"
-          name="second"
+          label={action.asks}
+          name="page"
           autoComplete="off"
           maxLength={200}
-          value={page}
-          onChange={(event) => setPage(event.target.value)}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
           help="Its address, or the name at its end."
-          {...second}
+          {...page}
         />
       )}
     </FormDialog>
@@ -329,6 +325,12 @@ const offerOf = (action: ActionView): Offer => ({
   show: (props) => <ActionDialog {...props} action={action} />,
 });
 
+const pageOffer = (action: PageActionView): Offer => ({
+  key: [action.change, ...Object.values(action.body)].join(' '),
+  label: action.label,
+  show: (props) => <PageDialog {...props} action={action} />,
+});
+
 /** A button for each of these changes. */
 export function ActionButtons({
   creatorId,
@@ -346,12 +348,15 @@ export function SignInActions({
   actions,
   hasAccounts,
   notices,
+  second,
 }: {
   creatorId: string;
   actions: readonly ActionView[];
   /** They have signed in with Twitch or Google, so these can be taken off. */
   hasAccounts: boolean;
   notices: SignInNotices;
+  /** Closes a second account of theirs. */
+  second: PageActionView;
 }) {
   return (
     <Offers
@@ -363,11 +368,31 @@ export function SignInActions({
           label: 'Change how they sign in',
           show: (props) => <SignInDialog {...props} hasAccounts={hasAccounts} notices={notices} />,
         },
-        {
-          key: 'second',
-          label: 'Close their second account',
-          show: (props) => <SecondAccountDialog {...props} notices={notices} />,
-        },
+        pageOffer(second),
+      ]}
+    />
+  );
+}
+
+/** Puts right who invited them, and whose their codes are (Creator Terms 6.7, 36.10, 36.24). */
+export function CorrectionActions({
+  creatorId,
+  inviter,
+  onePerson,
+  codes,
+}: {
+  creatorId: string;
+  inviter: PageActionView | null;
+  onePerson: ActionView | null;
+  codes: readonly PageActionView[];
+}) {
+  return (
+    <Offers
+      creatorId={creatorId}
+      offers={[
+        ...(inviter ? [pageOffer(inviter)] : []),
+        ...(onePerson ? [offerOf(onePerson)] : []),
+        ...codes.map(pageOffer),
       ]}
     />
   );

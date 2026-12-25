@@ -91,7 +91,8 @@ export interface AuditRecord {
 
 /**
  * The newest audit rows first (by their time, then ID), `limit` at a time; `before` (a row's ID)
- * pages back from that row, and `search` keeps rows whose action, entity or reason contains it.
+ * pages back from that row, and `search` keeps rows whose action, entity or reason contains it. An ID
+ * also finds the rows that name it before or after.
  */
 export async function listAuditRecords(
   sql: postgres.Sql,
@@ -99,9 +100,9 @@ export async function listAuditRecords(
 ): Promise<AuditRecord[]> {
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const before = options.before && isUuid(options.before) ? options.before : null;
-  const pattern = options.search?.trim()
-    ? `%${options.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-    : null;
+  const search = options.search?.trim() ?? '';
+  const pattern = search ? `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const named = isUuid(search) ? `%${search.toLowerCase()}%` : null;
   const rows = await sql<
     {
       id: string;
@@ -123,7 +124,8 @@ export async function listAuditRecords(
     WHERE (${before}::uuid IS NULL
            OR (a.at, a.id) < (SELECT c.at, c.id FROM audit_log c WHERE c.id = ${before}::uuid))
       AND (${pattern}::text IS NULL
-           OR a.action ILIKE ${pattern} OR a.entity ILIKE ${pattern} OR a.reason ILIKE ${pattern})
+           OR a.action ILIKE ${pattern} OR a.entity ILIKE ${pattern} OR a.reason ILIKE ${pattern}
+           OR a.before::text LIKE ${named} OR a.after::text LIKE ${named})
     ORDER BY a.at DESC, a.id DESC
     LIMIT ${limit}
   `;
