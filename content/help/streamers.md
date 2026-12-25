@@ -62,7 +62,7 @@ You get {{referral.share}} of each sale made with their code, after sales tax an
 
 > [SEARCH] twitch login, google login, verified email, wrong account, locked out
 
-Use the Twitch or YouTube account you joined with. With Twitch, your email address has to be verified there. If it still doesn't work, [write to us](/contact) and say what you see on the screen.
+Use the Twitch or YouTube account you joined with. With Twitch, your email address has to be verified there. If it still doesn't work, [write to us](/help/contact) and say what you see on the screen.
 
 ## Emails, and leaving
 

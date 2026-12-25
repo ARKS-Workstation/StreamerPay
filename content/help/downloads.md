@@ -28,7 +28,7 @@ If a download breaks off again and again:
 - check that the disk has enough free space;
 - turn off a VPN or a download manager while it runs.
 
-Still stuck? [Write to us](/contact) with the game, your system and the words you see on the screen.
+Still stuck? [Write to us](/help/contact) with the game, your system and the words you see on the screen.
 
 ## Your computer warns you about the file
 
@@ -36,13 +36,13 @@ Still stuck? [Write to us](/contact) with the game, your system and the words yo
 
 Windows can show a warning before it opens a file that few people have downloaded yet. Check that you got the file from [your library](/library) on this site, and from nowhere else.
 
-If a virus scanner says it has found something, don't open the file. [Write to us](/contact) with the exact words of the message.
+If a virus scanner says it has found something, don't open the file. [Write to us](/help/contact) with the exact words of the message.
 
 ## You've started too many downloads
 
 > [SEARCH] limit, too many tries, blocked, wait
 
-To stop misuse, a game can be downloaded {{download.times}} in {{download.window}}. If you meet that limit, wait and try again later. If you need more, [write to us](/contact).
+To stop misuse, a game can be downloaded {{download.times}} in {{download.window}}. If you meet that limit, wait and try again later. If you need more, [write to us](/help/contact).
 
 ## Download it again, or on a new computer
 
@@ -61,7 +61,7 @@ Each computer you play it on takes up a place. [Devices](/help/devices) says how
 - **You got a refund.** The game leaves your library when a refund is approved.
 - **Your bank gave you the money back.** Then the game leaves your library too.
 
-If none of these fits, [write to us](/contact) with the order ID from your receipt. We put it right, or you get a full refund.
+If none of these fits, [write to us](/help/contact) with the order ID from your receipt. We put it right, or you get a full refund.
 
 ## Update a game
 

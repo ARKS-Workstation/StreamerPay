@@ -66,6 +66,7 @@ import { resendEventJob } from './resend';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
+import { supportWaitingJob } from './support';
 import { checkTemplates, messageTemplates } from './templates';
 import { termsNoticesJob } from './terms';
 import { twitchJobs } from './twitch';
@@ -223,6 +224,7 @@ await registerJobs(
     activationCheckJob({ sql, queue: mailQueue, origin }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
+    supportWaitingJob({ sql, alerter, origin }),
     replyChecksJob(sql),
     accountCasesJob(sql),
     variantHarmJob(sql),

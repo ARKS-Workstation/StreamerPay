@@ -14,8 +14,9 @@ import { defineJob } from './jobs';
 /**
  * What happens to the replies people send us (plan 11.3). Steps 1 and 2, the intake: each message
  * that waits at the source is read once, matched to its lead or creator, freed of the history
- * quoted with it, stored with its words sealed and queued to be classified. Whoever asks us to
- * stop is unsubscribed before any of that is written (`storeReply`).
+ * quoted with it, stored with its words sealed and queued to be classified. What belongs to a
+ * support conversation goes there instead, to a founder (14.1). Whoever asks us to stop is
+ * unsubscribed before any of that is written (`storeReply`).
  */
 
 export const REPLY_INTAKE_JOB = 'reply-intake';
@@ -56,9 +57,9 @@ export function withoutRow(error: unknown): unknown {
 export async function takeReplies(
   deps: ReplyIntakeDeps,
   context: { requestId: string; log: Pick<Logger, 'info' | 'warn'> },
-): Promise<{ stored: number; repeated: number; unreadable: number }> {
+): Promise<{ stored: number; support: number; repeated: number; unreadable: number }> {
   const clock = deps.clock ?? (() => new Date());
-  const counts = { stored: 0, repeated: 0, unreadable: 0 };
+  const counts = { stored: 0, support: 0, repeated: 0, unreadable: 0 };
   const failures: unknown[] = [];
   for (const id of await deps.source.waiting(deps.batch ?? REPLY_INTAKE_BATCH)) {
     try {
@@ -88,6 +89,9 @@ export async function takeReplies(
       if (reply.status === 'stored') {
         const { id: replyId, from, stopped, next } = reply;
         context.log.info({ replyId, from, stopped, next }, 'reply stored');
+      } else if (reply.status === 'support') {
+        const { id: messageId, threadId, stopped } = reply;
+        context.log.info({ messageId, threadId, stopped }, 'support message stored');
       }
     } catch (error) {
       if (!(error instanceof UnreadableMailError)) {

@@ -7,6 +7,7 @@ import {
   QUEUE_KINDS,
   QueueError,
   queueItemTitle,
+  readUpTo,
   type DetailSources,
   type EvidenceFormat,
   type EvidenceSection,
@@ -31,6 +32,7 @@ import { z } from 'zod';
 import { describeFinding } from '../chrome/letter-copy';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { webSql } from './db';
+import { webCrashLogs } from './crash-logs';
 import { webOurHosts } from './env';
 import { errorResponse } from './http';
 import { checkLetter, type LetterProblem } from './letters';
@@ -141,6 +143,11 @@ export interface QueueItemView {
   decisions: readonly DecisionView[];
   /** The email that one of the decisions sends; null when none does. */
   letter: LetterView | null;
+  /**
+   * How far there was to read as this was made (`QueueKind.readUpTo`): it comes back with the
+   * decision, which is refused once there is more. Null for most kinds.
+   */
+  read: string | null;
 }
 
 /** An email that a founder writes, as they start it. */
@@ -213,10 +220,13 @@ export function queueItemView(
               : null,
           })),
     letter: null,
+    read: null,
   };
 }
 
-const webSources = (): DetailSources => ({ sql: webSql(), sealing: webSealing() });
+const webSources = (): DetailSources => ({
+  ...{ sql: webSql(), sealing: webSealing(), crashLogs: webCrashLogs() },
+});
 
 /**
  * `queueItemView`, with what the item's kind reads as a founder opens it: the words of a reply,
@@ -229,7 +239,9 @@ export async function openedItemView(
   sources: DetailSources = webSources(),
   kinds: QueueKinds = QUEUE_KINDS,
 ): Promise<QueueItemView> {
-  const view = queueItemView(item, format, kinds);
+  // Before the rest: what comes in meanwhile is then more than they have read, never less.
+  const read = item.outcome ? null : await readUpTo(sources.sql, item, kinds);
+  const view = { ...queueItemView(item, format, kinds), read };
   const [live, letter] = await Promise.all([
     liveEvidence(sources, item, kinds),
     item.outcome
@@ -277,9 +289,12 @@ const STATUS = {
   reason_needed: 422,
   choice_needed: 422,
   letter_needed: 422,
+  more_to_read: 409,
 } as const;
 
 const decisionName = z.string().min(1).max(40);
+/** `QueueItemView.read`, as the page got it. */
+const readSoFar = z.string().max(100).nullish();
 
 /** What a founder typed; `checkLetter` cleans it and says what is wrong with it. */
 const letterFields = {
@@ -334,6 +349,8 @@ export function queueRoutes(
         return 'Pick an answer first.';
       case 'letter_needed':
         return 'Write the email first.';
+      case 'more_to_read':
+        return 'They’ve written again since you opened this. Close this and read it first.';
       default:
         return 'This item does not offer that decision.';
     }
@@ -370,10 +387,13 @@ export function queueRoutes(
     decision: string,
     typed: { subject: string; text: string; signature: string },
     founderId: string,
+    read: string | null,
   ) => {
     const item = await getQueueItem(deps.sql, id);
     if (!item) throw new QueueError('not_found', 'no such queue item');
     if (item.outcome) throw new QueueError('already_decided', 'decided already', item.outcome);
+    const there = await readUpTo(deps.sql, item, kinds);
+    if (there !== null && there !== read) throw new QueueError('more_to_read', 'more to read');
     const at = now(deps);
     const letter = await letterStart(deps, item, { id: founderId, now: at }, kinds);
     if (letter?.decision !== decision) {
@@ -390,19 +410,19 @@ export function queueRoutes(
 
   return {
     /**
-     * POST `{ decision, subject, text, signature }`: the email a decision would send, as it would
-     * go out, or what is wrong with it. It sends nothing and changes nothing. `seen` stands for
-     * exactly this email: sending it takes that back.
+     * POST `{ decision, subject, text, signature, read? }`: the email a decision would send, as it
+     * would go out, or what is wrong with it. It sends nothing and changes nothing. `seen` stands
+     * for exactly this email: sending it takes that back.
      */
     letter: (request: Request, id: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
         const deps = getDeps();
         const body = await parse(
           request,
-          z.strictObject({ decision: decisionName, ...letterFields }),
+          z.strictObject({ decision: decisionName, ...letterFields, read: readSoFar }),
         );
         if (!body.ok) return body.response;
-        const { decision, ...typed } = body.value;
+        const { decision, read = null, ...typed } = body.value;
         try {
           const { to, letter, doubts, seen } = await readLetter(
             deps,
@@ -410,6 +430,7 @@ export function queueRoutes(
             decision,
             typed,
             founder.userId,
+            read,
           );
           return json({ to, ...letter, doubts: doubts.map(describeFinding), seen });
         } catch (error) {
@@ -418,9 +439,9 @@ export function queueRoutes(
       }, getDeps)(request, {}),
 
     /**
-     * POST `{ decision, choice?, reason?, letter? }`: decides an item once, audited. A decision
-     * that sends an email takes the one the founder looked at last (`seen`), and `sure` when the
-     * check still doubts something in it.
+     * POST `{ decision, choice?, reason?, letter?, read? }`: decides an item once, audited. A
+     * decision that sends an email takes the one the founder looked at last (`seen`), and `sure`
+     * when the check still doubts something in it. `read` is how far the page had got.
      */
     decide: (request: Request, id: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
@@ -431,29 +452,30 @@ export function queueRoutes(
             decision: decisionName,
             choice: decisionName.optional(),
             reason: plainText(500).optional(),
+            read: readSoFar,
             letter: z
               .strictObject({ ...letterFields, seen: z.string().max(100), sure: z.boolean() })
               .optional(),
           }),
         );
         if (!body.ok) return body.response;
-        const { decision, choice, reason, letter: typed } = body.value;
+        const { decision, choice, reason, letter: typed, read = null } = body.value;
         try {
           let letter: LetterToSend | null = null;
           if (typed) {
-            const read = await readLetter(deps, id, decision, typed, founder.userId);
-            if (read.seen !== typed.seen) {
+            const checked = await readLetter(deps, id, decision, typed, founder.userId, read);
+            if (checked.seen !== typed.seen) {
               throw new LetterRefused(
                 'letter_changed',
                 'This email isn’t the one you looked at. Close this and look again.',
               );
             }
-            if (read.doubts.length > 0 && !typed.sure) {
+            if (checked.doubts.length > 0 && !typed.sure) {
               throw new LetterRefused('letter_unsure', 'Say that it’s right first.');
             }
             letter = {
-              ...read.letter,
-              accepted: [...new Set(read.doubts.map(({ kind }) => kind))],
+              ...checked.letter,
+              accepted: [...new Set(checked.doubts.map(({ kind }) => kind))],
               queue: await deps.queue(),
               sealing: deps.sealing,
               requestId: acceptRequestId(request.headers.get(REQUEST_ID_HEADER)),
@@ -468,6 +490,7 @@ export function queueRoutes(
               choice: choice ?? null,
               reason: reason ?? null,
               letter,
+              readUpTo: read ?? '',
               now: now(deps),
             },
             kinds,

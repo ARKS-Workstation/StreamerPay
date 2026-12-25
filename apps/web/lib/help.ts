@@ -28,7 +28,7 @@ import {
   WITHDRAWAL_DAYS,
   type Terms,
 } from '@sp/config';
-import { LIBRARY_PATH } from '@sp/domain';
+import { LIBRARY_PATH, SUPPORT_TOPICS } from '@sp/domain';
 import { formatMoney } from '@sp/ui/format';
 
 import { contentDirectory, LEGAL_NAMES, LEGAL_PLACES, legalTexts } from './legal';
@@ -42,6 +42,7 @@ import {
   type Inline,
   type Section,
 } from './legal-document';
+import { CONTACT_PATH, contactPath } from './paths';
 
 /**
  * The help pages (plan 14.1, design 7.3; task M2.27), as `/help` lists them. Each is a file in
@@ -86,8 +87,8 @@ export interface HelpPage {
  * until then: to a person. `help.test.ts` fails once the task is done and its line is still here.
  */
 export const NOT_THERE_YET: Readonly<Record<string, { task: string; until: string }>> = {
-  [LIBRARY_PATH]: { task: 'M2.17', until: LEGAL_PLACES.contact.path },
-  '/account': { task: 'M2.32', until: LEGAL_PLACES.contact.path },
+  [LIBRARY_PATH]: { task: 'M2.17', until: CONTACT_PATH },
+  '/account': { task: 'M2.32', until: CONTACT_PATH },
 };
 
 const SETTINGS = ['page', 'title', 'summary'] as const;
@@ -148,6 +149,8 @@ export function helpLinks(page: HelpPage): string[] {
 function checkLinks(pages: readonly HelpPage[]): void {
   const legal = legalTexts();
   const places = new Map<string, ReadonlySet<string>>([
+    // The way to a person, with what it is about.
+    ...[null, ...SUPPORT_TOPICS].map((topic) => [contactPath(topic), new Set<string>()] as const),
     ...pages.map((page) => [helpPath(page.name), new Set(page.sections.map((s) => s.id))] as const),
     ...LEGAL_NAMES.map((name) => {
       const { sections } = legal[name];

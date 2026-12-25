@@ -694,8 +694,9 @@ export const buildsEnvironmentSchema = z
 export type BuildsEnvironment = z.infer<typeof buildsEnvironmentSchema>;
 
 /**
- * The private `crash-logs` bucket (plan 3.1, 8.2), for which the api signs uploads. Without a key it
- * is off, and a game keeps its crash logs until there is one.
+ * The private `crash-logs` bucket (plan 3.1, 8.2). The api signs uploads for it: without a key it is
+ * off, and a game keeps its crash logs until there is one. The web app shows founders a log, with a
+ * key of its own that can only read.
  */
 export const crashLogsEnvironmentSchema = z
   .object({

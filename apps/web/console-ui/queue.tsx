@@ -19,6 +19,7 @@ import {
 import type { DecisionView, LetterView, QueueRow } from '../lib/queue';
 import { consoleRequest, LOST_QUESTION } from './console-request';
 import {
+  hasChanged,
   LetterDialog,
   LetterFields,
   showLetter,
@@ -202,33 +203,37 @@ export function QueueEmpty() {
   );
 }
 
-type Answer = { ok: true } | { ok: false; decided: boolean; message: string };
+type Answer = { ok: true } | { ok: false; changed: boolean; message: string };
 
 async function decide(id: string, body: unknown): Promise<Answer> {
   // Pressed twice, a decision is made once: the second is told that it has been.
   const answer = await consoleRequest(`/console/api/queue/${id}/decide`, body, LOST_QUESTION);
   return answer.ok
     ? { ok: true }
-    : { ok: false, decided: answer.code === 'already_decided', message: answer.message };
+    : { ok: false, changed: hasChanged(answer.code), message: answer.message };
 }
 
 /**
  * The email that a decision sends, if one does, and the fixed footer (design 7.2) with one button
  * per decision the item offers. Each opens a dialog that says what happens and repeats the verb: it
  * asks why, or shows the email as it goes out. After a decision the next item opens; when someone
- * else decided first, the dialog says so and the item then shows their decision.
+ * else decided first, or there is more to read by now, the dialog says so and the item then shows
+ * that.
  */
 export function QueueDecisions({
   id,
   title,
   decisions,
   letter,
+  read,
   next,
 }: {
   id: string;
   title: string;
   decisions: readonly DecisionView[];
   letter: LetterView | null;
+  /** How far there was to read when the page was made (`QueueItemView.read`). */
+  read: string | null;
   /** The item to open after this one. */
   next: string | null;
 }) {
@@ -242,7 +247,7 @@ export function QueueDecisions({
   const [answer, setAnswer] = useState('');
   const [answerMissing, setAnswerMissing] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const decidedElsewhere = useRef(false);
+  const changedElsewhere = useRef(false);
   const primary = decisions.find((decision) => !decision.destructive)?.name;
   const chosen = deciding?.choice?.options.find((option) => option.value === answer);
 
@@ -277,7 +282,7 @@ export function QueueDecisions({
     setChecking(true);
     setLetterErrors({});
     setLetterError(null);
-    const answer = await showLetter(id, sending.name, typed);
+    const answer = await showLetter(id, sending.name, typed, read);
     setChecking(false);
     if (answer.ok) {
       setShown(answer.letter);
@@ -286,14 +291,14 @@ export function QueueDecisions({
     }
     setLetterErrors(answer.errors);
     if (Object.keys(answer.errors).length === 0) setLetterError(answer.message);
-    if (answer.decided) router.refresh();
+    if (answer.changed) router.refresh();
   };
 
   /** Records a decision and opens the next item, or says why it was not taken. */
   const submit = async (decision: DecisionView, body: object): Promise<string | undefined> => {
-    const result = await decide(id, { decision: decision.name, ...body });
+    const result = await decide(id, { decision: decision.name, read, ...body });
     if (!result.ok) {
-      decidedElsewhere.current = result.decided;
+      changedElsewhere.current = result.changed;
       return result.message;
     }
     setLeaving(true);
@@ -307,7 +312,7 @@ export function QueueDecisions({
   };
   // The item changed under this founder: show it as it is now.
   const closed = () => {
-    if (decidedElsewhere.current) router.refresh();
+    if (changedElsewhere.current) router.refresh();
   };
 
   const start = (decision: DecisionView) => {

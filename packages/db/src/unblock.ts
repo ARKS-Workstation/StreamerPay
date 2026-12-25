@@ -15,8 +15,9 @@ import { unsubscribeWithin, type SuppressionReason } from './suppressions';
  * first. The database lifts nothing that the audit log does not name (migration 0067).
  */
 
-/** Who lets the mail through: the reply that proves the address, or a founder who says why. */
-export type UnblockedBy = { replyId: string } | { founderId: string; reason: string };
+/** Who lets the mail through: the email that proves the address, or a founder who says why. */
+export type UnblockedBy =
+  { replyId: string } | { supportMessageId: string } | { founderId: string; reason: string };
 
 export interface LiftedBlock {
   /** Why the mail was stopped. */
@@ -49,6 +50,16 @@ export async function liftBlock(
   if (!block || block.reason === 'unsubscribe') return null;
   const because = block.reason;
   const founder = 'founderId' in by ? by : null;
+  const wrote =
+    'replyId' in by
+      ? { subject: 'inbound_reply', id: by.replyId, logged: { reply: by.replyId } }
+      : 'supportMessageId' in by
+        ? {
+            subject: 'support_message',
+            id: by.supportMessageId,
+            logged: { support_message: by.supportMessageId },
+          }
+        : null;
   if (because === 'manual' && !founder) return null;
 
   // An unsubscribe turns every switch off; what stopped the mail later took its place.
@@ -67,7 +78,7 @@ export async function liftBlock(
       before: { stopped: because },
       after: {
         stopped: unsubscribed ? 'unsubscribe' : null,
-        ...('replyId' in by ? { reply: by.replyId } : {}),
+        ...wrote?.logged,
       },
       reason: founder?.reason ?? 'They wrote to us from the address itself',
     },
@@ -89,10 +100,10 @@ export async function liftBlock(
       VALUES (${address}, 'unsubscribe', 'unblocked', ${off.at})
     `;
   }
-  if ('replyId' in by && because !== 'manual') {
+  if (wrote && because !== 'manual') {
     await openQueueItem(tx, {
       kind: 'email_unblock',
-      subject: `inbound_reply:${by.replyId}`,
+      subject: `${wrote.subject}:${wrote.id}`,
       evidence: { because },
       now,
     });

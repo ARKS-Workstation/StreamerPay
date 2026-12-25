@@ -31,6 +31,7 @@ import {
 } from './reply-record';
 import type { MessageCancelReason, ReplyDraftOutcome } from './schema/messages';
 import { leadFormDate } from './sequence';
+import { lastSignature } from './signatures';
 import { recipientState } from './suppressions';
 
 /**
@@ -346,19 +347,6 @@ function wordsOf(sealing: Keyring, reply: StoredReply): ReplyWords | null {
   } catch {
     return null;
   }
-}
-
-/** The first name that a founder last signed an email with. */
-async function lastSignature(sql: Sql, founderId: string): Promise<string> {
-  const [row] = await sql<{ signature: string }[]>`
-    SELECT signature FROM (
-      SELECT signature, created_at AS at FROM reply_answers WHERE sent_by = ${founderId}
-      UNION ALL
-      SELECT signature, approved_at FROM message_variants
-      WHERE approved_by = ${founderId} AND signature IS NOT NULL
-    ) signed ORDER BY at DESC LIMIT 1
-  `;
-  return row?.signature ?? '';
 }
 
 /** What a founder starts an answer from; null when the reply is gone. */

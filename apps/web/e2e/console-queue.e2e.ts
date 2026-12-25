@@ -1,13 +1,21 @@
 import { randomUUID } from 'node:crypto';
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { decideQueueItem, issueConsoleInvite, openQueueItem, type QueueEvidence } from '@sp/db';
+import {
+  decideQueueItem,
+  issueConsoleInvite,
+  openQueueItem,
+  storeReply,
+  type QueueEvidence,
+} from '@sp/db';
 
 import { expectNoAxeViolations } from './support/axe';
-import { withAdmin } from './support/db';
+import { signedIn, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
-import { askDraft, endDraft, openReplyItem, storeLeadReply } from './support/replies';
+import { press } from './support/press';
+import { askDraft, endDraft, openReplyItem, sealing, storeLeadReply } from './support/replies';
 import { JOIN_LEADS } from './support/state';
+import { supportBuyer } from './support/support';
 
 /**
  * The founder queue in the console (plan 14.2, P36; design 7.2 Queue split view): a founder reads
@@ -54,6 +62,26 @@ function openRefund(
     return id;
   });
 }
+
+/** An email of the buyer's to a conversation, as the reply intake takes it in. */
+const writeAgain = (reference: string, text: string) =>
+  withAdmin(async (sql) => {
+    const [buyer] = await sql<{ email: string }[]>`
+      SELECT u.email FROM users u JOIN support_threads t ON t.buyer_user_id = u.id
+      WHERE t.reference = ${reference}
+    `;
+    const words = { subject: `Re: (#${reference})`, text, whole: false, attachments: 0 };
+    await storeReply(
+      sql,
+      { queue: { send: async () => null }, sealing: sealing() },
+      {
+        ...{ providerMessageId: `e2e:${randomUUID()}`, sender: buyer?.email ?? '' },
+        ...{ senderCheck: 'pass', automatic: null, receivedAt: new Date() },
+        words: { ...words, quotedFor: [] },
+      },
+      { requestId: 'e2e', now: new Date() },
+    );
+  });
 
 const clearQueue = () =>
   withAdmin((sql) => sql`DELETE FROM founder_queue_items WHERE status = 'open'`);
@@ -506,6 +534,81 @@ test('two founders deciding at once: the second is told who was first', async ({
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText(new RegExp(`^Refund approved by ${other} on `))).toBeVisible();
   await expect(page.getByRole('button', { name: 'Decline refund' })).toHaveCount(0);
+});
+
+test('a buyer writes to support, a founder answers, and whatever comes after is read first', async ({
+  page,
+  browser,
+}) => {
+  // The buyer, on the site: with the form, and with nothing but the browser's own.
+  const buyer = await supportBuyer(`support.${process.pid}@example.test`);
+  const context = await signedIn(browser, buyer.userId, 'email_code', { viewport: PHONE });
+  const theirs = await context.newPage();
+  await theirs.goto('/help/contact/not-working');
+  await theirs
+    .getByRole('textbox', { name: 'What goes wrong?' })
+    .fill('It stops at the menu.\n<img src=x onerror=alert(1)>');
+  await press(theirs.getByRole('button', { name: 'Send' }));
+  await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('Sent. We’ll reply by email.');
+  const reference = /#([0-9A-Z]{6})/.exec(await theirs.getByRole('main').innerText())?.[1] ?? '';
+  expect(reference).not.toBe('');
+  await context.close();
+
+  // The founder: what they wrote as text, who it is, the order, and what went along.
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/queue');
+  await row(page, 'The game doesn’t work, Horror game').click();
+  const detail = page.locator('[data-queue-item]');
+  await expect(detail.locator('details').first()).toContainText('<img src=x onerror=alert(1)>');
+  await expect(detail.locator('img')).toHaveCount(0);
+  await expect(detail).toContainText(buyer.orderId);
+  await expect(detail).toContainText('Attic PC, Windows');
+  await expect(detail.locator('details').filter({ hasText: 'Crash log 1 of 1' })).toContainText(
+    'The game sent no log with it.',
+  );
+  await expectNoAxeViolations(page);
+  const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+
+  // While they write an answer, the buyer writes again: nothing is sent past that.
+  const answer = page.getByRole('textbox', { name: 'Answer' });
+  await answer.fill('Please install the newest graphics driver.');
+  await page.getByLabel('Signed by').fill('Åsa');
+  await writeAgain(reference, 'And now the sound is gone too.');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.locator('main [role="alert"]')).toContainText(
+    'They’ve written again since you opened this.',
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The page has it now, and what the founder wrote is still there.
+  await expect(detail).toContainText('And now the sound is gone too.', OPENS);
+  await expect(answer).toHaveValue('Please install the newest graphics driver.');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send answer?' });
+  await expect(dialog).toContainText(buyer.email);
+  await expect(dialog).toContainText(`The game doesn’t work (#${reference})`);
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Send answer' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Answer sent.' })).toBeVisible(OPENS);
+  const [mail] = await withAdmin(
+    (sql) => sql`
+      SELECT m.recipient, s.signature, t.status, t.answered_by
+      FROM messages m JOIN support_messages s ON s.id = m.support_message_id
+      JOIN support_threads t ON t.id = s.thread_id WHERE s.queue_item_id = ${id}
+    `,
+  );
+  expect(mail).toEqual({
+    ...{ recipient: buyer.email, signature: 'Åsa', status: 'answered', answered_by: 'founder' },
+  });
+  await page.goto(`/console/queue/${id}`);
+  await expect(page.locator('main details').filter({ hasText: 'What we answered' })).toContainText(
+    'Please install the newest graphics driver.',
+  );
+
+  // The history of the person has both sides of it.
+  await page.goto(`/console/messages/people/${buyer.userId}`);
+  await expect(page.locator('[data-history="support"]')).toHaveCount(2);
+  await expect(page.locator('[data-history="email"]')).toContainText('Our answer from support');
+  await expectNoAxeViolations(page);
 });
 
 test('says the queue is clear once the last item is decided', async ({ page }) => {

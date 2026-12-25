@@ -26,7 +26,7 @@ If you're past one of these limits, [two other ways](/help/refunds#past-the-limi
 3. Read the answer. It says in one sentence whether you get a refund.
 4. Confirm, and we do the rest. If you don't, the request ends after {{refund.open}}, and you can ask again.
 
-If you can't get into your account, or have deleted it, [write to us](/contact) with your order ID. The day you write is the day you asked.
+If you can't get into your account, or have deleted it, [write to us](/help/contact) with your order ID. The day you write is the day you asked.
 
 ## How time and playtime are counted
 
@@ -57,7 +57,7 @@ Two ways stay open, however long ago you bought the game and however long you've
 
 A person reads your request and decides within {{refund.review}}. If we take longer, it's approved by itself. There are two exceptions, in which a person always decides, within {{refund.person}}: you've had a refund before, or our fraud checks have flagged the order.
 
-We email you the decision. If it's no, we say why. If you don't agree, [write to us](/contact) and a person looks at it again.
+We email you the decision. If it's no, we say why. If you don't agree, [write to us](/help/contact) and a person looks at it again.
 
 ## If you live in the EU or the UK
 
@@ -98,5 +98,5 @@ While a dispute is open, you can't download or activate that game. Your account 
 > [SEARCH] charged twice, double charge, duplicate, fraud, stolen card, unknown charge, unauthorized
 
 - **Paid twice for one game on the same account:** we refund the later payment without being asked, and you keep the game.
-- **You didn't make this payment:** tell your bank, and [write to us](/contact).
+- **You didn't make this payment:** tell your bank, and [write to us](/help/contact).
 - **Your card was declined:** nothing was charged. Here's [what you can try](/help/buying#your-card-was-declined).

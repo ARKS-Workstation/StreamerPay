@@ -3,6 +3,7 @@ import {
   baseEnvironmentSchema,
   buildsEnvironmentSchema,
   claudeEnvironmentSchema,
+  crashLogsEnvironmentSchema,
   googleEnvironmentSchema,
   loadEnvironment,
   ourHosts,
@@ -61,6 +62,7 @@ export function checkWebStartup(
   loadEnvironment(assetsEnvironmentSchema, { ...env });
   loadEnvironment(turnstileEnvironmentSchema, { ...env });
   loadEnvironment(buildsEnvironmentSchema, { ...env });
+  loadEnvironment(crashLogsEnvironmentSchema, { ...env });
   loadEnvironment(claudeEnvironmentSchema, { ...env });
   loadEnvironment(stripeEnvironmentSchema, { ...env });
   loadKeyrings(env);

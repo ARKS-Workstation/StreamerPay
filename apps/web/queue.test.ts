@@ -427,11 +427,11 @@ describe('the console’s queue (plan 14.2, P36)', () => {
   it('still shows an item whose evidence an earlier version stored', async () => {
     const [old] = await db.sql<{ id: string }[]>`
       INSERT INTO founder_queue_items (kind, subject, evidence)
-      VALUES ('support', 'support_thread:old', '{"from_before": "<script>"}') RETURNING id
+      VALUES ('invariant', 'invariant:old', '{"from_before": "<script>"}') RETURNING id
     `;
     const stored = await item(old?.id ?? '');
     const view = queueItemView(stored, format);
-    expect(view.title).toBe('Support');
+    expect(view.title).toBe('Ledger check');
     expect(view.sections).toEqual([
       { heading: 'As it was stored', text: '{\n  "from_before": "<script>"\n}' },
     ]);
@@ -441,9 +441,9 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     // A decision that would change something from evidence it cannot read is not offered.
     const kinds: QueueKinds = {
       ...QUEUE_KINDS,
-      support: queueKind({
-        label: 'Support',
-        subjects: ['support_thread'],
+      invariant: queueKind({
+        label: 'Ledger check',
+        subjects: ['invariant'],
         once: false,
         evidence: z.strictObject({ summary: z.string() }),
         title: ({ summary }) => summary,

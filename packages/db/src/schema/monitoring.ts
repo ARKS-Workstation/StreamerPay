@@ -1,3 +1,4 @@
+import { SENDER_CHECKS, SUPPORT_AUTHORS, SUPPORT_STARTS, SUPPORT_TOPICS } from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -12,7 +13,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { games, orders } from './commerce';
+import { bytea } from './columns';
+import { entitlements, games, orders } from './commerce';
 import { creatorCodes, creators, users } from './people';
 
 /** Typed views of the tables created by migrations/0012_monitoring_ops.sql. */
@@ -167,19 +169,52 @@ export const overlayTokens = pgTable('overlay_tokens', {
   revokedAt: at('revoked_at'),
 });
 
+/** `escalated`: a person has to answer, and nobody has. */
+export const SUPPORT_STATUSES = ['open', 'answered', 'escalated', 'closed'] as const;
+
 export const supportThreads = pgTable('support_threads', {
   id: id(),
   buyerUserId: uuid('buyer_user_id')
     .notNull()
     .references(() => users.id),
   orderId: uuid('order_id').references(() => orders.id),
-  messages: jsonb('messages').notNull().default([]),
   answeredBy: text('answered_by', { enum: ['assistant', 'founder'] }),
-  status: text('status', { enum: ['open', 'answered', 'escalated', 'closed'] })
-    .notNull()
-    .default('open'),
+  status: text('status', { enum: SUPPORT_STATUSES }).notNull().default('open'),
   createdAt: at('created_at').notNull().defaultNow(),
+  /** Its last message, from which it is kept for 24 months. */
   updatedAt: at('updated_at').notNull().defaultNow(),
+  /** 0200: its short name in the subject of our emails. */
+  reference: text('reference').notNull().unique(),
+  topic: text('topic', { enum: SUPPORT_TOPICS }).notNull(),
+  began: text('began', { enum: SUPPORT_STARTS }).notNull(),
+  /** The copy it is about. */
+  entitlementId: uuid('entitlement_id').references(() => entitlements.id),
+  /** Since when it waits for a founder; null unless it is `escalated`. */
+  waitingSince: at('waiting_since'),
+});
+
+/** 0200: what was said in a support conversation, each message sealed for itself. */
+export const supportMessages = pgTable('support_messages', {
+  id: uuid('id').primaryKey(),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  author: text('author', { enum: SUPPORT_AUTHORS }).notNull(),
+  bodyEncrypted: bytea('body_encrypted').notNull(),
+  bodyKeyVersion: smallint('body_key_version').notNull(),
+  /** Its writer let us look at the crash logs and devices of the copy. */
+  withDetails: boolean('with_details').notNull().default(false),
+  formKey: uuid('form_key').unique(),
+  /** One that came by email: the source's ID for it, and what was found about its sender. */
+  providerMessageId: text('provider_message_id').unique(),
+  senderCheck: text('sender_check', { enum: SENDER_CHECKS }),
+  /** A founder's: whose, the first name under it, and the queue item it decided. */
+  sentBy: uuid('sent_by').references(() => users.id),
+  signature: text('signature'),
+  queueItemId: uuid('queue_item_id').references(() => founderQueueItems.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: at('created_at').notNull(),
 });
 
 export const runtimeSwitches = pgTable('runtime_switches', {

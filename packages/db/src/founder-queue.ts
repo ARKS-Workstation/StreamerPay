@@ -124,6 +124,14 @@ export async function liveEvidence(
   return (await kinds[item.kind].detail?.(sources, splitSubject(item.subject)[1])) ?? [];
 }
 
+/** How far there is to read about an item now (`QueueKind.readUpTo`); null for most kinds. */
+export const readUpTo = async (
+  sql: Sql,
+  item: Pick<QueueItem, 'kind' | 'subject'>,
+  kinds: QueueKinds = QUEUE_KINDS,
+): Promise<string | null> =>
+  (await kinds[item.kind].readUpTo?.(sql, splitSubject(item.subject)[1])) ?? null;
+
 /**
  * What a founder starts the email from that a decision on this item sends (`QueueDecision.letter`),
  * by the decision's name; null when no decision sends one, or nobody is left to write to.
@@ -151,7 +159,9 @@ export type QueueErrorCode =
   | 'reason_needed'
   | 'choice_needed'
   /** The decision sends an email that the founder writes, and there was none. */
-  | 'letter_needed';
+  | 'letter_needed'
+  /** There is more to read than the founder had seen (`QueueKind.readUpTo`). */
+  | 'more_to_read';
 
 /** A decision the queue does not take; nothing was changed. */
 export class QueueError extends Error {
@@ -283,6 +293,11 @@ export interface FounderDecision {
   /** The email, for a decision that sends one. */
   letter?: LetterToSend | null;
   reason?: string | null;
+  /**
+   * How far they had read (`readUpTo`), for a kind that goes on while its item is open; left out,
+   * nobody asks.
+   */
+  readUpTo?: string;
   now?: Date;
 }
 
@@ -327,6 +342,13 @@ export async function decideQueueItem(
       }
       if (Boolean(does.letter) !== Boolean(input.letter)) {
         throw new QueueError('letter_needed', 'only a decision that sends an email comes with one');
+      }
+      const { readUpTo } = kinds[item.kind];
+      if (readUpTo && input.readUpTo !== undefined) {
+        const there = await readUpTo(tx, splitSubject(item.subject)[1]);
+        if (there !== input.readUpTo) {
+          throw new QueueError('more_to_read', 'there is more to read than the founder had seen');
+        }
       }
       // A server whose clock is behind still decides after the item was opened.
       const at = now > item.openedAt ? now : item.openedAt;

@@ -3,7 +3,9 @@ import {
   type HistoryEmail,
   type HistoryEntry,
   type HistoryReply,
+  type HistorySupport,
 } from '@sp/db';
+import { SUPPORT_TOPIC_NAMES } from '@sp/domain';
 import { StatusChip, type StatusTone } from '@sp/ui/components';
 import { Clock, MailX, Send, Tag, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
@@ -102,13 +104,46 @@ function Reply({ reply, date, several }: Reading & { reply: HistoryReply }) {
           {note}
         </p>
       ))}
-      {item ? (
-        <p className="t-body-sm">
-          <Link href={`/console/queue/${item.id}`} className="sp-tap">
-            {item.open ? 'Decide it in the queue' : 'See it in the queue'}
-          </Link>
+      <InQueue item={item} />
+    </>
+  );
+}
+
+/** Where a founder decides about what they wrote, or did. */
+function InQueue({ item }: { item: HistoryReply['item'] }) {
+  if (!item) return null;
+  return (
+    <p className="t-body-sm">
+      <Link href={`/console/queue/${item.id}`} className="sp-tap">
+        {item.open ? 'Decide it in the queue' : 'See it in the queue'}
+      </Link>
+    </p>
+  );
+}
+
+function Support({ said, date }: Pick<Reading, 'date'> & { said: HistorySupport }) {
+  const { item, reference, topic, words } = said;
+  const when = date(said.at);
+  return (
+    <>
+      <div className={styles.head}>
+        <h3 className="t-body-lg">They wrote to support</h3>
+        <StatusChip tone="info" label={SUPPORT_TOPIC_NAMES[topic]} icon={Tag} />
+        {item?.open ? <StatusChip tone="warning" label="Waits for a founder" icon={Clock} /> : null}
+      </div>
+      {words !== 'sealed' && words.subject ? (
+        <p className="t-body">
+          <bdi>{words.subject}</bdi>
         </p>
       ) : null}
+      <p className={`t-body-sm ${styles.meta}`}>
+        <span data-when="">{when}</span> {said.senderCheck ? 'by email' : 'on the form'}, #
+        {reference}
+      </p>
+      <LongText label={`They wrote to support, ${when}`} className={styles.text} role="group">
+        {wordsOf(words) ?? ''}
+      </LongText>
+      <InQueue item={item} />
     </>
   );
 }
@@ -137,6 +172,8 @@ export function PersonHistory({
             <li key={entry.id} className={styles.entry} data-history={entry.what}>
               {entry.what === 'email' ? (
                 <Email email={entry} {...reading} />
+              ) : entry.what === 'support' ? (
+                <Support said={entry} date={reading.date} />
               ) : (
                 <Reply reply={entry} {...reading} />
               )}

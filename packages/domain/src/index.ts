@@ -509,3 +509,17 @@ export {
   workingDaysSince,
 } from './payout-days';
 export { samePersonName } from './person-names';
+export {
+  isSupportTopic,
+  newSupportReference,
+  SUPPORT_AUTHORS,
+  SUPPORT_MESSAGE_MAX,
+  SUPPORT_STARTS,
+  SUPPORT_TOPIC_NAMES,
+  SUPPORT_TOPICS,
+  supportReferenceIn,
+  supportSubject,
+  type SupportAuthor,
+  type SupportStart,
+  type SupportTopic,
+} from './support';

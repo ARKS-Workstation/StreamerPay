@@ -30,6 +30,7 @@ import { PayoutPaidEmail, type SentPayout } from './templates/payout-paid';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
 import { RefundFailedEmail } from './templates/refund-failed';
+import { SupportEmail } from './templates/support';
 
 /**
  * One example of each template use, for the snapshot tests and the development previews
@@ -97,6 +98,25 @@ function answerSample(origin: string): ReactElement {
       signature="Alex"
       ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
       unsubscribeUrl={`${origin}/unsubscribe?t=sample-unsubscribe-token`}
+    />
+  );
+}
+
+/** A founder's answer to a buyer whose game does not start. */
+function supportSample(origin: string): ReactElement {
+  return (
+    <SupportEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      subject="The game doesn’t work (#K7Q2MD)"
+      text={[
+        'Hi,',
+        'Thank you for the crash log: it stops while it loads the first level, because of the graphics driver. Please install the newest one from the maker’s own site and start the game again.',
+        `If that doesn’t help, you can have your money back: ${SAMPLE_ORIGIN}/help/refunds`,
+      ].join('\n\n')}
+      signature="Alex"
+      ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+      answers={'It stops at the loading screen, every time.\nWindows 11, GeForce GTX 1060.'}
     />
   );
 }
@@ -288,6 +308,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'answer',
       description: 'A founder’s answer to a question someone wrote back with.',
       element: answerSample(origin),
+    },
+    {
+      name: 'support',
+      description: 'A founder’s answer to somebody who wrote to support.',
+      element: supportSample(origin),
     },
     {
       name: 'note-lead',

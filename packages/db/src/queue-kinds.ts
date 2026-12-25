@@ -2,6 +2,8 @@ import { NOTICE_DAYS, REFUND_REVIEW_DAYS } from '@sp/config';
 import {
   REPLY_CATEGORIES,
   stepDay,
+  SUPPORT_TOPIC_NAMES,
+  SUPPORT_TOPICS,
   VARIANT_HARMS,
   type Keyring,
   type ReplyCategory,
@@ -13,6 +15,7 @@ import { z } from 'zod';
 
 import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
 import { caseForQueue, markCaseLooked } from './case-record';
+import type { CrashLogReader } from './copy-details';
 import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
 import type { TransactionalQueue } from './messages';
@@ -27,6 +30,14 @@ import {
   replyEvidence,
 } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
+import { supportAddress } from './support';
+import {
+  closeSupport,
+  sendSupportAnswer,
+  supportEvidence,
+  supportReadUpTo,
+  supportStart,
+} from './support-answers';
 import { getVariant, retireVariantWithin, variantEvidence } from './variants';
 
 /**
@@ -72,6 +83,10 @@ export interface DetailSources {
   sql: postgres.Sql;
   /** Opens what is sealed, such as the words of a reply. */
   sealing: Keyring;
+  /** Reads the logs that games send after a crash; null where there is no key for them. */
+  crashLogs?: CrashLogReader | null;
+  /** When the founder looks; now unless said. */
+  now?: Date;
 }
 
 /** An email that a founder writes to the person an item is about, as it goes out. */
@@ -214,6 +229,13 @@ interface KindDefinition<E extends object> {
    * cannot be opened, is said in words.
    */
   detail?: (sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>;
+  /**
+   * How far `detail` had got when it was read, as a word that is another once there is more: for a
+   * conversation that can go on while its item is open. A decision made on less is refused, so
+   * nobody closes or answers what they have not read. Whatever adds to it locks the open item
+   * first, as a decision does.
+   */
+  readUpTo?: (sql: postgres.Sql | postgres.TransactionSql, subjectId: string) => Promise<string>;
   /** Founders are told at once, not at the weekly review. */
   urgent?: (evidence: E) => boolean;
   rule?: QueueRule<E>;
@@ -239,6 +261,7 @@ export interface QueueKind<E = unknown> {
   readonly show: (evidence: unknown) => EvidenceSection[];
   readonly detail:
     ((sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>) | null;
+  readonly readUpTo: NonNullable<KindDefinition<object>['readUpTo']> | null;
   readonly urgent: (evidence: unknown) => boolean;
   readonly rule: {
     decision: string;
@@ -280,6 +303,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
     title: (evidence) => definition.title(read(evidence)),
     show: (evidence) => definition.show(read(evidence)),
     detail: definition.detail ?? null,
+    readUpTo: definition.readUpTo ?? null,
     urgent: (evidence) => definition.urgent?.(read(evidence)) ?? false,
     rule: rule
       ? {
@@ -754,18 +778,18 @@ export const QUEUE_KINDS = {
    */
   email_unblock: queueKind({
     label: 'Stopped address',
-    subjects: ['inbound_reply'],
+    subjects: ['inbound_reply', 'support_message'],
     once: true,
     evidence: z.strictObject({
       /** Why our mail to it was stopped. */
       because: z.enum(['bounce', 'complaint']),
     }),
     title: () => 'Take an address off Resend’s list',
-    detail: async ({ sql }, replyId) => {
-      const reply = await getReply(sql, replyId);
+    detail: async ({ sql }, id) => {
+      const address = (await getReply(sql, id))?.sender ?? (await supportAddress(sql, id));
       return [
-        reply
-          ? { heading: 'The address', rows: [{ label: 'Address', value: { code: reply.sender } }] }
+        address
+          ? { heading: 'The address', rows: [{ label: 'Address', value: { code: address } }] }
           : { heading: 'The address', text: 'Their email is no longer here.' },
       ];
     },
@@ -920,33 +944,55 @@ export const QUEUE_KINDS = {
     },
   }),
 
-  /** A buyer the assistant could not help (14.1). */
+  /**
+   * Somebody wrote to support and waits for a person (14.1). What they wrote is sealed in
+   * `support_messages` and never copied here: `detail` opens it. The item stays open while they
+   * write on, and one that follows an answer is another.
+   */
   support: queueKind({
     label: 'Support',
     subjects: ['support_thread'],
     once: false,
     evidence: z.strictObject({
-      summary: evidenceLine(),
-      order_id: uuid.nullable(),
-      facts,
+      topic: z.enum(SUPPORT_TOPICS),
+      /** The game it is about, by its name. */
+      game: evidenceLine(80).nullable(),
+      /** They had written before: they answer an answer, or add to what waited. */
+      again: z.boolean(),
     }),
-    title: ({ summary }) => summary,
-    show: ({ summary, order_id: orderId, facts: rows }) => [
-      {
-        heading: 'What the buyer needs',
-        text: summary,
-        rows: [...(orderId ? [{ label: 'Order', value: { code: orderId } }] : []), ...rows],
-      },
-    ],
+    title: ({ topic, game, again }) =>
+      `${again ? 'Wrote again: ' : ''}${SUPPORT_TOPIC_NAMES[topic]}${game ? `, ${game}` : ''}`,
+    detail: (sources, threadId) => supportEvidence(sources, threadId),
+    readUpTo: supportReadUpTo,
+    // The title has all of it.
+    show: () => [],
     decisions: {
+      answer: {
+        label: 'Send answer',
+        done: 'Answer sent',
+        says: () =>
+          'They get this email from us, signed by you. What they write back comes here again.',
+        reason: 'optional',
+        letter: supportStart,
+        apply: async ({ tx, subjectId, itemId, founderId, letter, now }) => {
+          if (!letter || !founderId) throw new Error('an answer is written by a founder');
+          const { message } = await sendSupportAnswer(tx, subjectId, letter, {
+            ...{ itemId, founderId, now },
+          });
+          return { message, ...(letter.accepted.length > 0 ? { accepted: letter.accepted } : {}) };
+        },
+      },
       close: {
         label: 'Close conversation',
         done: 'Closed',
-        says: () => 'The conversation is closed. The buyer can always write again.',
+        says: () => 'They get nothing from us. If they write again, it comes back here.',
         reason: 'optional',
+        apply: async ({ tx, subjectId }) => {
+          await closeSupport(tx, subjectId);
+          return undefined;
+        },
       },
     },
-    effectIn: 'M2.28',
   }),
 
   /**

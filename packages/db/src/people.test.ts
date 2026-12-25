@@ -456,7 +456,8 @@ describe('somebody we write to', () => {
         },
         { requestId: 'req_people', now: receivedAt },
       );
-      if (stored.status !== 'stored') throw new Error(stored.status);
+      // What a buyer writes goes to support.
+      if (stored.status === 'repeated') throw new Error(stored.status);
       return stored.id;
     };
 
@@ -628,7 +629,7 @@ describe('somebody we write to', () => {
       const asked = await write('It does not start', after(2), { sender: player });
       person = await known(userId);
       expect(brief(await read())).toEqual([
-        ['reply', asked],
+        ['support', asked],
         ['email', bought],
       ]);
     });

@@ -1,5 +1,7 @@
 import { ACTIVATE_PATH, checkoutSlugOf, creatorHandleOf, gameSlugOf } from '@sp/domain';
 
+import { CONTACT_PATH } from './paths';
+
 /**
  * Whether an address of ours is a page that may load something from elsewhere: the bot check of its
  * form, a trailer, a player. Only the policy that the page is itself opened with allows that
@@ -10,6 +12,8 @@ export function hasOwnPolicy(href: string): boolean {
   const [path = ''] = href.split(/[?#]/, 1);
   return (
     path === ACTIVATE_PATH ||
+    path === CONTACT_PATH ||
+    path.startsWith(`${CONTACT_PATH}/`) ||
     gameSlugOf(path) !== null ||
     creatorHandleOf(path) !== null ||
     checkoutSlugOf(path) !== null

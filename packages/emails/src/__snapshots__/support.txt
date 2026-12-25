@@ -1,0 +1,21 @@
+StreamerPay
+
+Hi,
+
+Thank you for the crash log: it stops while it loads the first level, because of the graphics driver. Please install the newest one from the maker’s own site and start the game again.
+
+If that doesn’t help, you can have your money back: https://streamerpay.example/help/refunds
+
+Alex
+
+Not solved? Answer this email and leave its subject as it is. A person reads it.
+
+----------------------------------------
+
+
+WHAT YOU WROTE
+
+It stops at the loading screen, every time.
+Windows 11, GeForce GTX 1060.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

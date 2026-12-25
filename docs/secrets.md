@@ -117,12 +117,14 @@ The command signs in to the console with a release token, which is not a setting
 
 The api reads these (`crashLogsEnvironmentSchema` in `@sp/config`, plan 8.2) to sign the links through which games send their logs. Until there is a key, a game that has a log gets an error and keeps it, for up to 30 days. The api says so when it starts.
 
-| Variable                                            | Meaning                                                                                         |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `SPACES_ENDPOINT`, `SPACES_REGION`                  | As for backups.                                                                                 |
-| `CRASH_LOGS_BUCKET`                                 | The private bucket for the logs (3.1). Its rule deletes each one after 90 days (docs/infra.md). |
-| `CRASH_LOGS_ACCESS_KEY_ID`, `CRASH_LOGS_SECRET_KEY` | A key that may write to that bucket and opens no other. The secret is redacted from logs.       |
-| `LOCAL_STORAGE_DIR`                                 | Development and tests only: a directory standing in for the bucket.                             |
+The web app reads them too, to show a founder the logs that go with a message to support (plan 14.1). Give it **another key, that can only read** this bucket. Until it is set, the founder sees when a game crashed and not its log.
+
+| Variable                                            | Meaning                                                                                                                          |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `SPACES_ENDPOINT`, `SPACES_REGION`                  | As for backups.                                                                                                                  |
+| `CRASH_LOGS_BUCKET`                                 | The private bucket for the logs (3.1). Its rule deletes each one after 90 days (docs/infra.md).                                  |
+| `CRASH_LOGS_ACCESS_KEY_ID`, `CRASH_LOGS_SECRET_KEY` | A key that opens that bucket and no other: the api's may write to it, the web app's only read. The secret is redacted from logs. |
+| `LOCAL_STORAGE_DIR`                                 | Development and tests only: a directory standing in for the bucket.                                                              |
 
 ## Keyed hashes and sealing
 

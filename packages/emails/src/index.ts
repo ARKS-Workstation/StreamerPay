@@ -170,3 +170,4 @@ export {
   type EmailPicture,
   type LaunchEmailProps,
 } from './templates/launch';
+export { SupportEmail, type SupportEmailProps } from './templates/support';

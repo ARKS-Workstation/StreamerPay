@@ -13,6 +13,7 @@ import {
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   SIGN_IN_CODE_TEMPLATE_ID,
+  SUPPORT_TEMPLATE_ID,
   type HistoryEmail,
   type HistoryReply,
   type MessageCancelReason,
@@ -43,6 +44,7 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [PLAYTEST_TEMPLATE_IDS.invite]: 'Playtest invitation',
   [PLAYTEST_TEMPLATE_IDS.moved]: 'New end of a playtest',
   [PLAYTEST_TEMPLATE_IDS.over]: 'Playtest over sooner than told',
+  [SUPPORT_TEMPLATE_ID]: 'Our answer from support',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

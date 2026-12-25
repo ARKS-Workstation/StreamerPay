@@ -18,6 +18,7 @@ import type postgres from 'postgres';
 
 import { openQueueItem } from './founder-queue';
 import type { TransactionalQueue } from './messages';
+import { hasSupportEmail, takeSupportEmail } from './support';
 import {
   sealReplyWords,
   SORTED_WITHOUT_CLAUDE,
@@ -66,6 +67,8 @@ export interface IncomingReply {
 
 export type StoreReplyResult =
   | { status: 'repeated' }
+  /** It belongs to a support conversation, which waits for a founder now (`support.ts`). */
+  | { status: 'support'; id: string; threadId: string; stopped: boolean }
   | {
       status: 'stored';
       id: string;
@@ -189,6 +192,9 @@ async function pastLimit(
  * A reply that asks for no stop, from a person whose address is verified, lets our mail through to
  * that address again if a bounce or a complaint had stopped it (Privacy Policy 17.5).
  *
+ * What answers our support, or comes from a buyer, goes into the support inbox instead and is not
+ * sorted: a person reads it (14.1).
+ *
  * The same message again changes nothing. A sender who is neither a lead nor a creator is stored
  * too, as nobody's.
  */
@@ -203,7 +209,7 @@ export async function storeReply(
   const [seen] = await sql`
     SELECT 1 FROM inbound_replies WHERE provider_message_id = ${reply.providerMessageId}
   `;
-  if (seen) return { status: 'repeated' };
+  if (seen || (await hasSupportEmail(sql, reply.providerMessageId))) return { status: 'repeated' };
   const { leadId, creatorId } = await senderOf(sql, reply.sender);
   const from = creatorId ? 'creator' : leadId ? 'lead' : 'unknown';
   // Some tools people write with add a mailing list's headers, so a lead or a creator is read.
@@ -216,6 +222,19 @@ export async function storeReply(
     await sql.begin((tx) => stopWriting(tx, [reply.sender, ...quotedFor], input));
   }
   const read = stop && (stop.only || automatic) ? BY_KEYWORDS : automatic ? BY_HEADERS : null;
+  if (!read) {
+    const lift = (tx: postgres.TransactionSql, supportMessageId: string) =>
+      stop || reply.senderCheck !== 'pass'
+        ? Promise.resolve()
+        : liftBlock(tx, { email: reply.sender, by: { supportMessageId }, now: context.now }).then(
+            () => undefined,
+          );
+    const taken = await takeSupportEmail(sql, deps.sealing, { ...reply, words }, context.now, lift);
+    if (taken) {
+      const { messageId, threadId } = taken;
+      return { status: 'support', id: messageId, threadId, stopped: stop !== null };
+    }
+  }
 
   const sealed = sealReplyWords(deps.sealing, id, words);
   return sql.begin(async (tx) => {

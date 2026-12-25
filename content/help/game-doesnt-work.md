@@ -20,7 +20,7 @@ You don't have to try them all. Tell us whenever you like.
 
 > [SEARCH] report a bug, contact, support, send crash log, problem, complain
 
-[Write to us](/contact) with the game, what goes wrong, when it happens and what computer you use.
+[Write to us](/help/contact/not-working) with the game, what goes wrong, when it happens and what computer you use.
 
 If you want your money back instead, open [your library](/library), press **Request refund** and choose **The game doesn't work**. You can still try what we suggest while a person looks at it.
 
@@ -38,7 +38,7 @@ A crash log can hold technical details, such as your graphics card, your system'
 
 If a game doesn't work as it should and we can't put that right quickly, you get your money back, also [past the usual limits](/help/refunds#past-the-limits). A person decides within {{refund.review}}.
 
-The law where you live may give you more, such as a repair or a lower price if you keep the game. [Section 16 of the Buyer Terms](/terms/buyer#s16) lists these rights. To use them, [write to us](/contact).
+The law where you live may give you more, such as a repair or a lower price if you keep the game. [Section 16 of the Buyer Terms](/terms/buyer#s16) lists these rights. To use them, [write to us](/help/contact).
 
 ## Flashing lights and feeling unwell
 

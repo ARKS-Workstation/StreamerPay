@@ -143,6 +143,7 @@ describe('taking in replies (plan 11.3 step 1, 3.7)', () => {
     const inbox = inboxOf(Object.fromEntries(names.map((name) => [name, fixture(name)])));
     expect(await takeReplies(deps(inbox), context)).toEqual({
       stored: 6,
+      support: 0,
       repeated: 0,
       unreadable: 0,
     });
@@ -343,6 +344,7 @@ describe('taking in replies (plan 11.3 step 1, 3.7)', () => {
     });
     expect(await takeReplies(deps(inbox), context)).toEqual({
       stored: 1,
+      support: 0,
       repeated: 0,
       unreadable: 2,
     });
@@ -386,6 +388,7 @@ describe('taking in replies (plan 11.3 step 1, 3.7)', () => {
     down = false;
     expect(await takeReplies(deps(source), context)).toEqual({
       stored: 0,
+      support: 0,
       repeated: 1,
       unreadable: 0,
     });

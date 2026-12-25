@@ -855,6 +855,7 @@ export {
   type HistoryEmail,
   type HistoryEntry,
   type HistoryReply,
+  type HistorySupport,
   type PersonEvent,
 } from './person-history';
 export { attributeOrder, type Attribution, type AttributionReason } from './attribution';
@@ -1017,3 +1018,27 @@ export {
   type OrderToOpen,
 } from './orders';
 export { listGameNeeds, type GameNeeds } from './games';
+export {
+  countSupportMessages,
+  getSupportThread,
+  sendSupportRequest,
+  supportGames,
+  supportMessages,
+  supportWaiting,
+  type SupportGame,
+  type SupportMessage,
+  type SupportRequest,
+  type SupportSent,
+  type SupportThread,
+  type SupportWords,
+} from './support';
+export { SUPPORT_TEMPLATE_ID, supportMail, type SupportMail } from './support-answers';
+export {
+  copyDetails,
+  copyDetailSections,
+  type CopyDetails,
+  type CrashLogReader,
+} from './copy-details';
+export { refundOrder } from './refund-order';
+export { readUpTo } from './founder-queue';
+export { forgetSupport } from './forgetting';

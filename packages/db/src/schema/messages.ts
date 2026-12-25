@@ -15,7 +15,7 @@ import {
 
 import { bytea } from './columns';
 import { entitlements, games, orders } from './commerce';
-import { founderQueueItems, notifySignups } from './monitoring';
+import { founderQueueItems, notifySignups, supportMessages } from './monitoring';
 import { payouts } from './payouts';
 import { creators, signInCodes, users } from './people';
 
@@ -166,6 +166,10 @@ export const messages = pgTable('messages', {
   /** 0170: the sign-in code it brings; deleting that takes it along. */
   signInCodeId: uuid('sign_in_code_id').references(() => signInCodes.id, { onDelete: 'cascade' }),
   payoutId: uuid('payout_id').references(() => payouts.id),
+  /** 0200: the founder's answer that it carries to somebody who wrote to support. */
+  supportMessageId: uuid('support_message_id').references(() => supportMessages.id, {
+    onDelete: 'cascade',
+  }),
   kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
   sequenceStep: smallint('sequence_step'),
   templateId: text('template_id').notNull(),
