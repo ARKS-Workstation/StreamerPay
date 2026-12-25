@@ -37,6 +37,7 @@ import {
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
+import { changesBank, earnedSomething } from './payout-details';
 import { payoutMonths } from './payouts';
 import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
@@ -58,8 +59,8 @@ export interface PageState {
   channelCheck?: ChannelCheckStep;
   /**
    * Signed in as a creator with a code, who has or has not agreed to the terms (T52), is live, had
-   * something taken off their page, can invite others, came through an invite link, or has
-   * forgotten their own.
+   * something taken off their page, can invite others, came through an invite link, has forgotten
+   * their own, or has earned something, with and without a bank account to pay it to.
    */
   creator?: Agreed | 'referred';
   /** Arrives through a fresh invite link (registration). */
@@ -112,6 +113,8 @@ export interface PageState {
   signedInAgo?: boolean;
   /** Opened through the link in an email to the new address of a creator (`?t=`). */
   newAddressLink?: boolean;
+  /** Opened through the link in our email about new bank details (`?t=`). */
+  bankDetailsLink?: boolean;
   /** With this game on sale. */
   onSale?: string;
   /** With its sales paused by a founder. */
@@ -310,6 +313,26 @@ export const PAGES: readonly PageState[] = [
     creator: 'stopped',
     newAddressLink: true,
   },
+  { name: 'dashboard-bank-details', path: '/dashboard/settings/payout-details', creator: 'earns' },
+  {
+    name: 'dashboard-bank-details-change',
+    path: '/dashboard/settings/payout-details',
+    creator: 'is paid',
+  },
+  {
+    name: 'dashboard-bank-details-link',
+    path: '/dashboard/settings/payout-details',
+    creator: 'is paid',
+    bankDetailsLink: true,
+  },
+  {
+    name: 'dashboard-settings-bank-details',
+    path: '/dashboard/settings',
+    creator: 'is paid',
+    only: '#payout-details',
+    // Until when its link works.
+    mask: '[data-payout-details="waiting"]',
+  },
   {
     name: 'dashboard-delete-account',
     path: '/dashboard/settings',
@@ -489,7 +512,8 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
  * rest have agreed: one is live, something of the next one's page was taken down, one has read what
  * we told them, one has a notice to read and an address that our emails do not reach, the invites
  * of one are unlocked (T49), one's link is missing on two videos and a stream, one has streams and
- * videos of every kind, and we dropped the YouTube channel of the last one.
+ * videos of every kind, and we dropped the YouTube channel of the next. The last two have earned
+ * something: we know the bank account of one of them, who has just given us another.
  */
 const AGREED = [
   'new',
@@ -503,6 +527,8 @@ const AGREED = [
   'missing links',
   'content',
   'dropped',
+  'earns',
+  'is paid',
 ] as const;
 type Agreed = (typeof AGREED)[number];
 
@@ -520,6 +546,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     'missing links': { name: 'mayaforgets', twitchId: '900000011' },
     content: { name: 'mayastreams', twitchId: '900000012' },
     dropped: { name: 'mayareturns', twitchId: '900000013' },
+    earns: { name: 'mayaearns', twitchId: '900000014' },
+    'is paid': { name: 'mayaispaid', twitchId: '900000015' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -924,6 +952,7 @@ let buyerId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
+let bankDetailsLink = '';
 let leadId = '';
 let personId = '';
 let accounts: Awaited<ReturnType<typeof creatorsWithHistory>> | null = null;
@@ -985,6 +1014,10 @@ export async function preparePages(): Promise<void> {
     `,
   );
   newAddressLink = await askedLink(stopped?.id ?? '', 'visual.maya.new@example.test');
+  for (const who of ['earns', 'is paid'] as const) {
+    const creator = await earnedSomething(creators.get(who) ?? '');
+    if (who === 'is paid') bankDetailsLink = await changesBank(creator);
+  }
   creators.set('referred', await cameThroughInvite());
   await boughtGame(creators.get('told') ?? '');
   buyerId = (await account(BUYER)).id;
@@ -1112,9 +1145,11 @@ async function openInState(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??
         (state.newAddressLink
           ? newAddressLink
-          : token
-            ? `${state.path}#${token}`
-            : `${address}${query}`),
+          : state.bankDetailsLink
+            ? bankDetailsLink
+            : token
+              ? `${state.path}#${token}`
+              : `${address}${query}`),
     );
   if (state.until) await openUntil(page, open, state.until);
   else await (state.metrics ? withMetrics(open) : open());

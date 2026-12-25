@@ -88,6 +88,7 @@ export {
 } from './notices';
 export { NoticeEmail, type NoticeEmailProps } from './templates/notice';
 export { newAddressConfirmation } from './new-address';
+export { payoutDetailsConfirmation } from './payout-details';
 export {
   ReceiptEmail,
   receiptSubject,

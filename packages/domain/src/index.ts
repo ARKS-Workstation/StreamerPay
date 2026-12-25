@@ -417,7 +417,7 @@ export {
   type TermsRule,
 } from './notices';
 export { emailChangeToken, emailChangeUrl, readEmailChangeToken } from './email-change';
-export { NEW_ADDRESS_PATH, NOTICES_PATH } from './dashboard-paths';
+export { NEW_ADDRESS_PATH, NOTICES_PATH, PAYOUT_DETAILS_PATH } from './dashboard-paths';
 export {
   newOrderSnapshot,
   orderSnapshotJson,
@@ -476,12 +476,16 @@ export {
   type SuspensionReason,
 } from './account-cases';
 export {
+  accountCountry,
   accountEnding,
   bankAccountOf,
   mentionsAccount,
   bankDetailsSchema,
   batchName,
+  openAccountEnding,
   openBankDetails,
+  payoutDetailsLink,
+  sealAccountEnding,
   sealBankDetails,
   type BankDetails,
   type PayoutBatchRef,
@@ -491,6 +495,8 @@ export {
   type PayoutStatus,
   type ProviderBatchRef,
 } from './payouts';
+export { BANK_KINDS, payeeNameOf, type BankKind } from './bank-fields';
+export { listScreener, type PayeeScreener, type Screening } from './payee-screening';
 export {
   BANK_FILE_FORMATS,
   csvFormat,

@@ -76,6 +76,10 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: `inbound_reply:${ORDER}`,
     evidence: { because: 'bounce' },
   },
+  payee_check: {
+    subject: `payout_profile:${ORDER}`,
+    evidence: { listed: 'DOE, John Michael' },
+  },
   reconciliation: {
     subject: 'stripe:txn_1',
     evidence: { side: 'stripe', summary: 'A charge with no order', facts: FACTS },

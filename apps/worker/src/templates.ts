@@ -4,6 +4,7 @@ import {
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  PAYOUT_DETAILS_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
   REFUND_FAILED_TEMPLATE,
@@ -26,7 +27,7 @@ import {
   refundTemplate,
   type OrderMailSettings,
 } from './order-templates';
-import { payoutPaidTemplate } from './payout-templates';
+import { payoutDetailsTemplate, payoutPaidTemplate } from './payout-templates';
 import { signInCodeTemplate } from './sign-in-templates';
 
 /**
@@ -36,7 +37,7 @@ import { signInCodeTemplate } from './sign-in-templates';
  * a creator's account, and the link to a new address of theirs, with the message gate (M1b.32), the
  * notify-me confirmation with its lists (M1a.31), the email about a missing link with its re-check
  * (M1b.34), the sign-in code with signing in by email (M2.1), "Paid $X" with the payout batches
- * (M2b.8), E3 with the playtest send (M3a.25), the other nudges, recaps and service messages with
+ * (M2b.8), the link to new bank details with their form (M2b.4), E3 with the playtest send (M3a.25), the other nudges, recaps and service messages with
  * theirs. A queued message whose template is not here is cancelled as refused, and the founders are
  * alerted.
  */
@@ -51,6 +52,7 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [LINK_FIX_TEMPLATE_ID]: linkFixTemplate,
   [SIGN_IN_CODE_TEMPLATE_ID]: signInCodeTemplate,
   [PAYOUT_PAID_TEMPLATE_ID]: payoutPaidTemplate,
+  [PAYOUT_DETAILS_TEMPLATE_ID]: payoutDetailsTemplate,
 };
 
 /** All of them: the ones above, and those that also need a setting of the worker's. */

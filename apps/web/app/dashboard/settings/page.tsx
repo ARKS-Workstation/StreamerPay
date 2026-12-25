@@ -5,6 +5,7 @@ import {
   creatorMail,
   hasNotices,
   lastAgreed,
+  payoutDetails,
   type CreatorChannel,
 } from '@sp/db';
 import {
@@ -12,6 +13,7 @@ import {
   EMAIL_PAUSE_DAYS,
   NEW_ADDRESS_PATH,
   NOTICES_PATH,
+  PAYOUT_DETAILS_PATH,
   shownChannelName,
   switchIsOn,
   type PreferenceCategory,
@@ -29,10 +31,12 @@ import { CloseAccount } from '../../../dashboard-ui/close-account';
 import pageStyles from '../../../dashboard-ui/dashboard.module.css';
 import { DisplaySettings } from '../../../dashboard-ui/display-settings';
 import { PauseEmails } from '../../../dashboard-ui/pause-emails';
+import { PayoutDetailsSummary } from '../../../dashboard-ui/payout-details-summary';
 import { CLOSE_ACCOUNT_ID, SHORTCUTS_ID } from '../../../dashboard-ui/places';
 import { SafeSetting } from '../../../dashboard-ui/safe-setting';
 import { SettingSwitch } from '../../../dashboard-ui/setting-switch';
 import styles from '../../../dashboard-ui/settings.module.css';
+import { UnlessSafe } from '../../../dashboard-ui/unless-safe';
 import { creatorTermsVersion } from '../../../lib/creator-terms';
 import { dashboardCreator, dashboardFrame, hidePrivate } from '../../../lib/dashboard-viewer';
 import { webSql } from '../../../lib/db';
@@ -42,6 +46,7 @@ import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
 import { SIGN_OUT_PATH } from '../../../lib/paths';
 import { readerDateContext } from '../../../lib/reader';
+import { webSealing } from '../../../lib/sealing';
 import { EVERYWHERE } from '../../../lib/sign-out';
 
 export const metadata = privatePageMetadata('Settings');
@@ -105,18 +110,20 @@ function Channel({ channel }: { channel: CreatorChannel }) {
 
 /**
  * Dashboard Settings (plan 9.4, T32; design 7.3, 8.1, 8.2): how the site looks and moves, the
- * keyboard, streamer-safe mode, their channels, our emails and their pause, our notices, the terms,
- * their data, signing out, and closing the account.
+ * keyboard, streamer-safe mode, their channels, our emails and their pause, the bank account they are
+ * paid to once they have earned something (7.4), our notices, the terms, their data, signing out, and
+ * closing the account.
  */
 export default async function SettingsPage() {
   const creator = await dashboardCreator();
   const now = new Date();
-  const [{ settings }, hide, channels, mail, told, agreed, closing, reader, cookieStore] =
+  const [{ settings }, hide, channels, mail, payout, told, agreed, closing, reader, cookieStore] =
     await Promise.all([
       dashboardFrame(),
       hidePrivate(),
       creatorChannels(webSql(), creator.creatorId),
       creatorMail(webSql(), creator.creatorId, now),
+      payoutDetails(webSql(), webSealing(), creator.creatorId, now),
       hasNotices(webSql(), creator.creatorId),
       lastAgreed(webSql(), creator.userId, 'creator'),
       closingChoice(webSql(), creator.userId, now),
@@ -229,6 +236,13 @@ export default async function SettingsPage() {
             </>
           )}
         </Part>
+        {payout.asked && !settings.streamerSafe ? (
+          <UnlessSafe>
+            <Part id="payout-details" title="Payout details">
+              <PayoutDetailsSummary details={payout} reader={reader} />
+            </Part>
+          </UnlessSafe>
+        ) : null}
         {told ? (
           <Part id="notices" title="Notices">
             <p className="t-body">What we told you about our terms and your account.</p>
@@ -289,6 +303,13 @@ export default async function SettingsPage() {
               {closing.account
                 ? 'Close your creator account alone to keep your games. Delete your account, and they go too.'
                 : 'You’re a founder, so your account itself stays: the console opens with it.'}
+            </p>
+          ) : null}
+          {closing.waits && !payout.current ? (
+            <p className="t-body" data-closing="no-account">
+              You have money waiting, and we don’t know your bank account.{' '}
+              <Link href={PAYOUT_DETAILS_PATH}>Add your bank details</Link> first, or we can’t pay
+              it out.
             </p>
           ) : null}
           <div className={styles.signOut}>

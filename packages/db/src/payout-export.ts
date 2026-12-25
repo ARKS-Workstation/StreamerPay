@@ -1,4 +1,6 @@
+import { NO_PAYOUT_COUNTRIES } from '@sp/config';
 import {
+  accountCountry,
   BANK_FILE_FORMATS,
   bankFileMatches,
   type BankFileStore,
@@ -163,11 +165,15 @@ async function instructions(
     WHERE p.batch_id = ${batchId} AND p.status = ${status}
     ORDER BY p.id
   `;
-  const unread: string[] = [];
+  const [unread, blocked]: [string[], string[]] = [[], []];
   const transfers = rows.flatMap(({ cents, handle, ciphertext, keyVersion, ...row }) => {
     const { payoutId, payeeName, country, creatorId, version } = row;
     try {
       const bank = openBankDetails(sealing, { ciphertext, keyVersion }, { creatorId, version });
+      // The list can have grown since they were saved, and only here is it known where an account is.
+      if ([country, accountCountry(bank)].some((code) => NO_PAYOUT_COUNTRIES.has(code))) {
+        blocked.push(handle);
+      }
       return [{ payoutId, amountCents: BigInt(cents), payeeName, country, bank }];
     } catch {
       // What was wrong could quote what was in there.
@@ -177,6 +183,11 @@ async function instructions(
   });
   if (unread.length > 0) {
     throw new PayoutExportError(`The bank details of ${named(unread)} can’t be opened.`);
+  }
+  if (blocked.length > 0) {
+    throw new PayoutExportError(
+      `We may not send money to the country of ${named(blocked)}. Take them out of the batch.`,
+    );
   }
   return transfers;
 }

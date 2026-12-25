@@ -252,9 +252,11 @@ export async function payOut(
   `;
   await sql`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
   const [profile] = await sql<{ id: string }[]>`
-    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version, account_hmac,
-      hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
-    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1, ${'f'.repeat(64)}, 1,
+    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+      key_version, account_hmac, hmac_key_version, payout_name, country, verified_at,
+      sanctions_checked_at)
+    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)},
+      ${Buffer.alloc(32, 5)}, 1, ${'f'.repeat(64)}, 1,
       'Test Payee', 'SE', now(), now()
     FROM payout_profiles WHERE creator_id = ${creatorId}
     RETURNING id

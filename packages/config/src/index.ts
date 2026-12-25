@@ -168,5 +168,11 @@ export {
   PAYOUT_WATCH,
   type EarlierPayoutMinimums,
 } from './payouts';
+export {
+  COUNTRIES,
+  IBAN_COUNTRIES,
+  NO_PAYOUT_COUNTRIES,
+  US_ACCOUNT_COUNTRIES,
+} from './payout-countries';
 export { OWN_PURCHASE } from './own-purchase';
 export { BOOST_PROMISED_BPS } from './boost';

@@ -7,6 +7,7 @@ import { LINK_FIX_DRAFTS, type LinkFixPlatform } from './link-fix-drafts';
 import { newAddressConfirmation } from './new-address';
 import { suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
+import { payoutDetailsConfirmation } from './payout-details';
 import { fillSlots, recipientSlotValues, termSlotValues } from './slots';
 import { AnswerEmail } from './templates/answer';
 import { CodeEmail } from './templates/code';
@@ -341,20 +342,16 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     },
     {
       name: 'confirm-bank-change',
-      description: 'Confirm: a bank-detail change confirmation.',
+      description: 'Confirm: new bank details, which count once the link is opened.',
       element: (
         <ConfirmEmail
-          company={SAMPLE_COMPANY}
-          origin={origin}
-          kind="opt-in"
-          subject="Confirm your new bank details"
-          preheader="Your payout account changes once you confirm."
-          request="You asked to change the bank account your payouts go to, from maya@example.com."
-          details={[
-            { label: 'New account', value: '•••• 4821' },
-            { label: 'Country', value: 'SE' },
-          ]}
-          action={{ label: 'Confirm', href: `${origin}/settings/payout/confirm?t=sample` }}
+          {...payoutDetailsConfirmation({
+            company: SAMPLE_COMPANY,
+            origin,
+            email: 'maya@example.com',
+            ending: '4821',
+            confirmUrl: `${origin}/dashboard/settings/payout-details?t=sample-token`,
+          })}
         />
       ),
     },

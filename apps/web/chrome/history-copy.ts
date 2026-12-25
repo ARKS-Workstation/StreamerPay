@@ -5,6 +5,7 @@ import {
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  PAYOUT_DETAILS_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
@@ -34,6 +35,7 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [RECEIPT_TEMPLATE]: 'Receipt',
   [SIGN_IN_CODE_TEMPLATE_ID]: 'Sign-in code',
   [PAYOUT_PAID_TEMPLATE_ID]: 'Payout sent',
+  [PAYOUT_DETAILS_TEMPLATE_ID]: 'New bank details',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

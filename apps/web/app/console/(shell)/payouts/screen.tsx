@@ -1,4 +1,10 @@
-import { createSwitchReader, firstPayoutsToCheck, payoutBatch, payoutBatches } from '@sp/db';
+import {
+  createSwitchReader,
+  firstPayoutsToCheck,
+  payeesToCheck,
+  payoutBatch,
+  payoutBatches,
+} from '@sp/db';
 import { nextPayoutDay } from '@sp/domain';
 import { Banner } from '@sp/ui/components';
 import { formatDate, type DateContext } from '@sp/ui/format';
@@ -78,10 +84,11 @@ export async function PayoutsScreen({ month = null }: { month?: string | null })
   const shown = month ? batches.find(({ period }) => period === `${month}-01`) : batches[0];
   if (month && !shown) notFound();
   const next = utcDay(nextPayoutDay(now, batches[0]?.period), dates);
-  const [batch, waiting, paused] = await Promise.all([
+  const [batch, waiting, paused, unchecked] = await Promise.all([
     shown ? payoutBatch(sql, shown.id, now) : null,
     month ? [] : firstPayoutsToCheck(sql, now),
     createSwitchReader(sql).isPaused('payout_drafting'),
+    payeesToCheck(sql),
   ]);
   const earlier = batches.filter(({ id }) => id !== shown?.id);
   return (
@@ -104,6 +111,18 @@ export async function PayoutsScreen({ month = null }: { month?: string | null })
             level="warning"
             message="No batch is drafted while payout drafting is paused."
             link={{ href: '/console/switches', label: 'Kill switches' }}
+            dismissible={false}
+          />
+        ) : null}
+        {unchecked > 0 ? (
+          <Banner
+            level="info"
+            message={
+              unchecked === 1
+                ? 'One payee isn’t in any batch until you have checked their name.'
+                : `${unchecked} payees aren’t in any batch until you have checked their names.`
+            }
+            link={{ href: '/console/queue', label: 'Founder queue' }}
             dismissible={false}
           />
         ) : null}

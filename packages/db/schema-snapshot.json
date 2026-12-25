@@ -828,7 +828,7 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text)))",
+        "founder_queue_items_kind_check: CHECK (((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])) OR (kind = 'account_case'::text) OR (kind = 'payee_check'::text)))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
@@ -1766,6 +1766,40 @@
         "CREATE TRIGGER payout_batches_new BEFORE INSERT ON public.payout_batches FOR EACH ROW EXECUTE FUNCTION payout_batches_new()"
       ]
     },
+    "payout_detail_changes": {
+      "columns": [
+        "creator_id uuid not null",
+        "message_id uuid not null",
+        "version int4 not null",
+        "bank_details_encrypted bytea not null",
+        "ending_encrypted bytea not null",
+        "key_version int2 not null",
+        "account_hmac text not null",
+        "hmac_key_version int2 not null",
+        "payout_name text not null",
+        "country text not null",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "payout_detail_changes_account_hmac_check: CHECK ((account_hmac ~ '^[0-9a-f]{64}$'::text))",
+        "payout_detail_changes_bank_details_encrypted_check: CHECK ((octet_length(bank_details_encrypted) >= 29))",
+        "payout_detail_changes_country_check: CHECK ((country ~ '^[A-Z]{2}$'::text))",
+        "payout_detail_changes_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "payout_detail_changes_ending_encrypted_check: CHECK ((octet_length(ending_encrypted) >= 29))",
+        "payout_detail_changes_hmac_key_version_check: CHECK ((hmac_key_version >= 1))",
+        "payout_detail_changes_key_version_check: CHECK ((key_version >= 1))",
+        "payout_detail_changes_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE",
+        "payout_detail_changes_message_id_key: UNIQUE (message_id)",
+        "payout_detail_changes_payout_name_check: CHECK ((payout_name <> ''::text))",
+        "payout_detail_changes_pkey: PRIMARY KEY (creator_id)",
+        "payout_detail_changes_version_check: CHECK ((version >= 2))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX payout_detail_changes_message_id_key ON public.payout_detail_changes USING btree (message_id)",
+        "CREATE UNIQUE INDEX payout_detail_changes_pkey ON public.payout_detail_changes USING btree (creator_id)"
+      ],
+      "triggers": []
+    },
     "payout_files": {
       "columns": [
         "batch_id uuid not null",
@@ -1831,14 +1865,18 @@
         "sanctions_checked_at timestamptz",
         "verified_at timestamptz",
         "needs_update_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "ending_encrypted bytea not null",
+        "confirm_message_id uuid"
       ],
       "constraints": [
         "payout_profiles_account_hmac_check: CHECK ((account_hmac ~ '^[0-9a-f]{64}$'::text))",
         "payout_profiles_bank_details_encrypted_check: CHECK ((octet_length(bank_details_encrypted) >= 29))",
+        "payout_profiles_confirm_message_id_key: UNIQUE (confirm_message_id)",
         "payout_profiles_country_check: CHECK ((country ~ '^[A-Z]{2}$'::text))",
         "payout_profiles_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "payout_profiles_creator_id_version_key: UNIQUE (creator_id, version)",
+        "payout_profiles_ending_encrypted_check: CHECK ((octet_length(ending_encrypted) >= 29))",
         "payout_profiles_hmac_key_version_check: CHECK ((hmac_key_version >= 1))",
         "payout_profiles_id_creator_id_key: UNIQUE (id, creator_id)",
         "payout_profiles_key_version_check: CHECK ((key_version >= 1))",
@@ -1848,6 +1886,7 @@
       ],
       "indexes": [
         "CREATE INDEX payout_profiles_account_hmac ON public.payout_profiles USING btree (account_hmac)",
+        "CREATE UNIQUE INDEX payout_profiles_confirm_message_id_key ON public.payout_profiles USING btree (confirm_message_id)",
         "CREATE UNIQUE INDEX payout_profiles_creator_id_version_key ON public.payout_profiles USING btree (creator_id, version)",
         "CREATE UNIQUE INDEX payout_profiles_id_creator_id_key ON public.payout_profiles USING btree (id, creator_id)",
         "CREATE UNIQUE INDEX payout_profiles_pkey ON public.payout_profiles USING btree (id)"
@@ -2972,6 +3011,7 @@
     "sp_app DELETE message_send_attempts",
     "sp_app DELETE oauth_identities",
     "sp_app DELETE overlay_tokens",
+    "sp_app DELETE payout_detail_changes",
     "sp_app DELETE payout_files",
     "sp_app DELETE payouts",
     "sp_app DELETE provider_events",
@@ -3064,6 +3104,7 @@
     "sp_app INSERT page_takedowns(taken_down_by)",
     "sp_app INSERT passkey_credentials",
     "sp_app INSERT payout_batches",
+    "sp_app INSERT payout_detail_changes",
     "sp_app INSERT payout_files",
     "sp_app INSERT payout_items",
     "sp_app INSERT payout_profiles",
@@ -3163,6 +3204,7 @@
     "sp_app SELECT page_takedowns",
     "sp_app SELECT passkey_credentials",
     "sp_app SELECT payout_batches",
+    "sp_app SELECT payout_detail_changes",
     "sp_app SELECT payout_files",
     "sp_app SELECT payout_items",
     "sp_app SELECT payout_profiles",

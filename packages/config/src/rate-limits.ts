@@ -38,6 +38,11 @@ export const ROUTE_LIMITS = {
     ip: { limit: 20, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 86_400 },
   },
+  // New bank details (plan 7.4): each change of ones that are there sends an email.
+  'payout_details.save': {
+    ip: { limit: 20, windowSeconds: 3600 },
+    account: { limit: 10, windowSeconds: 86_400 },
+  },
   'activate.user_code': {
     ip: { limit: 20, windowSeconds: 900 },
     account: { limit: 20, windowSeconds: 900 },

@@ -9,6 +9,7 @@ import type {
 import { addWorkingDays, batchName } from '@sp/domain';
 import { formatDate, formatMoney, formatTime, type DateContext } from '@sp/ui/format';
 
+import { countryName } from './countries';
 import { consoleMoment } from './leads';
 import { personPath } from './paths';
 
@@ -28,8 +29,6 @@ export const batchMonth = (period: string): string =>
 
 export const PAYOUTS_PATH = '/console/payouts';
 export const batchPath = (period: string): string => `${PAYOUTS_PATH}/${batchName(period)}`;
-
-const countryNames = new Intl.DisplayNames('en', { type: 'region' });
 
 /** A step of the batch, in the words of design 7.2. */
 export interface StepView {
@@ -258,7 +257,7 @@ export function batchView(batch: PayoutBatch, dates: DateContext, now: Date): Ba
         {
           ...who(payout),
           ...{ id, sales, status: payout.status, left: leftAt?.toISOString() ?? null },
-          payee: `${payout.payee}, ${countryNames.of(payout.country) ?? payout.country}`,
+          payee: `${payout.payee}, ${countryName(payout.country)}`,
           amount: formatMoney(amountCents),
           cents: amountCents.toString(),
           flags: flagsOf(payout),

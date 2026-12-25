@@ -208,6 +208,7 @@ export const FOUNDER_QUEUE_KINDS = [
   'variant_harm',
   'failed_refund',
   'account_case',
+  'payee_check',
 ] as const;
 
 export const founderQueueItems = pgTable('founder_queue_items', {

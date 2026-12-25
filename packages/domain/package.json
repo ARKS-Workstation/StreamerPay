@@ -9,6 +9,7 @@
     "./game": "./src/game.ts",
     "./links": "./src/links.ts",
     "./answers": "./src/answers.ts",
+    "./bank-fields": "./src/bank-fields.ts",
     "./disposable": "./src/disposable.ts",
     "./fixtures/stop-requests": "./src/fixtures/stop-requests.ts"
   },

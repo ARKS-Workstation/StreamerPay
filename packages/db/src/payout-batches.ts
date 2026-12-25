@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { terms } from '@sp/config';
+import { NO_PAYOUT_COUNTRIES, terms } from '@sp/config';
 import { payoutPeriod } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -45,9 +45,13 @@ interface OpenBatch {
   cutoffAt: Date;
 }
 
-/** The profiles that can be paid: checked, screened, not refused by a bank, and the newest. */
+/**
+ * The profiles that can be paid: checked, screened, not refused by a bank, the newest, and not of a
+ * country that we may send nothing to by now.
+ */
 const usableProfile = (sql: Sql) => sql`
   p.verified_at IS NOT NULL AND p.sanctions_checked_at IS NOT NULL AND p.needs_update_at IS NULL
+  AND p.country <> ALL(${[...NO_PAYOUT_COUNTRIES]})
   AND NOT EXISTS (
     SELECT FROM payout_profiles newer WHERE newer.creator_id = p.creator_id AND newer.version > p.version
   )

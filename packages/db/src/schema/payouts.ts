@@ -30,6 +30,8 @@ export const payoutProfiles = pgTable('payout_profiles', {
   version: integer('version').notNull(),
   /** Encrypted by the application (AES-256-GCM); the key lives outside the database. */
   bankDetailsEncrypted: bytea('bank_details_encrypted').notNull(),
+  /** 0193: the end of the account number, sealed by itself for the dashboard to show. */
+  endingEncrypted: bytea('ending_encrypted').notNull(),
   keyVersion: smallint('key_version').notNull(),
   accountHmac: text('account_hmac').notNull(),
   hmacKeyVersion: smallint('hmac_key_version').notNull(),
@@ -38,6 +40,25 @@ export const payoutProfiles = pgTable('payout_profiles', {
   sanctionsCheckedAt: at('sanctions_checked_at'),
   verifiedAt: at('verified_at'),
   needsUpdateAt: at('needs_update_at'),
+  /** 0193: the email whose link made a change count; null for a streamer's first details. */
+  confirmMessageId: uuid('confirm_message_id'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+/** 0193: new details that wait for their streamer to open the link in our email. */
+export const payoutDetailChanges = pgTable('payout_detail_changes', {
+  creatorId: uuid('creator_id')
+    .primaryKey()
+    .references(() => creators.id),
+  messageId: uuid('message_id').notNull(),
+  version: integer('version').notNull(),
+  bankDetailsEncrypted: bytea('bank_details_encrypted').notNull(),
+  endingEncrypted: bytea('ending_encrypted').notNull(),
+  keyVersion: smallint('key_version').notNull(),
+  accountHmac: text('account_hmac').notNull(),
+  hmacKeyVersion: smallint('hmac_key_version').notNull(),
+  payoutName: text('payout_name').notNull(),
+  country: text('country').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 

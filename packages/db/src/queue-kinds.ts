@@ -18,6 +18,7 @@ import type { CreatorLedgerFigures } from './ledger';
 import type { TransactionalQueue } from './messages';
 import { followOrder } from './order-state';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
+import { decidePayee, payeeToCheck } from './payee-record';
 import {
   closeReply,
   getReply,
@@ -786,6 +787,75 @@ export const QUEUE_KINDS = {
         says: () =>
           'The address is not on Resend’s list any more, so our emails arrive there again.',
         reason: 'optional',
+      },
+    },
+  }),
+
+  /**
+   * A payee whose name is on a sanctions list, or like one there, or that nothing could check (plan 7.4,
+   * Creator Terms 16.5). They are not paid until a founder has looked. Their name is read as the item is
+   * opened, so none stays in the queue.
+   */
+  payee_check: queueKind({
+    label: 'Payee check',
+    subjects: ['payout_profile'],
+    once: true,
+    evidence: z.strictObject({
+      /** The entry of the list; null when there is no list to check against. */
+      listed: evidenceLine().nullable(),
+    }),
+    title: ({ listed }) =>
+      listed ? 'Is this payee the one on the sanctions list?' : 'Check a new payee by hand',
+    detail: async ({ sql }, profileId) => {
+      const payee = await payeeToCheck(sql, profileId);
+      if (!payee) return [{ heading: 'The payee', text: 'These details are gone.' }];
+      return [
+        {
+          heading: 'The payee',
+          rows: [
+            { label: 'Name', value: { text: payee.name } },
+            { label: 'Country', value: { code: payee.country } },
+            { label: 'Streamer', value: { code: payee.handle } },
+          ],
+        },
+      ];
+    },
+    show: ({ listed }) => [
+      listed
+        ? {
+            heading: 'What was found',
+            rows: [{ label: 'On the list', value: { text: listed } }],
+            text: 'Many people share a name. Compare the country, and whatever else the list says of them. If you cannot rule it out, hold their payouts and write to them.',
+          }
+        : {
+            heading: 'What to do',
+            text: 'We have no list of names yet, so look this one up in the sanctions lists that our bank goes by, such as the EU’s, the UK’s and the one of the US Treasury. They are not paid before.',
+          },
+    ],
+    decisions: {
+      clear: {
+        label: 'Clear the payee',
+        done: 'Payee cleared',
+        says: () => 'They are not on a list. Their next payout goes out under the usual rules.',
+        reason: 'optional',
+        apply: async ({ tx, subjectId, founderId, now }) => {
+          const actor = `founder:${founderId ?? ''}`;
+          await decidePayee(tx, { profileId: subjectId, listed: false, actor, now });
+          return undefined;
+        },
+      },
+      hold: {
+        label: 'Hold their payouts',
+        done: 'Held for a sanctions match',
+        says: () =>
+          'Their payouts wait, and they get a notice that says why. Write to them about what you need to clear it up.',
+        destructive: true,
+        reason: 'required',
+        apply: async ({ tx, subjectId, founderId, now }) => {
+          const actor = `founder:${founderId ?? ''}`;
+          await decidePayee(tx, { profileId: subjectId, listed: true, actor, now });
+          return undefined;
+        },
       },
     },
   }),

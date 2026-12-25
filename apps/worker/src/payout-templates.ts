@@ -1,7 +1,13 @@
 import { terms } from '@sp/config';
-import { creatorMail, inviteCode, paidPayout } from '@sp/db';
-import { invitePath, inviteTexts, switchIsOn } from '@sp/domain';
-import { PayoutPaidEmail, payoutPaidSubject, renderEmail } from '@sp/emails';
+import { creatorMail, inviteCode, paidPayout, payoutDetailsLinkState } from '@sp/db';
+import { invitePath, inviteTexts, payoutDetailsLink, switchIsOn } from '@sp/domain';
+import {
+  ConfirmEmail,
+  payoutDetailsConfirmation,
+  PayoutPaidEmail,
+  payoutPaidSubject,
+  renderEmail,
+} from '@sp/emails';
 import { createElement } from 'react';
 
 import { RenderRefused, type MessageTemplate } from './messages';
@@ -29,5 +35,24 @@ export const payoutPaidTemplate: MessageTemplate = {
       invite: code ? inviteTexts(`${origin}${invitePath(code)}`, terms) : null,
     });
     return { subject: payoutPaidSubject(payout), ...(await renderEmail(email)) };
+  },
+};
+
+/**
+ * The link that makes new bank details count (plan 7.4, Creator Terms 16.6 (b)). It names this message,
+ * and the details wait under its ID. If other ones were given since, there is nothing left to confirm.
+ */
+export const payoutDetailsTemplate: MessageTemplate = {
+  kind: 'confirm',
+  render: async (message, { sql, company, origin, sealing, now }) => {
+    const { id: messageId, creatorId, recipient: email } = message;
+    if (!creatorId) throw new RenderRefused('it is about no creator');
+    const link = await payoutDetailsLinkState(sql, sealing, { messageId, creatorId, now });
+    if (link?.state !== 'waiting' || link.ending === null) return null;
+    const props = payoutDetailsConfirmation({
+      ...{ company, origin, email, ending: link.ending },
+      confirmUrl: payoutDetailsLink.url(origin, payoutDetailsLink.token(sealing, messageId)),
+    });
+    return { subject: props.subject, ...(await renderEmail(createElement(ConfirmEmail, props))) };
   },
 };

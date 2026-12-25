@@ -960,6 +960,21 @@ export {
   type PayoutFailure,
   type PayoutResultContext,
 } from './payout-results';
+export { payeesToCheck } from './payee-record';
+export {
+  confirmPayoutDetails,
+  PAYOUT_DETAILS_TEMPLATE_ID,
+  payoutDetails,
+  payoutDetailsLinkState,
+  savePayoutDetails,
+  settlePayoutDetails,
+  tellHeldPayees,
+  type DetailsLink,
+  type DetailsLinkState,
+  type PayoutDetails,
+  type PayoutDetailsKeys,
+  type SavedDetails,
+} from './payout-details';
 export { PAYOUT_ALERTS, payoutAlerts } from './payout-watch';
 export {
   closeAgain,

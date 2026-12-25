@@ -5,6 +5,7 @@ import {
   JOIN_PATH,
   loadKeyrings,
   NEW_ADDRESS_PATH,
+  PAYOUT_DETAILS_PATH,
   readCreatorCode,
   readLeadToken,
   REF_PARAM,
@@ -51,6 +52,7 @@ export const DASHBOARD_PATH = '/dashboard';
 export const RETURN_PATH: Record<SignInReturn, string> = {
   activate: ACTIVATE_PATH,
   new_address: NEW_ADDRESS_PATH,
+  payout_details: PAYOUT_DETAILS_PATH,
 };
 
 /** What a press of a sign-in button carries to the platform and back. */

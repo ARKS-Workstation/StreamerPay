@@ -48,9 +48,9 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
 
   async function profile(creatorId: string): Promise<string> {
     const [row] = await db.sql<{ id: string }[]>`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version, account_hmac,
-        hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
-      VALUES (${creatorId}, 1, ${Buffer.alloc(48, 9)}, 1, ${'a'.repeat(64)}, 1, 'Maya Streamer', 'SE', now(), now())
+      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted, key_version,
+        account_hmac, hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
+      VALUES (${creatorId}, 1, ${Buffer.alloc(48, 9)}, ${Buffer.alloc(32, 9)}, 1, ${'a'.repeat(64)}, 1, 'Maya Streamer', 'SE', now(), now())
       RETURNING id
     `;
     return row?.id ?? '';
@@ -240,9 +240,9 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
       ).rejects.toThrow(/a payout item is added unreleased/);
       // A newer version of the bank details replaces the old one; an unscreened version is not paid.
       await db.sql`
-        INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version, account_hmac,
-          hmac_key_version, payout_name, country)
-        VALUES (${f.creatorId}, 2, ${Buffer.alloc(48, 3)}, 1, ${'9'.repeat(64)}, 1, 'Maya Streamer', 'SE')
+        INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted, key_version,
+          account_hmac, hmac_key_version, payout_name, country)
+        VALUES (${f.creatorId}, 2, ${Buffer.alloc(48, 3)}, ${Buffer.alloc(32, 3)}, 1, ${'9'.repeat(64)}, 1, 'Maya Streamer', 'SE')
       `;
       await expect(payout(db.sql, july, f.creatorId, profileId, 762, [lineId])).rejects.toThrow(
         /current, verified and screened bank details/,
@@ -332,9 +332,9 @@ describe('payouts and game data (plan 4.1, 4.2, 7, 8)', () => {
         (tx) => tx`UPDATE payout_profiles SET verified_at = now() WHERE id = ${profileId}`,
       );
       await expect(
-        db.sql`INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version, account_hmac,
-          hmac_key_version, payout_name, country)
-          VALUES (${f.creatorId}, 2, ${Buffer.alloc(48, 9)}, 1, 'not-a-hash', 1, 'Maya', 'SE')`,
+        db.sql`INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted, key_version,
+          account_hmac, hmac_key_version, payout_name, country)
+          VALUES (${f.creatorId}, 2, ${Buffer.alloc(48, 9)}, ${Buffer.alloc(32, 9)}, 1, 'not-a-hash', 1, 'Maya', 'SE')`,
       ).rejects.toThrow(/payout_profiles_account_hmac_check/);
     });
   });

@@ -6,7 +6,8 @@
   "description": "Agreed term values from plan section 2, validated at start.",
   "exports": {
     ".": "./src/index.ts",
-    "./game-api": "./src/game-api.ts"
+    "./game-api": "./src/game-api.ts",
+    "./screening": "./src/screening.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
