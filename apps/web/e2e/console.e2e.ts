@@ -256,6 +256,65 @@ test('gives another owner a recovery link that registers their new passkey', asy
   expect(issued).toEqual([expect.objectContaining({ reason: 'Lost their laptop on the train' })]);
 });
 
+test('takes a lost passkey away and signs an owner out everywhere, each with a reason', async ({
+  browser,
+}) => {
+  const page = await newPage(browser);
+  const email = await newOwner(page);
+  await page.goto('/console/account');
+  const mine = page.getByRole('table', { name: 'Your passkeys' });
+  // The only one stays: without it they would not get in again.
+  await expect(mine).toContainText('Add another first');
+  await expect(mine.getByRole('button')).toHaveCount(0);
+
+  const other = await newPage(browser);
+  const theirs = await newOwner(other);
+  await page.reload();
+  const row = page.getByRole('row').filter({ hasText: theirs });
+  await row.getByRole('button', { name: `Sign out everywhere: ${theirs}` }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Their passkeys keep working.');
+  await expectNoAxeViolations(page);
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+  await dialog.getByLabel('Reason').fill('Left it open in a café');
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(dialog).toHaveCount(0);
+  await other.goto('/console/account');
+  await expect(other).toHaveURL(/\/console\/sign-in/);
+
+  await row.getByRole('button', { name: /^Revoke a passkey/ }).click();
+  await dialog.getByLabel('Reason').fill('Their laptop is gone');
+  await dialog.getByRole('button', { name: 'Revoke the passkey' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /^Revoke a passkey/ })).toHaveCount(0);
+  await other.context().close();
+
+  // Your own sessions end with it, this one too.
+  await page
+    .getByRole('row')
+    .filter({ hasText: `${email} (you)` })
+    .getByRole('button', { name: `Sign out everywhere: ${email}` })
+    .click();
+  await dialog.getByLabel('Reason').fill('To be safe');
+  await dialog.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(page).toHaveURL(/\/console\/sign-in/);
+  await page.context().close();
+  const audited = await withAdmin(
+    (sql) => sql<{ reason: string }[]>`
+      SELECT reason FROM audit_log
+      WHERE action IN ('console.sessions.revoke_all', 'console.passkey.revoke')
+        AND reason IN ('Left it open in a café', 'Their laptop is gone', 'To be safe')
+      ORDER BY at
+    `,
+  );
+  expect(audited.map(({ reason }) => reason)).toEqual([
+    'Left it open in a café',
+    'Their laptop is gone',
+    'To be safe',
+  ]);
+});
+
 test('makes a release token for release-cli, shows it once, and ends it', async ({ browser }) => {
   const { userId } = await invite();
   for (const viewport of [DESKTOP, { width: 375, height: 812 }]) {

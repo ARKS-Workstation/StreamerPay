@@ -17,8 +17,9 @@ export const metadata: Metadata = { title: 'Account · Console · StreamerPay' }
 /**
  * The signed-in founder's passkeys, with Add (plan 3.9 asks for two each), their release token for
  * `release-cli` (8.4), whether single keys do something for them (design 8.2), and the owners, with
- * a recovery link for any other owner who lost theirs (M0.24b). `?add` arrives from sign-in or registration while a second passkey is missing, and puts
- * the cursor in the form.
+ * what to do once a device or a session is in the wrong hands: revoke a passkey, sign out everywhere,
+ * and a recovery link for another owner (M0.24b). `?add` arrives from sign-in or registration while a
+ * second passkey is missing, and puts the cursor in the form.
  */
 export default async function AccountPage({
   searchParams,
@@ -35,6 +36,12 @@ export default async function AccountPage({
     readerDateContext(),
     searchParams,
   ]);
+  const theirs = await Promise.all(
+    founders.map(async ({ userId }) =>
+      userId === viewer.founder.userId ? passkeys : listFounderPasskeys(sql, userId),
+    ),
+  );
+  const you = { userId: viewer.founder.userId, email: viewer.founder.email, you: true };
   const date = (at: Date | null) => (at ? formatDate(at, dates) : 'Never');
   const time = (at: Date) => formatTime(at, dates);
   const count = passkeys?.length ?? 0;
@@ -52,6 +59,7 @@ export default async function AccountPage({
             : 'Each passkey signs you in on its own. Keep at least two, on different devices.'}
         </p>
         <PasskeyTable
+          owner={you}
           rows={(passkeys ?? []).map((p) => ({
             id: p.id,
             name: p.name,
@@ -89,14 +97,15 @@ export default async function AccountPage({
           Owners
         </h2>
         <p className={`t-body ${styles.muted}`}>
-          Every owner has full access. If one loses their passkeys, give them a recovery link: it
-          works once, within a day, and signs them out everywhere else.
+          Every owner has full access. If a device is lost or stolen, revoke its passkey: that signs
+          its owner out everywhere too. Whoever has no passkey left needs a recovery link from
+          another owner, which works once, within a day.
         </p>
         <OwnerTable
-          rows={founders.map((f) => ({
+          rows={founders.map((f, i) => ({
             userId: f.userId,
             email: f.email,
-            passkeys: f.passkeys,
+            passkeys: (theirs[i] ?? []).map(({ id, name }) => ({ id, name })),
             added: date(f.addedAt),
             you: f.userId === viewer.founder.userId,
           }))}
