@@ -10,5 +10,6 @@ export * from './game';
 export * from './ledger';
 export * from './messages';
 export * from './monitoring';
+export * from './notices';
 export * from './payouts';
 export * from './people';

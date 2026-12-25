@@ -54,6 +54,11 @@ export const MESSAGE_KINDS = {
   confirm: { category: null, stream: 'transactional', pausable: false },
   /** Notices that protect the account, such as "your bank details changed" (plan 13). */
   security_notice: { category: null, stream: 'transactional', pausable: false },
+  /**
+   * Notices about our terms and decisions about somebody's account: a hold, a warning, a
+   * suspension, a closing (Creator Terms 26.1 (d), 34.6). The dashboard shows them too.
+   */
+  account_notice: { category: null, stream: 'transactional', pausable: false },
   /** Founder alerts (plan 3.8). */
   founder_alert: { category: null, stream: 'transactional', pausable: false },
 } as const satisfies Record<string, KindRule>;
@@ -81,10 +86,12 @@ export type StoredMessageKind = 'sequence' | 'nudge' | 'service' | 'recap' | 'la
 /**
  * How a kind of mail is recorded in `messages` (plan 4.1, 11.4): E1-E3 are the sequence, an answer
  * to someone who wrote to us is a reply, any other message the agent starts to a creator is a
- * nudge, and the rest are service messages. Founder alerts go to the founders, not to a lead or
- * creator, and are never queued as messages.
+ * nudge, and the rest are service messages. A nudge has to pass the message gate (`canSendNudge`);
+ * the others are asked only this policy. An invitation to a playtest is no nudge (Creator Terms
+ * 26.3 (d)). Founder alerts go to the founders, not to a lead or creator, and are never queued as
+ * messages.
  */
-export const STORED_MESSAGE_KIND: Readonly<Record<MessageKind, StoredMessageKind | null>> = {
+export const STORED_MESSAGE_KIND = {
   lead: 'sequence',
   lead_reply: 'reply',
   answer: 'reply',
@@ -98,8 +105,17 @@ export const STORED_MESSAGE_KIND: Readonly<Record<MessageKind, StoredMessageKind
   sign_in_code: 'service',
   confirm: 'service',
   security_notice: 'service',
+  account_notice: 'service',
   founder_alert: null,
-};
+} as const satisfies Record<MessageKind, StoredMessageKind | null>;
+
+/** The kinds that are nudges: what we start ourselves, one in 14 days at most (T32). */
+export type NudgeKind = {
+  [Kind in MessageKind]: (typeof STORED_MESSAGE_KIND)[Kind] extends 'nudge' ? Kind : never;
+}[MessageKind];
+
+export const isNudge = (kind: MessageKind): kind is NudgeKind =>
+  STORED_MESSAGE_KIND[kind] === 'nudge';
 
 export type SuppressionReason = 'unsubscribe' | 'bounce' | 'complaint' | 'manual';
 
@@ -152,8 +168,8 @@ export const isCommercial = (kind: MessageKind): boolean => MESSAGE_KINDS[kind].
  * - while a creator's pause lasts, nothing goes that we start ourselves (`pausable`);
  * - an answer to what someone wrote goes after an unsubscribe only when they wrote after it
  *   (`askedAt`): a question is no wish for the rest of our mail, and a stop ends the talk;
- * - receipts, payout notices, requested codes and confirmations, security notices and founder
- *   alerts have no switch and go.
+ * - receipts, payout notices, requested codes and confirmations, security notices, notices about
+ *   our terms or their account and founder alerts have no switch and go.
  */
 export function sendPolicy(
   kind: MessageKind,

@@ -1,0 +1,29 @@
+/**
+ * The periods our notices to creators speak of, in days (Creator Terms, sections 27 to 30 and 34).
+ * They are the lawyer's text rather than plan section 2, so they live here; a test keeps them equal
+ * to the clauses.
+ */
+export const NOTICE_DAYS = {
+  /** 27.5: to fix a problem before we may suspend an account. */
+  fix: 14,
+  /** 27.2: the next payout waits after new bank details (P10). */
+  bankChange: 7,
+  /** 27.12 (a): the review behind a hold or a suspension. */
+  review: 30,
+  /** 28.3: our answer to an objection. */
+  objection: 14,
+  /** 29.2: before new terms start. */
+  terms: 30,
+  /** 29.5: before a lower commission rate starts. */
+  lowerRate: 90,
+  /** 30.10: before we close an account, unless a serious case was confirmed. */
+  closing: 30,
+  /** 34.8: after which a notice counts whose email did not arrive and that nobody opened. */
+  unread: 30,
+} as const;
+
+/**
+ * Payouts wait while more than this share of a creator's sales of the last days was disputed, and
+ * at least this many of them (Creator Terms 27.2, P28).
+ */
+export const DISPUTE_HOLD = { percent: 1, days: 90, atLeast: 3 } as const;

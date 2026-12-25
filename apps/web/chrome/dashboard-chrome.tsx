@@ -18,17 +18,19 @@ const HOME = '/dashboard';
  * "Sign out") and a bottom tab bar with the other four.
  * `actions` (the streamer-safe toggle) go to the right of the top bar at every size. `live`, while
  * we see them live, goes before those; a phone's top bar is full, so there it has a strip of its
- * own under it. Then comes the status banner.
+ * own under it. Then come the status banner and `news`, what we have to tell this creator.
  */
 export function DashboardChrome({
   children,
   live,
   actions,
+  news,
 }: {
   children: ReactNode;
   /** The LIVE indicator, or nothing. */
   live: ReactNode;
   actions: ReactNode;
+  news?: ReactNode;
 }) {
   return (
     <div className={styles.withSidebar} data-layout="dashboard">
@@ -64,6 +66,7 @@ export function DashboardChrome({
         </header>
         <div className={styles.liveStrip}>{live}</div>
         <StatusBanner />
+        {news}
         <main id={MAIN_ID} tabIndex={-1} className={`${styles.main} ${styles.dashboardMain}`}>
           {children}
         </main>

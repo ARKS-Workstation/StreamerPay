@@ -1,3 +1,5 @@
+import { NEW_ADDRESS_PATH } from '@sp/domain/links';
+
 import type { SettingChange } from '../lib/dashboard-settings';
 
 export type Saved = { ok: true } | { ok: false; code: string; message: string };
@@ -23,19 +25,26 @@ async function refusal(response: Response): Promise<Saved> {
 /** A save goes through when they leave the page right after it. */
 const POST = { method: 'POST', credentials: 'same-origin', keepalive: true } as const;
 
-/** Saves one of the creator's settings; says what went wrong when it did not. */
-export async function saveSetting(change: SettingChange): Promise<Saved> {
+async function postJson(path: string, body: unknown): Promise<Saved> {
   try {
-    const response = await fetch('/dashboard/settings/save', {
+    const response = await fetch(path, {
       ...POST,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(change),
+      body: JSON.stringify(body),
     });
     return response.ok ? { ok: true } : await refusal(response);
   } catch {
     return OFFLINE;
   }
 }
+
+/** Saves one of the creator's settings; says what went wrong when it did not. */
+export const saveSetting = (change: SettingChange): Promise<Saved> =>
+  postJson('/dashboard/settings/save', change);
+
+/** Asks for the link that confirms a new address of theirs, sent there. */
+export const askNewAddress = (email: string): Promise<Saved> =>
+  postJson(`${NEW_ADDRESS_PATH}/ask`, { email });
 
 /** Saves the theme or the motion setting, which live in a cookie (design 6.4, 12.3). */
 export async function saveCookieSetting(name: 'theme' | 'motion', value: string): Promise<Saved> {

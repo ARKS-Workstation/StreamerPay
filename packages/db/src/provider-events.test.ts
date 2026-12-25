@@ -62,7 +62,7 @@ describe('stored webhook events and stricter suppressions (plan 3.3, 3.7)', () =
         db.sql,
         (tx) => tx`DELETE FROM suppressions WHERE email_normalized = 'hard@example.test'`,
       ),
-    ).rejects.toThrow(/permission denied/);
+    ).rejects.toThrow(/lifted only on record/);
 
     // A bounce for an address already bounced keeps the first record.
     await storeProviderEvent(db.sql, {

@@ -1,0 +1,35 @@
+/* A creator's new address (Creator Terms 26.6): one narrow column. */
+.column {
+  display: grid;
+  gap: var(--sp-space-24);
+  max-width: 480px;
+}
+
+.intro {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.intro p {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.done {
+  margin-block-end: var(--sp-space-8);
+  color: var(--sp-success);
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}
+
+.form {
+  display: grid;
+  gap: var(--sp-space-16);
+  justify-items: start;
+}
+
+.form > :first-child {
+  width: 100%;
+}

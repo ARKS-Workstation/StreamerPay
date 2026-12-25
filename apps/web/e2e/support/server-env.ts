@@ -3,6 +3,12 @@ import { randomBytes } from 'node:crypto';
 const key = () => `1:${randomBytes(32).toString('base64')}`;
 
 /**
+ * Our address as a text written on the live site has it, such as a notice in a creator's dashboard:
+ * a host of ours here too, so that its links work, and the same whatever port this server is on.
+ */
+export const OUR_SITE = 'https://streamerpay.example';
+
+/**
  * What `scripts/e2e-server.ts` runs the app with on `port`: throwaway keys and company details, on
  * the database server `DATABASE_URL` names (CI's postgres service) or a throwaway one.
  */
@@ -11,6 +17,7 @@ export const serverEnvironment = (port: number): Record<string, string> => ({
   APP_ENV: 'development',
   // WebAuthn checks the page's origin against it (console sign-in).
   PUBLIC_ORIGIN: `http://localhost:${port}`,
+  OUR_HOSTS: new URL(OUR_SITE).host,
   E2E_PG_ADMIN_URL: process.env.DATABASE_URL ?? '',
   IP_HASH_KEYS: key(),
   ACCOUNT_HASH_KEYS: key(),

@@ -194,11 +194,12 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **7.8** What we send you and what you send us:
 
-| Data                                                                                                           | Where it comes from | Why we use it                                                                                  | Reason in law                              | Who receives it                                         | How long we keep it         |
-| -------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------- | --------------------------- |
-| Emails we sent you: the kind, wording, time and delivery number, and whether one bounced or was marked as spam | Our records         | To keep to our own limits, to avoid sending twice, and to stop when your address does not work | Our interest: fewer emails                 | Resend                                                  | While your account is open  |
-| Your replies and messages to us                                                                                | You                 | To answer you                                                                                  | Contract, or our interest in answering you | Resend. Anthropic gets the text of replies (section 13) | 12 months after we get them |
-| What you enter when you book a call with a founder                                                             | You                 | To hold the call                                                                               | Contract                                   | The booking service                                     | As the booking service says |
+| Data                                                                                                           | Where it comes from | Why we use it                                                                                  | Reason in law                              | Who receives it                                         | How long we keep it                         |
+| -------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------- | ------------------------------------------- |
+| Emails we sent you: the kind, wording, time and delivery number, and whether one bounced or was marked as spam | Our records         | To keep to our own limits, to avoid sending twice, and to stop when your address does not work | Our interest: fewer emails                 | Resend                                                  | While your account is open                  |
+| Notices about our terms or your account: their text, when we sent them and when you saw them                   | Our records         | To tell you, and to show later what we told you and when                                       | Our interest: proof                        | Resend                                                  | As long as your sales records (clause 20.2) |
+| Your replies and messages to us                                                                                | You                 | To answer you                                                                                  | Contract, or our interest in answering you | Resend. Anthropic gets the text of replies (section 13) | 12 months after we get them                 |
+| What you enter when you book a call with a founder                                                             | You                 | To hold the call                                                                               | Contract                                   | The booking service                                     | As the booking service says                 |
 
 **7.9** These things about you are public, because they are how the program works: your page, your channel name and picture, your Code, your link, whether you are live, and your recent videos of our Games. You can choose whether to appear in the "Live now" space on a Game's page.
 
@@ -444,18 +445,18 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **17.1** This table lists every kind of email we send, and the switch that stops it.
 
-| Email                                                  | Who gets it                              | Limit                                         | Switch               |
-| ------------------------------------------------------ | ---------------------------------------- | --------------------------------------------- | -------------------- |
-| Invitations to join                                    | Streamers who filled in our form         | 3 in total                                    | News and invitations |
-| Launch email                                           | People who confirmed a notify-me sign-up | 1 per Game                                    | News and invitations |
-| Playtest invitation                                    | Creators who can get playtest builds     | When a playtest opens                         | News and invitations |
-| Tips: link fixes, ideas and reminders to invite others | Creators                                 | 1 every 14 days, and never while you are live | Tips                 |
-| Recap after a stream                                   | Creators                                 | 1 a day                                       | Recaps               |
-| Receipts and refund messages                           | Buyers                                   | One per event                                 | None                 |
-| Sign-in codes and confirmations you asked for          | Buyers, Creators and notify-me sign-ups  | When you ask                                  | None                 |
-| Payout and first-sale messages                         | Creators                                 | One per event                                 | None                 |
-| Security notices, such as changed bank details         | Creators                                 | One per event                                 | None                 |
-| Notices about our terms, this policy or your account   | People with an account                   | When there is something to tell               | None                 |
+| Email                                                  | Who gets it                              | Limit                                                                     | Switch               |
+| ------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------- | -------------------- |
+| Invitations to join                                    | Streamers who filled in our form         | 3 in total                                                                | News and invitations |
+| Launch email                                           | People who confirmed a notify-me sign-up | 1 per Game                                                                | News and invitations |
+| Playtest invitation                                    | Creators who can get playtest builds     | When a playtest opens                                                     | News and invitations |
+| Tips: link fixes, ideas and reminders to invite others | Creators                                 | 1 every 14 days, and not while you are live unless it has waited 24 hours | Tips                 |
+| Recap after a stream                                   | Creators                                 | 1 a day                                                                   | Recaps               |
+| Receipts and refund messages                           | Buyers                                   | One per event                                                             | None                 |
+| Sign-in codes and confirmations you asked for          | Buyers, Creators and notify-me sign-ups  | When you ask                                                              | None                 |
+| Payout and first-sale messages                         | Creators                                 | One per event                                                             | None                 |
+| Security notices, such as changed bank details         | Creators                                 | One per event                                                             | None                 |
+| Notices about our terms, this policy or your account   | People with an account                   | When there is something to tell                                           | None                 |
 
 **17.2** You can stop emails in these ways:
 

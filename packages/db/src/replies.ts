@@ -25,6 +25,7 @@ import {
   type ReplyWords,
   type StoredReply,
 } from './reply-record';
+import { liftBlock } from './unblock';
 
 /**
  * Replies to our emails (plan 4.1 `inbound_replies`, 11.3 steps 1 and 2): each is stored once,
@@ -185,6 +186,9 @@ async function pastLimit(
  * else is true of the reply: from a sender we cannot verify, from a program that speaks for an
  * address, past the day's limit. A wrong one costs an email, a missed one a promise.
  *
+ * A reply that asks for no stop, from a person whose address is verified, lets our mail through to
+ * that address again if a bounce or a complaint had stopped it (Privacy Policy 17.5).
+ *
  * The same message again changes nothing. A sender who is neither a lead nor a creator is stored
  * too, as nobody's.
  */
@@ -225,6 +229,10 @@ export async function storeReply(
       ON CONFLICT (provider_message_id) DO NOTHING
     `;
     if (stored.count === 0) return { status: 'repeated' };
+    // Mail reaches the address that they wrote from, and it is theirs.
+    if (!stop && !automatic && reply.senderCheck === 'pass') {
+      await liftBlock(tx, { email: reply.sender, by: { replyId: id }, now: context.now });
+    }
     const past = read ? null : await pastLimit(tx, reply, from);
     const sorted = read ?? past?.sorted;
     if (sorted) {

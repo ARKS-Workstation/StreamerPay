@@ -8,6 +8,7 @@ export { CsvError, parseCsv, type CsvRecord } from './csv';
 export {
   EMAIL_PAUSE_DAYS,
   isCommercial,
+  isNudge,
   MESSAGE_KINDS,
   STORED_MESSAGE_KIND,
   pauseEnd,
@@ -16,6 +17,7 @@ export {
   switchIsOn,
   type MailStreamName,
   type MessageKind,
+  type NudgeKind,
   type StoredMessageKind,
   type PreferenceCategory,
   type RecipientState,
@@ -372,3 +374,21 @@ export {
   type ChatBot,
   type PlatformChannel,
 } from './chat-bots';
+export {
+  canSendNudge,
+  mayNudge,
+  NUDGE_WAIT_HOURS,
+  type NudgeDecision,
+  type NudgeRecipientFacts,
+  type NudgeRefusal,
+  type NudgeWordingFacts,
+} from './message-gate';
+export {
+  NOTICE_KINDS,
+  noticeStart,
+  type NoticeDelivery,
+  type NoticeKind,
+  type NoticeText,
+} from './notices';
+export { emailChangeToken, emailChangeUrl, readEmailChangeToken } from './email-change';
+export { NEW_ADDRESS_PATH, NOTICES_PATH } from './dashboard-paths';

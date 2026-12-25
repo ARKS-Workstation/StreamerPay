@@ -93,8 +93,8 @@ describe('unsubscribes and email preferences (plan 3.7, 11.2)', () => {
       unsubscribedAt: now,
       onLaunchList: false,
     });
-    // The application cannot delete a choice, nor lift a suppression.
+    // The application cannot delete a choice, nor forget an unsubscribe.
     await expect(app`DELETE FROM email_preferences`).rejects.toThrow(/permission denied/);
-    await expect(app`DELETE FROM suppressions`).rejects.toThrow(/permission denied/);
+    await expect(app`DELETE FROM suppressions`).rejects.toThrow(/an unsubscribe never/);
   });
 });

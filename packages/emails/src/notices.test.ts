@@ -1,0 +1,234 @@
+import { DISPUTE_HOLD, NOTICE_DAYS, ourHosts } from '@sp/config';
+import { createElement } from 'react';
+import { describe, expect, it } from 'vitest';
+
+import { checkDraft } from './draft-check';
+import {
+  closingNotice,
+  holdNotice,
+  suspensionNotice,
+  termsNotice,
+  warningNotice,
+  type ClosingReason,
+  type HoldReason,
+  type Notice,
+  type SuspensionReason,
+} from './notices';
+import { renderEmail } from './render';
+import { NoticeEmail } from './templates/notice';
+
+const origin = 'https://streamerpay.example';
+const OURS = ourHosts({ PUBLIC_ORIGIN: origin });
+const march = (day: number) => new Date(Date.UTC(2027, 2, day, 9));
+
+const HOLD_REASONS: HoldReason[] = [
+  'disputes',
+  'terms_check',
+  'bank_change',
+  'sanctions_match',
+  'tax_information',
+  'referral',
+];
+const SUSPENSIONS: SuspensionReason[] = ['not_fixed', 'fraud', 'law', 'age'];
+const CLOSINGS: ClosingReason[] = [
+  'program_ends',
+  'law',
+  'bank',
+  'card_processor',
+  'not_fixed',
+  'serious_case',
+];
+
+/** One of every notice we can send. */
+const everyNotice: Notice<string>[] = [
+  ...(['better_for_you', 'law', null] as const).map((sooner) =>
+    termsNotice({ startsOn: march(31), whatIsNew: 'new words.', why: 'a reason.', sooner, origin }),
+  ),
+  ...HOLD_REASONS.map((reason) => holdNotice({ reason, since: march(3), origin })),
+  warningNotice({ problem: 'No disclosure in your last video.', now: march(3), origin }),
+  ...SUSPENSIONS.map((reason) =>
+    suspensionNotice({ reason, facts: null, since: march(3), origin }),
+  ),
+  ...CLOSINGS.map((reason) => closingNotice({ reason, closesOn: march(31), origin })),
+];
+
+describe('notices about our terms and somebody’s account (Creator Terms 26 to 30)', () => {
+  it('new terms: the day, what is new and why, what they can do, and what does not change', () => {
+    const { kind, subject, body } = termsNotice({
+      startsOn: march(31),
+      whatIsNew: 'the horror share changes.\nThe rest stays.',
+      why: 'our costs went up by 4%.',
+      sooner: null,
+      origin,
+    });
+    expect(kind).toBe('terms');
+    expect(subject).toBe('Our Creator Terms change on Mar 31, 2027');
+    expect(body).toContain('What’s new: the horror share changes.\nThe rest stays.');
+    expect(body).toContain('Why: our costs went up by 4%.');
+    expect(body).toContain(`${origin}/terms/creator`);
+    expect(body).toMatch(/When you next sign in, we ask you to accept it/);
+    expect(body).toMatch(/your code keeps working, and the new version applies to orders/);
+    expect(body).toMatch(/earned by then stays as it is/);
+    expect(body).toMatch(/close your account before Mar 31, 2027/);
+    expect(body).not.toMatch(/this soon/);
+    for (const [sooner, says] of [
+      ['better_for_you', 'only makes things better for you'],
+      ['law', 'the law requires it'],
+    ] as const) {
+      const early = termsNotice({ startsOn: march(9), whatIsNew: 'x', why: 'y', sooner, origin });
+      expect(early.body).toContain(`It starts this soon because`);
+      expect(early.body).toContain(says);
+    }
+  });
+
+  it('a hold: what waits since when and why, what we need, when it ends, and that it is no penalty', () => {
+    const disputes = holdNotice({ reason: 'disputes', since: march(3), origin });
+    expect(disputes.subject).toBe('Your payouts are on hold');
+    expect(disputes.body).toMatch(
+      new RegExp(
+        `^Your payouts have been on hold since Mar 3, 2027\\. More than ${DISPUTE_HOLD.percent}% of your sales in the last ${DISPUTE_HOLD.days} days were disputed, and at least ${DISPUTE_HOLD.atLeast} of them\\.`,
+      ),
+    );
+    expect(disputes.body).toMatch(/or when our review finds nothing wrong, whichever comes first/);
+    expect(disputes.body).toContain(`within ${NOTICE_DAYS.review} days`);
+    expect(disputes.body).not.toContain('What we need from you');
+
+    const tax = holdNotice({
+      reason: 'tax_information',
+      since: march(3),
+      ask: 'your tax number, in Settings.',
+      origin,
+    });
+    expect(tax.body).toContain('What we need from you: your tax number, in Settings.');
+
+    // The next payout only, for the days the terms name, counted from the change.
+    const bank = holdNotice({ reason: 'bank_change', since: march(28), origin });
+    expect(bank.subject).toBe('Your next payout is on hold');
+    expect(bank.body).toContain('Your next payout has been on hold since Mar 28, 2027.');
+    expect(bank.body).toContain('after 7 days, on Apr 4, 2027');
+
+    // Only the shares: their own commission is no part of the check (36.23).
+    const referral = holdNotice({ reason: 'referral', since: march(3), origin });
+    expect(referral.subject).toBe('Your referral shares are on hold');
+    expect(referral.body).toContain('Your own commission isn’t part of it');
+
+    for (const reason of HOLD_REASONS) {
+      const { body } = holdNotice({ reason, since: march(3), origin });
+      expect(body, reason).toMatch(/The hold ends /);
+      expect(body, reason).toContain('A hold is not a penalty');
+    }
+  });
+
+  it('a warning: the problem, 14 days to fix it, and what happens after', () => {
+    const { subject, body } = warningNotice({
+      problem: 'Your code is on couponsite.example. Please have it taken off.',
+      now: march(3),
+      origin,
+    });
+    expect(subject).toBe('Please fix this by Mar 17, 2027');
+    expect(body).toContain('Your code is on couponsite.example. Please have it taken off.');
+    expect(body).toContain('You have 14 days to fix it, until Mar 17, 2027.');
+    expect(body).toMatch(/your code works, and your sales and payouts go on/);
+    expect(body).toContain('we may suspend your account');
+  });
+
+  it('a suspension: the reason, the facts or that we keep some back, what is held, and the review', () => {
+    const told = suspensionNotice({
+      reason: 'not_fixed',
+      facts: 'The listing was still there on March 18.',
+      since: march(19),
+      origin,
+    });
+    expect(told.body).toMatch(/^We suspended your creator account on Mar 19, 2027\. A problem/);
+    expect(told.body).toContain('The listing was still there on March 18.');
+    expect(told.body).toContain('Once the problem is fixed, your code works again.');
+    expect(told.body).not.toContain('details we can’t tell you');
+
+    const kinds = new Set<string>();
+    for (const reason of SUSPENSIONS) {
+      const { body } = suspensionNotice({ reason, facts: null, since: march(19), origin });
+      // Even then, the kind of reason (27.8).
+      kinds.add(body.split('\n\n')[0] ?? '');
+      expect(body).toContain('There are details we can’t tell you');
+      expect(body).toMatch(/your code isn’t accepted at checkout and your payouts are on hold/);
+      expect(body).toMatch(/You can still sign in to see your money and your data/);
+      expect(body).toMatch(/we pay you for your honest sales, whether you come back or not/);
+    }
+    expect(kinds.size).toBe(SUSPENSIONS.length);
+  });
+
+  it('a closing: the day, which reason it is, what stops, and the last payout', () => {
+    const { subject, body } = closingNotice({ reason: 'bank', closesOn: march(31), origin });
+    expect(subject).toBe('Your account closes on Mar 31, 2027');
+    expect(body).toMatch(/^We’re closing your creator account on Mar 31, 2027\. Our bank /);
+    expect(body).toMatch(/new orders earn no commission/);
+    expect(body).toMatch(/one last payout, with no minimum/);
+    expect(body).toContain('Save your payout details and download your data before that day.');
+
+    const unfixed = closingNotice({ reason: 'not_fixed', closesOn: march(31), origin });
+    expect(unfixed.body).toContain('If you fix it before that day, your account stays open.');
+
+    // Only a confirmed serious case closes at once (30.10 (b)).
+    const now = closingNotice({
+      reason: 'serious_case',
+      facts: 'Twelve orders were paid with stolen cards.',
+      closesOn: march(3),
+      origin,
+    });
+    expect(now.subject).toBe('We closed your account');
+    expect(now.body).toMatch(/^We closed your creator account on Mar 3, 2027\. Our review/);
+    expect(now.body).toContain('Twelve orders were paid with stolen cards.');
+    expect(now.body).not.toContain('before that day');
+
+    const first = CLOSINGS.map(
+      (reason) => closingNotice({ reason, closesOn: march(31), origin }).body.split('\n\n')[0],
+    );
+    expect(new Set(first).size).toBe(CLOSINGS.length);
+  });
+
+  it('every decision says how to object, free of charge, and when we answer (28)', () => {
+    for (const { kind, body } of everyNotice) {
+      const objects = body.includes(`write to us at ${origin}/contact`);
+      expect(objects, body).toBe(kind !== 'terms');
+      if (!objects) continue;
+      expect(body).toContain('it costs nothing');
+      expect(body).toContain(`within ${NOTICE_DAYS.objection} days`);
+    }
+  });
+
+  it('are plain sentences: nothing left unfilled, no link but ours, no shouting', () => {
+    for (const { subject, body } of everyNotice) {
+      const text = `${subject}\n${body}`;
+      expect(text).not.toMatch(/undefined|null|NaN|Invalid|\{\{|!|\n{3}|\s\s$/);
+      expect(subject.length, subject).toBeLessThanOrEqual(80);
+      const problems = checkDraft(body, { ourHosts: OURS });
+      expect(problems.filter(({ kind }) => kind === 'link')).toEqual([]);
+    }
+  });
+
+  it('go out as they stand on the dashboard, with one button to it and no unsubscribe link', async () => {
+    const notice = suspensionNotice({
+      reason: 'fraud',
+      facts: 'See <b>this</b> & https://couponsite.example/maya',
+      since: march(3),
+      origin,
+    });
+    const { html, text } = await renderEmail(
+      createElement(NoticeEmail, {
+        ...notice,
+        company: { legalName: 'StreamerPay Games AB', postalAddress: 'Exempelgatan 1' },
+        origin,
+        dashboardUrl: `${origin}/dashboard/notices`,
+        ourHosts: OURS,
+      }),
+    );
+    for (const paragraph of notice.body.split('\n\n')) {
+      expect(text.replace(/\s+/g, ' ')).toContain(paragraph.replace(/\s+/g, ' '));
+    }
+    expect(html).toContain('&lt;b&gt;this&lt;/b&gt;');
+    const links = [...html.matchAll(/<a[^>]*href="([^"]*)"/g)].map((match) => match[1]);
+    expect(links).toEqual([`${origin}/contact`, `${origin}/dashboard/notices`]);
+    expect(text).toContain('Open your dashboard');
+    expect(html).not.toMatch(/unsubscribe\?/);
+  });
+});

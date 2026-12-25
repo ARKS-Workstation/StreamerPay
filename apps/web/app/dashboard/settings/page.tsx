@@ -1,7 +1,16 @@
-import { creatorChannels, creatorMail, lastAgreed, type CreatorChannel } from '@sp/db';
+import {
+  canReplaceAddress,
+  creatorChannels,
+  creatorMail,
+  hasNotices,
+  lastAgreed,
+  type CreatorChannel,
+} from '@sp/db';
 import {
   channelPageUrl,
   EMAIL_PAUSE_DAYS,
+  NEW_ADDRESS_PATH,
+  NOTICES_PATH,
   shownChannelName,
   switchIsOn,
   type PreferenceCategory,
@@ -79,21 +88,24 @@ function Channel({ channel }: { channel: CreatorChannel }) {
 
 /**
  * Dashboard Settings (plan 9.4, T32; design 7.3, 8.1, 8.2): how the site looks and moves, the
- * keyboard, streamer-safe mode, their channels, our emails and their pause, the terms, signing
- * out, and closing the account.
+ * keyboard, streamer-safe mode, their channels, our emails and their pause, our notices, the terms,
+ * signing out, and closing the account.
  */
 export default async function SettingsPage() {
   const creator = await dashboardCreator();
   const now = new Date();
-  const [{ settings }, hide, channels, mail, agreed, reader, cookieStore] = await Promise.all([
-    dashboardFrame(),
-    hidePrivate(),
-    creatorChannels(webSql(), creator.creatorId),
-    creatorMail(webSql(), creator.creatorId, now),
-    lastAgreed(webSql(), creator.userId, 'creator'),
-    readerDateContext(),
-    cookies(),
-  ]);
+  const [{ settings }, hide, channels, mail, told, agreed, reader, cookieStore] = await Promise.all(
+    [
+      dashboardFrame(),
+      hidePrivate(),
+      creatorChannels(webSql(), creator.creatorId),
+      creatorMail(webSql(), creator.creatorId, now),
+      hasNotices(webSql(), creator.creatorId),
+      lastAgreed(webSql(), creator.userId, 'creator'),
+      readerDateContext(),
+      cookies(),
+    ],
+  );
   const stopped = mail.suppression !== null && mail.suppression !== 'unsubscribe';
   const onPlatform = (platform: CreatorChannel['platform']) =>
     channels.some((channel) => channel.platform === platform);
@@ -167,9 +179,20 @@ export default async function SettingsPage() {
           {stopped ? (
             <>
               <p className="t-body">
-                Email to {address} is stopped. We send nothing to it, receipts included.
+                {mail.suppression === 'bounce' ? (
+                  <>Our emails to {address} bounced. </>
+                ) : mail.suppression === 'complaint' ? (
+                  <>An email from us to {address} was marked as spam. </>
+                ) : (
+                  <>Email to {address} is stopped. </>
+                )}
+                We send nothing to it, receipts included.
               </p>
-              <ButtonLink href={LEGAL_PLACES.contact.path}>Contact us to start again</ButtonLink>
+              {canReplaceAddress(mail.suppression) ? (
+                <ButtonLink href={NEW_ADDRESS_PATH}>Give us another address</ButtonLink>
+              ) : (
+                <ButtonLink href={LEGAL_PLACES.contact.path}>Contact us to start again</ButtonLink>
+              )}
             </>
           ) : (
             <>
@@ -189,6 +212,12 @@ export default async function SettingsPage() {
             </>
           )}
         </Part>
+        {told ? (
+          <Part id="notices" title="Notices">
+            <p className="t-body">What we told you about our terms and your account.</p>
+            <ButtonLink href={NOTICES_PATH}>Read your notices</ButtonLink>
+          </Part>
+        ) : null}
         <Part id="terms" title="Terms">
           {agreed ? (
             <p className="t-body" data-agreed-terms="">

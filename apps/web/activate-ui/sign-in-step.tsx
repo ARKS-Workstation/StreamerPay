@@ -1,3 +1,4 @@
+import type { SignInReturn } from '@sp/domain';
 import { Banner, SignInButton } from '@sp/ui/components';
 
 import { JOIN_START_PATH, type JoinProvider } from '../lib/join';
@@ -5,13 +6,13 @@ import { signInProblemText, type SignInProblem } from '../lib/sign-in';
 import styles from './activation.module.css';
 
 /**
- * The two platform buttons, as on `/join`, which bring the person back here (`back`). Nobody gets
- * an account from this page: it is for those who have a game already.
+ * The two platform buttons, as on `/join`, which bring the person back to the page that asks
+ * (`back`). Nobody gets an account from it: it is for those who have one already.
  */
-export function SignInChoices() {
+export function SignInChoices({ back = 'activate' }: { back?: SignInReturn }) {
   return (
     <form method="post" action={JOIN_START_PATH} className={styles.buttons}>
-      <input type="hidden" name="back" value="activate" />
+      <input type="hidden" name="back" value={back} />
       <SignInButton provider="twitch" submit={{ name: 'provider', value: 'twitch' }} />
       <SignInButton provider="google" submit={{ name: 'provider', value: 'google' }} />
     </form>

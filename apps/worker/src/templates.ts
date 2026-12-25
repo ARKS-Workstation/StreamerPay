@@ -1,11 +1,14 @@
 import {
   ANSWER_TEMPLATE_ID,
+  EMAIL_CHANGE_TEMPLATE_ID,
+  NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
 } from '@sp/db';
 import { STORED_MESSAGE_KIND } from '@sp/domain';
 
+import { emailChangeTemplate, noticeTemplate } from './account-templates';
 import { answerTemplate } from './answer-template';
 import { sequenceTemplate, signInReplyTemplate } from './lead-templates';
 import type { MessageTemplates } from './messages';
@@ -14,10 +17,11 @@ import { notifyConfirmTemplate } from './notify-templates';
 /**
  * Every template the send job renders, by `messages.template_id` (plan 4.1). Each message joins
  * with the task that sends it: E1 and E2 with the sequence (M1a.18), the sign-in reply with the
- * reply job (M1b.6), a founder's answers with the answer bank (M1b.7), the notify-me confirmation
- * with its lists (M1a.31), E3 with the playtest send (M3a.25), nudges, recaps and service messages
- * with theirs. A queued message whose template is not here is cancelled as refused, and the founders
- * are alerted.
+ * reply job (M1b.6), a founder's answers with the answer bank (M1b.7), notices about our terms and
+ * a creator's account, and the link to a new address of theirs, with the message gate (M1b.32), the
+ * notify-me confirmation with its lists (M1a.31), E3 with the playtest send (M3a.25), nudges,
+ * recaps and service messages with theirs. A queued message whose template is not here is cancelled
+ * as refused, and the founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
@@ -25,6 +29,8 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [NOTIFY_CONFIRM_TEMPLATE_ID]: notifyConfirmTemplate,
   [REPLY_SIGN_IN_TEMPLATE_ID]: signInReplyTemplate,
   [ANSWER_TEMPLATE_ID]: answerTemplate,
+  [NOTICE_TEMPLATE_ID]: noticeTemplate,
+  [EMAIL_CHANGE_TEMPLATE_ID]: emailChangeTemplate,
 };
 
 /**

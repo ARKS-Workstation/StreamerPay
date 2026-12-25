@@ -3,6 +3,8 @@ import type { ReactElement } from 'react';
 
 import { ANSWER_DRAFTS } from './answer-drafts';
 import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lead-drafts';
+import { newAddressConfirmation } from './new-address';
+import { suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
 import { fillSlots, recipientSlotValues, termSlotValues } from './slots';
 import { AnswerEmail } from './templates/answer';
@@ -11,6 +13,7 @@ import { ConfirmEmail } from './templates/confirm';
 import { FounderDigestEmail } from './templates/digest';
 import { LeadNote } from './templates/lead-note';
 import { NoteEmail } from './templates/note';
+import { NoticeEmail } from './templates/notice';
 
 /**
  * One example of each template use, for the snapshot tests and the development previews
@@ -75,6 +78,20 @@ function answerSample(origin: string): ReactElement {
       signature="Alex"
       ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
       unsubscribeUrl={`${origin}/unsubscribe?t=sample-unsubscribe-token`}
+    />
+  );
+}
+
+/** A notice, its links as production has them, which the previews' http address does not allow. */
+function noticeSample(notice: Notice<string>, origin: string): ReactElement {
+  return (
+    <NoticeEmail
+      company={SAMPLE_COMPANY}
+      origin={origin}
+      dashboardUrl={`${origin}/dashboard/notices`}
+      subject={notice.subject}
+      body={notice.body}
+      ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
     />
   );
 }
@@ -191,6 +208,20 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       ),
     },
     {
+      name: 'confirm-new-address',
+      description: 'Confirm: a creator’s new address, after the old one bounced.',
+      element: (
+        <ConfirmEmail
+          {...newAddressConfirmation({
+            company: SAMPLE_COMPANY,
+            origin,
+            email: 'maya@example.com',
+            confirmUrl: `${origin}/dashboard/settings/email?t=sample-token`,
+          })}
+        />
+      ),
+    },
+    {
       name: 'confirm-bank-change',
       description: 'Confirm: a bank-detail change confirmation.',
       element: (
@@ -222,6 +253,34 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           request="The bank account for your payouts changed on 3 March 2027, from maya@example.com."
           details={[{ label: 'New account', value: '•••• 4821' }]}
         />
+      ),
+    },
+    {
+      name: 'notice-terms',
+      description: 'Notice: new Creator Terms.',
+      element: noticeSample(
+        termsNotice({
+          startsOn: new Date('2027-04-15T00:00:00Z'),
+          whatIsNew: 'we can send payouts through Wise as well as by bank transfer.',
+          why: 'streamers outside Europe asked for a faster way to get paid.',
+          sooner: null,
+          origin: SAMPLE_ORIGIN,
+        }),
+        origin,
+      ),
+    },
+    {
+      name: 'notice-suspension',
+      description: 'Notice: a suspended account, with the reasons and how to object.',
+      element: noticeSample(
+        suspensionNotice({
+          reason: 'not_fixed',
+          facts:
+            'On March 3 we asked you to take your code off a coupon site. It was still listed there on March 18.',
+          since: new Date('2027-03-19T00:00:00Z'),
+          origin: SAMPLE_ORIGIN,
+        }),
+        origin,
       ),
     },
     {

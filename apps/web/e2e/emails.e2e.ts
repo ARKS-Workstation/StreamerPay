@@ -22,6 +22,9 @@ const SAMPLES = [
   'confirm-on-the-list',
   'confirm-bank-change',
   'confirm-security',
+  'confirm-new-address',
+  'notice-terms',
+  'notice-suspension',
   'founder-digest',
   'founder-digest-clear',
 ] as const;
@@ -33,6 +36,9 @@ const WITH_BUTTON = new Set([
   'note-link-fix',
   'confirm-opt-in',
   'confirm-bank-change',
+  'confirm-new-address',
+  'notice-terms',
+  'notice-suspension',
   'founder-digest',
 ]);
 

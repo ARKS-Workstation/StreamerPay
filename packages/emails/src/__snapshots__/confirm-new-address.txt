@@ -1,0 +1,11 @@
+StreamerPay
+
+You asked us to write to you at maya@example.com from now on. Open the link in the browser you're signed in with.
+
+Confirm https://streamerpay.example/dashboard/settings/email?t=sample-token
+
+The link works for 24 hours.
+
+If this wasn't you, ignore this email.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

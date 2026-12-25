@@ -33,6 +33,11 @@ export const ROUTE_LIMITS = {
   'notify_me.address': { account: { limit: 6, windowSeconds: 86_400 } },
   // Sign-ups of one network that count for a streamer (T57); the rest of a burst does not.
   'notify_me.counted': { ip: { limit: 20, windowSeconds: 3600 } },
+  // A creator's new address (Creator Terms 26.6): each try emails the address somebody typed.
+  'email_change.ask': {
+    ip: { limit: 20, windowSeconds: 3600 },
+    account: { limit: 10, windowSeconds: 86_400 },
+  },
   'activate.user_code': {
     ip: { limit: 20, windowSeconds: 900 },
     account: { limit: 20, windowSeconds: 900 },

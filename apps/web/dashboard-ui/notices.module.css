@@ -1,0 +1,39 @@
+/* What we told a creator (Creator Terms 34.6): a ruled list, each notice's day beside its text. */
+.list {
+  display: grid;
+}
+
+.notice {
+  display: grid;
+  gap: var(--sp-space-8);
+  padding-block: var(--sp-space-32);
+  border-top: 1px solid var(--sp-border);
+}
+
+.notice:last-child {
+  padding-bottom: 0;
+}
+
+.text {
+  display: grid;
+  gap: var(--sp-space-16);
+  min-width: 0;
+  max-width: 640px;
+}
+
+/* A founder may have written it: its line breaks stay, and a long word goes on in the next line. */
+.text p {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+@media (min-width: 768px) {
+  .notice {
+    grid-template-columns: 240px minmax(0, 1fr);
+    column-gap: var(--sp-space-24);
+  }
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}

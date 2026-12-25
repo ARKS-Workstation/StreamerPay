@@ -7,7 +7,13 @@ import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
 import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
 import type { TransactionalQueue } from './messages';
-import { closeReply, labelReply, REPLY_CATEGORY_NAMES, replyEvidence } from './reply-record';
+import {
+  closeReply,
+  getReply,
+  labelReply,
+  REPLY_CATEGORY_NAMES,
+  replyEvidence,
+} from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
 
 /**
@@ -647,6 +653,51 @@ export const QUEUE_KINDS = {
         label: 'Leave as it is',
         done: 'Left as it was',
         says: () => 'Nothing changes, and it does not count when we test how well Claude sorts.',
+        reason: 'optional',
+      },
+    },
+  }),
+
+  /**
+   * Somebody wrote to us from an address that our mail was stopped to, so it goes there again
+   * (Privacy Policy 17.5). Resend keeps a list of its own and drops what we send to an address on
+   * it, so a founder takes it off there. We say that it takes 3 days at most: founders are told at
+   * once.
+   */
+  email_unblock: queueKind({
+    label: 'Stopped address',
+    subjects: ['inbound_reply'],
+    once: true,
+    evidence: z.strictObject({
+      /** Why our mail to it was stopped. */
+      because: z.enum(['bounce', 'complaint']),
+    }),
+    title: () => 'Take an address off Resend’s list',
+    detail: async ({ sql }, replyId) => {
+      const reply = await getReply(sql, replyId);
+      return [
+        reply
+          ? { heading: 'The address', rows: [{ label: 'Address', value: { code: reply.sender } }] }
+          : { heading: 'The address', text: 'Their email is no longer here.' },
+      ];
+    },
+    show: ({ because }) => [
+      {
+        heading: 'Why it is here',
+        text: `${
+          because === 'bounce'
+            ? 'An email of ours to it bounced'
+            : 'An email of ours was marked as spam there'
+        }, so we stopped them all. They have written to us from it since, and we send to it again. Resend keeps a list of its own: on their site, look for the address under suppressions and remove it. We tell people that it takes 3 days at most.`,
+      },
+    ],
+    urgent: () => true,
+    decisions: {
+      done: {
+        label: 'Mark as handled',
+        done: 'Handled',
+        says: () =>
+          'The address is not on Resend’s list any more, so our emails arrive there again.',
         reason: 'optional',
       },
     },

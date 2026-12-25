@@ -369,13 +369,13 @@ describe('leads and messages (plan 4.1, 4.2, T31, T32, T34)', () => {
     );
   });
 
-  it('never lets the application lift a suppression', async () => {
+  it('never lets the application lift a suppression without a record of why (0067)', async () => {
     await asApp(db.sql, async (tx) => {
       await tx`INSERT INTO suppressions (email_normalized, reason, source) VALUES ('gone@lead.test', 'unsubscribe', 'unsubscribe_link')`;
     });
     await db.sql`INSERT INTO suppressions (email_normalized, reason, source) VALUES ('gone@lead.test', 'bounce', 'resend:evt_1')`;
     await expect(asApp(db.sql, (tx) => tx`DELETE FROM suppressions`)).rejects.toThrow(
-      /permission denied/,
+      /a block is lifted only on record, and an unsubscribe never/,
     );
     // Only an unsubscribe may become stricter (0019); a bounce stays a bounce.
     await expect(

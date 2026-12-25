@@ -1,16 +1,21 @@
 import {
+  canReplaceAddress,
+  creatorMail,
   creatorSeenLive,
   DASHBOARD_DEFAULTS,
   dashboardSettings,
   listStoreGames,
+  unreadNotices,
   type DashboardSettings,
   type SeenLive,
+  type UnreadNotices,
 } from '@sp/db';
 import { creatorPagePath, gamePath, JOIN_PATH } from '@sp/domain';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
+import type { AccountNews } from '../dashboard-ui/account-news';
 import type { ShortcutLinks } from '../dashboard-ui/shortcuts';
 import { currentCreator, hasDashboard, type DashboardCreator } from './creator';
 import { webSql } from './db';
@@ -41,6 +46,25 @@ export interface DashboardFrameState {
   live: SeenLive;
   /** Their code and game links, which shortcuts copy from any page (design 8.2). */
   links: ShortcutLinks | null;
+  /** What we have to tell them on any page (Creator Terms 26.6, 34.6). */
+  news: AccountNews;
+}
+
+/** What the banner says of notices they have not read; not which, on a screen others may see. */
+function unreadNews(unread: UnreadNotices, safe: boolean): NonNullable<AccountNews['unread']> {
+  const { kinds, newest, shown } = unread;
+  const among = (...these: UnreadNotices['kinds']) => kinds.some((kind) => these.includes(kind));
+  return {
+    newest: newest.id,
+    shown,
+    count: kinds.length,
+    title: safe ? null : newest.subject,
+    level: among('suspension', 'closing')
+      ? 'danger'
+      : among('hold', 'warning')
+        ? 'warning'
+        : 'info',
+  };
 }
 
 /** The games in dashboard order, read once per request. */
@@ -58,19 +82,32 @@ export const creatorLink = (handle: string): string =>
 export const dashboardFrame = cache(async (): Promise<DashboardFrameState> => {
   const creator = await requestCreator();
   if (!creator) {
-    return { signedIn: false, settings: { ...DASHBOARD_DEFAULTS }, live: null, links: null };
+    return {
+      signedIn: false,
+      settings: { ...DASHBOARD_DEFAULTS },
+      live: null,
+      links: null,
+      news: { unread: null, stopped: null },
+    };
   }
   const { creatorId, code } = creator;
-  const [settings, live, games] = await Promise.all([
+  const now = new Date();
+  const [settings, live, games, unread, { suppression }] = await Promise.all([
     dashboardSettings(webSql(), creatorId),
-    creatorSeenLive(webSql(), creatorId, new Date()),
+    creatorSeenLive(webSql(), creatorId, now),
     dashboardGames(),
+    unreadNotices(webSql(), creatorId),
+    creatorMail(webSql(), creatorId, now),
   ]);
   const links = code && {
     code,
     games: games.map(({ slug, title }) => ({ title, url: gameLink(slug, code) })),
   };
-  return { signedIn: true, settings, live, links: links || null };
+  const news: AccountNews = {
+    unread: unread && unreadNews(unread, settings.streamerSafe),
+    stopped: canReplaceAddress(suppression) ? suppression : null,
+  };
+  return { signedIn: true, settings, live, links: links || null, news };
 });
 
 /**

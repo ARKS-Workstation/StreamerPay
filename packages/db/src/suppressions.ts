@@ -200,15 +200,23 @@ export async function saveEmailPreferences(
   changed: Partial<Record<PreferenceCategory, boolean>>,
   now: Date,
 ): Promise<void> {
+  await sql.begin((tx) => savePreferencesWithin(tx, email, changed, now));
+}
+
+/** `saveEmailPreferences` as part of the caller's transaction. */
+export async function savePreferencesWithin(
+  tx: postgres.TransactionSql,
+  email: string,
+  changed: Partial<Record<PreferenceCategory, boolean>>,
+  now: Date,
+): Promise<void> {
   const normalized = normalizeEmail(email);
   const columns = { ...changed, updated_at: now };
-  await sql.begin(async (tx) => {
-    await tx`
-      INSERT INTO email_preferences ${tx({ email_normalized: normalized, ...columns })}
-      ON CONFLICT (email_normalized) DO UPDATE SET ${tx(columns)}
-    `;
-    if (changed.lead_mail !== undefined) {
-      await markNotifySignups(tx, normalized, changed.lead_mail, now);
-    }
-  });
+  await tx`
+    INSERT INTO email_preferences ${tx({ email_normalized: normalized, ...columns })}
+    ON CONFLICT (email_normalized) DO UPDATE SET ${tx(columns)}
+  `;
+  if (changed.lead_mail !== undefined) {
+    await markNotifySignups(tx, normalized, changed.lead_mail, now);
+  }
 }

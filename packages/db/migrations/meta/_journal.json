@@ -409,6 +409,27 @@
       "breakpoints": true
     },
     {
+      "idx": 65,
+      "version": "7",
+      "when": 1797808000000,
+      "tag": "0065_message_gate",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797808500000,
+      "tag": "0066_account_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797809000000,
+      "tag": "0067_blocks_lifted",
+      "breakpoints": true
+    },
+    {
       "idx": 70,
       "version": "7",
       "when": 1797810000000,

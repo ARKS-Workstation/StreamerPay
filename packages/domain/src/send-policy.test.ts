@@ -44,6 +44,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
       'sign_in_code',
       'confirm',
       'security_notice',
+      'account_notice',
       'founder_alert',
     ]);
     expect(after.filter(isCommercial)).toEqual([]);
@@ -154,6 +155,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
       'invite_ask',
       'recap',
       'payout_notice',
+      'account_notice',
       'founder_alert',
     ]);
   });

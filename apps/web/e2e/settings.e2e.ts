@@ -119,26 +119,42 @@ test('each kind of email has a switch, and one that cannot be saved goes back', 
   await page.context().close();
 });
 
-test('an address stopped by a bounce says so, and has nothing to switch', async ({ browser }) => {
-  const creator = await newCreator();
-  await withAdmin(async (sql) => {
-    await sql`
-      INSERT INTO suppressions (email_normalized, reason, source)
-      VALUES (${creator.email}, 'bounce', 'resend:evt_settings')
-    `;
-  });
-  const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
-  await page.goto(SETTINGS);
-  const emails = page.getByRole('region', { name: 'Emails' });
-  await expect(emails).toContainText(`Email to ${creator.email} is stopped.`);
-  await expect(emails.getByRole('link', { name: 'Contact us to start again' })).toHaveAttribute(
-    'href',
-    '/contact',
-  );
-  await expect(emails.getByRole('switch')).toHaveCount(0);
-  await expect(emails.getByRole('button')).toHaveCount(0);
-  await expectNoAxeViolations(page);
-  await page.context().close();
+test('an address that our emails do not reach says why, and has nothing to switch', async ({
+  browser,
+}) => {
+  const said = {
+    bounce: [
+      'Our emails to ADDRESS bounced.',
+      'Give us another address',
+      '/dashboard/settings/email',
+    ],
+    complaint: [
+      'An email from us to ADDRESS was marked as spam.',
+      'Give us another address',
+      '/dashboard/settings/email',
+    ],
+    manual: ['Email to ADDRESS is stopped.', 'Contact us to start again', '/contact'],
+  };
+  for (const [reason, [line = '', link = '', href = '']] of Object.entries(said)) {
+    const creator = await newCreator();
+    await withAdmin(async (sql) => {
+      await sql`
+        INSERT INTO suppressions (email_normalized, reason, source)
+        VALUES (${creator.email}, ${reason}, 'settings check')
+      `;
+    });
+    const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+    await page.goto(SETTINGS);
+    const emails = page.getByRole('region', { name: 'Emails' });
+    await expect(emails).toContainText(
+      `${line.replace('ADDRESS', creator.email)} We send nothing to it, receipts included.`,
+    );
+    await expect(emails.getByRole('link', { name: link })).toHaveAttribute('href', href);
+    await expect(emails.getByRole('switch')).toHaveCount(0);
+    await expect(emails.getByRole('button')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    await page.context().close();
+  }
 });
 
 test('theme and motion change the page at once and are kept in their cookies', async ({

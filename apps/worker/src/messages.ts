@@ -7,6 +7,7 @@ import {
   markMessageSending,
   MESSAGE_SEND_JOB,
   MESSAGE_SEND_POLICY,
+  nudgeFacts,
   recipientState,
   recordProviderId,
   recordSendAttempt,
@@ -19,17 +20,28 @@ import {
   type SequenceHold,
 } from '@sp/db';
 import {
+  canSendNudge,
   isCommercial,
+  mayNudge,
   sendPolicy,
   STORED_MESSAGE_KIND,
   unsubscribeLinks,
   unsubscribeToken,
   type Keyring,
   type MessageKind,
+  type NudgeKind,
 } from '@sp/domain';
-import { SlotError } from '@sp/emails';
+import {
+  checkNudge,
+  NoteEmail,
+  nudgeNote,
+  renderEmail,
+  SlotError,
+  type NudgeWords,
+} from '@sp/emails';
 import { EmailRefusedError, EmailTransportError, type Mailer } from '@sp/integrations';
 import type postgres from 'postgres';
+import { createElement } from 'react';
 
 import { defineJob } from './jobs';
 
@@ -79,13 +91,22 @@ export interface RenderedMessage {
  */
 export interface MessageTemplate {
   /** The kind of mail it renders: its switch, its sending stream and how the row records it. */
-  kind: MessageKind;
+  kind: Exclude<MessageKind, NudgeKind>;
   /** For an answer: when the person wrote what it answers, which `sendPolicy` goes by. */
   askedAt?: (message: QueuedMessage, sql: postgres.TransactionSql) => Promise<Date | null>;
   render(message: QueuedMessage, context: RenderContext): Promise<RenderedMessage>;
 }
 
-export type MessageTemplates = Readonly<Record<string, MessageTemplate>>;
+/**
+ * A nudge's template says the words and nothing else. The job checks them (plan 11.4, 11.5) and
+ * lays them out itself, so a nudge that was not checked cannot go out.
+ */
+export interface NudgeTemplate {
+  kind: NudgeKind;
+  words(message: QueuedMessage, context: RenderContext): Promise<NudgeWords>;
+}
+
+export type MessageTemplates = Readonly<Record<string, MessageTemplate | NudgeTemplate>>;
 
 export interface SendDeps {
   sql: postgres.Sql;
@@ -120,8 +141,11 @@ export type SendOutcome =
   | { status: 'missing' }
   | { status: 'cancelled'; reason: Exclude<MessageCancelReason, 'refused'> }
   | { status: 'refused'; templateId: string; detail: string }
-  /** Waiting under its own key for what holds the sequence (see HOLD_KEY_WINDOW_MS). */
-  | { status: 'held'; hold: SequenceHold };
+  /**
+   * Waiting: a sequence email under its own key for what holds the sequence (HOLD_KEY_WINDOW_MS),
+   * or a nudge for the creator's stream to end.
+   */
+  | { status: 'held'; hold: SequenceHold | 'live' };
 
 /** Thrown inside the send's savepoint to undo the "sending" mark when the mailer suppresses. */
 class Suppressed extends Error {
@@ -138,7 +162,9 @@ const isPgError = (error: unknown, code: string): boolean =>
  * - the row is locked for the whole send, so two jobs never send it together;
  * - a message already sent or cancelled is left alone;
  * - the send policy is asked first (an unsubscribe, a switched-off kind, a bounce, a complaint or
- *   a founder's stop cancels it), and a nudge takes its place in the gap before it goes (T32);
+ *   a founder's stop cancels it);
+ * - a nudge has to pass the whole message gate (11.4): one that may never go is cancelled, one to
+ *   somebody who is live waits, and each takes its place in the gap before it goes (T32);
  * - the mailer sends with the row's idempotency key, so a retry after a lost answer gets the
  *   provider's first answer back instead of a second email; Resend refusing the key as used for
  *   other content means that first attempt was accepted, and it is recorded as sent;
@@ -214,6 +240,12 @@ export async function sendQueuedMessage(
         failure = { templateId: message.templateId, reason, detail };
         return { status: 'refused', templateId: message.templateId, detail };
       };
+      // A nudge that is stopped after such a try counts as one they got: it holds the gap (T32).
+      const cancel = async (why: Exclude<MessageCancelReason, 'refused'>): Promise<SendOutcome> => {
+        const reason = maybeSent && message.kind === 'nudge' ? 'maybe_sent' : why;
+        await cancelMessage(tx, message.id, reason, now);
+        return { status: 'cancelled', reason };
+      };
       const template = deps.templates[message.templateId];
       if (!template) return refuse(`no template ${message.templateId}`);
       if (STORED_MESSAGE_KIND[template.kind] !== message.kind) {
@@ -264,28 +296,58 @@ export async function sendQueuedMessage(
         }
       }
 
-      const askedAt = (await template.askedAt?.(message, tx)) ?? null;
-      // The launch email goes by the very sign-up it is about, as it stands now.
-      const state = await recipientState(tx, message.recipient, now, message.notifySignupId);
-      const decision = sendPolicy(template.kind, state, askedAt);
-      if (!decision.send) {
-        await cancelMessage(tx, message.id, decision.reason, now);
-        return { status: 'cancelled', reason: decision.reason };
-      }
-
       const links = isCommercial(template.kind)
         ? unsubscribeLinks(deps.origin, unsubscribeToken(deps.sealing, message.recipient))
         : null;
+      const context: RenderContext = {
+        sql: tx,
+        company: deps.company,
+        origin: deps.origin,
+        ourHosts: deps.ourHosts,
+        unsubscribeUrl: links?.page ?? null,
+        sealing: deps.sealing,
+      };
+      let askedAt: Date | null = null;
       let rendered: RenderedMessage;
       try {
-        rendered = await template.render(message, {
-          sql: tx,
-          company: deps.company,
-          origin: deps.origin,
-          ourHosts: deps.ourHosts,
-          unsubscribeUrl: links?.page ?? null,
-          sealing: deps.sealing,
-        });
+        if ('words' in template) {
+          const facts = await nudgeFacts(
+            tx,
+            {
+              kind: template.kind,
+              // Every nudge has one (messages' own check).
+              creatorId: String(message.creatorId),
+              recipient: message.recipient,
+              queuedAt: message.createdAt,
+            },
+            now,
+          );
+          const may = mayNudge(facts);
+          if (!may.send && !may.wait) return await cancel(may.reason);
+          const words = await template.words(message, context);
+          const { leadFilled, problems } = checkNudge(words, deps);
+          const gate = canSendNudge({ ...facts, leadFilled, draftProblems: problems.length });
+          if (!gate.send) {
+            if (gate.wait) return { status: 'held', hold: gate.reason };
+            const flaw =
+              problems.length > 0
+                ? `it breaks the rules for drafts (${problems.join(', ')})`
+                : 'it does not lead with their money, a fix or an opportunity';
+            return await refuse(`template ${message.templateId}: ${flaw}`);
+          }
+          const note = nudgeNote(words, context);
+          rendered = {
+            subject: note.subject,
+            ...(await renderEmail(createElement(NoteEmail, note))),
+          };
+        } else {
+          askedAt = (await template.askedAt?.(message, tx)) ?? null;
+          // The launch email goes by the very sign-up it is about, as it stands now.
+          const state = await recipientState(tx, message.recipient, now, message.notifySignupId);
+          const decision = sendPolicy(template.kind, state, askedAt);
+          if (!decision.send) return await cancel(decision.reason);
+          rendered = await template.render(message, context);
+        }
       } catch (error) {
         if (error instanceof RenderRefused || error instanceof SlotError) {
           return refuse(`template ${message.templateId}: ${error.message}`);
@@ -333,15 +395,9 @@ export async function sendQueuedMessage(
         ) {
           definiteNo = true;
         }
-        if (error instanceof Suppressed) {
-          await cancelMessage(tx, message.id, error.reason, now);
-          return { status: 'cancelled', reason: error.reason };
-        }
+        if (error instanceof Suppressed) return cancel(error.reason);
         // Another nudge to this creator holds the gap (T32).
-        if (isPgError(error, '23P01')) {
-          await cancelMessage(tx, message.id, 'nudge_gap', now);
-          return { status: 'cancelled', reason: 'nudge_gap' };
-        }
+        if (isPgError(error, '23P01')) return cancel('nudge_gap');
         if (error instanceof EmailTransportError && error.status === 409 && !error.retryable) {
           // The key was used before with other content: an earlier attempt was accepted.
           await markMessageSending(tx, message.id, now);

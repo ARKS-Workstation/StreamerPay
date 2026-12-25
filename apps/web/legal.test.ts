@@ -1,5 +1,17 @@
-import { siteCompany, siteCompanyEnvironmentSchema, terms } from '@sp/config';
-import { readCreatorCode, readCreatorHandle, textKit } from '@sp/domain';
+import {
+  DISPUTE_HOLD,
+  NOTICE_DAYS,
+  siteCompany,
+  siteCompanyEnvironmentSchema,
+  terms,
+} from '@sp/config';
+import {
+  EMAIL_PAUSE_DAYS,
+  NUDGE_WAIT_HOURS,
+  readCreatorCode,
+  readCreatorHandle,
+  textKit,
+} from '@sp/domain';
 import { formatMoney } from '@sp/ui/format';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -288,6 +300,71 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
     }
   });
 
+  /** Every piece of text in a document's blocks, as a reader sees it. */
+  const pieces = (blocks: readonly Block[]): string[] =>
+    blocks.flatMap((b) => {
+      if (b.kind === 'heading') return [plain(b.title)];
+      if (b.kind === 'list') return b.items.map((item) => plain(item.text));
+      if (b.kind === 'table') return [b.head, ...b.rows].flat().map(plain);
+      return [plain(b.text)];
+    });
+  /** All that one clause says, with the list and the table that belong to it. */
+  const wholeClause = (name: 'creator' | 'privacy', number: string): string => {
+    const blocks = legalText(name).sections.flatMap((s) => s.blocks);
+    const start = blocks.findIndex((b) => b.kind === 'clause' && b.number === number);
+    const next = blocks.findIndex((b, at) => at > start && b.kind === 'clause');
+    return pieces(blocks.slice(start, next === -1 ? undefined : next)).join('\n');
+  };
+
+  it('state the periods of our notices, and when a tip goes, as the code runs them', () => {
+    const { fix, bankChange, review, objection, terms: change, lowerRate } = NOTICE_DAYS;
+    const { percent, days, atLeast } = DISPUTE_HOLD;
+    const gap = terms.nudge_min_gap_days;
+    const said: [text: 'creator' | 'privacy', clause: string, words: string][] = [
+      ['creator', '26.3', `at most one in any ${gap} days`],
+      [
+        'creator',
+        '26.3',
+        `while you are live, unless it has already waited ${NUDGE_WAIT_HOURS} hours`,
+      ],
+      [
+        'privacy',
+        '17.1',
+        `1 every ${gap} days, and not while you are live unless it has waited ${NUDGE_WAIT_HOURS} hours`,
+      ],
+      ['creator', '26.4', `for ${EMAIL_PAUSE_DAYS} days with one click`],
+      [
+        'creator',
+        '27.2',
+        `More than ${percent}% of your sales in the last ${days} days were disputed, and at least ${atLeast} of them`,
+      ],
+      ['creator', '27.2', `After ${bankChange} days`],
+      ['creator', '27.5', `You get ${fix} days.`],
+      ['creator', '27.12', `We finish it within ${review} days.`],
+      ['creator', '28.3', `We answer within ${objection} days`],
+      [
+        'creator',
+        '29.2',
+        `at least ${change} days before it starts, or at least ${lowerRate} days before for a lower rate`,
+      ],
+      ['creator', '29.5', `at least ${lowerRate} days before it starts`],
+      [
+        'creator',
+        '30.10',
+        `with at least ${NOTICE_DAYS.closing} days’ notice by email, if we stop`,
+      ],
+      [
+        'creator',
+        '30.10',
+        `with at least ${NOTICE_DAYS.closing} days’ notice by email, if you are suspended`,
+      ],
+      ['creator', '34.8', `or ${NOTICE_DAYS.unread} days after we sent the email`],
+    ];
+    for (const [text, number, words] of said) {
+      expect(wholeClause(text, number), `${text} ${number}`).toContain(words);
+    }
+  });
+
   it('quote what the notify-me form says today', () => {
     const [clause] = legalText('privacy')
       .sections.flatMap((section) => section.blocks)
@@ -317,14 +394,6 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
   });
 
   describe('on disclosure (plan 9.9, Creator Terms 19)', () => {
-    /** Every piece of text in a document's blocks, as a reader sees it. */
-    const pieces = (blocks: readonly Block[]): string[] =>
-      blocks.flatMap((b) => {
-        if (b.kind === 'heading') return [plain(b.title)];
-        if (b.kind === 'list') return b.items.map((item) => plain(item.text));
-        if (b.kind === 'table') return [b.head, ...b.rows].flat().map(plain);
-        return [plain(b.text)];
-      });
     const section = (number: string) =>
       legalText('creator').sections.find((s) => s.number === number)?.blocks ?? [];
     const guidelines = legalText('disclosure').sections;

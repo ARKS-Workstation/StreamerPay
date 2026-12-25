@@ -1,4 +1,4 @@
-import type { SessionMethod } from '@sp/config';
+import { FRESH_SIGN_IN_SECONDS, type SessionMethod } from '@sp/config';
 import type { IssuedSession, Session, SessionStore } from '@sp/db';
 import { clearSessionCookie, readSessionCookie, serializeSessionCookie } from '@sp/domain';
 
@@ -17,6 +17,14 @@ export async function currentSession(
 ): Promise<Session | null> {
   return store.read(readSessionCookie(headers.get('cookie')));
 }
+
+/**
+ * Whether the person signed in with Twitch or Google a moment ago, which a page asks for before a
+ * change that could hand the account to somebody else (`FRESH_SIGN_IN_SECONDS`).
+ */
+export const isFreshSignIn = ({ method, createdAt }: Session, now: Date): boolean =>
+  (method === 'twitch' || method === 'google') &&
+  now.getTime() - createdAt.getTime() < FRESH_SIGN_IN_SECONDS * 1000;
 
 /**
  * Signs the request in once the person has proved who they are (an email code, OAuth, a passkey).

@@ -13,15 +13,18 @@ import {
   takeBackReviewCopy,
   takeDownPagePart,
 } from '@sp/db';
+import { holdNotice, termsNotice, warningNotice } from '@sp/emails';
 import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../../lib/creator-terms';
+import { askedLink, stopMail, tellWith } from './account-news';
 import { publish, streams } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
 import { signupLink } from './notify';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
+import { OUR_SITE } from './server-env';
 import type { UnsubscribeAddress } from './state';
 
 /**
@@ -72,6 +75,10 @@ export interface PageState {
   signUp?: string;
   /** Opened through the link of a notify-me sign-up in this state (`?t=`). */
   notifyLink?: NotifyLinkState;
+  /** Signed in long enough ago to be asked for it once more. */
+  signedInAgo?: boolean;
+  /** Opened through the link in an email to the new address of a creator (`?t=`). */
+  newAddressLink?: boolean;
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
@@ -166,6 +173,28 @@ export const PAGES: readonly PageState[] = [
     creator: 'agreed',
     mask: '[data-version]',
   },
+  // What we told a creator about their account, once our emails to them had bounced.
+  { name: 'dashboard-notices', path: '/dashboard/notices', creator: 'told' },
+  { name: 'dashboard-news', path: '/dashboard/money', creator: 'stopped', firstScreen: true },
+  {
+    name: 'dashboard-settings-stopped',
+    path: '/dashboard/settings',
+    creator: 'stopped',
+    only: '#emails',
+  },
+  { name: 'dashboard-new-address', path: '/dashboard/settings/email', creator: 'stopped' },
+  {
+    name: 'dashboard-new-address-sign-in',
+    path: '/dashboard/settings/email',
+    creator: 'stopped',
+    signedInAgo: true,
+  },
+  {
+    name: 'dashboard-new-address-link',
+    path: '/dashboard/settings/email',
+    creator: 'stopped',
+    newAddressLink: true,
+  },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
   {
@@ -248,8 +277,12 @@ type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
 /** Where a notify-me sign-up's link stands: its button to press, pressed, or too old. */
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
-/** Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. */
-type Agreed = 'new' | 'agreed before' | 'agreed' | 'live' | 'reported';
+/**
+ * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. Three
+ * more have agreed: the page of one is taken down, one has read what we told them, and one has a
+ * notice to read and an address that our emails do not reach.
+ */
+type Agreed = 'new' | 'agreed before' | 'agreed' | 'live' | 'reported' | 'told' | 'stopped';
 
 /** From Twitch, with the code MAYAPLAYS or a variant of it (one name, one code). */
 async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
@@ -259,6 +292,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     agreed: { name: 'mayaplaysy', twitchId: '900000003' },
     live: { name: 'mayalive', twitchId: '900000004' },
     reported: { name: 'mayareported', twitchId: '900000005' },
+    told: { name: 'mayatold', twitchId: '900000006' },
+    stopped: { name: 'mayastopped', twitchId: '900000007' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -298,6 +333,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
       VALUES (${creator?.id ?? ''}, 'twitch', true, now()) ON CONFLICT DO NOTHING
     `;
   }
+  if (agreed === 'told' || agreed === 'stopped') await tellThem(sql, agreed, creator?.id ?? '');
   return userId;
 }
 
@@ -344,6 +380,43 @@ async function creatorPages(live: string): Promise<void> {
       by('The page uses the name of another streamer, who wrote to us.', '2025-09-10'),
     );
   });
+}
+
+/** Notices on fixed days: three that were read, whose first email bounced, or one that was not. */
+async function tellThem(sql: Sql, creator: 'told' | 'stopped', creatorId: string): Promise<void> {
+  const [earlier] = await sql`SELECT 1 FROM account_notices WHERE creator_id = ${creatorId}`;
+  if (earlier) return;
+  const day = (date: string) => new Date(`${date}T10:00:00Z`);
+  const hold = holdNotice({ reason: 'bank_change', since: day('2025-09-08'), origin: OUR_SITE });
+  if (creator === 'stopped') {
+    await tellWith(sql, creatorId, hold, day('2025-09-08'));
+    return;
+  }
+  const problem =
+    'The title of your video “Night shift, but make it cozy” doesn’t say that you earn a commission. Add the disclosure line from your Tools page.';
+  const warned = await tellWith(
+    sql,
+    creatorId,
+    warningNotice({ problem, now: day('2025-09-01'), origin: OUR_SITE }),
+    day('2025-09-01'),
+  );
+  await tellWith(sql, creatorId, hold, day('2025-09-08'));
+  const terms = termsNotice({
+    startsOn: day('2025-11-01'),
+    whatIsNew: 'You can give us a new email address yourself.',
+    why: 'It used to take a message to us.',
+    sooner: null,
+    origin: OUR_SITE,
+  });
+  await tellWith(sql, creatorId, terms, day('2025-09-15'));
+  await sql`
+    UPDATE messages SET cancelled_at = ${day('2025-09-01')}, cancel_reason = 'bounce'
+    WHERE id = (SELECT message_id FROM account_notices WHERE id = ${warned.id})
+  `;
+  await sql`
+    UPDATE account_notices SET shown_at = ${day('2025-09-03')}, read_at = ${day('2025-09-16')}
+    WHERE creator_id = ${creatorId}
+  `;
 }
 
 /** A creator who signed in with Google, with no channel yet, or with a check of one open. */
@@ -527,6 +600,7 @@ const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
 const creators = new Map<Agreed, string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
+let newAddressLink = '';
 
 /**
  * Makes the people, drafts, replies and links that the pages are opened with. Call it once before
@@ -575,9 +649,20 @@ export async function preparePages(): Promise<void> {
   for (const step of ['link', 'code'] as const) {
     checkers.set(step, await withAdmin((sql) => channelChecker(sql, step)));
   }
-  for (const agreed of ['new', 'agreed before', 'agreed', 'live', 'reported'] as const) {
+  const everyone = [
+    ...(['new', 'agreed before', 'agreed', 'live'] as const),
+    ...(['reported', 'told', 'stopped'] as const),
+  ];
+  for (const agreed of everyone) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
+  await stopMail('visual.mayastopped@example.test', 'bounce');
+  const [stopped] = await withAdmin(
+    (sql) => sql<{ id: string }[]>`
+      SELECT id FROM creators WHERE user_id = ${creators.get('stopped') ?? ''}
+    `,
+  );
+  newAddressLink = await askedLink(stopped?.id ?? '', 'visual.maya.new@example.test');
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -663,6 +748,14 @@ export async function openPage(
       })),
     );
   }
+  if (state.signedInAgo) {
+    await withAdmin(
+      (sql) => sql`
+        UPDATE sessions SET created_at = created_at - interval '1 day'
+        WHERE user_id = ${person.userId ?? ''}
+      `,
+    );
+  }
   const page = await context.newPage();
   const token = state.invite ? inviteToken : null;
   const query = state.unsubscribe ? `?t=${e2eState().unsubscribeTokens[state.unsubscribe]}` : '';
@@ -673,7 +766,11 @@ export async function openPage(
   const address = `${state.path}${variant}${item}`;
   await page.goto(
     (state.notifyLink && notifyLinks.get(state.notifyLink)) ??
-      (token ? `${state.path}#${token}` : `${address}${query}`),
+      (state.newAddressLink
+        ? newAddressLink
+        : token
+          ? `${state.path}#${token}`
+          : `${address}${query}`),
   );
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);

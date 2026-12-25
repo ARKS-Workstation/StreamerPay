@@ -691,3 +691,25 @@ export {
   type CrashReport,
   type CrashReportResult,
 } from './crashes';
+export { cancelQueuedNudge, nudgeFacts, offerNudge, type NudgeOffer } from './nudges';
+export {
+  creatorNotices,
+  hasNotices,
+  markNoticesSeen,
+  NOTICE_TEMPLATE_ID,
+  noticeMail,
+  tellCreator,
+  unreadNotices,
+  type AccountNotice,
+  type UnreadNotices,
+} from './notices';
+export {
+  askEmailChange,
+  canReplaceAddress,
+  confirmEmailChange,
+  EMAIL_CHANGE_TEMPLATE_ID,
+  emailChangeLink,
+  type EmailChangeLink,
+  type EmailChangeState,
+} from './email-change';
+export { liftBlock, type LiftedBlock, type UnblockedBy } from './unblock';

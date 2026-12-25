@@ -79,7 +79,6 @@ const TEMPLATES: MessageTemplates = {
   'test.lead': template('lead'),
   'test.payout': template('payout_notice'),
   'test.confirm': template('confirm'),
-  'test.nudge': template('nudge'),
   'test.launch': template('launch'),
   'test.no_footer': template('launch', { withFooterLink: false }),
   // Says it renders a recap; queued as a payout notice below.
@@ -262,7 +261,7 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await queue(input)).toEqual({ id: first.id, queued: false });
     expect(jobs).toHaveLength(1);
     // The same key for something else is refused.
-    await expect(queue({ ...input, templateId: 'test.nudge' })).rejects.toBeInstanceOf(
+    await expect(queue({ ...input, templateId: 'test.payout' })).rejects.toBeInstanceOf(
       MessageKeyConflictError,
     );
     // A fourth sequence email, or E1 twice, is the database's to refuse (T31).
@@ -389,26 +388,6 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await row(id)).toMatchObject({ sent_at: null, cancel_reason: 'unsubscribed' });
     // Done: a later run leaves it alone.
     expect(await sendQueuedMessage(deps(), id)).toEqual({ status: 'already_done' });
-  });
-
-  it('cancels a nudge that would break the gap (T32), before it goes', async () => {
-    const nudge = (key: string) =>
-      queue({
-        kind: 'nudge',
-        recipient: CREATOR_EMAIL,
-        creatorId,
-        templateId: 'test.nudge',
-        idempotencyKey: `nudge:${key}`,
-      });
-    const first = await nudge('first');
-    const second = await nudge('second');
-    expect((await sendQueuedMessage(deps(), first.id)).status).toBe('sent');
-    expect(await sendQueuedMessage(deps(), second.id)).toEqual({
-      status: 'cancelled',
-      reason: 'nudge_gap',
-    });
-    expect(transport.sent).toHaveLength(1);
-    expect(await row(second.id)).toMatchObject({ sent_at: null, cancel_reason: 'nudge_gap' });
   });
 
   it('sends the launch email by the list as it stands when its turn comes', async () => {

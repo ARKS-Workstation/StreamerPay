@@ -72,6 +72,10 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: `inbound_reply:${ORDER}`,
     evidence: { category: 'not_a_streamer' },
   },
+  email_unblock: {
+    subject: `inbound_reply:${ORDER}`,
+    evidence: { because: 'bounce' },
+  },
   reconciliation: {
     subject: 'stripe:txn_1',
     evidence: { side: 'stripe', summary: 'A charge with no order', facts: FACTS },
@@ -203,10 +207,10 @@ describe('the founder queue (plan 14.2, P36)', () => {
         }
       }
       expect((await openQueueItems(app)).total).toBe(KINDS.length);
-      // The rule's item comes first of those that are not urgent.
-      expect((await openQueueItems(app, { limit: 1 })).items.map((item) => item.kind)).toEqual([
-        'review_refund',
-      ]);
+      // The urgent one comes first, then the one with a rule.
+      const [first, second] = (await openQueueItems(app, { limit: 2 })).items;
+      expect([first?.kind, second?.kind]).toEqual(['email_unblock', 'review_refund']);
+      await decideQueueItem(app, first?.id ?? '', { founderId: ada, decision: 'done' });
     });
 
     it('says in each decision what happens, with the amounts', () => {
@@ -335,7 +339,7 @@ describe('the founder queue (plan 14.2, P36)', () => {
       );
     });
 
-    it('marks legal and press replies urgent, and no others', async () => {
+    it('marks legal and press replies urgent, and no other replies', async () => {
       const opened: string[] = [];
       for (const topics of [['legal'], ['press', 'tax'], ['money_dispute'], []]) {
         const { id } = await open('reply', { subject: fresh('reply'), evidence: { topics } });

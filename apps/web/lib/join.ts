@@ -3,6 +3,7 @@ import {
   ACTIVATE_PATH,
   JOIN_PATH,
   loadKeyrings,
+  NEW_ADDRESS_PATH,
   readLeadToken,
   signInReturn,
   type Keyring,
@@ -42,7 +43,10 @@ export const TERMS_PATH = `${JOIN_PATH}/terms`;
 export const DASHBOARD_PATH = '/dashboard';
 
 /** The pages that ask for a sign-in of their own, and where each of them is. */
-export const RETURN_PATH: Record<SignInReturn, string> = { activate: ACTIVATE_PATH };
+export const RETURN_PATH: Record<SignInReturn, string> = {
+  activate: ACTIVATE_PATH,
+  new_address: NEW_ADDRESS_PATH,
+};
 
 /** What a press of a sign-in button carries to the platform and back. */
 export interface Carried {

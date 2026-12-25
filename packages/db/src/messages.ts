@@ -58,6 +58,8 @@ export interface QueueMessageInput {
   variantId?: string | null;
   /** The request that caused it, carried into the job's logs (plan 3.8). */
   requestId: string;
+  /** When it is queued, by the caller's clock; left out, the database's. */
+  now?: Date;
 }
 
 /** An idempotency key already used for a different message. */
@@ -97,10 +99,10 @@ export async function queueMessage(
   };
   const [inserted] = await tx<{ id: string }[]>`
     INSERT INTO messages (recipient, creator_id, lead_id, notify_signup_id, kind, sequence_step,
-                          template_id, variant_id, idempotency_key)
+                          template_id, variant_id, idempotency_key, created_at)
     VALUES (${row.recipient}, ${row.creator_id}, ${row.lead_id}, ${row.notify_signup_id},
             ${row.kind}, ${row.sequence_step}, ${row.template_id}, ${row.variant_id},
-            ${input.idempotencyKey})
+            ${input.idempotencyKey}, coalesce(${input.now ?? null}::timestamptz, now()))
     ON CONFLICT (idempotency_key) DO NOTHING
     RETURNING id
   `;

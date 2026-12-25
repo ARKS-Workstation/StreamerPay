@@ -678,7 +678,7 @@ summary: The agreement between you and us when you promote our games with your c
 **26.3** Tips are other messages that we start ourselves, such as a missing link, a quiet period after a series, no sale after 3 streams, or a reminder that you can invite others. The sign-up screen tells you about them, and you can say no there or later. For these:
 
 - (a) you get at most one in any 14 days;
-- (b) we do not send one while you are live;
+- (b) we do not send one while you are live, unless it has already waited 24 hours, so that a channel which is always live hears from us too;
 - (c) anything you do in the meantime, such as fixing the link, cancels one that is waiting;
 - (d) an invitation to a playtest does not count as a tip, and you can turn those off too.
 

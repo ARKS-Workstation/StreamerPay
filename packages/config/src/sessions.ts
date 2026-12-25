@@ -28,3 +28,10 @@ export const SESSION_TOUCH_SECONDS = 60;
 
 /** Ended sessions (expired or revoked) are deleted this long after they ended. */
 export const SESSION_RETENTION_DAYS = 30;
+
+/**
+ * What could hand an account to somebody else, such as a new address for it, takes a sign-in with
+ * its platform that is no older than this: a copied cookie alone is not enough (plan 13, where P10
+ * asks the same for new bank details).
+ */
+export const FRESH_SIGN_IN_SECONDS = 15 * 60;

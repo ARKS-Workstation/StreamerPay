@@ -1,0 +1,17 @@
+StreamerPay
+
+Our Creator Terms change on Apr 15, 2027. Until then, the version you agreed to still applies.
+
+What’s new: we can send payouts through Wise as well as by bank transfer.
+
+Why: streamers outside Europe asked for a faster way to get paid.
+
+You can read the new version at https://streamerpay.example/terms/creator. When you next sign in, we ask you to accept it. If you don’t, your code keeps working, and the new version applies to orders that start checkout after Apr 15, 2027.
+
+What you’ve earned by then stays as it is. If you don’t want the new version, you can close your account before Apr 15, 2027.
+
+Open your dashboard https://streamerpay.example/dashboard/notices
+
+Notices about our terms and your account reach you even if you’ve unsubscribed.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

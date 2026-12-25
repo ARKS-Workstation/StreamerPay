@@ -59,3 +59,29 @@ export { notifyConfirmation, type NotifyConfirmation } from './notify';
 export { ANSWER_DRAFTS, type AnswerText } from './answer-drafts';
 export { AnswerEmail, type AnswerEmailProps } from './templates/answer';
 export { formatShare } from '@sp/config';
+export {
+  checkNudge,
+  nudgeNote,
+  type NudgeCheck,
+  type NudgeLead,
+  type NudgeWords,
+} from './templates/nudge';
+export {
+  closingNotice,
+  holdNotice,
+  noticeDay,
+  suspensionNotice,
+  termsNotice,
+  warningNotice,
+  type Closing,
+  type ClosingReason,
+  type Hold,
+  type HoldReason,
+  type Notice,
+  type Suspension,
+  type SuspensionReason,
+  type TermsChange,
+  type Warning,
+} from './notices';
+export { NoticeEmail, type NoticeEmailProps } from './templates/notice';
+export { newAddressConfirmation } from './new-address';

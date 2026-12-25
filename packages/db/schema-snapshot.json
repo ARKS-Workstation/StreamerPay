@@ -1,5 +1,41 @@
 {
   "tables": {
+    "account_notices": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "creator_id uuid not null",
+        "kind text not null",
+        "key text not null",
+        "subject text not null",
+        "body text not null",
+        "message_id uuid",
+        "shown_at timestamptz",
+        "read_at timestamptz",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "account_notices_body_check: CHECK (((body <> ''::text) AND (char_length(body) <= 20000)))",
+        "account_notices_check: CHECK ((read_at >= shown_at))",
+        "account_notices_check1: CHECK (((read_at IS NULL) OR (shown_at IS NOT NULL)))",
+        "account_notices_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "account_notices_creator_id_key_key: UNIQUE (creator_id, key)",
+        "account_notices_key_check: CHECK (((key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text) AND (char_length(key) <= 200)))",
+        "account_notices_kind_check: CHECK ((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])))",
+        "account_notices_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL",
+        "account_notices_message_id_key: UNIQUE (message_id)",
+        "account_notices_pkey: PRIMARY KEY (id)",
+        "account_notices_subject_check: CHECK (((subject <> ''::text) AND (subject !~ '[\\r\\n]'::text) AND (char_length(subject) <= 200)))"
+      ],
+      "indexes": [
+        "CREATE INDEX account_notices_creator ON public.account_notices USING btree (creator_id, created_at DESC, id DESC)",
+        "CREATE UNIQUE INDEX account_notices_creator_id_key_key ON public.account_notices USING btree (creator_id, key)",
+        "CREATE UNIQUE INDEX account_notices_message_id_key ON public.account_notices USING btree (message_id)",
+        "CREATE UNIQUE INDEX account_notices_pkey ON public.account_notices USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER account_notices_seen_once BEFORE UPDATE ON public.account_notices FOR EACH ROW EXECUTE FUNCTION account_notices_seen_once()"
+      ]
+    },
     "account_sightings": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -651,7 +687,7 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text])))",
+        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text])))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
@@ -1202,7 +1238,7 @@
       "constraints": [
         "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
-        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text])))",
+        "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
         "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND (notify_signup_id IS NOT NULL))))",
@@ -1235,6 +1271,7 @@
         "CREATE UNIQUE INDEX messages_lead_id_sequence_step_key ON public.messages USING btree (lead_id, sequence_step) WHERE ((cancel_reason IS NULL) OR (cancel_reason <> ALL (ARRAY['refused'::text, 'paused'::text])))",
         "CREATE INDEX messages_notify ON public.messages USING btree (notify_signup_id) WHERE (notify_signup_id IS NOT NULL)",
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
+        "CREATE UNIQUE INDEX messages_one_waiting_nudge ON public.messages USING btree (creator_id) WHERE ((kind = 'nudge'::text) AND (sent_at IS NULL) AND (cancelled_at IS NULL))",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
         "CREATE INDEX messages_template ON public.messages USING btree (template_id)",
@@ -2106,18 +2143,24 @@
         "email_normalized text not null",
         "reason text not null",
         "source text not null",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "id uuid not null default uuidv7()"
       ],
       "constraints": [
+        "suppressions_complaint_remembered: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "suppressions_email_normalized_check: CHECK ((email_normalized = lower(email_normalized)))",
+        "suppressions_id_unique: UNIQUE (id)",
         "suppressions_pkey: PRIMARY KEY (email_normalized)",
         "suppressions_reason_check: CHECK ((reason = ANY (ARRAY['unsubscribe'::text, 'bounce'::text, 'complaint'::text, 'manual'::text])))",
         "suppressions_source_check: CHECK ((source <> ''::text))"
       ],
       "indexes": [
+        "CREATE UNIQUE INDEX suppressions_id_unique ON public.suppressions USING btree (id)",
         "CREATE UNIQUE INDEX suppressions_pkey ON public.suppressions USING btree (email_normalized)"
       ],
       "triggers": [
+        "CREATE CONSTRAINT TRIGGER suppressions_complaint_remembered AFTER DELETE ON public.suppressions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.reason = 'complaint'::text)) EXECUTE FUNCTION suppressions_complaint_remembered()",
+        "CREATE TRIGGER suppressions_lifted_on_record BEFORE DELETE ON public.suppressions FOR EACH ROW EXECUTE FUNCTION suppressions_lifted_on_record()",
         "CREATE TRIGGER suppressions_only_stricter BEFORE UPDATE ON public.suppressions FOR EACH ROW EXECUTE FUNCTION suppressions_only_stricter()"
       ]
     },
@@ -2392,6 +2435,7 @@
     }
   },
   "functions": [
+    "account_notices_seen_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=65d9faf33ba71cea6d7b625ff1edb9bc",
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
     "answer_bank_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3a89873aa4efcf60709a178db065abee",
     "api_idempotency_answer_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=585989948481998979adaa8bc13b10e8",
@@ -2457,6 +2501,8 @@
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
     "sessions_revoked_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
     "streamer_safe_when_live() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3e528c06f15eb9b963bc7c0efeb44202",
+    "suppressions_complaint_remembered() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=996c622c3ec9d087ef64173b29914acf",
+    "suppressions_lifted_on_record() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7540c386645fc72885b55d2f388b9264",
     "suppressions_only_stricter() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cf17d6220fd4198c5731e1ea3ac523d1",
     "uuidv7() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=1f22a942b35f008cd333ac1c07195fab",
     "webauthn_challenges_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cdc73a19174e01d259cd4a88e9b3e1b7"
@@ -2482,12 +2528,14 @@
     "sp_app DELETE sessions",
     "sp_app DELETE streams",
     "sp_app DELETE support_threads",
+    "sp_app DELETE suppressions",
     "sp_app DELETE users",
     "sp_app DELETE videos",
     "sp_app DELETE visits",
     "sp_app DELETE webauthn_challenges",
     "sp_app DELETE websub_subscriptions",
     "sp_app DELETE youtube_broadcasts",
+    "sp_app INSERT account_notices",
     "sp_app INSERT account_sightings",
     "sp_app INSERT alert_incidents",
     "sp_app INSERT answer_bank(answer)",
@@ -2591,6 +2639,7 @@
     "sp_app INSERT worker_heartbeats",
     "sp_app INSERT youtube_broadcasts",
     "sp_app INSERT youtube_quota",
+    "sp_app SELECT account_notices",
     "sp_app SELECT account_sightings",
     "sp_app SELECT alert_incidents",
     "sp_app SELECT answer_bank",
@@ -2672,6 +2721,8 @@
     "sp_app SELECT worker_heartbeats",
     "sp_app SELECT youtube_broadcasts",
     "sp_app SELECT youtube_quota",
+    "sp_app UPDATE account_notices(read_at)",
+    "sp_app UPDATE account_notices(shown_at)",
     "sp_app UPDATE alert_incidents(cleared_at)",
     "sp_app UPDATE alert_incidents(detail)",
     "sp_app UPDATE alert_incidents(last_seen_at)",

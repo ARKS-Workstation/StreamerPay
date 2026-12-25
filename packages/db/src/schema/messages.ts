@@ -81,6 +81,11 @@ export const leads = pgTable('leads', {
 });
 
 export const suppressions = pgTable('suppressions', {
+  /** 0067: this block of the address. One that is lifted ends; a later one is another. */
+  id: uuid('id')
+    .notNull()
+    .unique('suppressions_id_unique')
+    .default(sql`uuidv7()`),
   emailNormalized: text('email_normalized').primaryKey(),
   reason: text('reason', { enum: ['unsubscribe', 'bounce', 'complaint', 'manual'] }).notNull(),
   source: text('source').notNull(),
@@ -124,7 +129,7 @@ export const messageVariants = pgTable('message_variants', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
-/** Why a queued message did not go (0025). */
+/** Why a queued message did not go (0025, 0065). */
 export const MESSAGE_CANCEL_REASONS = [
   'streamer_action',
   'unsubscribed',
@@ -138,6 +143,9 @@ export const MESSAGE_CANCEL_REASONS = [
   'refused_maybe_sent',
   'send_failed',
   'paused',
+  'switched_off',
+  'account_not_open',
+  'maybe_sent',
 ] as const;
 export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 
