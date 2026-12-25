@@ -256,6 +256,8 @@ describe('somebody we write to', () => {
           ...{ id: again, kind: 'signup', name: null, email: 'siri+two@example.com' },
         }),
       ]);
+      const other = await findPeople(app, '@example.com', 1, { others: true });
+      expect(other.map(({ kind }) => kind)).toEqual(['signup']);
       const plays = await account('elis@example.com');
       for (const typed of ['elis@example.com', 'Elis+games@Example.com']) {
         expect(await find(typed)).toEqual([

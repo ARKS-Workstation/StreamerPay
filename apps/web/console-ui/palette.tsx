@@ -1,7 +1,7 @@
 'use client';
 
 import { CommandPalette, type PaletteGroup, type PaletteItem } from '@sp/ui/components';
-import { Banknote, Receipt, Users, UserSearch, type LucideIcon } from 'lucide-react';
+import { Banknote, Receipt, User, Users, UserSearch, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 
 import { CONSOLE_PAGES } from '../chrome/nav';
@@ -17,6 +17,7 @@ const FEWEST_LETTERS = 2;
 const KINDS: readonly { kind: keyof ConsoleFound; title: string; icon: LucideIcon }[] = [
   { kind: 'creators', title: 'Creators', icon: Users },
   { kind: 'leads', title: 'Leads', icon: UserSearch },
+  { kind: 'others', title: 'Other people', icon: User },
   { kind: 'orders', title: 'Orders', icon: Receipt },
   { kind: 'batches', title: 'Payout batches', icon: Banknote },
 ];
@@ -53,8 +54,8 @@ function useFound(typed: string): Answer | null {
 }
 
 /**
- * The command palette (design 7.2, 8.2): the console's own pages at once, and creators, leads,
- * orders by their ID and payout batches as the server finds them. It only opens pages: nothing in
+ * The command palette (design 7.2, 8.2): the console's own pages at once, and creators, leads, other
+ * people, orders by their ID and payout batches as the server finds them. It only opens pages: nothing in
  * it changes anything.
  */
 export function ConsolePalette({

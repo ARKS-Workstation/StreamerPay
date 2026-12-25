@@ -3,9 +3,11 @@ import {
   findCreators,
   findLeads,
   findOrders,
+  findPeople,
   type BatchHit,
   type BatchStatus,
   type CreatorRow,
+  type FoundPerson,
   type LeadRow,
   type OrderHit,
   type OrderStatus,
@@ -15,6 +17,7 @@ import { z } from 'zod';
 
 import { STANDING } from '../chrome/creator-copy';
 import { LEAD_STATUS } from '../chrome/lead-copy';
+import { personKind } from '../chrome/person-copy';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { personPath } from './paths';
 import { readerDateContext } from './reader';
@@ -32,6 +35,8 @@ export interface ConsoleHit {
 export interface ConsoleFound {
   creators: ConsoleHit[];
   leads: ConsoleHit[];
+  /** Whoever is neither: on a launch list, or with an account. */
+  others: ConsoleHit[];
   orders: ConsoleHit[];
   batches: ConsoleHit[];
 }
@@ -70,6 +75,13 @@ const leadHit = ({ id, name, email, status }: LeadRow): ConsoleHit => ({
   note: [name ? email : null, LEAD_STATUS[status].label].filter(Boolean).join(' \u00b7 '),
 });
 
+const otherHit = (person: FoundPerson, dates: DateContext): ConsoleHit => ({
+  id: person.id,
+  href: personPath(person.id),
+  label: person.email ?? 'No address left',
+  note: `${personKind(person)}, since ${formatDate(person.since, dates)}`,
+});
+
 /** An order opens the page of whoever placed it, with its receipt and all that was written since. */
 const orderHit = ({ id, buyerId, game, status, at }: OrderHit, dates: DateContext): ConsoleHit => ({
   id,
@@ -87,8 +99,8 @@ const batchHit = (batch: BatchHit): ConsoleHit => ({
 });
 
 /**
- * POST `{ find }`: the creators, leads, orders and payout batches that a founder means by it, a few
- * of each (design 7.2). A POST, so that no address stands in a link, a browser's history or a
+ * POST `{ find }`: the creators, leads, other people, orders and payout batches that a founder means
+ * by it, a few of each (design 7.2). A POST, so that no address stands in a link, a browser's history or a
  * server's log. It only reads.
  */
 export function consoleSearchRoute(
@@ -103,9 +115,10 @@ export function consoleSearchRoute(
       const body = await parse(request, z.object({ find: plainText(200) }));
       if (!body.ok) return body.response;
       const { find } = body.value;
-      const [creators, leads, orders, batches, reading] = await Promise.all([
+      const [creators, leads, others, orders, batches, reading] = await Promise.all([
         findCreators(sql, find, HITS),
         findLeads(sql, find, HITS),
+        findPeople(sql, find, HITS, { others: true }),
         findOrders(sql, find, HITS),
         findBatches(sql, find, HITS),
         dates(),
@@ -113,6 +126,7 @@ export function consoleSearchRoute(
       const found: ConsoleFound = {
         creators: creators.map(creatorHit),
         leads: leads.map(leadHit),
+        others: others.map((person) => otherHit(person, reading)),
         orders: orders.map((order) => orderHit(order, reading)),
         batches: batches.map(batchHit),
       };

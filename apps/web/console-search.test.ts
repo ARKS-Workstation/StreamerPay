@@ -112,6 +112,7 @@ describe('the console’s command palette', () => {
     expect(await find('maya1@lead.test')).toMatchObject({
       creators: [],
       leads: [{ label: 'maya1@lead.test', note: 'Imported' }],
+      others: [],
       orders: [],
       batches: [],
     });
@@ -131,6 +132,17 @@ describe('the console’s command palette', () => {
     const page = `/console/messages/people/${buyerUserId}`;
     expect((await find(orderId)).orders).toEqual([
       { id: orderId, href: page, label: 'Horror game', note: 'Paid on Mar 3' },
+    ]);
+    // Whoever bought it is no creator and no lead, and has the same page.
+    const { creators, leads, others } = await find(buyer.email);
+    expect([creators, leads]).toEqual([[], []]);
+    expect(others).toEqual([
+      {
+        id: buyerUserId,
+        href: page,
+        label: buyer.email,
+        note: expect.stringMatching(/^Has an account, since /),
+      },
     ]);
     // Two within a minute begin alike. Each is a row of its own, and an address is in neither.
     const start = orderId.slice(0, 8);
