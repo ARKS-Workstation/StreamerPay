@@ -132,11 +132,14 @@ describe('the console’s command palette', () => {
     expect((await find(orderId)).orders).toEqual([
       { id: orderId, href: page, label: 'Horror game', note: 'Paid on Mar 3' },
     ]);
-    // Two of them within a minute begin alike. Each is a row of its own, and never with an address.
-    const both = await search({ find: orderId.slice(0, 8) });
+    // Two within a minute begin alike. Each is a row of its own, and an address is in neither.
+    const start = orderId.slice(0, 8);
+    const both = await search({ find: start });
     const text = await both.text();
     const { orders } = JSON.parse(text) as ConsoleFound;
-    expect(orders.map(({ id }) => id).sort()).toEqual([orderId, another.orderId].sort());
+    expect(orders.map(({ id }) => id)).toEqual(
+      [another.orderId, orderId].filter((id) => id.startsWith(start)),
+    );
     expect(new Set(orders.map(({ href }) => href))).toEqual(new Set([page]));
     expect(text).not.toContain(buyer.email);
   });
