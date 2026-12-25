@@ -4,7 +4,7 @@ import { CRASH_LOG_MAX_BYTES } from '@sp/config';
 
 import type { GameConfig } from '../src/control';
 import type { Engine } from './engine';
-import { NOBODY, Task, type Background, type Server } from './http';
+import { NOBODY, Task, type Background, type Request, type Server } from './http';
 import type { Licence } from './licence';
 import { KEPT_MS } from './playtime';
 import type { Store } from './store';
@@ -97,7 +97,7 @@ export class Crashes {
     this.#task.attempt(async () => {
       const log = Buffer.from(this.#engine.load('crash-log') ?? '', 'base64');
       const file = { content_length: log.length, content_type: 'text/plain' as const };
-      const report = {
+      const report: Request<'reportCrash'> = {
         body: { ...crash.report, ...(log.length > 0 ? { log: file } : {}) },
         // A new key gets a new address, and `crash_id` keeps it one crash.
         key: randomUUID(),
