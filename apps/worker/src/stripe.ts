@@ -60,7 +60,7 @@ export function stripeJobs({
     stripeEventJob(payments),
     paymentSweepJob(payments),
     deletedPagesJob(payments),
-    stripeBalanceJob({ sql, stripe }),
+    stripeBalanceJob({ sql, stripe, queue }),
     disputeAnswersJob({ sql, stripe, queue, alerter }),
     openDisputesJob({ sql, stripe, queue, alerter }),
     // Stripe delivers to https addresses only; a computer at home gets its events another way.

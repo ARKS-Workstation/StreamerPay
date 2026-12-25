@@ -159,7 +159,8 @@ describe('Stripe’s events, however they come (plan 6.4)', () => {
    */
   async function wrongMoney() {
     const deps = { sql: shop.app, clock: () => shop.now };
-    await readStripeBalance({ ...deps, stripe: stripeClient(shop.standIn.settings) });
+    const stripe = stripeClient(shop.standIn.settings);
+    await readStripeBalance({ ...shop.deps, stripe }, shop.context);
     const { faults, failed } = await runMoneyChecks(shop.app, { run: 'all', clock: deps.clock });
     return { faults, failed };
   }
