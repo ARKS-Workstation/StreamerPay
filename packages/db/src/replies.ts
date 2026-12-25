@@ -17,8 +17,9 @@ import {
 import type postgres from 'postgres';
 
 import { openQueueItem } from './founder-queue';
+import { keptAccounts } from './kept-accounts';
 import type { TransactionalQueue } from './messages';
-import { hasSupportEmail, takeSupportEmail } from './support';
+import { hasSupportEmail, supportKnows, takeSupportEmail } from './support';
 import {
   sealReplyWords,
   SORTED_WITHOUT_CLAUDE,
@@ -83,19 +84,28 @@ export type StoreReplyResult =
       next: 'classify' | 'automatic' | 'over_limit';
     };
 
-/** Who an address belongs to: the account it signs in with, or the lead it was imported as. */
-async function senderOf(
-  sql: postgres.Sql,
-  sender: string,
-): Promise<{ leadId: string | null; creatorId: string | null }> {
+/** Who an address belongs to, as far as we can tell. */
+interface Sender {
+  leadId: string | null;
+  creatorId: string | null;
+  /** They closed their account, and something is still on its way to them (`kept-accounts.ts`). */
+  waits: boolean;
+}
+
+/**
+ * Who an address belongs to: the account it signs in with, the lead it was imported as, or an
+ * account that is closed and whose address we have kept. Any other closed account is nobody's: a
+ * reply from there is a stranger's again.
+ */
+async function senderOf(sql: postgres.Sql, sender: string): Promise<Sender> {
+  const nobody: Sender = { leadId: null, creatorId: null, waits: false };
   let normalized: string;
   try {
     normalized = normalizeEmail(sender);
   } catch {
-    return { leadId: null, creatorId: null };
+    return nobody;
   }
-  // A lead who signed up with another address is the creator they became. A closed account is
-  // nobody's: a reply from its address is a stranger's again, or its lead's.
+  // A lead who signed up with another address is the creator they became.
   const [creator] = await sql<{ id: string }[]>`
     SELECT c.id FROM creators c JOIN users u ON u.id = c.user_id
     WHERE u.deleted_at IS NULL AND c.status <> 'closed'
@@ -104,11 +114,17 @@ async function senderOf(
     ORDER BY u.email_normalized = ${normalized} DESC
     LIMIT 1
   `;
-  if (creator) return { leadId: null, creatorId: creator.id };
+  if (creator) return { ...nobody, creatorId: creator.id };
+  // Before what an old form says of them: money comes before an invitation.
+  const kept = await keptAccounts(sql, sender);
+  if (kept.length > 0) {
+    const streamer = kept.find(({ creatorId }) => creatorId !== null);
+    return { ...nobody, creatorId: streamer?.creatorId ?? null, waits: true };
+  }
   const [lead] = await sql<{ id: string }[]>`
     SELECT id FROM leads WHERE email_normalized = ${normalized}
   `;
-  return { leadId: lead?.id ?? null, creatorId: null };
+  return { ...nobody, leadId: lead?.id ?? null };
 }
 
 /** What sorted a reply when it was not the model, in the model's own form. */
@@ -148,7 +164,7 @@ interface PastLimit {
 async function pastLimit(
   tx: postgres.TransactionSql,
   reply: IncomingReply,
-  from: ReplySender,
+  known: boolean,
 ): Promise<PastLimit | null> {
   const { sender, receivedAt } = reply;
   const thatDay = tx`
@@ -166,7 +182,7 @@ async function pastLimit(
       first: !theirs?.told,
     };
   }
-  if (from !== 'unknown') return null;
+  if (known) return null;
   const [strangers] = await tx<{ read: number; told: boolean }[]>`
     SELECT count(*) FILTER (
              WHERE model IS NULL OR model NOT IN ('headers', 'sender_limit', 'strangers_limit')
@@ -196,7 +212,7 @@ async function pastLimit(
  * sorted: a person reads it (14.1).
  *
  * The same message again changes nothing. A sender who is neither a lead nor a creator is stored
- * too, as nobody's.
+ * too, as nobody's. One who closed their account and waits for money of ours is still who they were.
  */
 export async function storeReply(
   sql: postgres.Sql,
@@ -210,10 +226,13 @@ export async function storeReply(
     SELECT 1 FROM inbound_replies WHERE provider_message_id = ${reply.providerMessageId}
   `;
   if (seen || (await hasSupportEmail(sql, reply.providerMessageId))) return { status: 'repeated' };
-  const { leadId, creatorId } = await senderOf(sql, reply.sender);
+  const { leadId, creatorId, waits } = await senderOf(sql, reply.sender);
   const from = creatorId ? 'creator' : leadId ? 'lead' : 'unknown';
-  // Some tools people write with add a mailing list's headers, so a lead or a creator is read.
-  const automatic = reply.automatic !== null && (reply.automatic !== 'list' || from === 'unknown');
+  const known = from !== 'unknown' || waits;
+  // Some tools people write with add a mailing list's headers, so whoever we know is read.
+  const automatic =
+    reply.automatic !== null &&
+    (reply.automatic !== 'list' || !(known || (await supportKnows(sql, { ...reply, words }))));
 
   const { subject, text, whole, quotedFor } = words;
   const stop = stopRequest({ subject, text, whole, automatic });
@@ -252,7 +271,7 @@ export async function storeReply(
     if (!stop && !automatic && reply.senderCheck === 'pass') {
       await liftBlock(tx, { email: reply.sender, by: { replyId: id }, now: context.now });
     }
-    const past = read ? null : await pastLimit(tx, reply, from);
+    const past = read ? null : await pastLimit(tx, reply, known);
     const sorted = read ?? past?.sorted;
     if (sorted) {
       // Nobody reads what is past a limit, except the first of a day, which says so to a founder.

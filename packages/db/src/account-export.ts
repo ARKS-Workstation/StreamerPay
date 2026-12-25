@@ -1,4 +1,13 @@
-import type { Keyring, NoticeKind } from '@sp/domain';
+import {
+  BREACH_CLAUSES,
+  SUPPORT_TOPIC_NAMES,
+  type Keyring,
+  type LicenceBreach,
+  type LicenceOutcome,
+  type NoticeKind,
+  type SupportAuthor,
+  type ThreadTopic,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { answerMail } from './answers';
@@ -7,12 +16,16 @@ import { dashboardSettings, type DashboardSettings } from './dashboard-settings'
 import { overlaySettings, type OverlaySettings } from './overlay';
 import type { PagePart } from './page-takedowns';
 import { openReplyWords, type SealedReply } from './reply-record';
+import { openSupportWords, type SealedSupportMessage } from './support';
 import { recipientState, type EmailPreferences, type SuppressionReason } from './suppressions';
+
+type Sql = postgres.Sql | postgres.TransactionSql;
 
 /**
  * What a streamer gets when they export their data (plan 9.4; policy 22.2): their profile, codes,
- * channels and content, and what we wrote to each other. Left out, as the policy says (22.3): what
- * we keep against fraud, IP hashes and payout details, and with them the founders' notes.
+ * channels and content, and what we wrote to each other, support included. Left out, as the policy
+ * says (22.3): what we keep against fraud, IP hashes and payout details, and with them the founders'
+ * notes.
  */
 export interface CreatorExport {
   profile: {
@@ -77,7 +90,11 @@ export interface CreatorExport {
     fromYou: { receivedAt: Date; from: string; subject: string | null; text: string | null }[];
     /** What we told them about our terms or their account, by email and on their dashboard. */
     notices: { at: Date; about: NoticeKind; subject: string; text: string; readAt: Date | null }[];
+    /** What they wrote to support, and what a founder or the assistant answered. */
+    support: SupportConversation[];
   };
+  /** Copies of games whose licence we told them would end, and what came of it. */
+  licenceCases: LicenceCaseRecord[];
   /** What a founder took off their page after a report. */
   takenOffPage: {
     part: PagePart;
@@ -95,6 +112,97 @@ export interface CreatorExport {
     filledInOn: string | null;
     channel: string | null;
   } | null;
+}
+
+/** One conversation with support, as whoever began it gets it. */
+export interface SupportConversation {
+  /** Its name in the subject of our emails. */
+  reference: string;
+  about: string;
+  game: string | null;
+  messages: {
+    at: Date;
+    from: 'you' | 'us' | 'assistant';
+    subject: string | null;
+    /** Null when we cannot open it any more. */
+    text: string | null;
+    /** Crash logs and system details went along. */
+    withDetails: boolean;
+  }[];
+}
+
+const WRITER = {
+  buyer: 'you',
+  founder: 'us',
+  assistant: 'assistant',
+} as const satisfies Record<SupportAuthor, string>;
+
+/** Everything that somebody wrote to support and was told there, the oldest first. */
+export async function supportConversations(
+  sql: Sql,
+  sealing: Keyring,
+  userId: string,
+): Promise<SupportConversation[]> {
+  const threads = await sql<
+    { id: string; reference: string; topic: ThreadTopic; game: string | null }[]
+  >`
+    SELECT t.id, t.reference, t.topic, g.title AS game
+    FROM support_threads t
+    LEFT JOIN orders o ON o.id = t.order_id
+    LEFT JOIN entitlements e ON e.id = t.entitlement_id
+    LEFT JOIN games g ON g.id = coalesce(o.game_id, e.game_id)
+    WHERE t.buyer_user_id = ${userId} ORDER BY t.created_at, t.id
+  `;
+  const said = await sql<
+    (SealedSupportMessage & {
+      threadId: string;
+      author: SupportAuthor;
+      withDetails: boolean;
+      at: Date;
+    })[]
+  >`
+    SELECT m.id, m.thread_id AS "threadId", m.author, m.with_details AS "withDetails",
+           m.created_at AS at, m.body_encrypted, m.body_key_version
+    FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+    WHERE t.buyer_user_id = ${userId} ORDER BY m.created_at, m.id
+  `;
+  return threads.map(({ id, reference, topic, game }) => ({
+    ...{ reference, about: SUPPORT_TOPIC_NAMES[topic], game },
+    messages: said
+      .filter(({ threadId }) => threadId === id)
+      .map(({ at, author, withDetails, ...sealed }) => {
+        const words = openSupportWords(sealing, sealed);
+        const [subject, text] = [words?.subject ?? null, words?.text ?? null];
+        return { at, from: WRITER[author], subject, text, withDetails };
+      }),
+  }));
+}
+
+/** A case about the licence of a copy (Game Licence 14), as its owner gets it. */
+export interface LicenceCaseRecord {
+  game: string;
+  /** The point of the Game Licence that it is about. */
+  clause: string;
+  toldAt: Date;
+  /** The day that our email named. */
+  endsOn: Date;
+  pausedAt: Date | null;
+  endedAt: Date | null;
+  outcome: LicenceOutcome | null;
+}
+
+/** The cases about somebody's copies, the oldest first. */
+export async function licenceCaseRecords(sql: Sql, userId: string): Promise<LicenceCaseRecord[]> {
+  const cases = await sql<(Omit<LicenceCaseRecord, 'clause'> & { breach: LicenceBreach })[]>`
+    SELECT g.title AS game, k.breach, k.opened_at AS "toldAt", k.ends_on AS "endsOn",
+           k.paused_at AS "pausedAt", k.ended_at AS "endedAt", k.outcome
+    FROM licence_cases k JOIN entitlements e ON e.id = k.entitlement_id
+    JOIN games g ON g.id = e.game_id
+    WHERE e.user_id = ${userId} ORDER BY k.opened_at, k.id
+  `;
+  return cases.map(({ game, breach, ...about }) => ({
+    ...{ game, clause: BREACH_CLAUSES[breach], ...about },
+  }));
 }
 
 /** All of it as of one moment. Null for somebody who has no streamer's account, or closed it. */
@@ -123,7 +231,8 @@ export async function exportCreator(
       { id: string; kind: string; sentAt: Date; to: string; template: string }[]
     >`
       SELECT id, kind, sent_at AS "sentAt", recipient AS to, template_id AS template FROM messages
-      WHERE (creator_id = ${creatorId} OR lead_id = ${leadId}) AND sent_at IS NOT NULL
+      WHERE (creator_id = ${creatorId} OR lead_id = ${leadId} OR news_user_id = ${userId})
+        AND sent_at IS NOT NULL
       ORDER BY sent_at, id
     `;
     const fromUs: CreatorExport['messages']['fromUs'] = [];
@@ -201,7 +310,9 @@ export async function exportCreator(
           SELECT created_at AS at, kind AS about, subject, body AS text, read_at AS "readAt"
           FROM account_notices WHERE creator_id = ${creatorId} ORDER BY created_at, id
         `,
+        support: await supportConversations(tx, sealing, userId),
       },
+      licenceCases: await licenceCaseRecords(tx, userId),
       takenOffPage: await tx<CreatorExport['takenOffPage']>`
         SELECT part, platform_video_id AS video, reason AS why, taken_down_at AS at,
                put_back_at AS "putBackAt"

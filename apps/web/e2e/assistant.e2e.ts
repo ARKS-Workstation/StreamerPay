@@ -80,7 +80,7 @@ test('looks up an order of the person who asks, and never promises anything', as
   await ask(page, ASKED.refund);
   // Bought long ago, by the rows of the database: the stand-in repeats what the lookup found.
   await expect(last(page)).toContainText('Not by the usual rule');
-  await expect(last(page).getByRole('link')).toHaveText([
+  await expect(last(page).getByRole('listitem')).toHaveText([
     ...['Refunds: When you get a refund', 'Refunds: Past the limits'],
   ]);
   await ask(page, ASKED.promise);

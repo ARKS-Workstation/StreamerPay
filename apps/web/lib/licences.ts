@@ -38,7 +38,7 @@ import {
 import type postgres from 'postgres';
 import { z } from 'zod';
 
-import { BREACHES, LICENCE_PROBLEMS } from '../chrome/licence-copy';
+import { BREACHES, LICENCE_PROBLEMS, MAIL_STOPPED } from '../chrome/licence-copy';
 import { WORDS_MAX, WORDS_SLOT, type NoticeView } from '../chrome/notice-words';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { webOurHosts } from './env';
@@ -93,8 +93,15 @@ export function licenceActions(
   licence: PersonLicence,
   { origin, now }: { origin: string; now: Date },
 ): LicenceAction[] {
-  const { game, status, case: latest, thread } = licence;
+  const { game, status, case: latest, thread, mailStopped } = licence;
   const open = latest && !latest.ended ? latest : null;
+  // Nobody stops a decision by stopping our mail: what they would read stays in the conversation.
+  const because = mailStopped ? MAIL_STOPPED[mailStopped] : null;
+  const unsent = because
+    ? ` Nothing can be sent to them now, because ${because}. What we write stays in the conversation.`
+    : '';
+  /** What to say once it is done; `unheard` where that says too much for somebody who got no email. */
+  const done = (then: string, unheard = then) => (because ? `${unheard} They got no email.` : then);
   const bought = licence.order !== null;
   const disputed = licence.order?.status === 'disputed';
   const read = thread?.messages ?? 0;
@@ -118,9 +125,11 @@ export function licenceActions(
         change: 'give-back',
         label: 'Give it back',
         title: 'Give this licence back?',
-        says: 'The game is in their library again, and they get an email.',
+        says: because
+          ? `The game is in their library again.${unsent}`
+          : 'The game is in their library again, and they get an email.',
         submit: 'Give it back',
-        done: 'They have the licence again.',
+        done: done('They have the licence again.'),
         body: { read },
         choice: {
           field: 'why',
@@ -139,9 +148,11 @@ export function licenceActions(
     change: 'give-up',
     label: 'Give it up for them',
     title: 'Give this licence up for good?',
-    says: 'Only if they asked us to in writing (Game Licence 14.6). The game leaves their library, and they get an email. It is not a refund.',
+    says: because
+      ? `Only if they asked us to in writing (Game Licence 14.6). The game leaves their library. It is not a refund.${unsent}`
+      : 'Only if they asked us to in writing (Game Licence 14.6). The game leaves their library, and they get an email. It is not a refund.',
     submit: 'Give it up',
-    done: 'The licence has ended, as they asked.',
+    done: done('The licence has ended, as they asked.'),
     destructive: true,
     body: {},
     notice: open ? here(gaveUpNotice({ game, bought })) : seen(gaveUpNotice({ game, bought })),
@@ -158,16 +169,23 @@ export function licenceActions(
       {
         change: 'plan-end',
         label: 'End the licence',
-        title: 'End this licence?',
-        says: `Only for a serious breach. They get an email, and have ${NOTICE_DAYS.licence} days to put it right or to tell us that we’re wrong (Game Licence 14.2). It never ends by itself: after that, one of us decides.`,
-        submit: 'Send email',
-        done: 'They have our email. It comes into the queue when their days are over, and when they answer.',
+        title: because ? 'Pause this copy now?' : 'End this licence?',
+        says: because
+          ? `Nothing can be sent to them now, because ${because}. A licence ends only after an email that reached them (Game Licence 14.2). Until then you can pause the copy, if waiting would do serious harm.`
+          : `Only for a serious breach. They get an email, and have ${NOTICE_DAYS.licence} days to put it right or to tell us that we’re wrong (Game Licence 14.2). It never ends by itself: after that, one of us decides.`,
+        submit: because ? 'Pause the copy' : 'Send email',
+        done: done(
+          'They have our email. It comes into the queue when their days are over, and when they answer.',
+          'The copy is paused.',
+        ),
         destructive: true,
         body: {},
         choice: {
           field: 'breach',
           label: 'What they did',
-          options: LICENCE_BREACHES.map((breach) => ({
+          options: LICENCE_BREACHES.filter(
+            (breach) => because === null || mayPauseLicence(breach),
+          ).map((breach) => ({
             value: breach,
             ...BREACHES[breach],
             notice: plan(breach, false),
@@ -185,16 +203,17 @@ export function licenceActions(
   }
 
   const paused = open.pausedAt !== null;
-  const theyWrote = (thread?.theirs ?? 0) > 0;
+  const answered = (thread?.theirs ?? 0) > 0;
+  const theyWrote = answered || open.elsewhere.messages > 0;
   const kept = (why: 'fixed' | 'wrong') => here(keptNotice({ game, why, paused, disputed, words }));
   return [
     {
       change: 'keep',
       label: 'Keep the licence',
       title: 'Keep this licence?',
-      says: `The case is over, and they get an email.${paused ? ' The copy isn’t paused any more.' : ''}`,
+      says: `${because ? 'The case is over.' : 'The case is over, and they get an email.'}${paused ? ' The copy isn’t paused any more.' : ''}${unsent}`,
       submit: 'Keep the licence',
-      done: 'They keep the licence, and they know it.',
+      done: done('They keep the licence, and they know it.', 'They keep the licence.'),
       body: { caseId: open.id, read },
       choice: {
         field: 'why',
@@ -212,9 +231,9 @@ export function licenceActions(
             change: 'pause' as const,
             label: 'Pause the copy',
             title: 'Pause this copy now?',
-            says: 'Only if waiting would do serious harm (Game Licence 14.4). They can’t download, activate or renew it, and get an email. A device that’s already activated plays on until its offline time runs out.',
+            says: `Only if waiting would do serious harm (Game Licence 14.4). They can’t download, activate or renew it${because ? '' : ', and get an email'}. A device that’s already activated plays on until its offline time runs out.${unsent}`,
             submit: 'Pause the copy',
-            done: 'The copy is paused, and they know why.',
+            done: done('The copy is paused, and they know why.', 'The copy is paused.'),
             destructive: true,
             body: { caseId: open.id },
             words: {
@@ -226,15 +245,17 @@ export function licenceActions(
           },
         ]
       : []),
-    ...(licenceMayEnd(open.endsOn) <= now && (theyWrote || !open.undelivered)
+    ...(licenceMayEnd(open.endsOn) <= now &&
+    (answered || !open.undelivered) &&
+    !open.elsewhere.waitingSince
       ? [
           {
             change: 'end' as const,
             label: 'End it now',
             title: 'End this licence now?',
-            says: 'The game leaves their library, and stops on each of their devices once that is online or its offline time runs out. They get an email.',
+            says: `The game leaves their library, and stops on each of their devices once that is online or its offline time runs out.${because ? unsent : ' They get an email.'}`,
             submit: 'End the licence',
-            done: 'The licence has ended, and they know why.',
+            done: done('The licence has ended, and they know why.', 'The licence has ended.'),
             destructive: true,
             body: { caseId: open.id, read },
             words: {

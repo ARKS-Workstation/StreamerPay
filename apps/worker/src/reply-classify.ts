@@ -37,6 +37,7 @@ import {
   founderReason,
   replyActions,
   sendPolicy,
+  supportReferenceIn,
   wantsDraft,
   type Keyring,
   type Logger,
@@ -170,7 +171,7 @@ function actionsFor(reply: StoredReply, words: ReplyWords | null): ReplyActions 
       doubt: null,
       from,
       senderCheck: 'pass',
-      quotesUs: true,
+      ...{ quotesUs: true, namesSupport: false, waits: false },
     });
   }
   if (!classification) throw new Error('the reply has no category');
@@ -181,6 +182,8 @@ function actionsFor(reply: StoredReply, words: ReplyWords | null): ReplyActions 
     from,
     senderCheck: reply.senderCheck,
     quotesUs: (words?.quotedFor.length ?? 0) > 0,
+    namesSupport: supportReferenceIn(words?.subject ?? '') !== null,
+    waits: reply.waits,
   });
 }
 

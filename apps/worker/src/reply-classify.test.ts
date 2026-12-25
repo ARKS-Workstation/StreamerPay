@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { REPLIES_READ_PER_SENDER, terms } from '@sp/config';
 import {
   approveVariant,
+  closeAccount,
   decideQueueItem,
   getVariant,
   issueConsoleInvite,
@@ -24,10 +25,13 @@ import {
   type ReplyWords,
   type TransactionalQueue,
 } from '@sp/db';
+import { seedStreamer } from '@sp/db/fixtures';
+import { seedSale } from '@sp/db/money-fixtures';
 import {
   createLogger,
   FOUNDER_REASONS,
   generateKeyEntry,
+  newSupportReference,
   parseKeyring,
   readLeadToken,
   REPLY_CATEGORIES,
@@ -954,6 +958,48 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
       const [row] = await db.sql`SELECT status FROM creators WHERE id = ${creator?.id ?? ''}`;
       expect(row).toEqual({ status: 'active' });
       expect(sends).toEqual([]);
+    });
+
+    it('brings all that somebody writes who closed their account, and is owed money, to a founder', async () => {
+      const ago = (days: number) => new Date(NOW.getTime() - days * 24 * HOUR);
+      const kim = await seedStreamer(db.sql, 'kim_left');
+      const address = 'kim_left@streamer.test';
+      await seedSale(db.sql, { code: kim.code, at: ago(40) });
+      await closeAccount(app, { userId: kim.userId, scope: 'account', now: ago(10) });
+      const why = 'They closed their account, and something is still on its way to them';
+      // An answer to "Your payout came back": no question, and nothing in it quotes us.
+      const subject = 'Re: Your October 2026 payout came back';
+      const words = { subject, text: 'I have a new bank account now.', quotedFor: [] };
+
+      const id = await store(address, words);
+      const other = says({ category: 'other', question_topics: ['payouts'] });
+      expect(await classifyStoredReply(other, id, first)).toBe('founder');
+      expect(await standing(id)).toMatchObject({ settled: false, founder: why });
+      // The founder can answer from the queue, at the address that we kept for this.
+      await decideQueueItem(app, await itemOf(id), {
+        ...{ founderId, decision: 'answer', now },
+        letter: {
+          ...{ subject, text: 'Here is what to do.', signature: 'Alex', accepted: [] },
+          ...{ queue, sealing, requestId: 'req-3' },
+        },
+      });
+      await sendAll();
+      expect(sentTo(address)).toMatchObject([{ subject }]);
+
+      for (const category of REPLY_CATEGORIES) {
+        const next = await store(address, words);
+        const outcome = await classifyStoredReply(says({ category }), next, first);
+        expect({ category, outcome }).toEqual({ category, outcome: 'founder' });
+        expect(await standing(next)).toMatchObject({ category, settled: false, founder: why });
+      }
+    });
+
+    it('files nothing unread that names a conversation with support', async () => {
+      // From another address than the one we answer to, so it cannot join that conversation.
+      const subject = `Re: The game doesn’t work (#${newSupportReference()})`;
+      const id = await store('second@address.example', { subject, quotedFor: [] });
+      expect(await classifyStoredReply(says({ category: 'other' }), id, first)).toBe('founder');
+      expect((await standing(id)).founder).toContain('names a conversation with support');
     });
 
     it('tells the founders of a stranger who wants something, and of no advertisement', async () => {

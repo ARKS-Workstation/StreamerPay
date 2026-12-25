@@ -1,5 +1,6 @@
 import type { PersonLicence } from '@sp/db';
 import { StatusChip } from '@sp/ui/components';
+import Link from 'next/link';
 
 import { BREACHES, caseWords, COPY_KINDS, licenceState } from '../chrome/licence-copy';
 import { licenceActions } from '../lib/licences';
@@ -41,6 +42,13 @@ export function PersonLicences({
               <StatusChip tone={tone} label={label} icon={CASE_ICON[tone]} />
             </div>
             {says ? <p className="t-body">{says}</p> : null}
+            {about?.elsewhere.itemId && !about.ended ? (
+              <p className="t-body">
+                <Link href={`/console/queue/${about.elsewhere.itemId}`} className="sp-tap">
+                  Read what they wrote
+                </Link>
+              </p>
+            ) : null}
             <dl className={`t-body-sm ${styles.facts} ${own.facts}`}>
               <dt>{COPY_KINDS[licence.kind]}</dt>
               <dd>{day(licence.since)}</dd>

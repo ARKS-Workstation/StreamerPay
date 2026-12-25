@@ -13,7 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { askAssistant, endAssistantQuestion } from './assistant';
 import { closeAccount } from './closing';
 import type { CrashLogReader } from './copy-details';
-import { seedOrder, type OrderToSeed } from './fixtures';
+import { seedOrder, seedStreamer, type OrderToSeed } from './fixtures';
 import {
   decideQueueItem,
   letterStart,
@@ -23,11 +23,13 @@ import {
   type QueueItem,
 } from './founder-queue';
 import type { TransactionalQueue } from './messages';
+import { seedSale } from './money-fixtures';
 import { personOf } from './people';
 import { personHistory } from './person-history';
 import { QUEUE_KINDS, type EvidenceSection, type LetterToSend } from './queue-kinds';
 import { storeReply, type IncomingReply } from './replies';
 import { forgetSupport } from './forgetting';
+import { shownBalances } from './shown-money';
 import {
   getSupportThread,
   sendSupportRequest,
@@ -554,6 +556,25 @@ describe('buyer support (M2.28)', () => {
       ]);
     });
 
+    it('starts from the figures that a streamer sees on their own pages', async () => {
+      const maya = await seedStreamer(db.sql, 'maya_asks');
+      const leo = await seedStreamer(db.sql, 'leo_sells', { invitedBy: maya });
+      await seedSale(db.sql, { code: maya.code, at: day(-3) });
+      await seedSale(db.sql, { code: leo.code, at: day(-2) });
+      const asked = await waiting({ userId: maya.userId, orderId: '' } as Buyer, {
+        about: null,
+        topic: 'other',
+        text: 'Is my pending total right?',
+      });
+      const start = await letterStart({ sql: app, sealing }, asked.item, { id: ada, now: NOW });
+      const shown = await shownBalances(app, maya.creatorId, NOW);
+      // Her own sale, and nothing of Leo's: he is the only one of hers who sells (36.18).
+      expect(start?.start.facts.figures).toEqual({
+        ...{ pendingCents: shown.pendingCents, salesCount: 1 },
+      });
+      expect(shown.pendingCents).toBe(762n);
+    });
+
     it('is refused by the database when no founder wrote it', async () => {
       const maya = await buyer();
       const thread = await waiting(maya);
@@ -749,6 +770,28 @@ describe('buyer support (M2.28)', () => {
       const third = await mail(maya.email, 'Something new');
       expect(third).toMatchObject({ status: 'support' });
       expect(third).not.toMatchObject({ threadId: first.threadId });
+    });
+
+    it('is read although a mail tool put a mailing list’s header on it', async () => {
+      const maya = await buyer();
+      const thread = await waiting(maya);
+      await answer(thread);
+      const list = { automatic: 'list' } as const;
+      const still = 'It still does not start.';
+      const back = await mail(maya.email, `Re: (#${thread.reference})`, list, still);
+      expect(back).toMatchObject({ status: 'support', threadId: thread.threadId });
+      expect(await said(thread.threadId)).toContain(`buyer: ${still}`);
+      expect(await itemsOf(thread.threadId)).toHaveLength(1);
+      // Without the reference as well, since we know who buys here.
+      const bo = await buyer();
+      expect((await mail(bo.email, 'My game', list, 'Where is it?')).status).toBe('support');
+      // A newsletter that somebody signed us up for is still a program's, and so is a bounce.
+      const news = await mail('news@letter.test', 'This week', list, 'Read on');
+      expect(news).toMatchObject({ status: 'stored', next: 'automatic' });
+      const away = await mail(maya.email, `Re: (#${thread.reference})`, {
+        automatic: 'auto_reply',
+      });
+      expect(away).toMatchObject({ status: 'stored', next: 'automatic' });
     });
 
     it('goes the way of a reply when it is not a buyer’s, or not surely', async () => {

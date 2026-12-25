@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import {
   createSessionStore,
+  decideQueueItem,
   issueConsoleInvite,
   migrate,
   personLicences,
+  sendSupportRequest,
   storeReply,
   supportMail,
   type PersonLicence,
@@ -18,15 +20,25 @@ import {
   licenceEndsOn,
   letterText,
   mayPauseLicence,
+  objectionDue,
   parseKeyring,
 } from '@sp/domain';
 import { BREACH_IS, noticeDay } from '@sp/emails';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { BREACHES, caseWords, licenceState, LICENCE_PROBLEMS } from './chrome/licence-copy';
+import {
+  BREACHES,
+  caseWords,
+  licenceState,
+  LICENCE_PROBLEMS,
+  MAIL_STOPPED,
+} from './chrome/licence-copy';
 import { filledNotice, WORDS_MAX } from './chrome/notice-words';
+import { PersonLicences } from './console-ui/person-licences';
 import { licenceActions, licenceChangeRoute, type LicenceAction } from './lib/licences';
 
 const ORIGIN = 'https://streamerpay.example';
@@ -300,18 +312,89 @@ describe('a licence in the console', () => {
     expect((await licenceOf(who)).case).toBeNull();
   });
 
-  it('says why nothing was sent to somebody whom no email reaches', async () => {
+  it('says before each decision that nothing reaches them, and what happens all the same', async () => {
     now = NOW;
     const who = await buyer();
-    await db.sql`
+    const stop = (reason: string) => db.sql`
       INSERT INTO suppressions (email_normalized, reason, source)
-      VALUES (${who.email}, 'complaint', 'test')
+      VALUES (${who.email}, ${reason}, 'test')
+      ON CONFLICT (email_normalized) DO UPDATE SET reason = excluded.reason
     `;
+    await stop('complaint');
     const { id } = await licenceOf(who);
     const [end] = await offered(who);
     if (!end) throw new Error('no button');
+    // Without an email no days begin, so all there is to do is a pause, where one may be.
+    expect(end).toMatchObject({ title: 'Pause this copy now?', submit: 'Pause the copy' });
+    expect(end.says).toContain('because they marked an email of ours as spam');
+    expect(end.choice?.options.map(({ value }) => value)).toEqual(
+      LICENCE_BREACHES.filter(mayPauseLicence),
+    );
     const body = bodyOf(end, { pick: 'copies', words: 'What we saw.' });
     expect(await change(id, 'plan-end', body)).toEqual([409, 'refused']);
+    await press(who, 'End the licence', { pick: 'copies', words: 'What we saw.', pause: true });
+    expect(licenceState(await licenceOf(who)).label).toBe('Paused by us');
+
+    for (const reason of ['complaint', 'bounce', 'manual'] as const) {
+      await stop(reason);
+      for (const { says, done } of await offered(who)) {
+        expect(says).toContain(`Nothing can be sent to them now, because ${MAIL_STOPPED[reason]}.`);
+        expect(says).not.toMatch(/get an email/);
+        expect(done).toMatch(/They got no email\.$/);
+      }
+    }
+    // The job gave the email up, so they were never told, and the licence cannot end by it.
+    await db.sql`
+      UPDATE messages SET cancelled_at = ${NOW}, cancel_reason = 'complaint'
+      WHERE recipient = ${who.email}
+    `;
+    now = later(20);
+    expect(await labels(who)).toEqual(['Keep the licence', 'Give it up for them']);
+    expect(await words(who)).toContain('never reached them');
+  });
+
+  it('does not offer to end a licence while something else they wrote waits for an answer', async () => {
+    now = NOW;
+    const who = await buyer();
+    await press(who, 'End the licence', { pick: 'bypass', words: 'A changed copy.' });
+    const sent = await sendSupportRequest(
+      app,
+      sealing,
+      {
+        ...{ userId: who.userId, topic: 'other', about: null, key: randomUUID() },
+        ...{ text: 'That is not my copy.', withDetails: false },
+      },
+      later(2),
+    );
+    if (sent.status !== 'sent') throw new Error(sent.status);
+    now = later(20);
+    expect(await labels(who)).toEqual(['Keep the licence', 'Give it up for them']);
+    expect(await words(who)).toContain('They have written to us in another conversation since');
+    expect(await words(who)).toContain(noticeDay(objectionDue(later(2))));
+    const { id, case: about, thread } = await licenceOf(who);
+    const itemId = about?.elsewhere.itemId ?? '';
+    const body = {
+      ...{ caseId: about?.id, read: thread?.messages, words: 'Our reasons.' },
+      ...{ signature: 'Ada', reason: 'Seen on a forum' },
+    };
+    expect(await change(id, 'end', body)).toEqual([409, 'waits_elsewhere']);
+    // The page leads to it. Once it is dealt with, they get our reasons.
+    const drawn = async () =>
+      renderToStaticMarkup(
+        createElement(PersonLicences, {
+          ...{ licences: [await licenceOf(who)], signature: 'Ada', origin: ORIGIN, now },
+          day: noticeDay,
+        }),
+      );
+    expect(await drawn()).toContain(`href="/console/queue/${itemId}"`);
+    const founder = (await db.sql<{ id: string }[]>`SELECT user_id AS id FROM founders`)[0]?.id;
+    await decideQueueItem(app, itemId, { founderId: founder ?? '', decision: 'close', now });
+    expect(await drawn()).not.toContain('/console/queue/');
+    const end = (await offered(who)).find(({ change: name }) => name === 'end');
+    expect(end?.words).toMatchObject({
+      ...{ optional: false, help: expect.stringContaining('Answer') as string },
+    });
+    await press(who, 'End it now', { words: 'The changed file has your number.' });
   });
 
   it('has a sentence for every refusal, without a stray word from the code', () => {

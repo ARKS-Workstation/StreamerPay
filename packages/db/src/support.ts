@@ -460,7 +460,9 @@ async function threadOfEmail(
 
 /**
  * The account of somebody who writes without a reference, if they are a buyer to us and nothing
- * else: their email is about what they have here, and not an answer to our mail for streamers.
+ * else: their email is about what they have here, and not an answer to our mail for streamers. Of a
+ * streamer too while a licence of theirs is to end: it may be their objection, which a person reads
+ * (Game Licence 14.3).
  */
 async function buyerOfEmail(sql: Sql, email: SupportEmail): Promise<string | null> {
   if (email.senderCheck === 'fail') return null;
@@ -473,11 +475,21 @@ async function buyerOfEmail(sql: Sql, email: SupportEmail): Promise<string | nul
   const [user] = await sql<{ id: string }[]>`
     SELECT u.id FROM users u
     WHERE u.deleted_at IS NULL AND u.email_normalized = ${address}
-      AND NOT EXISTS (SELECT FROM creators c WHERE c.user_id = u.id AND c.status <> 'closed')
-      AND NOT EXISTS (SELECT FROM leads l WHERE l.email_normalized = ${address})
+      AND (
+        NOT EXISTS (SELECT FROM creators c WHERE c.user_id = u.id AND c.status <> 'closed')
+        AND NOT EXISTS (SELECT FROM leads l WHERE l.email_normalized = ${address})
+        OR EXISTS (
+          SELECT FROM licence_cases k JOIN entitlements e ON e.id = k.entitlement_id
+          WHERE e.user_id = u.id AND k.ended_at IS NULL
+        )
+      )
   `;
   return user?.id ?? null;
 }
+
+/** Whether support knows who sent an email: by the conversation that it names, or as a buyer. */
+export const supportKnows = async (sql: Sql, email: SupportEmail): Promise<boolean> =>
+  (await threadOfEmail(sql, email)) !== null || (await buyerOfEmail(sql, email)) !== null;
 
 /**
  * Takes an email that a person sent into the support inbox, if it belongs there: into the

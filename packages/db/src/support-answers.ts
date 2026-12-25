@@ -14,8 +14,8 @@ import type postgres from 'postgres';
 
 import { copyDetails, copyDetailSections } from './copy-details';
 import { DecisionRefused } from './decision-refused';
-import { creatorLedgerFigures } from './ledger';
-import { licenceOfThread, type PersonLicence } from './licence-record';
+import { keptEvidence } from './kept-accounts';
+import { licenceOfThread, openLicenceCases, type PersonLicence } from './licence-record';
 import { queueMessage } from './messages';
 import type {
   DetailSources,
@@ -26,6 +26,7 @@ import type {
   LetterToSend,
 } from './queue-kinds';
 import { refundOrder } from './refund-order';
+import { creatorLedgerFigures } from './shown-money';
 import { lastSignature } from './signatures';
 import {
   countSupportMessages,
@@ -116,12 +117,18 @@ export async function supportEvidence(
     : thread.entitlementId
       ? await copySection(sql, thread.entitlementId)
       : [];
+  const decides = await licenceOfThread(sql, threadId);
+  const others = (await openLicenceCases(sql, thread.userId)).filter(
+    (one) => one.id !== decides?.id,
+  );
   return [
     ...waiting.map(messageSection),
     from,
-    ...licenceSection(await licenceOfThread(sql, threadId)),
+    ...licenceSection(decides, 'here'),
+    ...others.flatMap((licence) => licenceSection(licence, 'elsewhere')),
     ...about,
     ...(await ownPurchaseSection(sql, thread.userId)),
+    ...(thread.email ? await keptEvidence(sql, thread.email, now) : []),
     ...answered.map(messageSection),
     ...(total > messages.length
       ? [{ heading: 'Before that', text: `${total - messages.length} older messages.` }]
@@ -282,17 +289,27 @@ async function copySection(sql: Sql, entitlementId: string): Promise<EvidenceSec
   ];
 }
 
-/** Of a conversation about ending a licence: where it stands, and that it is decided elsewhere. */
-function licenceSection(licence: PersonLicence | null): EvidenceSection[] {
+/**
+ * A licence that is to end: where it stands, and that it is decided elsewhere. `here` is the
+ * conversation about it. In any other of theirs what they wrote may still be their objection.
+ */
+function licenceSection(
+  licence: PersonLicence | null,
+  where: 'here' | 'elsewhere',
+): EvidenceSection[] {
   const about = licence?.case;
   if (!licence || !about) return [];
+  const decide = `with our reasons, within ${NOTICE_DAYS.objection} days (Game Licence 14.3). Keep the licence or end it on their page, and they read that in an email. An answer from here decides nothing.`;
   return [
     {
-      heading: 'Their licence',
+      heading: where === 'here' ? 'Their licence' : 'We plan to end a licence of theirs',
       text: about.ended
         ? 'This is decided. If they are right after all, give the licence back on their page.'
-        : `We owe them an answer, with our reasons, within ${NOTICE_DAYS.objection} days (Game Licence 14.3). Keep the licence or end it on their page, and they read that in an email. An answer from here decides nothing.`,
+        : where === 'here'
+          ? `We owe them an answer, ${decide}`
+          : `This may be what they say to that. If it is, we owe them an answer, ${decide}`,
       rows: [
+        ...(where === 'here' ? [] : [row('Game', licence.game)]),
         row('Clause', BREACH_CLAUSES[about.breach]),
         ...(about.openedBy ? [row('Opened by', about.openedBy)] : []),
         at('We wrote to them', about.openedAt),
