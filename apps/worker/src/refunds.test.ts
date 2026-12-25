@@ -323,6 +323,214 @@ describe('the money of a sale goes back (plan 5.5, Refund Policy 9 and 11)', () 
   });
 });
 
+describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => {
+  const shop = useShop();
+  let made = 0;
+  const streamer = () => seedStreamer(shop.sql, `kept_${(made += 1)}`);
+  const words = (text = '') => text.replace(/\n(?!\n)/g, ' ').replace(/ +/g, ' ');
+  const standing = async (order: ShopOrder) => ({
+    status: String((await shop.row(order.orderId)).status),
+    licences: (await shop.licences(order.orderId)).map(({ status }) => status),
+    mails: (await shop.mails(order.orderId)).map(({ template_id }) => template_id),
+  });
+  const kinds = async (orderId: string) => [
+    ...new Set((await shop.ledger(orderId)).map(([kind]) => kind)),
+  ];
+  const itemsAbout = async (orderId: string) =>
+    (await shop.queueItems()).filter(({ evidence }) => evidence.order_id === orderId);
+  const bought = async (wanted: Parameters<typeof shop.order>[0] = {}) => {
+    const order = await shop.order(wanted);
+    const charge = shop.standIn.pay(order.checkoutId);
+    await shop.hearAll();
+    shop.later(3);
+    return { order, charge };
+  };
+  beforeEach(async () => {
+    await shop.hearAll();
+    await shop.post();
+    shop.outbox.clear();
+  });
+
+  it('AT-08 is put back line for line, and the buyer has the game and a word from us', async () => {
+    const maya = await streamer();
+    const { order, charge } = await bought({ code: maya.code });
+    const refund = shop.standIn.refund(charge.id);
+    await shop.hearAll();
+    await shop.post();
+    shop.outbox.clear();
+    const taken = (await shop.ledger(order.orderId)).filter(([kind]) => kind === 'refund');
+    expect(await standing(order)).toMatchObject({ status: 'refunded', licences: ['revoked'] });
+
+    shop.later(5);
+    shop.standIn.failRefund(refund.id, 'expired_or_canceled_card');
+    const [first, ...others] = await shop.hearAll();
+    expect(first).toMatchObject({ changes: ['refund_failed'], moved: 'put_back', settled: true });
+    expect(others.every((one) => one?.result === 'synced' && one.changes.length === 0)).toBe(true);
+    const back = (await shop.ledger(order.orderId)).filter(([kind]) => kind === 'refund_failed');
+    expect(back.map(([, line, whose, cents]) => [line, whose, cents])).toEqual(
+      taken.map(([, line, whose, cents]) => [line, whose, -cents]),
+    );
+    expect(await standing(order)).toEqual({
+      ...{ status: 'paid', licences: ['active'], mails: ['receipt', 'refund', 'refund-failed'] },
+    });
+    const has = await balances(shop.app, maya.creatorId, shop.now);
+    expect([has.pendingCents, has.reversedCents]).toEqual([762n, 0n]);
+
+    await shop.post();
+    expect(shop.outbox.sent).toHaveLength(1);
+    const [mail] = shop.outbox.sent;
+    expect(mail).toMatchObject({
+      ...{ to: order.email, subject: 'Your bank sent your refund for Horror game back' },
+    });
+    expect(words(mail?.text)).toContain('We refunded $26.99 for Horror game, and your bank could');
+    expect(words(mail?.text)).toContain(
+      'Reply to this email, and we will agree with you on another',
+    );
+    expect(words(mail?.text)).toContain('Until then you have the game. It’s in your library.');
+    expect(await itemsAbout(order.orderId)).toMatchObject([
+      {
+        ...{ kind: 'failed_refund', status: 'open' },
+        evidence: {
+          ...{ game: 'Horror game', cause: 'other', why: 'expired_or_canceled_card' },
+          ...{ amount_cents: 2699, total_cents: 2699, failed_at: shop.now.toISOString() },
+        },
+      },
+    ]);
+  });
+
+  it('sends that word only about a refund that did come back', async () => {
+    const { order, charge } = await bought();
+    const refund = shop.standIn.refund(charge.id);
+    await shop.hearAll();
+    await shop.post();
+    shop.outbox.clear();
+    shop.standIn.failRefund(refund.id);
+    await shop.hearAll();
+    await shop.sql`UPDATE refunds SET status = 'succeeded' WHERE stripe_refund_id = ${refund.id}`;
+    expect(await shop.post()).toMatchObject([
+      { status: 'refused', detail: expect.stringMatching(/no refund that came back/) },
+    ]);
+    expect(shop.outbox.sent).toEqual([]);
+    expect((await standing(order)).mails).toContain('refund-failed');
+  });
+
+  it('writes to nobody when the card had looked stolen: a founder decides', async () => {
+    const { order, charge } = await bought();
+    shop.standIn.warn(charge.id);
+    await shop.hearAll();
+    const [refund] = [...shop.standIn.refunds.values()].slice(-1);
+    shop.later(2);
+    shop.standIn.failRefund(refund?.id ?? '');
+    await shop.hearAll();
+    expect(await standing(order)).toEqual({
+      ...{ status: 'paid', licences: ['active'], mails: ['receipt', 'refund'] },
+    });
+    expect(await itemsAbout(order.orderId)).toMatchObject([
+      { kind: 'failed_refund', evidence: { cause: 'fraud_warning', why: 'lost_or_stolen_card' } },
+    ]);
+  });
+
+  it('tells nobody while the money goes back some other way, or the bank has it', async () => {
+    const [again, disputed] = [await bought(), await bought()];
+    shop.standIn.failRefund(shop.standIn.refund(again.charge.id).id);
+    shop.standIn.refund(again.charge.id);
+    shop.standIn.refundsPend = true;
+    const waits = shop.standIn.refund(disputed.charge.id);
+    shop.standIn.refundsPend = false;
+    await shop.hearAll();
+    shop.standIn.failRefund(waits.id, 'charge_for_pending_refund_disputed');
+    shop.standIn.dispute(disputed.charge.id);
+    await shop.hearAll();
+    for (const { order } of [again, disputed]) {
+      expect(await itemsAbout(order.orderId)).toEqual([]);
+      expect((await standing(order)).mails).not.toContain('refund-failed');
+    }
+    expect(await standing(again.order)).toMatchObject({ status: 'refunded' });
+  });
+
+  it('closes the page on which the buyer was about to buy the game again', async () => {
+    const { order, charge } = await bought();
+    const refund = shop.standIn.refund(charge.id);
+    await shop.hearAll();
+    const again = await shop.order({ buyer: { userId: order.buyerUserId } });
+    shop.standIn.failRefund(refund.id);
+    const [heard] = await shop.hearAll();
+    expect(heard).toMatchObject({ changes: ['refund_failed'], leftOpen: [] });
+    expect(shop.standIn.sessions.get(again.checkoutId)?.status).toBe('expired');
+    expect((await shop.row(again.orderId)).status).toBe('expired');
+    expect(await standing(order)).toMatchObject({ status: 'paid', licences: ['active'] });
+  });
+
+  it('sends the receipt with the game when the buyer never had either before', async () => {
+    const order = await shop.order();
+    const charge = shop.standIn.pay(order.checkoutId);
+    shop.standIn.refundsPend = true;
+    const refund = shop.standIn.refund(charge.id);
+    shop.standIn.refundsPend = false;
+    await shop.hearAll();
+    expect(await standing(order)).toEqual({ status: 'paid', licences: ['revoked'], mails: [] });
+    shop.standIn.failRefund(refund.id);
+    await shop.hearAll();
+    expect(await standing(order)).toEqual({
+      ...{ status: 'paid', licences: ['active'] },
+      mails: expect.arrayContaining(['receipt', 'refund-failed']),
+    });
+  });
+
+  it('sends no second receipt, also to somebody who has another address by now', async () => {
+    const { order, charge } = await bought();
+    const refund = shop.standIn.refund(charge.id);
+    await shop.hearAll();
+    await shop.sql`
+      UPDATE users SET email = ${`new.${order.email}`}, email_normalized = ${`new.${order.email}`}
+      WHERE id = ${order.buyerUserId}
+    `;
+    shop.standIn.failRefund(refund.id);
+    await shop.hearAll();
+    expect(
+      (await shop.mails(order.orderId)).map((mail) => [mail.template_id, mail.recipient]),
+    ).toEqual([
+      ['receipt', order.email],
+      ['refund', order.email],
+      ['refund-failed', `new.${order.email}`],
+    ]);
+  });
+
+  it('AT-06 a part that a founder gave back at Stripe posts nothing and holds the order', async () => {
+    const maya = await streamer();
+    const { order, charge } = await bought({ code: maya.code });
+    const refund = shop.standIn.refund(charge.id, { amount: 1000 });
+    const [heard] = await shop.hearAll();
+    expect(heard).toMatchObject({ changes: [], moved: null, held: true, settled: true });
+    expect(await kinds(order.orderId)).toEqual(['sale']);
+    expect(await standing(order)).toMatchObject({
+      ...{ status: 'partially_refunded', licences: ['active'] },
+    });
+    expect(await itemsAbout(order.orderId)).toMatchObject([
+      {
+        ...{ kind: 'partial_refund', subject: `stripe:${refund.id}` },
+        evidence: { cause: 'refund', amount_cents: 1000, total_cents: 2699 },
+      },
+    ]);
+    const has = async () => {
+      const { pendingCents, reservedCents, heldCents } = await balances(
+        shop.app,
+        maya.creatorId,
+        shop.now,
+      );
+      return [pendingCents, reservedCents, heldCents];
+    };
+    shop.later(12);
+    expect(await has()).toEqual([0n, 0n, 762n]);
+    // The bank could not accept that part after all.
+    shop.standIn.failRefund(refund.id);
+    await shop.hearAll();
+    expect(await has()).toEqual([0n, 762n, 0n]);
+    expect(await standing(order)).toMatchObject({ status: 'paid', licences: ['active'] });
+    expect(await kinds(order.orderId)).toEqual(['sale']);
+  });
+});
+
 describe('the money of a second payment goes back (plan 6.4, Refund Policy 13.1)', () => {
   const shop = useShop();
   const costs = async (orderId: string) =>

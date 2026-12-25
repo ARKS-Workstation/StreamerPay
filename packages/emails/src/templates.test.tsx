@@ -9,6 +9,7 @@ import {
   NoteEmail,
   ReceiptEmail,
   RefundEmail,
+  RefundFailedEmail,
   renderEmail,
   type ReceiptOrder,
   type RefundedOrder,
@@ -455,5 +456,46 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
     expect(stays.plain).toContain('You keep the game.');
     expect(stays.plain).toContain('If it was your own payment, reply to this email.');
     expect(stays.plain).not.toContain('buy the game again');
+  });
+});
+
+describe('Refund that the bank sent back (Refund Policy 9.6)', () => {
+  const refund = async (over: Partial<RefundedOrder> = {}) => {
+    const { html, text } = await renderEmail(
+      <RefundFailedEmail
+        company={SAMPLE_COMPANY}
+        refund={{
+          ...{ id: '0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35', game: 'Horror', capsuleUrl: null },
+          ...{ paidCents: 2915n, refundedCents: 2915n, cause: 'asked', keepsGame: true },
+          ...over,
+        }}
+        libraryUrl={`${SAMPLE_ORIGIN}/library`}
+      />,
+    );
+    return { html, text, plain: text.replace(/\n(?!\n)/g, ' ').replace(/ +/g, ' ') };
+  };
+
+  it('says where the money is, and what the buyer can do now', async () => {
+    const { text, plain } = await refund();
+    expect(plain).toContain('We refunded $29.15 for Horror, and your bank could not accept it.');
+    expect(plain).toContain('The money is with us again.');
+    expect(plain).toContain(
+      'Reply to this email, and we will agree with you on another way to pay you back.',
+    );
+    expect(plain).toContain('Until then you have the game. It’s in your library.');
+    expect(text).toContain(
+      ['Game               Horror', 'Paid               $29.15', 'Refund sent back   $29.15'].join(
+        '\n',
+      ),
+    );
+    expect(text).not.toMatch(/unsubscribe/i);
+  });
+
+  it('promises the game only to somebody who has it, and not until then if they paid twice', async () => {
+    const gone = await refund({ keepsGame: false });
+    expect(gone.plain).not.toContain('in your library.');
+    const twice = await refund({ cause: 'paid_twice', refundedCents: 1000n });
+    expect(twice.plain).toContain('We refunded $10.00 for Horror');
+    expect(twice.plain).toContain('You keep the game. It’s in your library.');
   });
 });

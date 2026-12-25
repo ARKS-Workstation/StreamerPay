@@ -43,10 +43,10 @@ describe('money for a game that was paid for already (plan 6.4, Refund Policy 13
     expect(await waits(order)).toEqual([order.paymentIntentId, paymentIntentId]);
 
     expect(await settle(order, chargeId, null)).toEqual({
-      ...{ attributed: null, sale: null, moved: null, settled: false },
+      ...{ attributed: null, sale: null, moved: null, held: null, settled: false },
     });
     expect(await settle(order, chargeId, 174n)).toEqual({
-      ...{ attributed: null, sale: null, moved: null, settled: true },
+      ...{ attributed: null, sale: null, moved: null, held: null, settled: true },
     });
     expect(await sales.groups(order)).toEqual([
       ...sale,
@@ -124,7 +124,7 @@ describe('money for a game that was paid for already (plan 6.4, Refund Policy 13
     `;
     expect(await waits(order)).toEqual([paymentIntentId]);
     expect(await settle(order, chargeId, 174n)).toEqual({
-      ...{ attributed: null, sale: null, moved: null, settled: true },
+      ...{ attributed: null, sale: null, moved: null, held: null, settled: true },
     });
     expect((await sales.groups(order)).map(({ kind, lines }) => [kind, lines])).toEqual([
       ['cost', [['unreturned_fee', 'company_cost', -174]]],

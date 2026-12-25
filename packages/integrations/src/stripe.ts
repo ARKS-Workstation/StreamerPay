@@ -264,6 +264,7 @@ function refundFacts(refund: Stripe.Refund): RefundFacts {
     // Stripe leaves it empty only for refunds older than the field.
     status: refund.status ?? 'succeeded',
     refundId: ours && isUuid(ours) ? ours.toLowerCase() : null,
+    failure: refund.failure_reason ?? null,
     createdAt: at(refund.created),
   };
 }

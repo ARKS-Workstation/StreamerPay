@@ -788,6 +788,7 @@ export {
 export {
   expireAbandonedOrders,
   RECEIPT_TEMPLATE,
+  REFUND_FAILED_TEMPLATE,
   REFUND_TEMPLATE,
   syncPayment,
   unpaidPages,

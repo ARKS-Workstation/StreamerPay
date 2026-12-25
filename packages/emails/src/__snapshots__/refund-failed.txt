@@ -1,0 +1,21 @@
+StreamerPay
+
+
+YOUR BANK SENT YOUR REFUND BACK.
+
+We refunded $29.15 for Horror, and your bank could not accept it. That can happen when a card or an account is closed. The money is with us again.
+
+Reply to this email, and we will agree with you on another way to pay you back.
+
+Until then you have the game. It’s in your library.
+
+Game               Horror
+Paid               $29.15
+Refund sent back   $29.15
+
+Order ID
+0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35
+
+Go to your library https://streamerpay.example/library
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

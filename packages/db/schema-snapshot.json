@@ -737,7 +737,7 @@
         "founder_queue_items_check3: CHECK (((status = 'open'::text) OR (resolution IS NOT NULL)))",
         "founder_queue_items_default_action_check: CHECK ((default_action <> ''::text))",
         "founder_queue_items_evidence_check: CHECK ((jsonb_typeof(evidence) = 'object'::text))",
-        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])))",
+        "founder_queue_items_kind_check: CHECK ((kind = ANY (ARRAY['failed_refund'::text, 'fraud_flag'::text, 'review_refund'::text, 'reply'::text, 'reconciliation'::text, 'partial_refund'::text, 'support'::text, 'identity_check'::text, 'invariant'::text, 'alert'::text, 'reply_check'::text, 'email_unblock'::text, 'variant_harm'::text])))",
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",

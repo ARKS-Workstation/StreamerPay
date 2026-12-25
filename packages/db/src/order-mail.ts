@@ -2,6 +2,7 @@ import { readOrderSnapshot } from '@sp/domain';
 import type postgres from 'postgres';
 
 import type { GamePicture } from './games';
+import { refundCause, type RefundCause } from './refunds';
 
 /** A paid order as an email about it shows it, read from its row as the email goes. */
 export interface OrderMail {
@@ -34,8 +35,9 @@ export interface RefundMail {
   paidCents: bigint;
   refundedCents: bigint;
   taxCents: bigint;
-  /** Why the money went back; `other` is what somebody did in Stripe's own dashboard. */
-  cause: 'asked' | 'paid_twice' | 'fraud_warning' | 'other';
+  cause: RefundCause;
+  /** Whether the buyer has the money, or the bank sent it back to us. */
+  status: 'arrived' | 'sent_back';
   /** When it was asked for, or else when it was made. */
   at: Date;
   /** Whether the buyer has the game all the same: only a part went back, for instance. */
@@ -43,8 +45,8 @@ export interface RefundMail {
 }
 
 /**
- * The refund that a message is about: the message's key is `refund:` with our ID of it. Null when
- * there is none, or its money never left.
+ * The refund that a message is about: the message's key is `refund:` with our ID of it, or
+ * `refund_failed:`. Null when there is none, or it is still on its way.
  */
 export async function refundMail(
   sql: postgres.Sql | postgres.TransactionSql,
@@ -62,12 +64,8 @@ export async function refundMail(
       coalesce(r.tax_cents, 0) AS "taxCents",
       -- One of ours may have been the buyer's own request until we knew better.
       CASE r.path WHEN 'automatic' THEN r.updated_at ELSE r.created_at END AS at,
-      CASE
-        WHEN r.path = 'automatic' AND r.reason = 'fraud_warning' THEN 'fraud_warning'
-        WHEN r.second_payment_id IS NOT NULL THEN 'paid_twice'
-        WHEN r.path IN ('self_serve', 'review', 'auto_approved') THEN 'asked'
-        ELSE 'other'
-      END AS cause,
+      ${refundCause(sql)} AS cause,
+      CASE r.status WHEN 'succeeded' THEN 'arrived' ELSE 'sent_back' END AS status,
       EXISTS (
         SELECT 1 FROM entitlements e
         WHERE e.user_id = o.buyer_user_id AND e.game_id = o.game_id AND e.status <> 'revoked'
@@ -75,9 +73,10 @@ export async function refundMail(
     FROM messages m
     JOIN orders o ON o.id = m.order_id
     JOIN games g ON g.id = o.game_id
-    JOIN refunds r ON r.order_id = o.id AND m.idempotency_key = 'refund:' || r.id::text
+    JOIN refunds r ON r.order_id = o.id
+      AND m.idempotency_key IN ('refund:' || r.id::text, 'refund_failed:' || r.id::text)
     LEFT JOIN second_payments p ON p.payment_intent_id = r.second_payment_id
-    WHERE m.id = ${messageId} AND r.status = 'succeeded'
+    WHERE m.id = ${messageId} AND r.status IN ('succeeded', 'failed')
   `;
   if (!row) return null;
   return {

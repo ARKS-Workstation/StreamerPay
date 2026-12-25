@@ -2,8 +2,10 @@ import type { PaymentFacts, PaymentRef } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { attributeOrder, type Attribution } from './attribution';
-import { placeHold } from './holds';
+import { openQueueItem } from './founder-queue';
+import { placeHold, releaseHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
+import { saleMoney } from './refunds';
 import { followMoneyBack, type SaleMove } from './reversals';
 import { postSale, type SalePosting } from './sale';
 import { settleSecondPayments } from './second-payments';
@@ -21,6 +23,11 @@ export interface Settlement {
   sale: SalePosting | null;
   /** What the ledger did because the money went back; null when there was nothing to do. */
   moved: SaleMove | null;
+  /**
+   * Whether what everybody earns on the order waits from now on, since a part of the money went back,
+   * or no longer does; null when that is as it was.
+   */
+  held: boolean | null;
   /** Whether the ledger has all of it. False while Stripe has not said what a card cost. */
   settled: boolean;
 }
@@ -80,7 +87,9 @@ export function settleOrder(
         fraud_warned_at IS NOT NULL AS warned
       FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE
     `;
-    const settlement: Settlement = { attributed: null, sale: null, moved: null, settled: true };
+    const settlement: Settlement = {
+      ...{ attributed: null, sale: null, moved: null, held: null, settled: true },
+    };
     if (!order) return settlement;
 
     settlement.settled = await settleSecondPayments(tx, { orderId, charge, now });
@@ -94,6 +103,7 @@ export function settleOrder(
       // A sale that is not in the ledger yet cannot be taken out of it: both come with the card fee.
       if (settlement.sale === 'waits_for_fee') settlement.settled = false;
       else settlement.moved = await followMoneyBack(tx, orderId, now);
+      settlement.held = await followPart(tx, orderId, now);
     }
     if (order.unsettled && settlement.settled) {
       await tx`UPDATE orders SET unsettled_since = NULL WHERE id = ${orderId}`;
@@ -110,6 +120,33 @@ export function settleOrder(
     }
     return settlement;
   });
+}
+
+/**
+ * Holds what everybody earns on an order when only a part of its money goes back, and brings it to the
+ * founders: what that does to each line is worked out later (P4, M5.3). Nothing is posted until then. It
+ * ends when the rest goes back too, or the part comes back. Says what it changed, as `Settlement.held`.
+ */
+async function followPart(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  now: Date,
+): Promise<boolean | null> {
+  const { state, totalCents, refunds } = await saleMoney(tx, orderId);
+  const hold = { reason: 'partial_refund', actor: 'system:settlement', now } as const;
+  if (state !== 'part') return (await releaseHold(tx, { orderId }, hold)) ? false : null;
+  for (const { id, cents } of refunds) {
+    await openQueueItem(tx, {
+      kind: 'partial_refund',
+      subject: `stripe:${id}`,
+      evidence: {
+        ...{ order_id: orderId, cause: 'refund' },
+        ...{ amount_cents: Number(cents), total_cents: Number(totalCents) },
+      },
+      now,
+    });
+  }
+  return (await placeHold(tx, { orderId }, hold)) ? true : null;
 }
 
 /**

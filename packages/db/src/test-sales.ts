@@ -93,6 +93,13 @@ export class Sales {
     return { id: row?.id ?? '', stripeId };
   }
 
+  /** The bank sent a refund back, or `canceled`: somebody at Stripe took it back in time. */
+  async sentBack({ id }: { id: string }, status = 'failed'): Promise<void> {
+    await this.sql`
+      UPDATE refunds SET status = ${status}, updated_at = ${this.now} WHERE id = ${id}
+    `;
+  }
+
   /** Refunds all of an order and settles it. */
   async refundAll(order: SeededOrder): Promise<Settlement> {
     await this.refund(order);

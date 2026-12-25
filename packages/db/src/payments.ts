@@ -11,7 +11,14 @@ import type postgres from 'postgres';
 import { openQueueItem } from './founder-queue';
 import { queueMessage, type TransactionalQueue } from './messages';
 import { followOrder } from './order-state';
-import { followRefunds, refundByItself, refundToSend, type PaymentOfOrder } from './refunds';
+import {
+  followRefunds,
+  readRefund,
+  refundByItself,
+  refundToSend,
+  type FollowedRefunds,
+  type PaymentOfOrder,
+} from './refunds';
 import type { ORDER_STATUSES } from './schema/commerce';
 import { recordSecondPayment } from './second-payments';
 
@@ -49,6 +56,8 @@ export interface PaymentDeps {
 export const RECEIPT_TEMPLATE = 'receipt';
 /** The template that confirms a refund. Its message's key is `refund:<our ID of the refund>`. */
 export const REFUND_TEMPLATE = 'refund';
+/** The template for one that the bank sent back; the key is `refund_failed:<our ID of the refund>`. */
+export const REFUND_FAILED_TEMPLATE = 'refund-failed';
 
 export type PaymentChange =
   /** The money is there: the buyer has the game and a receipt on its way. */
@@ -62,7 +71,9 @@ export type PaymentChange =
   /** A card network says that the card was probably stolen, so the money goes back (13). */
   | 'warned'
   /** The buyer has all of their money again. The game was gone from their library before. */
-  | 'refunded';
+  | 'refunded'
+  /** The bank could not accept a refund: the money is with us again, and the buyer has the game. */
+  | 'refund_failed';
 
 export type PaymentOutcome =
   /** Not a payment from our checkout: one that somebody made by hand at Stripe. */
@@ -274,12 +285,18 @@ async function applyPaid(
   const payment = { orderId: order.id, secondPaymentId: sale ? null : paymentIntentId };
   const back = await goBack(applying, payment, facts);
   changes.push(...back.changes);
-  const { leaving, refunded } = await followOrder(tx, order.id, now);
-  if (refunded) changes.push('refunded');
+  const { hasGame, change, pages: closing } = await followOrder(tx, order.id, now);
+  if (change === 'refunded') changes.push(change);
+  pages.push(...closing);
 
   const mails = back.arrived.map((id) => ({ templateId: REFUND_TEMPLATE, key: `refund:${id}` }));
-  // Whoever had their money back before we heard of the payment never had the game.
-  if (changes.includes('paid') && !leaving) {
+  for (const { id, why } of back.failed) {
+    if (await tellSentBack(applying, id, why)) {
+      mails.push({ templateId: REFUND_FAILED_TEMPLATE, key: `refund_failed:${id}` });
+    }
+  }
+  // Whoever had their money back before we heard of the payment has no receipt until the game is theirs.
+  if (hasGame && (changes.includes('paid') || change === 'restored')) {
     mails.unshift({ templateId: RECEIPT_TEMPLATE, key: `receipt:${order.id}` });
   }
   await mailBuyer(applying, order.id, mails);
@@ -323,8 +340,8 @@ async function goBack(
   { tx, now }: Applying,
   payment: PaymentOfOrder,
   facts: PaymentFacts,
-): Promise<{ changes: PaymentChange[]; changed: boolean; arrived: string[] }> {
-  const { changed, arrived, ...left } = await followRefunds(tx, payment, facts, now);
+): Promise<Pick<FollowedRefunds, 'changed' | 'arrived' | 'failed'> & Pick<Applied, 'changes'>> {
+  const { changed, arrived, failed, ...left } = await followRefunds(tx, payment, facts, now);
 
   const changes: PaymentChange[] = [];
   const [warned] = facts.warnings.map(({ createdAt }) => createdAt).sort((a, b) => +a - +b);
@@ -338,7 +355,35 @@ async function goBack(
     const decided = await refundByItself(tx, payment, { reason: 'fraud_warning', left, now });
     if (decided) changes.push('warned');
   }
-  return { changes, changed, arrived };
+  // One that failed matters while its money is still with us, and does not go back some other way.
+  const stuck = left.leftCents > 0n && changes.length === 0 ? failed : [];
+  if (stuck.length > 0) changes.push('refund_failed');
+  return { changes, changed, arrived, failed: stuck };
+}
+
+/**
+ * A refund came back to us (Refund Policy 9.6). A founder agrees with the buyer on another way, and the
+ * buyer is asked for one by email. Nobody is written to when a card network had called the card stolen:
+ * whoever paid with it may not be its owner. Says whether to write.
+ */
+async function tellSentBack(
+  { tx, now }: Applying,
+  refundId: string,
+  why: string | null,
+): Promise<boolean> {
+  const refund = await readRefund(tx, refundId);
+  if (!refund) throw new Error(`no refund ${refundId}`);
+  const { orderId, game, cause } = refund;
+  await openQueueItem(tx, {
+    kind: 'failed_refund',
+    subject: `refund:${refundId}`,
+    evidence: {
+      ...{ order_id: orderId, game, cause, why, failed_at: now.toISOString() },
+      ...{ amount_cents: Number(refund.amountCents), total_cents: Number(refund.totalCents) },
+    },
+    now,
+  });
+  return cause !== 'fraud_warning';
 }
 
 /** Queues emails to the buyer of an order, each once, for as long as we have their address. */
@@ -349,11 +394,17 @@ async function mailBuyer(
 ): Promise<void> {
   if (mails.length === 0) return;
   // Whoever deleted their account in between gets them too: their address stays until all is settled.
-  const [buyer] = await tx<{ email: string | null }[]>`
-    SELECT u.email FROM orders o JOIN users u ON u.id = o.buyer_user_id WHERE o.id = ${orderId}
+  const [buyer] = await tx<{ email: string | null; had: string[] }[]>`
+    SELECT u.email, ARRAY (
+      SELECT m.idempotency_key FROM messages m
+      WHERE m.idempotency_key = ANY (${mails.map(({ key }) => key)}::text[])
+    ) AS had
+    FROM orders o JOIN users u ON u.id = o.buyer_user_id WHERE o.id = ${orderId}
   `;
   if (!buyer?.email) return;
   for (const { templateId, key } of mails) {
+    // They may have another address by now than when they got it.
+    if (buyer.had.includes(key)) continue;
     await queueMessage(tx, queue, {
       ...{ kind: 'receipt', recipient: buyer.email, templateId },
       ...{ idempotencyKey: key, orderId, requestId },

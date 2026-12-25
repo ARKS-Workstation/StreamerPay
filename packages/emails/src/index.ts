@@ -109,3 +109,8 @@ export {
   type RefundedOrder,
   type RefundEmailProps,
 } from './templates/refund';
+export {
+  RefundFailedEmail,
+  refundFailedSubject,
+  type RefundFailedEmailProps,
+} from './templates/refund-failed';

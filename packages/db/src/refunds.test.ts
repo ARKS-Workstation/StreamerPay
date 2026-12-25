@@ -4,7 +4,7 @@ import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
 import { seedOrder, type SeededOrder } from './fixtures';
-import { followRefunds, moneyBack, refundByItself, refundToSend, unsentRefunds } from './refunds';
+import { followRefunds, refundByItself, refundToSend, saleMoney, unsentRefunds } from './refunds';
 import { recordSecondPayment } from './second-payments';
 import { asApp, useMigratedDatabase } from './test-helpers';
 
@@ -17,7 +17,7 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
   let made = 0;
   const refund = (amountCents: bigint, more: Partial<RefundFacts> = {}): RefundFacts => ({
     ...{ id: `re_${(made += 1)}`, paymentIntentId: null, chargeId: null, amountCents },
-    ...{ currency: 'usd', status: 'succeeded', refundId: null },
+    ...{ currency: 'usd', status: 'succeeded', refundId: null, failure: null },
     createdAt: new Date(NOW.getTime() + made * 1000),
     ...more,
   });
@@ -55,6 +55,7 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
       expect(await followRefunds(tx, own(order), facts(2942n, 243n, parts), NOW)).toEqual({
         ...{ leftCents: 0n, leftTaxCents: 0n, changed: true },
         arrived: [expect.any(String), expect.any(String), expect.any(String)],
+        failed: [],
       });
       expect(await rows(tx, order)).toEqual([
         // 1000 x 243 / 2942 = 82.6
@@ -161,24 +162,46 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     });
   });
 
-  it('say when all of the money goes back, and when it has arrived', async () => {
+  it('say which of them came back, and why, once', async () => {
+    const order = await seedOrder(db.sql);
+    await asApp(db.sql, async (tx) => {
+      const [one, other] = [refund(1000n), refund(500n, { status: 'pending' })];
+      const came = async (...refunds: RefundFacts[]) =>
+        (await followRefunds(tx, own(order), facts(2999n, 0n, refunds), NOW)).failed;
+      expect(await came(one, other)).toEqual([]);
+      const back = { ...one, status: 'failed', failure: 'lost_or_stolen_card' };
+      const [row] = await tx<{ id: string }[]>`
+        SELECT id FROM refunds WHERE stripe_refund_id = ${one.id}
+      `;
+      expect(await came(back, other)).toEqual([{ id: row?.id, why: 'lost_or_stolen_card' }]);
+      expect(await came(back, other)).toEqual([]);
+      // One that somebody took back before it was sent did not fail.
+      expect(await came(back, { ...other, status: 'canceled' })).toEqual([]);
+      // And one that had failed before we heard of it.
+      const third = refund(1n, { status: 'failed', failure: 'declined' });
+      expect(await came(back, other, third)).toEqual([{ id: expect.any(String), why: 'declined' }]);
+    });
+  });
+
+  it('say when all of the money goes back, when it has arrived, and when it is here again', async () => {
     const order = await seedOrder(db.sql, { taxCents: 243n });
     await asApp(db.sql, async (tx) => {
       const stands = async (...refunds: RefundFacts[]) => {
         await followRefunds(tx, own(order), facts(3242n, 243n, refunds), NOW);
-        return moneyBack(tx, order.orderId);
+        const { state, refunds: counted } = await saleMoney(tx, order.orderId);
+        return [state, ...counted.map(({ id }) => id)];
       };
-      expect(await moneyBack(tx, order.orderId)).toEqual({ leaving: false, backWith: null });
+      expect(await stands()).toEqual(['here']);
       const part = refund(3241n);
-      expect(await stands(part)).toEqual({ leaving: false, backWith: null });
+      expect(await stands(part)).toEqual(['part', part.id]);
       const rest = refund(1n, { status: 'pending' });
-      expect(await stands(part, rest)).toEqual({ leaving: true, backWith: null });
+      expect(await stands(part, rest)).toEqual(['leaving', part.id, rest.id]);
       const whole = { ...rest, status: 'succeeded' };
-      expect(await stands(whole, part)).toEqual({ leaving: true, backWith: rest.id });
+      expect(await stands(whole, part)).toEqual(['back', part.id, rest.id]);
       // The bank could not accept the first one, so the buyer has a cent.
-      expect(await stands({ ...part, status: 'failed' }, whole)).toEqual({
-        ...{ leaving: false, backWith: null },
-      });
+      const failed = { ...part, status: 'failed' };
+      expect(await stands(failed, whole)).toEqual(['part', rest.id]);
+      expect(await stands(failed, { ...rest, status: 'canceled' })).toEqual(['here']);
     });
   });
 
@@ -187,7 +210,7 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     await asApp(db.sql, async (tx) => {
       const second = await paidAgain(tx, order, 'pi_2');
       await followRefunds(tx, second, facts(2999n, 0n, [refund(2999n)]), NOW);
-      expect(await moneyBack(tx, order.orderId)).toEqual({ leaving: false, backWith: null });
+      expect(await saleMoney(tx, order.orderId)).toMatchObject({ state: 'here', refunds: [] });
     });
   });
 

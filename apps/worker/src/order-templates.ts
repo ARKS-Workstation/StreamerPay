@@ -1,7 +1,15 @@
 import { WITHDRAWAL_COUNTRIES } from '@sp/config';
 import { orderMail, refundMail, type OrderMail } from '@sp/db';
 import { LIBRARY_PATH } from '@sp/domain';
-import { ReceiptEmail, receiptSubject, RefundEmail, refundSubject, renderEmail } from '@sp/emails';
+import {
+  ReceiptEmail,
+  receiptSubject,
+  RefundEmail,
+  RefundFailedEmail,
+  refundFailedSubject,
+  refundSubject,
+  renderEmail,
+} from '@sp/emails';
 import { createElement } from 'react';
 
 import { RenderRefused, type MessageTemplate } from './messages';
@@ -58,7 +66,9 @@ export const refundTemplate = ({ assetsOrigin }: OrderMailSettings): MessageTemp
   kind: 'receipt',
   render: async (message, { sql, company, origin }) => {
     const refund = await refundMail(sql, message.id);
-    if (!refund) throw new RenderRefused('it is about no refund that went out');
+    if (refund?.status !== 'arrived') {
+      throw new RenderRefused('it is about no refund that went out');
+    }
     const email = createElement(RefundEmail, {
       company,
       origin,
@@ -66,5 +76,23 @@ export const refundTemplate = ({ assetsOrigin }: OrderMailSettings): MessageTemp
       libraryUrl: `${origin}${LIBRARY_PATH}`,
     });
     return { subject: refundSubject(refund), ...(await renderEmail(email)) };
+  },
+});
+
+/** The buyer's bank sent their refund back (Refund Policy 9.6): how do we pay them now? */
+export const refundFailedTemplate = ({ assetsOrigin }: OrderMailSettings): MessageTemplate => ({
+  kind: 'receipt',
+  render: async (message, { sql, company, origin }) => {
+    const refund = await refundMail(sql, message.id);
+    if (refund?.status !== 'sent_back') {
+      throw new RenderRefused('it is about no refund that came back');
+    }
+    const email = createElement(RefundFailedEmail, {
+      company,
+      origin,
+      refund: { ...refund, capsuleUrl: pictureOf(assetsOrigin, refund) },
+      libraryUrl: `${origin}${LIBRARY_PATH}`,
+    });
+    return { subject: refundFailedSubject(refund), ...(await renderEmail(email)) };
   },
 });

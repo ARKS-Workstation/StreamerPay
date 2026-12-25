@@ -33,6 +33,7 @@ const SAMPLES = [
   'refund-part',
   'refund-paid-twice',
   'refund-stolen-card',
+  'refund-failed',
   'founder-digest',
   'founder-digest-clear',
 ] as const;
@@ -55,6 +56,7 @@ const WITH_BUTTON = new Set([
   'refund-part',
   'refund-paid-twice',
   'refund-stolen-card',
+  'refund-failed',
   'founder-digest',
 ]);
 /** What is about an order shows the game's picture; nothing else has any. */

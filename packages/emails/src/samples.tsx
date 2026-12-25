@@ -19,6 +19,7 @@ import { NoticeEmail } from './templates/notice';
 import { nudgeNote } from './templates/nudge';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 import { RefundEmail, type RefundedOrder } from './templates/refund';
+import { RefundFailedEmail } from './templates/refund-failed';
 
 /**
  * One example of each template use, for the snapshot tests and the development previews
@@ -141,22 +142,23 @@ const sampleOrder = (origin: string): ReceiptOrder => ({
 });
 
 /** The whole of that order's payment, given back because the buyer asked for it. */
-function refundSample(origin: string, over: Partial<RefundedOrder> = {}): ReactElement {
+function sampleRefund(origin: string, over: Partial<RefundedOrder> = {}): RefundedOrder {
   const { id, game, totalCents, taxCents } = sampleOrder(origin);
-  const refund: RefundedOrder = {
+  return {
     ...{ id, game, capsuleUrl: null, paidCents: totalCents, refundedCents: totalCents, taxCents },
     ...{ cause: 'asked', at: new Date('2027-03-11T20:05:00Z'), keepsGame: false },
     ...over,
   };
-  return (
-    <RefundEmail
-      company={SAMPLE_COMPANY}
-      origin={origin}
-      refund={refund}
-      libraryUrl={`${origin}/library`}
-    />
-  );
 }
+
+const refundSample = (origin: string, over?: Partial<RefundedOrder>): ReactElement => (
+  <RefundEmail
+    company={SAMPLE_COMPANY}
+    origin={origin}
+    refund={sampleRefund(origin, over)}
+    libraryUrl={`${origin}/library`}
+  />
+);
 
 /** The words of `content/legal/withdrawal.md`, cut short; the worker prints the real ones. */
 const sampleWithdrawal = (origin: string): ReceiptWithdrawal => ({
@@ -446,6 +448,18 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'refund-stolen-card',
       description: 'Refund: a card network said that the card was probably stolen.',
       element: refundSample(origin, { cause: 'fraud_warning' }),
+    },
+    {
+      name: 'refund-failed',
+      description: 'Refund: the buyer’s bank sent it back.',
+      element: (
+        <RefundFailedEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          refund={sampleRefund(origin, { keepsGame: true })}
+          libraryUrl={`${origin}/library`}
+        />
+      ),
     },
     {
       name: 'founder-digest',

@@ -324,6 +324,7 @@ describe('a payment as Stripe has it now (plan 5.2, 6.4)', () => {
         currency: 'usd',
         status: 'succeeded',
         refundId: null,
+        failure: null,
         createdAt: new Date('2027-10-01T09:00:00Z'),
       },
     ]);
@@ -351,6 +352,11 @@ describe('a payment as Stripe has it now (plan 5.2, 6.4)', () => {
     expect(facts?.warnings).toMatchObject([{ id: warning.id, actionable: false }]);
     expect(await stripe.payment({ paymentIntentId })).toEqual(facts);
     expect(await stripe.payment({ chargeId: charge.id })).toEqual(facts);
+
+    standIn.failRefund(part.id, 'expired_or_canceled_card');
+    expect((await stripe.payment({ checkoutId: id }))?.refunds).toMatchObject([
+      { id: part.id, status: 'failed', failure: 'expired_or_canceled_card' },
+    ]);
   });
 
   it('is nothing of ours when it did not come from our checkout', async () => {

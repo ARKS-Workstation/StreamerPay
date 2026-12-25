@@ -34,98 +34,96 @@ describe('a sale whose money went back (plan 5.5)', () => {
     });
   const now = () => ({ availableAt: sales.now });
 
-  describe('AT-06 a full refund', () => {
-    interface Example {
-      name: string;
-      with: { code?: boolean; referred?: boolean; boosted?: boolean; own?: boolean };
-      /** The lines it takes back, as the plan's example 5.4 posts them. */
-      takes: (whose: { maya: string; bo: string; publisher: string }) => [string, string, number][];
-    }
-    const examples: Example[] = [
-      {
-        name: 'of a normal sale',
-        with: { code: true },
-        takes: ({ maya, publisher }) => [
-          ['reversal', maya, -762],
-          ['reversal', 'platform', -127],
-          ['reversal', publisher, -1651],
-        ],
-      },
-      {
-        name: 'of a referred sale',
-        with: { code: true, referred: true },
-        takes: ({ maya, bo, publisher }) => [
-          ['reversal', maya, -762],
-          ['referral_reversal', bo, -127],
-          ['reversal', publisher, -1651],
-        ],
-      },
-      {
-        name: 'of a boosted sale',
-        with: { code: true, boosted: true },
-        takes: ({ maya, publisher }) => [
-          ['reversal', maya, -762],
-          ['reversal', 'platform', -127],
-          ['reversal', publisher, -1651],
-          ['reversal', maya, -508],
-          ['reversal', publisher, 508],
-        ],
-      },
-      {
-        name: 'of a boosted and referred sale',
-        with: { code: true, referred: true, boosted: true },
-        takes: ({ maya, bo, publisher }) => [
-          ['reversal', maya, -762],
-          ['referral_reversal', bo, -127],
-          ['reversal', publisher, -1651],
-          ['reversal', maya, -508],
-          ['reversal', publisher, 508],
-        ],
-      },
-      {
-        name: 'of a streamer’s own purchase',
-        with: { code: true, own: true },
-        takes: ({ publisher }) => [
-          ['reversal', 'platform', -127],
-          ['reversal', publisher, -2413],
-        ],
-      },
-      {
-        name: 'without a code',
-        with: {},
-        takes: ({ publisher }) => [
-          ['reversal', 'platform', -142],
-          ['reversal', publisher, -2698],
-        ],
-      },
-    ];
+  interface Example {
+    name: string;
+    with: { code?: boolean; referred?: boolean; boosted?: boolean; own?: boolean };
+    /** The lines it takes back, as the plan's example 5.4 posts them. */
+    takes: (whose: { maya: string; bo: string; publisher: string }) => [string, string, number][];
+  }
+  const examples: Example[] = [
+    {
+      name: 'of a normal sale',
+      with: { code: true },
+      takes: ({ maya, publisher }) => [
+        ['reversal', maya, -762],
+        ['reversal', 'platform', -127],
+        ['reversal', publisher, -1651],
+      ],
+    },
+    {
+      name: 'of a referred sale',
+      with: { code: true, referred: true },
+      takes: ({ maya, bo, publisher }) => [
+        ['reversal', maya, -762],
+        ['referral_reversal', bo, -127],
+        ['reversal', publisher, -1651],
+      ],
+    },
+    {
+      name: 'of a boosted sale',
+      with: { code: true, boosted: true },
+      takes: ({ maya, publisher }) => [
+        ['reversal', maya, -762],
+        ['reversal', 'platform', -127],
+        ['reversal', publisher, -1651],
+        ['reversal', maya, -508],
+        ['reversal', publisher, 508],
+      ],
+    },
+    {
+      name: 'of a boosted and referred sale',
+      with: { code: true, referred: true, boosted: true },
+      takes: ({ maya, bo, publisher }) => [
+        ['reversal', maya, -762],
+        ['referral_reversal', bo, -127],
+        ['reversal', publisher, -1651],
+        ['reversal', maya, -508],
+        ['reversal', publisher, 508],
+      ],
+    },
+    {
+      name: 'of a streamer’s own purchase',
+      with: { code: true, own: true },
+      takes: ({ publisher }) => [
+        ['reversal', 'platform', -127],
+        ['reversal', publisher, -2413],
+      ],
+    },
+    {
+      name: 'without a code',
+      with: {},
+      takes: ({ publisher }) => [
+        ['reversal', 'platform', -142],
+        ['reversal', publisher, -2698],
+      ],
+    },
+  ];
+  /** One of them, sold and settled. */
+  const sold = async ({ with: { code, referred, boosted, own } }: Example) => {
+    const bo = await sales.streamer();
+    const maya = await sales.streamer(referred ? bo : undefined);
+    const order = await sales.sale({
+      ...(code ? { code: maya.code } : {}),
+      ...(own ? { buyer: { userId: maya.userId } } : {}),
+    });
+    if (boosted) await sales.boost(order);
+    const publisher = await sales.publisher(order);
+    return { order, maya: maya.creatorId, bo: bo.creatorId, publisher };
+  };
 
+  describe('AT-06 a full refund', () => {
     it.each(examples)(
       'nets every line to zero, and the company bears the card fee: $name',
-      async ({ with: { code, referred, boosted, own }, takes }) => {
-        const bo = await sales.streamer();
-        const maya = await sales.streamer(referred ? bo : undefined);
-        const order = await sales.sale({
-          ...(code ? { code: maya.code } : {}),
-          ...(own ? { buyer: { userId: maya.userId } } : {}),
-        });
-        if (boosted) await sales.boost(order);
-        const publisher = await sales.publisher(order);
-
+      async (example) => {
+        const { order, ...whose } = await sold(example);
         const { stripeId } = await sales.refund(order);
         const settled = await sales.settle(order);
         expect(settled).toEqual({
-          attributed: null,
-          sale: null,
-          moved: 'taken_back',
-          settled: true,
+          ...{ attributed: null, sale: null, moved: 'taken_back', held: null, settled: true },
         });
         expect(await lastGroup(order)).toEqual({
           ...{ key: `refund:${stripeId}`, kind: 'refund' },
-          lines: [
-            ...takes({ maya: maya.creatorId, bo: bo.creatorId, publisher }),
-            ['unreturned_fee', 'company_cost', -159],
-          ],
+          lines: [...example.takes(whose), ['unreturned_fee', 'company_cost', -159]],
         });
         expect((await sales.standing(order)).every((cents) => cents === 0)).toBe(true);
         // AT-15: nobody but the company has paid for it.
@@ -403,11 +401,12 @@ describe('a sale whose money went back (plan 5.5)', () => {
       const { code, creatorId } = await sales.streamer();
       const order = await sales.paid({ code, status: 'refunded' });
       expect(await sales.settle(order)).toEqual({
-        ...{ attributed: 'credited', sale: 'waits_for_fee', moved: null, settled: false },
+        ...{ attributed: 'credited', sale: 'waits_for_fee' },
+        ...{ moved: null, held: null, settled: false },
       });
       expect(await sales.groups(order)).toEqual([]);
       expect(await sales.settle(order, 159n)).toEqual({
-        ...{ attributed: null, sale: 'posted', moved: 'taken_back', settled: true },
+        ...{ attributed: null, sale: 'posted', moved: 'taken_back', held: null, settled: true },
       });
       const groups = await sales.groups(order);
       expect(groups.map(({ kind }) => kind)).toEqual(['sale', 'refund']);
@@ -425,6 +424,283 @@ describe('a sale whose money went back (plan 5.5)', () => {
         expect(await sales.settle(order)).toMatchObject({ moved: null });
       }
     });
+  });
+
+  describe('AT-08 a refund that the bank sent back', () => {
+    it.each(examples)(
+      'is put back line for line, and everybody has what they had: $name',
+      async (example) => {
+        const { order, ...whose } = await sold(example);
+        const before = [await sales.sums(order), await sales.standing(order)];
+        const refund = await sales.refund(order);
+        await sales.settle(order);
+        await sales.sentBack(refund);
+        expect(await sales.settle(order)).toEqual({
+          ...{ attributed: null, sale: null, moved: 'put_back', held: null, settled: true },
+        });
+        expect(await lastGroup(order)).toEqual({
+          ...{ key: `refund:${refund.stripeId}:failed`, kind: 'refund_failed' },
+          lines: [
+            ...example.takes(whose).map(([line, account, cents]) => [line, account, -cents]),
+            ['unreturned_fee', 'company_cost', 159],
+          ],
+        });
+        // Down to the company, which has nothing to bear after all.
+        expect([{ company_cost: 0, ...(before[0] as object) }, before[1]]).toEqual([
+          ...[await sales.sums(order), await sales.standing(order)],
+        ]);
+
+        // The next one is taken back like the first.
+        const again = await sales.refund(order);
+        expect(await sales.settle(order)).toMatchObject({ moved: 'taken_back' });
+        expect(await lastGroup(order)).toEqual({
+          ...{ key: `refund:${again.stripeId}`, kind: 'refund' },
+          lines: [...example.takes(whose), ['unreturned_fee', 'company_cost', -159]],
+        });
+      },
+    );
+
+    it('is put back once, and counts from when the line it puts back would have', async () => {
+      const { code } = await sales.streamer();
+      const paidAt = sales.now;
+      const [soon, late] = [await sales.sale({ code }), await sales.sale({ code })];
+      sales.later(1);
+      const refund = await sales.refund(soon);
+      await sales.settle(soon);
+      sales.later(4);
+      await sales.sentBack(refund);
+      const settled = await atOnce(
+        sales.sql,
+        (tx) => tx`SELECT FROM orders WHERE id = ${soon.orderId} FOR UPDATE`,
+        [1, 2, 3, 4].map(() => () => sales.settle(soon)),
+      );
+      expect(settled.map(({ moved }) => moved).filter(Boolean)).toEqual(['put_back']);
+      expect(await sales.settle(soon)).toMatchObject({ moved: null });
+      const dates = async (order: SeededOrder) => {
+        const rows = await sales.sql<{ at: Date }[]>`
+          SELECT e.available_at AS at FROM ledger_entries e
+          JOIN ledger_entry_groups g ON g.id = e.entry_group_id
+          WHERE e.order_id = ${order.orderId} AND g.kind = 'refund_failed' ORDER BY e.position
+        `;
+        return rows.map(({ at }) => at);
+      };
+      const clears = new Date(paidAt.getTime() + 14 * DAY);
+      expect(await dates(soon)).toEqual([clears, clears, clears, sales.now]);
+
+      sales.later(20);
+      const lateRefund = await sales.refund(late);
+      await sales.settle(late);
+      const backAt = sales.later(3);
+      await sales.sentBack(lateRefund);
+      await sales.settle(late);
+      expect(await dates(late)).toEqual([backAt, backAt, backAt, backAt]);
+    });
+
+    it('gives back to the company the share that it had borne for an inviter who was paid', async () => {
+      const bo = await sales.streamer();
+      const maya = await sales.streamer(bo);
+      const order = await sales.sale({ code: maya.code });
+      sales.later(20);
+      await payOut(sales.sql, bo.creatorId, [await lineOf(order, 'referral')]);
+      const refund = await sales.refund(order);
+      await sales.settle(order);
+      expect((await sales.sums(order)).company_cost).toBe(-286);
+      await sales.sentBack(refund);
+      await sales.settle(order);
+      expect((await lastGroup(order))?.lines).toEqual([
+        ['reversal', maya.creatorId, 762],
+        ['referrer_absorbed', 'company_cost', 127],
+        ['reversal', await sales.publisher(order), 1651],
+        ['unreturned_fee', 'company_cost', 159],
+      ]);
+      expect(await sales.sums(order)).toMatchObject({ company_cost: 0, [bo.creatorId]: 127 });
+    });
+
+    it('has nothing to put back when it failed before its sale was posted', async () => {
+      const { code } = await sales.streamer();
+      const order = await sales.paid({ code });
+      const refund = await sales.refund(order);
+      expect(await sales.settle(order)).toMatchObject({ sale: 'waits_for_fee', moved: null });
+      await sales.sentBack(refund);
+      expect(await sales.settle(order, 159n)).toMatchObject({ sale: 'posted', moved: null });
+      expect((await sales.groups(order)).map(({ kind }) => kind)).toEqual(['sale']);
+    });
+
+    it('takes the card fee off the company also when the sale had left nothing to share', async () => {
+      const order = await sales.sale({ fee: 2999n });
+      const refund = await sales.refund(order);
+      await sales.settle(order);
+      await sales.sentBack(refund);
+      expect(await sales.settle(order)).toMatchObject({ moved: 'put_back' });
+      expect(await sales.sums(order)).toEqual({ company_cost: 0 });
+    });
+
+    describe('when something was found out about the sale in between', () => {
+      it('leaves nothing with a streamer who turned out to have bought it themselves', async () => {
+        const bo = await sales.streamer();
+        const maya = await sales.streamer(bo);
+        const order = await sales.sale({ code: maya.code });
+        await sales.boost(order);
+        const refund = await sales.refund(order);
+        await sales.settle(order);
+        // Nobody earned on it at that moment, so there was nothing to move.
+        await sales.app`
+          UPDATE orders SET attribution = 'self_purchase', attribution_reasons = '{payout_name}'
+          WHERE id = ${order.orderId}
+        `;
+        await sales.sentBack(refund);
+        expect(await sales.settle(order)).toMatchObject({ moved: 'put_back' });
+        const publisher = await sales.publisher(order);
+        const [back, moved] = (await sales.groups(order)).slice(-2);
+        expect(back?.kind).toBe('refund_failed');
+        expect(moved).toEqual({
+          ...{ key: `reattribution:${order.orderId}`, kind: 'reattribution' },
+          lines: [
+            ['reversal', maya.creatorId, -762],
+            ['referral_reversal', bo.creatorId, -127],
+            ['reversal', maya.creatorId, -508],
+            ['reversal', publisher, 508],
+            ['publisher_share', publisher, 762],
+            ['platform_share', 'platform', 127],
+          ],
+        });
+        expect(await sales.sums(order)).toEqual({
+          ...{ [maya.creatorId]: 0, [bo.creatorId]: 0, company_cost: 0 },
+          ...{ platform: 127, [publisher]: 2413 },
+        });
+
+        // The refund and its end can come again: what was moved stays where it is.
+        const second = await sales.refund(order);
+        await sales.settle(order);
+        await sales.sentBack(second);
+        expect(await sales.settle(order)).toMatchObject({ moved: 'put_back' });
+        expect((await sales.groups(order)).map(({ kind }) => kind)).toEqual([
+          ...[
+            'sale',
+            'boost',
+            'refund',
+            'refund_failed',
+            'reattribution',
+            'refund',
+            'refund_failed',
+          ],
+        ]);
+        expect(await sales.sums(order)).toMatchObject({ platform: 127, [publisher]: 2413 });
+      });
+
+      it('gives the inviter’s share to the platform once a founder has voided the invitation', async () => {
+        const bo = await sales.streamer();
+        const maya = await sales.streamer(bo);
+        const order = await sales.sale({ code: maya.code });
+        const refund = await sales.refund(order);
+        await sales.settle(order);
+        await recordReferralVoid(sales.sql, maya.creatorId);
+        await sales.sentBack(refund);
+        expect(await sales.settle(order)).toMatchObject({ moved: 'put_back' });
+        expect(await lastGroup(order)).toEqual({
+          ...{ key: `void:${order.orderId}`, kind: 'void' },
+          lines: [
+            ['void_transfer', bo.creatorId, -127],
+            ['void_transfer', 'platform', 127],
+          ],
+        });
+        expect(await sales.sums(order)).toMatchObject({
+          ...{ [bo.creatorId]: 0, [maya.creatorId]: 762, platform: 127 },
+        });
+      });
+
+      it('sees a void also when it is recorded at that very moment', async () => {
+        const maya = await sales.streamer(await sales.streamer());
+        const order = await sales.sale({ code: maya.code });
+        const refund = await sales.refund(order);
+        await sales.settle(order);
+        await sales.sentBack(refund);
+        let settled: ReturnType<typeof sales.settle> | undefined;
+        await sales.sql.begin(async (tx) => {
+          const [founder] = await tx<{ id: string }[]>`
+            INSERT INTO users (email, email_normalized) VALUES ('voids@group.test', 'voids@group.test')
+            RETURNING id
+          `;
+          await tx`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
+          await tx`
+            SELECT record_referral_void(${maya.creatorId}, 'same bank account', ${founder?.id ?? ''})
+          `;
+          settled = sales.settle(order);
+          await someoneWaits(sales.sql);
+        });
+        expect(await settled).toMatchObject({ moved: 'put_back' });
+        expect((await lastGroup(order))?.kind).toBe('void');
+      });
+
+      it('leaves an inviter what they were paid, whatever was voided since', async () => {
+        const bo = await sales.streamer();
+        const maya = await sales.streamer(bo);
+        const order = await sales.sale({ code: maya.code });
+        sales.later(20);
+        await payOut(sales.sql, bo.creatorId, [await lineOf(order, 'referral')]);
+        const refund = await sales.refund(order);
+        await sales.settle(order);
+        await recordReferralVoid(sales.sql, maya.creatorId);
+        await sales.sentBack(refund);
+        expect(await sales.settle(order)).toMatchObject({ moved: 'put_back' });
+        expect((await lastGroup(order))?.kind).toBe('refund_failed');
+        expect(await sales.sums(order)).toMatchObject({ [bo.creatorId]: 127, company_cost: 0 });
+      });
+    });
+
+    it('comes to the same whatever parts went back, failed and went again', async () => {
+      const maya = await sales.streamer(await sales.streamer());
+      await fc.assert(
+        fc.asyncProperty(
+          fc.boolean(),
+          fc.array(
+            fc.oneof(
+              // Some of what is left goes back, in percent; or one of those that went is sent back.
+              fc.record({ goes: fc.constantFrom(30, 60, 100), arrives: fc.boolean() }),
+              fc.record({ fails: fc.nat(5) }),
+            ),
+            { minLength: 1, maxLength: 9 },
+          ),
+          async (boosted, steps) => {
+            const order = await sales.sale({ code: maya.code });
+            // Every streamer has five boosts, so most of these have none.
+            if (boosted) await sales.boost(order).catch(() => undefined);
+            const [sums, standing] = [await sales.sums(order), await sales.standing(order)];
+            const out: { id: string; cents: bigint; arrived: boolean }[] = [];
+            for (const step of steps) {
+              sales.later(1);
+              if ('goes' in step) {
+                const left = 2699n - out.reduce((sum, { cents }) => sum + cents, 0n);
+                const cents = (left * BigInt(step.goes)) / 100n;
+                if (cents === 0n) continue;
+                const status = step.arrives ? 'succeeded' : 'pending';
+                const { id } = await sales.refund(order, { cents, status });
+                out.push({ id, cents, arrived: step.arrives });
+              } else {
+                const [failed] = out.splice(step.fails, 1);
+                if (failed) await sales.sentBack(failed);
+              }
+              await sales.settle(order);
+              const there = out
+                .filter(({ arrived }) => arrived)
+                .reduce((sum, { cents }) => sum + cents, 0n);
+              const now = await sales.sums(order);
+              if (there === 2699n) {
+                expect((await sales.standing(order)).every((cents) => cents === 0)).toBe(true);
+                expect(now).toEqual({
+                  ...Object.fromEntries(Object.keys(sums).map((whose) => [whose, 0])),
+                  company_cost: -159,
+                });
+              } else {
+                expect(await sales.standing(order)).toEqual(standing);
+                expect({ company_cost: 0, ...now }).toEqual({ company_cost: 0, ...sums });
+              }
+            }
+          },
+        ),
+        { numRuns: 40 },
+      );
+    }, 60_000);
   });
 
   it('is off the list of what the ledger lacks as soon as it is posted, and not before', async () => {

@@ -206,6 +206,7 @@ export const FOUNDER_QUEUE_KINDS = [
   'reply_check',
   'email_unblock',
   'variant_harm',
+  'failed_refund',
 ] as const;
 
 export const founderQueueItems = pgTable('founder_queue_items', {

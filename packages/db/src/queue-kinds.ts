@@ -14,6 +14,8 @@ import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
 import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
 import type { TransactionalQueue } from './messages';
+import { followOrder } from './order-state';
+import { partEvidence, refundByHand, refundEvidence } from './refunds';
 import {
   closeReply,
   getReply,
@@ -354,6 +356,13 @@ const REVIEW_PATH = {
   not_working: "The game doesn't work",
   legal_rights: 'Legal rights',
   no_playtime: 'No playtime data after 48 hours',
+} as const;
+
+const REFUND_CAUSE = {
+  asked: 'The buyer asked for it',
+  paid_twice: 'They had paid for the game before',
+  fraud_warning: 'A card network called the card stolen',
+  other: 'Made by hand at Stripe',
 } as const;
 
 const IDENTITY_MATCH = {
@@ -776,6 +785,7 @@ export const QUEUE_KINDS = {
       total_cents: z.int().positive(),
     }),
     title: ({ cause }) => (cause === 'refund' ? 'Partial refund' : 'Partial dispute'),
+    detail: ({ sql }, stripeId) => partEvidence(sql, stripeId),
     show: (e) => [
       {
         heading: 'What arrived',
@@ -796,6 +806,69 @@ export const QUEUE_KINDS = {
         says: (e, format) =>
           `Every line of the order stays held and nothing is posted for the ${format.money(e.amount_cents)} until partial refunds are built. This records that you have seen it.`,
         reason: 'optional',
+      },
+    },
+  }),
+
+  /**
+   * A buyer's bank sent their refund back (5.5, Refund Policy 9.6). The sale stands and the buyer has
+   * the game again. An email has asked them how else to pay them back, and nothing happens by itself.
+   */
+  failed_refund: queueKind({
+    label: 'Failed refund',
+    subjects: ['refund'],
+    once: true,
+    evidence: z.strictObject({
+      order_id: uuid,
+      game: evidenceLine(80),
+      cause: z.enum(['asked', 'paid_twice', 'fraud_warning', 'other']),
+      amount_cents: z.int().positive(),
+      total_cents: z.int().positive(),
+      /** Why the bank could not accept it, in Stripe's word. */
+      why: evidenceLine(80).nullable(),
+      failed_at: z.iso.datetime({ offset: true }),
+    }),
+    title: ({ game }) => `${game}: the bank sent a refund back`,
+    detail: ({ sql }, refundId) => refundEvidence(sql, refundId),
+    show: (e) => [
+      {
+        heading: 'What happened',
+        text:
+          e.cause === 'fraud_warning'
+            ? 'The money is with us again. Whoever paid may not be the owner of the card, so nobody was written to. Pay it back only to somebody who shows that the card is theirs.'
+            : 'The money is with us again, and it is the buyer’s. We asked them by email how else we can pay them back, and they answer that email.',
+        rows: [
+          { label: 'Refund', value: { cents: e.amount_cents } },
+          { label: 'Of', value: { cents: e.total_cents } },
+          { label: 'Why it was made', value: { text: REFUND_CAUSE[e.cause] } },
+          ...(e.why ? [{ label: 'Why it came back', value: { text: namesLine([e.why]) } }] : []),
+          { label: 'Came back', value: { at: e.failed_at } },
+          { label: 'Order', value: { code: e.order_id } },
+        ],
+      },
+    ],
+    decisions: {
+      paid_back: {
+        label: 'Record as paid back',
+        done: 'Paid back another way',
+        says: (e, format) =>
+          `You have sent the buyer ${format.money(e.amount_cents)} some other way. ${
+            e.cause === 'paid_twice'
+              ? 'Their other payment and the game stay as they are.'
+              : `Once they have all of the ${format.money(e.total_cents)} back, the sale is taken back and ${e.game} leaves their library.`
+          }`,
+        reason: 'required',
+        apply: async ({ tx, subjectId, now }) => {
+          const { orderId } = await refundByHand(tx, subjectId, now);
+          await followOrder(tx, orderId, now);
+          return { order: orderId };
+        },
+      },
+      leave: {
+        label: 'Leave it',
+        done: 'Left as it is',
+        says: () => 'No money goes back, the sale stands and the buyer keeps the game.',
+        reason: 'required',
       },
     },
   }),

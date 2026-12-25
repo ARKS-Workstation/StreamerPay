@@ -90,6 +90,8 @@ export interface RefundFacts {
   status: string;
   /** Our own row in `refunds`, for a refund that we asked for. */
   refundId: string | null;
+  /** Why the bank could not accept it, in Stripe's word (`lost_or_stolen_card`); null otherwise. */
+  failure: string | null;
   createdAt: Date;
 }
 

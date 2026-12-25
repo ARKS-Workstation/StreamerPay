@@ -88,6 +88,18 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: `support_thread:${ORDER}`,
     evidence: { summary: 'Cannot find the download', order_id: ORDER, facts: [] },
   },
+  failed_refund: {
+    subject: `refund:${ORDER}`,
+    evidence: {
+      order_id: ORDER,
+      game: 'Horror',
+      cause: 'asked',
+      amount_cents: 2999,
+      total_cents: 2999,
+      why: 'lost_or_stolen_card',
+      failed_at: '2027-03-04T20:00:00.000Z',
+    },
+  },
   identity_check: {
     subject: `referral:${ORDER}`,
     evidence: { match: 'ip', held_cents: 381, facts: [] },
@@ -954,8 +966,11 @@ describe('the founder queue (plan 14.2, P36)', () => {
     it('counts what waits, what the rules decide next and what they decided', async () => {
       // Everything opened so far is decided, so the counts are this test's own.
       for (const item of (await openQueueItems(app, { limit: 1000 })).items) {
-        const [name = '', decision] =
-          Object.entries(QUEUE_KINDS[item.kind].decisions).find(([, { letter }]) => !letter) ?? [];
+        const offered = Object.entries(QUEUE_KINDS[item.kind].decisions).filter(
+          ([, { letter }]) => !letter,
+        );
+        // One that only closes the item, where there is one: not every subject here is real.
+        const [name = '', decision] = offered.find(([, { apply }]) => !apply) ?? offered[0] ?? [];
         await decideQueueItem(app, item.id, {
           founderId: ada,
           decision: name,
