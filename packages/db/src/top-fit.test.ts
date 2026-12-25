@@ -126,6 +126,9 @@ describe('a call with a founder', () => {
     expect(await due(6.99)).toEqual([]);
     expect(await due(7)).toEqual([old.id]);
     expect(await due(9)).toEqual([old.id, never.id, paused.id]);
+    const newest = await streamer();
+    expect(await due(9)).toEqual([newest.id, old.id, never.id, paused.id]);
+    await follow(newest.id, 10, later(9));
 
     // Without an answer the number stays, and it is asked for again the next day.
     await followersUnanswered(sql, old.id, later(9));
