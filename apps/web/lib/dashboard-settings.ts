@@ -26,6 +26,7 @@ const change = z.object({
     'shortcuts',
     'streamerSafe',
     'streamerSafeAuto',
+    'callOffer',
     // The kinds of email they get, and the pause of all of those (T32).
     ...PREFERENCE_CATEGORIES,
     'mailPaused',

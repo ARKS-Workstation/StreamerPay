@@ -65,7 +65,7 @@ const settling = (end: Date, now: Date): TwitchEventOutcome | null => {
 export async function recordListed(
   sql: postgres.Sql,
   stream: HelixStream,
-  about: { title: string; categoryId: string | null; at: Date },
+  about: { title: string; categoryId: string | null; at: Date; viewers?: number | null },
   now: Date,
 ): Promise<string> {
   const facts = await streamFacts(sql, stream.userId, { since: stream.startedAt, now });
@@ -73,7 +73,7 @@ export async function recordListed(
   const status = await streamListed(sql, {
     twitchUserId: stream.userId,
     stream,
-    seen: match && { title: about.title, match, at: about.at },
+    seen: match && { title: about.title, match, at: about.at, viewers: about.viewers ?? null },
     now,
   });
   if (!status) return 'not watched';

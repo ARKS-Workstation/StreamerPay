@@ -144,6 +144,10 @@ services:
       - key: ASSETS_ORIGIN
         type: SECRET
         scope: RUN_TIME
+      # Where creators book a call with a founder (docs/secrets.md); not a secret. Empty: no offer.
+      - key: FOUNDER_CALL_URL
+        type: SECRET
+        scope: RUN_TIME
       # Who runs the site (docs/secrets.md "Company settings"): the footer, About, Contact and the
       # legal texts. The first three are needed to start; the rest once the texts are final.
       - key: COMPANY_LEGAL_NAME

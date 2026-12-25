@@ -215,6 +215,8 @@ export interface SeenStream {
   title: string;
   match: StreamMatch;
   at: Date;
+  /** How many were watching, from a look that is made at a steady pace; missing from any other. */
+  viewers?: number | null;
 }
 
 /** Why a stream counts as ours, in `streams.evidence`: each reason once, with its first time. */
@@ -299,16 +301,19 @@ async function recordStream(
   // names no game, so the one played before it stays.
   const [newer, older] = !row || own.asOf >= row.asOf ? [own, row] : [row, own];
   const evidence = withReasons(row?.evidence ?? {}, seen);
+  const viewers = seen.viewers ?? null;
   await tx`
     INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, game_id,
-                         title, started_at, evidence, refreshed_at)
+                         title, started_at, evidence, refreshed_at, viewers_seen, viewer_looks)
     VALUES (${given.creatorId}, 'twitch', ${given.twitchUserId}, ${stream.id},
             (SELECT id FROM games WHERE slug = ${newer.game ?? older?.game ?? null}),
             ${newer.title}, ${stream.startedAt}, ${tx.json(evidence as postgres.JSONValue)},
-            ${newer.asOf})
+            ${newer.asOf}, ${viewers ?? 0}, ${viewers === null ? 0 : 1})
     ON CONFLICT (platform, platform_stream_id) DO UPDATE
       SET game_id = EXCLUDED.game_id, title = EXCLUDED.title, evidence = EXCLUDED.evidence,
-          refreshed_at = EXCLUDED.refreshed_at
+          refreshed_at = EXCLUDED.refreshed_at,
+          viewers_seen = streams.viewers_seen + EXCLUDED.viewers_seen,
+          viewer_looks = streams.viewer_looks + EXCLUDED.viewer_looks
   `;
 }
 

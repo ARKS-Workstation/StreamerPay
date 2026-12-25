@@ -47,6 +47,8 @@ export interface YouTubeChannelUploads extends YouTubeChannel {
   createdAt: Date | null;
   /** Null when YouTube names none. */
   uploads: string | null;
+  /** How many are subscribed, to three digits, as YouTube says it; null when the channel hides it. */
+  subscribers: number | null;
 }
 
 /** An entry of a channel's uploads: enough to tell whether the video is worth a look. */
@@ -328,19 +330,25 @@ export function youTubeApi(settings: YouTubeSettings): YouTubeApi {
       const found: YouTubeChannelUploads[] = [];
       for (const lot of lots(ids)) {
         const query = {
-          part: 'snippet,contentDetails',
+          part: 'snippet,contentDetails,statistics',
           fields:
             `items(id,snippet(publishedAt,${CHANNEL_FACE}),` +
-            'contentDetails/relatedPlaylists/uploads)',
+            'contentDetails/relatedPlaylists/uploads,' +
+            'statistics(subscriberCount,hiddenSubscriberCount))',
           id: lot.join(','),
           maxResults: String(ITEMS_A_CALL),
         };
         for (const item of await list('channels', query, 'channel', options)) {
           const channel = toChannel(fields(item));
-          const { snippet, contentDetails } = fields(item);
+          const { snippet, contentDetails, statistics } = fields(item);
           const createdAt = time(fields(snippet).publishedAt);
           const uploads = text(fields(fields(contentDetails).relatedPlaylists).uploads);
-          if (channel && lot.includes(channel.id)) found.push({ ...channel, createdAt, uploads });
+          const { subscriberCount, hiddenSubscriberCount } = fields(statistics);
+          const number = /^\d{1,12}$/.exec(text(subscriberCount) ?? '');
+          const subscribers = number && hiddenSubscriberCount !== true ? Number(number[0]) : null;
+          if (channel && lot.includes(channel.id)) {
+            found.push({ ...channel, createdAt, uploads, subscribers });
+          }
         }
       }
       return found;

@@ -142,6 +142,8 @@ export { DOWNLOADS_PER_LICENCE } from './rate-limits';
 export { FULL_TIER } from './creator-tiers';
 export { LINK_EVIDENCE } from './link-evidence';
 export { PLAY_EVIDENCE } from './play-evidence';
+export { TOP_FIT } from './top-fit';
+export { founderCallEnvironmentSchema, type FounderCallEnvironment } from './environment';
 export { TWITCH_PLAYER_ORIGIN } from './environment';
 export { CREATOR_PAGE_VIDEOS } from './storefront';
 export { CHAT_REPLY_LIMIT, CHAT_REPLY_SECONDS } from './chat';

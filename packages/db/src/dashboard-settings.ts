@@ -8,6 +8,8 @@ export interface DashboardSettings {
   streamerSafe: boolean;
   /** It turns itself on when we see them go live (0044). */
   streamerSafeAuto: boolean;
+  /** A call with a founder may be offered to them (0150): off once they have closed the offer. */
+  callOffer: boolean;
 }
 
 /** The settings of a creator who has changed none. */
@@ -15,19 +17,22 @@ export const DASHBOARD_DEFAULTS: Readonly<DashboardSettings> = {
   shortcuts: true,
   streamerSafe: false,
   streamerSafeAuto: true,
+  callOffer: true,
 };
 
 const COLUMN = {
   shortcuts: 'shortcuts',
   streamerSafe: 'streamer_safe',
   streamerSafeAuto: 'streamer_safe_auto',
+  callOffer: 'call_offer',
 } as const satisfies Record<keyof DashboardSettings, string>;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
 export async function dashboardSettings(sql: Sql, creatorId: string): Promise<DashboardSettings> {
   const [row] = await sql<DashboardSettings[]>`
-    SELECT shortcuts, streamer_safe AS "streamerSafe", streamer_safe_auto AS "streamerSafeAuto"
+    SELECT shortcuts, streamer_safe AS "streamerSafe", streamer_safe_auto AS "streamerSafeAuto",
+      call_offer AS "callOffer"
     FROM dashboard_settings WHERE creator_id = ${creatorId}
   `;
   return row ? { ...row } : { ...DASHBOARD_DEFAULTS };
