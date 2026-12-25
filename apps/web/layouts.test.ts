@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { createSessionStore, migrate, type SessionStore, type SwitchReader } from '@sp/db';
+import { LIBRARY_PATH } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { createElement } from 'react';
@@ -31,8 +32,11 @@ describe('layout navigation (design 5.2, 7.3, plan 14.2)', () => {
       ['Games', '/#games'],
       ['For streamers', '/join'],
       ['Help', '/help'],
+      ['Library', LIBRARY_PATH],
     ]);
     expect(publicNav({ creator: true })[1]).toEqual({ href: '/dashboard', label: 'Dashboard' });
+    // A sign-in needs its own page policy, which only a new document gets.
+    expect(publicNav({ creator: false }).filter(({ fresh }) => fresh)).toHaveLength(1);
   });
 
   it('lists the dashboard and console sections in the design’s order', () => {

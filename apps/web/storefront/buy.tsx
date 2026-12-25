@@ -31,11 +31,12 @@ interface BuyProps {
 
 /**
  * The Buy button (design 7.2) and what the game needs. Whoever bought the game has it in their
- * library and is not sold it twice (AT-27); a free copy says so and stands in nobody's way. The
- * button has the price in it, so a press only changes its colour: a price never moves (6.3).
+ * library and is not sold it twice (AT-27), and where we ended that copy, the library says so. A free
+ * copy says so here and stands in nobody's way. The button has the price in it, so a press only
+ * changes its colour: a price never moves (6.3).
  */
 export function Buy({ slug, toPay, offer: { state, copy }, links }: BuyProps) {
-  if (copy === 'bought') return <InLibrary links={links} />;
+  if (copy === 'bought' || copy === 'ended') return <InLibrary links={links} />;
   const label = `Buy for ${toPay}`;
   return (
     <div className={styles.buyAction} data-buy={state}>

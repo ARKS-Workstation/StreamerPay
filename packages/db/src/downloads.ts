@@ -48,7 +48,7 @@ export type DownloadResult =
   | { status: 'no_licence' }
   /** Refunded, lost to a dispute, or withdrawn. */
   | { status: 'ended' }
-  /** On hold while its payment is disputed. */
+  /** On hold: its payment is disputed, or a founder paused it. */
   | { status: 'suspended' }
   /** A licence of this kind does not get this channel. */
   | { status: 'wrong_kind' }

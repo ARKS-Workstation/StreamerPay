@@ -3,6 +3,7 @@ import {
   ACTIVATE_PATH,
   fromOwnPage,
   JOIN_PATH,
+  LIBRARY_PATH,
   loadKeyrings,
   NEW_ADDRESS_PATH,
   readCreatorCode,
@@ -51,6 +52,7 @@ export const DASHBOARD_PATH = '/dashboard';
 /** The pages that ask for a sign-in of their own, and where each of them is. */
 export const RETURN_PATH: Record<SignInReturn, string> = {
   activate: ACTIVATE_PATH,
+  library: LIBRARY_PATH,
   new_address: NEW_ADDRESS_PATH,
   support: CONTACT_PATH,
 };

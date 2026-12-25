@@ -324,10 +324,16 @@ describe('the Buy button (design 7.2)', () => {
     expect(hero).not.toContain('Have a creator code?');
     // There is nothing to buy, so nothing follows them down the page.
     expect(bar).toBeNull();
-    // Not even while the sales are paused.
-    const paused = await parts({ offer: { state: 'paused', copy: 'bought' } });
-    expect(text(paused.hero)).toContain('In your library');
-    expect(text(paused.hero)).not.toContain('Sales are paused');
+    // Not even while the sales are paused, and not where we ended their copy: the library says so.
+    for (const offer of [
+      { state: 'paused', copy: 'bought' },
+      { state: 'open', copy: 'ended' },
+    ] as const) {
+      const other = await parts({ offer });
+      expect(text(other.hero)).toContain('In your library');
+      expect(other.html).not.toContain('/checkout/');
+      expect(text(other.hero)).not.toContain('Sales are paused');
+    }
   });
 
   it('still sells the game to whoever has a free copy, and says that they have it', async () => {

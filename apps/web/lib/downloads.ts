@@ -55,7 +55,7 @@ type Refused = Exclude<DownloadResult['status'], 'given' | 'rate_limited'>;
 const REFUSED: Record<Refused, [status: number, code: string, message: string]> = {
   no_licence: [403, 'no_licence', 'This game isn’t in your library.'],
   ended: [403, 'licence_ended', 'This copy has ended, so you can’t download it any more.'],
-  suspended: [403, 'licence_suspended', 'This copy is on hold while its payment is disputed.'],
+  suspended: [403, 'licence_suspended', 'This copy is on hold. Reload the page to see why.'],
   wrong_kind: [403, 'wrong_licence_kind', 'This copy doesn’t come with these builds.'],
   no_release: [404, 'release_not_found', 'There’s nothing to download here yet.'],
 };

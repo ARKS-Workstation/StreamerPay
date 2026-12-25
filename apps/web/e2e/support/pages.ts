@@ -149,10 +149,15 @@ export interface PageState {
   emailSignIn?: EmailSignInStep;
   /** With the card of what this creator has unlocked: everything, or their invites alone. */
   unlocks?: 'all' | 'invites';
-  /** Signed in as a buyer whose order for the horror game stands like this. */
-  order?: 'created' | 'paid' | 'expired';
+  /**
+   * Signed in as a buyer whose order for the horror game stands like this; `ended` when we ended the
+   * licence that came with it.
+   */
+  order?: 'created' | 'paid' | 'expired' | 'ended';
   /** Seen after so many seconds, which the page's own clock jumps over. */
   afterSeconds?: number;
+  /** Signed in as somebody with a game of every kind in their library. */
+  library?: boolean;
   /** With a build of the horror game to download, for both systems. */
   builds?: boolean;
 }
@@ -302,6 +307,13 @@ export const PAGES: readonly PageState[] = [
     creator: 'told',
     until: '[data-checkout-step="owned"]',
   },
+  // And somebody who had, until we ended the licence (Game Licence 14).
+  {
+    name: 'checkout-ended',
+    ...CHECKOUT,
+    order: 'ended',
+    until: '[data-checkout-step="ended"]',
+  },
   // The last step: as it opens; with the box for the EU and the UK, and without its tick; and
   // after a card was refused on Stripe's page.
   { name: 'checkout-summary', ...SUMMARY },
@@ -330,6 +342,19 @@ export const PAGES: readonly PageState[] = [
   },
   { name: 'thank-you', ...THANK_YOU, order: 'paid', builds: true },
   { name: 'thank-you-expired', ...THANK_YOU, order: 'expired' },
+  // The library (7.2, 7.3): signing in to it, before the first game, and with one that can be
+  // played, one on hold and one that was refunded; its devices, and taking one off.
+  { name: 'library-sign-in', path: '/library' },
+  { name: 'library-empty', path: '/library', buyer: true },
+  { name: 'library', path: '/library', library: true, builds: true },
+  { name: 'library-devices', path: '/library/devices', library: true },
+  {
+    name: 'library-devices-remove',
+    path: '/library/devices',
+    library: true,
+    opens: 'Remove Office PC',
+    firstScreen: true,
+  },
   { name: 'dashboard-home', path: '/dashboard', creator: 'agreed', mask: UNLOCK_DAYS },
   // The card of a milestone, alone and with others (6.2, 7.2).
   {
@@ -1019,14 +1044,55 @@ async function ordered(status: NonNullable<PageState['order']>): Promise<string>
     const { id } = await account(`leo.${status}@example.com`);
     const [earlier] = await sql`SELECT 1 FROM orders WHERE buyer_user_id = ${id}`;
     if (earlier) return id;
-    const withdrawal = { consentedAt: new Date(), version: '0.1.0-draft' };
-    const { orderId } = await seedOrder(sql, { status, buyer: { userId: id }, withdrawal });
+    const order = {
+      status: status === 'ended' ? 'paid' : status,
+      withdrawal: { consentedAt: new Date(), version: '0.1.0-draft' },
+    } as const;
+    const { orderId } = await seedOrder(sql, { ...order, buyer: { userId: id } });
+    if (status === 'ended') {
+      await sql`
+        UPDATE entitlements SET status = 'revoked', stopped = 'ended', revoked_at = now()
+        WHERE order_id = ${orderId}
+      `;
+    }
     // It is confirmed by Stripe alone, which has no such page.
     await sql`
       UPDATE orders SET stripe_checkout_session_id = NULL WHERE id = ${orderId} AND status = 'created'
     `;
     return id;
   });
+}
+
+/**
+ * Somebody who bought all three games: one is on two devices, the payment of one is in dispute, and
+ * one was refunded.
+ */
+async function collector(): Promise<string> {
+  const { id, made } = await account('iris.plays@example.com');
+  if (!made) return id;
+  const buyer = { userId: id };
+  await withAdmin(async (sql) => {
+    const { entitlementId } = await seedOrder(sql, { buyer, at: new Date('2025-09-02T10:00:00Z') });
+    await seedOrder(sql, {
+      ...{ buyer, game: 'cozy', status: 'disputed' },
+      at: new Date('2025-09-04T10:00:00Z'),
+    });
+    await seedOrder(sql, {
+      ...{ buyer, game: 'szr', status: 'refunded' },
+      at: new Date('2025-09-08T10:00:00Z'),
+    });
+    await sql`
+      INSERT INTO devices (entitlement_id, user_id, game_id, install_id, platform, device_name,
+                           first_seen, last_seen)
+      SELECT e.id, e.user_id, e.game_id, gen_random_uuid(), device.platform, device.name,
+             timestamptz '2025-09-02 12:00Z', device.seen
+      FROM entitlements e,
+           (VALUES ('Office PC', 'windows', timestamptz '2025-09-12 18:00Z'),
+                   ('MacBook', 'macos', timestamptz '2025-09-10 18:00Z')) AS device (name, platform, seen)
+      WHERE e.id = ${entitlementId}
+    `;
+  });
+  return id;
 }
 
 /** A game that somebody bought, long enough ago for its money to be settled. */
@@ -1299,6 +1365,7 @@ const asker = () => supportBuyer('maya.asks@example.com', '0199097a-9d80-7c3e-8f
 let buyerId = '';
 /** Buyers of the horror game, by how their order stands. */
 const orderers = new Map<NonNullable<PageState['order']>, string>();
+let collectorId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
@@ -1369,9 +1436,10 @@ export async function preparePages(): Promise<void> {
   creators.set('referred', await cameThroughInvite());
   await boughtGame(creators.get('told') ?? '');
   buyerId = (await account(BUYER)).id;
-  for (const status of ['created', 'paid', 'expired'] as const) {
+  for (const status of ['created', 'paid', 'expired', 'ended'] as const) {
     orderers.set(status, await ordered(status));
   }
+  collectorId = await collector();
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -1471,13 +1539,15 @@ async function openInState(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : state.buyer || state.order || state.asks
+      : state.buyer || state.order || state.library || state.asks
         ? {
             userId: state.asks
               ? (await asker()).userId
               : state.order
                 ? orderers.get(state.order)
-                : buyerId,
+                : state.library
+                  ? collectorId
+                  : buyerId,
             method: 'email_code' as const,
           }
         : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
