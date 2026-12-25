@@ -21,6 +21,8 @@ import {
   releaseToolEnvironmentSchema,
   serviceEnvironmentSchema,
   snapshot,
+  stripeEnvironmentSchema,
+  stripeWebhookEnvironmentSchema,
   terms,
   twitchMonitoringEnvironmentSchema,
   twitchWebhookEnvironmentSchema,
@@ -448,6 +450,69 @@ describe('Twitch monitoring settings (plan 10.1)', () => {
       expect(problem).toMatch(/^TWITCH_EVENTSUB_SECRET is malformed: 32 to 100 ASCII/);
       expect(problem).not.toContain(value);
     }
+  });
+});
+
+describe('Stripe settings (plan 3.1, 6.1)', () => {
+  // Made up here, so that no key-like text stands in the repository.
+  const key = (kind: 'sk' | 'rk', mode: 'test' | 'live') => [kind, mode, 'a1'.repeat(12)].join('_');
+  const problems = (source: Record<string, string>) => {
+    try {
+      loadEnvironment(stripeEnvironmentSchema, source);
+      return [];
+    } catch (error) {
+      return (error as EnvironmentError).problems;
+    }
+  };
+
+  it('is optional everywhere, since the store opens after the site', () => {
+    for (const APP_ENV of ['development', 'test', 'staging', 'production']) {
+      expect(problems({ APP_ENV })).toEqual([]);
+      expect(problems({ APP_ENV, STRIPE_SECRET_KEY: '' })).toEqual([]);
+    }
+    expect(loadEnvironment(stripeWebhookEnvironmentSchema, {})).toEqual({});
+  });
+
+  it('takes a live key in production and a test key everywhere else', () => {
+    for (const kind of ['sk', 'rk'] as const) {
+      const [test, live] = [key(kind, 'test'), key(kind, 'live')];
+      expect(problems({ APP_ENV: 'production', STRIPE_SECRET_KEY: live })).toEqual([]);
+      expect(problems({ APP_ENV: 'production', STRIPE_SECRET_KEY: test })).toEqual([
+        'STRIPE_SECRET_KEY is malformed: a test key, which takes no money',
+      ]);
+      for (const APP_ENV of ['development', 'test', 'staging']) {
+        expect(problems({ APP_ENV, STRIPE_SECRET_KEY: test })).toEqual([]);
+        expect(problems({ APP_ENV, STRIPE_SECRET_KEY: live })).toEqual([
+          'STRIPE_SECRET_KEY is malformed: a live key, which charges real cards',
+        ]);
+      }
+    }
+  });
+
+  it('refuses the stand-in in production, and anything that is no key', () => {
+    const STRIPE_API_ORIGIN = 'http://127.0.0.1:3755';
+    expect(problems({ APP_ENV: 'test', STRIPE_API_ORIGIN })).toEqual([]);
+    expect(problems({ APP_ENV: 'production', STRIPE_API_ORIGIN })).toEqual([
+      'STRIPE_API_ORIGIN is malformed: not allowed in production',
+    ]);
+    // A publishable key and a webhook secret are the usual mix-ups. No message repeats the value.
+    for (const value of [`pk_test_${'a'.repeat(24)}`, `whsec_${'a'.repeat(24)}`, 'sk_test_short']) {
+      const [problem, ...rest] = problems({ APP_ENV: 'staging', STRIPE_SECRET_KEY: value });
+      expect(rest).toEqual([]);
+      expect(problem).toBe('STRIPE_SECRET_KEY is malformed: a Stripe secret or restricted key');
+    }
+  });
+
+  it('knows the secret of our endpoint by its form', () => {
+    const secret = `whsec_${'b2'.repeat(12)}`;
+    expect(
+      loadEnvironment(stripeWebhookEnvironmentSchema, { STRIPE_WEBHOOK_SECRET: secret }),
+    ).toEqual({ STRIPE_WEBHOOK_SECRET: secret });
+    expect(() =>
+      loadEnvironment(stripeWebhookEnvironmentSchema, { STRIPE_WEBHOOK_SECRET: key('sk', 'test') }),
+    ).toThrow(
+      /^Missing or malformed .*\n- STRIPE_WEBHOOK_SECRET is malformed: the signing secret of/,
+    );
   });
 });
 

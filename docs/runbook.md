@@ -65,8 +65,8 @@ sequence, since games refuse a lower one: never delete or re-sign an old manifes
   unsubscribe links in sent email stop working (docs/secrets.md).
 - **Provider keys** (Resend, Stripe, Turnstile, Sentry): create the new key at the provider, set it
   in App Platform, deploy, then revoke the old key.
-- **`RESEND_WEBHOOK_SECRET`**: rotate in Resend, set the new value, deploy at once; deliveries in
-  between are retried by Resend.
+- **`RESEND_WEBHOOK_SECRET`**, **`STRIPE_WEBHOOK_SECRET`**: rotate it there (let Stripe keep the
+  old one for 24 hours), set the new value, deploy at once; both send refused deliveries again.
 - **`TWITCH_EVENTSUB_SECRET`**, **`YOUTUBE_WEBSUB_SECRET`**: set a new value on the api and the
   worker, deploy; the worker makes every subscription again.
 - **Database logins**: reset the password with `doctl databases user reset`, set the new URL as the

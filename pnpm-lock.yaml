@@ -288,6 +288,9 @@ importers:
       '@sp/config':
         specifier: workspace:*
         version: link:../config
+      '@sp/ledger':
+        specifier: workspace:*
+        version: link:../ledger
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -361,6 +364,9 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
+      stripe:
+        specifier: 23.4.0
+        version: 23.4.0(@types/node@22.20.7)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -4339,6 +4345,15 @@ packages:
     resolution: {integrity: sha512-yDPMNjp4WyfYBkHnjIRLfca1i6KMyGCtsVgoKe/z1+6vukgaENdgGBZt+ZmKPc4gavvEZ5OgHfHdrazhgNyG7w==}
     engines: {node: '>=12'}
 
+  stripe@23.4.0:
+    resolution: {integrity: sha512-9TCSxe0M1pQheiq1CwF0at7AOLZn3FWQma5KOk3k239jNZRMbknTsMeNPQO2xCxXEzDAoYn9LNznScfroZq91A==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@types/node': '>=20'
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
+
   stubborn-fs@2.0.0:
     resolution: {integrity: sha512-Y0AvSwDw8y+nlSNFXMm2g6L51rBGdAQT20J3YSOqxC53Lo3bjWRtr2BKcfYoAf352WYpsZSTURrA0tqhfgudPA==}
 
@@ -8248,6 +8263,10 @@ snapshots:
   strip-ansi@7.2.0:
     dependencies:
       ansi-regex: 6.6.0
+
+  stripe@23.4.0(@types/node@22.20.7):
+    optionalDependencies:
+      '@types/node': 22.20.7
 
   stubborn-fs@2.0.0:
     dependencies:

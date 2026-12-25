@@ -9,6 +9,7 @@ import {
   ourHosts,
   publicOrigin,
   serviceEnvironmentSchema,
+  stripeEnvironmentSchema,
   terms,
   twitchMonitoringEnvironmentSchema,
   youTubeMonitoringEnvironmentSchema,
@@ -51,6 +52,7 @@ import { replyDraftJob } from './reply-draft';
 import { resendEventJob } from './resend';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
+import { stripeJobs } from './stripe';
 import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
 import { twitchJobs } from './twitch';
 import { watchdogJob } from './watchdog';
@@ -66,6 +68,7 @@ const claudeEnv = loadEnvironment(claudeEnvironmentSchema);
 const backupEnv = loadEnvironment(serviceEnvironmentSchema.extend(backupEnvironmentSchema.shape));
 const twitchEnv = loadEnvironment(twitchMonitoringEnvironmentSchema);
 const youTubeEnv = loadEnvironment(youTubeMonitoringEnvironmentSchema);
+const stripeEnv = loadEnvironment(stripeEnvironmentSchema);
 // The weekly dump needs its own direct connection and the backups target; staging and production
 // must have both (plan 3.9).
 const backupTarget = backupStorage(backupEnv);
@@ -177,6 +180,7 @@ await registerJobs(
       ...{ env: youTubeEnv, origin, sql, boss, alerter, log },
       ourHosts: ourHosts(backupEnv),
     }),
+    ...stripeJobs({ env: stripeEnv, origin, alerter, log }),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),

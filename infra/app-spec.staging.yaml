@@ -136,6 +136,10 @@ services:
       - key: ANTHROPIC_API_KEY
         type: SECRET
         scope: RUN_TIME
+      # Opening a payment page (plan 6.1). A test key; empty until the store opens.
+      - key: STRIPE_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
       # The public assets bucket's CDN address (docs/secrets.md); not a secret, set with the bucket.
       - key: ASSETS_ORIGIN
         type: SECRET
@@ -235,6 +239,10 @@ services:
       - key: YOUTUBE_WEBSUB_SECRET
         type: SECRET
         scope: RUN_TIME
+      # Stripe signs its events with it (plan 3.3). Empty until the store opens: no events are taken.
+      - key: STRIPE_WEBHOOK_SECRET
+        type: SECRET
+        scope: RUN_TIME
       # Download URLs for the games (plan 6.5, 8.2). The key can only read.
       - key: SPACES_ENDPOINT
         value: https://ams3.digitaloceanspaces.com
@@ -304,6 +312,10 @@ workers:
         scope: RUN_TIME
       # Sorting replies (plan 11.3). Empty: every reply waits for a founder.
       - key: ANTHROPIC_API_KEY
+        type: SECRET
+        scope: RUN_TIME
+      # Asking Stripe how a payment stands (plan 5, 6.4): the same key as the web app's.
+      - key: STRIPE_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
       - key: COMPANY_LEGAL_NAME

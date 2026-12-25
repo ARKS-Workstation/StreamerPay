@@ -20,6 +20,7 @@
   "dependencies": {
     "@sp/api-contract": "workspace:*",
     "@sp/config": "workspace:*",
+    "@sp/ledger": "workspace:*",
     "pino": "10.4.0",
     "typebox": "1.4.8"
   }

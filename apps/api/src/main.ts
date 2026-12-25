@@ -5,6 +5,7 @@ import {
   licenceEnvironmentSchema,
   loadEnvironment,
   publicOrigin,
+  stripeWebhookEnvironmentSchema,
   twitchWebhookEnvironmentSchema,
   youTubeWebhookEnvironmentSchema,
 } from '@sp/config';
@@ -16,6 +17,8 @@ import {
   postgresSsl,
   RESEND_EVENT_JOB,
   RESEND_EVENT_POLICY,
+  STRIPE_EVENT_JOB,
+  STRIPE_EVENT_POLICY,
   TWITCH_EVENT_JOB,
   TWITCH_EVENT_POLICY,
   YOUTUBE_NOTICE_JOB,
@@ -39,6 +42,7 @@ import { currentEula } from './game/eula';
 import { startJobQueue } from './queue';
 import { resendWebhook } from './resend-webhook';
 import { buildServer } from './server';
+import { stripeWebhook } from './stripe-webhook';
 import { twitchWebhook } from './twitch-webhook';
 import { youTubeWebhook } from './youtube-webhook';
 
@@ -65,6 +69,8 @@ if (env.RESEND_WEBHOOK_SECRET && !isSvixSecret(env.RESEND_WEBHOOK_SECRET)) {
 // 10.1, 10.2).
 const { TWITCH_EVENTSUB_SECRET: twitchSecret } = loadEnvironment(twitchWebhookEnvironmentSchema);
 const { YOUTUBE_WEBSUB_SECRET: youTubeSecret } = loadEnvironment(youTubeWebhookEnvironmentSchema);
+// Stripe's exists once the owners have an account there (M2.0); until then nothing is sold.
+const { STRIPE_WEBHOOK_SECRET: stripeSecret } = loadEnvironment(stripeWebhookEnvironmentSchema);
 
 const keyrings = loadKeyrings();
 const licenceKeys = loadLicenceKeys(loadEnvironment(licenceEnvironmentSchema));
@@ -91,6 +97,7 @@ const queue = await startJobQueue(
     { name: RESEND_EVENT_JOB, policy: pgBossPolicy(RESEND_EVENT_POLICY) },
     { name: TWITCH_EVENT_JOB, policy: pgBossPolicy(TWITCH_EVENT_POLICY) },
     { name: YOUTUBE_NOTICE_JOB, policy: pgBossPolicy(YOUTUBE_NOTICE_POLICY) },
+    { name: STRIPE_EVENT_JOB, policy: pgBossPolicy(STRIPE_EVENT_POLICY) },
   ],
   {
     ...(env.DATABASE_CA_CERT ? { ca: env.DATABASE_CA_CERT } : {}),
@@ -114,6 +121,7 @@ const app = buildServer({
     if (resendSecret) resendWebhook({ sql, queue, secret: resendSecret })(scope);
     if (twitchSecret) twitchWebhook({ sql, queue, secret: twitchSecret })(scope);
     if (youTubeSecret) youTubeWebhook({ sql, queue, secret: youTubeSecret })(scope);
+    if (stripeSecret) stripeWebhook({ sql, queue, secret: stripeSecret })(scope);
   },
   publicOrigin: publicOrigin(env),
   chat: chatCommands({ sql, publicOrigin: publicOrigin(env) }),
@@ -138,6 +146,10 @@ if (licenceKeys) {
   if (!crashLogs) app.log.warn('CRASH_LOGS_ACCESS_KEY_ID is not set: games keep their crash logs');
 } else {
   app.log.warn('LICENCE_SIGNING_KEY is not set: the game API is off (docs/key-ceremony.md)');
+}
+
+if (!stripeSecret) {
+  app.log.warn('STRIPE_WEBHOOK_SECRET is not set: no payment is heard of (docs/secrets.md)');
 }
 
 const shutdown = async () => {

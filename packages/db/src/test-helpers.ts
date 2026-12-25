@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { snapshot } from '@sp/config';
+import { newOrderSnapshot, orderSnapshotJson } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, type TestDatabase, useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
 import { beforeAll } from 'vitest';
@@ -171,12 +173,29 @@ export async function seedPaidOrder(
   const [game] = await sql<{ id: string; publisher_id: string }[]>`
     SELECT id, publisher_id FROM games WHERE slug = 'horror'
   `;
+  const [used] = await sql<{ code: string }[]>`
+    SELECT code FROM creator_codes WHERE id = ${streamer.codeId}
+  `;
+  const placed = newOrderSnapshot({
+    terms: snapshot('horror'),
+    code: {
+      id: streamer.codeId,
+      code: used?.code ?? '',
+      creatorId: streamer.creatorId,
+      source: 'link',
+    },
+    trackingTag: null,
+    referrerCreatorId: referred ? streamer.referrerId : null,
+    legal: { buyerTerms: '1.0', refundPolicy: '1.0', gameLicence: '1.0' },
+    withdrawal: null,
+  });
   const [order] = await sql<{ id: string }[]>`
     INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, status,
       list_price_cents, discount_cents, price_cents, snapshot, tax_cents, total_cents, fee_cents,
       n_cents, attribution, paid_at)
     VALUES (${buyer?.id ?? ''}, ${game?.id ?? ''}, ${streamer.codeId}, 'link', 'paid', 2999, 300, 2699,
-      ${sql.json({})}, 0, ${totalCents}, 159, ${totalCents - 159}, ${attribution}, now())
+      ${sql.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)}, 0, ${totalCents}, 159,
+      ${totalCents - 159}, ${attribution}, now())
     RETURNING id
   `;
   return { ...streamer, orderId: order?.id ?? '', publisherId: game?.publisher_id ?? '' };

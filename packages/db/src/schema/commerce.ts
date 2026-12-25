@@ -142,6 +142,9 @@ export const orders = pgTable('orders', {
   priceCents: cents('price_cents').notNull(),
   taxCents: cents('tax_cents'),
   totalCents: cents('total_cents'),
+  /** What the tax was based on; the state only where one decides it (0110). */
+  taxCountry: text('tax_country'),
+  taxState: text('tax_state'),
   feeCents: cents('fee_cents'),
   nCents: cents('n_cents'),
   feeExchangeRate: numeric('fee_exchange_rate', { precision: 20, scale: 10 }),
@@ -155,12 +158,21 @@ export const orders = pgTable('orders', {
   cardFingerprint: text('card_fingerprint'),
   ipHmac: text('ip_hmac'),
   ipKeyVersion: smallint('ip_key_version'),
+  /** The same address under the other keys we still had, for matching earlier sightings (0110). */
+  ipHmacEarlier: text('ip_hmac_earlier')
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  ipCountry: text('ip_country'),
+  /** `deviceHash` of the device's ID, never the ID. */
   deviceId: text('device_id'),
   withdrawalConsentAt: at('withdrawal_consent_at'),
   attribution: text('attribution', {
     enum: ['credited', 'self_purchase', 'no_code', 'free_copy'],
   }),
   snapshot: jsonb('snapshot').notNull(),
+  /** How often Stripe's news were applied to it (0110). */
+  syncSeq: integer('sync_seq').notNull().default(0),
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),
@@ -191,7 +203,9 @@ export const refunds = pgTable('refunds', {
   stripeRefundId: text('stripe_refund_id'),
   amountCents: cents('amount_cents').notNull(),
   taxCents: cents('tax_cents'),
-  path: text('path', { enum: ['self_serve', 'review', 'auto_approved', 'external'] }).notNull(),
+  path: text('path', {
+    enum: ['self_serve', 'review', 'auto_approved', 'automatic', 'external'],
+  }).notNull(),
   status: text('status', {
     enum: ['requested', 'pending', 'succeeded', 'failed', 'canceled', 'declined'],
   })

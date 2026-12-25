@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Drizzle schema, SQL migrations, triggers, definer functions and seed data (plan 3.5, 4).",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

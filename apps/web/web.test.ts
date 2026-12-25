@@ -212,6 +212,14 @@ describe('web start-up checks (instrumentation)', () => {
     );
   });
 
+  it('starts without a Stripe key, and in production stops on one that takes no money', () => {
+    const key = (mode: 'test' | 'live') => ['sk', mode, 'a1'.repeat(12)].join('_');
+    expect(() => checkWebStartup({ ...complete, STRIPE_SECRET_KEY: key('live') })).not.toThrow();
+    expect(() => checkWebStartup({ ...complete, STRIPE_SECRET_KEY: key('test') })).toThrow(
+      /STRIPE_SECRET_KEY is malformed: a test key/,
+    );
+  });
+
   it('stops the server on a malformed key, naming it but never its value', () => {
     const error = (() => {
       try {

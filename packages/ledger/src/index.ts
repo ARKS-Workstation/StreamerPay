@@ -17,3 +17,4 @@ export {
   type LedgerLine,
   type SplitRates,
 } from './allocation';
+export { beforeExchange, decimalRatio } from './exchange';

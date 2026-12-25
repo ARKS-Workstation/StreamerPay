@@ -29,3 +29,5 @@ export {
   type SignedNotice,
 } from './youtube-websub';
 export { YouTubeStandIn, type HostedChannel, type HostedVideo } from './youtube-stand-in';
+export { StripeStandIn, type NewDispute, type Payment, type SignedEvent } from './stripe-stand-in';
+export type { Fee, StandInCard } from './stripe-objects';

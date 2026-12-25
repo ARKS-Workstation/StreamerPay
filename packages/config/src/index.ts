@@ -149,3 +149,8 @@ export { CRASH_UPLOAD_MINUTES } from './game-api';
 export { crashLogsEnvironmentSchema, type CrashLogsEnvironment } from './environment';
 export { DISPUTE_HOLD, NOTICE_DAYS } from './notices';
 export { FRESH_SIGN_IN_SECONDS } from './sessions';
+export {
+  stripeEnvironmentSchema,
+  stripeWebhookEnvironmentSchema,
+  type StripeEnvironment,
+} from './environment';

@@ -611,6 +611,49 @@ export const turnstileEnvironmentSchema = z
 
 export type TurnstileEnvironment = z.infer<typeof turnstileEnvironmentSchema>;
 
+/**
+ * Stripe (plan 3.1, 3.3, 6.1): the secret key, or a restricted one, of the owners' account, for the web
+ * app, which opens a payment page, and the worker, which asks how a payment stands. Optional
+ * everywhere: the store opens after the site does (M2.0, LG.8), and until then its pages say so.
+ * Production takes a live key only, since a payment with a test key costs nothing and would give the
+ * game away; everywhere else a live key is refused, since a try-out would charge somebody's card.
+ * `STRIPE_API_ORIGIN` points at the stand-in for Stripe (`@sp/integrations/fixtures`); never in
+ * production.
+ */
+export const stripeEnvironmentSchema = z
+  .object({
+    APP_ENV: appEnv,
+    STRIPE_SECRET_KEY: z
+      .string()
+      .regex(/^[sr]k_(?:test|live)_[A-Za-z0-9]{16,}$/, 'a Stripe secret or restricted key')
+      .optional(),
+    STRIPE_API_ORIGIN: standInOrigin,
+  })
+  .superRefine((env, context) => {
+    const refuse = (name: string, message: string) =>
+      context.addIssue({ code: 'custom', path: [name], message });
+    const production = env.APP_ENV === 'production';
+    if (env.STRIPE_SECRET_KEY && env.STRIPE_SECRET_KEY.includes('_live_') !== production) {
+      refuse(
+        'STRIPE_SECRET_KEY',
+        production ? 'a test key, which takes no money' : 'a live key, which charges real cards',
+      );
+    }
+    if (production && env.STRIPE_API_ORIGIN) {
+      refuse('STRIPE_API_ORIGIN', 'not allowed in production');
+    }
+  });
+
+export type StripeEnvironment = z.infer<typeof stripeEnvironmentSchema>;
+
+/** The api's side: `POST /webhooks/stripe` exists only with the secret Stripe signs its events with. */
+export const stripeWebhookEnvironmentSchema = z.object({
+  STRIPE_WEBHOOK_SECRET: z
+    .string()
+    .regex(/^whsec_[A-Za-z0-9+/=]{16,}$/, 'the signing secret of our endpoint at Stripe')
+    .optional(),
+});
+
 /** The private `builds` bucket (plan 3.1, 8.4): game builds and their signed manifests. */
 const buildsBucket = {
   SPACES_ENDPOINT: backupEnvironmentSchema.shape.SPACES_ENDPOINT,
