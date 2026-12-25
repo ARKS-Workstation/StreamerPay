@@ -40,7 +40,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
       DATABASE_URL: appUrl(),
       TURNSTILE_SITE_KEY: '0x4AAAAAAA000000000000',
       TURNSTILE_SECRET_KEY: '0x4AAAAAAA00000000000000000000000',
-      STRIPE_SECRET_KEY: 'sk_test_0123456789abcdef0123',
+      STRIPE_SECRET_KEY: `sk_test_${'0123456789'.repeat(2)}`,
       ...env,
     })) {
       vi.stubEnv(name, value);

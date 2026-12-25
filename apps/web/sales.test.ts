@@ -36,7 +36,7 @@ describe('what a game’s page can offer', () => {
   });
 
   /** The module as it is with this Stripe key, or with none. */
-  async function sales(key = 'sk_test_0123456789abcdef0123') {
+  async function sales(key = `sk_test_${'0123456789'.repeat(2)}`) {
     vi.resetModules();
     vi.stubEnv('APP_ENV', 'test');
     vi.stubEnv('STRIPE_SECRET_KEY', key);

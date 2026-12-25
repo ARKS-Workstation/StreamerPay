@@ -12,3 +12,6 @@ af1f66c701cf2211c20f9d747bffa04a1ff62348:apps/web/test-fixtures/passkey.json:gen
 # The Svix library's published reference test vector (its own test suite), used to check our
 # signature code; not a secret of ours. Later commits build it at run time.
 55841678a675901f8d0e44f01c908b537121f341:packages/integrations/src/svix.test.ts:generic-api-key:9
+# Commit 1169fb2 wrote a made-up Stripe test key out in two tests. Later commits build it at run time.
+1169fb27124f014fca61984f839b5c076074b2c8:apps/web/bot-check.test.ts:stripe-access-token:43
+1169fb27124f014fca61984f839b5c076074b2c8:apps/web/sales.test.ts:stripe-access-token:39
