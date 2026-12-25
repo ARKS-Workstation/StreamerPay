@@ -7,14 +7,14 @@ import { expectNoAxeViolations } from './support/axe';
 import { dashboardOf, newCreator, newInviter, type E2eCreator } from './support/creator';
 import { withAdmin } from './support/db';
 import { daysAgo, firstSales, paidSales } from './support/money';
+import { press } from './support/press';
+import { sideways } from './support/sideways';
 
 /** A creator's money on their dashboard (plan 5.6, 9.4; design 7.2; Creator Terms 13). */
 
 const DESKTOP = { width: 1440, height: 1000 };
 const PHONE = { width: 375, height: 812 };
 
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const figure = (page: Page, tile: string) =>
   page.locator(`[data-waiting="${tile}"], [data-sent="${tile}"]`).locator('[data-money]');
 const ready = (page: Page) => page.locator('[data-balance] [data-money]').first();
@@ -89,7 +89,7 @@ test('AT-36 shows where their money is and what each sale brings, and nothing ab
   await expectNoAxeViolations(page);
   for (const width of [PHONE.width, 320]) {
     await page.setViewportSize({ ...PHONE, width });
-    expect(await sideways(page), `${width}px`).toBeLessThanOrEqual(0);
+    expect(await sideways(page), `${width}px`).toEqual([]);
   }
   await expectNoAxeViolations(page);
   await page.context().close();
@@ -164,7 +164,7 @@ test('streamer-safe mode hides every amount and reason, and the server sends non
   const PRIVATE = /\$\d|\$n-?\d|higher risk/;
   expect(await page.content()).toMatch(PRIVATE);
 
-  await page.locator('[data-streamer-safe-toggle]').click();
+  await press(page.locator('[data-streamer-safe-toggle]'));
   await expect(page.locator('[data-streamer-safe-line]')).toBeVisible();
   expect(await page.content()).not.toMatch(PRIVATE);
   await expect(page.getByRole('img', { name: 'Amount hidden' })).toHaveCount(4 + 6);
@@ -315,10 +315,10 @@ test.describe('the payout bar (plan 9.10, design 7.2)', () => {
 
     for (const width of [PHONE.width, 320]) {
       await page.setViewportSize({ ...PHONE, width });
-      expect(await sideways(page), `${width}px`).toBeLessThanOrEqual(0);
+      expect(await sideways(page), `${width}px`).toEqual([]);
     }
     // For their viewers: how full it is and how many sales it takes, and no amount.
-    await page.locator('[data-streamer-safe-toggle]').click();
+    await press(page.locator('[data-streamer-safe-toggle]'));
     await expect(bar(page)).toContainText('3 more SZR racing sales to your payout');
     await expect(bar(page)).toContainText('$ •••• of $25.00');
     await expect(part(page, 'pending')).toHaveAttribute('width', '63%');
