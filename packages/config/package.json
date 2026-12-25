@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./game-api": "./src/game-api.ts",
-    "./overlay": "./src/overlay.ts"
+    "./overlay": "./src/overlay.ts",
+    "./screening": "./src/screening.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

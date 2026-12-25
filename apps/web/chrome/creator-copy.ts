@@ -101,8 +101,9 @@ const HOLDS: Readonly<Record<HoldReason, string>> = {
   partial_dispute: 'part of a payment is disputed',
   fraud_review: 'we look into signs of fraud',
   dispute_rate: 'too many of their sales were disputed',
-  bank_change: 'they changed their bank details',
+  bank_change: 'their bank details are new',
   sanctions_match: 'their name is on a sanctions list',
+  details_check: 'their bank details may not be theirs',
   tax_information: 'we need tax information from them',
   suspension: 'the account is suspended',
 };
@@ -165,6 +166,10 @@ export const SHOWS_ONE_PERSON: Readonly<Record<OnePerson, { label: string; says:
   },
   bank_account: { label: 'The same bank account', says: '' },
   card: { label: 'The same card', says: '' },
+  bank_account_alike: {
+    label: 'The same end of the bank account number',
+    says: 'It can be one account that was given in two ways, or two accounts that end alike by chance.',
+  },
   payout_name: { label: 'The same payout name', says: SHARED },
   device: { label: 'The same device', says: SHARED },
   ip: { label: 'The same internet address', says: SHARED },
@@ -332,5 +337,11 @@ export const ACCOUNT_PROBLEMS: Readonly<
     message: 'A review of this account is still open. Finish it first.',
   },
   address_taken: { status: 409, message: 'Another account has this address.' },
+  held_already: { status: 409, message: `Their payouts are on hold for this already. ${RELOAD}` },
+  no_details: {
+    status: 409,
+    message:
+      'That account has money and no bank details, and nobody could give any once it’s closed. Ask them to sign in to it and add their bank details in Settings first.',
+  },
   no_change: { status: 409, message: 'There is nothing to change.' },
 };

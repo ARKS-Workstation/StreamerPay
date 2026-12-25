@@ -253,6 +253,13 @@ export function BatchActions({ batch }: { batch: BatchView }) {
               ? `It looked at what had cleared by ${batch.preparedAt}.`
               : `It pays what had cleared by ${batch.preparedAt}, and has to leave our bank by ${batch.leavesBy}. Each payout is worked out once more when you approve.`}
           </p>
+          {batch.readySince > 0 ? (
+            <p className="t-body" data-ready-since="">
+              {batch.readySince === 1
+                ? '1 streamer can be paid now who isn’t in it: you have checked their name since, or ended a hold. Refresh the draft to take them in.'
+                : `${batch.readySince} streamers can be paid now who aren’t in it: you have checked their names since, or ended a hold. Refresh the draft to take them in.`}
+            </p>
+          ) : null}
           <div className={styles.buttonRow}>
             {batch.transfers === 0 ? null : (
               <Button variant="primary" onClick={() => setDoing('approve')}>

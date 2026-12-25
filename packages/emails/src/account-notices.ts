@@ -219,13 +219,38 @@ export function signInNotice({ address, forgotten }: SignInChange): Notice<'sign
   ]);
 }
 
+const PLATFORM = { twitch: 'Twitch', google: 'Google' } as const;
+
+export interface AddedSignIn {
+  provider: keyof typeof PLATFORM;
+  /** It had another streamer's account with us, which its owner closed and can have back (30.7). */
+  hadAnother: boolean;
+}
+
+/**
+ * Another Twitch or Google account signed in to somebody's account by its address (13). It stands on
+ * their dashboard as well, since whoever did it may be reading their emails.
+ */
+export function addedSignInNotice({ provider, hadAnother }: AddedSignIn): Notice<'sign_in'> {
+  const name = PLATFORM[provider];
+  return notice('sign_in', `A ${name} account signed in to yours`, [
+    `A ${name} account signed in to your StreamerPay account, because it has the same email address.${
+      hadAnother ? '' : ' It can sign in from now on.'
+    }`,
+    hadAnother
+      ? `It had another StreamerPay account, which was closed. If that one was yours and you want it back, with its code and its balance, close this one in Settings and sign in with ${name} again.`
+      : null,
+    'If that was you, there’s nothing to do. If it wasn’t, reply to our email right away. Somebody may be able to read your emails, so change the password of your mailbox too.',
+  ]);
+}
+
 /** Two accounts became one, because their owner told us (4.10): what each of them hears. */
 export function secondAccountNotices(pages: { stays: string; closes: string }): {
   stays: Notice<'sign_in'>;
   closes: Notice<'closing'>;
 } {
   const lastPayout =
-    'What both accounts have earned stays yours, except a launch boost or a referral share that only the second account made possible. We send what’s left on the closed one in one last payout, with no minimum, after its last sale has cleared and every hold has ended. If you haven’t saved payout details for it, write to us.';
+    'What both accounts have earned stays yours, except a launch boost or a referral share that only the second account made possible. We send what’s left on the closed one in one last payout, with no minimum, after its last sale has cleared and every hold has ended.';
   return {
     stays: notice('sign_in', 'You have one account now', [
       `You told us that you have two creator accounts. We closed the one with the page @${pages.closes}, and you go on with this one, @${pages.stays}.`,

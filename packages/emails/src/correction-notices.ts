@@ -69,11 +69,14 @@ export function referralTakenNotice({ origin }: { origin: string }): Notice<'rev
 }
 
 /** What showed that two accounts are one person's (36.20), or that they said so themselves (4.10). */
-export type OnePerson = 'bank_account' | 'card' | 'payout_name' | 'device' | 'ip' | 'told';
+export type OnePerson =
+  'bank_account' | 'card' | 'bank_account_alike' | 'payout_name' | 'device' | 'ip' | 'told';
 
 const SHOWN_BY: Readonly<Record<Exclude<OnePerson, 'told'>, string>> = {
   bank_account: 'Both accounts are paid to the same bank account.',
   card: 'The same card was used on both accounts.',
+  bank_account_alike:
+    'The bank accounts that both are paid to are in the same country and end in the same digits.',
   payout_name: 'Both accounts are paid under the same name.',
   device: 'Both accounts were used on the same device.',
   ip: 'Both accounts were used from the same internet address.',

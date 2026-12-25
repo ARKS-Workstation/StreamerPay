@@ -18,7 +18,8 @@ const payout = (
     payee: 'Maya Lind',
     country: 'SE',
   },
-  ...{ amountCents, sales: 4, first: false, byHand: false, newDetails: false, account: 'active' },
+  ...{ amountCents, sales: 4, first: false, byHand: false, account: 'active' },
+  ...{ newDetails: false, olderDetails: false },
   ...{ heldFor: null, openItems: 0, sentBeforeCents: 0n, status: 'included' },
   ...{ exportedAt: null, leftAt: null, paidAt: null },
   ...{ bankReference: null, failedAt: null, failure: null, failureReason: null },
@@ -35,12 +36,27 @@ const batch = (payouts: BatchPayout[], more: Partial<PayoutBatch> = {}): PayoutB
   ...{ approvedAt: null, approvedBy: null, exportedAt: null, provider: null, closedAt: null },
   ...{ providerReference: null, fileFormat: null, exportError: null, fileUntil: null },
   ...{ exportAskedAt: null, fileTakenAt: null, fileTakenBy: null },
-  ...{ exportable: false, digest: 'd'.repeat(64) },
+  ...{ exportable: false, readySince: 0, digest: 'd'.repeat(64) },
   payouts,
   ...more,
 });
 
 describe('a payout batch on its page (plan 7.2, design 7.2)', () => {
+  it('says when somebody has given other bank details since, and how many were cleared too late', () => {
+    const view = batchView(
+      batch([payout('maya', 21460n, { olderDetails: true })], {
+        ...{ status: 'approved', readySince: 2 },
+      }),
+      dates,
+      now,
+    );
+    expect(view.readySince).toBe(2);
+    expect(view.rows[0]?.flags).toEqual([
+      { says: 'Gave other bank details since: this goes to the earlier ones', serious: true },
+    ]);
+    expect(view.toLookAt).toBe(1);
+  });
+
   it('has its month, its steps, its figures and its last day to leave our bank', () => {
     const view = batchView(
       batch([

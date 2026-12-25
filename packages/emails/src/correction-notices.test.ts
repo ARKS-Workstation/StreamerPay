@@ -19,7 +19,17 @@ import {
 import { checkDraft } from './draft-check';
 
 const origin = 'https://streamerpay.example';
-const SIGNS: OnePerson[] = ['bank_account', 'card', 'payout_name', 'device', 'ip', 'told'];
+const SIGNS: OnePerson[] = [
+  ...([
+    'bank_account',
+    'card',
+    'bank_account_alike',
+    'payout_name',
+    'device',
+    'ip',
+    'told',
+  ] as const),
+];
 const BOTH = [true, false];
 
 const moved = (more: Partial<CodeMoved> = {}) =>

@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { PAYOUT_WATCH } from '@sp/config';
+import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import type postgres from 'postgres';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { seedStreamer } from './fixtures';
+import { openQueueItem } from './founder-queue';
 import { PAYOUT_ALERTS, payoutAlerts } from './payout-watch';
+import { seedPayee } from './test-books';
 import { useMigratedDatabase } from './test-helpers';
 
 const DAY = 86_400_000;
@@ -14,6 +18,8 @@ const day = (date: string, time = '09:00') => new Date(`2027-03-${date}T${time}:
 
 describe('what the founders have to know about payout batches', () => {
   const db = useMigratedDatabase();
+  const key = (name: string) => parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, name);
+  const keyrings = { sealing: key('SEALING_KEYS'), accounts: key('ACCOUNT_HASH_KEYS') };
 
   // How a batch comes to stand like this is in `payout-batches` and `payout-export`.
   const written = (body: (tx: postgres.TransactionSql) => Promise<unknown>) =>
@@ -70,6 +76,35 @@ describe('what the founders have to know about payout batches', () => {
     ]);
     await written((tx) => tx`TRUNCATE payout_items, payouts CASCADE`);
     expect(await keys(day('31'))).toEqual([]);
+  });
+
+  // Everybody's name has to be looked at before their first payout, so this can be all of them.
+  it('a draft that leaves somebody out whose name is not checked yet, even one that pays nobody', async () => {
+    const waits = async (name: string) => {
+      const { creatorId } = await seedStreamer(db.sql, name);
+      const profile = await seedPayee(db.sql, keyrings, creatorId, { checked: false });
+      await openQueueItem(db.sql, {
+        ...{ kind: 'payee_check', subject: `payout_profile:${profile}` },
+        ...{ evidence: { listed: null }, now: day('01') },
+      });
+    };
+    await waits('unchecked_one');
+    expect(await keys(day('01'))).toEqual([]);
+    await batch('draft', { payouts: 0 });
+    expect(await payoutAlerts(db.sql, day('01'))).toEqual([
+      {
+        key: 'payout_payees:2027-03',
+        title: 'Payout batch 2027-03: 1 streamer is not in it until you have checked their name',
+        detail: { where: 'Queue', then: 'Refresh the draft once they are cleared.' },
+      },
+    ]);
+    await waits('unchecked_two');
+    expect((await payoutAlerts(db.sql, day('01')))[0]?.title).toContain(
+      '2 streamers are not in it',
+    );
+    // Over by itself once none is left to check.
+    await written((tx) => tx`DELETE FROM founder_queue_items WHERE kind = 'payee_check'`);
+    expect(await keys(day('01'))).toEqual([]);
   });
 
   // Creator Terms 15.9: within 10 working days, and the promise that the founders hear before.
@@ -140,7 +175,8 @@ describe('what the founders have to know about payout batches', () => {
     await batch('draft', { cutoffAt: new Date('2027-05-03T06:00:00Z') });
     const all = await keys(new Date('2027-06-01T06:00:00Z'));
     expect(all).toHaveLength(6);
-    const prefixes = new Set(all.map((key) => `${key.split(':')[0]}:`));
+    // And the one about names, above.
+    const prefixes = new Set([...all, 'payout_payees:x'].map((key) => `${key.split(':')[0]}:`));
     expect([...prefixes].sort()).toEqual([...PAYOUT_ALERTS].sort());
   });
 });

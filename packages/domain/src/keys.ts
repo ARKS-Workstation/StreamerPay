@@ -8,6 +8,8 @@ import {
 import { isIP } from 'node:net';
 import { inspect } from 'node:util';
 
+import { compactField, ibanOf } from './bank-fields';
+
 /**
  * Keyed hashes and sealing (plan 3.6, 4, 7.4, 10.6). IP addresses and bank-account numbers are
  * stored only as HMAC-SHA-256 hashes with their key version; bank details and reply bodies only as
@@ -169,33 +171,22 @@ export function canonicalIp(ip: string): string {
  */
 export type BankAccount = { iban: string } | { country: string; bankId: string; number: string };
 
-const separators = /[\s.-]/g;
-
 /**
  * An IBAN in electronic form: capitals, no separators, without the paper-format "IBAN" prefix, and
  * with a valid ISO 13616 check (mod 97), so a typo is refused rather than hashed.
  */
 export function canonicalIban(iban: string): string {
-  const compact = iban
-    .replace(separators, '')
-    .toUpperCase()
-    .replace(/^IBAN(?=[A-Z]{2}\d{2})/, '');
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) throw new KeyError('Not an IBAN');
-  const digits = (compact.slice(4) + compact.slice(0, 4)).replace(/[A-Z]/g, (letter) =>
-    String(letter.charCodeAt(0) - 55),
-  );
-  let remainder = 0;
-  for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
-  if (remainder !== 1) throw new KeyError('Not a valid IBAN');
-  return compact;
+  const canonical = ibanOf(iban);
+  if (!canonical) throw new KeyError('Not a valid IBAN');
+  return canonical;
 }
 
 /** The canonical text a bank account is hashed as, so one account always hashes the same. */
 export function canonicalBankAccount(account: BankAccount): string {
   if ('iban' in account) return `iban|${canonicalIban(account.iban)}`;
   const country = account.country.trim().toUpperCase();
-  const bankId = account.bankId.replace(separators, '').toUpperCase();
-  const number = account.number.replace(separators, '').toUpperCase();
+  const bankId = compactField(account.bankId);
+  const number = compactField(account.number);
   if (
     !/^[A-Z]{2}$/.test(country) ||
     !/^[A-Z0-9]{1,20}$/.test(bankId) ||
@@ -250,6 +241,14 @@ export const accountMatches = (
   account: BankAccount,
   stored: KeyedHash,
 ): boolean => matchesWith(keyring, 'account', canonicalBankAccount(account), stored);
+
+/** The other two hashes of a bank account, from the texts that `payouts.ts` makes of it. */
+export const hashDetails = (keyring: Keyring, details: string): KeyedHash =>
+  hashWith(keyring, 'bank_details', details);
+export const detailsMatch = (keyring: Keyring, details: string, stored: KeyedHash): boolean =>
+  matchesWith(keyring, 'bank_details', details, stored);
+export const hashAccountEnd = (keyring: Keyring, end: string): KeyedHash =>
+  hashWith(keyring, 'account_end', end);
 
 /**
  * What we keep of a bank file once it is gone: enough to tell that a file is the same one. Keyed,

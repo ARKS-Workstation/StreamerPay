@@ -12,8 +12,11 @@ export interface ConfirmEmailProps {
   request: string;
   /** Codes and masked numbers, shown in mono (`•••• 4821`). */
   details?: readonly { label: string; value: string }[];
-  /** The one button when an action is needed: "Confirm". */
-  action?: { label: string; href: string };
+  /**
+   * The one button when an action is needed: "Confirm", and how long its link works, for one that does
+   * not work for `CONFIRM_LINK_SECONDS`.
+   */
+  action?: { label: string; href: string; works?: string };
   /**
    * `opt-in` (notify-me double opt-in, a bank-detail change confirmation) or `security` (a notice
    * such as "your bank details changed", sent to the old address): they close differently.
@@ -34,7 +37,7 @@ const CLOSING = {
  * Confirm (design 10.2): notify-me double opt-in (plan 9.5), bank-detail change confirmation
  * (plan 7.4, P10) and security notices (plan 13). One line saying what was asked for and by which
  * address, the details in mono, one button when an action is needed with how long its link works
- * (`CONFIRM_LINK_SECONDS`), and the closing line for its kind.
+ * (`CONFIRM_LINK_SECONDS`, or in words of its own), and the closing line for its kind.
  */
 export function ConfirmEmail({
   company,
@@ -60,7 +63,7 @@ export function ConfirmEmail({
       {action ? (
         <>
           <PrimaryButton href={action.href}>{action.label}</PrimaryButton>
-          <Paragraph secondary>The link works for {hours} hours.</Paragraph>
+          <Paragraph secondary>{action.works ?? `The link works for ${hours} hours.`}</Paragraph>
         </>
       ) : null}
       <Paragraph secondary>{CLOSING[kind]}</Paragraph>

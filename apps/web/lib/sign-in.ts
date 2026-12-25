@@ -16,8 +16,10 @@ import {
   type PlatformSignIn,
   type SessionStore,
   type SignedInCreator,
+  type TransactionalQueue,
 } from '@sp/db';
 import {
+  acceptRequestId,
   channelAvatarUrl,
   clearSignInCookie,
   JOIN_PATH,
@@ -28,6 +30,7 @@ import {
   readLeadToken,
   readSignInCookie,
   REF_PARAM,
+  REQUEST_ID_HEADER,
   sameBrowser,
   sealSignInState,
   serializeSignInCookie,
@@ -38,6 +41,7 @@ import {
   type SignInReturn,
   type SignInState,
 } from '@sp/domain';
+import { addedSignInNotice } from '@sp/emails';
 import { googleSignIn, twitchSignIn, type GoogleSignIn, type TwitchSignIn } from '@sp/integrations';
 import type postgres from 'postgres';
 
@@ -55,6 +59,7 @@ import {
   type JoinProvider,
 } from './join';
 import { requestLogger } from './log';
+import { webMessageQueue } from './message-queue';
 import { startSession } from './session';
 import { signupsOpen } from './signups';
 
@@ -186,6 +191,8 @@ export interface SignInDeps {
   platform: SignInPlatform | null;
   /** Whether someone new can join, or only sign in to an account they have. */
   signupsOpen: () => Promise<boolean>;
+  /** Takes the email to an owner whose account got another way to sign in, or came back. */
+  queue: () => Promise<TransactionalQueue>;
   sessions?: SessionStore;
   clock?: () => Date;
 }
@@ -233,6 +240,7 @@ const webSignInDeps = (provider: JoinProvider) => (): SignInDeps => {
     origin: webPublicOrigin(),
     platform,
     signupsOpen,
+    queue: webMessageQueue,
     sessions: webSessionStore(),
   };
 };
@@ -291,21 +299,27 @@ async function offerChannelCheck(
  * account they do not have.
  */
 async function signIn(
-  { sql, sealing: keys, signupsOpen: open }: SignInDeps,
+  { sql, sealing: keys, signupsOpen: open, queue }: SignInDeps,
   { returnTo, leadToken, inviterId }: SignInState,
   person: Omit<PlatformSignIn, 'lead' | 'inviterId' | 'signupsOpen'>,
+  requestId: string,
 ): Promise<SignedInPerson | null> {
+  const mail = { queue, requestId, added: addedSignInNotice };
   if (returnTo) {
-    const known = await signInKnown(sql, person);
+    const known = await signInKnown(sql, person, mail);
     const nothingNew = { newCreator: false, reopened: false, referred: false };
     return known && { ...known, ...nothingNew, next: RETURN_PATH[returnTo] };
   }
-  const signedIn = await signInCreator(sql, {
-    ...person,
-    lead: readLeadToken(keys, leadToken),
-    inviterId,
-    signupsOpen: await open(),
-  });
+  const signedIn = await signInCreator(
+    sql,
+    {
+      ...person,
+      lead: readLeadToken(keys, leadToken),
+      inviterId,
+      signupsOpen: await open(),
+    },
+    mail,
+  );
   const { userId, newCreator, reopened, referred, code } = signedIn;
   const agreedTerms = await agreedVersions(sql, userId, 'creator');
   const next = (await offerChannelCheck(sql, person.provider, signedIn))
@@ -409,7 +423,9 @@ export function signInRoutes(
 
       let signedIn: SignedInPerson | null;
       try {
-        signedIn = await signIn(deps, state, { ...account, email: account.email, provider, now });
+        const person = { ...account, email: account.email, provider, now };
+        const requestId = acceptRequestId(request.headers.get(REQUEST_ID_HEADER));
+        signedIn = await signIn(deps, state, person, requestId);
       } catch (error) {
         if (error instanceof ChannelTakenError) return back('channel_taken');
         if (error instanceof ClosedAccountError) return back('closed');

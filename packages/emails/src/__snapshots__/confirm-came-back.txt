@@ -1,0 +1,7 @@
+StreamerPay
+
+Your account was closed. Now somebody signed in with the Twitch or Google account that it had, and it’s open again. That Twitch or Google account has another email address, so our emails go there from now on, and not to maya@example.com. If that was you, there’s nothing to do.
+
+If this wasn't you, reply to this email right away.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

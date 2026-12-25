@@ -13,6 +13,7 @@ import {
   type RateLimiter,
   type TransactionalQueue,
 } from '@sp/db';
+import { books } from '@sp/db/test-books';
 import { caseStep, letterText, type AccountCase } from '@sp/domain';
 import { noticeDay, WITHHELD } from '@sp/emails';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
@@ -255,7 +256,7 @@ describe('the console’s creators', () => {
     expect(told).toContain('until Mar 17, 2027');
     expect(await labels()).toEqual([
       ...['Mark as fixed', 'Take it back', 'Ask them to fix something', 'Suspend the account'],
-      ...['Announce that it closes', 'Close it because they asked'],
+      ...['Announce that it closes', 'Hold their payouts', 'Close it because they asked'],
       ...['Pause emails for 30 days', 'Sign out everywhere'],
     ]);
     await press('Mark as fixed');
@@ -379,6 +380,19 @@ describe('the console’s creators', () => {
     expect(await change('clear-flags', { reason: 'Once more' })).toEqual([409, 'changed']);
   });
 
+  it('hold their payouts until the queue ends that, when they say that an account is not theirs', async () => {
+    // The dialog shows no notice: the job that tells everybody of such holds writes theirs.
+    await press('Hold their payouts');
+    expect((await profile()).holds).toEqual([{ reason: 'details_check', since: NOW }]);
+    const [item] = await db.sql`
+      SELECT kind, status FROM founder_queue_items WHERE subject = ${`details_check:${creatorId}`}
+    `;
+    expect(item).toEqual({ kind: 'payee_hold', status: 'open' });
+    expect(await labels()).not.toContain('Hold their payouts');
+    expect(await change('hold-payouts', { reason: 'Again.' })).toEqual([409, 'held_already']);
+    expect(await change('hold-payouts', { reason: '' })).toMatchObject([400]);
+  });
+
   it('offer a second suspension for what somebody fixed once and did again', async () => {
     await press('Ask them to fix something', { words: 'Say “ad”.' });
     await press('Mark as fixed');
@@ -423,6 +437,10 @@ describe('the console’s creators', () => {
       const close = (page: string) => change(name, { ...body, page, ...asked });
       expect(await close(`nobody_${n}`)).toEqual([404, 'no_page']);
       expect(await close(`maya_${n}`)).toEqual([409, 'no_change']);
+      // One with money in it, and nowhere to send that to, stays open: nobody could say where later.
+      const rich = await seed(`rich_${n}`);
+      await books(() => db.sql, NOW).sale({ ...rich, code: `RICH_${n}` }, 40);
+      expect(await close(`rich_${n}`)).toEqual([409, 'no_details']);
       expect(await close(`${ORIGIN}/c/Second_${n}?s=panel`)).toBe(200);
       const [closed] = await creatorNotices(app, second.creatorId, now);
       expect(notices).toHaveLength(2);
@@ -528,7 +546,7 @@ describe('the console’s creators', () => {
       const { onePerson } = await offers();
       expect(onePerson?.title).toBe(`Are @kim_${n} and @maya_${n} one person?`);
       expect(onePerson?.choice?.options.map(({ value }) => value)).toEqual([
-        ...['told', 'bank_account', 'card', 'payout_name', 'device', 'ip'],
+        ...['told', 'bank_account', 'card', 'bank_account_alike', 'payout_name', 'device', 'ip'],
       ]);
       const body = { ...onePerson?.body, shows: 'card', reason: 'One card on both' };
       expect(await change('void-referral', body)).toBe(200);
@@ -772,7 +790,7 @@ describe('an account in words', () => {
         date,
       ),
     ).toBe(
-      'On hold: the account is suspended (since Mar 3, 2027); they changed their bank details (since Mar 4, 2027)',
+      'On hold: the account is suspended (since Mar 3, 2027); their bank details are new (since Mar 4, 2027)',
     );
     const by = { id: 'alex', handle: 'alex', name: 'Alex' };
     const referral = {
@@ -843,7 +861,7 @@ describe('the dialogs of an account', () => {
     const reasons = (view: ActionView[]) =>
       view.filter(({ reason }) => reason).map(({ change }) => change);
     expect(reasons(all(accountActions(profile, [], reading)))).toEqual([
-      ...['close-as-asked', 'pause-emails', 'sign-out'],
+      ...['hold-payouts', 'close-as-asked', 'pause-emails', 'sign-out'],
     ]);
     for (const view of all(accountActions(profile, [], reading))) {
       const notices = view.choice?.options.map(({ notice }) => notice) ?? [view.notice];

@@ -13,12 +13,14 @@ import {
   payoutAlerts,
   payoutBatches,
   PayoutExportError,
+  settlePayoutDetails,
   takeProviderStatuses,
+  tellHeldPayees,
   type Alerter,
   type TransactionalQueue,
 } from '@sp/db';
 import type { Keyring } from '@sp/domain';
-import { payoutFailedNotice } from '@sp/emails';
+import { holdNotice, payoutFailedNotice } from '@sp/emails';
 import type postgres from 'postgres';
 
 import { keepAlerts } from './alerts';
@@ -67,6 +69,8 @@ export const payoutDraftJob = ({
       if (await createSwitchReader(sql).isPaused('payout_drafting')) return;
       const now = clock();
       if (!(await batchIsDue(sql, now))) return;
+      // Bank details that begin to count today, or whose hold ends today, are paid to today.
+      await settlePayoutDetails(sql, now);
       const { failed } = await checkReferrals(sql, now);
       for (const { recruitId, error } of failed) {
         log.error({ recruitId, err: error }, 'a referral check went wrong');
@@ -109,8 +113,9 @@ export const payoutExportJob = ({
   });
 
 /**
- * Every five minutes: deletes the bank files that nobody fetched within their hour, tells the founders
- * what waits for them, and takes over what whoever pays our batches says of the transfers.
+ * Every five minutes: deletes the bank files that nobody fetched within their hour, does what time does
+ * to new bank details (`settlePayoutDetails`), tells whoever is held until a founder ends it, tells the
+ * founders what waits for them, and takes over what whoever pays our batches says of the transfers.
  */
 export const payoutWatchJob = ({
   sql,
@@ -131,6 +136,11 @@ export const payoutWatchJob = ({
       const now = clock();
       const files = await dropOldBankFiles(sql, now);
       if (files > 0) log.info({ files }, 'bank files deleted that nobody fetched');
+      await settlePayoutDetails(sql, now);
+      await tellHeldPayees(sql, queue, {
+        notice: (hold) => holdNotice({ ...hold, origin }),
+        ...{ requestId, now },
+      });
       await keepAlerts(alerter, PAYOUT_ALERTS, await payoutAlerts(sql, now));
 
       const provider = byBankFile(bankFileStore(sql, { sealing, accounts }, clock));

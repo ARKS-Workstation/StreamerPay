@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { balances } from './balances';
-import type { SeededStreamer } from './fixtures';
+import { seedPayoutProfile, type SeededStreamer } from './fixtures';
 import { openQueueItems } from './founder-queue';
 import { QUEUE_KINDS } from './queue-kinds';
 import { checkReferral, checkReferrals, checkReferralsOf } from './referral-checks';
@@ -21,18 +21,13 @@ describe('the referral identity check', () => {
   let maya: SeededStreamer;
 
   /** What somebody wants to be paid to. */
-  const payTo = async (
+  const payTo = (
     { creatorId }: SeededStreamer,
-    { account = hash(), name = `Payee ${hash()}`, keyVersion = 1 } = {},
-  ) => {
-    await sales.sql`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-        account_hmac, hmac_key_version, payout_name, country, created_at)
-      SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1, ${account},
-        ${keyVersion}, ${name}, 'SE', ${sales.now}
-      FROM payout_profiles WHERE creator_id = ${creatorId}
-    `;
-  };
+    { account = hash(), end = hash(), name = `Payee ${hash()}`, keyVersion = 1 } = {},
+  ) =>
+    seedPayoutProfile(sales.sql, creatorId, {
+      ...{ account, end, name, keyVersion, createdAt: sales.now },
+    });
   /** Somebody opens their dashboard on a device, or from an address. */
   const opens = async (
     { userId }: SeededStreamer,
@@ -164,6 +159,22 @@ describe('the referral identity check', () => {
       expect(await check()).toEqual({ result: 'soft', matches: ['payout_name'], changed: true });
       expect(await held()).toEqual([127n, ['referral_check']]);
       expect(await items()).toEqual([['identity_check', 'the two', 'Same payout name', false]]);
+    });
+
+    it('one account that was given in two ways, or two that end alike', async () => {
+      const [end, account] = [hash(), hash()];
+      await payTo(leo, { end, account });
+      await payTo(maya, { end });
+      const match = ['bank_account_alike'];
+      expect(await check()).toEqual({ result: 'soft', matches: match, changed: true });
+      expect(await held()).toEqual([127n, ['referral_check']]);
+      expect(await items()).toEqual([
+        ['identity_check', 'the two', 'Same end of the bank account number', false],
+      ]);
+      // Then the very same one: that is hard, and the end says nothing more.
+      await payTo(maya, { end, account });
+      expect(await check()).toMatchObject({ result: 'hard', changed: true });
+      expect((await rows()).at(-1)?.[1]).toBe('bank_account bank_account_alike');
     });
 
     it('one device: on their dashboards, or of their own orders', async () => {
@@ -361,11 +372,7 @@ describe('the referral identity check', () => {
       const account = hash();
       const saves = (one: SeededStreamer) => () =>
         sales.app.begin(async (tx) => {
-          await tx`
-            INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-              account_hmac, hmac_key_version, payout_name, country)
-            VALUES (${one.creatorId}, 1, ${Buffer.alloc(48, 5)}, 1, ${account}, 1, 'Somebody Else', 'SE')
-          `;
+          await seedPayoutProfile(tx, one.creatorId, { account, name: 'Somebody Else' });
           await checkReferralsOf(tx, one.creatorId, sales.now);
         });
       await atOnce(

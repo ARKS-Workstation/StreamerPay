@@ -85,6 +85,26 @@ export async function shownBalances(
   };
 }
 
+/**
+ * Whether a streamer can see that they have earned anything yet: only then do we ask for their bank
+ * details (T27, 16.1). Their share in a sale of the only streamer they invited shows with the month's
+ * batch, here as everywhere.
+ */
+export async function hasShownMoney(sql: Sql, creatorId: string, now: Date): Promise<boolean> {
+  const asOf = await sharesAsOf(sql, creatorId, now);
+  const lines = await sql`
+    SELECT 1 FROM ledger_entries l
+    WHERE l.account_type = 'creator' AND l.account_id = ${creatorId}
+      ${asOf ? sql`AND NOT (${isShare(sql, 'l')} AND l.created_at > ${asOf})` : sql``}
+    LIMIT 1
+  `;
+  return lines.length > 0;
+}
+
+/** What of somebody's money no payout has taken along yet, on hold or not. */
+export const stillWithUs = (money: MoneyByState): bigint =>
+  money.pendingCents + money.heldCents + money.reservedCents + money.clearedCents;
+
 /** What wrote a line of the sale list: the sale itself, its launch boost, or what became of them. */
 export type SaleRowKind = Exclude<LedgerGroupKind, 'void' | 'cost'>;
 

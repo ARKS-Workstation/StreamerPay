@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { balances } from './balances';
 import { voidReferral } from './corrections';
-import type { SeededOrder, SeededStreamer } from './fixtures';
+import { seedPayoutProfile, type SeededOrder, type SeededStreamer } from './fixtures';
 import { followReferrals, type FollowedReferrals } from './follow-referrals';
 import {
   decideQueueItem,
@@ -51,13 +51,9 @@ describe('a case about an inviter and the streamer they invited', () => {
           VALUES (${userId}, 'device', ${hash}, ${sales.now})
         `;
       } else {
-        await sales.sql`
-          INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-            account_hmac, hmac_key_version, payout_name, country, created_at)
-          SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1, ${hash}, 1,
-            ${`Payee ${creatorId}`}, 'SE', ${sales.now}
-          FROM payout_profiles WHERE creator_id = ${creatorId}
-        `;
+        await seedPayoutProfile(sales.sql, creatorId, {
+          ...{ account: hash, name: `Payee ${creatorId}`, createdAt: sales.now },
+        });
       }
     }
     expect((await checkReferrals(sales.app, sales.now)).failed).toEqual([]);

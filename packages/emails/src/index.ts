@@ -94,6 +94,8 @@ export {
 } from './notices';
 export { NoticeEmail, type NoticeEmailProps } from './templates/notice';
 export { newAddressConfirmation } from './new-address';
+export { payoutDetailsConfirmation } from './payout-details';
+export { cameBack } from './account-security';
 export {
   ReceiptEmail,
   receiptSubject,
@@ -124,6 +126,7 @@ export {
   type RefundFailedEmailProps,
 } from './templates/refund-failed';
 export {
+  addedSignInNotice,
   closedNotice,
   closingOffNotice,
   reinstatedNotice,
@@ -132,6 +135,7 @@ export {
   secondAccountNotices,
   signInNotice,
   warningSettledNotice,
+  type AddedSignIn,
 } from './account-notices';
 export {
   codeMovedNotice,

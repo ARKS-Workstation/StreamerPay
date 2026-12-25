@@ -17,6 +17,8 @@ import {
   NO_SALE_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  CAME_BACK_TEMPLATE_ID,
+  PAYOUT_DETAILS_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   PLAYTEST_TEMPLATE_IDS,
   RECAP_TEMPLATE_ID,
@@ -291,6 +293,8 @@ describe('a history in words', () => {
       REFUND_FAILED_TEMPLATE,
       ...Object.values(PLAYTEST_TEMPLATE_IDS),
       LAUNCH_TEMPLATE_ID,
+      PAYOUT_DETAILS_TEMPLATE_ID,
+      CAME_BACK_TEMPLATE_ID,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);
     expect(emailName({ templateId: 'lead.e1' })).toBe('E1');

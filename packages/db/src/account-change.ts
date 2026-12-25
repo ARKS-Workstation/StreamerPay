@@ -39,6 +39,10 @@ export type AccountProblem =
   | 'under_review'
   /** Another account has the address. */
   | 'address_taken'
+  /** A founder holds their payouts for this already. */
+  | 'held_already'
+  /** The account that would close has money, and nobody could give its bank details any more. */
+  | 'no_details'
   /** There is nothing to change. */
   | 'no_change';
 

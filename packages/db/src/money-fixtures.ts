@@ -232,10 +232,12 @@ export async function seedPayout(sql: postgres.Sql, payout: PayoutToSeed): Promi
     `;
     if (total <= 0n) return;
     const [profile] = await tx<{ id: string }[]>`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-        account_hmac, hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
-      SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1,
-        ${'f'.repeat(64)}, 1, 'Test Payee', 'SE', ${at}, ${at}
+      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+        key_version, account_hmac, details_hmac, account_end_hmac, hmac_key_version, payout_name,
+        country, verified_at, sanctions_checked_at)
+      SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)},
+        ${Buffer.alloc(32, 5)}, 1, ${'f'.repeat(64)}, ${'f'.repeat(64)}, ${'f'.repeat(64)}, 1,
+        'Test Payee', 'SE', ${at}, ${at}
       FROM payout_profiles WHERE creator_id = ${creatorId}
       RETURNING id
     `;

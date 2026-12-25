@@ -1,33 +1,41 @@
+import { IBAN_NOT_ALWAYS } from '@sp/config';
 import { z } from 'zod';
 
-import { canonicalIban, KeyError, open, seal, type BankAccount, type Keyring } from './keys';
+import {
+  accountNumberIn,
+  accountNumberOf,
+  bicOf,
+  ibanOf,
+  isWholeIban,
+  routingNumberOf,
+  usAccountNumberOf,
+} from './bank-fields';
+import { PAYOUT_DETAILS_PATH } from './dashboard-paths';
+import {
+  hashAccountEnd,
+  hashDetails,
+  detailsMatch,
+  open,
+  seal,
+  type BankAccount,
+  type KeyedHash,
+  type Keyring,
+} from './keys';
+import { messageLink } from './message-link';
 
 /**
  * Paying streamers (plan 7): where their money goes, and what a way of paying them has to do. The
  * ledger knows of payouts, never of the way they are paid.
  */
 
-const compact = (value: string) => value.replace(/[\s.-]/g, '').toUpperCase();
-
-/** The check digit of a US routing number: 3, 7, 1 times its digits come to a multiple of 10. */
-const isRoutingNumber = (value: string): boolean =>
-  /^\d{9}$/.test(value) &&
-  value !== '000000000' &&
-  [...value].reduce((sum, digit, i) => sum + Number(digit) * Number('371'.charAt(i % 3)), 0) %
-    10 ===
-    0;
-
-const iban = z.string().transform((value, context) => {
-  try {
-    return canonicalIban(value);
-  } catch (error) {
-    if (!(error instanceof KeyError)) throw error;
-    context.addIssue({ code: 'custom', message: 'not an IBAN' });
+/** Reads one field as it was typed, and refuses what cannot be one. */
+const field = (read: (typed: string) => string | null, not: string) =>
+  z.string().transform((typed, context) => {
+    const value = read(typed);
+    if (value !== null) return value;
+    context.addIssue({ code: 'custom', message: not });
     return z.NEVER;
-  }
-});
-const text = (pattern: RegExp, message: string) =>
-  z.string().transform(compact).pipe(z.string().regex(pattern, message));
+  });
 
 /**
  * A payee's account, in the form their country uses (plan 7.4, design 7.3): an IBAN, a US routing
@@ -35,41 +43,41 @@ const text = (pattern: RegExp, message: string) =>
  * its spaces, and gives back the one form that is stored.
  */
 export const bankDetailsSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('iban'), iban }),
+  z.strictObject({ kind: z.literal('iban'), iban: field(ibanOf, 'not an IBAN') }),
   z.strictObject({
     kind: z.literal('us'),
-    routingNumber: z.string().transform(compact).refine(isRoutingNumber, 'not a US routing number'),
-    accountNumber: text(/^\d{4,17}$/, 'not a US account number'),
+    routingNumber: field(routingNumberOf, 'not a US routing number'),
+    accountNumber: field(usAccountNumberOf, 'not a US account number'),
   }),
   z.strictObject({
     kind: z.literal('swift'),
-    // ISO 9362: the bank, its country, its place, and perhaps a branch.
-    bic: text(/^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/, 'not a SWIFT code'),
-    accountNumber: text(/^[A-Z0-9]{4,34}$/, 'not an account number'),
+    bic: field(bicOf, 'not a SWIFT code'),
+    accountNumber: field(accountNumberOf, 'not an account number'),
   }),
 ]);
 
 export type BankDetails = z.output<typeof bankDetailsSchema>;
 
+/**
+ * What somebody enters now, in the one form that a transfer to that country takes; null when it cannot
+ * be an account there. Never asked of details that we have, which a new rule must not lock up.
+ */
+export function enteredAccount(details: BankDetails): BankDetails | null {
+  if (details.kind === 'iban') return isWholeIban(details.iban) ? details : null;
+  if (details.kind === 'us') return details;
+  const accountNumber = accountNumberIn(details.bic.slice(4, 6), details.accountNumber);
+  return accountNumber === null ? null : { ...details, accountNumber };
+}
+
 const numberOf = (details: BankDetails): string =>
   details.kind === 'iban' ? details.iban : details.accountNumber;
-
-/** An IBAN in its one form, or null for anything else. */
-const asIban = (value: string): string | null => {
-  try {
-    return canonicalIban(value);
-  } catch (error) {
-    if (error instanceof KeyError) return null;
-    throw error;
-  }
-};
 
 /**
  * What the keyed hash of an account is made from (`hashAccount`), so one account has one hash. An IBAN
  * that somebody gave as the account number behind a SWIFT code is that IBAN.
  */
 export function bankAccountOf(details: BankDetails): BankAccount {
-  const iban = asIban(numberOf(details));
+  const iban = ibanOf(numberOf(details));
   if (iban) return { iban };
   switch (details.kind) {
     case 'iban':
@@ -86,8 +94,69 @@ export function bankAccountOf(details: BankDetails): BankAccount {
   }
 }
 
-/** The end of the account number: all that anybody is shown of it (design 7.3, `•••• 4821`). */
-export const accountEnding = (details: BankDetails): string => numberOf(details).slice(-4);
+/** The country that the account is in; a US one names none. */
+export const accountCountry = (details: BankDetails): string => {
+  const account = bankAccountOf(details);
+  return 'iban' in account ? account.iban.slice(0, 2) : account.country;
+};
+
+/** What stands behind the account number in some countries' IBANs, and tells no two accounts apart. */
+const IBAN_TAILS: Readonly<Record<string, RegExp>> = {
+  // Eight zeros behind an account number of 16 digits.
+  HU: /0{8}$/,
+  // Three digits that are always zero, and the currency; or the currency alone.
+  MU: /\d{3}[A-Z]{3}$/,
+  SC: /[A-Z]{3}$/,
+  // What kind of account it is, and which of its owners this one is.
+  BR: /[A-Z][A-Z0-9]$/,
+  // The owner's national ID number, which nobody else needs to see either.
+  IS: /\d{10}$/,
+};
+
+/**
+ * The end of the account number: all that anybody is shown of it (design 7.3, `•••• 4821`), and never
+ * more than half of a short one. In an IBAN it is the end of what tells accounts apart.
+ */
+export const accountEnding = (details: BankDetails): string => {
+  const number = numberOf(details);
+  const tail = details.kind === 'iban' ? IBAN_TAILS[number.slice(0, 2)] : undefined;
+  const itself = tail ? number.replace(tail, '') : number;
+  return itself.slice(-Math.min(4, Math.floor(itself.length / 2)));
+};
+
+/** Everything that somebody gave, in one text: two are the same only when every part of them is. */
+const detailsText = (details: BankDetails): string =>
+  JSON.stringify(Object.entries(details).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+/** By which we know later that somebody gives us exactly the details that we have. */
+export const hashBankDetails = (keyring: Keyring, details: BankDetails): KeyedHash =>
+  hashDetails(keyring, detailsText(details));
+export const bankDetailsMatch = (
+  keyring: Keyring,
+  details: BankDetails,
+  stored: KeyedHash,
+): boolean => detailsMatch(keyring, detailsText(details), stored);
+
+/**
+ * By which one account is found that was given in two ways: with zeros in front or without, with the
+ * branch number in front or not, or by another routing number of its bank. It knows the country and the
+ * end of the number, which another account can have as well, so what it finds is for a person to look
+ * at (plan 12.3), and it decides nothing. Digits that somebody adds at the end hide an account from it:
+ * where a number has two such forms, `accountNumberIn` takes one of them alone. An IBAN is written in
+ * one way, so it is like itself and no other, however many of a bank's accounts end alike; but not where
+ * an account can be given without its IBAN as well.
+ */
+export function hashLikeAccounts(keyring: Keyring, details: BankDetails): KeyedHash {
+  const account = bankAccountOf(details);
+  const country = accountCountry(details);
+  const number = 'iban' in account ? account.iban.slice(4) : account.number;
+  return hashAccountEnd(
+    keyring,
+    'iban' in account && !IBAN_NOT_ALWAYS.has(country)
+      ? account.iban
+      : `${country}|${number.replace(/^0+/, '').slice(-6)}`,
+  );
+}
 
 /** Whose details they are, and which version (`payout_profiles`): sealed ones open nowhere else. */
 export interface PayoutProfileRef {
@@ -97,6 +166,14 @@ export interface PayoutProfileRef {
 
 const sealedAs = ({ creatorId, version }: PayoutProfileRef) =>
   `bank_details:${creatorId}:${version}`;
+const endingSealedAs = ({ creatorId, version }: PayoutProfileRef) =>
+  `account_ending:${creatorId}:${version}`;
+
+/** Something of a payout profile as it is stored. */
+interface Sealed {
+  ciphertext: Buffer;
+  keyVersion: number;
+}
 
 /** Bank details as `payout_profiles` keeps them. */
 export const sealBankDetails = (keyring: Keyring, details: BankDetails, of: PayoutProfileRef) =>
@@ -105,10 +182,26 @@ export const sealBankDetails = (keyring: Keyring, details: BankDetails, of: Payo
 /** Opens them again. Only the job that sends a batch to the bank does (plan 7.2 step 3). */
 export const openBankDetails = (
   keyring: Keyring,
-  sealed: { ciphertext: Buffer; keyVersion: number },
+  sealed: Sealed,
   of: PayoutProfileRef,
 ): BankDetails =>
   bankDetailsSchema.parse(JSON.parse(open(keyring, sealed, sealedAs(of)).toString('utf8')));
+
+/**
+ * The end of the account number, sealed by itself, so the dashboard can show whose account it is
+ * without opening the rest.
+ */
+export const sealAccountEnding = (
+  keyring: Keyring,
+  details: BankDetails,
+  of: PayoutProfileRef,
+): Sealed => seal(keyring, accountEnding(details), endingSealedAs(of));
+
+export const openAccountEnding = (keyring: Keyring, sealed: Sealed, of: PayoutProfileRef): string =>
+  open(keyring, sealed, endingSealedAs(of)).toString('utf8');
+
+/** The link in the email about new bank details (Creator Terms 16.6 (b)). */
+export const payoutDetailsLink = messageLink('payout-details:v1', PAYOUT_DETAILS_PATH);
 
 /** One transfer to make. Money only ever goes out: there is no instruction to take any (7.1). */
 export interface PayoutInstruction {
@@ -175,7 +268,7 @@ export const mentionsAccount = (text: string): boolean => {
   const words = text.replace(DATE, ' ');
   return (
     /\d(?:[\s.-]?\d){7}/.test(words) ||
-    words.split(/[\s,;()]+/).some((word) => asIban(word) !== null)
+    words.split(/[\s,;()]+/).some((word) => ibanOf(word) !== null)
   );
 };
 

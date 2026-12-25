@@ -38,6 +38,19 @@ export const ROUTE_LIMITS = {
     ip: { limit: 20, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 86_400 },
   },
+  // New bank details (plan 7.4): each of these sends an email. Counted for the sign-in,
+  'payout_details.save': {
+    ip: { limit: 20, windowSeconds: 3600 },
+    account: { limit: 5, windowSeconds: 86_400 },
+  },
+  // and for the whole account, whose mailbox gets them all.
+  'payout_details.emails': { account: { limit: 30, windowSeconds: 86_400 } },
+  // Every try at them, also with those that we have: whoever hears that they are the same has guessed
+  // the account. Counted for the sign-in, so that nobody else in the account can use up its tries.
+  'payout_details.try': {
+    ip: { limit: 40, windowSeconds: 3600 },
+    account: { limit: 20, windowSeconds: 86_400 },
+  },
   'activate.user_code': {
     ip: { limit: 20, windowSeconds: 900 },
     account: { limit: 20, windowSeconds: 900 },

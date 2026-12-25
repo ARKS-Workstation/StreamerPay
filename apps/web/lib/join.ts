@@ -7,6 +7,7 @@ import {
   LIBRARY_PATH,
   loadKeyrings,
   NEW_ADDRESS_PATH,
+  PAYOUT_DETAILS_PATH,
   readCreatorCode,
   readLeadToken,
   REF_PARAM,
@@ -58,6 +59,7 @@ export const RETURN_PATH: Record<SignInReturn, string> = {
   new_address: NEW_ADDRESS_PATH,
   support: CONTACT_PATH,
   ask: ASK_PATH,
+  payout_details: PAYOUT_DETAILS_PATH,
 };
 
 /** What a press of a sign-in button carries to the platform and back. */

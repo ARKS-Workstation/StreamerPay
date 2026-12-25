@@ -22,6 +22,7 @@ export type ReferralMatch = (typeof REFERRAL_MATCHES)[number];
 export const MATCH_WORDS: Readonly<Record<ReferralMatch, string>> = {
   bank_account: 'bank account',
   card: 'card',
+  bank_account_alike: 'end of the bank account number',
   payout_name: 'payout name',
   device: 'device',
   ip: 'internet address',

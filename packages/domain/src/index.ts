@@ -484,12 +484,20 @@ export {
   type SuspensionReason,
 } from './account-cases';
 export {
+  accountCountry,
   accountEnding,
   bankAccountOf,
   mentionsAccount,
   bankDetailsSchema,
+  enteredAccount,
+  bankDetailsMatch,
   batchName,
+  hashBankDetails,
+  hashLikeAccounts,
+  openAccountEnding,
   openBankDetails,
+  payoutDetailsLink,
+  sealAccountEnding,
   sealBankDetails,
   type BankDetails,
   type PayoutBatchRef,
@@ -499,6 +507,8 @@ export {
   type PayoutStatus,
   type ProviderBatchRef,
 } from './payouts';
+export { BANK_KINDS, payeeNameOf, type BankKind } from './bank-fields';
+export { listScreener, type PayeeScreener, type Screening } from './payee-screening';
 export {
   BANK_FILE_FORMATS,
   csvFormat,
@@ -512,6 +522,7 @@ export {
   isWorkingDay,
   nextPayoutDay,
   payoutDay,
+  payoutDayAfter,
   payoutPeriod,
   workingDaysSince,
 } from './payout-days';

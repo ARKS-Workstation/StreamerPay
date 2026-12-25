@@ -1,17 +1,15 @@
 import { CONFIRM_LINK_SECONDS } from '@sp/config';
 import { canReplaceAddress, creatorMail, type EmailChangeState } from '@sp/db';
 import { JOIN_PATH, NEW_ADDRESS_PATH } from '@sp/domain';
-import { Banner, Button, ButtonLink, Icon, PrivateText } from '@sp/ui/components';
-import { CircleCheck } from 'lucide-react';
+import { Banner, Button, ButtonLink, PrivateText } from '@sp/ui/components';
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import type { ReactNode } from 'react';
 
 import { SignInChoices } from '../../../../activate-ui/sign-in-step';
-import pageStyles from '../../../../dashboard-ui/dashboard.module.css';
 import { NewAddressForm } from '../../../../dashboard-ui/new-address-form';
 import styles from '../../../../dashboard-ui/new-address.module.css';
+import { StepColumn, type StepColumnProps } from '../../../../dashboard-ui/step-column';
 import { currentCreator } from '../../../../lib/creator';
 import { dashboardCreator, hidePrivate } from '../../../../lib/dashboard-viewer';
 import { webSql } from '../../../../lib/db';
@@ -30,35 +28,11 @@ const LINK_HOURS = CONFIRM_LINK_SECONDS / 3600;
 type Query = Record<string, string | string[] | undefined>;
 
 /** One state of the page: what is so, what it means, and what to do next. */
-function Column({
-  state,
-  title,
-  done = false,
-  intro,
-  children,
-}: {
-  state: string;
-  title: string;
-  /** It is settled, and well: a check mark over the title. */
-  done?: boolean;
-  intro: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className={pageStyles.page}>
-      <div className={styles.column} data-new-address-page={state}>
-        <div className={styles.intro}>
-          {done ? (
-            <Icon icon={CircleCheck} size={24} className={`sp-check-in ${styles.done}`} />
-          ) : null}
-          <h1 className="t-h2">{title}</h1>
-          <p className={`t-body ${styles.quiet}`}>{intro}</p>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
+const Column = ({ state, ...rest }: { state: string } & StepColumnProps) => (
+  <div data-new-address-page={state}>
+    <StepColumn {...rest} />
+  </div>
+);
 
 /** What each state of a link says, but for the one that waits for a press. */
 const LINK_TEXTS: Record<

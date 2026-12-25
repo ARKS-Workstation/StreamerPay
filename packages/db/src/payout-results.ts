@@ -1,3 +1,4 @@
+import { NO_PAYOUT_COUNTRIES } from '@sp/config';
 import { nextPayoutDay, type NoticeText, type PayoutStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -51,8 +52,11 @@ export type PayoutFailedNotice = (
 
 /** What the money of a payout that failed waits for, besides the next batch. */
 export interface WaitsFor {
-  /** `needed` from them first, or `newer` ones are there already, which the money goes to. */
-  details: 'needed' | 'newer' | null;
+  /**
+   * `needed` from them first, or `newer` ones are there already, which the money goes to. `blocked`
+   * while the law forbids us to send money to the country in the newest ones.
+   */
+  details: 'needed' | 'newer' | 'blocked' | null;
   /** A hold on all of their payouts, or on some of the sales in this one. */
   held: 'all' | 'some' | null;
   /** A closed account has no dashboard to enter anything in (Creator Terms 30.5 (d)). */
@@ -164,21 +168,32 @@ async function waitsFor(
   { id, creatorId, profileId }: PayoutRow,
 ): Promise<WaitsFor> {
   const [now] = await tx<
-    { closed: boolean; newest: string; refused: boolean; held: WaitsFor['held'] }[]
+    {
+      closed: boolean;
+      newest: string;
+      country: string;
+      refused: boolean;
+      held: WaitsFor['held'];
+    }[]
   >`
-    SELECT c.status = 'closed' AS closed, newest.id AS newest,
+    SELECT c.status = 'closed' AS closed, newest.id AS newest, newest.country,
       newest.needs_update_at IS NOT NULL AS refused,
       (SELECT CASE WHEN bool_or(hold.whole) THEN 'all' WHEN count(*) > 0 THEN 'some' END
        FROM payouts p, LATERAL (${standingHolds(tx)}) AS hold WHERE p.id = ${id}) AS held
     FROM creators c, LATERAL (
-      SELECT d.id, d.needs_update_at FROM payout_profiles d WHERE d.creator_id = c.id
+      SELECT d.id, d.country, d.needs_update_at FROM payout_profiles d WHERE d.creator_id = c.id
       ORDER BY d.version DESC LIMIT 1
     ) AS newest
     WHERE c.id = ${creatorId}
   `;
   if (!now) throw new Error('a payout without a payee');
-  const { closed, held, newest, refused } = now;
-  return { closed, held, details: refused ? 'needed' : newest === profileId ? null : 'newer' };
+  const { closed, held, newest, country, refused } = now;
+  const details = (): WaitsFor['details'] => {
+    if (NO_PAYOUT_COUNTRIES.has(country)) return 'blocked';
+    if (refused) return 'needed';
+    return newest === profileId ? null : 'newer';
+  };
+  return { closed, held, details: details() };
 }
 
 /**

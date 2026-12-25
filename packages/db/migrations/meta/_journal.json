@@ -766,6 +766,13 @@
       "breakpoints": true
     },
     {
+      "idx": 193,
+      "version": "7",
+      "when": 1798093000000,
+      "tag": "0193_payout_details",
+      "breakpoints": true
+    },
+    {
       "idx": 194,
       "version": "7",
       "when": 1798094000000,

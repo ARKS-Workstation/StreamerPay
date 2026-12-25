@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import {
   bankAccountOf,
   hashAccount,
+  hashBankDetails,
+  hashLikeAccounts,
+  sealAccountEnding,
   sealBankDetails,
   type BankDetails,
   type Keyring,
@@ -38,13 +41,17 @@ export async function seedPayee(
     `;
     const version = (last?.version ?? 0) + 1;
     const sealed = sealBankDetails(keys.sealing, bank, { creatorId, version });
+    const ending = sealAccountEnding(keys.sealing, bank, { creatorId, version });
     const account = hashAccount(keys.accounts, bankAccountOf(bank));
     const at = checked ? new Date() : null;
     const [row] = await tx<{ id: string }[]>`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-        account_hmac, hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
-      VALUES (${creatorId}, ${version}, ${sealed.ciphertext}, ${sealed.keyVersion}, ${account.hash},
-        ${account.keyVersion}, ${name}, ${country}, ${at}, ${at})
+      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+        key_version, account_hmac, details_hmac, account_end_hmac, hmac_key_version, payout_name,
+        country, verified_at, sanctions_checked_at)
+      VALUES (${creatorId}, ${version}, ${sealed.ciphertext}, ${ending.ciphertext},
+        ${sealed.keyVersion}, ${account.hash}, ${hashBankDetails(keys.accounts, bank).hash},
+        ${hashLikeAccounts(keys.accounts, bank).hash}, ${account.keyVersion}, ${name}, ${country},
+        ${at}, ${at})
       RETURNING id
     `;
     return row?.id ?? '';

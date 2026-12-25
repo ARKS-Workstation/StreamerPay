@@ -39,6 +39,16 @@ export function nextPayoutDay(now: Date, newest?: string): Date {
   );
 }
 
+/** The first batch of a day is drafted at 6:00 UTC (`payout-draft` in the worker). */
+const DRAFTED_AT_MS = 6 * 3_600_000;
+
+/** The day on which the first batch is prepared that can take what is free from `at` on. */
+export function payoutDayAfter(at: Date): Date {
+  const period = payoutPeriod(at);
+  const day = payoutDay(period);
+  return at.getTime() <= day.getTime() + DRAFTED_AT_MS ? day : nextPayoutDay(at, period);
+}
+
 /** The working day that is `days` working days after the day of `from`. */
 export function addWorkingDays(from: Date, days: number): Date {
   let day = startOfDay(from);

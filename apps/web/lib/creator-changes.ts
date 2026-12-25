@@ -17,6 +17,7 @@ import {
   endSuspension,
   endWarning,
   extendReview,
+  holdPayouts,
   holdSales,
   letCreatorReturn,
   moveCode,
@@ -243,6 +244,8 @@ const CHANGES = {
   'resume-emails': change(because, ({ sql, by }, why) =>
     pauseForCreator(sql, { ...by, ...why, paused: false }),
   ),
+  /** Holds their payouts while it is not clear whose their bank details are (16.10). */
+  'hold-payouts': change(because, ({ sql, by }, why) => holdPayouts(sql, { ...by, ...why })),
   /** Ends every session, on every device. */
   'sign-out': change(because, ({ sql, by }, why) => signOutCreator(sql, { ...by, ...why })),
   /** Another address, or no more sign-in with the platform accounts they had (4.8). */

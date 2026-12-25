@@ -484,6 +484,27 @@ describe('handing a payout batch over (plan 7.2 step 3)', () => {
       expect((await payoutOf(batchId, by.creatorId)).status).toBe('exported');
     });
 
+    it('says whether somebody lives where we may not send money, or only banks there', async () => {
+      const [lives, banks] = [
+        await ready(),
+        await ready({ bank: { kind: 'swift', bic: 'BFICCUHH', accountNumber: '1234567890' } }),
+      ];
+      const batchId = await approved();
+      // The list of countries grew since the approval.
+      await db.sql`UPDATE payout_profiles SET country = 'BY' WHERE creator_id = ${lives.creatorId}`;
+      const name = ({ code }: { code: string }) => code.toLowerCase();
+      await expect(handOver(batchId)).rejects.toThrow(PayoutExportError);
+      expect((await seen(batchId)).exportError).toBe(
+        `We may not send money to the country of ${name(lives)}. Take them out of the batch.`,
+      );
+      // Somebody who only banks there can give another account.
+      expect(await fail(batchId, lives.creatorId, 'not_sent')).toBe('marked');
+      await expect(handOver(batchId)).rejects.toThrow(PayoutExportError);
+      expect((await seen(batchId)).exportError).toBe(
+        `We may not send money to the bank of ${name(banks)}, because of its country. Take them out of the batch, and have them give another account.`,
+      );
+    });
+
     it('names whose details cannot be opened, and nothing of what is in them', async () => {
       const [maya, erik] = [await ready(), await ready()];
       const batchId = await approved();

@@ -83,7 +83,13 @@ export function termsNotice(change: TermsChange): Notice<'terms'> {
 
 /** Why money waits (27.2), for every hold that we email about: one on payouts, or that needs them. */
 export type HoldReason =
-  'disputes' | 'terms_check' | 'bank_change' | 'sanctions_match' | 'tax_information' | 'referral';
+  | 'disputes'
+  | 'terms_check'
+  | 'bank_change'
+  | 'details_check'
+  | 'sanctions_match'
+  | 'tax_information'
+  | 'referral';
 
 export interface Hold {
   reason: HoldReason;
@@ -91,14 +97,20 @@ export interface Hold {
   since: Date;
   /** What we need from them, in a founder's own words. */
   ask?: string;
+  /** For new bank details: they are the first that they gave. */
+  first?: boolean;
+  /** For doubts about bank details: our email with the link to the first ones did not arrive. */
+  unreached?: boolean;
+  /** For new bank details: a payout is on its way to the account that they had before (16.7). */
+  underWay?: boolean;
   origin: string;
 }
 
 interface HoldWords {
   /** What waits; "Your payouts" when left out. */
   held?: readonly [what: string, is: string, has: string];
-  why: string;
-  ends: (since: Date) => string;
+  why: string | ((hold: Hold) => string);
+  ends: (hold: Hold) => string;
   /** It ends with a review, which has its own time (27.12). */
   reviewed?: boolean;
 }
@@ -117,9 +129,20 @@ const HOLDS: Readonly<Record<HoldReason, HoldWords>> = {
   },
   bank_change: {
     held: ['Your next payout', 'is', 'has'],
-    why: 'Your bank details changed, and the wait protects you if that wasn’t you.',
-    ends: (since) =>
-      `The hold ends by itself after ${NOTICE_DAYS.bankChange} days, on ${noticeDay(new Date(since.getTime() + NOTICE_DAYS.bankChange * DAY_MS))}. If you didn’t change them, reply to our email right away.`,
+    why: ({ first }) =>
+      first
+        ? 'You gave us your first bank details after something else changed on your account, such as how you sign in or your email address. The wait protects you if that wasn’t you.'
+        : 'Your bank details changed, and the wait protects you if that wasn’t you.',
+    ends: ({ since, first }) =>
+      `The hold ends by itself after ${NOTICE_DAYS.bankChange} days, on ${noticeDay(new Date(since.getTime() + NOTICE_DAYS.bankChange * DAY_MS))}. If you didn’t ${first ? 'give' : 'change'} them, reply to our email right away.`,
+  },
+  details_check: {
+    why: ({ unreached }) =>
+      unreached
+        ? 'Our email to confirm your bank details didn’t reach you, so we don’t know yet that they came from you.'
+        : 'We’re checking that your bank details came from you.',
+    ends: () => 'The hold ends when we know that.',
+    reviewed: true,
   },
   sanctions_match: {
     why: 'Your name matches a name on a sanctions list, which also happens to people who only share one.',
@@ -144,9 +167,15 @@ export function holdNotice(hold: Hold): Notice<'hold'> {
   const { held = ['Your payouts', 'are', 'have'], why, ends, reviewed } = HOLDS[hold.reason];
   const [what, is, has] = held;
   return notice('hold', `${what} ${is} on hold`, [
-    `${what} ${has} been on hold since ${noticeDay(hold.since)}. ${why}`,
+    `${what} ${has} been on hold since ${noticeDay(hold.since)}. ${typeof why === 'string' ? why : why(hold)}`,
+    hold.underWay
+      ? 'Another payout was on its way already when you changed them. It still goes to the account you had before, so keep that one open until it has arrived. If that account isn’t yours, reply to our email right away.'
+      : null,
+    hold.unreached
+      ? `What we need from you: give us another email address in Settings, then tell us at ${hold.origin}/contact that these bank details are yours.`
+      : null,
     hold.ask ? `What we need from you: ${hold.ask}` : null,
-    `${ends(hold.since)}${reviewed ? ` ${REVIEW}` : ''}`,
+    `${ends(hold)}${reviewed ? ` ${REVIEW}` : ''}`,
     'A hold is not a penalty. When it ends without a problem, the money goes out with your next payout. Your code keeps working, and new sales count as usual.',
     objection(hold.origin),
   ]);
@@ -286,10 +315,10 @@ export interface PayoutFailed {
   /** In the bank's words, or in a founder's. */
   reason: string;
   /**
-   * Whether they have to save their payout details again first, or have saved others since, which the
-   * money goes to.
+   * Whether they have to save their payout details again first, have saved others since, which the money
+   * goes to, or live where we may not send money by now.
    */
-  details: 'needed' | 'newer' | null;
+  details: 'needed' | 'newer' | 'blocked' | null;
   /** Whether all of their payouts are on hold, or some of the sales in this one. */
   held: 'all' | 'some' | null;
   /** A closed account has no dashboard to enter anything in. */
@@ -310,6 +339,9 @@ function detailsFirst({ details, closed }: PayoutFailed): string | null {
   if (details === 'newer') {
     return 'You’ve saved other payout details since, so there’s nothing you need to do: your money goes there.';
   }
+  if (details === 'blocked') {
+    return 'The law doesn’t let us send money to the country in your payout details at the moment. Your money stays on record in your name until it does.';
+  }
   if (details === null) return null;
   // We never ask for bank details by email (16.2), and a closed account has nowhere else for them.
   return closed
@@ -317,9 +349,10 @@ function detailsFirst({ details, closed }: PayoutFailed): string | null {
     : 'Please check your payout details in your dashboard settings and save the right ones.';
 }
 
-/** When the money goes out again. No day is promised while something is on hold (27.4). */
-function paidAgain(payout: PayoutFailed): string {
+/** When the money goes out again. No day is promised while something is in the way (27.4). */
+function paidAgain(payout: PayoutFailed): string | null {
   const { details, held } = payout;
+  if (details === 'blocked') return null;
   const next = noticeDay(payout.next);
   if (held === 'all') {
     return 'Your payouts are on hold at the moment. This one goes out with the first monthly batch after the hold has ended.';

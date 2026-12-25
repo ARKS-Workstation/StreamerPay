@@ -69,6 +69,7 @@ const WITH_THE_ACCOUNT = [
   'overlay_settings',
   'dashboard_settings',
   'creator_notes',
+  'payout_detail_changes',
 ];
 
 /** The same, from which only `forget_closed_creator` deletes. */

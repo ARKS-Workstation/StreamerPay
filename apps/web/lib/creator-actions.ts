@@ -449,6 +449,19 @@ export function accountActions(
               null,
             ),
           ]),
+      ...(holds.some(({ reason }) => reason === 'details_check')
+        ? []
+        : [
+            action({
+              change: 'hold-payouts',
+              label: 'Hold their payouts',
+              title: `Hold the payouts of ${page}`,
+              says: 'For when they tell us that a change of their bank details wasn’t theirs, or you can’t tell whose account it is (Creator Terms 16.10). It lasts until you end it in the queue, where you also read what to do. They get a notice about it.',
+              done: 'Their payouts are on hold.',
+              destructive: true,
+              reason: `What you know of it. ${LOGGED}`,
+            }),
+          ]),
       action({
         change: 'close-as-asked',
         label: 'Close it because they asked',
@@ -550,7 +563,7 @@ export function closeSecond({ handle }: Pick<Profile, 'handle'>, reading: Readin
     says: 'Only for one person who told us about both (Creator Terms 4.10). They go on with this account, and sign in to it with the Twitch and Google accounts of both. What each has earned stays theirs.',
     done: 'The second account is closed.',
     asks: 'Page of the account that closes',
-    about: ['no_page', 'no_change', 'closed'],
+    about: ['no_page', 'no_change', 'closed', 'no_details'],
     restates: `They go on with @${handle}, and @${WORDS_SLOT} closes.`,
     reason: `How you know that both are theirs. ${LOGGED}`,
     notices: [

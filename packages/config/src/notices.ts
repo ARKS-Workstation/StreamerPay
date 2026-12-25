@@ -7,8 +7,13 @@
 export const NOTICE_DAYS = {
   /** 27.5: to fix a problem before we may suspend an account. */
   fix: 14,
-  /** 27.2: the next payout waits after new bank details (P10). */
+  /**
+   * 27.2: the next payout waits after new bank details (P10). 16.9: first ones count after as long
+   * without the link being opened.
+   */
   bankChange: 7,
+  /** 16.9: a Twitch or Google account that first signed in within these days before makes a founder look. */
+  bankWatch: 30,
   /** 27.12 (a) and (b): the review behind a hold or a suspension, and between two words about it. */
   review: 30,
   /** 27.12 (c): the most that a review takes, unless a law, an authority or a dispute stands in the way. */

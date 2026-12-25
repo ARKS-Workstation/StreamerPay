@@ -171,9 +171,10 @@ describe('the emails about a streamer’s money', { timeout: 30_000 }, () => {
     // Before the email about bank details goes, Erik gives us his.
     expect(await tell()).toMatchObject({ bankDetails: 2 });
     await shop.sql`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-        account_hmac, hmac_key_version, payout_name, country)
-      VALUES (${erik.creatorId}, 1, ${Buffer.alloc(48, 5)}, 1, ${'f'.repeat(64)}, 1, 'Test Payee', 'SE')
+      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+        key_version, account_hmac, details_hmac, account_end_hmac, hmac_key_version, payout_name, country)
+      VALUES (${erik.creatorId}, 1, ${Buffer.alloc(48, 5)}, ${Buffer.alloc(32, 5)}, 1,
+              ${'f'.repeat(64)}, ${'f'.repeat(64)}, ${'f'.repeat(64)}, 1, 'Test Payee', 'SE')
     `;
     await shop.post();
     expect([mailTo(maya).length, mailTo(erik).length]).toEqual([1, 0]);

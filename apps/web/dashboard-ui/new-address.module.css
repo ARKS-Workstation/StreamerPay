@@ -33,3 +33,18 @@
 .form > :first-child {
   width: 100%;
 }
+
+/* A form of several fields, each across the column. */
+.fields {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.fields > button {
+  justify-self: start;
+}
+
+.problem {
+  margin: 0;
+  color: var(--sp-danger);
+}

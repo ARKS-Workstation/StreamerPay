@@ -29,6 +29,7 @@ const HOLD_REASONS: HoldReason[] = [
   'disputes',
   'terms_check',
   'bank_change',
+  'details_check',
   'sanctions_match',
   'tax_information',
   'referral',
@@ -42,13 +43,15 @@ const everyNotice: Notice<string>[] = [
     termsNotice({ startsOn: march(31), whatIsNew: 'new words.', why: 'a reason.', sooner, origin }),
   ),
   ...HOLD_REASONS.map((reason) => holdNotice({ reason, since: march(3), origin })),
+  holdNotice({ reason: 'bank_change', since: march(3), first: true, origin }),
+  holdNotice({ reason: 'details_check', since: march(3), unreached: true, origin }),
   warningNotice({ problem: 'No disclosure in your last video.', now: march(3), origin }),
   ...SUSPENSIONS.map((reason) =>
     suspensionNotice({ reason, facts: null, since: march(3), origin }),
   ),
   ...CLOSINGS.map((reason) => closingNotice({ reason, closesOn: march(31), origin })),
   ...(['returned', 'not_sent'] as const).flatMap((failure) =>
-    (['needed', 'newer', null] as const).flatMap((details) =>
+    (['needed', 'newer', 'blocked', null] as const).flatMap((details) =>
       (['all', 'some', null] as const).flatMap((held) =>
         [true, false].map((closed) =>
           payoutFailedNotice({
@@ -146,6 +149,29 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     expect(bank.subject).toBe('Your next payout is on hold');
     expect(bank.body).toContain('Your next payout has been on hold since Mar 28, 2027.');
     expect(bank.body).toContain('after 7 days, on Apr 4, 2027');
+    expect(bank.body).toContain('Your bank details changed');
+    expect(bank.body).not.toContain('on its way already');
+    // Their first details, after a new sign-in, and a payout that still goes to the old account.
+    const about = { reason: 'bank_change', since: march(28), origin } as const;
+    const first = holdNotice({ ...about, first: true }).body;
+    expect(first).toContain('your first bank details after something else changed on your account');
+    expect(first).toContain('If you didn’t give them, reply to our email right away.');
+    expect(first).not.toMatch(/bank details changed|didn’t change/);
+    const leaving = holdNotice({ ...about, underWay: true }).body;
+    expect(leaving).toContain('Another payout was on its way already when you changed them.');
+    expect(leaving).toContain('If that account isn’t yours, reply to our email right away.');
+    // What is stored of a notice never has any of the account in it.
+    expect(first + leaving).not.toMatch(/••••/);
+
+    // Nothing is said to have changed when only our email did not arrive, and there is a way out.
+    const doubt = { reason: 'details_check', since: march(3), origin } as const;
+    const unreached = holdNotice({ ...doubt, unreached: true }).body;
+    expect(unreached).toContain('Our email to confirm your bank details didn’t reach you');
+    expect(unreached).toContain(
+      `give us another email address in Settings, then tell us at ${origin}/contact`,
+    );
+    expect(unreached).not.toMatch(/changed/);
+    expect(holdNotice(doubt).body).not.toContain('What we need from you');
 
     // Only the shares: their own commission is no part of the check (36.23).
     const referral = holdNotice({ reason: 'referral', since: march(3), origin });
@@ -271,6 +297,11 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     expect(newer).toContain('saved other payout details since, so there’s nothing you need to do');
     expect(newer).toContain(`wait ${NOTICE_DAYS.bankChange} days`);
     expect(newer).not.toMatch(/check your payout details/);
+
+    // Where the law forbids it, nothing is promised and nothing asked for.
+    const blocked = about({ details: 'blocked' });
+    expect(blocked).toContain('Your money stays on record in your name until it does.');
+    expect(blocked).not.toMatch(/Mar 1, 2027|check your payout details|next payout/);
 
     // On hold, no day is promised (27.4), whatever else is so.
     for (const details of ['needed', 'newer', null] as const) {

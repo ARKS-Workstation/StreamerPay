@@ -1,5 +1,12 @@
 import { googleEnvironmentSchema, twitchEnvironmentSchema } from '@sp/config';
-import { agreeToTerms, closeAccount, createSessionStore, issueCreatorCode, migrate } from '@sp/db';
+import {
+  agreeToTerms,
+  closeAccount,
+  createSessionStore,
+  issueCreatorCode,
+  migrate,
+  type TransactionalQueue,
+} from '@sp/db';
 import {
   generateKeyEntry,
   leadToken,
@@ -92,6 +99,14 @@ function fakeGoogle(answer: GoogleAccount | Error): GoogleSignIn & { asked: stri
 describe('sign-in routes (plan 9.1)', () => {
   const db = useTestDatabase();
   let app: postgres.Sql;
+  /** The emails that were queued, by their IDs. */
+  const mailed: string[] = [];
+  const queue: TransactionalQueue = {
+    send: (_name, { payload }) => {
+      mailed.push((payload as { messageId: string }).messageId);
+      return Promise.resolve('job');
+    },
+  };
   let n = 0;
 
   beforeAll(async () => {
@@ -118,6 +133,7 @@ describe('sign-in routes (plan 9.1)', () => {
       origin: ORIGIN,
       platform,
       signupsOpen: async () => open,
+      queue: async () => queue,
       sessions: createSessionStore(app),
       clock: () => NOW,
     });
@@ -372,6 +388,24 @@ describe('sign-in routes (plan 9.1)', () => {
     expect(signInProblemText('closed', 'twitch')).toMatch(/^We closed .* Contact support/);
   });
 
+  it('tells a streamer by email when an account that we did not know signs in to theirs', async () => {
+    const who = account();
+    const first = started();
+    await twitchRoutes(fakeTwitch({ user: who })).callback(
+      callback({ code: 'a1', state: first.state }, first.nonce),
+    );
+    expect(mailed).toEqual([]);
+    const second = started({}, 'google');
+    await googleRoutes(
+      fakeGoogle({ subject: `g-${who.id}`, email: who.email, scopes: ['openid', 'email'] }),
+    ).callback(callback({ code: 'a2', state: second.state }, second.nonce));
+    expect(mailed).toHaveLength(1);
+    const [message] = await app`
+      SELECT recipient, template_id AS template FROM messages WHERE id = ${mailed[0] ?? ''}
+    `;
+    expect(message).toEqual({ recipient: who.email, template: 'account.notice' });
+  });
+
   it('gives the page that asked for the sign-in its person back, and signs nobody up for it', async () => {
     const start = await twitchRoutes(fakeTwitch({})).start(
       new Request(`${ORIGIN}/auth/twitch?back=activate`),
@@ -498,6 +532,14 @@ describe('sign-in routes (plan 9.1)', () => {
     `;
     expect(users.map((u) => u.provider)).toEqual(['google', 'twitch']);
     expect(new Set(users.map((u) => u.user_id)).size).toBe(1);
+    // The dashboard says it once, since somebody else may be reading their emails.
+    const notices = await db.sql`
+      SELECT n.subject FROM account_notices n JOIN creators c ON c.id = n.creator_id
+      WHERE c.user_id = ${users[0]?.user_id ?? ''}
+    `;
+    expect(notices.map(({ subject }) => subject as string)).toEqual([
+      'A Google account signed in to yours',
+    ]);
   });
 
   it('asks a creator whose YouTube channel we know for nothing, however new the account', async () => {
