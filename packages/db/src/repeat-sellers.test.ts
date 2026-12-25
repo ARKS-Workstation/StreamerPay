@@ -58,9 +58,9 @@ describe('a streamer who sells again', () => {
       ...[await streamer(), await streamer(), await streamer(), await streamer()],
     ];
     if (!maya || !soon || !late || !alone) throw new Error('not made');
-    // Her first stream sold nothing, so the second is the first that did.
-    await streams(maya, 0, 10, 17);
-    for (const at of [16.9, 20, 21]) await sells(maya, at);
+    // Her first stream sold nothing, so the second is the first that did, and the last one adds nothing.
+    await streams(maya, 0, 10, 17, 24);
+    for (const at of [16.9, 20, 21, 25]) await sells(maya, at);
     // Not a week between them, and a sale a week after the stream.
     await streams(soon, 0, 6.9);
     for (const at of [1, 7]) await sells(soon, at);
