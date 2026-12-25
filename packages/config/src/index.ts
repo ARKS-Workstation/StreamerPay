@@ -166,3 +166,10 @@ export {
 export { OWN_PURCHASE } from './own-purchase';
 export { MANIFEST_RENEW_DAYS } from './game-api';
 export { E3_AFTER_E2_DAYS, E3_NEEDS_DAYS_LEFT, E3_PER_HOUR } from './sequence';
+export {
+  LAUNCH_MAIL_HOURS,
+  LAUNCH_NEWS_DAYS,
+  launchMailsPerHour,
+  USUAL_LAUNCH_MAIL_HOURS,
+  type LaunchMailHours,
+} from './launch';

@@ -2,6 +2,7 @@ import { E2_AFTER_E1_DAYS, E3_AFTER_E2_DAYS, E3_NEEDS_DAYS_LEFT } from '@sp/conf
 import { sendPolicy } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { E3_LAUNCH_STEP, launchForLeads, launchIsOver } from './launch';
 import { E3_PLAYTEST_STEP, playtestForLeads, playtestIsOver } from './playtest-mail';
 import type { MessageCancelReason } from './schema/messages';
 import { recipientState } from './suppressions';
@@ -124,8 +125,7 @@ export interface DueInput {
  * E2 once E1 was sent `e2AfterE1Days` ago; never a step the lead has had (a refused try does not
  * count) or has been refused `maxAttempts` times; never a lead whose sequence has stopped, or who
  * wrote to us and still waits for what follows from it (11.3). E3 waits for news: this says only
- * that E2 was sent `e3AfterE2Days` ago, and the caller asks whether there is any
- * (`playtestForLeads`).
+ * that E2 was sent `e3AfterE2Days` ago, and the caller asks whether there is any (`newsForLeads`).
  */
 const dueLeads = (sql: Sql, step: SequenceStep, input: DueInput) => {
   // A refused try and a try held back by a pause were never received; only refusals count
@@ -201,31 +201,71 @@ export async function waitingSequenceLeads(
   return row?.count ?? 0;
 }
 
-/** Why no lead gets E3 about a playtest: they get one for good, so it is not wasted. */
+/** What a lead's E3 is about: the launch of a game, or its playtest. */
+export interface LeadNews {
+  about: 'launch' | 'playtest';
+  gameId: string;
+  /** Since when we tell people of it. */
+  toldAt: Date;
+}
+
+/** Whose wordings E3 has, as `message_variants` steps, by what it is about. */
+export const E3_STEPS: Readonly<Record<LeadNews['about'], string>> = {
+  launch: E3_LAUNCH_STEP,
+  playtest: E3_PLAYTEST_STEP,
+};
+
+/**
+ * The news that E3 is due for now, if any (11.2). A lead gets it once, so it is about the best there
+ * is: a game that is on sale, whose code can earn, before one that streamers can only try.
+ */
+export async function newsForLeads(sql: Sql, now: Date): Promise<LeadNews | null> {
+  const launch = await launchForLeads(sql, now);
+  if (launch) return { about: 'launch', ...launch };
+  const playtest = await playtestForLeads(sql, { now, daysLeft: E3_NEEDS_DAYS_LEFT });
+  return playtest && { about: 'playtest', ...playtest };
+}
+
+/** Why no lead gets E3 about a playtest or a launch: they get one for good, so it is not wasted. */
 export type NoE3 =
   /** Nobody has approved words for it. */
   | 'no_wording'
   /** It ends too soon. */
   | 'ends_soon'
   /** Another one runs that people were told of first. */
-  | 'other_playtest';
+  | 'other_playtest'
+  /** A game is on sale, which is the better news. */
+  | 'launch';
+
+const approvedWording = async (sql: Sql, step: string): Promise<boolean> => {
+  const [wording] = await sql`
+    SELECT 1 FROM message_variants WHERE step = ${step} AND status = 'approved' LIMIT 1
+  `;
+  return wording !== undefined;
+};
+
+/** How many leads are due E3 at once when there is news. */
+const leadsDueE3 = (sql: Sql, now: Date): Promise<number> =>
+  waitingSequenceLeads(sql, 3, {
+    ...{ now, only: 'all', maxAttempts: SEQUENCE_STEP_ATTEMPTS },
+    ...{ e2AfterE1Days: E2_AFTER_E1_DAYS, e3AfterE2Days: E3_AFTER_E2_DAYS },
+  });
+
+/** How many leads get E3 about a launch at once, if a game goes on sale now, or why none does. */
+export const e3LaunchOutlook = async (sql: Sql, now: Date): Promise<number | 'no_wording'> =>
+  (await approvedWording(sql, E3_LAUNCH_STEP)) ? leadsDueE3(sql, now) : 'no_wording';
 
 /** How many leads get E3 about a playtest at once, if we tell people of it now, or why none does. */
 export async function e3Outlook(
   sql: Sql,
   { endsAt, now }: { endsAt: Date; now: Date },
 ): Promise<number | NoE3> {
-  const [wording] = await sql`
-    SELECT 1 FROM message_variants WHERE step = ${E3_PLAYTEST_STEP} AND status = 'approved' LIMIT 1
-  `;
-  if (!wording) return 'no_wording';
+  if (await launchForLeads(sql, now)) return 'launch';
+  if (!(await approvedWording(sql, E3_PLAYTEST_STEP))) return 'no_wording';
   const daysLeft = E3_NEEDS_DAYS_LEFT;
   if (endsAt.getTime() - now.getTime() <= daysLeft * 86_400_000) return 'ends_soon';
   if (await playtestForLeads(sql, { now, daysLeft })) return 'other_playtest';
-  return waitingSequenceLeads(sql, 3, {
-    ...{ now, only: 'all', maxAttempts: SEQUENCE_STEP_ATTEMPTS },
-    ...{ e2AfterE1Days: E2_AFTER_E1_DAYS, e3AfterE2Days: E3_AFTER_E2_DAYS },
-  });
+  return leadsDueE3(sql, now);
 }
 
 /** How a step's template has fared: whether the sequence job may queue it now, and how many. */
@@ -301,7 +341,8 @@ export type SequenceHold = 'switch' | 'wave' | 'reply' | 'news';
 /**
  * Why a lead's sequence emails are held back for now, or null: the `lead_waves` kill switch is
  * off, the lead's wave is paused, they wrote to us and it is not settled yet what follows from it
- * (11.3), or the playtest is over that their E3 was about, so that it waits for the next news.
+ * (11.3), or what their E3 was about is over (a playtest, or the game left the store), so that it
+ * waits for the next news.
  * Unlike a stop, a hold ends: the email goes once it lifts.
  */
 export async function sequenceHold(
@@ -318,7 +359,11 @@ export async function sequenceHold(
             WHERE l.id = ${leadId}) AS "wavePaused",
            EXISTS (SELECT 1 FROM inbound_replies
                    WHERE lead_id = ${leadId} AND settled_at IS NULL) AS replied,
-           ${email ? playtestIsOver(sql, email.id, email.now) : sql`false`} AS over
+           ${
+             email
+               ? sql`(${playtestIsOver(sql, email.id, email.now)} OR ${launchIsOver(sql, email.id)})`
+               : sql`false`
+           } AS over
   `;
   if (!row?.switchOn) return 'switch';
   if (row.wavePaused) return 'wave';
@@ -374,7 +419,7 @@ export async function leadNextStep(sql: Sql, leadId: string, now: Date): Promise
     WHERE lead_id = ${leadId} AND sequence_step IS NOT NULL
       AND cancel_reason IS DISTINCT FROM 'paused'
   `;
-  const news = await playtestForLeads(sql, { now, daysLeft: E3_NEEDS_DAYS_LEFT });
+  const news = await newsForLeads(sql, now);
   let due: Date | null = lead.startsAt;
   for (const step of [1, 2, 3] as const) {
     const ours = tries.filter((one) => one.step === step);
