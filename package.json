@@ -28,6 +28,7 @@
     "leads:import-replies": "tsx tools/leads-import/src/replies-cli.ts",
     "eval:replies": "tsx tools/eval-replies/src/cli.ts",
     "release-cli": "tsx tools/release-cli/src/cli.ts",
+    "conformance": "tsx sdks/conformance/src/main.ts",
     "conformance:vectors": "tsx sdks/conformance/src/cli.ts"
   },
   "devDependencies": {

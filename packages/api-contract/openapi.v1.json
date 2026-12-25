@@ -2250,7 +2250,7 @@
           "url": {
             "type": "string",
             "format": "uri",
-            "description": "Open it in the player's browser. It works for 15 minutes. A download that has started keeps going after that, but resuming it needs a new URL."
+            "description": "Open it in the player's browser, if its scheme is that of the API's own address: `https`. An address of another kind could start a program on the device. It works for 15 minutes. A download that has started keeps going after that, but resuming it needs a new URL."
           },
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
