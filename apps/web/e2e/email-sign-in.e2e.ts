@@ -309,13 +309,16 @@ test.describe('when it does not go through', () => {
     await page.goto('/activate');
     await askForCode(page, email);
     const code = await codeFor(email);
+    const unsent = 'That didn’t go through. Check your connection, then try again.';
     const cases: [arrange: (route: Route) => Promise<void>, says: string][] = [
       [limited(840), 'Too many tries. Wait 14 minutes, then try again.'],
-      [lost, 'That didn’t go through. Check your connection, then try again.'],
+      [lost, unsent],
       [answer(500, {}), 'Something broke on our side. Try again in a minute.'],
     ];
+    // The sixth digit sends the code: that one is lost before the real answers are let through.
     await page.route('**/sign-in/code', lost);
     await page.keyboard.type(code);
+    await expect(emailCodeField(page)).toHaveAccessibleDescription(unsent);
     for (const [arrange, says] of cases) {
       await page.unrouteAll({ behavior: 'wait' });
       await page.route('**/sign-in/code', arrange);
