@@ -7,7 +7,13 @@ import type postgres from 'postgres';
 
 import { disputeAnswersJob, openDisputesJob } from './dispute-answers';
 import { enqueue, type JobDefinition } from './jobs';
-import { cardFeeJob, paymentSweepJob, stripeEventJob, type PaymentJobDeps } from './payments';
+import {
+  cardFeeJob,
+  deletedPagesJob,
+  paymentSweepJob,
+  stripeEventJob,
+  type PaymentJobDeps,
+} from './payments';
 import { stripeBalanceJob } from './stripe-balance';
 import { stripeEndpointJob } from './stripe-endpoint';
 
@@ -53,6 +59,7 @@ export function stripeJobs({
     feeJob,
     stripeEventJob(payments),
     paymentSweepJob(payments),
+    deletedPagesJob(payments),
     stripeBalanceJob({ sql, stripe }),
     disputeAnswersJob({ sql, stripe, queue, alerter }),
     openDisputesJob({ sql, stripe, queue, alerter }),

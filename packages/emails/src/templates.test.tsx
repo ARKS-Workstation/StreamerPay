@@ -450,6 +450,15 @@ describe('Refund confirmation (design 10.2, Refund Policy 9.7, 11 and 13)', () =
     expect(both.plain).not.toMatch(/library\. |You keep/);
   });
 
+  it('says that a payment came after they had deleted their account, and leads to no library', async () => {
+    const { plain, html } = await refund({ cause: 'account_deleted' });
+    expect(plain).toContain(
+      'Your payment for Horror came after you had deleted your account, so we refunded it in full.',
+    );
+    expect(plain).not.toMatch(/library|keep the game/i);
+    expect(html).not.toContain('/library');
+  });
+
   it('tells somebody whose card looked stolen what to do if it was theirs', async () => {
     const gone = await refund({ cause: 'fraud_warning' });
     expect(gone.plain).toContain('was probably made with a stolen card, so we refunded it.');

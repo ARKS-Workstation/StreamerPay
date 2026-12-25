@@ -8,6 +8,7 @@ import {
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
+import { seedOrder } from '@sp/db/fixtures';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -230,6 +231,103 @@ describe('the routes about a person', () => {
     }
     expect((await ask('unblock', { email: 'hurt@example.test', reason: ' ' })).status).toBe(400);
     expect((await find('hurt@example.test')).address?.unblock).toContain('bounced');
+  });
+});
+
+describe('deleting a buyer’s account for them, or for misuse', () => {
+  const db = useTestDatabase();
+  let app: postgres.Sql;
+  let sessions: SessionStore;
+  let founderId = '';
+  let founderCookie = '';
+  let n = 0;
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    app = postgres(db.url, {
+      prepare: false,
+      max: 3,
+      connection: { options: '-c role=sp_app' },
+      onnotice: () => undefined,
+    });
+    sessions = createSessionStore(app);
+    const owner = { email: 'owner@example.test', now: NOW };
+    ({ userId: founderId } = await issueConsoleInvite(db.sql, owner));
+    const { token } = await sessions.signIn({ userId: founderId, method: 'passkey' });
+    founderCookie = `__Host-sp_session=${token}`;
+  }, DATABASE_HOOK_TIMEOUT_MS);
+  afterAll(async () => {
+    await app?.end({ timeout: 5 });
+  });
+
+  const buyer = async () => {
+    n += 1;
+    const email = `gone${n}@example.test`;
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+    `;
+    return user?.id ?? '';
+  };
+  const remove = async (userId: string, body: unknown, cookie = founderCookie) => {
+    const routes = peopleRoutes(() => ({
+      ...{ sql: app, sessions, limiter: allowAll, origin: ORIGIN, clock: () => NOW },
+      env: { TRUSTED_PROXY_HEADER: undefined },
+      dates: () => Promise.resolve({ locale: 'en-GB', timeZone: 'Europe/Stockholm' }),
+    }));
+    const response = await routes.remove(
+      new Request(`${ORIGIN}/console/api/people/${userId}/delete`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify(body),
+      }),
+      userId,
+    );
+    const { error } = (await response.json()) as Found;
+    return { status: response.status, code: error?.code, message: error?.message };
+  };
+  const gone = async (userId: string) => {
+    const [row] =
+      await db.sql`SELECT deleted_at IS NOT NULL AS gone FROM users WHERE id = ${userId}`;
+    return row?.gone as boolean;
+  };
+
+  it('is for founders with a passkey, and takes a cause and a reason', async () => {
+    const userId = await buyer();
+    const { token } = await sessions.signIn({ userId, method: 'email_code' });
+    const why = { cause: 'asked', reason: 'By email on Monday' };
+    for (const cookie of ['', `__Host-sp_session=${token}`]) {
+      expect(await remove(userId, why, cookie)).toMatchObject({ status: 401 });
+    }
+    for (const body of [{ cause: 'asked' }, { reason: 'x' }, { ...why, cause: 'bored' }, []]) {
+      expect(await remove(userId, body)).toMatchObject({ status: 400 });
+    }
+    expect(await gone(userId)).toBe(false);
+    expect(await remove(userId, why)).toEqual({ status: 200 });
+    expect(await gone(userId)).toBe(true);
+    const [entry] = await db.sql`
+      SELECT actor, action, reason FROM audit_log WHERE entity = ${`user:${userId}`}
+    `;
+    expect(entry).toEqual({
+      ...{ actor: `founder:${founderId}`, action: 'account.delete', reason: why.reason },
+    });
+  });
+
+  it('names the games that somebody would lose for misuse, and changes nothing', async () => {
+    const { buyerUserId } = await seedOrder(db.sql);
+    await seedOrder(db.sql, { game: 'cozy', buyer: { userId: buyerUserId } });
+    const refused = await remove(buyerUserId, { cause: 'misuse', reason: 'Sells copies' });
+    expect(refused).toMatchObject({ status: 409, code: 'has_games' });
+    expect(refused.message).toContain('Cozy platformer and Horror game');
+    expect(await gone(buyerUserId)).toBe(false);
+  });
+
+  it('says why a streamer, a founder or nobody cannot be deleted here', async () => {
+    const maya = await buyer();
+    await db.sql`INSERT INTO creators (user_id, handle) VALUES (${maya}, 'stays_here')`;
+    const asked = { cause: 'asked', reason: 'Mine' };
+    expect(await remove(maya, asked)).toMatchObject({ status: 409, code: 'creator' });
+    expect(await remove(founderId, asked)).toMatchObject({ status: 409, code: 'founder' });
+    expect(await remove('nobody', asked)).toMatchObject({ status: 404, code: 'not_found' });
   });
 });
 

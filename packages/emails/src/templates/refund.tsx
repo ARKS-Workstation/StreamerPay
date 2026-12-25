@@ -22,6 +22,8 @@ export interface RefundedOrder {
     | 'paid_twice'
     /** A card network said that the card was probably stolen. */
     | 'fraud_warning'
+    /** They had deleted their account before the payment came. */
+    | 'account_deleted'
     /** A founder did it at Stripe. */
     | 'other';
   /** When it was asked for, or else when it was made. */
@@ -48,6 +50,8 @@ function whatHappened({ cause, game, paidCents, refundedCents }: RefundedOrder):
       return `A card network told us that this payment for ${game} was probably made with a stolen card, so we refunded it.`;
     case 'paid_twice':
       return `You had already paid for ${game}, so we refunded ${all ? 'the later payment in full' : `${refunded} of the later payment`}.`;
+    case 'account_deleted':
+      return `Your payment for ${game} came after you had deleted your account, so we refunded it${all ? ' in full' : ''}.`;
     default:
       return all
         ? `We refunded your order for ${game} in full.`
@@ -64,8 +68,8 @@ function whatNow({ cause, keepsGame }: RefundedOrder): string[] {
   }
   const gone = 'The game has left your library.';
   if (cause === 'fraud_warning') return [gone, `${theirs} You can also buy the game again.`];
-  // The other payment went back as well, and its own email said this.
-  return cause === 'paid_twice' ? [] : [gone];
+  // The other payment went back as well, and its own email said this. Or it was never in one.
+  return cause === 'paid_twice' || cause === 'account_deleted' ? [] : [gone];
 }
 
 /**
@@ -103,7 +107,9 @@ export function RefundEmail({ company, origin, refund, libraryUrl }: RefundEmail
         {cause === 'asked' ? 'You asked for it on' : 'Refunded on'} {utc(at)}
       </SmallPrint>
       <OrderId id={id} />
-      <PrimaryButton href={libraryUrl}>Go to your library</PrimaryButton>
+      {refund.cause === 'account_deleted' ? null : (
+        <PrimaryButton href={libraryUrl}>Go to your library</PrimaryButton>
+      )}
     </BaseLayout>
   );
 }

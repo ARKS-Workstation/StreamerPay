@@ -122,6 +122,10 @@
   }
 }
 
+.footerNav {
+  margin: 0;
+}
+
 .footerNav ul {
   display: flex;
   flex-wrap: wrap;

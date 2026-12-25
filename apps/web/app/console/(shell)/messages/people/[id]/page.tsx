@@ -8,6 +8,7 @@ import { notFound } from 'next/navigation';
 import { canStop, LEAD_STATUS } from '../../../../../../chrome/lead-copy';
 import { creatorStatus } from '../../../../../../chrome/person-copy';
 import styles from '../../../../../../console-ui/console.module.css';
+import { DeleteAccount } from '../../../../../../console-ui/delete-account';
 import { LEAD_STATUS_ICON } from '../../../../../../console-ui/lead-icons';
 import { PersonLicences } from '../../../../../../console-ui/person-licences';
 import { AddressFacts, PersonRecord } from '../../../../../../console-ui/person-record';
@@ -51,6 +52,7 @@ export default async function PersonPage({
   const { creator, account, leads, waitsFor } = facts;
   const when = consoleMoment(dates);
   const [address] = person.emails;
+  const [accountId] = person.userIds;
   const name = creator ? `@${creator.handle}` : (person.name ?? address ?? 'No address left');
 
   return (
@@ -105,6 +107,9 @@ export default async function PersonPage({
           {mail.length > 0 ? <AddressFacts mail={mail} /> : null}
         </dl>
         {address ? <StopEmailsButton address={address} stops={mail.some(canStop)} /> : null}
+        {account && !account.deleted && !creator && accountId ? (
+          <DeleteAccount userId={accountId} />
+        ) : null}
       </div>
       {licences.length > 0 ? (
         <section className={styles.section} aria-labelledby="games">

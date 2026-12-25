@@ -31,6 +31,9 @@ export const LIBRARY_PATH = '/library';
 /** The contract with a buyer. Its section 23 says who else can help somebody who disagrees with us. */
 export const BUYER_TERMS_PATH = '/terms/buyer';
 
+/** Where somebody takes their data along, or deletes their account (plan 14.1, design 7.3). */
+export const ACCOUNT_PATH = '/account';
+
 /** What we tell buyers in the EU and the UK about their right to withdraw: receipts link to it. */
 export const WITHDRAWAL_PATH = '/terms/withdrawal';
 

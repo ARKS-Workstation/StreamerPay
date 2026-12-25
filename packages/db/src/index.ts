@@ -772,12 +772,16 @@ export {
   closeCreator,
   closeUnfinishedSignups,
   closingChoice,
+  deleteForBuyer,
+  DeletionError,
   emptyClosedCreators,
   emptyDeletedAccounts,
   forgetReviewAccounts,
   type ClosingCause,
   type ClosingChoice,
   type ClosingScope,
+  type DeletionCause,
+  type DeletionProblem,
 } from './closing';
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';
@@ -826,6 +830,7 @@ export {
   REFUND_TEMPLATE,
   syncPayment,
   syncWithFacts,
+  pagesOfDeleted,
   unpaidPages,
   unsettledPage,
   unsettledPayments,
@@ -1339,3 +1344,4 @@ export {
   type AccountNewsProblem,
   type NewsSubject,
 } from './account-news';
+export { exportBuyer, type BuyerExport } from './buyer-export';
