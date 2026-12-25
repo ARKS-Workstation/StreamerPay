@@ -1,6 +1,8 @@
 import { Chance } from './chance';
 import { Founders } from './founders';
+import { Letters } from './letters';
 import { openDashboards, streamers, type Streamer } from './people';
+import { queueWeeks, type QueueWeeks } from './queue-weeks';
 import { SALES } from './rates';
 import { reconcile, type Reconciliation } from './reconcile';
 import { anyStory, EACH_ONCE, Stories, type Story, type Tally } from './stories';
@@ -39,6 +41,8 @@ export interface MonthResult {
   world: World;
   streamers: readonly Streamer[];
   books: Reconciliation;
+  /** What came to the founders in it. */
+  queue: QueueWeeks;
 }
 
 /** The hours of the day in which people buy, by their weight: evenings in America and in Europe. */
@@ -77,7 +81,8 @@ export async function runMonth(options: MonthOptions): Promise<MonthResult> {
     await openDashboards(world, all);
     const founders = await Founders.join(world, chance);
 
-    const stories = new Stories(world, all, founders);
+    const letters = await Letters.open(world, chance);
+    const stories = new Stories(world, all, founders, letters);
     const coming = arrivals(options, chance.apart('arrivals'));
     time.join(time.now, async () => {
       for (const [nth, { story, at }] of coming.entries()) {
@@ -88,6 +93,8 @@ export async function runMonth(options: MonthOptions): Promise<MonthResult> {
     const days = MONTH_DAYS + DAYS_AFTER;
     time.join(time.now, async () => {
       for (let day = 1; day <= days; day += 1) {
+        // A wave of emails to leads each week (11.2), and what they answer in the days after.
+        if (day <= MONTH_DAYS && day % 7 === 1) letters.wave();
         await time.wait(DAY);
         // Whoever is sought by their browser or network is seen there again (13: within 30 days).
         if (day % 14 === 0) await openDashboards(world, all);
@@ -97,7 +104,9 @@ export async function runMonth(options: MonthOptions): Promise<MonthResult> {
     await time.run(new Date(from.getTime() + days * DAY));
     founders.stop();
     jobs.end();
-    return { tally: stories.tally, world, streamers: all, books: await reconcile(world) };
+    const books = await reconcile(world);
+    const queue = await queueWeeks(world.sql, { from, days: MONTH_DAYS });
+    return { tally: stories.tally, world, streamers: all, books, queue };
   } catch (error) {
     await world.close();
     throw error;

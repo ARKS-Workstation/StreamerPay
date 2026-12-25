@@ -1,8 +1,9 @@
+import { QUEUE_KINDS } from '@sp/db';
 import { useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { runMonth, type MonthResult } from './month';
+import { MONTH_DAYS, runMonth, type MonthResult } from './month';
 import { reconcile } from './reconcile';
 import { monthReport } from './report';
 import { EACH_ONCE } from './stories';
@@ -95,6 +96,40 @@ describe('a simulated month (plan 15, M2 exit)', () => {
       { was: 'self_purchase', is: 'credited' },
     ]);
     expect(Number(corrected[1]?.streamers)).toBeGreaterThan(0);
+  });
+
+  it('counts what comes to the founders, by its kind and its week (LG.3, P36)', () => {
+    const { queue, tally } = month;
+    const came = Object.fromEntries(queue.kinds.map((kind) => [kind.kind, kind]));
+    // Every kind that the console knows has its row, also those that nothing brought.
+    expect(Object.keys(came).sort()).toEqual(Object.keys(QUEUE_KINDS).sort());
+    expect(came.support?.total).toBe(tally.get('writes to support'));
+    expect(came.failed_refund?.total).toBe(3);
+    expect(came.review_refund?.byRule).toBeGreaterThan(0);
+    expect(came.alert?.total).toBe(0);
+    for (const { byWeek, after, total, aWeek } of queue.kinds) {
+      expect(byWeek.reduce((sum, items) => sum + items, after)).toBe(total);
+      expect(aWeek).toBeCloseTo((total * 7) / MONTH_DAYS);
+    }
+    expect(queue.kinds.reduce((sum, { total }) => sum + total, 0)).toBe(queue.total);
+    expect(queue.fits).toBe(queue.aWeek <= 40);
+    const report = monthReport(month);
+    expect(report).toContain('Refund review');
+    expect(report).toContain('a week (P36)');
+  });
+
+  it('reads what leads write with the labelled replies, and nothing waits for long', async () => {
+    const replies = await db.sql<{ settled: boolean; model: string | null }[]>`
+      SELECT settled_at IS NOT NULL AS settled, model FROM inbound_replies
+    `;
+    expect(replies.length).toBeGreaterThan(20);
+    expect(replies.every(({ settled }) => settled)).toBe(true);
+    // Claude sorted most of them: only who asks us to stop needs no model (AT-43).
+    expect(replies.filter(({ model }) => model !== 'keywords').length).toBeGreaterThan(10);
+    const [waits] = await db.sql<{ letters: number }[]>`
+      SELECT count(*)::int AS letters FROM support_threads WHERE status = 'escalated'
+    `;
+    expect(waits?.letters).toBe(0);
   });
 
   it('writes to every buyer, and brings to the founders what needs a person', async () => {

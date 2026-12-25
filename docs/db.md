@@ -576,6 +576,7 @@ Plan 5.7 (`packages/db/src/ledger-export.ts`, `packages/domain/src/ledger-file.t
 - **What people do** is a list of stories (`stories.ts`). A month of under 1,000 sales has at least one of each, so a fault in a rare one shows in every run; a larger one has them as often as the rates say (`rates.ts`, each with its place in the plan, or marked as a guess).
 - **The comparison** (`reconcile.ts`) works everything out anew from the stand-in's payments, refunds, disputes and movements, with the plan's rules and none of our own functions: each order's money, status and licence, each posting, each boost, each streamer's balance, and one sum from the ledger to the balance at Stripe. What does not match is a sentence, and the command ends with 1.
 - **Our own checks** run after it. A new one joins `OWN_CHECKS` in the same file.
+- **The founder queue** (`queue-weeks.ts`, plan 15, P36): what came to the founders, by its kind and week, and how much of it the queue's own rules decided. Meanwhile leads answer our emails with the labelled replies of `tools/eval-replies`, and some buyers write to support. `pnpm sim:month --volume 15000 --fixtures` is a month at the volume of Q2. From 1,000 sales on the command also ends with 1 when more than 40 items come in a week.
 
 ## The job queue
 

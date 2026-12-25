@@ -1,4 +1,7 @@
-import type { MonthResult } from './month';
+import type { Jobs } from './jobs';
+import { MONTH_DAYS, type MonthResult } from './month';
+import type { QueueWeeks } from './queue-weeks';
+import { QUEUE_ITEMS_A_WEEK } from './rates';
 
 const dollars = (cents: bigint): string => {
   const size = cents < 0n ? -cents : cents;
@@ -17,9 +20,53 @@ function table(rows: readonly (readonly string[])[]): string[] {
   );
 }
 
+function queueLines({ weeks, kinds, total, aWeek, worst, fits }: QueueWeeks): string[] {
+  const seen = kinds.filter((kind) => kind.total > 0);
+  const columns = Array.from({ length: weeks }, (_, week) => week);
+  return [
+    ...table([
+      [
+        'Founder queue',
+        ...columns.map((week) => `week ${week + 1}`),
+        'after',
+        'by rule',
+        'all',
+        'a week',
+      ],
+      ...seen.map((kind) => [
+        kind.label,
+        ...kind.byWeek.map(count),
+        ...[count(kind.after), count(kind.byRule), count(kind.total), kind.aWeek.toFixed(1)],
+      ]),
+      [
+        'All kinds',
+        ...columns.map((week) =>
+          count(seen.reduce((sum, { byWeek }) => sum + (byWeek[week] ?? 0), 0)),
+        ),
+        count(seen.reduce((sum, { after }) => sum + after, 0)),
+        count(seen.reduce((sum, { byRule }) => sum + byRule, 0)),
+        ...[count(total), aWeek.toFixed(1)],
+      ],
+    ]),
+    `  ${fits ? 'Within' : 'OVER'} ${QUEUE_ITEMS_A_WEEK} a week (P36). The most in one week was ${worst}. Week ${weeks} has ${MONTH_DAYS - 7 * (weeks - 1)} days.`,
+  ];
+}
+
+/** The jobs that took the most of our own time: at this volume, that is what the worker has to do. */
+function jobLines({ runs }: Jobs): string[] {
+  const longest = [...runs].sort(([, a], [, b]) => b.took - a.took).slice(0, 8);
+  const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
+  return table([
+    ['What the jobs took here', 'runs', 'all', 'the longest'],
+    ...longest.map(([job, { runs: many, took, most }]) => [
+      ...[job, count(many), seconds(took), seconds(most)],
+    ]),
+  ]);
+}
+
 /** What a month came to, for whoever ran it. */
 export function monthReport(result: MonthResult): string {
-  const { tally, world, books, streamers } = result;
+  const { tally, world, books, queue, streamers } = result;
   const { deliveries, jobs, alerts } = world;
   const { compared, cash, unmatched } = books;
   return [
@@ -42,6 +89,10 @@ export function monthReport(result: MonthResult): string {
       ],
       ['alerts to the founders', count(alerts.length)],
     ]),
+    '',
+    ...queueLines(queue),
+    '',
+    ...jobLines(jobs),
     '',
     ...table([
       ['Compared with Stripe', ''],

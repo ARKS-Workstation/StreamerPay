@@ -5,9 +5,10 @@ import { bpsOf } from '@sp/ledger';
 import type { Chance } from './chance';
 import { comeBack, goOnToPay, priceOf, type Basket } from './checkout';
 import type { Founders } from './founders';
+import type { Letters } from './letters';
 import { askForMoney, play, tellUs, type Bought } from './library';
 import { newBuyer, onAir, type Buyer, type Streamer } from './people';
-import { ASKED, DISPUTES, PER_10_000, REFUNDS, RISK, SALES, STRIPE } from './rates';
+import { ASKED, DISPUTES, LETTERS, PER_10_000, REFUNDS, RISK, SALES, STRIPE } from './rates';
 import { DAY, HOUR, MINUTE, SECOND } from './timeline';
 import type { World } from './world';
 
@@ -50,6 +51,7 @@ interface Choices {
   unheard: boolean;
   sign: 'device' | 'address' | 'card';
   objects: boolean;
+  writes: boolean;
   risk: (typeof RISK)[number][0];
 }
 
@@ -65,6 +67,7 @@ export interface Story {
 export const EACH_ONCE: readonly Story[] = [
   { kind: 'keeps the game', as: { risk: 'elevated' } },
   { kind: 'keeps the game', as: { risk: 'highest' } },
+  { kind: 'keeps the game', as: { writes: true } },
   { kind: 'asks for a refund', as: { asked: 'unplayed', slow: false, sentBack: false } },
   { kind: 'asks for a refund', as: { asked: 'unplayed', slow: true, sentBack: false } },
   { kind: 'asks for a refund', as: { asked: 'unplayed', sentBack: true, buysAgain: false } },
@@ -137,6 +140,7 @@ export class Stories {
     private readonly world: World,
     private readonly streamers: readonly Streamer[],
     private readonly founders: Founders,
+    private readonly letters: Letters,
   ) {}
 
   /** Somebody comes to buy. */
@@ -158,6 +162,9 @@ export class Stories {
 
     const paid = await this.buys(buyer, basket, chance, as);
     if (!paid) return;
+    if (as.writes ?? chance.happens(LETTERS.support * LETTERS.leftByAssistant)) {
+      this.writes(paid, chance);
+    }
     switch (kind) {
       case 'asks for a refund':
         return this.asks(paid, chance, as);
@@ -243,6 +250,15 @@ export class Stories {
           : []),
       ],
     };
+  }
+
+  /** Somebody whom neither the help pages nor the assistant could help. They write to us (14.1). */
+  private writes({ buyer, orderId }: Bought & { buyer: Buyer }, chance: Chance): void {
+    const { time } = this.world;
+    this.count('writes to support');
+    time.join(new Date(time.now.getTime() + chance.whole(1, 10 * 24) * HOUR), () =>
+      this.letters.needsHelp(buyer, orderId),
+    );
   }
 
   /** Goes on to Stripe's page. Null when our own page says that there is nothing to pay. */
