@@ -772,7 +772,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   const seller = { creatorId: creator?.id ?? '', code };
   if (agreed === 'first sales' || agreed === 'live') await firstSales(sql, seller);
   if (agreed === 'enough') await enoughSales(sql, seller);
-  if (agreed === 'paid') await paidSales(sql, seller, ['2025-09-01', '2025-10-01']);
+  // Months before those of `payoutMonths`: the console's payouts page shows its newest batch.
+  if (agreed === 'paid') await paidSales(sql, seller, ['2025-02-01', '2025-03-01']);
   if (agreed === 'missing links') {
     const content = { creatorId: creator?.id ?? '', link: 'missing' } as const;
     const video = { ...content, id: 'n1ghtSh1ftA', title: 'NIGHT SHIFT: the attic, all endings' };

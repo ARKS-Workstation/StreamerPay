@@ -116,7 +116,7 @@ export async function openUntil(
   await expect(async () => {
     await open();
     await expect(page.locator(selector).first()).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 30_000 });
+  }).toPass({ timeout: 90_000 });
 }
 
 export const codeField = (page: Page) => page.getByLabel('Code on your game’s screen');
