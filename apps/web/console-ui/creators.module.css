@@ -62,6 +62,18 @@
   margin: 0;
 }
 
+/* Buttons of two kinds side by side, and under them what came of either. */
+.inARow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-8);
+}
+
+.inARow > p {
+  flex: 1 0 100%;
+  order: 1;
+}
+
 /* A case's facts, in a card whose headings are small already. */
 .facts p {
   margin: 0;
