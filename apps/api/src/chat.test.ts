@@ -32,14 +32,17 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
     },
   });
 
-  beforeAll(async () => {
-    await migrate(db.url);
-    // As the application role, as in production.
-    sql = postgres(db.url, {
+  /** As the application role, as in production. */
+  const connect = () =>
+    postgres(db.url, {
       max: 4,
       connection: { options: '-c role=sp_app' },
       onnotice: () => undefined,
     });
+
+  beforeAll(async () => {
+    await migrate(db.url);
+    sql = connect();
     await db.sql`
       WITH u AS (
         INSERT INTO users (email, email_normalized)
@@ -67,6 +70,9 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
     });
   };
   beforeEach(async () => {
+    // A use is counted once its reply has gone, and one of the test before must not end up here.
+    await sql.end({ timeout: 5 });
+    sql = connect();
     lines.length = 0;
     passed = 0;
     now = NOON;
@@ -233,6 +239,27 @@ describe('GET /chat/<code>/<command> (plan 9.8, T40)', () => {
         { command: 'code', count: 8, verified: true },
         { command: 'earn', count: 1, verified: false },
       ]);
+    });
+
+    it('T49 one from their own channel, while they are live, unlocks their invites', async () => {
+      await db.sql`
+        INSERT INTO live_status (creator_id, platform, is_live, since, updated_at)
+        SELECT id, 'twitch', true, ${NOON}, ${NOON} FROM creators
+      `;
+      try {
+        await ask('/chat/MAYA/game', from('7002'));
+        await counted(1);
+        expect((await ask('/chat/MAYA/earn')).body).toMatch(/Free to join: \S+\/join$/);
+        await ask('/chat/MAYA/game', from('7001'));
+        await counted(3);
+        // The reply is kept for a while.
+        passed = 3600;
+        expect((await ask('/chat/MAYA/earn')).body).toContain(
+          ' streamerpay.example/join?ref=MAYA ',
+        );
+      } finally {
+        await db.sql`DELETE FROM live_status`;
+      }
     });
 
     it('is not a use when nobody can use the code, or only the headers are asked for', async () => {

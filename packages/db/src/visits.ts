@@ -2,6 +2,8 @@ import { LINK_EVIDENCE } from '@sp/config';
 import type { BrowserFamily, KeyedHash } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { unlockInvites } from './invites';
+
 /** One opening of a streamer's link: what is kept of it, with whether a viewer made it (9.3, 10.6). */
 export interface Visit {
   /** The code of the link, whichever code the buyer already carried. */
@@ -44,23 +46,21 @@ const minuteOf = (at: Date): Date => new Date(Math.floor(at.getTime() / 60_000) 
 const DAY = 86_400_000;
 
 /**
- * SQL that is true when somebody else than the streamer made the visit: they are not signed in on
- * that browser, and their dashboard was not opened from it, or from its address in the last 30
+ * SQL that is true when somebody else than the streamer `c` made the visit: they are not signed in
+ * on that browser, and their dashboard was not opened from it, or from its address in the last 30
  * days. Not true of a visit that nothing is known about. A sighting has the time of the first one
  * on its day, so the day is what counts.
  */
 function byViewer(
   tx: postgres.TransactionSql,
-  { codeId, at, deviceHash }: Visit,
+  { at, deviceHash }: Visit,
   { isStreamer, ipHashes }: Visitor,
 ) {
   if (isStreamer || (deviceHash === null && ipHashes.length === 0)) return tx`false`;
   const day = Math.floor(at.getTime() / DAY) - LINK_EVIDENCE.ownAddressDays;
   return tx`NOT EXISTS (
     SELECT 1 FROM account_sightings seen
-    JOIN creators c ON c.user_id = seen.user_id
-    JOIN creator_codes own ON own.creator_id = c.id
-    WHERE own.id = ${codeId} AND (
+    WHERE seen.user_id = c.user_id AND (
       (seen.kind = 'device' AND seen.value_hash = ${deviceHash}::text)
       OR (seen.kind = 'ip' AND seen.value_hash = ANY (${[...ipHashes]}::text[])
         AND seen.seen_at >= ${new Date(day * DAY)})
@@ -71,7 +71,8 @@ function byViewer(
 /**
  * Logs a visit per code, tag, game and minute (plan 9.3), unless it is one that is logged already;
  * says whether it wrote. The same browser opening the same link again within the window makes no
- * new visit, and a reload never does, however late. A game nobody knows logs nothing.
+ * new visit, and a reload never does, however late. A game nobody knows logs nothing. A viewer
+ * who opens the link of somebody live unlocks their invites (12.2), new visit or not.
  */
 export async function recordVisit(
   sql: postgres.Sql,
@@ -94,16 +95,25 @@ export async function recordVisit(
       const name = `visits:${(knownBy === 'device' ? deviceHash : ip?.hash) ?? ''}`;
       await tx`SELECT pg_advisory_xact_lock(hashtext(${name}))`;
     }
+    const [link] = await tx<{ creatorId: string; gameId: string | null; fromViewer: boolean }[]>`
+      SELECT c.id AS "creatorId", (SELECT id FROM games WHERE slug = ${gameSlug}) AS "gameId",
+             ${byViewer(tx, visit, visitor)} AS "fromViewer"
+      FROM creator_codes own JOIN creators c ON c.id = own.creator_id
+      WHERE own.id = ${codeId}
+    `;
+    if (!link || (gameSlug !== null && link.gameId === null)) return false;
+    const { creatorId, gameId, fromViewer } = link;
+    // Before the visit, which holds on to the code: a sign-in takes the streamer first as well.
+    if (fromViewer) await unlockInvites(tx, { creatorId, now: visit.at, by: 'viewer' });
     const written = await tx`
       INSERT INTO visits (code_id, tracking_tag, game_id, occurred_at, ip_hmac, key_version,
         device_hash, browser_family, from_viewer)
-      SELECT ${codeId}, ${tag}, link.game_id, ${minute}, ${ip?.hash ?? null},
-        ${ip?.keyVersion ?? null}, ${deviceHash}, ${browserFamily}, ${byViewer(tx, visit, visitor)}
-      FROM (SELECT (SELECT id FROM games WHERE slug = ${gameSlug}) AS game_id) link
-      WHERE (${gameSlug}::text IS NULL OR link.game_id IS NOT NULL) AND NOT EXISTS (
+      SELECT ${codeId}, ${tag}, ${gameId}, ${minute}, ${ip?.hash ?? null},
+        ${ip?.keyVersion ?? null}, ${deviceHash}, ${browserFamily}, ${fromViewer}
+      WHERE NOT EXISTS (
         SELECT 1 FROM visits v
         WHERE v.code_id = ${codeId} AND v.tracking_tag IS NOT DISTINCT FROM ${tag}
-          AND v.game_id IS NOT DISTINCT FROM link.game_id
+          AND v.game_id IS NOT DISTINCT FROM ${gameId}
           AND ${browser} AND (${reload} OR v.occurred_at > ${since})
       )
     `;

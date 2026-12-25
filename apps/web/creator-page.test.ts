@@ -28,6 +28,7 @@ const MAYA: Creator = {
   code: 'MAYA',
   channels: [{ platform: 'twitch', login: 'maya', url: 'https://www.twitch.tv/maya' }],
   avatarUrl: 'https://static-cdn.jtvnw.net/jtv_user_pictures/maya.png',
+  invites: true,
 };
 const APPLIED: CodeOnPage = { code: 'MAYA', applied: true, other: null };
 
@@ -117,7 +118,7 @@ afterEach(() => {
 });
 
 describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
-  it('says everything in the blueprint’s order: who, where, the code, the games', () => {
+  it('says everything in the blueprint’s order: who, where, the code, the games, the invite', () => {
     const html = render();
     const order = [
       'data-avatar',
@@ -130,6 +131,7 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       'The Long Dark Hall',
       'Tiny Lanterns',
       'Apex Dunes',
+      'data-invite',
     ].map((part) => [part, html.indexOf(part)] as const);
     for (const [part, at] of order) expect(at, part).toBeGreaterThanOrEqual(0);
     const places = order.map(([, at]) => at);
@@ -211,6 +213,7 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       creator: (handle, tag) => `/of/by/${handle}/${tag}`,
       creatorAvatar: (handle) => `/of/by/${handle}/picture`,
       creatorVideoPicture: (handle, id) => `/of/by/${handle}/video/${id}`,
+      invite: (invited) => `/of/join/${invited}`,
       applyCode: '/of/apply',
       removeCode: '/of/remove',
       notify: '/of/notify',
@@ -237,7 +240,25 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
       '/of/szr/MAYA',
       'https://www.youtube.com/watch?v=night-3',
       '/of/by/maya/video/night-3',
+      '/of/join/MAYA',
     ]);
+  });
+
+  it('invites other streamers once she can, and says as large that she earns by it (12.7, 36.32)', () => {
+    const invite = (html: string) =>
+      /<section[^>]*data-invite="".*?<\/section>/s.exec(html)?.[0] ?? '';
+    // By her own code, whichever one the buyer goes on with.
+    const code = { code: 'MAYA_OLD', applied: true, other: null };
+    const said = invite(render({ code }));
+    expect(text(said)).toBe(
+      'Do you stream too? ' +
+        'Stream our games, get 30% of each sale after sales tax and card fees. Join via Maya ' +
+        'Maya earns a referral share, paid by us.',
+    );
+    expect(said).toContain('<a href="/join?ref=MAYA">');
+    const sizes = [...said.matchAll(/<p class="([^"]*)"/g)].map(([, size]) => size);
+    expect(sizes).toEqual(['t-body', 't-body']);
+    expect(invite(render({ creator: { ...MAYA, invites: false } }))).toBe('');
   });
 
   it('shows a letter without a picture, and links to a YouTube channel by name', () => {
@@ -263,7 +284,8 @@ describe('a streamer’s own page (plan 9.9, design 7.3)', () => {
   it('writes a name as it is, and keeps its direction to itself', () => {
     const html = render({ creator: { ...MAYA, name: '<b>مايا</b>' } });
     expect(html).not.toContain('<b>');
-    expect(html.match(/<bdi>&lt;b&gt;مايا&lt;\/b&gt;<\/bdi>/g)).toHaveLength(2);
+    // The heading, the line under the code, and two in the invite.
+    expect(html.match(/<bdi>&lt;b&gt;مايا&lt;\/b&gt;<\/bdi>/g)).toHaveLength(4);
   });
 
   it('plays their stream while they are live, once it is asked to (R8, Cookie Notice 5.3)', () => {

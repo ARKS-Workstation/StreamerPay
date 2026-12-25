@@ -18,6 +18,7 @@ import {
 } from '../../lib/dashboard-viewer';
 import { webSql } from '../../lib/db';
 import { webCompany, webPublicOrigin } from '../../lib/env';
+import { creatorInvite } from '../../lib/invites';
 import { privatePageMetadata } from '../../lib/metadata';
 import { takenDownWords } from '../../lib/page-takedowns';
 import { readerDateContext } from '../../lib/reader';
@@ -30,9 +31,10 @@ export const metadata = privatePageMetadata('Home');
  */
 export default async function DashboardHome() {
   const { creatorId, code, handle } = await dashboardCreator();
-  const [games, counts, off, dates, hide] = await Promise.all([
+  const [games, counts, invite, off, dates, hide] = await Promise.all([
     dashboardGames(),
     notifyCounts(webSql(), creatorId),
+    creatorInvite({ creatorId, code }),
     takenOffPage(webSql(), creatorId),
     readerDateContext(),
     hidePrivate(),
@@ -124,7 +126,7 @@ export default async function DashboardHome() {
         </p>
       </section>
       <NotifyCounts counts={counts} />
-      <InviteCard />
+      <InviteCard invite={invite} />
     </div>
   );
 }

@@ -78,10 +78,10 @@ export function chatCommands({ sql, publicOrigin, elapsed, clock = () => new Dat
           const now = clock();
           await reply.type('text/plain; charset=utf-8').send(text);
           if (!creator || request.method !== 'GET') return reply;
-          const { codeId, channels } = creator;
+          const { creatorId, codeId, channels } = creator;
           const verified = fromOwnChannel(request.headers['nightbot-channel'], channels);
           try {
-            await countCommand(sql, { codeId, command, verified, now });
+            await countCommand(sql, { creatorId, codeId, command, verified, now });
           } catch (error) {
             request.log.error({ err: error, command }, 'a chat command was not counted');
           }

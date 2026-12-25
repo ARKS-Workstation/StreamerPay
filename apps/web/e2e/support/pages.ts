@@ -42,7 +42,7 @@ export interface PageState {
   channelCheck?: ChannelCheckStep;
   /**
    * Signed in as a creator with a code, who has or has not agreed to the terms (T52), is live, had
-   * something taken off their page, or came through an invite link.
+   * something taken off their page, can invite others, or came through an invite link.
    */
   creator?: Agreed | 'referred';
   /** Arrives through a fresh invite link (registration). */
@@ -113,6 +113,7 @@ export const PAGES: readonly PageState[] = [
   },
   // Live on Twitch, with videos.
   { name: 'creator-live', path: '/c/mayalive' },
+  { name: 'creator-invite', path: '/c/alex', only: '[data-invite]' },
   // The notify-me form (7.2) once sent, and the page its email leads to.
   { name: 'notify-problem', path: '/games/cozy', only: '[data-notify]', signUp: 'viewer' },
   {
@@ -176,6 +177,7 @@ export const PAGES: readonly PageState[] = [
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
+  { name: 'dashboard-invite-open', path: '/dashboard/invite', creator: 'invites' },
   {
     name: 'dashboard-settings',
     path: '/dashboard/settings',
@@ -287,11 +289,12 @@ type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
 /**
- * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. Three
- * more have agreed: the page of one is taken down, one has read what we told them, and one has a
- * notice to read and an address that our emails do not reach.
+ * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. Four
+ * more have agreed: the page of one is taken down, one has read what we told them, one has a notice
+ * to read and an address that our emails do not reach, and one can invite others (T49).
  */
-type Agreed = 'new' | 'agreed before' | 'agreed' | 'live' | 'reported' | 'told' | 'stopped';
+type Agreed =
+  'new' | 'agreed before' | 'agreed' | 'live' | 'reported' | 'told' | 'stopped' | 'invites';
 
 /** From Twitch, with the code MAYAPLAYS or a variant of it (one name, one code). */
 async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
@@ -303,6 +306,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     reported: { name: 'mayareported', twitchId: '900000005' },
     told: { name: 'mayatold', twitchId: '900000006' },
     stopped: { name: 'mayastopped', twitchId: '900000007' },
+    invites: { name: 'mayainvites', twitchId: '900000010' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -343,6 +347,9 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     `;
   }
   if (agreed === 'told' || agreed === 'stopped') await tellThem(sql, agreed, creator?.id ?? '');
+  if (agreed === 'invites') {
+    await sql`UPDATE creators SET invite_unlocked_at = ${now} WHERE id = ${creator?.id ?? ''}`;
+  }
   return userId;
 }
 
@@ -687,7 +694,7 @@ export async function preparePages(): Promise<void> {
   }
   const everyone = [
     ...(['new', 'agreed before', 'agreed', 'live'] as const),
-    ...(['reported', 'told', 'stopped'] as const),
+    ...(['reported', 'told', 'stopped', 'invites'] as const),
   ];
   for (const agreed of everyone) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));

@@ -65,8 +65,14 @@ describe('a streamer’s own page (plan 9.9)', () => {
       code: 'MAYA',
       channels: [{ platform: 'twitch', login: 'maya', url: 'https://www.twitch.tv/maya' }],
       avatarUrl: PICTURE,
+      invites: false,
     });
     expect(await creatorPage(app, 'nobody')).toBeNull();
+    // Theirs alone unlock (12.2).
+    await db.sql`UPDATE creators SET invite_unlocked_at = ${NOW} WHERE id = ${maya.creatorId}`;
+    expect(await creatorPage(app, 'maya')).toMatchObject({ invites: true });
+    await agree(await signInCreator(app, twitch('Mayo')));
+    expect(await creatorPage(app, 'mayo')).toMatchObject({ invites: false });
   });
 
   it('follows the channel: a new name, login and picture show, and the page stays put', async () => {

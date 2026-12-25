@@ -3,9 +3,7 @@ import { CHAT_REPLY_LIMIT, formatShare, type Terms } from '@sp/config';
 import { shownChannelName } from './channels';
 import { plainLetters } from './codes';
 import { chatDisclosure, chatInviteDisclosure } from './disclosure';
-import { creatorPagePath, gamePath } from './game-links';
-import { invitePath } from './invites';
-import { JOIN_PATH } from './lead-token';
+import { creatorPagePath, gamePath, invitePath, JOIN_PATH } from './game-links';
 
 /**
  * What a streamer's chat bot answers to `!game`, `!code` and `!earn` (plan 9.8, design 8.5): one

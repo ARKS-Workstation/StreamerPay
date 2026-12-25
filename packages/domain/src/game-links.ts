@@ -16,6 +16,12 @@ export interface CodeLink {
 export const CODE_PARAM = 'code';
 export const TAG_PARAM = 's';
 
+/** Where every sign-up starts (design 7.3), and where the button of a lead's email leads. */
+export const JOIN_PATH = '/join';
+
+/** What names the inviter in an invite link (plan 12.1, T49): `/join?ref=MAYA`. */
+export const REF_PARAM = 'ref';
+
 /** `creators.handle`, as the database checks it. */
 const HANDLE = /^[a-z0-9_]{3,20}$/;
 
@@ -83,6 +89,11 @@ export function creatorPreviewPath(handle: string): string {
   return `${creatorPagePath(handle)}/preview`;
 }
 
+/** The link a streamer invites another one with, by their code (P26, T49). */
+export function invitePath(code: string): string {
+  return `${JOIN_PATH}?${REF_PARAM}=${encodeURIComponent(code)}`;
+}
+
 /**
  * The addresses the body of a store page links to. The page's route hands them over, so the same
  * body can be served somewhere else without knowing where that is.
@@ -98,6 +109,8 @@ export interface StoreLinks {
   creatorAvatar(handle: string): string;
   /** The picture of a video on that page. */
   creatorVideoPicture(handle: string, videoId: string): string;
+  /** Where another streamer joins by the invite of the one with `code`. */
+  invite(code: string): string;
   /** Where the code field is posted. */
   applyCode: string;
   /** Where "Remove code" is posted. */
@@ -114,6 +127,7 @@ export const storeLinks: StoreLinks = {
   creator: creatorPagePath,
   creatorAvatar: creatorAvatarPath,
   creatorVideoPicture: creatorVideoPicturePath,
+  invite: invitePath,
   applyCode: '/code/apply',
   removeCode: '/code/remove',
   notify: '/notify',

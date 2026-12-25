@@ -1,3 +1,4 @@
+import { JOIN_PATH } from './game-links';
 import { isUuidv7 } from './ids';
 import { open, seal, type Keyring } from './keys';
 
@@ -10,9 +11,6 @@ import { open, seal, type Keyring } from './keys';
  * can never be read as the other.
  */
 const CONTEXT = 'lead:v1';
-
-/** Where the button leads (design 7.3 `/join`). */
-export const JOIN_PATH = '/join';
 
 export interface LeadTokenClaims {
   leadId: string;

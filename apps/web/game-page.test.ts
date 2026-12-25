@@ -125,6 +125,7 @@ describe('the game page (design 7.3)', () => {
             creator: (handle) => `/of/by/${handle}`,
             creatorAvatar: (handle) => `/of/by/${handle}/picture`,
             creatorVideoPicture: (handle, video) => `/of/by/${handle}/${video}`,
+            invite: (code) => `/of/join/${code}`,
             applyCode: '/of/apply',
             removeCode: '/of/remove',
             notify: '/of/notify',

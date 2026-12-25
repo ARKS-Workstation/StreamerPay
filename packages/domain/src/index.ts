@@ -33,7 +33,7 @@ export {
   unsubscribeLinks,
   unsubscribeToken,
 } from './unsubscribe';
-export { JOIN_PATH, joinUrl, leadToken, readLeadToken, type LeadTokenClaims } from './lead-token';
+export { joinUrl, leadToken, readLeadToken, type LeadTokenClaims } from './lead-token';
 export {
   channelUrlHint,
   channelUrlInText,
@@ -163,8 +163,11 @@ export {
   gamePath,
   gamePreviewPath,
   gameSlugOf,
+  invitePath,
+  JOIN_PATH,
   readCreatorHandle,
   readGameSlug,
+  REF_PARAM,
   storeLinks,
   TAG_PARAM,
   type CodeLink,
@@ -212,7 +215,7 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
-export { textKit, type TextKit } from './text-kit';
+export { inviteMessage, textKit, type TextKit } from './text-kit';
 export {
   clearCodeCookie,
   CODE_COOKIE_NAME,
@@ -355,10 +358,9 @@ export {
   type ReplyingLead,
   type ReplyToRead,
 } from './reply-import';
-export { disclosureLines, type DisclosureLines } from './disclosure';
+export { disclosureLines, inviteDisclosure, type DisclosureLines } from './disclosure';
 export { isAwaited } from './send-policy';
 export { videoPictureUrl } from './avatars';
-export { invitePath, REF_PARAM } from './invites';
 export {
   CHAT_COMMANDS,
   chatName,

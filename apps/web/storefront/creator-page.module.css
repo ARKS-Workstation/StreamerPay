@@ -169,12 +169,15 @@
 
 .now h2,
 .now p,
-.videos h2 {
+.videos h2,
+.invite h2,
+.invite p {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.now h2 {
+.now h2,
+.invite h2 {
   color: var(--sp-text);
 }
 
@@ -258,4 +261,13 @@
   display: inline-flex;
   gap: var(--sp-space-4);
   align-items: center;
+}
+
+/* The invite to other streamers: the page's last words, under a line of their own. */
+.invite {
+  display: grid;
+  gap: var(--sp-space-8);
+  padding-block-start: var(--sp-space-24);
+  color: var(--sp-text-2);
+  border-block-start: 1px solid var(--sp-border);
 }

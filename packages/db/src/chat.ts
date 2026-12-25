@@ -11,7 +11,7 @@ import type postgres from 'postgres';
 
 import { hasPage } from './codes';
 import { isPreLaunch, listStoreGames, type StoreGame } from './games';
-import { canInvite } from './invites';
+import { canInvite, unlockInvites } from './invites';
 import { showsItsGame } from './streams';
 import { creatorHasAgreed } from './terms';
 
@@ -109,8 +109,7 @@ export async function chatReply(
 }
 
 /** Somebody used a chat command. */
-export interface CommandHit {
-  codeId: string;
+export interface CommandHit extends Pick<ChatCreator, 'creatorId' | 'codeId'> {
   command: ChatCommand;
   /**
    * Whether the bot asked from the streamer's own channel. Only then is it evidence, for their
@@ -122,16 +121,26 @@ export interface CommandHit {
 
 /**
  * Counts one use of a command, per code, command and minute. A minute is verified once one of its
- * uses is; its count has all of them, which is only good for statistics.
+ * uses is; its count has all of them, which is only good for statistics. A verified one can unlock
+ * the streamer's invites (12.2), and for that it takes the streamer before their code, as a
+ * sign-in does.
  */
 export async function countCommand(
   sql: postgres.Sql,
-  { codeId, command, verified, now }: CommandHit,
+  { creatorId, codeId, command, verified, now }: CommandHit,
 ): Promise<void> {
-  await sql`
+  const count = (db: postgres.Sql | postgres.TransactionSql) => db`
     INSERT INTO command_hits (code_id, command, minute, count, verified)
     VALUES (${codeId}, ${command}, date_trunc('minute', ${now}::timestamptz), 1, ${verified})
     ON CONFLICT (code_id, command, minute) DO UPDATE
     SET count = command_hits.count + 1, verified = command_hits.verified OR EXCLUDED.verified
   `;
+  if (!verified) {
+    await count(sql);
+    return;
+  }
+  await sql.begin(async (tx) => {
+    await unlockInvites(tx, { creatorId, now, by: 'command' });
+    await count(tx);
+  });
 }

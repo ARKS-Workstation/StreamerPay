@@ -1,4 +1,9 @@
-import { disclosureLine, SHORT_DISCLOSURE } from './disclosure';
+import {
+  disclosureLine,
+  inviteDisclosure,
+  SHORT_DISCLOSURE,
+  type WrittenShares,
+} from './disclosure';
 import { gamePath } from './game-links';
 
 /**
@@ -54,3 +59,12 @@ export function textKit({
     disclosure,
   };
 }
+
+/**
+ * A message to send with an invite link (plan 12.7): what it is, the link, and what both of them
+ * get, in the words of the terms (Creator Terms 36.32). It says nothing of how much that will be
+ * (36.33).
+ */
+export const inviteMessage = ({ link, shares }: { link: string; shares: WrittenShares }): string =>
+  'Hey, do you know StreamerPay? You play their games, and when a viewer buys one with your code you earn a commission. ' +
+  `Joining is free, and this is my invite link:\n${link}\n\n${inviteDisclosure(shares)}`;

@@ -196,6 +196,19 @@
   gap: var(--sp-space-4);
 }
 
+/* What there is to do with it: under its words from md up, and as wide as the card before. */
+.cardBody {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--sp-space-12);
+}
+
+@media (min-width: 768px) {
+  .cardBody {
+    grid-column: 2;
+  }
+}
+
 .tile {
   display: grid;
   place-items: center;

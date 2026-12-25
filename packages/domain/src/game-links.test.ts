@@ -9,6 +9,7 @@ import {
   gamePath,
   gamePreviewPath,
   gameSlugOf,
+  invitePath,
   readCreatorHandle,
   readGameSlug,
 } from './game-links';
@@ -61,6 +62,10 @@ describe('game page addresses (T10, P13)', () => {
     for (const bad of ['', 'ab', 'ma ya', 'maya/', 'måya', 'x'.repeat(21)]) {
       expect(readCreatorHandle(bad), bad).toBeNull();
     }
+  });
+
+  it('invites another streamer by the one’s code, at the page every sign-up starts on (P26)', () => {
+    expect(invitePath('MAYA_99')).toBe('/join?ref=MAYA_99');
   });
 
   it('knows a game’s page from every other path', () => {

@@ -1,6 +1,7 @@
 import type { StreamGame, StreamMatch, StreamSignal } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { unlockInvites } from './invites';
 import { jsonbSafe } from './provider-events';
 
 /**
@@ -111,7 +112,11 @@ async function readStatus(sql: Sql, creatorId: string): Promise<LiveStatus> {
   return status ?? UNHEARD;
 }
 
-async function writeStatus(tx: postgres.TransactionSql, creatorId: string, status: LiveStatus) {
+/** Writes the status, of which word came at `now`. Being live may unlock their invites (12.2). */
+async function writeStatus(
+  tx: postgres.TransactionSql,
+  { creatorId, status, now }: { creatorId: string; status: LiveStatus; now: Date },
+): Promise<void> {
   const { isLive, since, asOf } = status;
   await tx`
     INSERT INTO live_status (creator_id, platform, is_live, since, updated_at)
@@ -119,6 +124,7 @@ async function writeStatus(tx: postgres.TransactionSql, creatorId: string, statu
     ON CONFLICT (creator_id, platform) DO UPDATE
       SET is_live = EXCLUDED.is_live, since = EXCLUDED.since, updated_at = EXCLUDED.updated_at
   `;
+  if (isLive) await unlockInvites(tx, { creatorId, now });
 }
 
 /** The status of the streamer whose channel this is; null when we do not watch it. */
@@ -183,7 +189,7 @@ export function streamStarted(
     if (asOf <= known.asOf) return known;
     const since = known.isLive ? latest(known.since, startedAt) : startedAt;
     const status = { isLive: true, since, asOf };
-    await writeStatus(tx, creatorId, status);
+    await writeStatus(tx, { creatorId, status, now: start.sentAt });
     return status;
   });
 }
@@ -239,8 +245,8 @@ export function streamListed(
       return 'over';
     }
     if (!status.isLive || isEarlierStream(status.since, startedAt)) {
-      const asOf = latest(status.asOf, startedAt);
-      await writeStatus(tx, creatorId, { isLive: true, since: startedAt, asOf });
+      const live = { isLive: true, since: startedAt, asOf: latest(status.asOf, startedAt) };
+      await writeStatus(tx, { creatorId, status: live, now });
     }
     await tx`
       UPDATE streams SET ended_at = NULL
@@ -385,7 +391,7 @@ export function streamEnded(
       before = !live ? at : streamId ? null : new Date(Math.min(+at, +status.since));
     } else {
       const since = live ? latest(...others.map(({ startedAt }) => startedAt)) : at;
-      await writeStatus(tx, creatorId, { isLive: live, since, asOf: at });
+      await writeStatus(tx, { creatorId, status: { isLive: live, since, asOf: at }, now: at });
       before = others.find(({ userId }) => userId === twitchUserId)?.startedAt ?? at;
     }
     const all = late || live ? null : creatorId;

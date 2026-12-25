@@ -20,6 +20,7 @@ import { CodeButton } from './creator-code';
 import styles from './creator-page.module.css';
 import { GameCard } from './game-card';
 import { LivePlayer } from './live-player';
+import { invitedPitch } from './pitch';
 import { storePrice } from './price';
 import storefront from './storefront.module.css';
 import { VideoCard } from './video-card';
@@ -157,9 +158,39 @@ function LiveNow({
 }
 
 /**
+ * The way in for another streamer, by the invite of the one whose page this is (plan 9.9, 12.7),
+ * and right with it that they earn from it (Creator Terms 36.32).
+ */
+function InviteFooter({
+  creator: { name, code },
+  links,
+}: {
+  creator: Pick<Creator, 'name' | 'code'>;
+  links: StoreLinks;
+}) {
+  return (
+    <section className={styles.invite} aria-labelledby="invite-title" data-invite="">
+      <h2 id="invite-title" className="t-h4">
+        Do you stream too?
+      </h2>
+      <p className="t-body">
+        {invitedPitch()}{' '}
+        <a href={links.invite(code)}>
+          Join via <Name>{name}</Name>
+        </a>
+      </p>
+      <p className="t-body">
+        <Name>{name}</Name> earns a referral share, paid by us.
+      </p>
+    </section>
+  );
+}
+
+/**
  * The body of a streamer's own page (plan 9.9, T41, design 7.3), in the site's own dress: their
  * picture, name and channel, what their code does, their stream while they are live, the games,
- * each through their link, so an address copied from here is still theirs, and their latest videos.
+ * each through their link, so an address copied from here is still theirs, their latest videos,
+ * and once it is unlocked their invite to other streamers.
  */
 export function CreatorPage({
   creator,
@@ -258,6 +289,7 @@ export function CreatorPage({
           </ul>
         </section>
       ) : null}
+      {creator.invites ? <InviteFooter creator={creator} links={links} /> : null}
     </div>
   );
 }

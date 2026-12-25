@@ -4,6 +4,7 @@ import type postgres from 'postgres';
 
 import { creatorChannels } from './channels';
 import { creatorPageCode, hasPage } from './codes';
+import { inviteWorks } from './invites';
 import { pagePartDown, takenOffPage, type PageTakedown } from './page-takedowns';
 import { showsItsGame } from './streams';
 
@@ -28,6 +29,8 @@ export interface CreatorPage {
   channels: CreatorPageChannel[];
   /** Where the platform keeps their channel's picture; null while a founder has taken it down. */
   avatarUrl: string | null;
+  /** They can invite other streamers, so their page has the link for it (12.2). */
+  invites: boolean;
 }
 
 /**
@@ -38,7 +41,11 @@ export async function creatorPage(sql: postgres.Sql, handle: string): Promise<Cr
   const code = await creatorPageCode(sql, handle);
   if (!code) return null;
   const { creatorId } = code;
-  return { creatorId, handle, code: code.code, ...(await channelsOf(sql, creatorId, handle)) };
+  const [channels, invites] = await Promise.all([
+    channelsOf(sql, creatorId, handle),
+    inviteWorks(sql, creatorId),
+  ]);
+  return { creatorId, handle, code: code.code, ...channels, invites };
 }
 
 async function channelsOf(

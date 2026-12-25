@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readCreatorCode } from './applied-code';
 import { isLinkTag } from './link-tags';
 import { matchStream } from './stream-match';
-import { COMMENT_TAG, DESCRIPTION_TAG, textKit } from './text-kit';
+import { COMMENT_TAG, DESCRIPTION_TAG, inviteMessage, textKit } from './text-kit';
 
 const maya = {
   game: { slug: 'horror', title: 'Horror game' },
@@ -75,6 +75,26 @@ describe('the text kit (plan 9.9, Creator Terms 19)', () => {
     expect(title.length).toBeLessThanOrEqual(100);
     expect(matchStream({ title, categoryId: null }, { codes: [code], games: [] })?.reasons).toEqual(
       [{ by: 'code', game: null }],
+    );
+  });
+});
+
+describe('a message to invite another streamer with (plan 12.7, Creator Terms 36)', () => {
+  const link = 'https://streamerpay.example/join?ref=MAYA';
+  const message = inviteMessage({ link, shares: { commission: '30%', referral: '5%' } });
+
+  it('has the link on a line of its own, and then what both of them get', () => {
+    expect(message).toBe(
+      'Hey, do you know StreamerPay? You play their games, and when a viewer buys one with your code you earn a commission. Joining is free, and this is my invite link:\n' +
+        `${link}\n\n` +
+        'If you join with my link and people buy with your code, StreamerPay pays me 5% of each sale after sales tax and card fees. That does not reduce what you get, which is 30% of each sale after sales tax and card fees.',
+    );
+  });
+
+  it('says nothing of how much anybody will earn, and none of the words to avoid (T52)', () => {
+    expect(message.match(/\d+/g)).toEqual(['5', '30']);
+    expect(message).not.toMatch(
+      /\$|earn up to|guarantee|passive|team|downline|upline|rank|level|network|recruit/i,
     );
   });
 });

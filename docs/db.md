@@ -218,6 +218,12 @@ Migration `0090_link_evidence` (plan 10.3, T37, P18). `creators.activated_at` sa
 - **Who a viewer is** is told when the visit is logged, and stored as `visits.from_viewer`, because the address is gone a moment later and its hash is made with another key next month. A visit is not a viewer's when the streamer is signed in on that browser, or when their dashboard was opened from its device, or from its address in the last 30 days (`account_sightings`, under every IP key there is), and when neither address nor device is known. It counts in the statistics all the same. While visits keep no device ID, the streamer's second device on another network, signed out, looks like somebody else.
 - **Suspended and closed accounts** do not become active. A suspended streamer does by the first stream, or look at a video, after they are reinstated.
 
+### When invites unlock
+
+`creators.invite_unlocked_at` (plan 12.2, T49, P27) says since when a streamer can invite others: from the moment a viewer opened their link, or a verified command was used in their chat, while they were live, whatever they were playing. A streamer with a YouTube channel need not be live: their first viewer is enough, or the first confirmed notify-me sign-up that counts for them. Invites stay unlocked from then on, and nothing is kept of why.
+
+`unlockInvites` in `packages/db/src/invites.ts` asks this and writes the time once. Whoever writes down one of these calls it in the same transaction: `recordVisit`, `countCommand`, `confirmNotifySignup`, and `streams.ts` when a streamer turns out to be live, because word of a stream may come after its first viewer. It takes the streamer's row before it looks, so a viewer and the word of a stream that come at the same moment do not miss each other, and before anything that holds on to one of their codes, because a sign-in takes the two in that order. The Invite page, the card on Home, the streamer's own page and `!earn` then have the link, `/join?ref=<code>` (`invitePath`), as long as `canInvite` is true of the streamer: a suspended one's does not work until they are reinstated.
+
 ### Live on YouTube
 
 Migration `0056_youtube_live` (plan 10.2, 10.6). YouTube tells nobody when a stream begins or ends, so `live_status` has two answers for its streamers, and `packages/db/src/youtube-live.ts` is the only code that writes them:
