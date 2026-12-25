@@ -290,13 +290,7 @@ export const PAGES: readonly PageState[] = [
   { name: 'dashboard-money-live', path: '/dashboard/money', creator: 'live', mask: THIS_WEEK },
   { name: 'dashboard-money-loading', path: '/dashboard/money/dev', creator: 'agreed' },
   { name: 'dashboard-money-error', path: '/dashboard/money/dev?fail', creator: 'agreed' },
-  {
-    name: 'dashboard-home-money',
-    path: '/dashboard',
-    creator: 'paid',
-    only: '[aria-labelledby="your-money"]',
-    mask: NEXT_BATCH,
-  },
+  { name: 'dashboard-home-money', path: '/dashboard', creator: 'paid', mask: NEXT_BATCH },
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   // Every kind of row (9.4), and the way to add a video.
   { name: 'dashboard-content-list', path: '/dashboard/content', creator: 'content' },

@@ -63,6 +63,12 @@
   }
 }
 
+/* Home has all of it in one section. */
+.latest {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
 /* What has gone out, what is on hold, and what was their own purchase: a line each. */
 .lines {
   display: grid;

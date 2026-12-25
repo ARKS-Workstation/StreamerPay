@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { BalanceView, PayoutBarView, SaleRowView } from '../lib/money';
 import { BalanceSummary } from './balance-summary';
 import styles from './dashboard.module.css';
+import money from './money.module.css';
 import { PayoutBar } from './payout-bar';
 import { SaleList } from './sale-list';
 
@@ -22,7 +23,7 @@ export function LatestMoney({
   handle: string;
 }) {
   return (
-    <section className={styles.section} aria-labelledby="your-money">
+    <section className={money.latest} aria-labelledby="your-money">
       <h2 id="your-money" className="t-h4">
         Your money
       </h2>
