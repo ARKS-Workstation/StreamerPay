@@ -48,6 +48,15 @@ export async function firstSales(sql: Sql, creator: Seller): Promise<void> {
   await seedTakenBack(sql, back, 'refund', on('2025-08-24'));
 }
 
+/** Before the first payout, with enough for it: the bar is full, and past its mark. */
+export async function enoughSales(sql: Sql, creator: Seller): Promise<void> {
+  if (await hasSales(sql, creator)) return;
+  for (const day of ['2025-08-01', '2025-08-02', '2025-08-03', '2025-08-04'] as const) {
+    await sell(sql, creator, on(day));
+  }
+  await sell(sql, creator, daysAgo(3));
+}
+
 /**
  * After a payout: what was sent, what is in the next one, and a refund of what was sent, which takes
  * the balance below zero. Two streamers they invited have sold something, and one order was their
@@ -79,9 +88,7 @@ export async function paidSales(
     ...{ code, attribution: 'self_purchase', at: on('2025-08-15'), game: 'cozy' },
   });
   for (const name of ['leo', 'ana']) {
-    const one = await seedStreamer(sql, `${name}_for_${code.toLowerCase()}`, {
-      invitedBy: creator,
-    });
+    const one = await seedStreamer(sql, `${name}_${creatorId.slice(-8)}`, { invitedBy: creator });
     await sell(sql, one, new Date());
   }
 }

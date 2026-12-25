@@ -6,9 +6,11 @@ import { BalanceSummary } from '../../../dashboard-ui/balance-summary';
 import content from '../../../dashboard-ui/content.module.css';
 import styles from '../../../dashboard-ui/dashboard.module.css';
 import { EmptySection } from '../../../dashboard-ui/empty-section';
+import { HoldList } from '../../../dashboard-ui/hold-list';
 import { InvitedMoney } from '../../../dashboard-ui/invited-money';
 import { MoneySkeleton } from '../../../dashboard-ui/money-skeleton';
 import { OwnPurchases } from '../../../dashboard-ui/own-purchases';
+import { PayoutBar } from '../../../dashboard-ui/payout-bar';
 import { SaleList } from '../../../dashboard-ui/sale-list';
 import { pageNumber } from '../../../lib/content';
 import type { DashboardCreator } from '../../../lib/creator';
@@ -18,8 +20,10 @@ import { privatePageMetadata } from '../../../lib/metadata';
 import {
   balanceView,
   creatorMoney,
+  holdsView,
   invitedView,
   ownPurchasesView,
+  payoutBarView,
   saleRowView,
 } from '../../../lib/money';
 import { readerDateContext } from '../../../lib/reader';
@@ -31,8 +35,9 @@ const PAGE = 20;
 const address = (page: number) => `/dashboard/money${page > 1 ? `?page=${page}` : ''}`;
 
 /**
- * Dashboard Money (plan 5.6, 9.4; design 7.2): what a creator's money is doing, every sale with their
- * code, what the streamers they invited bring them, and the orders that count as their own.
+ * Dashboard Money (plan 5.6, 9.4, 9.10; design 7.2): what a creator's money is doing, how far it is to
+ * the next payout, what is on hold and why, every sale with their code, what the streamers they
+ * invited bring them, and the orders that count as their own.
  */
 export default async function MoneyPage({
   searchParams,
@@ -65,6 +70,8 @@ async function TheirMoney({ creator, page }: { creator: DashboardCreator; page: 
   return (
     <>
       <BalanceSummary balance={balanceView(money.balances, reader)} handle={handle} />
+      <PayoutBar bar={payoutBarView(money, reader)} handle={handle} />
+      <HoldList holds={holdsView(money.balances, reader)} />
       <section className={styles.section} aria-labelledby="sales">
         <div className={styles.heading}>
           <h2 id="sales" className="t-h4">

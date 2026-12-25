@@ -35,7 +35,7 @@ export interface ShownBalances extends MoneyByState {
 }
 
 /** Up to when a streamer may see their shares in others' sales; null when that is until now. */
-async function sharesAsOf(sql: Sql, creatorId: string, now: Date): Promise<Date | null> {
+export async function sharesAsOf(sql: Sql, creatorId: string, now: Date): Promise<Date | null> {
   const [row] = await sql<{ several: boolean; prepared: Date | null }[]>`
     SELECT count(DISTINCT recruit.account_id) > 1 AS several,
       (SELECT max(cutoff_at) FROM payout_batches WHERE cutoff_at <= ${now}) AS prepared

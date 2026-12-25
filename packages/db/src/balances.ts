@@ -75,6 +75,8 @@ export interface LineStates {
 export interface ShownShares {
   /** It is shown as it stood then; null when it is up to date. */
   asOf: Date | null;
+  /** Looks ahead: what shows of it by then, judged by the moment asked about like all the rest. */
+  ahead?: boolean;
 }
 
 /**
@@ -137,7 +139,7 @@ function linesAt(
   const moment = (daysBefore = 0): Fragment => {
     const before = (day: Date) =>
       sql`${new Date(day.getTime() - daysBefore * DAY_MS)}::timestamptz`;
-    return asOf
+    return asOf && !shares?.ahead
       ? sql`CASE WHEN root.line = 'referral' THEN ${before(asOf)} ELSE ${before(at)} END`
       : before(at);
   };

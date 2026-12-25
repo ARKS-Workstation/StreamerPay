@@ -92,7 +92,8 @@
   color: var(--sp-text-2);
 }
 
-.live {
+.live,
+.sold {
   color: var(--sp-text);
   font-weight: 500;
 }

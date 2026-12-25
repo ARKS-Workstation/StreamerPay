@@ -2,6 +2,7 @@ import { DISPUTE_HOLD, terms } from '@sp/config';
 import {
   invitedStreamers,
   ownPurchases,
+  payoutProgress,
   saleRows,
   shownBalances,
   type HeldReason,
@@ -11,8 +12,8 @@ import {
   type SaleRowKind,
   type ShownBalances,
 } from '@sp/db';
-import { payoutDay } from '@sp/domain';
-import { formatDate, type DateContext } from '@sp/ui/format';
+import { payoutBar, payoutDay, type PayoutBar, type PayoutProgress } from '@sp/domain';
+import { formatDate, formatMoney, type DateContext } from '@sp/ui/format';
 
 import { webSql } from './db';
 
@@ -33,6 +34,8 @@ export interface MoneyPart {
 
 export interface CreatorMoney {
   balances: ShownBalances;
+  /** How far they are from their next payout. */
+  progress: PayoutProgress;
   sales: { rows: SaleRow[]; more: boolean };
   invited: InvitedStreamers;
   own: Awaited<ReturnType<typeof ownPurchases>>;
@@ -54,12 +57,16 @@ export function creatorMoney(
   { skip = 0, limit }: MoneyPart,
   { sql, now }: Books = books(),
 ): Promise<CreatorMoney> {
-  return sql.begin(ONE_LOOK, async (tx) => ({
-    balances: await shownBalances(tx, creatorId, now),
-    sales: await saleRows(tx, { creatorId, now, skip, limit }),
-    invited: await invitedStreamers(tx, creatorId),
-    own: await ownPurchases(tx, creatorId),
-  }));
+  return sql.begin(ONE_LOOK, async (tx) => {
+    const balances = await shownBalances(tx, creatorId, now);
+    return {
+      balances,
+      progress: await payoutProgress(tx, { creatorId, now, shown: balances }),
+      sales: await saleRows(tx, { creatorId, now, skip, limit }),
+      invited: await invitedStreamers(tx, creatorId),
+      own: await ownPurchases(tx, creatorId),
+    };
+  });
 }
 
 /** What `invitedView` needs of it, for a page that shows nothing else. */
@@ -100,8 +107,22 @@ export interface BalanceView {
   waiting: (StateAmount & { meaning: string })[];
   /** What is on its way to their bank, and what has arrived. Only what there is. */
   sent: StateAmount[];
-  /** What is on hold, why and since when; null while streamer-safe mode keeps it back. */
-  holds: { cents: bigint; text: string }[] | null;
+}
+
+/** What is on hold, why and since when; null while streamer-safe mode keeps it back. */
+export type HoldsView = { cents: bigint; text: string }[] | null;
+
+/** The payout bar, with its words and whole percents, which stay in streamer-safe mode. */
+export interface PayoutBarView extends PayoutBar {
+  /** What is there for the next payout, cleared and pending; null while hidden. */
+  cents: bigint | null;
+  /** Only when something is on hold. */
+  held: { cents: bigint | null } | null;
+  /**
+   * There is money, and nowhere to send it (plan 7.4): they add their bank details, or check them
+   * after their bank sent a payout back, which is no news for their viewers.
+   */
+  bankDetails: 'add' | 'check' | null;
 }
 
 export interface SaleRowView {
@@ -171,9 +192,13 @@ const GONE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> = {
 /** What a cleared sale waits for before the first payout (T25). */
 const RESERVED = `Counts toward your first payout once it’s ${terms.first_payout_min_age_days} days old and you have sales from ${terms.first_payout_min_buyers} different buyers.`;
 
-/** A batch by the day it is prepared on: a day of the calendar, the same wherever it is read. */
+/** A day of the calendar, which is the same wherever it is read. */
+const calendarDay = (day: Date, dates: DateContext): string =>
+  formatDate(day, { ...dates, timeZone: 'UTC' });
+
+/** A batch by the day it is prepared on. */
 const batchOf = (period: string, dates: DateContext): string =>
-  `${formatDate(payoutDay(period), { ...dates, timeZone: 'UTC' })} batch`;
+  `${calendarDay(payoutDay(period), dates)} batch`;
 
 /** What a row’s state means. `safe`: as far as a streamer’s viewers may read it. */
 function meaning(row: SaleRow, dates: DateContext, safe: boolean): string {
@@ -248,13 +273,9 @@ export function saleRowView(row: SaleRow, { dates, hide }: MoneyReader): SaleRow
   };
 }
 
-export function balanceView(balances: ShownBalances, { dates, hide }: MoneyReader): BalanceView {
+export function balanceView(balances: ShownBalances, { hide }: MoneyReader): BalanceView {
   const { pendingCents, heldCents, reservedCents, inPayoutCents, paidCents, firstPayout } =
     balances;
-  const holds = balances.holds.map(({ reason, since, cents }) => ({
-    cents,
-    text: `On hold${since ? ` since ${formatDate(since, dates)}` : ''}: ${HELD_FOR[reason]}.`,
-  }));
   const sent = [
     { state: 'in_payout' as const, cents: inPayoutCents },
     { state: 'paid' as const, cents: paidCents },
@@ -271,7 +292,42 @@ export function balanceView(balances: ShownBalances, { dates, hide }: MoneyReade
     sent: sent
       .filter(({ cents }) => cents !== 0n)
       .map(({ state, cents }) => ({ state, cents: hide(cents) })),
-    holds: hide(holds),
+  };
+}
+
+export const holdsView = ({ holds }: ShownBalances, { dates, hide }: MoneyReader): HoldsView =>
+  hide(
+    holds.map(({ reason, since, cents }) => ({
+      cents,
+      text: `On hold${since ? ` since ${formatDate(since, dates)}` : ''}: ${HELD_FOR[reason]}.`,
+    })),
+  );
+
+/** The payout bar (plan 9.10): the words and numbers of `payoutBar`, and the amounts beside them. */
+export function payoutBarView(
+  { balances, progress }: Pick<CreatorMoney, 'balances' | 'progress'>,
+  { dates, hide }: MoneyReader,
+): PayoutBarView {
+  const { payTo, minimumCents } = progress;
+  const there = progress.clearedCents + progress.pendingCents;
+  const { facts, ...bar } = payoutBar(progress, {
+    moment: (at) => formatDate(at, dates),
+    day: (day) => calendarDay(day, dates),
+  });
+  return {
+    ...bar,
+    facts: [`of ${formatMoney(minimumCents)}`, ...facts],
+    // Below zero there is nothing for a payout yet. The balance above it says by how much.
+    cents: hide(there > 0n ? there : 0n),
+    held: balances.heldCents > 0n ? { cents: hide(balances.heldCents) } : null,
+    bankDetails:
+      there <= 0n
+        ? null
+        : payTo === 'nowhere'
+          ? 'add'
+          : payTo === 'sent back'
+            ? hide('check')
+            : null,
   };
 }
 
