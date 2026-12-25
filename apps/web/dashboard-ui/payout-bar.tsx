@@ -68,7 +68,9 @@ export function PayoutBar({
   const at = (percent: number) => `${Math.round((percent / track) * 1000) / 10}%`;
   return (
     <div className={styles.payout} data-payout-bar="">
-      <p className="t-body">{label}</p>
+      <p className="t-body" data-bar-label="">
+        {label}
+      </p>
       <svg className={styles.bar} aria-hidden="true" focusable="false">
         <defs>
           <clipPath id="payout-bar-track">
@@ -118,7 +120,7 @@ export function PayoutBar({
           data-bar="mark"
         />
       </svg>
-      <p className={`t-mono-sm ${styles.facts}`}>
+      <p className={`t-mono-sm ${styles.facts}`} data-bar-facts="">
         <Money cents={cents} size="mono-sm" /> {facts.join(' · ')}
       </p>
       {held ? (

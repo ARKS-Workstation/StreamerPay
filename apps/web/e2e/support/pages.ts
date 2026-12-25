@@ -35,7 +35,7 @@ import {
 } from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
-import { firstSales, paidSales } from './money';
+import { enoughSales, firstSales, paidSales } from './money';
 import { signupLink } from './notify';
 import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
@@ -121,6 +121,9 @@ export interface PageState {
 
 /** The day of a sale that has not cleared yet, and the day that it does. */
 const THIS_WEEK = '[data-sale="pending"] td:nth-child(2), [data-sale="pending"] td:nth-child(5)';
+
+/** After a payout, the line under the payout bar says when the next batch is. */
+const NEXT_BATCH = '[data-bar-facts]';
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
 const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
@@ -276,7 +279,14 @@ export const PAGES: readonly PageState[] = [
     creator: 'first sales',
     mask: THIS_WEEK,
   },
-  { name: 'dashboard-money-paid', path: '/dashboard/money', creator: 'paid' },
+  { name: 'dashboard-money-paid', path: '/dashboard/money', creator: 'paid', mask: NEXT_BATCH },
+  {
+    name: 'dashboard-payout-bar',
+    path: '/dashboard/money',
+    creator: 'enough',
+    only: '[data-payout-bar]',
+    mask: '[data-bar-label]',
+  },
   { name: 'dashboard-money-live', path: '/dashboard/money', creator: 'live', mask: THIS_WEEK },
   { name: 'dashboard-money-loading', path: '/dashboard/money/dev', creator: 'agreed' },
   { name: 'dashboard-money-error', path: '/dashboard/money/dev?fail', creator: 'agreed' },
@@ -285,6 +295,7 @@ export const PAGES: readonly PageState[] = [
     path: '/dashboard',
     creator: 'paid',
     only: '[aria-labelledby="your-money"]',
+    mask: NEXT_BATCH,
   },
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   // Every kind of row (9.4), and the way to add a video.
@@ -457,8 +468,8 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
  * rest have agreed: one is live, something of the next one's page was taken down, one has read what
  * we told them, one has a notice to read and an address that our emails do not reach, the invites
  * of one are unlocked (T49), one's link is missing on two videos and a stream, one has streams and
- * videos of every kind, we dropped the YouTube channel of one, one has their first sales, and the
- * last one was paid.
+ * videos of every kind, we dropped the YouTube channel of one, one has their first sales, one was
+ * paid, and the last one has enough for a payout.
  */
 const AGREED = [
   'new',
@@ -474,6 +485,7 @@ const AGREED = [
   'dropped',
   'first sales',
   'paid',
+  'enough',
 ] as const;
 type Agreed = (typeof AGREED)[number];
 
@@ -493,6 +505,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     dropped: { name: 'mayareturns', twitchId: '900000013' },
     'first sales': { name: 'mayasells', twitchId: '900000014' },
     paid: { name: 'mayaearns', twitchId: '900000015' },
+    enough: { name: 'mayareaches', twitchId: '900000016' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -538,6 +551,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   }
   const seller = { creatorId: creator?.id ?? '', code };
   if (agreed === 'first sales' || agreed === 'live') await firstSales(sql, seller);
+  if (agreed === 'enough') await enoughSales(sql, seller);
   if (agreed === 'paid') await paidSales(sql, seller, ['2025-09-01', '2025-10-01']);
   if (agreed === 'missing links') {
     const content = { creatorId: creator?.id ?? '', link: 'missing' } as const;

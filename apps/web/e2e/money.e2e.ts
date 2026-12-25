@@ -258,3 +258,114 @@ test('while the books are read or cannot be, the page says so', async ({ browser
   await expectNoAxeViolations(page);
   await page.context().close();
 });
+
+test.describe('the payout bar (plan 9.10, design 7.2)', () => {
+  const bar = (page: Page) => page.locator('[data-payout-bar]');
+  const part = (page: Page, name: string) => bar(page).locator(`[data-bar="${name}"]`);
+  /** What of the bar has moved since the page opened, and between which sizes. */
+  const played = (page: Page) =>
+    page.evaluate(() => (window as unknown as { played: [string, string][] }).played);
+
+  /** Opens a page that keeps a list of what moves on its bar. */
+  async function watched(page: Page, path: string): Promise<void> {
+    await page.goto(path);
+    await expect(bar(page)).toBeVisible();
+  }
+  const watch = (page: Page) =>
+    page.addInitScript(() => {
+      const list: [string, string][] = [];
+      Object.assign(window, { played: list });
+      const { animate } = Element.prototype;
+      Element.prototype.animate = function (this: Element, ...given) {
+        const name = this.getAttribute('data-bar');
+        if (name) list.push([name, JSON.stringify(given[0])]);
+        return animate.apply(this, given);
+      };
+    });
+
+  test('says how many more sales it takes, and what is on hold', async ({ browser }) => {
+    const creator = await newCreator();
+    const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+    await page.goto('/dashboard/money');
+    await expect(bar(page)).toContainText('Your first sale starts this bar.');
+    await expect(bar(page)).toContainText('$0.00 of $25.00');
+    await expect(part(page, 'cleared')).toHaveCount(0);
+    await expect(bar(page).getByRole('link')).toHaveCount(0);
+
+    await withAdmin((sql) => firstSales(sql, creator));
+    for (const path of ['/dashboard/money', '/dashboard']) {
+      await page.goto(path);
+      // $15.96 of it, at $3.26 for a sale of the game they sold last.
+      await expect(bar(page)).toContainText('3 more SZR racing sales to your payout');
+      await expect(bar(page)).toContainText('$15.96 of $25.00 · 2 of 3 different buyers');
+      await expect(part(page, 'cleared')).toHaveAttribute('width', '50%');
+      await expect(part(page, 'pending')).toHaveAttribute('width', '63%');
+      await expect(bar(page).getByRole('link', { name: 'Add bank details' })).toHaveAttribute(
+        'href',
+        '/dashboard/settings#payout-details',
+      );
+      await expectNoAxeViolations(page);
+    }
+    // From Home to why it is on hold.
+    await expect(page.locator('[data-holds]')).toHaveCount(0);
+    await expect(bar(page)).toContainText('$2.48 is on hold.');
+    await bar(page).getByRole('link', { name: 'See why' }).click();
+    await page.waitForURL((url) => url.pathname === '/dashboard/money' && url.hash === '#on-hold');
+    await expect(page.locator('[data-holds]')).toBeInViewport();
+
+    for (const width of [PHONE.width, 320]) {
+      await page.setViewportSize({ ...PHONE, width });
+      expect(await sideways(page), `${width}px`).toBeLessThanOrEqual(0);
+    }
+    // For their viewers: how full it is and how many sales it takes, and no amount.
+    await page.locator('[data-streamer-safe-toggle]').click();
+    await expect(bar(page)).toContainText('3 more SZR racing sales to your payout');
+    await expect(bar(page)).toContainText('$ •••• of $25.00');
+    await expect(part(page, 'pending')).toHaveAttribute('width', '63%');
+    await page.context().close();
+  });
+
+  test('grows from what this device last saw, and its mark pulses when it is reached', async ({
+    browser,
+  }) => {
+    const creator = await newCreator();
+    const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
+    await watch(page);
+    await sell(creator, 40);
+    await watched(page, '/dashboard');
+    // Seen for the first time: nothing to grow from.
+    expect(await played(page)).toEqual([]);
+
+    await sell(creator, 2);
+    await watched(page, '/dashboard/money');
+    await expect(part(page, 'pending')).toHaveAttribute('width', '60%');
+    await expect
+      .poll(() => played(page))
+      .toEqual([['pending', '[{"transform":"scaleX(0.5)"},{"transform":"scaleX(1)"}]']]);
+    // The same as last time: it stands still.
+    await watched(page, '/dashboard');
+    expect(await played(page)).toEqual([]);
+
+    // Two more, and $25 is there: once it has grown, the mark pulses.
+    const back = [await sell(creator, 41), await sell(creator, 42)];
+    await watched(page, '/dashboard/money');
+    await expect
+      .poll(async () => (await played(page)).map(([name]) => name))
+      .toEqual([...['cleared', 'pending', 'mark']]);
+    // It never moves back.
+    for (const sale of back) {
+      await withAdmin((sql) => seedTakenBack(sql, sale, 'refund', new Date()));
+    }
+    await watched(page, '/dashboard/money');
+    await expect(part(page, 'pending')).toHaveAttribute('width', '60%');
+    expect(await played(page)).toEqual([]);
+
+    // With less motion it is simply there.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const days of [43, 44]) await sell(creator, days);
+    await watched(page, '/dashboard/money');
+    await expect(part(page, 'mark')).toHaveAttribute('x', '82.6%');
+    expect(await played(page)).toEqual([]);
+    await page.context().close();
+  });
+});
