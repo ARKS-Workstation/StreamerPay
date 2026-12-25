@@ -119,6 +119,12 @@ export const CONSOLE_PAGES: readonly NavItem[] = [
   { href: '/console/games/launches', label: 'Launches', icon: 'games' },
   { href: '/console/messages/answers', label: 'Answer bank', icon: 'messages' },
   { href: '/console/messages/terms', label: 'New Creator Terms', icon: 'messages' },
+  { href: '/console/messages/terms/privacy', label: 'New Privacy Policy', icon: 'messages' },
+  {
+    href: '/console/messages/terms/transfer',
+    label: 'A game moves to another company',
+    icon: 'messages',
+  },
   { href: '/console/metrics/activation', label: 'Days to activation', icon: 'metrics' },
   { href: '/console/metrics/invites', label: 'Invites', icon: 'metrics' },
   { href: '/console/account', label: 'Your account and passkeys', icon: 'settings' },

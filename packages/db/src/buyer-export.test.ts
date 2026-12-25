@@ -99,7 +99,7 @@ describe('a buyer’s export of their data (plan 14.1, policy 22.2)', () => {
       { orderId: other.orderId, email: 'sam@buyer.test' },
     ]) {
       await insert('messages', {
-        ...{ recipient: email, order_id: orderId, kind: 'receipt', template_id: 'receipt' },
+        ...{ recipient: email, order_id: orderId, kind: 'service', template_id: 'receipt' },
         ...{ idempotency_key: `receipt:${orderId}`, sent_at: day(-20) },
       });
     }

@@ -110,7 +110,7 @@ const env = (() => {
       serviceEnvironmentSchema.extend({
         DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
         DATABASE_CA_CERT: databaseCaCert,
-        ...claudeEnvironmentSchema.shape,
+        ANTHROPIC_API_KEY: claudeEnvironmentSchema.shape.ANTHROPIC_API_KEY,
       }),
     );
   } catch (error) {
