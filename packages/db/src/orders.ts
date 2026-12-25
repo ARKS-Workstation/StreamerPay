@@ -19,6 +19,7 @@ import { isOnSale, type StoreGamePage } from './games';
 import { copyOf } from './library';
 import { queueMessage, type TransactionalQueue } from './messages';
 import { RECEIPT_TEMPLATE, type OrderStatus, type PaymentSource } from './payments';
+import { agreeToTerms } from './terms';
 
 /**
  * Opening an order (plan 6.1 step 3, 6.2, 6.3): what the buyer pays, whose code applies and which
@@ -180,6 +181,14 @@ async function place(
   if (snapshot.priceCents !== seen.priceCents || (code?.code ?? null) !== seen.code) {
     return no('changed');
   }
+
+  // Going on to pay is agreeing to the Buyer Terms (7.2 of them), to each version once.
+  await agreeToTerms(tx, {
+    userId: buyerUserId,
+    document: 'buyer',
+    version: legal.buyerTerms,
+    now,
+  });
 
   const [ip, ...earlierIps] = from.ip;
   const whereFrom = {
