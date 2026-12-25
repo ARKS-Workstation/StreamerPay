@@ -151,6 +151,7 @@ function Detail({
           title={item.title}
           decisions={item.decisions}
           letter={item.letter}
+          read={item.read}
           next={next}
         />
       ) : item.outcome ? null : (
