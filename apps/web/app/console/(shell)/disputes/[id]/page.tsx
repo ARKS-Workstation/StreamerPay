@@ -31,7 +31,9 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
   return (
     <div className={styles.page}>
       <p className="t-body-sm">
-        <Link href={DISPUTES_PATH}>Disputes</Link>
+        <Link href={DISPUTES_PATH} className="sp-tap">
+          Disputes
+        </Link>
       </p>
       <div className={styles.section}>
         <div className={own.heading}>

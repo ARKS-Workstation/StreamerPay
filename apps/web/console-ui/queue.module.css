@@ -221,6 +221,11 @@
   white-space: pre-wrap;
 }
 
+/* 24px high to press, as WCAG 2.2 asks, without moving the line. */
+.rows dd > a {
+  padding-block: 2px;
+}
+
 /* The email a founder writes, and the one the dialog shows before it goes. */
 .letter {
   display: grid;

@@ -131,9 +131,11 @@ test('g and a second key go to a section, and the second key does nothing else',
   expect(await copied(page)).toBe(EMPTY);
   await expect(page.locator('[data-streamer-safe-line]')).toHaveCount(0);
   const saved = await withAdmin(
-    (sql) => sql`SELECT 1 FROM dashboard_settings WHERE creator_id = ${creator.creatorId}`,
+    (sql) =>
+      sql`SELECT streamer_safe FROM dashboard_settings WHERE creator_id = ${creator.creatorId}`,
   );
-  expect(saved).toHaveLength(0);
+  // Home may have noted by now which milestone's card they saw.
+  expect(saved.filter(({ streamer_safe: safe }) => safe === true)).toEqual([]);
 
   // A key that leads nowhere ends the sequence, and does nothing either.
   await page.keyboard.press('g');

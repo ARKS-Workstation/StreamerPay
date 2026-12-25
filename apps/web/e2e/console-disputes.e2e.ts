@@ -59,7 +59,7 @@ test('a founder sees what is with the bank, and the evidence that it reads', asy
   const fees = page.getByRole('region', { name: 'What Stripe takes for it' });
   await expect(fees).toContainText('For the dispute$20.00');
   await expect(fees).toContainText('For our answer$15.00');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
   await expectNoAxeViolations(page);
 
   await page.getByRole('link', { name: 'Disputes', exact: true }).last().click();

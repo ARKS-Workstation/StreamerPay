@@ -52,7 +52,8 @@
   }
 }
 
-.finds p {
+.finds p,
+.group h2 {
   overflow-wrap: anywhere;
 }
 

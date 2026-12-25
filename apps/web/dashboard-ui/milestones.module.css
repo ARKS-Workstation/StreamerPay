@@ -27,6 +27,11 @@
   display: flex;
   justify-content: flex-end;
   width: min(360px, calc(100vw - 2 * var(--sp-space-16)));
+  pointer-events: none;
+}
+
+.news > * {
+  pointer-events: auto;
 }
 
 @media (min-width: 768px) {

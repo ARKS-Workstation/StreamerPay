@@ -189,7 +189,7 @@ test('serves each sample’s plain-text part, and lists every sample', async ({ 
       'href',
       `/dev/emails/${name}`,
     );
-    await expect(page.getByTitle(`${name} at 600px`)).toBeVisible();
+    await expect(page.getByTitle(`${name} at 600px`, { exact: true })).toBeVisible();
   }
 });
 
