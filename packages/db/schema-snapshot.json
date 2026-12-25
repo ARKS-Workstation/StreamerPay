@@ -1882,6 +1882,7 @@
         "CREATE INDEX orders_live_marks ON public.orders USING btree (paid_at) WHERE (streamer_live IS NOT NULL)",
         "CREATE INDEX orders_networks_kept ON public.orders USING btree (created_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_one_open_per_buyer_and_game ON public.orders USING btree (buyer_user_id, game_id) WHERE (status = ANY (ARRAY['created'::text, 'paid'::text, 'partially_refunded'::text, 'disputed'::text]))",
+        "CREATE INDEX orders_paid ON public.orders USING btree (paid_at) WHERE (paid_at IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id)",
         "CREATE UNIQUE INDEX orders_stripe_charge_id_key ON public.orders USING btree (stripe_charge_id)",
         "CREATE UNIQUE INDEX orders_stripe_checkout_session_id_key ON public.orders USING btree (stripe_checkout_session_id)",

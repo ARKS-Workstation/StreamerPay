@@ -540,6 +540,24 @@ Migration `0220_ledger_checks` (plan 5.7, 3.8). The triggers refuse a wrong post
 - **A check that breaks** keeps none of the others from being made, and what it had found stays open. The run then fails, so the founders hear of that too (`job_failed`), and the next run looks at the same again.
 - **A new kind of posting** (M5.3, partial refunds) changes what is right here: `packages/db/src/money-checks.test.ts` and `apps/worker/src/replay.test.ts` first show the checks a store in which everything happened.
 
+### The ledger as a file
+
+Plan 5.7 (`packages/db/src/ledger-export.ts`, `packages/domain/src/ledger-file.ts`). A founder chooses two days at `/console/reconciliation` and downloads a CSV file for the accountant, in US dollars, with days in UTC. Each download is on record (`ledger.export` in the audit log).
+
+- **Totals** has one line for each publisher and one for the whole platform; **every posting** has a line for each thing that happened. Both come from one query, so the second always adds up to the first, and a test adds both up against `ledger_entries` and `orders`.
+
+  | Column                                              | What is in it                                                                                                                                                    |
+  | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Gross charged, sales tax, fees                      | What buyers were charged (tax included) on the day they paid, second payments too. The tax that went back with a refund comes off on the day it did              |
+  | Refunds, disputes                                   | What Stripe moved, on the day that it did: below zero for money that left us, above for money that came back. A refund by hand is on its own day                 |
+  | Streamer commission, launch boosts, referral shares | The lines on streamers' accounts. What takes a line back, or puts it back, counts under what it is about, on the day it was posted                               |
+  | Publisher share, platform share, company costs      | The lines on those accounts: a boost comes off the publisher's share, and what the company bears (card fees that Stripe kept, disputes, bank fees) is below zero |
+
+- **The file of days that are over stays the same**, once Stripe's balance was read past them (`stripe_balance_reads`; the page says how far that is): what it counts is written once, and what comes after has a day of its own. Only the tax of a refund can move by a cent, when an earlier refund of the same order fails.
+- **The tax in a dispute** is not taken off. Whether it may be depends on the country, so the accountant decides.
+- **Long ranges** are read a day at a time and sent as they are read, so neither the memory nor a connection is held by a slow download. If it goes wrong half-way the download breaks off, so that nobody takes a part for the whole.
+- **Every text cell** goes through `csvCell` (`packages/domain/src/csv.ts`), which a spreadsheet cannot run or split. Amounts are written by us from whole cents, and are numbers.
+
 ## The job queue
 
 The worker's queue is pg-boss in its own `pgboss` schema (migration `0013_pgboss`). The schema is created by a privileged migration, owned by `sp_migrator`, from pg-boss's own construction plan with its BEGIN and COMMIT removed; `sp_app` can read and write it and create nothing, and the worker starts pg-boss with `migrate: false`. To upgrade pg-boss, add a migration from `getMigrationPlans('pgboss', <installed version>)` the same way; never let the worker migrate its own schema.
