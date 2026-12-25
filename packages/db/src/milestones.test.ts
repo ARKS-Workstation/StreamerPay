@@ -128,8 +128,11 @@ describe('a streamer’s milestones', () => {
     await event('creator.link_live', day(1));
     await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${creatorId}`;
     expect(await fresh()).toEqual([]);
-    await db.sql`UPDATE creators SET status = 'active' WHERE id = ${creatorId}`;
-    expect(await fresh()).toEqual(['link_live']);
+    // A streamer who paused has reached it all the same.
+    for (const status of ['active', 'paused']) {
+      await db.sql`UPDATE creators SET status = ${status} WHERE id = ${creatorId}`;
+      expect(await fresh()).toEqual(['link_live']);
+    }
   });
 
   it('are no news to somebody who comes back to an account that they had closed', async () => {
