@@ -1,6 +1,7 @@
 import { SUPPORT_DAYS } from '@sp/config';
 import {
   accountEmail,
+  assistantTalk,
   sendSupportRequest,
   supportGames,
   type RateLimiter,
@@ -58,6 +59,8 @@ export interface ContactView {
   /** For this one message: the form sends it back, so that a press too many sends nothing more. */
   key: string;
   topic: SupportTopic | null;
+  /** The conversation with the assistant that led here, which goes along, and what was asked last. */
+  chat: { id: string; text: string } | null;
   topics: readonly { value: SupportTopic; label: string }[];
   games: readonly GameChoice[];
   /** The game that was picked before the form opened, or the only one there is. */
@@ -100,17 +103,32 @@ export function gameChoice(game: SupportGame, dates: DateContext): GameChoice {
 
 /** What the form shows to somebody who is signed in. */
 export async function contactView(
-  sql: postgres.Sql,
+  { sql, sealing }: { sql: postgres.Sql; sealing: Keyring },
   userId: string,
-  asked: { topic: SupportTopic | null; about?: string; sent?: string; again?: boolean },
+  asked: {
+    topic: SupportTopic | null;
+    about?: string;
+    /** Their conversation with the assistant. */
+    chat?: string;
+    sent?: string;
+    again?: boolean;
+  },
   dates: DateContext,
 ): Promise<ContactView> {
-  const [email, games] = await Promise.all([accountEmail(sql, userId), supportGames(sql, userId)]);
+  const [email, games, talk] = await Promise.all([
+    accountEmail(sql, userId),
+    supportGames(sql, userId),
+    asked.chat ? assistantTalk(sql, sealing, { userId, threadId: asked.chat }) : null,
+  ]);
   const only = games.length === 1 ? games[0] : undefined;
-  const picked = games.find(({ about }) => about === asked.about) ?? only;
+  const picked = games.find(({ about }) => about === (asked.about ?? talk?.about)) ?? only;
+  // What no answer came to, or the last they asked.
+  const unanswered = talk?.turns.filter(({ state }) => state !== 'answered') ?? [];
+  const open = unanswered.length > 0 ? unanswered : (talk?.turns.slice(-1) ?? []);
   return {
     key: crypto.randomUUID(),
-    topic: asked.topic,
+    topic: asked.topic ?? talk?.topic ?? null,
+    chat: talk && { id: talk.threadId, text: open.map((t) => t.question ?? '').join('\n\n') },
     topics: SUPPORT_TOPICS.map((value) => ({ value, label: SUPPORT_TOPIC_NAMES[value] })),
     games: games.map((game) => gameChoice(game, dates)),
     about: picked?.about ?? null,
@@ -148,6 +166,8 @@ const message = z.strictObject({
   // A little over what the field takes: what is cut is spaces and line breaks.
   text: z.string().max(SUPPORT_MESSAGE_MAX + 1_000),
   details: z.boolean(),
+  /** The conversation with the assistant that it goes on. */
+  chat: z.uuid().nullish(),
 });
 
 /** Something that can be seen. */
@@ -163,10 +183,11 @@ const fields = (form: URLSearchParams) => ({
   about: form.get('about') || null,
   text: form.get('text'),
   details: form.get('details') === 'on',
+  chat: form.get('chat') || null,
 });
 
 /**
- * POST `{ key, topic, about, text, details }`: starts a conversation that waits for a founder, and
+ * POST `{ key, topic, about, text, details, chat }`: starts a conversation that waits for a founder, and
  * says what it is called. The browser can send the form by itself too, before the page's script
  * runs, and then gets the page back.
  */
@@ -195,7 +216,7 @@ export function supportRoute(getDeps: () => SupportDeps = webDeps) {
     const session = await currentSession(request.headers, deps.sessions);
     if (!session) return refuse(401, 'signed_out', 'You’re signed out.');
     if (!parsed.success) return refuse(400, 'invalid_request', 'The request is malformed.');
-    const { key, topic, about, details } = parsed.data;
+    const { key, topic, about, details, chat = null } = parsed.data;
     const text = readableText(parsed.data.text).trim();
     if (!SHOWS.test(text)) return refuse(422, 'no_text', 'Write your message first.');
     if (text.length > SUPPORT_MESSAGE_MAX) {
@@ -214,7 +235,10 @@ export function supportRoute(getDeps: () => SupportDeps = webDeps) {
     const sent = await sendSupportRequest(
       deps.sql,
       deps.sealing,
-      { ...{ userId: session.userId, topic, about, text, key }, withDetails: details && !!about },
+      {
+        ...{ userId: session.userId, topic, about, text, key, chat },
+        withDetails: details && !!about,
+      },
       now,
     );
     // What it is about, and never a word of it.

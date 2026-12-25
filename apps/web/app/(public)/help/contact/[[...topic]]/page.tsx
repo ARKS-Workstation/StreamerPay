@@ -9,6 +9,7 @@ import { joinProvider, oneParam } from '../../../../../lib/join';
 import { privatePageMetadata } from '../../../../../lib/metadata';
 import { contactPath } from '../../../../../lib/paths';
 import { readerDateContext } from '../../../../../lib/reader';
+import { webSealing } from '../../../../../lib/sealing';
 import { currentSession } from '../../../../../lib/session';
 import { signInProblem } from '../../../../../lib/sign-in';
 import { contactView, topicOf } from '../../../../../lib/support';
@@ -17,7 +18,8 @@ export const metadata = privatePageMetadata('Contact support');
 
 /**
  * `/help/contact` (plan 14.1, design 7.3 Contact support), with the topic in its path when a page
- * that leads here knows it, and `?about=` the order or copy. Who writes comes first: it says which
+ * that leads here knows it, `?about=` the order or copy, and `?chat=` a conversation with the
+ * assistant that a person is to go on with. Who writes comes first: it says which
  * games are theirs and where the answer goes.
  */
 export default async function ContactSupportPage({
@@ -41,13 +43,14 @@ export default async function ContactSupportPage({
       />
     );
   }
-  const [about, sent] = [oneParam(query.about), oneParam(query.sent)];
+  const [about, chat, sent] = [query.about, query.chat, query.sent].map(oneParam);
   const view = await contactView(
-    webSql(),
+    { sql: webSql(), sealing: webSealing() },
     session.userId,
     {
       ...{ topic, again: oneParam(query.again) !== null },
       ...(about ? { about } : {}),
+      ...(chat ? { chat } : {}),
       ...(sent ? { sent } : {}),
     },
     await readerDateContext(),

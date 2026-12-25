@@ -76,7 +76,7 @@ describe('conversations with the AI assistant (plan 14.1, T66)', () => {
     expect(first.talk.turns).toEqual([{ question: 'How do I get a refund?', state: 'waiting' }]);
     const talk = await answer(first.questionId);
     expect(talk).toEqual({
-      threadId: first.talk.threadId,
+      ...{ threadId: first.talk.threadId, topic: null, about: null },
       turns: [
         {
           ...{ question: 'How do I get a refund?', state: 'answered' },

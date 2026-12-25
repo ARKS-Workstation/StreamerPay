@@ -1,0 +1,95 @@
+/* The AI assistant (design 7.3 Help pages): what was asked on surface-2, the answers on bg. */
+.offer {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+}
+
+.offer p {
+  margin: 0;
+}
+
+.chat {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--sp-space-16);
+  min-height: 0;
+}
+
+.log {
+  display: grid;
+  gap: var(--sp-space-24);
+  align-content: start;
+  overflow-y: auto;
+}
+
+.turn {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.log p,
+.ask p {
+  margin: 0;
+}
+
+.asked,
+.answered {
+  padding: var(--sp-space-12) var(--sp-space-16);
+  border-radius: var(--sp-radius-md);
+  overflow-wrap: anywhere;
+}
+
+.asked {
+  background-color: var(--sp-surface-2);
+  white-space: pre-line;
+}
+
+.answered {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+  background-color: var(--sp-bg);
+}
+
+.text {
+  white-space: pre-line;
+}
+
+.start,
+.sources {
+  color: var(--sp-text-2);
+}
+
+.sources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask {
+  display: grid;
+  gap: var(--sp-space-12);
+  padding-top: var(--sp-space-16);
+  border-top: 1px solid var(--sp-border);
+}
+
+.note {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
+.send {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12);
+  align-items: center;
+}
+
+.problem {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-danger);
+}

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { AssistantOffer } from '../../../help-ui/assistant';
 import styles from '../../../help-ui/help.module.css';
 import { HelpSearchField } from '../../../help-ui/search-field';
 import { WriteToUs } from '../../../help-ui/write-to-us';
@@ -79,7 +80,7 @@ function Finds({ query }: { query: string }) {
   );
 }
 
-/** `/help` (design 7.3): a search field, then every help page, and a person at the end. */
+/** `/help` (design 7.3): a search field and the assistant, every help page, and a person at the end. */
 export default async function HelpIndexPage({ searchParams }: { searchParams: Search }) {
   const query = await asked(searchParams);
   return (
@@ -87,8 +88,14 @@ export default async function HelpIndexPage({ searchParams }: { searchParams: Se
       <h1 className="t-h1">Help</h1>
       <HelpSearchField path={HELP_PATH} query={query} maxLength={HELP_SEARCH.maxLength} />
       {query ? <Finds query={query} /> : null}
+      <div className={styles.offer}>
+        <AssistantOffer
+          words="Or ask our AI assistant. It answers from these pages, and can look up your orders."
+          question={query}
+        />
+      </div>
       <Topics />
-      <WriteToUs />
+      <WriteToUs offered />
     </div>
   );
 }

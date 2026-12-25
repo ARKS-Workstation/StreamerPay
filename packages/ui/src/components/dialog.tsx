@@ -20,6 +20,7 @@ function Layer({
   description,
   children,
   closeLabel,
+  side = false,
   onOpenAutoFocus,
   returnFocus,
 }: {
@@ -28,6 +29,7 @@ function Layer({
   children?: ReactNode;
   /** A close button in the corner; confirms have Cancel instead. */
   closeLabel?: string;
+  side?: boolean;
   onOpenAutoFocus?: (event: Event) => void;
   returnFocus?: RefObject<HTMLElement | null>;
 }) {
@@ -38,6 +40,7 @@ function Layer({
       <RadixDialog.Content
         className={`sp-dialog ${styles.content}`}
         data-animated={animated}
+        data-side={side ? '' : undefined}
         {...(onOpenAutoFocus ? { onOpenAutoFocus } : {})}
         {...(returnFocus
           ? {
@@ -98,6 +101,7 @@ export function Dialog({
   onOpenChange,
   returnFocus,
   toRead = false,
+  side = false,
   closeLabel = 'Close',
 }: {
   trigger?: ReactNode;
@@ -117,6 +121,11 @@ export function Dialog({
    * a link or a button further down.
    */
   toRead?: boolean;
+  /**
+   * A side sheet (design 7.3 Help pages): along the right edge, as high as the screen, and a high
+   * bottom sheet on a phone. It takes one child, which fills what the title leaves and scrolls.
+   */
+  side?: boolean;
   closeLabel?: string;
 }) {
   const before = useRef<HTMLElement>(null);
@@ -130,6 +139,7 @@ export function Dialog({
         title={title}
         description={description}
         closeLabel={closeLabel}
+        side={side}
         {...(trigger && !returnFocus ? {} : { returnFocus: returnFocus ?? before })}
         {...(toRead ? { onOpenAutoFocus: startOnPanel } : {})}
       >

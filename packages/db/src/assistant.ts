@@ -49,6 +49,10 @@ export type AssistantTurn = {
 export interface AssistantTalk {
   threadId: string;
   turns: AssistantTurn[];
+  /** What the assistant took it to be about, for the form; null when it cannot say. */
+  topic: SupportTopic | null;
+  /** The order it is about, or the copy, as `supportGames` calls it. */
+  about: string | null;
 }
 
 export type AskedAssistant =
@@ -284,9 +288,15 @@ async function talkOf(sql: Sql, sealing: Keyring, threadId: string): Promise<Ass
     LEFT JOIN support_messages a ON a.id = q.answer_id
     WHERE q.thread_id = ${threadId} ORDER BY q.asked_at, q.message_id
   `;
+  const [thread] = await sql<{ topic: SupportTopic; about: string | null }[]>`
+    SELECT topic, coalesce(order_id, entitlement_id) AS about FROM support_threads
+    WHERE id = ${threadId}
+  `;
   const text = (sealed: SealedSupportMessage) => openSupportWords(sealing, sealed)?.text ?? null;
   return {
     threadId,
+    topic: thread && thread.topic !== 'other' ? thread.topic : null,
+    about: thread?.about ?? null,
     turns: rows.map((row): AssistantTurn => {
       const { outcome, reason, sections, flow, answerId, answerBody, answerKey } = row;
       const question = text(row);
