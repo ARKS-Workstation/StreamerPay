@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { readCreatorCode } from './applied-code';
+import { readCreatorCode, readTrackingTag } from './applied-code';
 import { isLinkTag } from './link-tags';
 import { matchStream } from './stream-match';
-import { COMMENT_TAG, DESCRIPTION_TAG, inviteMessage, textKit } from './text-kit';
+import { COMMENT_TAG, DESCRIPTION_TAG, inviteMessage, offerText, textKit } from './text-kit';
 
 const maya = {
   game: { slug: 'horror', title: 'Horror game' },
@@ -66,6 +66,17 @@ describe('the text kit (plan 9.9, Creator Terms 19)', () => {
   it('gives each place a tag the link maker would take', () => {
     expect(DESCRIPTION_TAG).not.toBe(COMMENT_TAG);
     for (const tag of [DESCRIPTION_TAG, COMMENT_TAG]) expect(isLinkTag(tag)).toBe(true);
+  });
+
+  it('writes the same for one stream or video, with its ID in the link', () => {
+    // As YouTube and Twitch give them: the case of an ID says which video it is.
+    for (const id of ['n1ghtSh1ftA', '-_dQw4w9WgX', '9173518261']) {
+      expect(readTrackingTag(id)).toBe(id);
+      expect(offerText(maya, id)).toBe(
+        'Get Horror game for less with code MAYA. I earn a commission when you buy with my code.\n' +
+          `https://streamerpay.example/games/horror?code=MAYA&s=${id}`,
+      );
+    }
   });
 
   it('has a title we recognise the stream by, that YouTube takes at the longest names', () => {

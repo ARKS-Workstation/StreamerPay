@@ -146,7 +146,7 @@ describe('a streamer becomes active', () => {
     await visited(one.codeId, minute);
     const streamId = await streamed(one, { from: 0.4 });
     expect(await look(streamId, 212)).toEqual({ working: counts, activated: counts });
-    expect(await linkOf(streamId)).toBe(counts ? 'ok' : 'unknown');
+    expect(await linkOf(streamId)).toBe(counts ? 'ok' : 'missing');
     // Not before the stream itself.
     const since = minute === 0 ? 0.4 : minute;
     expect(await stateOf(one.creatorId)).toEqual(counts ? activeSince(since) : NOT_YET);

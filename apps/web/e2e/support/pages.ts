@@ -19,6 +19,7 @@ import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../../lib/creator-terms';
 import { askedLink, stopMail, tellWith } from './account-news';
+import { addStream, addVideo } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
@@ -42,7 +43,8 @@ export interface PageState {
   channelCheck?: ChannelCheckStep;
   /**
    * Signed in as a creator with a code, who has or has not agreed to the terms (T52), is live, had
-   * something taken off their page, can invite others, or came through an invite link.
+   * something taken off their page, can invite others, came through an invite link, or has
+   * forgotten their own.
    */
   creator?: Agreed | 'referred';
   /** Arrives through a fresh invite link (registration). */
@@ -164,6 +166,8 @@ export const PAGES: readonly PageState[] = [
     press: '?',
     firstScreen: true,
   },
+  // The cards for missing links (10.4): of a video being looked at again, of one, and of a stream.
+  { name: 'dashboard-fix-links', path: '/dashboard', creator: 'missing links', only: '[data-fix]' },
   // Seen live on Twitch, which turns streamer-safe mode on (8.1). One of her videos is taken down
   // (`creatorPages`), and the note about it says no more than that it is there.
   { name: 'dashboard-live', path: '/dashboard', creator: 'live', firstScreen: true },
@@ -289,12 +293,23 @@ type ActivateStep = 'code' | 'wrong code' | 'approve' | 'approved' | 'devices';
 type NotifyLinkState = 'waiting' | 'listed' | 'expired';
 
 /**
- * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. Four
- * more have agreed: the page of one is taken down, one has read what we told them, one has a notice
- * to read and an address that our emails do not reach, and one can invite others (T49).
+ * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. The
+ * rest have agreed: one is live, something of the next one's page was taken down, one has read what
+ * we told them, one has a notice to read and an address that our emails do not reach, the invites
+ * of one are unlocked (T49), and the last one's link is missing on two videos and a stream.
  */
-type Agreed =
-  'new' | 'agreed before' | 'agreed' | 'live' | 'reported' | 'told' | 'stopped' | 'invites';
+const AGREED = [
+  'new',
+  'agreed before',
+  'agreed',
+  'live',
+  'reported',
+  'told',
+  'stopped',
+  'invites',
+  'missing links',
+] as const;
+type Agreed = (typeof AGREED)[number];
 
 /** From Twitch, with the code MAYAPLAYS or a variant of it (one name, one code). */
 async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
@@ -307,6 +322,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     told: { name: 'mayatold', twitchId: '900000006' },
     stopped: { name: 'mayastopped', twitchId: '900000007' },
     invites: { name: 'mayainvites', twitchId: '900000010' },
+    'missing links': { name: 'mayaforgets', twitchId: '900000011' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -349,6 +365,15 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   if (agreed === 'told' || agreed === 'stopped') await tellThem(sql, agreed, creator?.id ?? '');
   if (agreed === 'invites') {
     await sql`UPDATE creators SET invite_unlocked_at = ${now} WHERE id = ${creator?.id ?? ''}`;
+  }
+  if (agreed === 'missing links') {
+    const content = { creatorId: creator?.id ?? '', link: 'missing' } as const;
+    const video = { ...content, id: 'n1ghtSh1ftA', title: 'NIGHT SHIFT: the attic, all endings' };
+    await addVideo(sql, { ...video, hoursAgo: 1 });
+    await sql`UPDATE videos SET links_due_at = now() WHERE platform_video_id = ${video.id}`;
+    const long = `Night one ${'with the lights off '.repeat(4)}(no commentary)`;
+    await addVideo(sql, { ...content, id: 'n1ghtSh1ftB', title: long, hoursAgo: 2 });
+    await addStream(sql, { ...content, id: '41728360552', title: 'Blind run, lights off' });
   }
   return userId;
 }
@@ -692,11 +717,7 @@ export async function preparePages(): Promise<void> {
   for (const step of ['link', 'code'] as const) {
     checkers.set(step, await withAdmin((sql) => channelChecker(sql, step)));
   }
-  const everyone = [
-    ...(['new', 'agreed before', 'agreed', 'live'] as const),
-    ...(['reported', 'told', 'stopped', 'invites'] as const),
-  ];
-  for (const agreed of everyone) {
+  for (const agreed of AGREED) {
     creators.set(agreed, await withAdmin((sql) => creatorWho(sql, agreed)));
   }
   await stopMail('visual.mayastopped@example.test', 'bounce');

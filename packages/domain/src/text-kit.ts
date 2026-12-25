@@ -28,14 +28,8 @@ export interface TextKit {
 export const DESCRIPTION_TAG = 'youtube';
 export const COMMENT_TAG = 'pinned';
 
-export function textKit({
-  game,
-  code,
-  origin,
-  preLaunch,
-  cheaper,
-  freeCopy,
-}: {
+/** What a text to paste is written for. */
+export interface TextKitFor {
   game: { slug: string; title: string };
   code: string;
   /** Our own address, `https://streamerpay.example`. */
@@ -46,19 +40,29 @@ export function textKit({
   cheaper: boolean;
   /** The creator plays a copy we gave them. */
   freeCopy: boolean;
-}): TextKit {
-  const disclosure = disclosureLine(freeCopy);
+}
+
+/**
+ * The code, the disclosure and the link with `tag`, which says where it was pasted: a place, or the
+ * ID of one stream or video (plan 10.4).
+ */
+export function offerText(
+  { game, code, origin, preLaunch, cheaper, freeCopy }: TextKitFor,
+  tag: string,
+): string {
   const offer = preLaunch
     ? `Get an email when ${game.title} is out, and use code ${code}.`
     : `Get ${game.title}${cheaper ? ' for less' : ''} with code ${code}.`;
-  const link = (tag: string) => `${origin}${gamePath(game.slug, { code, tag })}`;
-  return {
-    title: `${game.title} ep. 1 | code ${code} ${SHORT_DISCLOSURE}`,
-    description: `${offer} ${disclosure}\n${link(DESCRIPTION_TAG)}`,
-    comment: `Want to play it too? ${offer} ${disclosure}\n${link(COMMENT_TAG)}`,
-    disclosure,
-  };
+  const link = `${origin}${gamePath(game.slug, { code, tag })}`;
+  return `${offer} ${disclosureLine(freeCopy)}\n${link}`;
 }
+
+export const textKit = (kit: TextKitFor): TextKit => ({
+  title: `${kit.game.title} ep. 1 | code ${kit.code} ${SHORT_DISCLOSURE}`,
+  description: offerText(kit, DESCRIPTION_TAG),
+  comment: `Want to play it too? ${offerText(kit, COMMENT_TAG)}`,
+  disclosure: disclosureLine(kit.freeCopy),
+});
 
 /**
  * A message to send with an invite link (plan 12.7): what it is, the link, and what both of them

@@ -167,6 +167,12 @@ describe('videos on YouTube', () => {
       game: 'horror',
       evidence: { seen: [reason('registered', 'horror', minutes(20))] },
     });
+    // Another game that the description mentions is not what it is about; one in the title is.
+    const mentions = { ...one, description: 'More of me: SZR, every Friday' };
+    await recordVideo(sql, mentions, minutes(25));
+    expect(await rowOf(one.id)).toMatchObject({ game: 'horror' });
+    await recordVideo(sql, { ...mentions, title: 'SZR: a scary night' }, minutes(26));
+    expect(await rowOf(one.id)).toMatchObject({ game: 'szr' });
     // It goes when YouTube no longer shows it, like any other.
     await videoGone(sql, { channelId, videoId: one.id, at: minutes(30) });
     expect(await rowOf(one.id)).toBeUndefined();

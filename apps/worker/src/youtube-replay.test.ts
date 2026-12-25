@@ -29,7 +29,15 @@ import { buildServer, type ApiServer } from '../../api/src/server';
 import { youTubeWebhook } from '../../api/src/youtube-webhook';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
-import { activations, forgetActivations, seeded, tablesByWord, tablesHolding } from './replay';
+import {
+  activations,
+  forgetActivations,
+  noteCards,
+  seeded,
+  tablesByWord,
+  tablesHolding,
+  type CardTimes,
+} from './replay';
 import { linkCheckJob } from './youtube-links';
 import { youTubeLiveJob } from './youtube-live';
 import { youTubeNoticeJob } from './youtube-notices';
@@ -281,6 +289,22 @@ const OURS = [
   { id: 'rR2nCd7LiEq', game: 'szr', title: 'Sand everywhere', sells: 'code' },
   { id: 'rR3bWs4OgPz', game: 'horror', title: 'NightShift final cut', sells: 'missing' },
   { id: 'rR4gFk9HtUp', game: 'horror', title: 'NightShift, the movie', sells: 'missing' },
+];
+
+/**
+ * What came out without a link that sells for its streamer, and when: each has its text on their
+ * dashboard within the hour (10.4). Not `rR1tMf2XyUh`, whose title does not say that it is about our
+ * game, nor the Short, nor what has a link that only takes its time.
+ */
+const MISSED = [
+  { id: 'cD1wEo5TfXc', published: 5 },
+  { id: 'cD2zIu9RmVn', published: 15 },
+  { id: 'cD3kAp6ShBm', published: 20 },
+  { id: 'mR1xNq7ZtLw', published: 0 },
+  { id: 'mR4eTw6KxSv', published: 35 },
+  { id: 'pB1aZx5CvNt', published: 5 },
+  { id: 'rR3bWs4OgPz', published: 55 },
+  { id: 'rR4gFk9HtUp', published: 16 },
 ];
 
 /** Who is live by then, and since when, or since when no longer. */
@@ -569,7 +593,8 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
   it.each(Array.from({ length: 16 }, (_, seed) => seed))(
     'is detected right in any order, late or twice, and AT-38 holds (order %i)',
     async (seed) => {
-      const unseen = await replay(seed);
+      const cards = new Map<string, CardTimes>();
+      const unseen = await replay(seed, () => noteCards(sql, cards, { now: clock(), minute }));
       const videos = await db.sql`
         SELECT v.platform_video_id AS id, g.slug AS game, v.title,
                CASE WHEN v.link_status IN ('ok', 'fixed') THEN 'link'
@@ -577,6 +602,17 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
         FROM videos v LEFT JOIN games g ON g.id = v.game_id ORDER BY v.platform_video_id
       `;
       expect([...videos]).toEqual(OURS);
+      // What is still missing has its card, and what was fixed, renamed or taken down has not.
+      const up = [...cards].filter(([, { to }]) => to === undefined).map(([id]) => id);
+      const missing = OURS.filter(({ sells }) => sells === 'missing').map(({ id }) => id);
+      expect(up.sort()).toEqual(missing);
+      if (!unseen) {
+        expect([...cards.keys()].sort()).toEqual(MISSED.map(({ id }) => id));
+        for (const { id, published } of MISSED) {
+          expect(cards.get(id)?.from).toBeGreaterThanOrEqual(published);
+          expect(cards.get(id)?.from).toBeLessThanOrEqual(published + 60);
+        }
+      }
       // Not who only has their code in the words, or a link that sells for somebody else.
       expect(await activations(db.sql)).toEqual([
         { who: 'mossyrook', since: expect.any(Date), source: 'link_check' },

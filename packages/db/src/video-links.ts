@@ -66,6 +66,7 @@ export function recordLinkLook(
     await tx`
       UPDATE videos
       SET is_short = ${after.isShort}, link_status = ${after.status},
+          link_status_at = CASE WHEN link_status = ${after.status} THEN link_status_at ELSE ${at} END,
           code_in_text = ${after.codeInText}, links_looks = ${after.looks}, links_due_at = ${dueAt}
       WHERE platform_video_id = ${videoId}
     `;

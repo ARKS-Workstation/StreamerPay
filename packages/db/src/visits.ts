@@ -3,6 +3,7 @@ import type { BrowserFamily, KeyedHash } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { unlockInvites } from './invites';
+import { linkWorked } from './missing-links';
 
 /** One opening of a streamer's link: what is kept of it, with whether a viewer made it (9.3, 10.6). */
 export interface Visit {
@@ -72,7 +73,8 @@ function byViewer(
  * Logs a visit per code, tag, game and minute (plan 9.3), unless it is one that is logged already;
  * says whether it wrote. The same browser opening the same link again within the window makes no
  * new visit, and a reload never does, however late. A game nobody knows logs nothing. A viewer
- * who opens the link of somebody live unlocks their invites (12.2), new visit or not.
+ * who opens the link of somebody live unlocks their invites (12.2), and one who opens it at any time
+ * shows that it is not missing (10.4), new visit or not.
  */
 export async function recordVisit(
   sql: postgres.Sql,
@@ -104,7 +106,10 @@ export async function recordVisit(
     if (!link || (gameSlug !== null && link.gameId === null)) return false;
     const { creatorId, gameId, fromViewer } = link;
     // Before the visit, which holds on to the code: a sign-in takes the streamer first as well.
-    if (fromViewer) await unlockInvites(tx, { creatorId, now: visit.at, by: 'viewer' });
+    if (fromViewer) {
+      await unlockInvites(tx, { creatorId, now: visit.at, by: 'viewer' });
+      await linkWorked(tx, { creatorId, at: visit.at });
+    }
     const written = await tx`
       INSERT INTO visits (code_id, tracking_tag, game_id, occurred_at, ip_hmac, key_version,
         device_hash, browser_family, from_viewer)

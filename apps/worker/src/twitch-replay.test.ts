@@ -30,7 +30,14 @@ import { twitchWebhook } from '../../api/src/twitch-webhook';
 import { activationCheckJob } from './activation';
 import { enqueue, type JobContext, type JobDefinition, type JobEnvelope } from './jobs';
 import { createBoss } from './queue';
-import { activations, forgetActivations, seeded, tablesHolding } from './replay';
+import {
+  activations,
+  forgetActivations,
+  noteCards,
+  seeded,
+  tablesHolding,
+  type CardTimes,
+} from './replay';
 import { streamPollJob } from './stream-poll';
 import { twitchEventHandlers } from './twitch';
 import { twitchEventJob } from './twitch-events';
@@ -42,7 +49,8 @@ import { twitchEventJob } from './twitch-events';
  * open the streamers' links, and the activation check runs. Messages arrive late, twice and out of
  * order, and Twitch does not always answer. However it went, the same must be on record at the end:
  * who is live, the streams of our games, who became active by them (10.3), and not one word about
- * any other stream.
+ * any other stream. And within an hour of a stream whose link nobody opened, its streamer has the
+ * text that puts it right on their dashboard (10.4).
  */
 
 const EVENING = Date.parse('2026-12-24T18:00:00.000Z');
@@ -151,11 +159,21 @@ const CHANNELS: Channel[] = [
  * (4.445990000000165) would seem to name one.
  */
 const OURS = [
-  { id: '9173518261', game: 'horror', ended: 120, link: 'ok' },
-  { id: '9373518261', game: 'horror', ended: 60, link: 'ok' },
-  { id: '9373518262', game: 'horror', ended: 125, link: 'ok' },
-  { id: '9373518263', game: null, ended: 180, link: 'ok' },
-  { id: '9473518261', game: 'horror', ended: 100, link: 'unknown' },
+  { id: '9173518261', game: 'horror', ended: 120, link: 'works' },
+  { id: '9373518261', game: 'horror', ended: 60, link: 'works' },
+  { id: '9373518262', game: 'horror', ended: 125, link: 'works' },
+  { id: '9373518263', game: null, ended: 180, link: 'works' },
+  { id: '9473518261', game: 'horror', ended: 100, link: 'missing' },
+];
+
+/**
+ * The streams whose link was missing at first, and when somebody came through it. While one is on
+ * it is not said, nor of one that a viewer came to before it ended.
+ */
+const MISSED = [
+  { id: '9373518261', until: 170 },
+  { id: '9373518262', until: 170 },
+  { id: '9473518261', until: null },
 ];
 
 /** Who opens whose link, and when. */
@@ -442,7 +460,8 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     const streams = await db.sql<
       { id: string; game: string | null; ended: Date | null; link: string }[]
     >`
-      SELECT s.platform_stream_id AS id, g.slug AS game, s.ended_at AS ended, s.link_status AS link
+      SELECT s.platform_stream_id AS id, g.slug AS game, s.ended_at AS ended,
+             CASE WHEN s.link_status IN ('ok', 'fixed') THEN 'works' ELSE s.link_status END AS link
       FROM streams s LEFT JOIN games g ON g.id = s.game_id ORDER BY s.platform_stream_id
     `;
     const live = await db.sql<{ handle: string; is_live: boolean; since: Date }[]>`
@@ -475,10 +494,20 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
   it.each(Array.from({ length: 16 }, (_, seed) => seed))(
     'is detected right in any order, late or twice, and AT-38 holds (order %i)',
     async (seed) => {
-      await replay(seed);
+      const cards = new Map<string, CardTimes>();
+      await replay(seed, { afterEach: () => noteCards(sql, cards, { now: clock(), minute }) });
       const { streams, live, active } = await outcome();
       expect(streams).toEqual(OURS.map((ours) => ({ ...ours, ended: about(ours.ended) })));
       expectActive(active);
+      expect([...cards.keys()].sort()).toEqual(MISSED.map(({ id }) => id));
+      for (const { id, until } of MISSED) {
+        const [card, ours] = [cards.get(id), OURS.find((one) => one.id === id)];
+        expect(card?.from).toBeGreaterThan(ours?.ended ?? 0);
+        expect(card?.from).toBeLessThanOrEqual((ours?.ended ?? 0) + 60);
+        if (until === null) expect(card?.to).toBeUndefined();
+        // Of two streams, the later one has the card.
+        else expect(card?.to).toBeLessThanOrEqual(until + 0.2);
+      }
       expect(live).toEqual([
         { who: 'blinker', live: false, since: about(33) },
         { who: 'creakydoor', live: false, since: about(150) },

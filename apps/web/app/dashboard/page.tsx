@@ -4,6 +4,7 @@ import { formatDate } from '@sp/ui/format';
 import Link from 'next/link';
 
 import styles from '../../dashboard-ui/dashboard.module.css';
+import { FixLinks } from '../../dashboard-ui/fix-links';
 import { InviteCard } from '../../dashboard-ui/invite-card';
 import { NotifyCounts } from '../../dashboard-ui/notify-counts';
 import { PageNotice } from '../../dashboard-ui/page-notice';
@@ -18,6 +19,7 @@ import {
 } from '../../lib/dashboard-viewer';
 import { webSql } from '../../lib/db';
 import { webCompany, webPublicOrigin } from '../../lib/env';
+import { fixLinkCards } from '../../lib/fix-links';
 import { creatorInvite } from '../../lib/invites';
 import { privatePageMetadata } from '../../lib/metadata';
 import { takenDownWords } from '../../lib/page-takedowns';
@@ -26,12 +28,14 @@ import { readerDateContext } from '../../lib/reader';
 export const metadata = privatePageMetadata('Home');
 
 /**
- * Dashboard Home (plan 9.3, 9.4, design 7.3): the code, each game's link and the creator's own
- * page with it, the maker of tagged links, the notify-me counters, and the invite card.
+ * Dashboard Home (plan 9.3, 9.4, design 7.3): the links that are missing (10.4), the code, each
+ * game's link and the creator's own page with it, the maker of tagged links, the notify-me counters,
+ * and the invite card.
  */
 export default async function DashboardHome() {
   const { creatorId, code, handle } = await dashboardCreator();
-  const [games, counts, invite, off, dates, hide] = await Promise.all([
+  const [fixLinks, games, counts, invite, off, dates, hide] = await Promise.all([
+    fixLinkCards({ creatorId, code }),
     dashboardGames(),
     notifyCounts(webSql(), creatorId),
     creatorInvite({ creatorId, code }),
@@ -43,6 +47,7 @@ export default async function DashboardHome() {
   return (
     <div className={styles.page}>
       <h1 className="t-h2">Home</h1>
+      <FixLinks {...fixLinks} />
       <section className={styles.section} aria-labelledby="code">
         <h2 id="code" className="t-h4">
           Your code

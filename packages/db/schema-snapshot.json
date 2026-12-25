@@ -2172,7 +2172,8 @@
         "evidence jsonb not null",
         "link_status text not null default 'unknown'::text",
         "refreshed_at timestamptz not null default now()",
-        "platform_channel_id text not null"
+        "platform_channel_id text not null",
+        "link_status_at timestamptz"
       ],
       "constraints": [
         "streams_check: CHECK (((ended_at IS NULL) OR (ended_at >= started_at)))",
@@ -2325,7 +2326,8 @@
         "platform_channel_id text not null",
         "links_due_at timestamptz not null default now()",
         "links_looks int2 not null default 0",
-        "code_in_text bool"
+        "code_in_text bool",
+        "link_status_at timestamptz"
       ],
       "constraints": [
         "videos_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
@@ -3016,6 +3018,7 @@
     "sp_app UPDATE videos(game_id)",
     "sp_app UPDATE videos(is_short)",
     "sp_app UPDATE videos(link_status)",
+    "sp_app UPDATE videos(link_status_at)",
     "sp_app UPDATE videos(links_due_at)",
     "sp_app UPDATE videos(links_looks)",
     "sp_app UPDATE videos(published_at)",

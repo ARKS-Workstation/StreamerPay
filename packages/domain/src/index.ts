@@ -215,7 +215,7 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
-export { inviteMessage, textKit, type TextKit } from './text-kit';
+export { inviteMessage, offerText, textKit, type TextKit, type TextKitFor } from './text-kit';
 export {
   clearCodeCookie,
   CODE_COOKIE_NAME,

@@ -57,6 +57,8 @@ export const streams = pgTable('streams', {
   endedAt: at('ended_at'),
   evidence: jsonb('evidence').notNull(),
   linkStatus: linkStatus(),
+  /** Since when it says so (0091); null while nothing is known. */
+  linkStatusAt: at('link_status_at'),
   refreshedAt: at('refreshed_at').notNull().defaultNow(),
 });
 
@@ -76,6 +78,8 @@ export const videos = pgTable('videos', {
   isShort: boolean('is_short').notNull().default(false),
   evidence: jsonb('evidence').notNull(),
   linkStatus: linkStatus(),
+  /** Since when it says so (0091); null while nothing is known. */
+  linkStatusAt: at('link_status_at'),
   /** The next look at its description, and the looks in a row without a working link (0058). */
   linksDueAt: at('links_due_at').notNull().defaultNow(),
   linksLooks: smallint('links_looks').notNull().default(0),

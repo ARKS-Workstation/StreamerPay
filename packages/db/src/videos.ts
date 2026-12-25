@@ -163,9 +163,10 @@ async function write(
     return 'other';
   }
 
-  // Its words say best which game it is. What only its streamer said may leave that open.
-  const said = seen.find((one) => one.game !== null)?.game;
-  const game = match?.game ?? said ?? row?.game ?? null;
+  // Its title says best which game it is, and then its streamer, whose word is seen first: a
+  // description or a tag may only mention one.
+  const titled = match?.reasons.find(({ by }) => by === 'title')?.game;
+  const game = titled ?? seen.find((one) => one.game !== null)?.game ?? row?.game ?? null;
   // Its length says whether it can be a Short, so its links are looked at once that is known, too.
   const anew = tx`(${edited} OR v.duration_seconds IS DISTINCT FROM EXCLUDED.duration_seconds)`;
   await tx`

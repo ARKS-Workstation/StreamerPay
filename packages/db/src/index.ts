@@ -745,3 +745,4 @@ export {
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';
 export { inviteWorks } from './invites';
+export { linkWorked, missingLinks, type MissingLink, type MissingLinks } from './missing-links';

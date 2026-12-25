@@ -1,5 +1,5 @@
 import { terms } from '@sp/config';
-import { chatReply, freeCopies, isPreLaunch } from '@sp/db';
+import { chatReply, freeCopies } from '@sp/db';
 import { chatReplies, textKit, type ChatCommand } from '@sp/domain';
 import { Tabs } from '@sp/ui/components';
 import Link from 'next/link';
@@ -12,6 +12,7 @@ import { webSql } from '../../../lib/db';
 import { webPublicOrigin } from '../../../lib/env';
 import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
+import { kitFor } from '../../../lib/text-kit';
 
 export const metadata = privatePageMetadata('Tools');
 
@@ -53,19 +54,7 @@ export default async function ToolsPage() {
           items={games.map((game) => ({
             value: game.slug,
             label: game.title,
-            content: (
-              <TextKitParts
-                game={game.title}
-                kit={textKit({
-                  game,
-                  code,
-                  origin,
-                  preLaunch: isPreLaunch(game),
-                  cheaper: terms.code_discount_bps > 0,
-                  freeCopy: free.has(game.slug),
-                })}
-              />
-            ),
+            content: <TextKitParts game={game.title} kit={textKit(kitFor(game, { code, free }))} />,
           }))}
         />
       </section>

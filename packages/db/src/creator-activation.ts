@@ -1,4 +1,5 @@
 import { LINK_EVIDENCE } from '@sp/config';
+import type { LinkStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { referralCounts } from './referrals';
@@ -17,10 +18,16 @@ const MINUTE = 60_000;
  * What proves that one of our games was played: its category, or the streamer's code in the title.
  * A title that names a game makes the stream one of ours to look at, and proves nothing.
  */
-const PLAYED = ['category', 'code'];
+export const PLAYED = ['category', 'code'];
 
 /** While something is not proved, a stream is looked at again after this long. */
 const LOOK_AGAIN_MINUTES = 30;
+
+/**
+ * When nobody has come through the link by so long after the end, it counts as missing. That leaves
+ * room for a look half an hour after the one before, within the hour of the plan (10.4).
+ */
+const MISSING_AFTER_MINUTES = 15;
 
 /** Visits are written down as they happen, and a slow database may take a moment. */
 const WRITTEN_WITHIN_MINUTES = 2;
@@ -66,6 +73,12 @@ export async function recordActivation(
   return true;
 }
 
+/** What we know of a stream's link after a look. One that works after it was missing is `fixed`. */
+function linkAfter(before: LinkStatus, works: boolean, timeIsUp: boolean): LinkStatus {
+  if (works) return before === 'missing' ? 'fixed' : before === 'unknown' ? 'ok' : before;
+  return before === 'unknown' && timeIsUp ? 'missing' : before;
+}
+
 /** What a look at a stream that has ended found. */
 export interface StreamLook {
   /** Somebody came through the streamer's link. */
@@ -79,7 +92,8 @@ export interface StreamLook {
  * visit with one of their codes, during the stream or up to two hours after, or a verified `!game`
  * or `!code` during it (9.8). Then `streams.link_status` is `ok`, and if one of our games was
  * played, they are active since both were so. While either is not proved, the stream is looked at
- * again until the two hours are over. Null when it is not due.
+ * again until the two hours are over; without any proof of the link it is soon `missing`. Null when
+ * it is not due.
  */
 export function checkStreamLink(
   sql: postgres.Sql,
@@ -92,8 +106,8 @@ export function checkStreamLink(
     const { creatorId, endedAt } = stream;
     const lastVisit = plus(endedAt, LINK_EVIDENCE.lateVisitHours * 60);
     // Visits and hits are kept by the minute.
-    const [proof] = await tx<{ cameAt: Date | null; playedAt: Date | null }[]>`
-      SELECT (
+    const [found] = await tx<{ link: LinkStatus; cameAt: Date | null; playedAt: Date | null }[]>`
+      SELECT s.link_status AS link, (
         SELECT min(came.at) FROM creator_codes own CROSS JOIN LATERAL (
           SELECT v.occurred_at AS at FROM visits v
           WHERE v.code_id = own.id AND v.from_viewer
@@ -110,8 +124,14 @@ export function checkStreamLink(
       ) AS "playedAt"
       FROM streams s WHERE s.id = ${streamId}
     `;
-    const { cameAt = null, playedAt = null } = proof ?? {};
-    if (cameAt) await tx`UPDATE streams SET link_status = 'ok' WHERE id = ${streamId}`;
+    const { link: before = 'unknown', cameAt = null, playedAt = null } = found ?? {};
+    const timeIsUp = now >= plus(endedAt, MISSING_AFTER_MINUTES);
+    const link = linkAfter(before, cameAt !== null, timeIsUp);
+    if (link !== before) {
+      await tx`
+        UPDATE streams SET link_status = ${link}, link_status_at = ${now} WHERE id = ${streamId}
+      `;
+    }
     if (cameAt && playedAt) {
       const at = cameAt > playedAt ? cameAt : playedAt;
       const activated = await recordActivation(tx, { creatorId, at, source: 'activation_check' });

@@ -209,6 +209,50 @@
   }
 }
 
+/* A link that is missing (7.2): the accent rule on its left, the text to paste, what comes next. */
+.fixes {
+  display: grid;
+  gap: var(--sp-space-16);
+}
+
+.fix {
+  display: grid;
+  gap: var(--sp-space-16);
+  min-width: 0;
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-left: var(--sp-space-4) solid var(--sp-accent-edge);
+  border-radius: var(--sp-radius-lg);
+  background-color: var(--sp-surface-1);
+}
+
+@media (min-width: 768px) {
+  .fix {
+    padding: var(--sp-space-24);
+  }
+}
+
+/* A title may be one long word. */
+.fixName {
+  overflow-wrap: anywhere;
+}
+
+.fixState {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: center;
+  color: var(--sp-text-2);
+}
+
+.fixed {
+  color: var(--sp-text);
+}
+
+.good {
+  flex: none;
+  color: var(--sp-success);
+}
+
 .tile {
   display: grid;
   place-items: center;

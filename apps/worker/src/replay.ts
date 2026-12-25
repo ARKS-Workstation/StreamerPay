@@ -1,8 +1,9 @@
+import { missingLinks } from '@sp/db';
 import type postgres from 'postgres';
 
 /**
- * What the replay tests share: an order that can be played again, a search of everything kept, and
- * who became active.
+ * What the replay tests share: an order that can be played again, a search of everything kept, who
+ * became active, and which links the dashboards said were missing.
  */
 
 /** A seeded generator (mulberry32), so that an order that failed can be replayed. */
@@ -67,6 +68,28 @@ export async function activations(
     ORDER BY c.handle
   `;
   return [...rows];
+}
+
+/** When a card for a missing link was up (10.4), in minutes; it still is without a `to`. */
+export interface CardTimes {
+  from: number;
+  to?: number;
+}
+
+/**
+ * Looks at the cards for missing links on every dashboard at `now`, and puts down in `cards` which
+ * came and went, by the ID of the stream or the video.
+ */
+export async function noteCards(
+  sql: postgres.Sql,
+  cards: Map<string, CardTimes>,
+  { now, minute }: { now: Date; minute: number },
+): Promise<void> {
+  const creators = await sql<{ id: string }[]>`SELECT id FROM creators`;
+  const each = creators.map(({ id }) => missingLinks(sql, { creatorId: id, now, limit: 100 }));
+  const up = (await Promise.all(each)).flatMap(({ missing }) => missing.map(({ id }) => id));
+  for (const id of up) cards.set(id, { from: cards.get(id)?.from ?? minute });
+  for (const [id, card] of cards) if (!up.includes(id)) card.to ??= minute;
 }
 
 /** Nobody is active, for the next replay. */

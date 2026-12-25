@@ -12,6 +12,7 @@ import type postgres from 'postgres';
 import { hasPage } from './codes';
 import { isPreLaunch, listStoreGames, type StoreGame } from './games';
 import { canInvite, unlockInvites } from './invites';
+import { linkWorked } from './missing-links';
 import { showsItsGame } from './streams';
 import { creatorHasAgreed } from './terms';
 
@@ -122,8 +123,8 @@ export interface CommandHit extends Pick<ChatCreator, 'creatorId' | 'codeId'> {
 /**
  * Counts one use of a command, per code, command and minute. A minute is verified once one of its
  * uses is; its count has all of them, which is only good for statistics. A verified one can unlock
- * the streamer's invites (12.2), and for that it takes the streamer before their code, as a
- * sign-in does.
+ * the streamer's invites (12.2), and one with their link says that no stream of theirs is without
+ * it (10.4). For that it takes the streamer before their code, as a sign-in does.
  */
 export async function countCommand(
   sql: postgres.Sql,
@@ -141,6 +142,7 @@ export async function countCommand(
   }
   await sql.begin(async (tx) => {
     await unlockInvites(tx, { creatorId, now, by: 'command' });
+    if (command !== 'earn') await linkWorked(tx, { creatorId, at: now });
     await count(tx);
   });
 }
