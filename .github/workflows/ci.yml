@@ -68,6 +68,8 @@ jobs:
       - run: pnpm test
       # Sorting replies still works from the request to the score, on recorded answers (plan 11.3, 15).
       - run: pnpm eval:replies --mock
+      # The help assistant still works from a question to the score, on recorded answers (plan 14.1).
+      - run: pnpm eval:assistant --mock
       - run: pnpm build
       # The worker's bundle must render email (founder alerts, receipts) as deployed.
       - run: pnpm --filter @sp/worker render-check

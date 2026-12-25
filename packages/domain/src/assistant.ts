@@ -133,6 +133,8 @@ export interface AnswerGrounds {
   texts: readonly string[];
   /** What the refund rules said of an order it looked up; null when it asked about none. */
   refundable: boolean | null;
+  /** It looked up their orders, and the money of one went back to them, or is on its way. */
+  refunded?: boolean;
 }
 
 const UNITS =
@@ -203,7 +205,7 @@ export function assistantAnswerProblems(answer: string, grounds: AnswerGrounds):
     if (NEVER.some((words) => words.test(said))) return true;
     if (IF.test(said)) return false;
     return (
-      (DECIDED.test(said) && !WHEN.test(said)) ||
+      (!grounds.refunded && DECIDED.test(said) && !WHEN.test(said)) ||
       PAID_BACK.test(said) ||
       (grounds.refundable !== true && REFUNDABLE.test(said))
     );

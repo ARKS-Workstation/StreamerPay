@@ -44,8 +44,9 @@ function setUp(...given: StubAnswer[]) {
     log: () => undefined,
   });
   const looked: string[] = [];
+  const orders = { refunded: false, said: ORDERS };
   const lookups: AssistantLookups = {
-    orders: () => (looked.push('orders'), Promise.resolve(ORDERS)),
+    orders: () => (looked.push('orders'), Promise.resolve(orders)),
     games: () => (looked.push('games'), Promise.resolve([{ game: 'Horror game', devices: 3 }])),
     refund: (order) => {
       looked.push(`refund ${order}`);
@@ -67,7 +68,7 @@ function setUp(...given: StubAnswer[]) {
       lookups,
       { used: (usage) => used.push(usage) },
     );
-  return { ask, requests, looked, used };
+  return { ask, requests, looked, used, orders };
 }
 
 interface Body {
@@ -124,6 +125,19 @@ describe('the AI assistant (plan 14.1, T66)', () => {
     expect(tools.every(({ input_schema: schema }) => schema.additionalProperties === false)).toBe(
       true,
     );
+  });
+
+  it('speaks of a refund that is there only after it has looked', async () => {
+    const answer = 'Your refund was approved and is on its way to your bank.';
+    const says = claudeMessage(helped({ answer }));
+    const lookingFirst = [lookingUp({ name: 'look_up_orders' }), says];
+    const question = 'Where is my refund?';
+    expect(await setUp(says).ask(question)).toMatchObject({ problems: ['promise'] });
+    const looked = setUp(...lookingFirst);
+    expect(await looked.ask(question)).toMatchObject({ problems: ['promise'] });
+    const refunded = setUp(...lookingFirst);
+    refunded.orders.refunded = true;
+    expect(await refunded.ask(question)).toMatchObject({ status: 'answered', text: answer });
   });
 
   it('answers with the sections it relies on', async () => {

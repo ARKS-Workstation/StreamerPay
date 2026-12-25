@@ -322,6 +322,8 @@ export interface AssistantOrder {
   at: Date;
   /** What became of it, in words. */
   state: string;
+  /** Money of it went back to them, or is on its way. */
+  refunded: boolean;
 }
 
 /** What became of an order, as the assistant is told. */
@@ -335,11 +337,15 @@ export const ASSISTANT_ORDER = {
   expired: 'not paid: the checkout ended, and nothing was charged',
   failed: 'not paid: the payment failed, and nothing was charged',
 } as const;
-const REFUND_STATES = {
+/** What became of a refund that is not over yet. */
+export const ASSISTANT_REFUND_STATES = {
   requested: 'a refund was asked for, and is not decided yet',
   pending: 'a refund was approved, and is on its way to the bank',
   failed: 'a refund was tried, and the bank did not accept it',
 } as const;
+
+/** The states in which money of an order has gone back. */
+const REFUNDED: ReadonlySet<string> = new Set(['partially_refunded', 'refunded', 'dispute_lost']);
 
 /** Orders it is told about, the newest. */
 const ORDERS_TOLD = 10;
@@ -368,9 +374,10 @@ export async function assistantOrders(
     ORDER BY coalesce(o.paid_at, o.created_at) DESC, o.id DESC LIMIT ${ORDERS_TOLD}
   `;
   return rows.map(({ status, refund, ...order }) => {
-    const waits = status === 'paid' && refund && refund in REFUND_STATES;
-    const also = waits ? `, and ${REFUND_STATES[refund as keyof typeof REFUND_STATES]}` : '';
-    return { ...order, state: `${ASSISTANT_ORDER[status]}${also}` };
+    const waits = status === 'paid' && refund && refund in ASSISTANT_REFUND_STATES;
+    const also = waits ? `, and ${ASSISTANT_REFUND_STATES[refund as keyof typeof ASSISTANT_REFUND_STATES]}` : '';
+    const refunded = REFUNDED.has(status) || Boolean(also && refund === 'pending');
+    return { ...order, state: `${ASSISTANT_ORDER[status]}${also}`, refunded };
   });
 }
 
