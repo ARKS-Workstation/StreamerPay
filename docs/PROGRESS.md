@@ -667,6 +667,7 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
   - From M1b.30: `creators.invite_unlocked_at` says since when their invite link works.
   - From M2.10: the First sale card only needs the funnel event `creator.first_sale`, which `postSale` puts down once.
   - From M2.19: `funnel_events` has `creator.first_sale_cleared` with the time it cleared, once a streamer; `orders.cleared_at` says it for each sale.
+  - Note from M2b.8: the first payout is a milestone (`creator.first_payout_paid`).
 - [x] **M1b.32** Message gate (§11.4, T32, T33, AT-44, AT-45, AT-46)
   - Done when: `canSendNudge()` in `@sp/domain` checks every row of the §11.4 table; service messages are classified apart from nudges; any streamer action cancels queued nudges; the `agent_nudges` switch blocks all nudges; AT-44, AT-45 and AT-46 pass, which covers "a streamer marked live or maybe live gets no agent message" (M1b exit); it says what happens for a channel that is live day and night (M1b.21), whose streamer would otherwise never hear from us.
   - Verified:
@@ -1566,8 +1567,13 @@ Before the first sale of each game. Owner items are BLOCKED. Per-game items reco
 
 May ship after the first sale; its tests must pass before launch plus 30 days.
 
-- [ ] **M2b.1** Payout provider interface and the manual bank file (§7.5)
+- [x] **M2b.1** Payout provider interface and the manual bank file (§7.5)
   - Done when: the §7.5 `PayoutProvider` interface lives in `@sp/domain`; `ManualBankFile.submitBatch` writes the file through a pluggable formatter (a generic CSV formatter until O8), and its status comes from mark-paid; a test with a fake provider proves the ledger never knows which provider paid.
+  - Verified:
+    - **`PayoutProvider` in `@sp/domain`** (`submitBatch`, `getStatus`, `cancel`), as §7.5 has it, plus a name that the ledger records and never reads. `ManualBankFile` is the one that there is: it writes the file through a formatter chosen by its name (`BANK_FILE_FORMATS`, `csv-1` until the bank's own is known, O8), keeps it sealed for an hour at most, and says of each transfer what the founders have marked.
+    - **Nothing after it knows who paid.** A test runs a whole batch through a made-up payout company and through our own bank: the same ledger lines, the same emails, the same states.
+    - **The hand-over can be repeated.** Asked twice for the same batch, a provider gives the same reference; the bank file is byte for byte the same.
+    - **A name cannot forge a transfer.** Semicolons, tabs and line breaks are taken out of what a payee typed, because a spreadsheet can split at them, and nothing begins like a formula.
 - [ ] **M2b.2** Payout details form (§7.4, T27)
   - Done when: the Payout details section of design 7.3 appears only once money is pending; legal name, country and bank details in the country's format (IBAN, US routing and account number, SWIFT fallback) are validated, sealed with AES-256-GCM under a key version and stored with `account_hmac` as a new profile version; saving runs the referral identity check (M2.22) for the creator as referrer and as recruit; nothing is ever collected by email; the section is hidden in streamer-safe mode; tests; UI checks pass.
   - From M1b.32: ask for a sign-in that is a few minutes old before new bank details are taken (`isFreshSignIn` in `@sp/domain`, `FRESH_SIGN_IN_SECONDS`), as for a new email address.
@@ -1590,10 +1596,25 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
   - Done when: on the first working day of the month the worker drafts a batch from creators with a verified profile and no payout hold, after running the referral identity check (M2.22); the `payout_drafting` switch stops it; the console batch page (stepper) shows totals, new payees, flags and the largest amounts; a founder approves through a confirm dialog that restates the batch, after a passkey re-check (audited); tests; UI checks pass.
   - Note from the M0 review: a line reversed while its payout is only `included` is reversed on the creator's own account (0011), yet a draft's payout keeps its amount and the application cannot drop its items, so the draft would still pay it. Before approval, the draft must be rebuilt or re-checked so that every included line still stands; test a reversal between drafting and approval.
   - From M2b.5: `payableLines` says what each payout takes; compare a draft with it once more before approval. The page needs a button for a founder who checked the sales of a streamer with fewer than 3 different buyers by hand (`acceptFewBuyers`, Creator Terms 14.7 and 30.5).
-- [ ] **M2b.7** Bank-file export (§7.2 step 3)
+- [x] **M2b.7** Bank-file export (§7.2 step 3)
   - Done when: the export job alone decrypts bank details, writes the file, stores only its SHA-256, writes an audit row and moves the lines to In payout; a property test proves no row is ever negative; tests.
-- [ ] **M2b.8** Mark paid and failed transfers (§7.2 step 5, §7.3, P9, §5.7, §12.7, design Appendix B 7)
+  - Verified:
+    - **One job opens bank details, and nothing else does** (`payout-export`, `packages/db/src/payout-export.ts`). It runs once a batch is approved, writes the file, stores its keyed hash, moves every payout to exported (their lines read "In payout") and writes the audit row, all in one transaction or not at all.
+    - **What stands in the way is on the batch in words** ("The bank details of maya can’t be opened."), never an account number, and a founder tries again from the console. A failure that could pass by itself is tried twice more first.
+    - **A founder downloads the file once**, with their passkey, from `/console/payouts`; it is gone here after that, or after an hour. It can be made again until the bank has made one of its transfers, and then no more.
+    - **Nobody is paid twice by a second file.** An independent review found ways to that, all closed now: a job that the queue runs once more makes none (a file is made only while a founder waits for one); the page says who downloaded a file and when, and what another one would do; and a founder whose page is older than that download can neither have another made, nor download one, nor take somebody out of the batch.
+    - **Money on hold does not leave.** A hold that comes after the approval, on a streamer's payouts or on one of the sales, stops the file and its download until they are taken out or the hold ends. Taking somebody out before anybody has the file makes a new one for the others by itself.
+    - **No row is ever negative**, or zero, or without a name or an account: a property test over 500 random batches, and the database refuses a payout of nothing or less.
+    - **Tests:** `payout-export.test.ts` (25), `bank-file.test.ts`, the worker's `payouts.test.ts`, the routes' `payouts.test.ts` and the browser's `console-payouts.e2e.ts`.
+- [x] **M2b.8** Mark paid and failed transfers (§7.2 step 5, §7.3, P9, §5.7, §12.7, design Appendix B 7)
   - Done when: a founder marks payouts paid with the bank reference after a passkey re-check (lines become Paid; the streamer gets a "Paid $X" Numbers email with the invite ask once unlocked and a milestone card; `creator.first_payout_paid` is recorded); marking a payout failed with the bank's reason releases its items to Cleared, flags the profile "needs update" and posts any bank return fee on `company_cost`; exported payouts unpaid after 7 days are flagged; tests; UI checks pass.
+  - Verified:
+    - **A founder marks the transfers paid** at `/console/payouts`, all that are open or one, under the bank's reference and with their passkey. The dialog says exactly what ("Mark batch 2027-02 paid: 214 transfers, $18,240.11"), and if anybody marked one meanwhile nothing is marked. The lines become Paid, `creator.first_payout_paid` is recorded once, and the batch closes when every transfer is paid or has failed.
+    - **"Paid $X"** goes to each streamer (design 10.2 Numbers): the amount, what it is made of (commission and how many sales, launch boost, referral share, what refunds and disputes took back), the bank's reference, and with the first one that arrives, for whoever can invite others and has not turned tips off, a message with their link, ready to send (T49). If the money came back before the email went, it does not go.
+    - **A transfer that failed** carries the bank's words: its lines are Cleared again, the streamer reads why by email and on the dashboard, and what happens next as things stand for them: whether they have to save new bank details or have done so since, or to write to us because their account is closed, and no day while their payouts are on hold. What our bank charged is ours (`bank_return_fee` on `company_cost`). One that was marked paid can still come back.
+    - **Nothing is marked paid or as sent back before somebody has downloaded the file**, and nothing at all when it is not as the founder's page showed it. What a founder writes is refused when it holds an account number. A later payout of lines that went to the bank before says so to the founder who approves it.
+    - **Founders are alerted** when a draft waits, a file could not be made, 3 of the 10 working days are left (Creator Terms 15.9), transfers are unconfirmed after 7 days, or a batch pays 40 streamers or more. Each is told once and ends by itself.
+    - **Tests:** `payout-results.test.ts`, `payout-watch.test.ts`, the worker's, the routes' and the browser's, from a draft to the last transfer, with one that comes back.
 - [x] **M2b.9** Refunds after the referrer is paid (§5.5, T23, AT-14)
   - Done when: AT-14 passes end to end through a real batch: a refund after the referrer was paid, or while the referrer's line sits in an exported batch, leaves the referrer's balance unchanged and posts `referrer_absorbed`.
   - Verified:
@@ -1604,6 +1625,7 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
     - No payout is nothing or less, whatever is refunded.
 - [ ] **M2b.10** The bank's bulk-payment format (§7.2, O8) — BLOCKED: which bank and its bulk-payment file format and import process (O8), its outgoing transfer fees and its sanctions-screening requirements
   - Done when: the bank's formatter replaces the generic CSV, and the exported file is accepted by the bank's import tool or matches its published specification (M2b exit).
+  - Note from M2b.7: the bank's format is one more entry in `BANK_FILE_FORMATS` (`packages/domain/src/bank-file.ts`), with the name that new batches then get.
 - [ ] **M2b.11** Referral holds when the recruit never adds bank details (§12.3, O9) — BLOCKED: the owners decide O9
   - Done when: the chosen release rule is implemented with tests.
 - [ ] **M2b.12** Creator tax information (§7.4, O7) — BLOCKED: the accountant says what tax information must be collected from streamers before paying them (O7)
@@ -1633,6 +1655,7 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
   - Done when: 60 minutes after a Twitch stream ends, or when a YouTube video is detected, a recap computes credited sales and money pending from the stream window against the streamer's average over their last 5 tracked streams, the payout-bar line and any link-fix text, all through ledger slots; tests.
   - From M1b.33 and M1b.41: `missingLinks` has the streams and videos without a working link, and the rows of the Content page (`creatorContent`, `content-rows.tsx`) are the place for the recap's card.
   - From M1b.34: `linksForRecap(sql, { creatorId, now, limit, origin })` has the texts for links that no email has said or will say.
+  - Note from M2b.8: `NumbersEmail`, `HeadlineFigure`, `invitePitch` (`@sp/emails`), `inviteTexts` (`@sp/domain`) and `inviteCode` (`@sp/db`) are there for the recap.
 - [ ] **M4.7** After-stream recap: delivery (§9.10, T42, §11.4, design 10.2 Numbers)
   - Done when: the recap always shows in the dashboard as the design 7.2 recap card (on Home until the next stream, then on its Content row) and is sent as a Numbers email unless switched off, as a service message; several recaps on one day merge into one message (`recap_max_per_day`); tests; UI checks pass.
 - [ ] **M4.8** Stall-after-a-series trigger (§11.4, P24, T33)
@@ -1711,6 +1734,7 @@ Each item starts only when its trigger has happened (rule 4).
 
 - [ ] **M5.1** Batch payout provider behind the interface (§7.5, O11) — GATED: before any batch would exceed about 50 payees — BLOCKED: the owners choose the provider (O11) and open a sandbox account
   - Done when: a batch paid through the provider's sandbox gives the same ledger result as the bank-file path.
+  - Note from M2b.8: a payout company is one more `PayoutProvider`; `payout-watch` already asks it every five minutes what became of each transfer (`takeProviderStatuses`).
 - [ ] **M5.2** Higher rates for big sellers (T46) — GATED: about 60 days of sales data — BLOCKED: the owners decide the rates and the dollar thresholds
   - Done when: a new rate applies only to sales after its threshold date, and tests cover the boundary.
 - [ ] **M5.3** Partial-refund math (§5.5) — GATED: the first partial refund or partial dispute
@@ -2404,3 +2428,12 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **Clause 20.3 has one more sentence:** "So that we can, we keep a list of the accounts that were closed since: their numbers and when it was, and nothing else." The old text ends with "If we ever restore a backup, we delete that data again."
   - **After 13 months one card no longer shows that two purchases were one buyer's** (launch boost, different buyers of a first payout). The account and the address still do.
   - **An account that we closed ourselves** is in the list like the others. In the restored database its case is open again, so `db:close-again` leaves it to a founder, who presses the button once more. If the case is newer than the backup, the account is closed as if its owner had asked, and they could come back to it.
+- Payout provider interface and the manual bank file (M2b.1):
+  - **The bank file waits, sealed, for up to an hour.** §7.2 has only its SHA-256 stored. A founder has to be able to fetch the file from the console, so it is kept encrypted until it is downloaded once, an hour at most.
+  - **What stays of a file is a keyed hash, not its plain SHA-256.** Everything but the account number of a batch with one transfer is on the founders' page, so a plain hash could be tried against every number there is. §4 allows account numbers only as keyed hashes.
+- Bank-file export (M2b.7):
+  - **A file made again leaves out whoever was taken out of the batch meanwhile**, so its hash changes. The batch keeps the newest, and the audit log every one.
+  - **More takes the passkey than design 8.2 lists** (approving and marking paid): the download, another file, a failed transfer, and letting a first payout go. Each can send money, or send it once more. So do a new passkey of a signed-in founder and a recovery link for another owner (M0.24), which let somebody with nothing but a stolen session stay for good.
+- Mark paid and failed transfers (M2b.8):
+  - **The mark-paid dialog starts in the reference field**, not on Cancel (design 7.2): without a reference nothing is marked, and the passkey is asked after it.
+  - **"In the first payout" can end again.** `first_payout_at` is empty again when a streamer's only payout came back, so the rules of a first payout apply to the next one.
