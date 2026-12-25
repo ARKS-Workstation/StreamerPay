@@ -50,6 +50,9 @@ function main(argv: string[]): number {
           'exec',
           'vitest',
           'run',
+          // As `pnpm test`.
+          '--testTimeout=20000',
+          '--hookTimeout=30000',
           '--reporter=dot',
           '--reporter=json',
           `--outputFile.json=${output}`,

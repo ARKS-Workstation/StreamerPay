@@ -1874,19 +1874,62 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
   - From M2.21b: `contentSales` gives the stream's window, and `payoutProgress` with `payoutBar` the line about the next payout. From M4.2: emails can use `dashboard_settings.time_zone`.
 - [ ] **M4.7** After-stream recap: delivery (§9.10, T42, §11.4, design 10.2 Numbers)
   - Done when: the recap always shows in the dashboard as the design 7.2 recap card (on Home until the next stream, then on its Content row) and is sent as a Numbers email unless switched off, as a service message; several recaps on one day merge into one message (`recap_max_per_day`); tests; UI checks pass.
-- [ ] **M4.8** Stall-after-a-series trigger (§11.4, P24, T33)
+- [x] **M4.8** Stall-after-a-series trigger (§11.4, P24, T33)
   - Done when: at least 2 tracked streams or videos of a game (or the final chapter event on stream) followed by nothing tracked for 14 days or twice the streamer's usual gap, whichever is longer, queues a message with their series earnings (slots) and the next game, through the gate; tests.
   - From M3a.18: no table says yet which chapter of a game is the last. `seriesProgress` (`packages/db/src/chapters.ts`) lists the ones a creator licence has reached, with their times.
   - From M1b.34: a step can have slots of its own (`ownSlots` in `packages/emails/src/draft-check.ts`). `offerLinkFix` and `linkFixTemplate` show the shape: offer the nudge in the transaction of its trigger, read everything again as it goes out, and answer null when nothing is left to say.
   - From M3a.24: each game's team gives the list of its chapter IDs, in order, with titles, and says which one is the last.
-- [ ] **M4.9** No-sale-after-3-streams trigger (§11.4, T33)
+  - Verified:
+    Commit `@@M48@@` on `stream/nudges`. A streamer whose series came to a stop gets one email: what it brought them, and which game could be next (plan 11.4, T33, P24).
+
+    - **When** (`seriesStall` in `@sp/domain`, a pure function): two streams or videos of one game, or one stream in which they reached its last chapter in their creator copy. Then 14 days without anything about our games, or twice their usual gap if that is longer.
+    - **What it says** is read from the ledger as the email goes out: "Your Horror game series has brought you $15.24", from two sales, less refunds and money on hold. Once the game has left the store the email has no sum in it, since its words say that viewers can still buy. Then the next game, with a text for their chat that has their link in it.
+    - **Which game is next:** one they have not shown yet, first of those on sale, then in the order of the store. Without one there is no email.
+    - **Through the gate** (`offerNudge`, M1b.32): the job `nudge-triggers` looks once a day, at 16:17 UTC. If the gate is against it (another nudge within 14 days, emails paused), it is offered again each day, for 30 days. One email per stop, by its key.
+    - **The last chapter** is a new field on the console's Games page (`games.last_chapter`), checked, saved with a reason and audited like the rest of that form.
+    - **The wordings** are two new steps in the console: "A series that stopped, with sales" and "…, without a sale". Their slots (`{{game}}`, `{{next_game}}`, `{{series_earnings}}`, `{{series_sales}}`) work in these steps only. One list says which step has which slots (`ownSlotsOf` in `@sp/emails`, news of a game from LG.4 and M3a.25 included), and the draft check and the worker both use it. An email whose wording no founder approved, or that was written for another step, is refused as it goes, and the founders are told.
+    - **Tests:** domain `series` 6 (the gap at its edges), db `series` 13 (as `sp_app`), worker `nudge-triggers` 11 (from the daily look to the inbox), emails `series` 7 and the samples, web `variants`, `games` and `lead-pages`. 54 deliberate faults for this task, M4.9 and M4.10 together: 51 were caught at once. One got through until I corrected a test, one showed a needless condition, which I removed, and the third (the gate counting nine days) is caught by the database's own rule.
+    - **On the new base** (`13b08c8`): @@CHECKS48@@
+    - **In the browser:** @@BROWSER_NUDGES@@
+- [x] **M4.9** No-sale-after-3-streams trigger (§11.4, T33)
   - Done when: 3 tracked streams or videos with gameplay and no credited sale queue a link-health check plus one tip from the approved bank, through the gate; tests.
   - From M1b.34: a step can have slots of its own (`ownSlots` in `packages/emails/src/draft-check.ts`). `offerLinkFix` and `linkFixTemplate` show the shape: offer the nudge in the transaction of its trigger, read everything again as it goes out, and answer null when nothing is left to say.
-- [ ] **M4.10** Simulated month of nudges (§15 M4 exit, AT-46)
+  - Verified:
+    In the commit of M4.8, `@@M48@@`: both triggers are one job and one migration. After three streams or videos without a sale, a streamer gets one email with a look at their links and a tip (plan 11.4, T33).
+
+    - **When** (`nothingSold` in `packages/db/src/series.ts`): their last three streams or videos show one of our games, that game was on sale by then, the last one is over since a day, and nobody has bought a game with their code. A refunded sale is none; one on hold is one.
+    - **The look at the links** comes from what we have already found out (M1b.29, M1b.33): "Your link worked on 2 of your last 3 streams and videos."
+    - **One tip**, from the bank that the founders approve: each approved wording of the step has a tip in it, and they take turns. There are three drafts: pin the link in chat, put the code in the title, put the link in the first line.
+    - **A text to paste** with their link stands under it. Links in these texts have the tag `chat`, so their sales can be told apart.
+    - **Once per streamer**, through the gate, and dropped if a sale comes in while it waits for their stream to end. If a stalled series is due as well, this one goes first, and the other has its turn two weeks later.
+    - **Tests and faults:** with M4.8.
+- [x] **M4.10** Simulated month of nudges (§15 M4 exit, AT-46)
   - Done when: a simulated month with every trigger firing gives each streamer at most one agent-initiated message per 14 days and none while live or maybe live.
   - From M1b.32: nudges go through `offerNudge`, and the send job asks `canSendNudge` again; one waits while its creator is live, for 24 hours at most.
-- [ ] **M4.11** Session-overlap activation (§10.3, §10.2, P18)
+  - Verified:
+    Commit `@@M410@@` on `stream/nudges`, a test only (`apps/worker/src/nudge-month.test.ts`). **AT-46 passes** over a simulated month and a half.
+
+    - **What runs:** 24 streamers who stream, post, sell and fall silent, by the same handlers and jobs as in production (streams, YouTube's notices, link checks, the activation check, the daily triggers, the send job), every ten minutes for 45 days, with a clock of its own. The same month at every run.
+    - **What it showed:** 56 nudges went out: 24 about a missing link, 22 after three streams without a sale and 10 after a series. 15 looks found a nudge waiting for a stream to end, and 19 offers were refused because of an earlier one.
+    - **What it checks:** nobody got a second within 14 days, and none went while its streamer was live, or maybe live on YouTube. Who is on is known from the plan of the month, and not from the tables that the gate reads. It also checks that all three triggers fired and that some streamers got more than one, so that it cannot pass by sending nothing.
+    - **Faults:** without the gate's look at who is live, or without YouTube's "maybe live", it fails.
+    - It takes about 25 seconds.
+    - **On the new base** (`13b08c8`): @@CHECKS410@@
+- [x] **M4.11** Session-overlap activation (§10.3, §10.2, P18)
   - Done when: a creator-licence play session overlapping a stream by at least 10 minutes counts as gameplay evidence, and a session in the prior 14 days makes a YouTube video ours; replayed fixtures detect activation without a live Twitch category (M4 exit).
+  - Verified:
+    Commit `@@M411@@` on `stream/nudges`. What the game itself tells us counts as evidence now (plan 10.2, 10.3, P18), so a streamer becomes active without a Twitch category.
+
+    - **A play session of ten minutes or more during a stream** says that the game was played (`playedOnStream`). It makes a stream ours that has no category and no code in its title, and it is the gameplay half of the activation. Minutes count once, however many sessions cover them. A stream that had no row gets one as it ends.
+    - **A session in the 14 days before a video** makes a YouTube video ours (`playedBefore`).
+    - **Late sessions count:** a game that was offline sends its sessions afterwards, and the checks up to two hours after a stream look again.
+    - **Only the creator copy counts**, never a bought game, a playtest or a review copy, as the Privacy Policy says (14.9).
+    - **M4's exit criterion:** the replay of recorded Twitch messages has two more channels, in 25 shuffled orders. One is known only by its creator copy and becomes active; one played nine minutes, and nothing about it is stored.
+    - **Tests:** db `played-on-stream` 14, domain `stream-match`, db `streams`, `videos`, `video-links`, `creator-activation` and `creator-page`, worker `twitch-replay` 25 and the YouTube jobs. 38 deliberate faults: all are caught since I added two tests and removed two needless conditions.
+
+    - **On the new base** (`13b08c8`): @@CHECKS411@@
+
+    **Please run the whole suite before you take it.** It changes `streams.ts`, `videos.ts`, `video-links.ts`, `creator-activation.ts` and the shared `fixtures.ts`.
 - [ ] **M4.12** Badge settings in the dashboard (§9.6, P15, design 7.2 tool cards, 8.4)
   - Done when: position (position picker), size S, M or L, opacity 80-100%, on/off and sale flash (off by default) are edited on the Tools page with a live preview, and the badge API serves them; UI checks pass.
   - From M1b.43: the badge's disclosure comes from `packages/domain/src/disclosure.ts`; whether the small "affiliate" tag is enough is with the lawyer.
@@ -1903,10 +1946,33 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
     - **"Live now" on a game's page** (design 7.3) shows whoever streams that very game now, on Twitch or YouTube, the last to begin first, six at most, each once. It leads to their channel and sets no cookie. Nobody is there who did not ask, is not at full tier, or whose page a founder took down.
     - **The milestone card and the Unlocks list** have it (M1b.31), with the way to the perks.
     - **Tests:** `packages/db/src/perks.test.ts` (12), `buyers.test.ts`, `perks.test.ts` in config (the number in the Creator Terms), `game-page.test.ts`, `dashboard-settings.test.ts`, and in the browser `perks.e2e.ts`, with three new states in the pictures and the page checklist.
-- [ ] **M4.15** Optional call card (§9.1, P35)
+- [x] **M4.15** Optional call card (§9.1, P35)
   - Done when: full-tier creators with at least 1,000 followers or subscribers, or at least 50 average viewers over tracked streams, see a dismissable "Book a 15-20 minute call" card linking to the founder booking link in config; tests; UI checks pass.
-- [ ] **M4.16** Metrics 2 to 4 (§11.8, P32)
+  - Verified:
+    Commit `@@M415@@` on `stream/nudges`. A few streamers have a card on Home that offers a call with a founder (plan 9.1, T35, P35).
+
+    - **Who gets it** (`offersCall`, `packages/db/src/top-fit.ts`): full tier, and at least 1,000 followers on Twitch or subscribers on YouTube on one of their channels, or at least 50 viewers on average over all their streams of our games. The figures are `TOP_FIT` in `@sp/config`.
+    - **The card** (`dashboard-ui/call-card.tsx`) stands under the invite card and over the Unlocks list, with "Book a 15-20 minute call" and a button to close it. Closing it is saved (`dashboard_settings.call_offer`), and it does not come back.
+    - **The booking page** is the environment variable `FOUNDER_CALL_URL` (https only). Without it nobody sees a card.
+    - **Followers:** the worker asks Twitch once a week (`twitch-followers`, one call per channel), and only about channels of streamers who could get the card. After no answer it asks the next day. YouTube's subscribers come with calls we make every day anyway, so they cost no quota; a channel that hides the number counts as unknown. YouTube's number is deleted after 28 days like everything else we have from there, and Twitch's when a streamer disconnects us.
+    - **Viewers:** the look at Twitch every ten minutes adds up how many are watching a stream of ours, and counts the looks. Nothing says who watches.
+    - **The data export** has both figures (`followers`, `averageViewers`).
+    - **Tests:** db `top-fit` 5 (as `sp_app`), `youtube-storage`, `account-export` and `dashboard-settings`; integrations `twitch-helix` (3 new) and `youtube` (1 new); worker `followers` 4, `stream-poll`, `youtube-uploads` and `youtube-refresh` (1 new or extended each); config `storefront` (1 new); web `call-offer` 2 and `dashboard-settings`. 39 deliberate faults: 38 were caught at once and the last one after I had added a test.
+    - **In the browser:** @@BROWSER_CALL@@
+    - **On the new base** (`13b08c8`): @@CHECKS415@@
+- [x] **M4.16** Metrics 2 to 4 (§11.8, P32)
   - Done when: the content detector and ledger record `creator.repeat_seller` (S7: a new content item at least 7 days after the first selling one, followed within 7 days by a credited sale); the console metrics page (design 7.2 Metrics) shows the activation rate, the first-conversion rate (before and after launch, separately) and the repeat-seller rate, with median days to activation and referral figures on drill-down views; tests on seeded events; UI checks pass.
+  - Verified:
+    Commit `@@M416@@` on `stream/nudges`. The console's metrics page has all five metrics of plan 11.8 now, and two pages behind it.
+
+    - **By month, and never early.** Metrics 2 to 4 count streamers by the month in which their days began (`cohorts` in `packages/db/src/metrics.ts`): with their code, or with the first build that came out if that was later; with the activation; with the first sale. A month has a rate once nobody of it has days left, and says "open" until then. The tile counts everybody whose days are over, so it is not a month behind.
+    - **2. Activation:** active within 30 days, over everybody who has had their 30 days. Nobody counts while no build is out.
+    - **3. First conversion:** within 14 days of the activation, counted apart for those who became active before the first launch (a confirmed launch sign-up that counts) and after it (a credited sale that stands: not refunded, not lost in a dispute). The launch is the moment a founder put the first game on sale (`games.launched_at`, LG.4).
+    - **4. Repeat sellers:** within 60 days of the first sale.
+    - **`creator.repeat_seller`** (S7) is put down by the hourly job `repeat-sellers` (`recordRepeatSellers`): a stream or video at least 7 days after the first that sold, and a credited sale within 7 days of it. It reads what the detector and the ledger know by then, whichever came first, has the time of that sale, and comes once a streamer (migration `0152_repeat_sellers`). A sale that was taken back does not count, nor does a share in somebody else's sale, nor a video that may be about another game.
+    - **Behind it:** `/console/metrics/activation` has the median days to activation, by month and of all; `/console/metrics/invites` has who came through an invite link, how many of them became active and sold, and what the inviters have of it. No page names anybody.
+    - **Tests:** @@TESTS_416@@
+    - **In the browser:** @@BROWSER_METRICS@@
 - [ ] **M4.17** Design consistency pass, live tools (design 8.3, 11)
   - Done when: the overlay (in a 1920x1080 frame over a bright and a dark game capture), the Tools page, the recap and the kit are reviewed against design 8.3 and the design 11 checklist, with the result per surface in `docs/screenshots/m4/README.md`; deviations are fixed; screenshots are committed under `docs/screenshots/m4/`; the full Playwright suite passes against the updated baselines.
   - From M1b.40: every new console page needs a line in `CONSOLE_PAGES`, and `data-list-row` on the rows of a list that is no `DataTable`, or the palette and the keys j and k pass it by.
@@ -2767,3 +2833,30 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **They stay a proven seller** if a later chargeback takes the sum below $100. The plan calls it a milestone.
   - **"Live now" shows only who streams this game now**, not every proven seller who is live with something else.
   - **Six at most**, the last to begin first, so that nobody holds the first place all day. The plan names no number.
+- Stall-after-a-series trigger (M4.8):
+  - **A series without a sale has other words.** The plan has the message give their earnings. With none there is no sum in it, and it leads with the next game.
+  - **"Their usual gap"** is the middle one of the gaps between the days they had something on, so that one long break does not change it, and a stream and its video on one evening count once.
+  - **After 30 days it is no longer offered.** An email about a series from months ago is no news.
+  - **Money on hold is left out of the sum**, since it may not come.
+  - **A game that is not out yet can be the next one**, when no other is on sale. The text to paste then asks viewers to sign up for its launch.
+  - **The Privacy Policy (14.11) names tips** among the uses of what we see on a channel. It named the missing link alone, and Creator Terms 26.3 already spoke of these two.
+- No-sale-after-3-streams trigger (M4.9):
+  - **"The approved bank" is the step's approved wordings**, up to three at a time. The answer bank (M1b.7) holds answers to questions, which are no tips.
+  - **Shorts do not count**, since no link in one can be clicked. Neither does a stream from before the game went on sale.
+  - **It waits a day after the third**, because sales come in for hours after a stream.
+  - **One such email ever** for each streamer, not one after every third stream.
+- Simulated month of nudges (M4.10):
+  - **45 days in place of a month**, so that a streamer can have three.
+- Session-overlap activation (M4.11):
+  - **A video that only a played game speaks for is kept on trial.** It is deleted after the first look that finds neither a link nor a code of its streamer under it, and `/c/<handle>` does not show it before. Otherwise a streamer who played our game last week would have every other video of theirs stored, against AT-38's promise.
+  - **Which game a stream is about:** its category, then the game played longest, then the title.
+  - **For a streamer with two Twitch channels** a stream without a row gets none at its end, because the session does not say which channel it was on.
+- Optional call card (M4.15):
+  - **The card says a little more than the plan's one line:** "Want to talk?" and that it is optional and changes nothing about their account, because the plan says "no required call".
+  - **The average is over time on air** (every look counts the same), and not an average of each stream's average.
+  - **The last figure stays** when Twitch does not answer. It is a week old as a rule.
+- Metrics 2 to 4 (M4.16):
+  - **What a streamer had before the activation counts as a conversion too.** The first sign-up or sale may be why they are active: without it 14 days "after" would leave out the quickest.
+  - **Whoever is active before the first launch is judged by sign-ups for good**, whatever they sell later, so that each streamer is in one of the two rates.
+  - **A sale belongs to a stream or a video for 7 days from its beginning**, also when a newer one is on by then. The plan says "followed within 7 days by a credited sale" and nothing of two at once.
+  - **The pictures of these pages show made-up figures** (`/console/dev/metrics`, in development only), because the real ones hold what other checks put into the database. The real pages are driven by `console-metrics.e2e.ts`.
