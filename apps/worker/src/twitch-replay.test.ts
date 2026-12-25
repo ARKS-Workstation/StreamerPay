@@ -10,6 +10,7 @@ import {
   TWITCH_EVENT_POLICY,
   watchTwitchChannel,
 } from '@sp/db';
+import { seedPlay } from '@sp/db/fixtures';
 import { createLogger, generateKeyEntry, hashIp, parseKeyring } from '@sp/domain';
 import { twitchHelix } from '@sp/integrations';
 import {
@@ -148,6 +149,20 @@ const CHANNELS: Channel[] = [
     streams: [{ id: '9673518261', from: 30, to: 33 }],
   },
   {
+    // Neither the category nor the title says that it is ours. Their creator copy does.
+    creator: 'lanternfly',
+    userId: '141980707',
+    settings: [{ from: BEFORE, title: 'Lamps off, first try', category: 'chatting' }],
+    streams: [{ id: '9773518261', from: 30, to: 110 }],
+  },
+  {
+    // Only opens our game between two attempts at another one.
+    creator: 'sleepyfox',
+    userId: '141980708',
+    settings: [{ from: BEFORE, title: 'Malenia, attempt 7', category: 'elden' }],
+    streams: [{ id: '9873518261', from: 20, to: 100 }],
+  },
+  {
     // Somebody who never signed up, on our game.
     creator: '',
     userId: '555000111',
@@ -167,7 +182,16 @@ const OURS = [
   { id: '9373518262', game: 'horror', ended: 125, link: 'works' },
   { id: '9373518263', game: null, ended: 180, link: 'works' },
   { id: '9473518261', game: 'horror', ended: 100, link: 'missing' },
+  { id: '9773518261', game: 'cozy', ended: 110, link: 'works' },
 ];
+
+/** Who plays what on their creator copy, from which minute on and for how many. */
+const PLAYED = [
+  { by: 'lanternfly', game: 'cozy', from: 45, minutes: 30 },
+  { by: 'sleepyfox', game: 'horror', from: 40, minutes: 9 },
+];
+/** This one is known by nothing but that. */
+const BY_PLAY = '9773518261';
 
 /**
  * The streams whose link was missing at first, and when somebody came through it. While one is on
@@ -185,6 +209,7 @@ const VISITS = [
   { to: 'mossyrook', at: 20, from: 'a viewer' },
   { to: 'creakydoor', at: 30, from: 'a viewer' },
   { to: 'riverrat', at: 170, from: 'a viewer' },
+  { to: 'lanternfly', at: 100, from: 'a viewer' },
   // To see that it works.
   { to: 'teapot', at: 50, from: 'the streamer' },
 ] as const;
@@ -271,6 +296,11 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
       `;
       const channel = { creatorId: row?.id ?? '', twitchUserId: userId, now: clock() };
       await sql.begin((tx) => watchTwitchChannel(tx, channel));
+      for (const { by, from, ...played } of PLAYED) {
+        if (by !== creator) continue;
+        const { creatorId } = channel;
+        await seedPlay(db.sql, { creatorId, ...played, from: new Date(EVENING + from * MINUTE) });
+      }
     }
   }, DATABASE_HOOK_TIMEOUT_MS);
 
@@ -497,17 +527,19 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
    */
   const expectActive = (active: Awaited<ReturnType<typeof outcome>>['active']) => {
     expect(active).toEqual([
+      { who: 'lanternfly', since: 100, source: 'activation_check' },
       { who: 'mossyrook', since: expect.any(Number), source: 'activation_check' },
       { who: 'riverrat', since: 170, source: 'activation_check' },
     ]);
     // What falls within the same few seconds is handled at once.
-    expect(active[0]?.since).toBeGreaterThanOrEqual(39.9);
-    expect(active[0]?.since).toBeLessThan(57);
+    expect(active[1]?.since).toBeGreaterThanOrEqual(39.9);
+    expect(active[1]?.since).toBeLessThan(57);
   };
   /** Each link a viewer opened, from that visit on (11.7), whatever became of the messages. */
   const OPENED = [
     { who: 'mossyrook', at: 20, source: 'visit_logger' },
     { who: 'creakydoor', at: 30, source: 'visit_logger' },
+    { who: 'lanternfly', at: 100, source: 'visit_logger' },
     { who: 'riverrat', at: 170, source: 'visit_logger' },
   ];
 
@@ -542,8 +574,10 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
       expect(live).toEqual([
         { who: 'blinker', live: false, since: about(33) },
         { who: 'creakydoor', live: false, since: about(150) },
+        { who: 'lanternfly', live: false, since: about(110) },
         { who: 'mossyrook', live: false, since: about(200) },
         { who: 'riverrat', live: false, since: about(180) },
+        { who: 'sleepyfox', live: false, since: about(100) },
         { who: 'teapot', live: false, since: about(150) },
       ]);
       const [followups] = await db.sql<{ n: number }[]>`
@@ -570,12 +604,17 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
       await replay(seed, { lost: 0.5 });
       const { streams, live, active, opened } = await outcome();
       expect(live.filter((one) => one.live)).toEqual([]);
-      expectActive(active);
+      // Twitch is asked about them only while we know that they are live. Whoever's start was lost
+      // is not found by what they play.
+      const byPlay = streams.some(({ id }) => id === BY_PLAY);
+      const lanternfly = { who: 'lanternfly', since: 100, source: 'activation_check' };
+      expect(active.some(({ who }) => who === 'lanternfly')).toBe(byPlay);
+      expectActive(byPlay ? active : [lanternfly, ...active]);
       expect(opened).toEqual(OPENED);
       // Known by its category, a stream is found within ten minutes, and its end within twenty. Of
       // two channels, once both are off.
       for (const { id, game, ended } of OURS) {
-        if (game === null) continue;
+        if (game === null || id === BY_PLAY) continue;
         const found = streams.find((one) => one.id === id);
         expect(found).toMatchObject({ id, game });
         expect(found?.ended).toBeGreaterThanOrEqual(ended);

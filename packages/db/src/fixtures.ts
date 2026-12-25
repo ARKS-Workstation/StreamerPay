@@ -220,3 +220,40 @@ export async function seedStreamer(
     return { userId, creatorId, code };
   });
 }
+
+export interface PlayToSeed {
+  creatorId: string;
+  /** A game's slug; the horror game unless said. */
+  game?: string;
+  /** Which copy of it: their creator copy unless said. */
+  kind?: 'creator' | 'playtest' | 'review';
+  /** It was played for `minutes` whole minutes from the one of `from` on. */
+  from: Date;
+  minutes: number;
+}
+
+/** A session in which a streamer played a game, as its heartbeats leave it. */
+export async function seedPlay(
+  sql: postgres.Sql,
+  { creatorId, game = 'horror', kind = 'creator', from, minutes }: PlayToSeed,
+): Promise<void> {
+  const first = Math.floor(from.getTime() / 60_000);
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO entitlements (user_id, game_id, kind)
+      SELECT c.user_id, g.id, ${kind} FROM creators c CROSS JOIN games g
+      WHERE c.id = ${creatorId} AND g.slug = ${game} AND NOT EXISTS (
+        SELECT FROM entitlements e
+        WHERE e.user_id = c.user_id AND e.game_id = g.id AND e.kind = ${kind}
+      )
+    `;
+    await tx`
+      INSERT INTO play_sessions (session_id, entitlement_id, install_id, version, platform, covered,
+        last_seq, started_at)
+      SELECT gen_random_uuid(), e.id, gen_random_uuid(), '1.0.0', 'windows',
+        int4multirange(int4range(${first}, ${first + minutes})), ${minutes}, ${from}
+      FROM entitlements e JOIN creators c ON c.user_id = e.user_id JOIN games g ON g.id = e.game_id
+      WHERE c.id = ${creatorId} AND g.slug = ${game} AND e.kind = ${kind}
+    `;
+  });
+}
