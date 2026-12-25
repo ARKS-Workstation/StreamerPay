@@ -54,6 +54,7 @@ import {
   sessionPruneJob,
   signInCodePruneJob,
 } from './maintenance';
+import { manifestEndsJob } from './manifest-ends';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { moneyCheckJobs } from './money-checks';
 import { moneyNoticesJob } from './money-notices';
@@ -247,6 +248,7 @@ await registerJobs(
     variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
+    manifestEndsJob(sql, alerter),
     ...(backupTarget ? [restoreListsJob(sql, backupTarget)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [

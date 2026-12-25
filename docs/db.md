@@ -742,6 +742,8 @@ The `watchdog` job runs every minute (`apps/worker/src/watchdog.ts`) and owns th
 
 `youtube_quota` means that YouTube monitoring stops for the day, or is about to: new videos and streams come to light only once the next day begins, at midnight in California. Sign-ups go on, and the notices that wait with it are not an incident of their own. If it comes back day after day, ask Google for more (the quota audit, M4.18), then set `YOUTUBE_DAILY_UNITS` in `packages/config/src/youtube.ts` to what was granted.
 
+The job `manifest-ends` raises `manifest_ending:<game>:<platform>:<channel>`, hourly, from 30 days (`MANIFEST_RENEW_DAYS`) before the signed manifest ends that players of the channel have now. From its end on their games refuse it, and with it every update. Sign the same build again with `release-cli publish` and publish that in the console; the alert ends within the hour.
+
 Twitch monitoring has its own (`apps/worker/src/eventsub.ts`), cleared by `eventsub-sync` unless noted:
 
 | Key                         | Condition                                                                                                                                                                                            |
