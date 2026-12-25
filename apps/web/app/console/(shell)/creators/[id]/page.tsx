@@ -29,7 +29,11 @@ import {
 import { eventName, eventSource } from '../../../../../chrome/history-copy';
 import { canStop, mailWords } from '../../../../../chrome/lead-copy';
 import styles from '../../../../../console-ui/console.module.css';
-import { ActionButtons, SignInActions } from '../../../../../console-ui/creator-actions';
+import {
+  ActionButtons,
+  CorrectionActions,
+  SignInActions,
+} from '../../../../../console-ui/creator-actions';
 import { CreatorCases, CreatorNotices } from '../../../../../console-ui/creator-cases';
 import { STANDING_ICON } from '../../../../../console-ui/creator-icons';
 import { CreatorNotes } from '../../../../../console-ui/creator-notes';
@@ -38,7 +42,12 @@ import { EventTable } from '../../../../../console-ui/event-table';
 import { PersonHistory } from '../../../../../console-ui/person-history';
 import { StopEmailsButton } from '../../../../../console-ui/stop-emails';
 import { requireConsoleViewer } from '../../../../../lib/console-viewer';
-import { accountActions, signInNotices } from '../../../../../lib/creator-actions';
+import {
+  accountActions,
+  closeSecond,
+  corrections,
+  signInNotices,
+} from '../../../../../lib/creator-actions';
 import { webSql } from '../../../../../lib/db';
 import { webPublicOrigin } from '../../../../../lib/env';
 import { oneParam } from '../../../../../lib/join';
@@ -223,6 +232,7 @@ export default async function CreatorPage({
   const when = consoleMoment(dates);
   const reading = { now, origin: webPublicOrigin() };
   const actions = accountActions(creator, cases, reading);
+  const { stays, ...correct } = corrections(creator, reading);
   const path = `/console/creators/${creator.id}`;
   const last = history.length > PAGE ? history[PAGE - 1] : undefined;
   const closed = creator.standing === 'closed';
@@ -273,10 +283,21 @@ export default async function CreatorPage({
         <div className={own.group}>
           <h3 className="t-label">Account</h3>
           {closed && actions.account.length === 0 ? (
-            <p className="t-body">The account is closed, so nothing is left to change about it.</p>
+            <p className="t-body">It is closed, so nothing is left to change here.</p>
           ) : null}
           <ActionButtons creatorId={creator.id} actions={actions.account} />
         </div>
+        {stays.length > 0 || correct.inviter || correct.onePerson || correct.codes.length > 0 ? (
+          <div className={own.group}>
+            <h3 className="t-label">Inviter and code</h3>
+            {stays.map((line) => (
+              <p key={line} className={`t-body-sm ${styles.muted}`}>
+                {line}
+              </p>
+            ))}
+            <CorrectionActions creatorId={creator.id} {...correct} />
+          </div>
+        ) : null}
         {closed ? null : (
           <>
             <div className={own.group}>
@@ -292,7 +313,8 @@ export default async function CreatorPage({
                 creatorId={creator.id}
                 actions={actions.signIn}
                 hasAccounts={creator.signIns.length > 0}
-                notices={signInNotices(creator, reading)}
+                notices={signInNotices(reading)}
+                second={closeSecond(creator, reading)}
               />
             </div>
           </>

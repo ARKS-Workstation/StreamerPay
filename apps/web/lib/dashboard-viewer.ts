@@ -61,7 +61,7 @@ function unreadNews(unread: UnreadNotices, safe: boolean): NonNullable<AccountNe
     title: safe ? null : newest.subject,
     level: among('suspension', 'closing')
       ? 'danger'
-      : among('hold', 'warning', 'sign_in')
+      : among('hold', 'warning', 'sign_in', 'code')
         ? 'warning'
         : 'info',
   };

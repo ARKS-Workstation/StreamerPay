@@ -7,7 +7,12 @@ import { closeAccount } from './closing';
 import { creatorNotes, addCreatorNote, deleteCreatorNote } from './creator-notes';
 import { creatorCounts, findCreators, getCreator, listCreators } from './creators';
 import { placeHold, releaseHold } from './holds';
-import { recordReferralVoid, seedCreator, useMigratedDatabase } from './test-helpers';
+import {
+  recordReferralVoid,
+  seedCreator,
+  seedPaidOrder,
+  useMigratedDatabase,
+} from './test-helpers';
 
 const NOW = new Date('2027-03-03T09:00:00Z');
 const day = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
@@ -187,6 +192,17 @@ describe('streamers in the console', () => {
     });
     expect(await getCreator(app, randomUUID(), NOW)).toBeNull();
     expect(await getCreator(app, 'not an ID', NOW)).toBeNull();
+  });
+
+  it('says of each code whether it has sold, and so stays theirs (6.9)', async () => {
+    const sold = async (name: string, attribution: 'credited' | 'self_purchase' | null) => {
+      const { creatorId } = await seedPaidOrder(db.sql, name, { attribution });
+      return (await getCreator(app, creatorId, NOW))?.codes.map((one) => one.sold);
+    };
+    expect(await sold('sold', 'credited')).toEqual([true]);
+    // Paid, and not looked at yet: it counts until we know better.
+    expect(await sold('fresh', null)).toEqual([true]);
+    expect(await sold('own', 'self_purchase')).toEqual([false]);
   });
 
   it('shows who invited them, and whether it counts', async () => {

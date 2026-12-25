@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -93,6 +95,25 @@ describe('the audit log viewer’s query (plan 3.8, 14.2)', () => {
     ]);
     expect(mine(await listAuditRecords(app, { search: '100%_' }))).toHaveLength(1);
     expect(await listAuditRecords(app, { search: '%_' })).toHaveLength(1);
+  });
+
+  it('finds by an ID whatever names it, also in the values before and after', async () => {
+    const [from, to] = [randomUUID(), randomUUID()];
+    await writeAudit(
+      app,
+      {
+        ...{ actor: `founder:${founderId}`, action: 'thing.move', entity: `thing:${randomUUID()}` },
+        ...{ before: { owner: from }, after: { owner: to, isOn: true } },
+      },
+      new Date('2027-01-03T10:00:00Z'),
+    );
+    for (const id of [from, to.toUpperCase()]) {
+      expect((await listAuditRecords(app, { search: id })).map((r) => r.action)).toEqual([
+        'thing.move',
+      ]);
+    }
+    // Any other word is looked for where it means something.
+    expect(await listAuditRecords(app, { search: 'isOn' })).toEqual([]);
   });
 
   it('ignores a cursor that is not an ID', async () => {

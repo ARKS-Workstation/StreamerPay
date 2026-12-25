@@ -60,8 +60,20 @@ dashboard, in words that you see before you send them, and is in the audit log.
   or a screenshot is none. Then "Change how they sign in" gives the account the address they name,
   and they sign in with a Twitch or Google account that uses it.
 - **They have two accounts** (4.10): with the same proof for both, open the one they keep and close
-  the other as their second account. Its money stays theirs. If one invited the other, void that
-  referral too.
+  the other as their second account. Its money stays theirs. If one invited the other, open the one
+  who was invited and void the referral ("They told us themselves").
+- **The wrong inviter, or none** (36.10): open the streamer who was invited, and correct who invited
+  them. That works for 30 days from their sign-up, and until their first sale. Whoever comes to us
+  through a link that worked is on record already, so ask first what went wrong. The new inviter and
+  the former one hear of it, and never which streamer it is about.
+- **Somebody who invited themselves** (36.24): first write to the inviter, say what matches, and give
+  them 14 days. A match on a name, a device or an address proves nothing by itself: families and
+  streaming partners share these. If they are one person, void the referral on the page of the one
+  who was invited. It is for good.
+- **A code that is somebody else's name** (6.7, 6.8): only when a well-known channel has that name,
+  and before the code's first sale. Ask the channel for proof, as for a lost sign-in; they need an
+  account of their own first, with that channel. Then move the code on the page of the streamer who
+  has it. They get a new one at that moment, a T or a Y and five digits, and we tell them why.
 
 ## Status banner
 

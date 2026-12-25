@@ -76,7 +76,7 @@
         "account_notices_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "account_notices_creator_id_key_key: UNIQUE (creator_id, key)",
         "account_notices_key_check: CHECK (((key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text) AND (char_length(key) <= 200)))",
-        "account_notices_kind_check: CHECK (((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])) OR (kind = 'review'::text) OR (kind = 'sign_in'::text)))",
+        "account_notices_kind_check: CHECK (((kind = ANY (ARRAY['terms'::text, 'hold'::text, 'warning'::text, 'suspension'::text, 'closing'::text])) OR (kind = 'review'::text) OR (kind = 'sign_in'::text) OR (kind = 'code'::text)))",
         "account_notices_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL",
         "account_notices_message_id_key: UNIQUE (message_id)",
         "account_notices_pkey: PRIMARY KEY (id)",

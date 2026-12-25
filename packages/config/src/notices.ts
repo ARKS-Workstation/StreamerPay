@@ -22,6 +22,8 @@ export const NOTICE_DAYS = {
   closing: 30,
   /** 34.8: after which a notice counts whose email did not arrive and that nobody opened. */
   unread: 30,
+  /** 36.24: for an inviter to explain a match, before a founder voids the referral. */
+  explain: 14,
 } as const;
 
 /**

@@ -1,0 +1,109 @@
+import { formatShare, NOTICE_DAYS, ourHosts, terms } from '@sp/config';
+import { copyProblems } from '@sp/ui';
+import { describe, expect, it } from 'vitest';
+
+import {
+  codeMovedNotice,
+  codeReceivedNotice,
+  referralGivenNotice,
+  referralTakenNotice,
+  referralVoidedNotice,
+  type CodeMoved,
+  type OnePerson,
+} from './correction-notices';
+import { checkDraft } from './draft-check';
+
+const origin = 'https://streamerpay.example';
+const SIGNS: OnePerson[] = ['bank_account', 'card', 'payout_name', 'device', 'ip', 'told'];
+const BOTH = [true, false];
+
+const moved = (more: Partial<CodeMoved> = {}) =>
+  codeMovedNotice({ was: 'MAYA', code: 'T48213', isNew: true, works: true, origin, ...more });
+
+/** Decisions that take something from them, and what they only have to know. */
+const decided = [
+  ...BOTH.flatMap((isNew) => BOTH.map((works) => moved({ isNew, works }))),
+  referralTakenNotice({ origin }),
+  ...SIGNS.filter((by) => by !== 'told').map((by) => referralVoidedNotice({ by, origin })),
+];
+const told = [
+  codeReceivedNotice({ code: 'MAYA' }),
+  referralGivenNotice(),
+  referralVoidedNotice({ by: 'told', origin }),
+];
+
+describe('notices about a code or an invite that a founder put right', () => {
+  it('a code that is somebody else’s name: why, the new one, and where to swap it (6.7, 6.8)', () => {
+    const { subject, body } = moved();
+    expect(subject).toBe('Your code is T48213 now');
+    expect(body).toMatch(/^MAYA is the name of a well-known channel that belongs to someone else/);
+    expect(body).toContain('never had a credited sale (Creator Terms 6.7)');
+    expect(body).toContain('Your new code is T48213. It works on every game from now on.');
+    expect(body).toContain('You lose no commission');
+    expect(body).toContain('Swap MAYA for T48213 wherever you share it');
+    expect(body).toContain('the launch sign-ups it already had');
+    // It works when the account does.
+    expect(moved({ works: false }).body).toContain('It works as soon as your account does.');
+    expect(moved({ works: false }).body).not.toContain('from now on. You lose');
+    // An older one of theirs went, and the one that they share stays.
+    const older = moved({ was: 'MAYA_OLD', code: 'MAYA', isNew: false });
+    expect(older.subject).toBe('MAYA_OLD isn’t your code any more');
+    expect(older.body).toContain('Your code MAYA stays yours.');
+    expect(older.body).not.toContain('new code');
+  });
+
+  it('whoever gets a code: that the one before keeps working (6.5)', () => {
+    const { subject, body } = codeReceivedNotice({ code: 'MAYA' });
+    expect(subject).toBe('MAYA is your code now');
+    expect(body).toContain('It’s the one you share from now on.');
+    expect(body).toContain('it keeps working, and its sales still count for you');
+  });
+
+  it('who invited a streamer: the share in our words, and never who it is about (36.10, 36.18)', () => {
+    const given = referralGivenNotice().body;
+    expect(given).toContain(
+      `we pay you ${formatShare(terms.referral_bps)} of that sale after sales tax and card fees`,
+    );
+    expect(given).toContain('It never comes out of what they earn.');
+    const taken = referralTakenNotice({ origin }).body;
+    expect(taken).toContain('it was someone else');
+    // Nothing of whether that streamer has sold anything.
+    for (const text of [given, taken]) expect(text).not.toMatch(/hasn’t|haven’t|first sale|yet/);
+  });
+
+  it('one person with two accounts: what shows it, and what becomes of the share (36.24)', () => {
+    const texts = SIGNS.map((by) => referralVoidedNotice({ by, origin }).body);
+    expect(new Set(texts.map((text) => text.split('\n\n')[0])).size).toBe(SIGNS.length);
+    for (const text of texts) {
+      expect(text).toContain('we keep the shares from that account that are still on hold');
+      expect(text).toContain('its later sales pay you none');
+      expect(text).toContain('The commission that you earn with your own code isn’t affected.');
+    }
+    const theirs = referralVoidedNotice({ by: 'told', origin }).body;
+    expect(theirs).toMatch(/^You told us/);
+    expect(theirs).not.toContain('we decided');
+  });
+
+  it('a decision says how to object, and the rest whom to tell of a mistake', () => {
+    for (const { body } of decided) {
+      expect(body).toContain(`write to us at ${origin}/contact`);
+      expect(body).toContain(`within ${NOTICE_DAYS.objection} days`);
+    }
+    for (const { body } of told) {
+      expect(body).toContain('If that’s a mistake, reply to our email.');
+      expect(body).not.toContain('/contact');
+    }
+  });
+
+  it('are plain sentences: nothing left unfilled, no link but ours, our words for an invite', () => {
+    for (const { subject, body } of [...decided, ...told]) {
+      const text = `${subject}\n${body}`;
+      expect(text).not.toMatch(/undefined|null|NaN|Invalid|\{\{|!|\n{3}|\s\s$/);
+      expect(text).not.toMatch(/recruit|network|referred|level/i);
+      expect(subject.length, subject).toBeLessThanOrEqual(80);
+      expect(copyProblems(text)).toEqual([]);
+      const problems = checkDraft(body, { ourHosts: ourHosts({ PUBLIC_ORIGIN: origin }) });
+      expect(problems.filter(({ kind }) => kind === 'link')).toEqual([]);
+    }
+  });
+});
