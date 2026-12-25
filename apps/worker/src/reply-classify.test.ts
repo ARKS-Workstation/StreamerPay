@@ -4,6 +4,7 @@ import { REPLIES_READ_PER_SENDER, terms } from '@sp/config';
 import {
   approveVariant,
   decideQueueItem,
+  getVariant,
   issueConsoleInvite,
   migrate,
   openReplyChecks,
@@ -180,8 +181,11 @@ describe('what follows from a reply (plan 11.3, P23)', () => {
     cleared = [];
   });
 
-  const approve = (id: string) =>
-    approveVariant(db.sql, id, { founderId, signature: 'Alex', reason: 'Reads well' });
+  const approve = async (id: string) => {
+    const read = await getVariant(db.sql, id);
+    if (!read) throw new Error('no such draft');
+    return approveVariant(db.sql, id, read, { founderId, signature: 'Alex', reason: 'Reads well' });
+  };
   let leads = 0;
   const lead = async (status = 'in_sequence') => {
     leads += 1;

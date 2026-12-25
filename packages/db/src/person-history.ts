@@ -65,24 +65,24 @@ export type HistoryEntry = HistoryEmail | HistoryReply;
 export async function personHistory(
   sql: Sql,
   sealing: Keyring,
-  person: Pick<Person, 'creatorId' | 'leadIds' | 'signupIds'>,
+  person: Pick<Person, 'creatorId' | 'userIds' | 'leadIds' | 'signupIds'>,
   page: { before?: string | null; limit: number },
 ): Promise<HistoryEntry[]> {
-  const { creatorId, leadIds, signupIds } = person;
+  const { creatorId, userIds, leadIds, signupIds } = person;
   const before = page.before && isUuid(page.before) ? page.before : null;
   const rows = await sql<{ what: HistoryEntry['what']; id: string; at: Date }[]>`
     WITH theirs AS (
       SELECT 'email' AS what, id, coalesce(sent_at, cancelled_at, created_at) AS at FROM messages
       WHERE creator_id = ${creatorId} OR lead_id = ANY (${leadIds}::uuid[])
          OR notify_signup_id = ANY (${signupIds}::uuid[])
+         OR order_id IN (SELECT id FROM orders WHERE buyer_user_id = ANY (${userIds}::uuid[]))
       UNION ALL
       SELECT 'reply', id, received_at FROM inbound_replies
       WHERE creator_id = ${creatorId} OR lead_id = ANY (${leadIds}::uuid[])
          OR (creator_id IS NULL AND lead_id IS NULL AND sender IN (
               SELECT email FROM notify_signups WHERE id = ANY (${signupIds}::uuid[])
               UNION SELECT email FROM leads WHERE id = ANY (${leadIds}::uuid[])
-              UNION SELECT u.email FROM creators c JOIN users u ON u.id = c.user_id
-              WHERE c.id = ${creatorId}
+              UNION SELECT email FROM users WHERE id = ANY (${userIds}::uuid[])
             ))
     )
     SELECT what, id, at FROM theirs

@@ -61,6 +61,24 @@ async function whose(
 }
 
 /**
+ * What a founder typed about somebody's emails: the address as we write to it, once both it and the
+ * reason can be used. The audit log is kept for good, so it says who by their ID and never by
+ * their address.
+ */
+export function readAddress(address: string, reason: string): string {
+  if (!isEmailSyntaxOk(address.trim())) {
+    throw new StopEmailsError('email', 'That is not an email address.');
+  }
+  if (/\S@\S+\.\S/.test(reason)) {
+    throw new StopEmailsError(
+      'reason',
+      'Leave the address out of the reason: the audit log is kept for good.',
+    );
+  }
+  return canonicalEmail(address);
+}
+
+/**
  * Stops emails to an address for somebody who asked a founder instead of pressing Unsubscribe
  * (plan 3.7, 11.1). It does what an unsubscribe does, and like a reply that says "stop" it covers
  * the person's other addresses with us (`stopWriting`). It works for an address nobody here has,
@@ -71,17 +89,7 @@ export async function stopEmails(
   address: string,
   { founderId, reason, now }: FounderChange,
 ): Promise<StoppedEmails> {
-  if (!isEmailSyntaxOk(address.trim())) {
-    throw new StopEmailsError('email', 'That is not an email address.');
-  }
-  // The log is kept for good, so it says who by their ID, never by their address.
-  if (/\S@\S+\.\S/.test(reason)) {
-    throw new StopEmailsError(
-      'reason',
-      'Leave the address out of the reason: the audit log is kept for good.',
-    );
-  }
-  const email = canonicalEmail(address);
+  const email = readAddress(address, reason);
   const normalized = normalizeEmail(email);
   const actor = `founder:${founderId}`;
   return sql.begin(async (tx) => {

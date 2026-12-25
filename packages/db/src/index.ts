@@ -190,6 +190,7 @@ export {
   type Variant,
   type VariantChange,
   type VariantStatus,
+  type VariantWording,
 } from './variants';
 export {
   approvedSequenceVariants,
@@ -607,9 +608,11 @@ export {
   REPLY_DRAFT_POLICY,
   REPLY_DRAFT_WINDOW_HOURS,
   reviveDrafts,
+  waitingAnswers,
   whyNoAnswer,
   type DraftFinding,
   type DraftWords,
+  type WaitingAnswer,
 } from './answers';
 export {
   AnswerBankError,
@@ -715,7 +718,7 @@ export {
   type EmailChangeLink,
   type EmailChangeState,
 } from './email-change';
-export { liftBlock, type LiftedBlock, type UnblockedBy } from './unblock';
+export { liftBlock, unblockAddress, type LiftedBlock, type UnblockedBy } from './unblock';
 export { STRIPE_EVENT_JOB, STRIPE_EVENT_POLICY, storeStripeEvent } from './stripe-events';
 export {
   BADGE_DEFAULTS,
@@ -815,7 +818,16 @@ export { sameBuyer } from './buyers';
 export { exportCreator, type CreatorExport } from './account-export';
 export { findLeads, getLead, type LeadDetail } from './leads';
 export { leadNextStep, type LeadNext } from './sequence';
-export { addressMail, personOf, type AddressMail, type Person } from './people';
+export {
+  addressMail,
+  findPeople,
+  personFacts,
+  personOf,
+  type AddressMail,
+  type FoundPerson,
+  type Person,
+  type PersonFacts,
+} from './people';
 export {
   personEvents,
   personHistory,
@@ -827,3 +839,14 @@ export {
 export { attributeOrder, type Attribution, type AttributionReason } from './attribution';
 export type { SalePosting } from './sale';
 export { followPayment, settleOrder, type FollowedPayment, type Settlement } from './settlement';
+export {
+  announceTerms,
+  tellAboutTerms,
+  TERMS_NOTICES_AT_ONCE,
+  TermsAnnouncementError,
+  termsAnnouncements,
+  termsAudience,
+  type NewTerms,
+  type TermsAnnouncement,
+  type TermsAnnouncementProblem,
+} from './terms-announcements';

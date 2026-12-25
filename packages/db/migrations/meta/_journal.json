@@ -437,6 +437,13 @@
       "breakpoints": true
     },
     {
+      "idx": 69,
+      "version": "7",
+      "when": 1797809600000,
+      "tag": "0069_terms_announcements",
+      "breakpoints": true
+    },
+    {
       "idx": 70,
       "version": "7",
       "when": 1797810000000,

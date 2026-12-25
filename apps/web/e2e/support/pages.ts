@@ -27,6 +27,7 @@ import { codeField, giveCopy, startGame, typeCode } from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
+import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
 import { OUR_SITE } from './server-env';
@@ -64,6 +65,11 @@ export interface PageState {
   repliesRead?: boolean;
   /** The page of a lead who had an email, wrote back and got an answer (`/console/leads/<id>`). */
   lead?: boolean;
+  /**
+   * The page of a creator who was a lead at another address, which our emails do not reach any more
+   * (`/console/messages/people/<id>`).
+   */
+  person?: boolean;
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
@@ -285,13 +291,24 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
   { name: 'console-audit', path: '/console/audit-log?q=nothing-matches', founder: true },
-  { name: 'console-messages', path: '/console/messages', founder: true, mask: '[data-when]' },
+  {
+    name: 'console-messages',
+    path: '/console/messages',
+    founder: true,
+    // With a question that waits for an answer.
+    queue: 'list',
+    mask: '[data-when], [data-terms]',
+  },
+  { name: 'console-person', path: '/console/messages/people/', founder: true, person: true },
   {
     name: 'console-answers',
     path: '/console/messages/answers',
     founder: true,
     mask: '[data-when]',
   },
+  // While there are new terms to announce, and once they are: the text on the site is a draft.
+  { name: 'console-terms', path: '/console/dev/terms?state=ready', founder: true },
+  { name: 'console-terms-announced', path: '/console/dev/terms?state=announced', founder: true },
   {
     name: 'console-leads',
     path: '/console/leads',
@@ -748,6 +765,7 @@ const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
 let leadId = '';
+let personId = '';
 
 /**
  * Makes the people, drafts, replies and links that the pages are opened with. Call it once before
@@ -846,6 +864,7 @@ export async function preparePages(): Promise<void> {
   // `3:20 PM`, so the pictures always have the same hour.
   await withAdmin((sql) => sql`UPDATE leads SET created_at = timestamptz '2026-12-24 15:20Z'`);
   leadId = await leadWithHistory();
+  personId = await personWithHistory();
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
@@ -909,7 +928,7 @@ export async function openPage(
   const items = state.queue ? await fillQueue() : null;
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
-  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}`;
+  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??

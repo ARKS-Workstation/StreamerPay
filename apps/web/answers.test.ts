@@ -11,10 +11,12 @@ import {
   type RateLimiter,
   type SessionStore,
 } from '@sp/db';
+import { REPLY_TOPICS } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { topicName } from './chrome/answer-copy';
 import { answerParts, answerProblems, answerRoutes, bankByTopic } from './lib/answers';
 
 const ORIGIN = 'https://streamerpay.example';
@@ -93,6 +95,13 @@ describe('how the bank reads (plan 11.3)', () => {
 });
 
 /** The bank's routes on a real database as the app role, founders only, audited. */
+it('has a name for every topic of a reply, and shows one that it does not know as it is', () => {
+  const names = REPLY_TOPICS.map(topicName);
+  expect(new Set(names).size).toBe(REPLY_TOPICS.length);
+  for (const name of names) expect(name).toMatch(/^[A-Z][a-z ]+$/);
+  for (const unknown of ['weather_talk', 'constructor']) expect(topicName(unknown)).toBe(unknown);
+});
+
 describe('the console’s answer bank (plan 11.3, P22)', () => {
   const db = useTestDatabase();
   const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };

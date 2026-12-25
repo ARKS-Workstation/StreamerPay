@@ -70,6 +70,11 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
     </div>
   );
   const describe = `${stepName(variant.step)}: “${variant.subject}”.`;
+  const wording = {
+    subject: variant.subject,
+    preheader: variant.preheader ?? '',
+    body: variant.body,
+  };
 
   return (
     <div className={`${styles.page} ${variants.wide}`} data-variant-review={variant.status}>
@@ -95,15 +100,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
           {variant.sends > 0 ? <span className="t-mono-sm">{variantResults(variant)}</span> : null}
         </p>
         <div>
-          <VariantEditor
-            id={variant.id}
-            status={variant.status}
-            wording={{
-              subject: variant.subject,
-              preheader: variant.preheader ?? '',
-              body: variant.body,
-            }}
-          />
+          <VariantEditor id={variant.id} status={variant.status} wording={wording} />
         </div>
       </div>
       <div className={variants.review}>
@@ -177,6 +174,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
       <VariantFooter
         id={variant.id}
         status={variant.status}
+        wording={wording}
         approveBlockedBy={approveBlockedBy}
         signature={variant.signature}
         describe={describe}

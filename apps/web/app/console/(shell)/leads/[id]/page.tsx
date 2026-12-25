@@ -1,29 +1,21 @@
-import { addressMail, getLead, leadNextStep, personEvents, personHistory, personOf } from '@sp/db';
+import { addressMail, getLead, leadNextStep, personOf } from '@sp/db';
 import { channelUrlHint } from '@sp/domain';
 import { StatusChip } from '@sp/ui/components';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
-import { eventName, eventSource } from '../../../../../chrome/history-copy';
-import { canStop, LEAD_STATUS, leadNextWords, mailWords } from '../../../../../chrome/lead-copy';
+import { canStop, LEAD_STATUS, leadNextWords } from '../../../../../chrome/lead-copy';
 import styles from '../../../../../console-ui/console.module.css';
-import { EventTable } from '../../../../../console-ui/event-table';
 import { LEAD_STATUS_ICON } from '../../../../../console-ui/lead-icons';
-import { PersonHistory } from '../../../../../console-ui/person-history';
+import { AddressFacts, PersonRecord } from '../../../../../console-ui/person-record';
 import { StopEmailsButton } from '../../../../../console-ui/stop-emails';
 import { requireConsoleViewer } from '../../../../../lib/console-viewer';
 import { webSql } from '../../../../../lib/db';
 import { consoleMoment, formDay } from '../../../../../lib/leads';
 import { readerDateContext } from '../../../../../lib/reader';
-import { webSealing } from '../../../../../lib/sealing';
 
 export const metadata: Metadata = { title: 'Lead · Console · StreamerPay' };
-
-/** Messages on a page of the history. */
-const PAGE = 20;
-/** Each stage is recorded once, so this is all of them but for somebody who pauses all the time. */
-const EVENTS = 50;
 
 /** The channel they named, as text; a link once it is one to a channel on Twitch or YouTube. */
 function Channel({ value }: { value: string | null }) {
@@ -55,19 +47,12 @@ export default async function LeadPage({
   const [lead, person] = await Promise.all([getLead(sql, id), personOf(sql, id)]);
   if (!lead || !person) notFound();
   const now = new Date();
-  const from = typeof before === 'string' ? before : null;
-  const [next, mail, history, events, dates] = await Promise.all([
+  const [next, mail, dates] = await Promise.all([
     leadNextStep(sql, lead.id, now),
     Promise.all(person.emails.map((email) => addressMail(sql, email, now))),
-    // One more than a page, to know whether there is an earlier one.
-    personHistory(sql, webSealing(), person, { before: from, limit: PAGE + 1 }),
-    personEvents(sql, person, EVENTS),
     readerDateContext(),
   ]);
   const when = consoleMoment(dates);
-  const path = `/console/leads/${lead.id}`;
-  const last = history.length > PAGE ? history[PAGE - 1] : undefined;
-  const several = mail.length > 1;
 
   return (
     <div className={styles.page} data-lead={lead.status}>
@@ -108,45 +93,16 @@ export default async function LeadPage({
           <dd>{lead.waveStartsAt ? when(lead.waveStartsAt) : 'None yet'}</dd>
           <dt>Imported</dt>
           <dd data-when="">{when(lead.createdAt)}</dd>
-          <dt>Emails to them</dt>
-          {mail.map((address) => (
-            <dd key={address.email}>
-              {several ? (
-                <>
-                  <bdi>{address.email}</bdi>:{' '}
-                </>
-              ) : null}
-              {mailWords(address)}
-            </dd>
-          ))}
+          <AddressFacts mail={mail} />
         </dl>
         <StopEmailsButton address={lead.email} stops={mail.some(canStop)} />
       </div>
-      <section className={styles.section} aria-labelledby="messages">
-        <h2 className="t-h3" id="messages">
-          Messages
-        </h2>
-        <PersonHistory
-          entries={history.slice(0, PAGE)}
-          older={last ? `${path}?before=${last.id}#messages` : null}
-          newest={from ? `${path}#messages` : null}
-          date={when}
-          several={several}
-        />
-      </section>
-      <section className={styles.section} aria-labelledby="events">
-        <h2 className="t-h3" id="events">
-          Events
-        </h2>
-        <EventTable
-          rows={events.map((event) => ({
-            id: event.id,
-            event: eventName(event),
-            at: when(event.at),
-            source: eventSource(event),
-          }))}
-        />
-      </section>
+      <PersonRecord
+        person={person}
+        path={`/console/leads/${lead.id}`}
+        before={before}
+        dates={dates}
+      />
     </div>
   );
 }

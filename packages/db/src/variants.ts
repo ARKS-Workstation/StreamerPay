@@ -159,7 +159,7 @@ export async function variantEvidence(sql: Sql, id: string): Promise<EvidenceSec
 /** A change a variant's state does not allow. */
 export class VariantStateError extends Error {
   constructor(
-    readonly code: 'not_found' | 'not_draft' | 'full' | 'retired',
+    readonly code: 'not_found' | 'not_draft' | 'changed' | 'full' | 'retired',
     message: string,
   ) {
     super(message);
@@ -257,14 +257,19 @@ export async function saveVariantDraft(
   return saved;
 }
 
+/** The words of a variant: all that a founder approves, but for the name that signs it. */
+export type VariantWording = Pick<Variant, 'subject' | 'preheader' | 'body'>;
+
 /**
  * Approves a draft, signed with the founder's first name, into the step's first free slot (T34:
- * at most `max_variants_per_step` approved per step). Throws `VariantStateError` with `full` when
- * every slot is taken: retire one first.
+ * at most `max_variants_per_step` approved per step). `read` is the wording that the founder read
+ * and the check passed: one that another founder has changed since is not approved (`changed`).
+ * Throws `VariantStateError` with `full` when every slot is taken: retire one first.
  */
 export async function approveVariant(
   sql: postgres.Sql,
   id: string,
+  read: VariantWording,
   change: VariantChange & { signature: string },
 ): Promise<Variant> {
   await withAudit<string>(
@@ -290,6 +295,16 @@ export async function approveVariant(
       if (!before) throw new VariantStateError('not_found', 'There is no such variant.');
       if (before.status !== 'draft') {
         throw new VariantStateError('not_draft', 'Only a draft can be approved.');
+      }
+      if (
+        before.subject_template !== read.subject ||
+        before.preheader_template !== read.preheader ||
+        before.body_template !== read.body
+      ) {
+        throw new VariantStateError(
+          'changed',
+          'Someone changed this draft. Close this and read it again.',
+        );
       }
       const taken = await tx<{ slot: number }[]>`
         SELECT slot FROM message_variants WHERE step = ${before.step} AND status = 'approved'

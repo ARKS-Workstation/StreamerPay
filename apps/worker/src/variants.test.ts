@@ -39,7 +39,8 @@ describe('the wordings of a step (plan 11.6, P25)', () => {
       VALUES (${step}, 1, ${subject}, 'A line.', ${body}) RETURNING id
     `;
     const change = { founderId, signature: 'Ada', reason: 'Reads well', now: LAST_WEEK };
-    return (await approveVariant(app, row?.id ?? '', change)).id;
+    const read = { subject, preheader: 'A line.', body };
+    return (await approveVariant(app, row?.id ?? '', read, change)).id;
   };
   /** Emails with a wording, after `left` of which people unsubscribed. */
   const send = (

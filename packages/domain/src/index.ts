@@ -395,11 +395,15 @@ export {
   type NudgeWordingFacts,
 } from './message-gate';
 export {
+  earliestTermsStart,
   NOTICE_KINDS,
   noticeStart,
+  TERMS_NOTICE_DAYS,
+  TERMS_RULES,
   type NoticeDelivery,
   type NoticeKind,
   type NoticeText,
+  type TermsRule,
 } from './notices';
 export { emailChangeToken, emailChangeUrl, readEmailChangeToken } from './email-change';
 export { NEW_ADDRESS_PATH, NOTICES_PATH } from './dashboard-paths';

@@ -88,17 +88,19 @@ export const canStop = (mail: AddressMail): boolean => mail.on.length > 0 || mai
 
 /** What mail still goes to one of somebody's addresses, in a sentence or two. */
 export function mailWords(mail: AddressMail): string {
-  const { stopped, on, launch, paused } = mail;
+  const { stopped, on, launch, paused, closed } = mail;
   if (stopped !== null && stopped !== 'unsubscribe') {
     return `Nothing, not even receipts: ${NOTHING_GOES[stopped]}.`;
   }
   const names = on.map((category) => `“${EMAIL_SWITCHES[category].label}”`);
   const words = [
-    on.length === 0
-      ? `${stopped ? 'They unsubscribed' : 'They turned every kind off'}. Only ${SERVICE_MAIL} still go.`
-      : on.length === PREFERENCE_CATEGORIES.length
-        ? 'Everything.'
-        : `Only ${names.join(' and ')}.`,
+    closed
+      ? 'Their account is closed. We only still write about money that isn’t settled yet.'
+      : on.length === 0
+        ? `${stopped ? 'They unsubscribed' : 'They turned every kind off'}. Only ${SERVICE_MAIL} still go.`
+        : on.length === PREFERENCE_CATEGORIES.length
+          ? 'Everything.'
+          : `Only ${names.join(' and ')}.`,
   ];
   if (launch) words.push('The launch email they asked for goes too.');
   if (paused) words.push('They paused tips, recaps and playtest invitations for now.');

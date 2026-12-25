@@ -148,7 +148,10 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
     );
 
   return {
-    /** POST `{ signature, reason }`: approves a draft that passes the validator. */
+    /**
+     * POST `{ signature, reason, read }`: approves a draft in the wording that the founder read
+     * (`read`), which is what the validator checks too.
+     */
     approve: (request: Request, id: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
         const deps = getDeps();
@@ -157,12 +160,18 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
           z.object({
             signature: z.string().trim().regex(SIGNATURE),
             reason: plainText(500),
+            read: z.strictObject({
+              subject: z.string().max(200),
+              preheader: z.string().max(300),
+              body: z.string().max(5000),
+            }),
           }),
         );
         if (!body.ok) return body.response;
+        const { signature, reason, read } = body.value;
         const variant = await getVariant(deps.sql, id);
         if (!variant) return errorResponse(request, 404, 'not_found', 'There is no such variant.');
-        const problems = variantProblems(variant);
+        const problems = variantProblems({ ...variant, ...read });
         if (problems.length > 0) {
           return Response.json(
             {
@@ -176,11 +185,8 @@ export function variantRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
           );
         }
         const result = await run(request, () =>
-          approveVariant(deps.sql, id, {
-            founderId: founder.userId,
-            signature: body.value.signature,
-            reason: body.value.reason,
-            now: now(deps),
+          approveVariant(deps.sql, id, read, {
+            ...{ founderId: founder.userId, signature, reason, now: now(deps) },
           }),
         );
         return result.ok ? json(result.value) : result.response;

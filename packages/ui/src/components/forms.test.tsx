@@ -154,6 +154,20 @@ describe('text fields (design 7.1, 7.2)', () => {
     expect(focusFirstInvalid(document.querySelector('form') as HTMLFormElement)).toBe(true);
     expect(document.activeElement).toBe(screen.getByLabelText('Email'));
   });
+
+  it('moves focus to the first choice of a group that is invalid', () => {
+    render(
+      <form>
+        <RadioGroup legend="Payout method" error="Choose one.">
+          <Radio name="method" value="iban" label="IBAN" />
+          <Radio name="method" value="local" label="Local account" />
+        </RadioGroup>
+        <TextField label="Email" error="Enter your email." />
+      </form>,
+    );
+    expect(focusFirstInvalid(document.querySelector('form') as HTMLFormElement)).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'IBAN' }));
+  });
 });
 
 describe('the 6-digit code (design 7.2)', () => {

@@ -10,6 +10,7 @@ import {
   migrate,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   type AddressMail,
@@ -221,6 +222,7 @@ describe('a lead in words', () => {
       on: ['lead_mail', 'nudges', 'recaps'],
       launch: false,
       paused: false,
+      closed: false,
       ...given,
     });
     const told = (given: Partial<AddressMail>) => [mailWords(mail(given)), canStop(mail(given))];
@@ -237,6 +239,10 @@ describe('a lead in words', () => {
     expect(told({ stopped: 'unsubscribe', on: [], launch: true })).toEqual([
       'They unsubscribed. Only receipts, payout notices and codes they ask for still go. The launch email they asked for goes too.',
       true,
+    ]);
+    expect(told({ on: [], closed: true })).toEqual([
+      'Their account is closed. We only still write about money that isn’t settled yet.',
+      false,
     ]);
     expect(told({ stopped: 'bounce', on: [] })).toEqual([
       'Nothing, not even receipts: an email to it bounced.',
@@ -259,6 +265,7 @@ describe('a history in words', () => {
       NOTICE_TEMPLATE_ID,
       EMAIL_CHANGE_TEMPLATE_ID,
       LINK_FIX_TEMPLATE_ID,
+      RECEIPT_TEMPLATE,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);
     expect(emailName({ templateId: 'lead.e1' })).toBe('E1');

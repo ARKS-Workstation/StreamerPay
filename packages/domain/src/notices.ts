@@ -28,7 +28,8 @@ export interface NoticeDelivery {
   shownAt: Date | null;
 }
 
-const UNREAD_MS = NOTICE_DAYS.unread * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const UNREAD_MS = NOTICE_DAYS.unread * DAY_MS;
 
 /**
  * When a period that begins with a notice begins (Creator Terms 34.8): the day we emailed it. If we
@@ -41,4 +42,30 @@ export function noticeStart(delivery: NoticeDelivery, now: Date): Date | null {
   const latest = new Date((emailedAt ?? createdAt).getTime() + UNREAD_MS);
   if (shownAt && shownAt < latest) return shownAt;
   return latest <= now ? latest : null;
+}
+
+/**
+ * How long before it starts a new version of the Creator Terms is announced: as usual (29.2), longer
+ * for a lower commission rate (29.5), or sooner, since it only helps them or the law asks for it
+ * (29.3).
+ */
+export const TERMS_RULES = ['usual', 'lower_rate', 'better_for_you', 'law'] as const;
+
+export type TermsRule = (typeof TERMS_RULES)[number];
+
+export const TERMS_NOTICE_DAYS: Readonly<Record<TermsRule, number>> = {
+  usual: NOTICE_DAYS.terms,
+  lower_rate: NOTICE_DAYS.lowerRate,
+  better_for_you: 0,
+  law: 0,
+};
+
+/**
+ * The first day, in UTC, that a version announced at `now` can start on (`2027-03-01`). The days of
+ * notice are whole ones, and one more is for the emails to go out in.
+ */
+export function earliestTermsStart(rule: TermsRule, now: Date): string {
+  const days = TERMS_NOTICE_DAYS[rule];
+  const first = new Date(now.getTime() + (days === 0 ? 0 : days + 2) * DAY_MS);
+  return first.toISOString().slice(0, 10);
 }

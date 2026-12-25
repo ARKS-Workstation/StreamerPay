@@ -291,6 +291,13 @@
   align-items: center;
 }
 
+/* What goes to an address, and under it the button that lets more through. */
+.addressFact {
+  display: grid;
+  gap: var(--sp-space-8);
+  justify-items: start;
+}
+
 /* What was just done, focused from code: not a control, so no ring (base.css). */
 .said:focus {
   outline: none;

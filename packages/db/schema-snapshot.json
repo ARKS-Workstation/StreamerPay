@@ -2342,6 +2342,30 @@
       ],
       "triggers": []
     },
+    "terms_announcements": {
+      "columns": [
+        "version text not null",
+        "starts_on date not null",
+        "rule text not null",
+        "subject text not null",
+        "body text not null",
+        "announced_by uuid not null",
+        "announced_at timestamptz not null"
+      ],
+      "constraints": [
+        "terms_announcements_announced_by_fkey: FOREIGN KEY (announced_by) REFERENCES users(id)",
+        "terms_announcements_body_check: CHECK (((body <> ''::text) AND (char_length(body) <= 20000)))",
+        "terms_announcements_check: CHECK (((starts_on - ((announced_at AT TIME ZONE 'UTC'::text))::date) >\nCASE rule\n    WHEN 'usual'::text THEN 30\n    WHEN 'lower_rate'::text THEN 90\n    ELSE '-1'::integer\nEND))",
+        "terms_announcements_pkey: PRIMARY KEY (version)",
+        "terms_announcements_rule_check: CHECK ((rule = ANY (ARRAY['usual'::text, 'lower_rate'::text, 'better_for_you'::text, 'law'::text])))",
+        "terms_announcements_subject_check: CHECK (((subject <> ''::text) AND (subject !~ '[\\r\\n]'::text) AND (char_length(subject) <= 200)))",
+        "terms_announcements_version_check: CHECK ((version ~ '^[A-Za-z0-9_.-]{1,50}$'::text))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX terms_announcements_pkey ON public.terms_announcements USING btree (version)"
+      ],
+      "triggers": []
+    },
     "users": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -2816,6 +2840,7 @@
     "sp_app INSERT support_threads",
     "sp_app INSERT suppressions",
     "sp_app INSERT terms_acceptances",
+    "sp_app INSERT terms_announcements",
     "sp_app INSERT users",
     "sp_app INSERT videos",
     "sp_app INSERT visit_totals",
@@ -2902,6 +2927,7 @@
     "sp_app SELECT support_threads",
     "sp_app SELECT suppressions",
     "sp_app SELECT terms_acceptances",
+    "sp_app SELECT terms_announcements",
     "sp_app SELECT users",
     "sp_app SELECT videos",
     "sp_app SELECT visit_counts",

@@ -20,6 +20,7 @@ import {
   REPLY_DRAFT_JOB,
   REPLY_DRAFT_WINDOW_HOURS,
   reviveDrafts,
+  waitingAnswers,
   type DraftWords,
 } from './answers';
 import { DecisionRefused } from './decision-refused';
@@ -125,12 +126,16 @@ describe('answers to questions (plan 11.3, P22)', () => {
     jobs = [];
     return result.id;
   };
-  const openItem = async (id: string, category: ReplyCategory = 'question') =>
+  const openItem = async (
+    id: string,
+    category: ReplyCategory = 'question',
+    topics: ReplyTopic[] = ['earnings'],
+  ) =>
     (
       await openQueueItem(app, {
         kind: 'reply',
         subject: `inbound_reply:${id}`,
-        evidence: { why: 'They ask a question', category, topics: ['earnings'] },
+        evidence: { why: 'They ask a question', category, topics },
         now: NOW,
       })
     ).id;
@@ -342,6 +347,45 @@ describe('answers to questions (plan 11.3, P22)', () => {
       expect((await start(id)).notes).toEqual([
         'Claude could not be reached, so there’s no draft.',
       ]);
+    });
+  });
+
+  it('wait for a founder in a list, in the order of the queue, with how far the draft is', async () => {
+    // What the tests before left open is no part of this.
+    await db.sql`DELETE FROM founder_queue_items WHERE status = 'open'`;
+    expect(await waitingAnswers(app, 5)).toEqual({ questions: [], total: 0 });
+    const writing = await question();
+    const ready = await question();
+    await finish(ready.id, 'drafted', said());
+    const none = await question();
+    await finish(none.id, 'refused');
+    // Filed as a question by a founder, so nobody said what it is about.
+    const filed = await store((await lead()).email);
+    await app.begin((tx) => questionToFounders(tx, { id: filed, classification: null }, NOW));
+    await app.begin((tx) => askForDraft(tx, queue, filed, { requestId: 'req-2', now: NOW }));
+    // No question, and one that was dealt with.
+    await openItem(await store((await lead()).email), 'other');
+    const done = await question();
+    await decideQueueItem(app, done.item, { founderId: ada, decision: 'done', now: NOW });
+    // The last to come but urgent, and a founder answers a legal matter without a draft.
+    const { email } = await lead();
+    const legal = { email, item: await openItem(await store(email), 'question', ['legal']) };
+
+    const { questions, total } = await waitingAnswers(app, 4);
+    expect(total).toBe(5);
+    expect(questions).toEqual(
+      [
+        { asked: legal, topics: ['legal'], draft: 'none' },
+        { asked: writing, topics: ['earnings'], draft: 'writing' },
+        { asked: ready, topics: ['earnings'], draft: 'ready' },
+        { asked: none, topics: ['earnings'], draft: 'none' },
+      ].map(({ asked, ...how }) => ({
+        ...{ itemId: asked.item, from: asked.email, at: WROTE, ...how },
+      })),
+    );
+    expect((await waitingAnswers(app, 9)).questions[4]).toMatchObject({
+      topics: [],
+      draft: 'writing',
     });
   });
 

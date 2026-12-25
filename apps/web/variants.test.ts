@@ -45,6 +45,17 @@ describe('variant review routes (plan 11.6)', () => {
       headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify(body),
     });
+  /** Approves a variant as it stands, as a founder does who has just read it. */
+  const approve = async (id: string, body: object = { signature: 'Alex', reason: 'Go' }) => {
+    const [read] = await db.sql`
+      SELECT subject_template AS subject, preheader_template AS preheader, body_template AS body
+      FROM message_variants WHERE id = ${id}
+    `;
+    return routes().approve(
+      post(`/console/api/variants/${id}/approve`, { read: { ...read }, ...body }),
+      id,
+    );
+  };
   const get = (path: string, cookie = founderCookie) =>
     new Request(`${ORIGIN}${path}`, { headers: { cookie } });
   const e1 = async () =>
@@ -92,10 +103,7 @@ describe('variant review routes (plan 11.6)', () => {
 
   it('approves the E1 draft, signed with an accented name, into slot 1, audited', async () => {
     const id = await e1();
-    const response = await routes().approve(
-      post(`/console/api/variants/${id}/approve`, { signature: 'Björn', reason: 'Reads well' }),
-      id,
-    );
+    const response = await approve(id, { signature: 'Björn', reason: 'Reads well' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ id, status: 'approved', slot: 1 });
     const [row] = await db.sql<{ signature: string }[]>`
@@ -110,10 +118,7 @@ describe('variant review routes (plan 11.6)', () => {
 
   it('refuses a draft the check finds a figure in, naming it, and refuses a bad signature', async () => {
     const id = await draft('checked', 'Earn 30 a copy.\n\nSecond paragraph.');
-    const refused = await routes().approve(
-      post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Go' }),
-      id,
-    );
+    const refused = await approve(id);
     expect(refused.status).toBe(422);
     expect(await refused.json()).toMatchObject({
       error: {
@@ -126,23 +131,41 @@ describe('variant review routes (plan 11.6)', () => {
       'Earn {{creator_share}} of each sale after sales tax and card fees.\n\nSecond.',
     );
     for (const signature of ['', 'Alex2', '{{name}}']) {
-      const response = await routes().approve(
-        post(`/console/api/variants/${clean}/approve`, { signature, reason: 'Go' }),
-        clean,
-      );
+      const response = await approve(clean, { signature, reason: 'Go' });
       expect({ signature, status: response.status }).toEqual({ signature, status: 400 });
     }
   });
 
+  it('approves what the founder read and the check passed, not what somebody saved since', async () => {
+    const id = await draft('reread', 'First.\n\nSecond.');
+    const read = { subject: 'A subject', preheader: 'A preheader.', body: 'First.\n\nSecond.' };
+    // Saved while the review page was open: it promises a figure, which the check would refuse.
+    await db.sql`
+      UPDATE message_variants SET body_template = 'Earn 5000 a month.\n\nSecond.' WHERE id = ${id}
+    `;
+    const behind = await approve(id, { signature: 'Alex', reason: 'Go', read });
+    expect(behind.status).toBe(409);
+    expect(await behind.json()).toMatchObject({
+      error: {
+        code: 'changed',
+        message: 'Someone changed this draft. Close this and read it again.',
+      },
+    });
+    expect((await approve(id)).status).toBe(422);
+    for (const body of [{ read: undefined }, { read: { ...read, body: 'x'.repeat(5001) } }]) {
+      expect((await approve(id, { signature: 'Alex', reason: 'Go', ...body })).status).toBe(400);
+    }
+    const [row] = await db.sql`SELECT status FROM message_variants WHERE id = ${id}`;
+    expect(row).toEqual({ status: 'draft' });
+  });
+
   it('lets a draft link to any host of ours, and to no other', async () => {
-    const approve = async (step: string, host: string) => {
-      const id = await draft(step, `See https://${host}/join first.\n\nSecond paragraph.`);
-      const body = { signature: 'Alex', reason: 'Go' };
-      return (await routes().approve(post(`/console/api/variants/${id}/approve`, body), id)).status;
-    };
-    expect(await approve('linked_site', 'streamerpay.example')).toBe(200);
-    expect(await approve('linked_second', 'play.example')).toBe(200);
-    expect(await approve('linked_other', 'another.example')).toBe(422);
+    const linked = async (step: string, host: string) =>
+      (await approve(await draft(step, `See https://${host}/join first.\n\nSecond paragraph.`)))
+        .status;
+    expect(await linked('linked_site', 'streamerpay.example')).toBe(200);
+    expect(await linked('linked_second', 'play.example')).toBe(200);
+    expect(await linked('linked_other', 'another.example')).toBe(422);
   });
 
   it('caps a step at three approved, and retiring one frees its slot', async () => {
@@ -154,16 +177,9 @@ describe('variant review routes (plan 11.6)', () => {
       await draft('capped', body),
     ];
     for (const id of ids.slice(0, 3)) {
-      const ok = await routes().approve(
-        post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Go' }),
-        id,
-      );
-      expect(ok.status).toBe(200);
+      expect((await approve(id)).status).toBe(200);
     }
-    const full = await routes().approve(
-      post(`/console/api/variants/${ids[3]}/approve`, { signature: 'Alex', reason: 'Go' }),
-      ids[3] ?? '',
-    );
+    const full = await approve(ids[3] ?? '');
     expect(full.status).toBe(409);
     expect(await full.json()).toMatchObject({
       error: { code: 'full', message: 'Retire one first: at most 3 approved per step.' },
@@ -173,10 +189,7 @@ describe('variant review routes (plan 11.6)', () => {
       ids[0] ?? '',
     );
     expect(await retired.json()).toMatchObject({ status: 'retired' });
-    const again = await routes().approve(
-      post(`/console/api/variants/${ids[3]}/approve`, { signature: 'Alex', reason: 'Go' }),
-      ids[3] ?? '',
-    );
+    const again = await approve(ids[3] ?? '');
     expect(await again.json()).toMatchObject({ status: 'approved', slot: 1 });
   });
 

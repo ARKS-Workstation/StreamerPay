@@ -48,7 +48,8 @@ describe('the harm check', () => {
       VALUES (${of}, 1, ${subject}, 'Your code is inside.', 'First.\n\nSecond.') RETURNING id
     `;
     const id = row?.id ?? '';
-    await approveVariant(app, id, { founderId, signature: 'Ada', reason: 'Reads well' });
+    const read = { subject, preheader: 'Your code is inside.', body: 'First.\n\nSecond.' };
+    await approveVariant(app, id, read, { founderId, signature: 'Ada', reason: 'Reads well' });
     return id;
   };
   /** Emails with a wording: how many, and after how many of them people left or paused. */

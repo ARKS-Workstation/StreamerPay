@@ -265,6 +265,46 @@ function draftNotes(draft: ReplyDraft | null): string[] {
   }
 }
 
+/** A question that waits for a founder's answer. */
+export interface WaitingAnswer {
+  /** Its item in the queue, where the answer is written and sent. */
+  itemId: string;
+  from: string;
+  /** When they wrote. */
+  at: Date;
+  /** What it is about; none when a founder filed it. */
+  topics: string[];
+  /** `none` too when no draft is asked for, as for a legal matter (`wantsDraft`). */
+  draft: 'writing' | 'ready' | 'none';
+}
+
+/** The questions that wait for an answer, in the order of the queue; `total` counts them all. */
+export async function waitingAnswers(
+  sql: Sql,
+  limit: number,
+): Promise<{ questions: WaitingAnswer[]; total: number }> {
+  const rows = await sql<(WaitingAnswer & { total: number })[]>`
+    SELECT q.id AS "itemId", r.sender AS "from", r.received_at AS at,
+           ARRAY(SELECT jsonb_array_elements_text(q.evidence->'topics')) AS topics,
+           CASE d.outcome WHEN 'waiting' THEN 'writing' WHEN 'drafted' THEN 'ready' ELSE 'none' END
+             AS draft,
+           count(*) OVER ()::int AS total
+    FROM founder_queue_items q
+    -- Either 'inbound_reply:<its ID>' or 'inbound_question:<its ID>'.
+    JOIN inbound_replies r ON r.id = split_part(q.subject, ':', 2)::uuid
+    LEFT JOIN reply_drafts d ON d.reply_id = r.id
+    WHERE q.kind = 'reply' AND q.status = 'open' AND q.evidence->>'category' = 'question'
+    ORDER BY q.urgent DESC, q.default_at NULLS LAST, q.created_at, q.id
+    LIMIT ${limit}
+  `;
+  return {
+    questions: rows.map(({ itemId, from, at, topics, draft }) => ({
+      ...{ itemId, from, at, topics, draft },
+    })),
+    total: rows[0]?.total ?? 0,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Answers
 // ---------------------------------------------------------------------------------------------

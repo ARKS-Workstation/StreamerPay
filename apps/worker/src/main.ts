@@ -55,6 +55,7 @@ import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
 import { checkTemplates, messageTemplates } from './templates';
+import { termsNoticesJob } from './terms';
 import { twitchJobs } from './twitch';
 import { variantHarmJob } from './variants';
 import { watchdogJob } from './watchdog';
@@ -182,8 +183,9 @@ await registerJobs(
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,
-    // After the send job, whose queue its messages go to.
+    // After the send job, whose queue their messages go to.
     sequenceTickJob({ sql, queue: mailQueue, alerter }),
+    termsNoticesJob(sql, mailQueue),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
     ...youTubeJobs({
       ...{ env: youTubeEnv, origin, sql, boss, queue: mailQueue, alerter, log },

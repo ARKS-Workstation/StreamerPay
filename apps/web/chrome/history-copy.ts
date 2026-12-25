@@ -5,6 +5,7 @@ import {
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   type HistoryEmail,
@@ -28,6 +29,7 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [NOTICE_TEMPLATE_ID]: 'Notice about their account',
   [EMAIL_CHANGE_TEMPLATE_ID]: 'Link to confirm a new address',
   [LINK_FIX_TEMPLATE_ID]: 'Link missing on a stream or a video',
+  [RECEIPT_TEMPLATE]: 'Receipt',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

@@ -69,7 +69,15 @@ export class LegalDocumentError extends Error {
 }
 
 const SETTINGS = ['document', 'title', 'version', 'status', 'updated', 'summary'] as const;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A version goes into every "I agree" and announcement, so it is one short word. */
+const VERSION = /^[A-Za-z0-9.-]{1,50}$/;
+
+/** A day that there is: February 31 reads like one, and would start in March. */
+function isDay(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
+}
 
 /** Straight quotes as they are typed, curly ones as they are read (design 4.4). */
 export function curly(text: string, before = ''): string {
@@ -170,7 +178,10 @@ export function parseLegalDocument(file: string, source: string): LegalDocument 
   if (status !== 'draft' && status !== 'final') {
     throw new LegalDocumentError(file, 1, 'status is draft or final');
   }
-  if (!DAY.test(updated) || (effective !== null && !DAY.test(effective))) {
+  if (!VERSION.test(settings.get('version') ?? '')) {
+    throw new LegalDocumentError(file, 1, 'a version is letters, digits, dots and hyphens');
+  }
+  if (!isDay(updated) || (effective !== null && !isDay(effective))) {
     throw new LegalDocumentError(file, 1, 'a day is written 2027-01-31');
   }
   if (status === 'final' && effective === null) {
