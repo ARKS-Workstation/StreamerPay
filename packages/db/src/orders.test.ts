@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeAccount } from './closing';
 import { seedOrder, seedStreamer, type SeededStreamer } from './fixtures';
 import { MESSAGE_SEND_JOB, type TransactionalQueue } from './messages';
+import { followOrder } from './order-state';
 import {
   checkoutOrder,
   keepPaymentPage,
@@ -297,6 +298,27 @@ describe('opening an order (plan 6.1 step 3)', () => {
       const { buyerUserId } = await seedOrder(db.sql, { status });
       expect(await open(buyerUserId), status).toMatchObject({ result: 'open' });
     }
+  });
+
+  it('AT-27 sells it again while the money of the first is still on its way back (M2 review)', async () => {
+    const { buyerUserId, orderId } = await seedOrder(db.sql, { at: START });
+    await db.sql`
+      INSERT INTO refunds (order_id, amount_cents, path, status)
+      SELECT id, total_cents, 'self_serve', 'pending' FROM orders WHERE id = ${orderId}
+    `;
+    await app.begin((tx) => followOrder(tx, orderId, START));
+    // This time with the code that they had forgotten (Buyer Terms 6.5).
+    const again = await opened(buyerUserId, { code: BY_LINK });
+    expect(again.snapshot).toMatchObject({ priceCents: WITH_CODE, code: { code: 'MAYA' } });
+    expect(await rows(buyerUserId)).toMatchObject([
+      { id: orderId, status: 'paid', given_back_at: START },
+      { id: again.id, status: 'created', given_back_at: null },
+    ]);
+    // It is the one that the checkout goes on with, and shows.
+    expect(await open(buyerUserId, { code: BY_LINK })).toMatchObject({
+      ...{ result: 'open', order: { id: again.id, attempt: 2 } },
+    });
+    expect(await checkoutOrder(app, buyerUserId, 'horror')).toMatchObject({ id: again.id });
   });
 
   it('AT-25 takes nothing off for a streamer by any code of their own', async () => {

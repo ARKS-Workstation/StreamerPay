@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { REFUND_MESSAGE_MAX, REFUND_PATHS } from '../lib/library-paths';
+import { REFUND_MESSAGE_MAX, REFUND_PATHS, sentBackText } from '../lib/library-paths';
 import type { RefundView } from '../lib/refunds';
 import styles from './library.module.css';
 
@@ -141,11 +141,7 @@ function Said({ view, game, order }: { view: RefundView; game: string; order: st
         </p>
       );
     case 'sent_back':
-      return (
-        <p className="t-body">
-          Your bank sent the refund back to us. We’ve emailed you to ask how else we can pay you.
-        </p>
-      );
+      return <p className="t-body">{sentBackText(view.emailed)}</p>;
     case 'disputed':
       return (
         <p className="t-body">

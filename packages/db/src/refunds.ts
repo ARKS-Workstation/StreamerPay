@@ -290,7 +290,9 @@ export type RefundCause =
 export const refundCause = (sql: postgres.Sql | postgres.TransactionSql) => sql`
   CASE
     WHEN r.path = 'automatic' AND r.reason IN ('fraud_warning', 'account_deleted') THEN r.reason
-    WHEN r.second_payment_id IS NOT NULL THEN 'paid_twice'
+    WHEN r.second_payment_id IS NOT NULL
+      -- Or an order's own sale, once an earlier payment for the game had come to light.
+      OR (r.path = 'automatic' AND r.reason = 'paid_twice') THEN 'paid_twice'
     WHEN r.path IN ('self_serve', 'review', 'auto_approved') THEN 'asked'
     ELSE 'other'
   END

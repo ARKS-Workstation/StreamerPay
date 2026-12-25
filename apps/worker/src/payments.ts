@@ -2,9 +2,11 @@ import {
   expireAbandonedOrders,
   finishStripeEvent,
   followPayment,
+  lostReceipts,
   overdueStripeEvents,
   pagesOfDeleted,
   pendingStripeEvent,
+  sendReceiptAgain,
   STRIPE_EVENT_JOB,
   STRIPE_EVENT_POLICY,
   unpaidPages,
@@ -166,13 +168,16 @@ export interface PaymentSweep {
   unsent: number;
   /** Events handled after their own job had given up on them. */
   events: number;
+  /** Receipts that go out again, since none of the order's could be sent. */
+  receipts: number;
   /** What Stripe gave no answer about; the next run asks again. */
   failed: number;
 }
 
 /**
  * What no webhook told us. A buyer who paid while Stripe could not reach us still gets their game,
- * and an order that nobody paid for stops standing in the way of their next one.
+ * and an order that nobody paid for stops standing in the way of their next one. A receipt that Resend
+ * did not take for hours goes out again.
  */
 export async function sweepPayments(
   deps: PaymentJobDeps,
@@ -183,7 +188,7 @@ export async function sweepPayments(
   const now = clock();
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
   const nothing = { asked: 0, changed: 0, abandoned: 0, settled: 0, waiting: 0, refunded: 0 };
-  const sweep: PaymentSweep = { ...nothing, unsent: 0, events: 0, failed: 0 };
+  const sweep: PaymentSweep = { ...nothing, unsent: 0, events: 0, receipts: 0, failed: 0 };
   /** One that fails must not keep the others waiting. */
   const each = async <T>(items: readonly T[], work: (item: T) => Promise<void>) => {
     for (const item of items) {
@@ -229,6 +234,11 @@ export async function sweepPayments(
   await each(await overdueStripeEvents(sql, ago(GIVEN_UP_AFTER_HOURS * 60), MOST), async (id) => {
     await handleStripeEvent(deps, id, context);
     sweep.events += 1;
+  });
+  await each(await lostReceipts(sql, now, MOST), async (order) => {
+    if (await sendReceiptAgain({ sql, queue: deps.queue, now }, order, requestId)) {
+      sweep.receipts += 1;
+    }
   });
 
   const unsettledLate = await unsettledPayments(sql, ago(UNSETTLED_TOO_LONG_HOURS * 60), 20);

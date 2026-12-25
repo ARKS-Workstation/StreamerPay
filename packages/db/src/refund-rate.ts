@@ -12,16 +12,26 @@ type Fragment = postgres.PendingQuery<postgres.Row[]>;
 
 const DAY_MS = 86_400_000;
 
-/** The recent orders with a code at a moment, and how many of them were refunded in full. */
+/**
+ * The orders with a code at a moment. A payment too many went back by itself (Refund Policy 13.1),
+ * which says nothing about what the streamer sold.
+ */
+const ordersWith = (sql: Sql, code: Fragment, now: Date): Fragment => sql`
+  SELECT o.paid_at, o.status FROM orders o
+  WHERE o.creator_code_id = ${code} AND o.paid_at <= ${now} AND NOT EXISTS (
+    SELECT FROM refunds r WHERE r.order_id = o.id AND r.second_payment_id IS NULL
+      AND r.path = 'automatic' AND r.reason = 'paid_twice'
+  )
+`;
+
+/** The recent ones of them, and how many of those were refunded in full. */
 const recentOrders = (sql: Sql, code: Fragment, now: Date): Fragment => sql`
-  SELECT count(*)::int AS orders, count(*) FILTER (WHERE o.status = 'refunded')::int AS refunded
-  FROM orders o
-  WHERE o.creator_code_id = ${code} AND o.paid_at <= ${now}
-    AND o.paid_at >= least(${new Date(now.getTime() - REFUND_RATE.days * DAY_MS)}, (
-      SELECT past.paid_at FROM orders past
-      WHERE past.creator_code_id = ${code} AND past.paid_at <= ${now}
-      ORDER BY past.paid_at DESC OFFSET ${REFUND_RATE.orders - 1} LIMIT 1
-    ))
+  SELECT count(*)::int AS orders, count(*) FILTER (WHERE status = 'refunded')::int AS refunded
+  FROM (${ordersWith(sql, code, now)}) with_code
+  WHERE paid_at >= least(${new Date(now.getTime() - REFUND_RATE.days * DAY_MS)}, (
+    SELECT paid_at FROM (${ordersWith(sql, code, now)}) past
+    ORDER BY paid_at DESC OFFSET ${REFUND_RATE.orders - 1} LIMIT 1
+  ))
 `;
 
 const tooMany = (sql: Sql): Fragment => sql`

@@ -78,6 +78,30 @@ describe('the share of refunds of a code', () => {
     expect(await alertsOfOneMore()).toBe(1);
   });
 
+  it('a payment too many, which went back by itself, counts neither way', async () => {
+    await sales.like(first, 14);
+    const twice = await sales.like(first, 4, refunded);
+    await sales.sql`
+      INSERT INTO refunds (order_id, amount_cents, path, reason, status)
+      SELECT id, total_cents, 'automatic', 'paid_twice', 'succeeded'
+      FROM orders WHERE id = ANY (${twice}::uuid[])
+    `;
+    expect(await codeRefunds(sales.app, maya.creatorId, sales.now)).toEqual([
+      { code: maya.code, orders: 15, refunded: 0, alertsOff: false },
+    ]);
+    // Of an order that stands, a second payment went back: that one counts like any other.
+    await sales.sql`
+      INSERT INTO second_payments (payment_intent_id, order_id, charge_id, paid_at, total_cents, tax_cents)
+      VALUES ('pi_too_many', ${first.orderId}, 'ch_too_many', ${sales.now}, 2699, 0)
+    `;
+    await sales.sql`
+      INSERT INTO refunds (order_id, second_payment_id, amount_cents, path, reason, status)
+      VALUES (${first.orderId}, 'pi_too_many', 2699, 'automatic', 'paid_twice', 'succeeded')
+    `;
+    expect(await codeRefunds(sales.app, maya.creatorId, sales.now)).toMatchObject([{ orders: 15 }]);
+    expect(await alertsOfOneMore()).toBe(1);
+  });
+
   it('is about one code: another of the same streamer goes on', async () => {
     await sales.like(first, 10);
     await sales.like(first, 10, refunded);

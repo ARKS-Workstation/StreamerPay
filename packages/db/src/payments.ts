@@ -12,6 +12,7 @@ import { openQueueItem } from './founder-queue';
 import { queueMessage, type TransactionalQueue } from './messages';
 import { followDisputes } from './disputes';
 import { followOrder, OPEN, type FollowedOrder, type OrderStatus } from './order-state';
+import { RECEIPT_TEMPLATE } from './receipts';
 import {
   followRefunds,
   readRefund,
@@ -50,8 +51,6 @@ export interface PaymentDeps {
   clock?: () => Date;
 }
 
-/** The template of the receipt, and its message's key is `receipt:<order_id>`. */
-export const RECEIPT_TEMPLATE = 'receipt';
 /** The template that confirms a refund. Its message's key is `refund:<our ID of the refund>`. */
 export const REFUND_TEMPLATE = 'refund';
 /** The template for one that the bank sent back; the key is `refund_failed:<our ID of the refund>`. */
@@ -338,8 +337,8 @@ async function arrive(
 /**
  * Whether the payment that stands was made after this one, of which we only hear now. The one that was
  * made first is the buyer's (Buyer Terms 7.10, Refund Policy 13.1), as long as nothing has come of
- * either but the game itself: a refund, a dispute, a founder's word or a sale that has cleared is about
- * the order that has it, and stays there.
+ * either but the game itself: a refund, a dispute, a founder's stop or a sale that has cleared is about
+ * the order that it happened to. A free copy is no payment, and theirs to keep.
  */
 async function makesWay(
   tx: postgres.TransactionSql,
@@ -350,7 +349,8 @@ async function makesWay(
   if (facts.refunds.length + facts.disputes.length + facts.warnings.length > 0) return false;
   const [untouched] = await tx`
     SELECT FROM orders o JOIN entitlements e ON e.order_id = o.id
-    WHERE o.id = ${later.id} AND o.status = 'paid' AND o.cleared_at IS NULL
+    WHERE o.id = ${later.id} AND o.status = 'paid' AND o.total_cents > 0
+      AND o.cleared_at IS NULL AND o.fraud_warned_at IS NULL
       AND e.status = 'active' AND e.stopped IS NULL
       AND NOT EXISTS (SELECT FROM refunds WHERE order_id = o.id AND second_payment_id IS NULL)
       AND NOT EXISTS (SELECT FROM disputes WHERE order_id = o.id AND second_payment_id IS NULL)

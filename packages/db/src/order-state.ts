@@ -105,17 +105,20 @@ export async function followOrder(
     ...{ open: disputes?.open ?? false, lost: disputes?.lost ?? false },
   });
   const status = should.status ?? order.status;
+  // Its licence belongs to a payment that was made before this one (`takeOver`), and it gets no other.
+  const moved = order.licence === null;
   // What was ended with somebody's account stays so, and so does what a founder ended or paused
   // (Game Licence 14): the money has no say in that.
   const licence =
-    order.stopped === 'ended' || (order.deleted && order.licence === 'revoked')
+    moved || order.stopped === 'ended' || (order.deleted && order.licence === 'revoked')
       ? 'revoked'
       : order.stopped === 'paused' && should.licence === 'active'
         ? 'suspended'
         : should.licence;
   const revives = order.licence === 'revoked' && licence !== 'revoked';
-  // `standingOf` names no status once it is decided that all of the money goes back.
-  const hasPlace = OPEN.has(status) && should.status !== null;
+  // `standingOf` names no status while all of the money is on its way back.
+  const givenBack = should.status === null || status === 'refunded' || moved;
+  const hasPlace = OPEN.has(status) && !givenBack;
 
   const pages: string[] = [];
   if (hasPlace && (revives || order.gaveWay || !OPEN.has(order.status))) {
@@ -129,14 +132,14 @@ export async function followOrder(
     if (newer) await tx`UPDATE orders SET status = 'expired' WHERE id = ${newer.id}`;
     if (newer?.page) pages.push(newer.page);
   }
-  if (status !== order.status || hasPlace === order.gaveWay) {
+  if (status !== order.status || givenBack !== order.gaveWay) {
     await tx`
       UPDATE orders SET status = ${status},
-        given_back_at = CASE WHEN ${!hasPlace} THEN coalesce(given_back_at, ${now}::timestamptz) END
+        given_back_at = CASE WHEN ${givenBack} THEN coalesce(given_back_at, ${now}::timestamptz) END
       WHERE id = ${orderId}
     `;
   }
-  if (licence !== order.licence) {
+  if (!moved && licence !== order.licence) {
     await tx`
       UPDATE entitlements SET status = ${licence},
         revoked_at = CASE WHEN ${licence === 'revoked'} THEN GREATEST(${now}, created_at) END

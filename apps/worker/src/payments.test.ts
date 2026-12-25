@@ -1,13 +1,16 @@
 import {
   expireAbandonedOrders,
+  refundOrder,
   storeStripeEvent,
   syncPayment,
   unpaidPages,
   type PaymentSource,
 } from '@sp/db';
+import { seedStreamer } from '@sp/db/fixtures';
 import { StripeApiError, stripeClient } from '@sp/integrations/stripe';
 import { describe, expect, it } from 'vitest';
 
+import { giveUpMessage } from './messages';
 import { handleStripeEvent, sweepPayments, type PaymentJobDeps } from './payments';
 import { useShop, type ShopOrder } from './test-shop';
 
@@ -462,6 +465,192 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
     expect(new Set(refunds.map((refund) => refund.second_payment_id)).size).toBe(2);
   });
 
+  describe('that was made first, and that we hear of last (Buyer Terms 7.10, M2 review)', () => {
+    /**
+     * Somebody pays on the page of their first order, and 20 seconds later on that of the second. The
+     * event of the second payment comes first.
+     */
+    const lateFirst = async (wanted: Parameters<typeof shop.order>[0] = {}) => {
+      const first = await shop.order(wanted);
+      await shop.sql`UPDATE orders SET status = 'expired' WHERE id = ${first.orderId}`;
+      const second = await shop.order({ ...wanted, buyer: { userId: first.buyerUserId } });
+      const early = shop.standIn.pay(first.checkoutId);
+      shop.later(0, 20 / 3600);
+      const late = shop.standIn.pay(second.checkoutId);
+      const [earlier, later] = shop.news();
+      if (!earlier || !later) throw new Error('two events');
+      expect(await shop.hear(later)).toMatchObject({ orderId: second.orderId, changes: ['paid'] });
+      return { first, second, early, late, hearFirst: () => shop.hear(earlier) };
+    };
+    const copyOf = async ({ orderId }: ShopOrder) => {
+      const [copy] = await shop.sql<{ id: string; status: string }[]>`
+        SELECT id, status FROM entitlements WHERE order_id = ${orderId}
+      `;
+      return copy ?? null;
+    };
+
+    it('stands: the game changes over to it, and the later one goes back by itself', async () => {
+      const maya = await seedStreamer(shop.sql, 'paid_first');
+      const { first, second, late, hearFirst } = await lateFirst({ code: maya.code });
+      const copy = await copyOf(second);
+      await shop.post();
+      shop.outbox.clear();
+      expect(await hearFirst()).toMatchObject({
+        ...{ orderId: first.orderId, changes: ['paid', 'took_over'], refundWaits: null },
+        ...{ attributed: 'credited', sale: 'posted' },
+      });
+      expect(refundsAsked().at(-1)).toMatchObject({
+        params: { payment_intent: late.payment_intent, reason: 'duplicate' },
+      });
+      await shop.hearAll();
+
+      expect(await shop.row(first.orderId)).toMatchObject({
+        ...{ status: 'paid', given_back_at: null, duplicate_of: null },
+      });
+      expect(await shop.row(second.orderId)).toMatchObject({ status: 'refunded' });
+      // The very same licence, with what was installed and played on it by then.
+      expect(copy?.id).toBeTruthy();
+      expect(await copyOf(first)).toEqual({ id: copy?.id, status: 'active' });
+      expect(await copyOf(second)).toBeNull();
+      expect(await shop.refunds(first.orderId)).toEqual([]);
+      expect(await shop.refunds(second.orderId)).toMatchObject([
+        {
+          ...{ path: 'automatic', reason: 'paid_twice', status: 'succeeded' },
+          ...{ amount: '2699', second_payment_id: null },
+        },
+      ]);
+      // One sale is left, and it is the first one's.
+      const earned = async ({ orderId }: ShopOrder) =>
+        (await shop.ledger(orderId))
+          .filter(([, , whose]) => whose === maya.creatorId)
+          .reduce((sum, [, , , cents]) => sum + cents, 0);
+      expect([await earned(first), await earned(second)]).toEqual([762, 0]);
+      // No founder has anything to do.
+      expect(await shop.queueItems()).toEqual([]);
+
+      await shop.post();
+      const mail = shop.outbox.sent.at(-1);
+      expect(shop.outbox.sent.map(({ subject }) => subject)).toEqual([
+        'Your receipt for Horror game',
+        'Your refund for Horror game',
+      ]);
+      const text = (mail?.text ?? '').replace(/\s+/g, ' ');
+      expect(text).toContain(
+        'You had already paid for Horror game, so we refunded the later payment in full.',
+      );
+      expect(text).toContain('You keep the game.');
+      expect(text).toContain(second.orderId);
+
+      // All of it once more, and nothing moves.
+      const before = [await shop.row(first.orderId), await shop.row(second.orderId)];
+      for (const paymentIntentId of [late.payment_intent, before[0]?.stripe_payment_intent_id]) {
+        const ref = { paymentIntentId: String(paymentIntentId) };
+        expect(await syncPayment(shop.deps, ref, 'request')).toMatchObject({ changes: [] });
+      }
+      expect(await copyOf(first)).toEqual({ id: copy?.id, status: 'active' });
+      expect(await shop.refunds(second.orderId)).toHaveLength(1);
+    });
+
+    it('stands also when Stripe does not take the refund at once, which the sweep sends', async () => {
+      const { first, second, hearFirst } = await lateFirst();
+      shop.standIn.fail(500, /refunds/, { retry: false });
+      expect(await hearFirst()).toMatchObject({
+        ...{ changes: ['paid', 'took_over'], refundWaits: expect.any(String) },
+      });
+      expect(await shop.refunds(second.orderId)).toMatchObject([{ status: 'pending' }]);
+      shop.later(0, 0.1);
+      expect(await sweepPayments(shop.deps, shop.context)).toMatchObject({
+        ...{ refunded: 1, unsent: 0, failed: 0 },
+      });
+      await shop.hearAll();
+      expect(await shop.refunds(second.orderId)).toMatchObject([{ status: 'succeeded' }]);
+      expect(await copyOf(first)).toMatchObject({ status: 'active' });
+    });
+
+    it('gives no second game when the bank sends the later one back, whatever comes of the first', async () => {
+      const { first, second, early, hearFirst } = await lateFirst();
+      await hearFirst();
+      await shop.hearAll();
+      const [refund] = await shop.refunds(second.orderId);
+      shop.standIn.failRefund(refund?.stripe_refund_id ?? '');
+      expect(await shop.hearAll()).toMatchObject([{ changes: ['refund_failed'] }, { changes: [] }]);
+      expect(await copyOf(second)).toBeNull();
+      expect((await shop.queueItems()).at(-1)).toMatchObject({
+        ...{ kind: 'failed_refund', evidence: { cause: 'paid_twice' } },
+      });
+      // Now the first goes back as well. A founder still pays the second one back some other way.
+      shop.standIn.refund(early.id);
+      await shop.hearAll();
+      const mails = (await shop.mails(second.orderId)).length;
+      const ref = { checkoutId: second.checkoutId };
+      expect(await syncPayment(shop.deps, ref, 'request')).toMatchObject({ changes: [] });
+      expect(await copyOf(first)).toMatchObject({ status: 'revoked' });
+      expect(await copyOf(second)).toBeNull();
+      expect(await shop.mails(second.orderId)).toHaveLength(mails);
+      // They have no copy, so they can buy one.
+      const again = await shop.order({ buyer: { userId: first.buyerUserId } });
+      shop.standIn.pay(again.checkoutId);
+      expect(await shop.hearAll()).toMatchObject([{ orderId: again.orderId, changes: ['paid'] }]);
+    });
+
+    it('goes back itself once more has come of the other than the game', async () => {
+      const { code } = await seedStreamer(shop.sql, 'paid_second');
+      type Made = Awaited<ReturnType<typeof lateFirst>>;
+      const change = async ({ late }: Made, how: (chargeId: string) => unknown) => {
+        how(late.id);
+        await shop.hearAll();
+      };
+      const cases: Record<string, (made: Made) => Promise<unknown>> = {
+        'a part of it went back': (made) =>
+          change(made, (id) => shop.standIn.refund(id, { amount: 500 })),
+        'it is disputed': (made) => change(made, (id) => shop.standIn.dispute(id)),
+        'a founder paused the copy': ({ second }) => shop.sql`
+          UPDATE entitlements SET status = 'suspended', stopped = 'paused'
+          WHERE order_id = ${second.orderId}
+        `,
+        'its sale has cleared': ({ second }) => shop.sql`
+          UPDATE orders SET cleared_at = ${shop.now} WHERE id = ${second.orderId}
+        `,
+      };
+      for (const [why, happens] of Object.entries(cases)) {
+        const made = await lateFirst({ code });
+        await happens(made);
+        const copy = await copyOf(made.second);
+        expect(await made.hearFirst(), why).toMatchObject({ changes: ['paid_twice'] });
+        expect(await copyOf(made.first), why).toBeNull();
+        expect(await copyOf(made.second), why).toEqual(copy);
+        expect(await shop.row(made.first.orderId), why).toMatchObject({
+          duplicate_of: made.second.orderId,
+        });
+        await shop.hearAll();
+      }
+    });
+
+    it('goes back itself when they have the game for nothing since', async () => {
+      const first = await shop.order();
+      await shop.sql`UPDATE orders SET status = 'expired' WHERE id = ${first.orderId}`;
+      shop.standIn.pay(first.checkoutId);
+      shop.later(0, 0.1);
+      // With a code that takes everything off, as the checkout gives a game away (6.2).
+      const [free] = await shop.sql<{ id: string }[]>`
+        INSERT INTO orders (buyer_user_id, game_id, status, list_price_cents, discount_cents,
+          price_cents, snapshot, tax_cents, total_cents, fee_cents, n_cents, attribution, paid_at)
+        SELECT buyer_user_id, game_id, 'paid', list_price_cents, list_price_cents, 0, snapshot,
+          0, 0, 0, 0, 'free_copy', ${shop.now}
+        FROM orders WHERE id = ${first.orderId} RETURNING id
+      `;
+      const id = free?.id ?? '';
+      await shop.sql`
+        INSERT INTO entitlements (user_id, game_id, kind, order_id)
+        SELECT buyer_user_id, game_id, 'purchase', id FROM orders WHERE id = ${id}
+      `;
+      expect(await shop.hearAll()).toMatchObject([{ changes: ['paid_twice'] }]);
+      expect(await shop.licences(id)).toMatchObject([{ status: 'active' }]);
+      await shop.hearAll();
+      expect(await shop.refunds(first.orderId)).toMatchObject([{ status: 'succeeded' }]);
+    });
+  });
+
   it('counts only while the first stands: a game that was given back can be bought again', async () => {
     const first = await shop.order();
     shop.standIn.refund(shop.standIn.pay(first.checkoutId).id);
@@ -479,6 +668,109 @@ describe('a second payment for the same game (plan 6.4, Refund Policy 13.1)', ()
     expect((await shop.row(order.orderId)).status).toBe('created');
     shop.standIn.expire(later);
     expect(await shop.hearAll()).toMatchObject([{ changes: ['expired'] }]);
+  });
+});
+
+describe('a receipt that could not be sent (Buyer Terms 7.4, M2 review)', () => {
+  const shop = useShop();
+  const sweep = () => sweepPayments(shop.deps, shop.context);
+  const paid = async (wanted: Parameters<typeof shop.order>[0] = {}) => {
+    const order = await shop.order(wanted);
+    shop.standIn.pay(order.checkoutId, { country: 'DE' });
+    await shop.hearAll();
+    return order;
+  };
+  /** Resend was down for as long as the job tries, which then gives the email up. */
+  const giveUp = async ({ orderId }: ShopOrder) => {
+    const [waiting] = await shop.sql<{ id: string }[]>`
+      SELECT id FROM messages
+      WHERE order_id = ${orderId} AND sent_at IS NULL AND cancelled_at IS NULL
+    `;
+    expect(await giveUpMessage(shop.mail, waiting?.id ?? '', new Error('down'))).toBe('given_up');
+  };
+  const keys = async ({ orderId }: ShopOrder) =>
+    (await shop.mails(orderId)).map((mail) => mail.idempotency_key);
+
+  it('goes out again until one has left, and then what they agreed to is confirmed', async () => {
+    const withdrawal = { consentedAt: shop.now, version: '1.0' };
+    const order = await paid({ withdrawal });
+    const confirmed = async () =>
+      (await refundOrder(shop.app, order.orderId, { timeZone: null, now: shop.now }))
+        ?.consentConfirmedAt ?? null;
+    const receipt = `receipt:${order.orderId}`;
+    // While it waits for its turn there is nothing to do.
+    shop.later(0, 1.5);
+    expect(await sweep()).toMatchObject({ receipts: 0 });
+    await giveUp(order);
+    shop.later(0, 0.9);
+    expect(await sweep()).toMatchObject({ receipts: 0 });
+    shop.later(0, 0.2);
+    expect(await sweep()).toMatchObject({ receipts: 1, failed: 0 });
+    expect(await sweep()).toMatchObject({ receipts: 0 });
+    expect(await keys(order)).toEqual([receipt, `${receipt}:2`]);
+
+    // Resend is still down. The next pause is twice as long.
+    await giveUp(order);
+    shop.later(0, 1.9);
+    expect(await sweep()).toMatchObject({ receipts: 0 });
+    shop.later(0, 0.2);
+    expect(await sweep()).toMatchObject({ receipts: 1 });
+    expect(await confirmed()).toBeNull();
+    shop.outbox.clear();
+    expect((await shop.post()).map(({ status }) => status)).toEqual([
+      ...['already_done', 'already_done', 'sent'],
+    ]);
+    expect(shop.outbox.sent).toMatchObject([
+      { to: order.email, idempotencyKey: `${receipt}:3`, subject: 'Your receipt for Horror game' },
+    ]);
+    expect(await confirmed()).toEqual(shop.now);
+    shop.later(3);
+    expect(await sweep()).toMatchObject({ receipts: 0 });
+    expect(await keys(order)).toHaveLength(3);
+  });
+
+  it('goes to nobody whose game went back, who takes no mail, or who has no address any more', async () => {
+    const [back, bounced, emptied] = [await paid(), await paid(), await paid()];
+    for (const order of [back, bounced, emptied]) await giveUp(order);
+    await shop.sql`
+      UPDATE entitlements SET status = 'revoked', revoked_at = GREATEST(now(), created_at)
+      WHERE order_id = ${back.orderId}
+    `;
+    // The second one found out that the address takes nothing.
+    await shop.sql`
+      INSERT INTO messages (recipient, kind, template_id, idempotency_key, order_id, cancelled_at,
+        cancel_reason)
+      VALUES (${bounced.email}, 'service', 'receipt', ${`receipt:${bounced.orderId}:2`},
+        ${bounced.orderId}, ${shop.now}, 'bounce')
+    `;
+    await shop.sql`
+      UPDATE users SET email = NULL, email_normalized = NULL, deleted_at = ${shop.now}
+      WHERE id = ${emptied.buyerUserId}
+    `;
+    shop.later(2);
+    expect(await sweep()).toMatchObject({ receipts: 0, failed: 0 });
+  });
+
+  it('is tried for a month, and once a day at most', async () => {
+    const order = await paid();
+    const pauses: number[] = [];
+    for (let hours = 0; hours <= 31 * 24; hours += 1) {
+      const [waiting] = await shop.sql`
+        SELECT FROM messages WHERE order_id = ${order.orderId} AND cancelled_at IS NULL
+      `;
+      if (waiting) {
+        await giveUp(order);
+        pauses.push(hours);
+      }
+      shop.later(0, 1);
+      await sweep();
+    }
+    const between = pauses.slice(1).map((at, i) => at - (pauses[i] ?? 0));
+    expect(between.slice(0, 7)).toEqual([1, 2, 4, 8, 16, 24, 24]);
+    expect(Math.max(...between)).toBe(24);
+    expect(pauses.at(-1)).toBeGreaterThan(28 * 24);
+    // The founders heard of it once: nothing has changed since.
+    expect(shop.alerts.filter(({ key }) => key === 'message_refused:receipt')).toHaveLength(1);
   });
 });
 
@@ -506,6 +798,7 @@ describe('payments that no webhook told us about', () => {
       refunded: 0,
       unsent: 0,
       events: 0,
+      receipts: 0,
       failed: 0,
     });
     expect(await status(paid)).toBe('paid');

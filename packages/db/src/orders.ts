@@ -19,7 +19,8 @@ import { isOnSale, type StoreGamePage } from './games';
 import { copyOf } from './library';
 import { queueMessage, type TransactionalQueue } from './messages';
 import type { OrderStatus } from './order-state';
-import { RECEIPT_TEMPLATE, type PaymentSource } from './payments';
+import type { PaymentSource } from './payments';
+import { RECEIPT_TEMPLATE } from './receipts';
 import { agreeToTerms } from './terms';
 
 /**

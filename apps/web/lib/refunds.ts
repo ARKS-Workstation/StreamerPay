@@ -19,7 +19,7 @@ import { z } from 'zod';
 
 import { checkoutDeps, type CheckoutDeps } from './checkout';
 import { errorResponse, readJsonBody } from './http';
-import { REFUND_MESSAGE_MAX } from './library-paths';
+import { REFUND_MESSAGE_MAX, sentBackText } from './library-paths';
 import { requestLogger } from './log';
 import { readerDateContext, readerTimeZone } from './reader';
 import { currentSession } from './session';
@@ -56,7 +56,9 @@ export type RefundView =
   | { answer: 'decline'; why: WhyNot; windowDays: number; maxPlay: string }
   | { answer: 'in_review'; noPlaytime: boolean; days: number }
   | { answer: 'approved'; keepsGame: boolean }
-  | { answer: 'refunded' | 'sent_back' | 'disputed' | 'no_order' };
+  /** `emailed` when we have asked them how else to pay. */
+  | { answer: 'sent_back'; emailed: boolean }
+  | { answer: 'refunded' | 'disputed' | 'no_order' };
 
 const dayAndTime = (at: Date, dates: DateContext) =>
   `${formatDate(at, dates)}, ${formatTime(at, dates)}`;
@@ -88,6 +90,8 @@ export function refundView(answer: RefundAnswer | ApprovedRefund, dates: DateCon
       };
     case 'approved':
       return { answer: 'approved', keepsGame: answer.keepsGame };
+    case 'sent_back':
+      return { answer: 'sent_back', emailed: answer.emailed };
     default:
       return { answer: answer.answer };
   }
@@ -107,14 +111,11 @@ export function refundLine(standing: RefundStanding, dates: DateContext): string
         ? 'We still can’t see your playtime, so a person will look at your refund request. We’ll email you when it’s decided.'
         : `Refund requested on ${formatDate(standing.askedAt, dates)}. We’ll email you when it’s decided, usually within ${REFUND_REVIEW_DAYS} days.`;
     case 'sent_back':
-      return SENT_BACK;
+      return sentBackText(standing.emailed);
     case 'over':
       return `${OVER[standing.why](standing)} If the game doesn’t work, you can still ask.`;
   }
 }
-
-const SENT_BACK =
-  'Your bank sent the refund back to us. We’ve emailed you to ask how else we can pay you.';
 
 const OVER: Record<WhyNot, (order: { windowDays: number; maxPlayMinutes: number }) => string> = {
   too_late: ({ windowDays }) => `The ${windowDays} days for a refund are over.`,

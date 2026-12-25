@@ -2,6 +2,7 @@ import { readOrderSnapshot, stageOf, type DisputedPayment, type DisputeRecords }
 import type postgres from 'postgres';
 
 import { minutesIn, playedMinutes } from './play';
+import { receiptSentAt } from './receipts';
 
 /**
  * What our own records say of a payment that a buyer disputes (plan 6.7; Refund Policy 14.4): the
@@ -39,8 +40,7 @@ export async function disputedOrder(sql: Sql, disputeId: string): Promise<Disput
       coalesce(p.tax_cents, o.tax_cents) AS "taxCents",
       coalesce(p.total_cents, o.total_cents) AS "totalCents",
       o.snapshot, o.ip_country AS "ipCountry", o.tax_country AS "taxCountry",
-      (SELECT m.sent_at FROM messages m
-       WHERE m.idempotency_key = 'receipt:' || o.id::text) AS "receiptAt",
+      ${receiptSentAt(sql)} AS "receiptAt",
       (SELECT e.id FROM entitlements e WHERE e.order_id = o.id) AS "copyId"
     FROM disputes d
     JOIN orders o ON o.id = d.order_id

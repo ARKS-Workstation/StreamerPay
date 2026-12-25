@@ -799,7 +799,8 @@ export const QUEUE_KINDS = {
             EXISTS (
               SELECT 1 FROM refunds r JOIN orders o ON o.id = r.order_id
               WHERE o.buyer_user_id = bought.buyer_user_id AND r.id <> request.id
-                AND r.second_payment_id IS NULL AND r.status IN ('pending', 'succeeded')
+                AND r.second_payment_id IS NULL AND r.reason IS DISTINCT FROM 'paid_twice'
+                AND r.status IN ('pending', 'succeeded')
             ) AS refunded,
             bought.fraud_warned_at IS NOT NULL OR EXISTS (
               SELECT 1 FROM founder_queue_items q

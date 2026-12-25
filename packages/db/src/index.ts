@@ -830,7 +830,6 @@ export {
 } from './stripe-events';
 export {
   expireAbandonedOrders,
-  RECEIPT_TEMPLATE,
   REFUND_FAILED_TEMPLATE,
   REFUND_TEMPLATE,
   syncPayment,
@@ -1373,3 +1372,4 @@ export {
   type Recap,
   type RecapAverage,
 } from './recaps';
+export { lostReceipts, RECEIPT_TEMPLATE, sendReceiptAgain, type LostReceipt } from './receipts';
