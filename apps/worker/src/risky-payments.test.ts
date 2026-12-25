@@ -288,7 +288,8 @@ describe('a payment that Radar calls risky (plan 13, P28, Creator Terms 27.2)', 
         holds: [{ reason: 'radar_elevated', cents: 762n }],
       });
       await clear();
-      expect(await money()).toMatchObject({ heldCents: 0n, reservedCents: 762n });
+      // It clears in the same run, and has its boost.
+      expect(await money()).toMatchObject({ heldCents: 0n, reservedCents: 1270n });
       expect(await alerts(maya)).toBe(1);
       await clear();
       expect(await alerts(maya)).toBe(1);

@@ -2,6 +2,7 @@ import { LINK_EVIDENCE } from '@sp/config';
 import type { LinkStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { raiseTier } from './creator-tiers';
 import type { OnMissing } from './missing-links';
 import { cancelQueuedNudge } from './nudges';
 import { referralCounts } from './referrals';
@@ -72,6 +73,8 @@ export async function recordActivation(
     WHERE referred_creator_id = ${creatorId} AND ${referralCounts(tx)}
     ON CONFLICT DO NOTHING
   `;
+  // With a sale that has cleared they are a full streamer now; else the first one makes them one.
+  await raiseTier(tx, creatorId);
   return true;
 }
 

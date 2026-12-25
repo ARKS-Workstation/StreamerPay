@@ -1570,7 +1570,8 @@
         "duplicate_of uuid",
         "attribution_reasons _text",
         "fraud_warned_at timestamptz",
-        "unsettled_since timestamptz"
+        "unsettled_since timestamptz",
+        "cleared_at timestamptz"
       ],
       "constraints": [
         "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
@@ -1583,6 +1584,7 @@
         "orders_check3: CHECK (((status = ANY (ARRAY['created'::text, 'expired'::text, 'failed'::text])) OR ((paid_at IS NOT NULL) AND (total_cents IS NOT NULL) AND (tax_cents IS NOT NULL))))",
         "orders_check4: CHECK (((n_cents IS NULL) OR ((total_cents IS NOT NULL) AND (tax_cents IS NOT NULL) AND (fee_cents IS NOT NULL) AND (n_cents = ((total_cents - tax_cents) - fee_cents)))))",
         "orders_checkout_attempt_check: CHECK ((checkout_attempt >= 1))",
+        "orders_cleared: CHECK (((cleared_at IS NULL) OR (creator_code_id IS NOT NULL)))",
         "orders_code_source_check: CHECK ((code_source = ANY (ARRAY['link'::text, 'typed'::text, 'none'::text])))",
         "orders_creator_code_id_fkey: FOREIGN KEY (creator_code_id) REFERENCES creator_codes(id)",
         "orders_device_hash: CHECK ((device_id ~ '^[0-9a-f]{64}$'::text))",
@@ -1619,6 +1621,7 @@
         "CREATE UNIQUE INDEX orders_stripe_charge_id_key ON public.orders USING btree (stripe_charge_id)",
         "CREATE UNIQUE INDEX orders_stripe_checkout_session_id_key ON public.orders USING btree (stripe_checkout_session_id)",
         "CREATE UNIQUE INDEX orders_stripe_payment_intent_id_key ON public.orders USING btree (stripe_payment_intent_id)",
+        "CREATE INDEX orders_to_clear ON public.orders USING btree (paid_at) WHERE ((attribution = 'credited'::text) AND (cleared_at IS NULL) AND (status = ANY (ARRAY['paid'::text, 'partially_refunded'::text])))",
         "CREATE INDEX orders_unpaid ON public.orders USING btree (created_at) WHERE (status = 'created'::text)",
         "CREATE INDEX orders_unsettled ON public.orders USING btree (unsettled_since) WHERE (unsettled_since IS NOT NULL)"
       ],
@@ -3277,6 +3280,7 @@
     "sp_app UPDATE orders(attribution_reasons)",
     "sp_app UPDATE orders(card_fingerprint)",
     "sp_app UPDATE orders(checkout_attempt)",
+    "sp_app UPDATE orders(cleared_at)",
     "sp_app UPDATE orders(device_id)",
     "sp_app UPDATE orders(duplicate_of)",
     "sp_app UPDATE orders(fee_cents)",

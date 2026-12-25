@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { readOrderSnapshot } from '@sp/domain';
-import { boostTopUp, type AllocationLine, type LedgerAccount } from '@sp/ledger';
 import type { TestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll } from 'vitest';
 
+import { postBoost } from './boost';
 import {
   seedOrder,
   seedStreamer,
@@ -13,7 +12,6 @@ import {
   type SeededOrder,
   type SeededStreamer,
 } from './fixtures';
-import { insertEntryGroup } from './ledger';
 import { settleOrder, type Settlement } from './settlement';
 import { settledCharge, useMigratedDatabase } from './test-helpers';
 
@@ -23,12 +21,6 @@ import { settledCharge, useMigratedDatabase } from './test-helpers';
  */
 
 const DAY = 86_400_000;
-
-/** On whose account each line of a sale is. */
-const ACCOUNT_OF: Record<AllocationLine['line'], LedgerAccount> = {
-  ...{ commission: 'creator', referral: 'referrer', boost: 'creator' },
-  ...{ platform_share: 'platform', publisher_share: 'publisher' },
-};
 
 /** One posting: its key, its kind, and for each line which one, whose, and how many cents. */
 export interface PostedGroup {
@@ -228,43 +220,17 @@ export class Sales {
     return this.settle(order);
   }
 
-  /** The launch boost of a sale (plan 5.3), in the streamer's next free slot. */
+  /** The launch boost of a sale (plan 5.3), in the streamer's next free slot, whatever its date. */
   async boost({ orderId }: SeededOrder): Promise<void> {
-    const sale = await this.sql<
-      { line: AllocationLine['line']; accountId: string | null; cents: string }[]
-    >`
-      SELECT e.line, e.account_id AS "accountId", e.amount_cents AS cents
-      FROM ledger_entries e JOIN ledger_entry_groups g ON g.id = e.entry_group_id
-      WHERE g.order_id = ${orderId} AND g.kind = 'sale' ORDER BY e.position
-    `;
-    const whose = (line: string) => sale.find((one) => one.line === line)?.accountId ?? '';
-    const [order] = await this.sql<{ n: string; snapshot: unknown }[]>`
-      SELECT n_cents AS n, snapshot FROM orders WHERE id = ${orderId}
-    `;
-    const topUp = boostTopUp(
-      BigInt(order?.n ?? 0),
-      sale.map(({ line, cents }) => ({ line, account: ACCOUNT_OF[line], amount: BigInt(cents) })),
-      readOrderSnapshot(order?.snapshot).rates,
-    );
     await this.app.begin(async (tx) => {
-      const { groupId } = await insertEntryGroup(tx, {
-        key: `boost:${orderId}`,
-        kind: 'boost',
-        orderId,
-        lines: topUp.map(({ line, amount }) => ({
-          accountType: line === 'boost' ? 'creator' : 'publisher',
-          accountId: whose(line === 'boost' ? 'commission' : 'publisher_share'),
-          line,
-          amountCents: amount,
-          availableAt: this.now,
-        })),
-      });
-      const creatorId = whose('commission');
-      await tx`
-        INSERT INTO creator_boosts (creator_id, slot, order_id, entry_group_id)
-        SELECT ${creatorId}, count(*) + 1, ${orderId}, ${groupId}
-        FROM creator_boosts WHERE creator_id = ${creatorId}
+      const [next] = await tx<{ creatorId: string; slot: number }[]>`
+        SELECT k.creator_id AS "creatorId", (
+          SELECT count(*)::int + 1 FROM creator_boosts b WHERE b.creator_id = k.creator_id
+        ) AS slot
+        FROM orders o JOIN creator_codes k ON k.id = o.creator_code_id WHERE o.id = ${orderId}
       `;
+      const { creatorId = '', slot = 0 } = next ?? {};
+      await postBoost(tx, { orderId, creatorId, slot, now: this.now });
     });
   }
 

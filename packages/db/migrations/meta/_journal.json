@@ -647,6 +647,13 @@
       "breakpoints": true
     },
     {
+      "idx": 118,
+      "version": "7",
+      "when": 1798018000000,
+      "tag": "0118_cleared_sales",
+      "breakpoints": true
+    },
+    {
       "idx": 170,
       "version": "7",
       "when": 1798070000000,

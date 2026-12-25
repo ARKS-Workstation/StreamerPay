@@ -874,7 +874,7 @@ export {
 export { accountEmail } from './accounts';
 export { copyOf, type Copy } from './library';
 export { unsentRefunds, type AutomaticRefund } from './refunds';
-export { releaseRiskySales } from './clearing';
+export { clearSales, releaseRiskySales, type ClearedSales } from './clearing';
 export type { SaleMove } from './reversals';
 export { followOrder, type FollowedOrder, type OrderStatus } from './order-state';
 export {

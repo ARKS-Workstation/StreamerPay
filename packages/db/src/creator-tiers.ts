@@ -14,6 +14,15 @@ type Platform = 'twitch' | 'youtube';
 
 const DAY = 86_400_000;
 
+/** A sign of fraud about a streamer `c`, or a code of theirs, that no founder found to be nothing. */
+const suspected = (sql: Sql) => sql`EXISTS (
+  SELECT 1 FROM founder_queue_items q
+  WHERE q.kind = 'fraud_flag' AND q.resolution IS DISTINCT FROM 'release'
+    AND (q.subject = 'creator:' || c.id::text OR q.subject IN (
+      SELECT 'code:' || code.id::text FROM creator_codes code WHERE code.creator_id = c.id
+    ))
+)`;
+
 /** The channels to ask the platform about by now, the longest due first. */
 export async function dueTiers(
   sql: Sql,
@@ -66,13 +75,7 @@ export function settleTier(sql: postgres.Sql, look: ChannelLook): Promise<TierVe
         -- On YouTube a notice alone can write the status, so only a live one says something.
         SELECT CASE WHEN l.is_live THEN ${at} WHEN l.platform = 'twitch' THEN l.since END
         FROM live_status l WHERE l.creator_id = c.id AND l.platform = ${platform}
-      ) AS "seenAt", c.status = 'suspended' OR EXISTS (
-        SELECT 1 FROM founder_queue_items q
-        WHERE q.kind = 'fraud_flag' AND q.resolution IS DISTINCT FROM 'release'
-          AND (q.subject = 'creator:' || c.id::text OR q.subject IN (
-            SELECT 'code:' || code.id::text FROM creator_codes code WHERE code.creator_id = c.id
-          ))
-      ) AS fraud
+      ) AS "seenAt", c.status = 'suspended' OR ${suspected(tx)} AS fraud
       FROM creators c WHERE c.id = ${creatorId}
     `;
     const seen = [lastVideoAt, ours?.seenAt].filter((date) => date instanceof Date);
@@ -125,4 +128,24 @@ export async function tiersWaiting(
       AND ch.tier_waiting_since < ${before}
   `;
   return row ?? { waiting: 0, since: null };
+}
+
+/**
+ * Makes a limited streamer a full one, once they are active and a sale of theirs has cleared (plan
+ * 9.2, Creator Terms 5.5), whatever their channel says. Whichever of the two comes second calls this,
+ * in its transaction, which holds the streamer. A sign of fraud is for a founder to settle first.
+ * Whether it did.
+ */
+export async function raiseTier(tx: postgres.TransactionSql, creatorId: string): Promise<boolean> {
+  const raised = await tx`
+    UPDATE creators c SET tier = 'full'
+    WHERE id = ${creatorId} AND tier = 'limited' AND activated_at IS NOT NULL
+      AND status IN ('active', 'paused')
+      AND EXISTS (
+        SELECT 1 FROM funnel_events
+        WHERE subject_id = c.id AND event = 'creator.first_sale_cleared'
+      )
+      AND NOT ${suspected(tx)}
+  `;
+  return raised.count > 0;
 }

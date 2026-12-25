@@ -164,3 +164,4 @@ export {
   type EarlierPayoutMinimums,
 } from './payouts';
 export { OWN_PURCHASE } from './own-purchase';
+export { BOOST_PROMISED_BPS } from './boost';

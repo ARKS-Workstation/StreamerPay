@@ -191,6 +191,8 @@ export const orders = pgTable('orders', {
   fraudWarnedAt: at('fraud_warned_at'),
   /** Since when the ledger lacks something that we know of the order's money (0115). */
   unsettledSince: at('unsettled_since'),
+  /** When a streamer's sale cleared, and was looked at for the launch boost (0118). */
+  clearedAt: at('cleared_at'),
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),
