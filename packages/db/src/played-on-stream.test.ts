@@ -221,13 +221,14 @@ describe('a creator copy that was played', () => {
       expect(await checkStreamLink(sql, { streamId, now: at(60) })).toEqual({
         ...{ working: true, activated: false },
       });
-      // It comes online an hour after the stream.
+      // It comes online an hour after the stream. Two games of ours were played, one after the other.
+      await play(10, 10, { game: 'cozy' });
       await play(20, 30);
       expect(await checkStreamLink(sql, { streamId, now: at(121) })).toEqual({
         ...{ working: true, activated: true },
       });
-      expect(await activeSince()).toEqual(at(30));
-      // What was played says more than what the title names.
+      expect(await activeSince()).toEqual(at(20));
+      // What was played says more than what the title names, and the longest is what it was about.
       const [row] = await db.sql`
         SELECT g.slug AS game, s.evidence FROM streams s JOIN games g ON g.id = s.game_id
         WHERE s.id = ${streamId}
@@ -238,6 +239,7 @@ describe('a creator copy that was played', () => {
           seen: [
             { by: 'name', game: 'szr', at: at(0).toISOString() },
             { by: 'played', game: 'horror', at: at(30).toISOString() },
+            { by: 'played', game: 'cozy', at: at(20).toISOString() },
           ],
         },
       });

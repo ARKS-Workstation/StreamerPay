@@ -454,8 +454,9 @@ export function streamEnded(
     const status = await readStatus(tx, creatorId);
     if (!same(status, known)) return 'changed';
     const late = at <= status.asOf;
-    // The status is about this very stream: of two channels, it does not say which.
-    if (streamId && status.isLive && !late && others.length === 0 && channels === 1) {
+    // The status is about this very stream: of two channels, it does not say which. (An end that
+    // came late, after the next start, leaves no ten minutes in between.)
+    if (streamId && status.isLive && others.length === 0 && channels === 1) {
       const stream = { id: streamId, startedAt: status.since };
       await recordIfPlayed(tx, { creatorId, twitchUserId, stream, endedAt: at });
     }
