@@ -1,15 +1,13 @@
 StreamerPay
 
-You asked to change the bank account your payouts go to, from maya@example.com.
+You asked to change the bank account your payouts go to, from maya@example.com. Open the link in the browser you’re signed in with.
 
 New account: •••• 4821
 
-Country: SE
-
-Confirm https://streamerpay.example/settings/payout/confirm?t=sample
+Confirm https://streamerpay.example/dashboard/settings/payout-details?t=sample-token
 
 The link works for 24 hours.
 
-If this wasn't you, ignore this email.
+If this wasn't you, reply to this email right away.
 
 StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

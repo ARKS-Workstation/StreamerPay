@@ -69,6 +69,7 @@ const WITH_THE_ACCOUNT = [
   'overlay_settings',
   'dashboard_settings',
   'creator_notes',
+  'payout_detail_changes',
 ];
 
 /** The same, from which only `forget_closed_creator` deletes. */
@@ -184,7 +185,12 @@ const unsettled = (sql: Sql, userId: Id, before: Date) => sql`(
     SELECT FROM orders o WHERE o.buyer_user_id = ${userId}
       AND o.status IN ('created', 'paid', 'partially_refunded', 'disputed') AND order_is_open(o.id)
   )
-  OR EXISTS (
+  OR ${isOwed(sql, userId, before)}
+)`;
+
+/** The second half of that: what somebody is owed as a streamer, or may be. */
+const isOwed = (sql: Sql, userId: Id, before: Date) => sql`(
+  EXISTS (
     SELECT FROM creators c
     LEFT JOIN creator_closures x ON x.creator_id = c.id AND x.reopened_at IS NULL
     WHERE c.user_id = ${userId} AND (
@@ -250,6 +256,8 @@ export interface ClosingChoice {
   titles: string[];
   /** Money is on its way to them, or may be: their address stays until it has arrived. */
   waits: boolean;
+  /** They have earned something as a streamer that no payout has paid, or may have. */
+  owed: boolean;
 }
 
 /** The games that are an account's own, by name. */
@@ -271,13 +279,14 @@ export async function closingChoice(
   now: Date,
 ): Promise<ClosingChoice> {
   const id = sql`${userId}::uuid`;
-  const [row] = await sql<{ founder: boolean; titles: string[]; waits: boolean }[]>`
+  type Closing = Pick<ClosingChoice, 'titles' | 'waits' | 'owed'> & { founder: boolean };
+  const [row] = await sql<Closing[]>`
     SELECT ${isFounder(sql, id)} AS founder, ${ownTitles(sql, id)} AS titles,
-           ${unsettled(sql, id, cutOff(now))} AS waits
+           ${unsettled(sql, id, cutOff(now))} AS waits, ${isOwed(sql, id, now)} AS owed
   `;
-  const { founder, titles, waits } = row ?? { founder: false, titles: [], waits: false };
+  const { founder = false, titles = [], waits = false, owed = false } = row ?? {};
   const games = titles.length > 0;
-  return { account: !founder, creator: founder || games, games, titles, waits };
+  return { account: !founder, creator: founder || games, games, titles, waits, owed };
 }
 
 /**

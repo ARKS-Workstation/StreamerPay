@@ -324,6 +324,9 @@ describe('the payout jobs (plan 7.2)', () => {
       expect(mail?.text).toContain('Commission, 3 sales');
       expect(mail?.text).toContain('SP-0031');
       expect(mail?.text).toContain('Your March payout is on its way to your bank.');
+      // Which account it went to, by its end and no more.
+      expect(mail?.text).toContain('to •••• 7466');
+      expect(mail?.text).not.toContain('57466');
       expect(mail?.text).not.toContain('invite');
 
       // T49 has the first payout ask for an invite, and not every month's.

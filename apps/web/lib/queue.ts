@@ -37,6 +37,7 @@ import { webOurHosts } from './env';
 import { errorResponse } from './http';
 import { checkLetter, type LetterProblem } from './letters';
 import { webMessageQueue } from './message-queue';
+import { askPasskey, passkeyAnswer } from './passkey-check';
 import { webSealing } from './sealing';
 
 /**
@@ -124,8 +125,8 @@ export interface DecisionView {
   says: string;
   destructive: boolean;
   reason: 'required' | 'optional';
-  /** Who else reads the reason than whoever reads the audit log. */
-  reasonGoesTo: 'buyer' | null;
+  /** What to write there, and what not. */
+  reasonHelp: string | null;
   choice: {
     label: string;
     options: readonly { value: string; label: string; says: string }[];
@@ -191,7 +192,9 @@ export function queueItemView(
           }.`
         : item.withdrawn
           ? `It no longer decides itself: ${item.withdrawn}. It waits for a founder.`
-          : 'Nothing happens until a founder decides.',
+          : readable && kind.undecided
+            ? kind.undecided(item.evidence)
+            : 'Nothing happens until a founder decides.',
     outcome: outcome
       ? {
           text: `${outcomeText(item, outcome, kinds)} by ${decidedBy(outcome)} on ${format.date(
@@ -216,7 +219,7 @@ export function queueItemView(
               : 'This records your decision and closes the item.',
             destructive: decision.destructive ?? false,
             reason: decision.reason,
-            reasonGoesTo: decision.reasonGoesTo ?? null,
+            reasonHelp: decision.reasonHelp ?? null,
             choice: decision.choice
               ? {
                   label: decision.choice.label,
@@ -448,9 +451,10 @@ export function queueRoutes(
       }, getDeps)(request, {}),
 
     /**
-     * POST `{ decision, choice?, reason?, letter?, read? }`: decides an item once, audited. A
-     * decision that sends an email takes the one the founder looked at last (`seen`), and `sure`
-     * when the check still doubts something in it. `read` is how far the page had got.
+     * POST `{ decision, choice?, reason?, letter?, read?, passkey? }`: decides an item once, audited.
+     * A decision that sends an email takes the one the founder looked at last (`seen`), and `sure`
+     * when the check still doubts something in it. `read` is how far the page had got. One that lets
+     * money go takes the founder's passkey.
      */
     decide: (request: Request, id: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
@@ -465,11 +469,20 @@ export function queueRoutes(
             letter: z
               .strictObject({ ...letterFields, seen: z.string().max(100), sure: z.boolean() })
               .optional(),
+            passkey: passkeyAnswer.optional(),
           }),
         );
         if (!body.ok) return body.response;
-        const { decision, choice, reason, letter: typed, read = null } = body.value;
+        const { decision, choice, reason, letter: typed, read = null, passkey } = body.value;
         try {
+          const item = await getQueueItem(deps.sql, id);
+          const decisions = item ? kinds[item.kind].decisions : {};
+          const does = Object.hasOwn(decisions, decision) ? decisions[decision] : undefined;
+          if (does?.passkey && !item?.outcome) {
+            const change = { action: 'founder_queue.decide', input: { item: id, decision } };
+            const asked = await askPasskey(request, deps, founder, change, passkey, now(deps));
+            if (asked) return asked;
+          }
           let letter: LetterToSend | null = null;
           if (typed) {
             const checked = await readLetter(deps, id, decision, typed, founder.userId, read);

@@ -129,6 +129,28 @@ export async function changeSignIn(
 }
 
 /**
+ * Whether an account has money and no bank details that it could be paid to. Its owner gives those on
+ * its dashboard, which nobody can open any more once their sign-ins belong to another account.
+ */
+async function isStranded(tx: postgres.TransactionSql, creatorId: string): Promise<boolean> {
+  const [row] = await tx<{ stranded: boolean }[]>`
+    SELECT 0 < (
+      SELECT coalesce(sum(e.amount_cents), 0) FROM ledger_entries e
+      WHERE e.account_type = 'creator' AND e.account_id = ${creatorId} AND NOT EXISTS (
+        SELECT FROM payout_items i JOIN payouts p ON p.id = i.payout_id
+        WHERE i.ledger_entry_id = e.id AND i.released_at IS NULL AND p.status = 'paid'
+      )
+    ) AND NOT EXISTS (
+      SELECT FROM payout_profiles d WHERE d.creator_id = ${creatorId} AND d.needs_update_at IS NULL
+        AND NOT EXISTS (
+          SELECT FROM payout_profiles n WHERE n.creator_id = d.creator_id AND n.version > d.version
+        )
+    ) AS stranded
+  `;
+  return row?.stranded ?? false;
+}
+
+/**
  * Closes somebody's second account, so that they go on with one (4.10): the one named `secondId`
  * closes as if they had asked, and the Twitch and Google accounts that opened it open the other from
  * then on, where the channel is proved again as they sign in. What both earned stays theirs: the
@@ -160,6 +182,7 @@ export function closeSecondAccount(
       if (creatorId === secondId) throw new AccountChangeError('no_change');
       const [first, second] = await hold(tx, [creatorId, secondId]);
       if (!first || !second) throw new AccountChangeError('not_found');
+      if (await isStranded(tx, secondId)) throw new AccountChangeError('no_details');
       const { stays: goesOn, closes } = notices({ stays: first.handle, closes: second.handle });
       await closeForStreamer(tx, second, { cause: 'asked', now });
       await tx`

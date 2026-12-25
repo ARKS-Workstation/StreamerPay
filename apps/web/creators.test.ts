@@ -528,7 +528,7 @@ describe('the console’s creators', () => {
       const { onePerson } = await offers();
       expect(onePerson?.title).toBe(`Are @kim_${n} and @maya_${n} one person?`);
       expect(onePerson?.choice?.options.map(({ value }) => value)).toEqual([
-        ...['told', 'bank_account', 'card', 'payout_name', 'device', 'ip'],
+        ...['told', 'bank_account', 'card', 'bank_account_alike', 'payout_name', 'device', 'ip'],
       ]);
       const body = { ...onePerson?.body, shows: 'card', reason: 'One card on both' };
       expect(await change('void-referral', body)).toBe(200);
@@ -772,7 +772,7 @@ describe('an account in words', () => {
         date,
       ),
     ).toBe(
-      'On hold: the account is suspended (since Mar 3, 2027); they changed their bank details (since Mar 4, 2027)',
+      'On hold: the account is suspended (since Mar 3, 2027); their bank details are new (since Mar 4, 2027)',
     );
     const by = { id: 'alex', handle: 'alex', name: 'Alex' };
     const referral = {

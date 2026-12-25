@@ -20,6 +20,9 @@ import { launchWords } from './launch';
 import { E3_LAUNCH_DRAFT, LAUNCH_CODE_DRAFT, LAUNCH_DRAFT } from './launch-drafts';
 import { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
 import { fillSlots, recipientSlotValues, termSlotValues, type SlotValues } from './slots';
+import { addedSignInNotice } from './account-notices';
+import { cameBack } from './account-security';
+import { payoutDetailsConfirmation } from './payout-details';
 import { AnswerEmail } from './templates/answer';
 import { BankDetailsEmail } from './templates/bank-details';
 import { CodeEmail } from './templates/code';
@@ -593,35 +596,47 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     },
     {
       name: 'confirm-bank-change',
-      description: 'Confirm: a bank-detail change confirmation.',
+      description: 'Confirm: new bank details, which count once the link is opened.',
       element: (
         <ConfirmEmail
-          company={SAMPLE_COMPANY}
-          origin={origin}
-          kind="opt-in"
-          subject="Confirm your new bank details"
-          preheader="Your payout account changes once you confirm."
-          request="You asked to change the bank account your payouts go to, from maya@example.com."
-          details={[
-            { label: 'New account', value: '•••• 4821' },
-            { label: 'Country', value: 'SE' },
-          ]}
-          action={{ label: 'Confirm', href: `${origin}/settings/payout/confirm?t=sample` }}
+          {...payoutDetailsConfirmation({
+            company: SAMPLE_COMPANY,
+            origin,
+            email: 'maya@example.com',
+            ending: '4821',
+            ...{ first: false, sameAccount: false },
+            confirmUrl: `${origin}/dashboard/settings/payout-details?t=sample-token`,
+          })}
         />
       ),
     },
     {
-      name: 'confirm-security',
-      description: 'Confirm: a security notice sent to the old address.',
+      name: 'confirm-bank-details',
+      description: 'Confirm: the first bank details, which count with the link or a week later.',
       element: (
         <ConfirmEmail
-          company={SAMPLE_COMPANY}
-          origin={origin}
-          kind="security"
-          subject="Your bank details changed"
-          preheader="Payouts now go to the account below."
-          request="The bank account for your payouts changed on 3 March 2027, from maya@example.com."
-          details={[{ label: 'New account', value: '•••• 4821' }]}
+          {...payoutDetailsConfirmation({
+            company: SAMPLE_COMPANY,
+            origin,
+            email: 'maya@example.com',
+            ending: '4821',
+            ...{ first: true, sameAccount: false },
+            confirmUrl: `${origin}/dashboard/settings/payout-details?t=sample-token`,
+          })}
+        />
+      ),
+    },
+    {
+      name: 'notice-sign-in-added',
+      description: 'Notice: another Google account signed in to the streamer’s account.',
+      element: noticeSample(addedSignInNotice({ provider: 'google', hadAnother: false }), origin),
+    },
+    {
+      name: 'confirm-came-back',
+      description: 'Confirm: a closed account is open again, told to the address it had before.',
+      element: (
+        <ConfirmEmail
+          {...cameBack({ company: SAMPLE_COMPANY, origin, email: 'maya@example.com' })}
         />
       ),
     },
@@ -661,6 +676,7 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           company={SAMPLE_COMPANY}
           origin={origin}
           payout={samplePayout}
+          ending="7466"
           dashboardUrl={`${origin}/dashboard`}
           invite={{ message: sampleInvite(origin) }}
         />
@@ -678,6 +694,7 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
             ...{ amountCents: 8200n, commissionCents: 7200n, sales: 3 },
             ...{ boostCents: 0n, referralCents: 0n, takenBackCents: 1000n },
           }}
+          ending="7466"
           dashboardUrl={`${origin}/dashboard`}
         />
       ),
@@ -694,6 +711,7 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
             ...{ amountCents: 3048n, commissionCents: 3048n, sales: 4 },
             ...{ boostCents: 0n, referralCents: 0n, takenBackCents: 0n },
           }}
+          ending="7466"
           dashboardUrl={`${origin}/dashboard`}
         />
       ),

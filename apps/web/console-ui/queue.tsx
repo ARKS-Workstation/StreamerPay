@@ -17,7 +17,7 @@ import {
 } from 'react';
 
 import type { DecisionView, LetterView, QueueRow } from '../lib/queue';
-import { consoleRequest, LOST_QUESTION } from './console-request';
+import { confirmedRequest } from './passkey-client';
 import {
   hasChanged,
   LetterDialog,
@@ -215,9 +215,10 @@ export function QueueEmpty() {
 
 type Answer = { ok: true } | { ok: false; changed: boolean; message: string };
 
-async function decide(id: string, body: unknown): Promise<Answer> {
-  // Pressed twice, a decision is made once: the second is told that it has been.
-  const answer = await consoleRequest(`/console/api/queue/${id}/decide`, body, LOST_QUESTION);
+async function decide(id: string, body: Readonly<Record<string, unknown>>): Promise<Answer> {
+  // Pressed twice, a decision is made once: the second is told that it has been. One that lets money
+  // go asks for the founder's passkey.
+  const answer = await confirmedRequest(`/console/api/queue/${id}/decide`, body);
   return answer.ok
     ? { ok: true }
     : { ok: false, changed: hasChanged(answer.code), message: answer.message };
@@ -403,11 +404,7 @@ export function QueueDecisions({
           confirmLabel={deciding.label}
           destructive={deciding.destructive}
           reasonOptional={deciding.reason === 'optional'}
-          {...(deciding.reasonGoesTo
-            ? {
-                help: 'The buyer reads this, word for word. It also goes in the audit log, with your name.',
-              }
-            : {})}
+          {...(deciding.reasonHelp ? { help: deciding.reasonHelp } : {})}
           onConfirm={confirm}
         >
           {deciding.choice ? (

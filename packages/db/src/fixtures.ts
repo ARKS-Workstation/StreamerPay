@@ -247,6 +247,42 @@ export async function seedStreamer(
   });
 }
 
+/**
+ * The next version of a creator's payout details, by its marks alone: nobody can open it. For tests of
+ * what comes of a name or an account; `seedPayee` in `test-books.ts` seals real ones.
+ */
+export async function seedPayoutProfile(
+  sql: postgres.Sql | postgres.TransactionSql,
+  creatorId: string,
+  profile: {
+    /** The keyed hash of the account. */
+    account?: string;
+    /** That of its country and end. */
+    end?: string;
+    name?: string;
+    /** The key that both hashes were made with. */
+    keyVersion?: number;
+    createdAt?: Date;
+    /** When it was verified, and its name checked. */
+    checkedAt?: Date | null;
+  } = {},
+): Promise<string> {
+  const unique = () => randomUUID().replaceAll('-', '').repeat(2);
+  const { account = unique(), end = unique(), name = 'Test Payee', keyVersion = 1 } = profile;
+  const { createdAt = new Date(), checkedAt = null } = profile;
+  const [row] = await sql<{ id: string }[]>`
+    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+      key_version, account_hmac, details_hmac, account_end_hmac, hmac_key_version, payout_name,
+      country, verified_at, sanctions_checked_at, created_at)
+    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)},
+      ${Buffer.alloc(32, 5)}, 1, ${account}, ${account}, ${end}, ${keyVersion}, ${name}, 'SE',
+      ${checkedAt}, ${checkedAt}, ${createdAt}
+    FROM payout_profiles WHERE creator_id = ${creatorId}
+    RETURNING id
+  `;
+  return row?.id ?? '';
+}
+
 let payoutPeriod = 0;
 
 /**
@@ -272,14 +308,7 @@ export async function payOut(
     VALUES (${`payer${payoutPeriod}@group.test`}, ${`payer${payoutPeriod}@group.test`}) RETURNING id
   `;
   await sql`INSERT INTO founders (user_id) VALUES (${founder?.id ?? ''})`;
-  const [profile] = await sql<{ id: string }[]>`
-    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version, account_hmac,
-      hmac_key_version, payout_name, country, verified_at, sanctions_checked_at)
-    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1, ${'f'.repeat(64)}, 1,
-      'Test Payee', 'SE', now(), now()
-    FROM payout_profiles WHERE creator_id = ${creatorId}
-    RETURNING id
-  `;
+  const profile = await seedPayoutProfile(sql, creatorId, { checkedAt: new Date() });
   const [batch] = await sql<
     { id: string }[]
   >`INSERT INTO payout_batches (period) VALUES (${period}) RETURNING id`;
@@ -289,7 +318,7 @@ export async function payOut(
     `;
     const [payout] = await tx<{ id: string }[]>`
       INSERT INTO payouts (batch_id, creator_id, payout_profile_id, amount_cents)
-      VALUES (${batch?.id ?? ''}, ${creatorId}, ${profile?.id ?? ''}, ${total?.cents ?? '0'}) RETURNING id
+      VALUES (${batch?.id ?? ''}, ${creatorId}, ${profile}, ${total?.cents ?? '0'}) RETURNING id
     `;
     for (const line of lineIds) {
       await tx`INSERT INTO payout_items (payout_id, ledger_entry_id) VALUES (${payout?.id ?? ''}, ${line})`;

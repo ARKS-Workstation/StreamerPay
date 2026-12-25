@@ -1,9 +1,15 @@
-import { newsMail, noticeMail } from '@sp/db';
+import { CAME_BACK_TEMPLATE_ID, newsMail, noticeMail } from '@sp/db';
 import { emailChangeToken, emailChangeUrl, NOTICES_PATH } from '@sp/domain';
-import { ConfirmEmail, newAddressConfirmation, NoticeEmail, renderEmail } from '@sp/emails';
+import {
+  cameBack,
+  ConfirmEmail,
+  newAddressConfirmation,
+  NoticeEmail,
+  renderEmail,
+} from '@sp/emails';
 import { createElement } from 'react';
 
-import { RenderRefused, type MessageTemplate } from './messages';
+import { RenderRefused, type MessageTemplate, type MessageTemplates } from './messages';
 
 /**
  * A notice about our terms or a creator's account (Creator Terms 34.6): the words that stand on
@@ -52,5 +58,19 @@ export const emailChangeTemplate: MessageTemplate = {
       confirmUrl: emailChangeUrl(origin, emailChangeToken(sealing, message.id)),
     });
     return { subject: props.subject, ...(await renderEmail(createElement(ConfirmEmail, props))) };
+  },
+};
+
+/**
+ * A closed account came back on another address: told to the address before, which its dashboard no
+ * longer belongs to (plan 13). What else its owner has to hear of a sign-in is a notice.
+ */
+export const signInTemplates: MessageTemplates = {
+  [CAME_BACK_TEMPLATE_ID]: {
+    kind: 'security_notice',
+    render: async ({ recipient: email }, { company, origin }) => {
+      const props = cameBack({ company, origin, email });
+      return { subject: props.subject, ...(await renderEmail(createElement(ConfirmEmail, props))) };
+    },
   },
 };

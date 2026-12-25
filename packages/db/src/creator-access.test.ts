@@ -1,4 +1,4 @@
-import type { NoticeText } from '@sp/domain';
+import { generateKeyEntry, parseKeyring, type NoticeText } from '@sp/domain';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -12,9 +12,11 @@ import { createSessionStore } from './sessions';
 import { ChannelTakenError, signInCreator, type PlatformSignIn } from './sign-in';
 import { recipientState, saveEmailPreferences } from './suppressions';
 import { agreeToTerms } from './terms';
+import { books, seedPayee } from './test-books';
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-03-03T09:00:00Z');
+const key = (name: string) => parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, name);
 const later = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
 const notice = (subject: string): NoticeText => ({ kind: 'sign_in', subject, body: `${subject}.` });
 
@@ -237,6 +239,25 @@ describe('who gets at an account', () => {
       expect(await logged(first.creatorId)).toMatchObject([
         { action: 'creator.second_account_close', after: { closed: second.creatorId } },
       ]);
+    });
+
+    it('stays open while it has money that nobody could give a bank account for any more', async () => {
+      const [first, second] = [await signUp(person(`rich${n}`)), await signUp(person(`poor${n}`))];
+      const { creatorId, userId, code } = second;
+      const [sale] = await books(() => db.sql, NOW).enoughSales({
+        ...{ creatorId, userId, code: code ?? '' },
+      });
+      expect(sale?.commission).toBeTruthy();
+      await refused(join(first.creatorId, creatorId), 'no_details');
+      expect(await logged(first.creatorId)).toEqual([]);
+
+      const keys = { sealing: key('SEALING_KEYS'), accounts: key('ACCOUNT_HASH_KEYS') };
+      const profile = await seedPayee(db.sql, keys, creatorId);
+      await db.sql`UPDATE payout_profiles SET needs_update_at = ${NOW} WHERE id = ${profile}`;
+      await refused(join(first.creatorId, creatorId), 'no_details');
+      await seedPayee(db.sql, keys, creatorId);
+      await join(first.creatorId, creatorId);
+      expect(await toldLast(creatorId)).toMatch(/ is closed$/);
     });
 
     it('is two accounts that are open, not one twice', async () => {

@@ -449,7 +449,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       const { userId, creatorId } = await streamer('boss');
       await db.sql`INSERT INTO founders (user_id) VALUES (${userId})`;
       expect(await closingChoice(app, userId, NOW)).toEqual({
-        ...{ account: false, creator: true, games: false, titles: [], waits: false },
+        ...{ account: false, creator: true, games: false, titles: [], waits: false, owed: false },
       });
       expect(await close(userId)).toBe('founder');
       expect(await state(creatorId)).toMatchObject({ status: 'active', gone: false });
@@ -469,7 +469,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       await giveFreeCopies(app, NOW, userId);
       const { copy, installId } = await played(userId);
       expect(await closingChoice(app, userId, NOW)).toEqual({
-        ...{ account: true, creator: true, games: true, waits: false },
+        ...{ account: true, creator: true, games: true, waits: false, owed: false },
         titles: ['Horror game'],
       });
       const sessions = createSessionStore(app, { clock: () => NOW });
@@ -517,7 +517,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       const { userId, creatorId } = await streamer('only_streams');
       await giveFreeCopies(app, NOW, userId);
       expect(await closingChoice(app, userId, NOW)).toEqual({
-        ...{ account: true, creator: false, games: false, titles: [], waits: false },
+        ...{ account: true, creator: false, games: false, titles: [], waits: false, owed: false },
       });
       expect(await close(userId, 'creator')).toBe('account');
       expect(await state(creatorId)).toEqual({ ...GONE, user_id: userId });
@@ -536,7 +536,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       // Paid by the buyer, and not in the ledger yet.
       expect((await closingChoice(app, userId, NOW)).waits).toBe(true);
       const { commission } = await sell(f);
-      expect((await closingChoice(app, userId, NOW)).waits).toBe(true);
+      expect(await closingChoice(app, userId, NOW)).toMatchObject({ waits: true, owed: true });
       expect(await close(userId)).toBe('account');
       expect(await addressAfter(userId, 100)).toBe('waiting_s@example.com');
       await payOut(db.sql, f.creatorId, [commission]);
@@ -592,7 +592,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       });
       await db.sql`UPDATE orders SET status = 'disputed' WHERE id = ${f.orderId}`;
       expect(await closingChoice(app, buyer, NOW)).toEqual({
-        ...{ account: true, creator: true, games: true, waits: true },
+        ...{ account: true, creator: true, games: true, waits: true, owed: false },
         titles: ['Horror game'],
       });
       expect(await close(buyer)).toBe('account');
@@ -855,6 +855,61 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await at(creatorId, day(1))).toMatchObject({ agreed: true });
       expect(await at(creatorId, day(40.5))).toMatchObject({ agreed: false });
       expect(await at(creatorId, day(41))).toMatchObject({ agreed: true });
+    });
+
+    it('is told to the address it had before, when it comes back on another one', async () => {
+      const queue = async () => ({ send: async () => 'job' });
+      const mail = { queue, requestId: 'req_back' };
+      /** Closed with money on its way, so we still know where they were. */
+      const closed = async (seed: string) => {
+        const f = await seedPaidOrder(db.sql, seed);
+        const userId = await owner(f.creatorId);
+        const twitchAccount = { ...twitch(seed), channel: null };
+        await insert('oauth_identities', {
+          ...{ user_id: userId, provider: 'twitch', provider_subject: twitchAccount.subject },
+          scopes: [],
+        });
+        await sell(f);
+        await close(userId);
+        return { ...f, person: { ...twitchAccount, now: day(2) }, email: await address(userId) };
+      };
+      const told = async (creatorId: string) => {
+        const [row] = await db.sql`
+          SELECT a.after, a.actor, m.recipient, m.template_id AS template, m.kind
+          FROM audit_log a LEFT JOIN messages m
+            ON m.creator_id = ${creatorId} AND m.template_id = 'account.came_back'
+          WHERE a.entity = ${`creator:${creatorId}`} AND a.action = 'creator.come_back'
+        `;
+        return row;
+      };
+
+      const moved = await closed('thief');
+      const back = await signInCreator(app, moved.person, mail);
+      expect(back).toMatchObject({ creatorId: moved.creatorId, reopened: true });
+      expect(await told(moved.creatorId)).toEqual({
+        ...{ after: { address: 'other' }, actor: 'system:sign-in' },
+        ...{ recipient: moved.email, template: 'account.came_back', kind: 'service' },
+      });
+      // Signing in once more tells nobody anything.
+      await signInCreator(app, { ...moved.person, now: day(3) }, mail);
+      const [count] = await db.sql`
+        SELECT count(*)::int AS n FROM messages WHERE template_id = 'account.came_back'
+      `;
+      expect(count).toEqual({ n: 1 });
+
+      const same = await closed('owner_back');
+      await signInCreator(app, { ...same.person, email: same.email ?? '' }, mail);
+      expect(await told(same.creatorId)).toMatchObject({
+        ...{ after: { address: 'same' }, recipient: null },
+      });
+
+      // Without money that waits, the address is forgotten with the account.
+      const quiet = await streamer('quiet_back');
+      await close(quiet.userId);
+      await signInCreator(app, { ...quiet.person, email: 'new@stream.test', now: day(1) }, mail);
+      expect(await told(quiet.creatorId)).toMatchObject({
+        ...{ after: { address: 'forgotten' }, recipient: null },
+      });
     });
 
     it('gives the share of a sale by somebody they invited to who earned it, and to nobody twice', async () => {

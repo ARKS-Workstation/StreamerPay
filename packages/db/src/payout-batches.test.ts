@@ -412,6 +412,31 @@ describe('the monthly payout batch (plan 7.2, P8)', () => {
       expect(await heldFor()).toBeNull();
     });
 
+    it('of a draft, how many could be paid by now whom a founder has freed since', async () => {
+      const checked = await ready();
+      await payee(checked.by, { checked: false });
+      const held = await ready();
+      await book.hold({ creatorId: held.by.creatorId }, 'sanctions_match');
+      const twice = await ready();
+      await book.hold({ creatorId: twice.by.creatorId }, 'details_check');
+      await book.hold({ creatorId: twice.by.creatorId }, 'fraud_review');
+      const { batchId } = await draft();
+      const since = async () => (await seen(batchId)).readySince;
+      expect(await since()).toBe(0);
+
+      await db.sql`
+        UPDATE payout_profiles SET verified_at = ${later(1)}, sanctions_checked_at = ${later(1)}
+        WHERE creator_id = ${checked.by.creatorId} AND verified_at IS NULL
+      `;
+      await book.release({ creatorId: held.by.creatorId }, 'sanctions_match', later(1));
+      // Another hold still stands, so a refresh would not take them in.
+      await book.release({ creatorId: twice.by.creatorId }, 'details_check', later(1));
+      expect(await since()).toBe(2);
+      // Whoever could be paid all along, and was not in it for another reason, is not news.
+      await refreshDraft(app, { batchId, founderId, now: later(2) });
+      expect([(await seen(batchId)).payouts.length, await since()]).toEqual([2, 0]);
+    });
+
     it('nothing for a batch that is not there', async () => {
       expect(await payoutBatch(app, randomUUID(), MARCH)).toBeNull();
     });

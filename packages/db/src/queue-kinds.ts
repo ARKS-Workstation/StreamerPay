@@ -32,6 +32,17 @@ import { approveRequest, declineRequest } from './refund-decisions';
 import { refundEvidenceOfCopy } from './refund-evidence';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
 import {
+  clearPayee,
+  endPayeeHold,
+  holdPayee,
+  PAYEE_HOLDS,
+  payeeToCheck,
+  type PayeeHoldItem,
+  type PayeeHoldReason,
+  type PayeeToCheck,
+} from './payee-record';
+import type { WatchedChange } from './payout-details';
+import {
   closeReply,
   getReply,
   labelReply,
@@ -39,6 +50,7 @@ import {
   replyEvidence,
 } from './reply-record';
 import type { FOUNDER_QUEUE_KINDS } from './schema/monitoring';
+import { REFERRAL_MATCHES } from './schema/people';
 import { matchedByNow } from './stripe-balance';
 import { supportAddress } from './support';
 import {
@@ -169,6 +181,8 @@ export interface DecisionContext<E> {
   /** Why, in the founder's words; null when they gave none, or the rule decided. */
   reason: string | null;
   now: Date;
+  /** Opens the item by which a founder ends the hold that this decision places. */
+  openHold: (item: PayeeHoldItem) => Promise<void>;
 }
 
 /** One question a decision asks: a list to pick one answer from. */
@@ -195,8 +209,10 @@ export interface QueueDecision<E> {
   elsewhere?: boolean;
   /** Whether the founder must say why; whatever they say is kept in the audit log. */
   reason: 'required' | 'optional';
-  /** Who else reads it, word for word. The console says so where it is written. */
-  reasonGoesTo?: 'buyer';
+  /** What to write there and what not, or who else reads it: the console says so under the field. */
+  reasonHelp?: string;
+  /** It lets money go, so the founder confirms it with their passkey (design 8.2). */
+  passkey?: boolean;
   choice?: DecisionChoice<E>;
   /**
    * It sends an email that the founder writes: what they start from, read as they open the item.
@@ -259,6 +275,8 @@ interface KindDefinition<E extends object> {
   readUpTo?: (sql: postgres.Sql | postgres.TransactionSql, subjectId: string) => Promise<string>;
   /** Founders are told at once, not at the weekly review. */
   urgent?: (evidence: E) => boolean;
+  /** What happens without a decision, where that is not nothing. */
+  undecided?: (evidence: E) => string;
   rule?: QueueRule<E>;
   decisions: Readonly<Record<string, QueueDecision<E>>>;
   /**
@@ -284,6 +302,7 @@ export interface QueueKind<E = unknown> {
     ((sources: DetailSources, subjectId: string) => Promise<EvidenceSection[]>) | null;
   readonly readUpTo: NonNullable<KindDefinition<object>['readUpTo']> | null;
   readonly urgent: (evidence: unknown) => boolean;
+  readonly undecided: ((evidence: unknown) => string) | null;
   readonly rule: {
     decision: string;
     days: (evidence: unknown) => number | null;
@@ -303,7 +322,7 @@ const NAME = /^[a-z][a-z_]*$/;
 
 /** Checks a definition and makes the kind the queue uses. */
 export function queueKind<E extends object>(definition: KindDefinition<E>): QueueKind<E> {
-  const { rule } = definition;
+  const { rule, undecided } = definition;
   const names = Object.keys(definition.decisions);
   const choices = Object.values(definition.decisions).flatMap(
     (decision) => decision.choice?.options.map((option) => option.value) ?? [],
@@ -326,6 +345,7 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
     detail: definition.detail ?? null,
     readUpTo: definition.readUpTo ?? null,
     urgent: (evidence) => definition.urgent?.(read(evidence)) ?? false,
+    undecided: undecided ? (evidence) => undecided(read(evidence)) : null,
     rule: rule
       ? {
           decision: rule.decision,
@@ -346,7 +366,8 @@ export function queueKind<E extends object>(definition: KindDefinition<E>): Queu
               destructive: decision.destructive ?? false,
               elsewhere: decision.elsewhere ?? false,
               reason: decision.reason,
-              ...(decision.reasonGoesTo ? { reasonGoesTo: decision.reasonGoesTo } : {}),
+              ...(decision.reasonHelp ? { reasonHelp: decision.reasonHelp } : {}),
+              passkey: decision.passkey ?? false,
               ...(choice
                 ? {
                     choice: {
@@ -428,6 +449,7 @@ const REFUND_CAUSE = {
 const IDENTITY_MATCH = {
   bank_account: 'Same bank account',
   card: 'Same card',
+  bank_account_alike: 'Same end of the bank account number',
   payout_name: 'Same payout name',
   device: 'Same device',
   ip: 'Same IP address within 30 days',
@@ -530,6 +552,147 @@ const HARM_WORDS: Readonly<Record<VariantHarm, { title: string; what: string; ro
 /** '5 of 42 (11.9%)' */
 const shareOf = (harm: VariantHarm, results: VariantResults) =>
   `${results[harm]} of ${results.sends} (${Math.round((results[harm] * 1000) / results.sends) / 10}%)`;
+
+/** What each change that a thief may have made reads like to a founder (`new_details`). */
+const WATCHED: Readonly<Record<WatchedChange, { title: string; label: string; text: string }>> = {
+  under_way: {
+    title: 'New bank details while a payout is on its way',
+    label: 'Changed',
+    text: 'A payout that is approved goes to the account that they had before. If somebody else had got in and gave that one, the streamer has just put it right, and the money is on its way to the thief. It goes out unless you take it out of its batch.',
+  },
+  new_address: {
+    title: 'New bank details after a new address',
+    label: 'New address',
+    text: 'The account got another email address before these details. Our emails about them went to the new address.',
+  },
+  new_sign_in: {
+    title: 'New bank details after a new sign-in',
+    label: 'New sign-in',
+    text: 'Another Twitch or Google account signed in before these details, because it has the same email address. Somebody who got into the streamer’s mailbox could do both.',
+  },
+  we_changed: {
+    title: 'New bank details after we changed how they sign in',
+    label: 'We changed it',
+    text: 'One of us changed how they sign in before these details, because somebody asked for that in the streamer’s name. Look at how they proved that it was them.',
+  },
+  came_back: {
+    title: 'New bank details after the account came back',
+    label: 'Came back',
+    text: 'The account was closed. Then somebody came back to it with the same Twitch or Google account, and gave new bank details. Our emails go to the address that the Twitch or Google account had by then. Somebody who got into that account could do all of this.',
+  },
+  shared_account: {
+    title: 'One bank account for several streamers',
+    label: 'Found',
+    text: 'Other streamers gave the very same account. Families and agencies do that, and so does one person with several accounts, or somebody who got into the accounts of others. This alone holds nothing.',
+  },
+};
+
+/** Two streamers with one account hold nothing by themselves (`isShared` in `payout-details.ts`). */
+const holdsNothing = ({ reasons }: { reasons: readonly { why: WatchedChange }[] }): boolean =>
+  reasons.every(({ why }) => why === 'shared_account');
+
+const PLATFORM_NAMES = { twitch: 'Twitch', google: 'Google' } as const;
+
+/** What a founder writes about a person's name or papers is kept for good, so little of it belongs there. */
+const HOW_NOT_WHAT =
+  'Say how you decided, without birth dates, names or document numbers. It’s kept for good.';
+
+/** What each hold that only a founder ends reads like to them (`payee_hold`). */
+const HELD_PAYEE: Readonly<
+  Record<PayeeHoldReason, { title: string; why: string; text: string; ends: string }>
+> = {
+  sanctions_match: {
+    title: 'Payouts held for a sanctions match',
+    why: 'A name that may be on a sanctions list',
+    text: `Ask them for what rules the match out, such as their date and place of birth, and compare it with the list. We promised to be done within ${NOTICE_DAYS.review} days, or to tell them what we still wait for. End the hold once you are sure that they are somebody else.`,
+    ends: 'They are not the person on the list. Every name that they gave counts as checked, unless it has an open item of its own. Their payouts go on with the next batch, unless something else holds them. If this month’s batch is still a draft, refresh it to take them in.',
+  },
+  details_check: {
+    title: 'Payouts held until we know whose bank details they go to',
+    why: 'Bank details that may not be theirs',
+    text: 'Ask the streamer on their channel, not by email, whether they gave these details. If they did not, have them secure their mailbox and their Twitch or Google account first. Then, on their page under Creators, use “Change how they sign in”: give the account the address of a mailbox that only they have, and take their Twitch and Google accounts off in the same step, since the thief’s may be one of them. That signs everybody out. The streamer signs in again with the account that has that address, and gives their own details. Then end the hold.',
+    ends: 'The bank details that count now are the streamer’s own. They need no link in an email any more. Their payouts go on with the next batch, unless something else holds them. If this month’s batch is still a draft, refresh it to take them in.',
+  },
+};
+
+/** Said first where nobody could be told of the details: our email with the link came back. */
+const UNREACHED =
+  'Our email with the link to these first bank details did not arrive, so nothing has told the streamer of them. Their payouts are on hold by themselves.';
+
+/**
+ * What a founder reads of a payee, by some details of theirs or as the streamer: the name, the ones
+ * around it, when the details were given and whether anybody confirmed them, who else gave the same
+ * account, and what holds their payouts.
+ */
+async function payeeSections(sql: postgres.Sql, id: string): Promise<EvidenceSection[]> {
+  const payee = await payeeToCheck(sql, id);
+  if (!payee) return [{ heading: 'The payee', text: 'They have given no bank details yet.' }];
+  const { former, newest, underWay, held, givenAt, countsSince, sharedWith } = payee;
+  const other = (label: string, who: PayeeToCheck['former']) =>
+    who ? [{ label, value: { text: `${who.name}, ${who.country}` } }] : [];
+  return [
+    {
+      heading: 'The payee',
+      rows: [
+        { label: 'Name', value: { text: payee.name } },
+        { label: 'Country', value: { code: payee.country } },
+        { label: 'Streamer', value: { code: payee.handle } },
+        { label: 'Given', value: { at: givenAt.toISOString() } },
+        {
+          label: 'Counts since',
+          value: countsSince
+            ? { at: countsSince.toISOString() }
+            : { text: 'Nobody has opened the link in our email yet' },
+        },
+        ...other('Before', former),
+        ...other('Now', newest),
+      ],
+      ...(newest ? { text: 'They have given other details since. Those count now.' } : {}),
+    },
+    ...(sharedWith.length > 0
+      ? [
+          {
+            heading: 'The same account',
+            rows: sharedWith.map((handle) => ({ label: 'Also given by', value: { code: handle } })),
+          },
+        ]
+      : []),
+    ...(underWay
+      ? [
+          {
+            heading: 'A payout goes to the account before this one',
+            rows: [
+              { label: 'Amount', value: { cents: underWay.cents } },
+              { label: 'Batch', value: { code: underWay.batch } },
+            ],
+            text: 'It was approved with that one. If it was not the streamer’s own, hold their payouts here, and take this one out of the batch under Payouts before our bank has it.',
+          },
+        ]
+      : []),
+    ...held.map(({ reason, since, unreached, placed }) => ({
+      heading: 'Their payouts are on hold',
+      rows: [
+        { label: 'Since', value: { at: since.toISOString() } },
+        { label: 'For', value: { text: HELD_PAYEE[reason].why } },
+        ...placed.flatMap(({ name, why }) => [
+          ...(name ? [{ label: 'The name then', value: { text: name } }] : []),
+          ...(why ? [{ label: 'A founder wrote', value: { text: why } }] : []),
+        ]),
+      ],
+      ...(unreached ? { text: UNREACHED } : {}),
+    })),
+  ];
+}
+
+/** Holds the payouts of whoever the item is about, and opens the item by which that ends. */
+async function holdFor(
+  reason: PayeeHoldReason,
+  { tx, subjectId, founderId, now, openHold }: DecisionContext<unknown>,
+): Promise<undefined> {
+  const actor = `founder:${founderId ?? ''}`;
+  const item = await holdPayee(tx, { profileId: subjectId, reason, actor, now });
+  if (item) await openHold(item);
+}
 
 /** Every kind of item, by the names `founder_queue_items.kind` accepts. */
 export const QUEUE_KINDS = {
@@ -674,7 +837,8 @@ export const QUEUE_KINDS = {
           `The buyer keeps ${e.game} and gets an email with the reason you write here. They can still dispute the ${format.money(e.amount_cents)} with their bank.`,
         destructive: true,
         reason: 'required',
-        reasonGoesTo: 'buyer',
+        reasonHelp:
+          'The buyer reads this, word for word. It also goes in the audit log, with your name.',
         apply: async ({ tx, subjectId, reason, now }) => {
           if (!reason) throw new Error('a refund is declined with a reason');
           await declineRequest(tx, subjectId, reason, now);
@@ -869,6 +1033,163 @@ export const QUEUE_KINDS = {
         says: () =>
           'The address is not on Resend’s list any more, so our emails arrive there again.',
         reason: 'optional',
+      },
+    },
+  }),
+
+  /**
+   * A payee whose name is, or may be, on a sanctions list, or that there is no list to check against (7.4,
+   * Creator Terms 16.5). They are not paid until a founder has looked. Their name is read as the item is
+   * opened, so none stays in the queue.
+   */
+  payee_check: queueKind({
+    label: 'Payee check',
+    subjects: ['payout_profile'],
+    once: true,
+    evidence: z.strictObject({
+      /** The entry of the list; null when there is no list to check against. */
+      listed: evidenceLine().nullable(),
+    }),
+    title: ({ listed }) =>
+      listed ? 'Is this payee the one on the sanctions list?' : 'Check a new payee by hand',
+    detail: ({ sql }, profileId) => payeeSections(sql, profileId),
+    show: ({ listed }) => [
+      listed
+        ? {
+            heading: 'What was found',
+            rows: [{ label: 'On the list', value: { text: listed } }],
+            text: 'Many people share a name. Compare the country, and whatever else the list says of them. If you cannot rule it out, hold their payouts and write to them.',
+          }
+        : {
+            heading: 'What to do',
+            text: 'We have no list of names yet, so look this one up in the sanctions lists that our bank goes by, such as the EU’s, the UK’s and the one of the US Treasury. They are not paid before.',
+          },
+    ],
+    decisions: {
+      clear: {
+        label: 'Clear the payee',
+        done: 'Payee cleared',
+        says: () =>
+          'This name is not on a list, so we can pay to these details under the usual rules. A hold on their payouts stays: it has an item of its own. If this month’s batch is still a draft, refresh it to take them in.',
+        reason: 'optional',
+        reasonHelp: HOW_NOT_WHAT,
+        passkey: true,
+        apply: async ({ tx, subjectId, now }) => {
+          await clearPayee(tx, { profileId: subjectId, now });
+          return undefined;
+        },
+      },
+      hold: {
+        label: 'Hold their payouts',
+        done: 'Held for a sanctions match',
+        says: () =>
+          'Their payouts wait until you end the hold, which has one item here for all their names. They get a notice that says why. Write to them about what you need to clear it up.',
+        destructive: true,
+        reason: 'required',
+        reasonHelp: HOW_NOT_WHAT,
+        apply: (context) => holdFor('sanctions_match', context),
+      },
+    },
+  }),
+
+  /**
+   * New bank details after something that a thief has to do before they can be paid (Creator Terms 16.9),
+   * or that another streamer gave as well: `aboutToWatch` and `isShared` in `payout-details.ts` say what.
+   * The payout waits for 7 days, and a founder has a look meanwhile.
+   */
+  new_details: queueKind({
+    label: 'New bank details',
+    subjects: ['payout_profile'],
+    once: true,
+    evidence: z.strictObject({
+      reasons: z
+        .array(
+          z.strictObject({
+            why: z.enum(Object.keys(WATCHED) as [WatchedChange, ...WatchedChange[]]),
+            at: z.iso.datetime({ offset: true }),
+            provider: z.enum(['twitch', 'google']).nullable(),
+          }),
+        )
+        .min(1),
+    }),
+    title: ({ reasons: [first] }) => (first ? WATCHED[first.why].title : 'New bank details'),
+    urgent: () => true,
+    undecided: (evidence) =>
+      holdsNothing(evidence)
+        ? 'If nobody decides, their payouts go on as usual.'
+        : `If nobody decides, their payouts go on by themselves: ${NOTICE_DAYS.bankChange} days after these details began to count.`,
+    detail: ({ sql }, profileId) => payeeSections(sql, profileId),
+    show: ({ reasons }) => [
+      ...reasons.map(({ why, at, provider }) => ({
+        heading: WATCHED[why].title,
+        rows: [
+          { label: WATCHED[why].label, value: { at } },
+          ...(provider
+            ? [{ label: 'Signed in with', value: { text: PLATFORM_NAMES[provider] } }]
+            : []),
+        ],
+        text: WATCHED[why].text,
+      })),
+      {
+        heading: 'What to do',
+        text: 'Most of the time it was the streamer. If the name is another one than before, or anything else looks odd, ask them on their channel, not by email: a thief may read that.',
+      },
+    ],
+    decisions: {
+      own: {
+        label: 'It was them',
+        done: 'New bank details looked at',
+        says: (evidence) =>
+          holdsNothing(evidence)
+            ? 'Nothing else changes. Their payouts go on as usual.'
+            : `Nothing else changes. Their payouts go on once the ${NOTICE_DAYS.bankChange} days are over.`,
+        reason: 'optional',
+        reasonHelp: HOW_NOT_WHAT,
+      },
+      hold: {
+        label: 'Hold their payouts',
+        done: 'Held until we know whose details these are',
+        says: () =>
+          `Their payouts wait until you end the hold, also after the ${NOTICE_DAYS.bankChange} days. The hold gets an item of its own here, and they get a notice about it.`,
+        destructive: true,
+        reason: 'required',
+        reasonHelp: HOW_NOT_WHAT,
+        apply: (context) => holdFor('details_check', context),
+      },
+    },
+  }),
+
+  /**
+   * Payouts that a founder holds for one of the two above, until a founder ends that. The item stands for
+   * as long as the hold does, so there is always a way out of it (27.4, 27.12).
+   */
+  payee_hold: queueKind({
+    label: 'Payouts on hold',
+    // The reason, and whose payouts: one at a time for both, and ending it ends all of that.
+    subjects: PAYEE_HOLDS,
+    once: false,
+    evidence: z.strictObject({
+      reason: z.enum(PAYEE_HOLDS),
+      /** Our email with the link to their first bank details did not arrive. */
+      unreached: z.boolean(),
+    }),
+    title: ({ reason }) => HELD_PAYEE[reason].title,
+    urgent: ({ unreached }) => unreached,
+    show: ({ reason }) => [{ heading: 'What to do', text: HELD_PAYEE[reason].text }],
+    detail: ({ sql }, subjectId) => payeeSections(sql, subjectId),
+    decisions: {
+      end: {
+        label: 'End the hold',
+        done: 'Hold ended',
+        says: ({ reason }) => HELD_PAYEE[reason].ends,
+        reason: 'required',
+        reasonHelp: HOW_NOT_WHAT,
+        passkey: true,
+        apply: async ({ tx, subjectId, evidence: { reason }, founderId, now }) => {
+          const actor = `founder:${founderId ?? ''}`;
+          await endPayeeHold(tx, { creatorId: subjectId, reason, actor, now });
+          return undefined;
+        },
       },
     },
   }),
@@ -1149,7 +1470,7 @@ export const QUEUE_KINDS = {
     once: false,
     evidence: z.strictObject({
       /** The strongest sign that they are one person. */
-      match: z.enum(['bank_account', 'card', 'payout_name', 'device', 'ip']),
+      match: z.enum(REFERRAL_MATCHES),
       held_cents: z.int().nonnegative(),
       facts,
       /** When we asked the inviter, for a case that waits for their answer. */

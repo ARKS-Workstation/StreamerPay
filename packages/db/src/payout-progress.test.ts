@@ -41,11 +41,12 @@ function world(sql: () => postgres.Sql) {
     { creatorId }: SeededStreamer,
     { checked = true, needsUpdate = false } = {},
   ) => sql()`
-    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-      account_hmac, hmac_key_version, payout_name, country, verified_at, sanctions_checked_at,
-      needs_update_at)
-    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1,
-      ${'f'.repeat(64)}, 1, 'Test Payee', 'SE', ${daysAgo(90)}, ${checked ? daysAgo(90) : null},
+    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+      key_version, account_hmac, details_hmac, account_end_hmac, hmac_key_version, payout_name,
+      country, verified_at, sanctions_checked_at, needs_update_at)
+    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)},
+      ${Buffer.alloc(32, 5)}, 1, ${'f'.repeat(64)}, ${'f'.repeat(64)}, ${'f'.repeat(64)}, 1,
+      'Test Payee', 'SE', ${daysAgo(90)}, ${checked ? daysAgo(90) : null},
       ${needsUpdate ? daysAgo(1) : null}
     FROM payout_profiles WHERE creator_id = ${creatorId}
   `;

@@ -2,6 +2,7 @@ import { NOTICE_DAYS, ourHosts } from '@sp/config';
 import { describe, expect, it } from 'vitest';
 
 import {
+  addedSignInNotice,
   closedNotice,
   disputeHoldEndedNotice,
   flagsClearedNotice,
@@ -58,6 +59,9 @@ const asked: Notice<string>[] = [
   signInNotice({ address: true, forgotten: false }),
   signInNotice({ address: false, forgotten: true }),
   ...[second.stays, second.closes],
+  ...BOTH.flatMap((hadAnother) =>
+    (['twitch', 'google'] as const).map((provider) => addedSignInNotice({ provider, hadAnother })),
+  ),
 ];
 /** Decisions, which say how to object (28). */
 const decided: Notice<string>[] = [
@@ -71,6 +75,24 @@ const decided: Notice<string>[] = [
     closedNotice({ reason, on: march(3), origin }),
   ),
 ];
+
+describe('a Twitch or Google account that got into somebody’s account by its address (13)', () => {
+  it('is named, with what to do if it was not them', () => {
+    const { kind, subject, body } = addedSignInNotice({ provider: 'google', hadAnother: false });
+    expect([kind, subject]).toEqual(['sign_in', 'A Google account signed in to yours']);
+    expect(body).toContain('It can sign in from now on.');
+    expect(body).toContain('If it wasn’t, reply to our email right away.');
+    expect(body).toContain('change the password of your mailbox too');
+    expect(body).not.toContain('another StreamerPay account');
+  });
+
+  it('says how to have back the account that it had itself', () => {
+    const { body } = addedSignInNotice({ provider: 'twitch', hadAnother: true });
+    expect(body).toMatch(/It had another StreamerPay account, which was closed\./);
+    expect(body).toContain('close this one in Settings and sign in with Twitch again');
+    expect(body).not.toContain('It can sign in from now on');
+  });
+});
 
 describe('notices about how a case goes on (Creator Terms 27.12 to 30.10)', () => {
   it('a warning that is settled: nothing changes, and a repeat is not asked about again (27.6)', () => {

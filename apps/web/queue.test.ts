@@ -20,6 +20,7 @@ import {
   type TransactionalQueue,
 } from '@sp/db';
 import { seedRefundRequest } from '@sp/db/fixtures';
+import { books, seedPayee } from '@sp/db/test-books';
 import { generateKeyEntry, parseKeyring } from '@sp/domain';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -34,6 +35,7 @@ import {
   queueRoutes,
   queueRow,
 } from './lib/queue';
+import { SoftPasskey, type AskedPasskey } from './test-fixtures/soft-passkey';
 
 const ORIGIN = 'https://streamerpay.example';
 const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };
@@ -170,11 +172,13 @@ describe('the console’s queue (plan 14.2, P36)', () => {
         says: 'The buyer gets $26.99 back on their card, and Horror leaves their library.',
         destructive: false,
         reason: 'optional',
-        reasonGoesTo: null,
+        reasonHelp: null,
         choice: null,
       }),
       expect.objectContaining({
-        ...{ name: 'decline', destructive: true, reason: 'required', reasonGoesTo: 'buyer' },
+        ...{ name: 'decline', destructive: true, reason: 'required' },
+        reasonHelp:
+          'The buyer reads this, word for word. It also goes in the audit log, with your name.',
       }),
     ]);
 
@@ -336,6 +340,52 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     expect([401, 403]).toContain((await decide(id, { decision: 'approve' }, bo.cookie)).status);
     await db.sql`UPDATE users SET deleted_at = NULL WHERE id = ${bo.userId}`;
     expect((await item(id)).outcome).toBeNull();
+  });
+
+  it('takes the founder’s passkey for a decision that lets money go', async () => {
+    const accounts = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'ACCOUNT_HASH_KEYS');
+    const passkey = await new SoftPasskey(ada.userId, ORIGIN).register(app, now());
+    const toCheck = async () => {
+      const { creatorId } = await books(() => db.sql, now()).streamer();
+      const payee = { name: 'John Doe', checked: false };
+      const profile = await seedPayee(db.sql, { sealing, accounts }, creatorId, payee);
+      const { id } = await openQueueItem(app, {
+        ...{ kind: 'payee_check', subject: `payout_profile:${profile}`, now: now() },
+        evidence: { listed: 'DOE, John Michael' },
+      });
+      return { id, profile };
+    };
+    const checkedAt = async (profile: string) =>
+      (
+        await db.sql`SELECT sanctions_checked_at AS at FROM payout_profiles WHERE id = ${profile}`
+      )[0]?.at as Date | null;
+    const asks = async (id: string) => {
+      const response = await decide(id, { decision: 'clear' });
+      const { error } = (await response.json()) as {
+        error: { code: string; options: AskedPasskey };
+      };
+      expect([response.status, error.code]).toEqual([428, 'passkey_needed']);
+      return error.options;
+    };
+    const [one, two] = [await toCheck(), await toCheck()];
+
+    // A founder's open console is not enough, and what was signed for one payee clears no other.
+    const signed = passkey.answer(await asks(one.id));
+    expect((await decide(two.id, { decision: 'clear', passkey: signed })).status).not.toBe(200);
+    expect(await checkedAt(two.profile)).toBeNull();
+    const confirmed = passkey.answer(await asks(one.id));
+    expect((await decide(one.id, { decision: 'clear', passkey: confirmed })).status).toBe(200);
+    expect(await checkedAt(one.profile)).toEqual(now());
+
+    // Holding money back needs none. Ending that lets it go, and does.
+    const held = await decide(two.id, { decision: 'hold', reason: 'No birth date to compare' });
+    expect(held.status).toBe(200);
+    const { items } = await openQueueItems(app);
+    const hold = items.find(({ kind }) => kind === 'payee_hold');
+    const end = { decision: 'end', reason: 'Born in 1998, and not in 1951' };
+    expect((await decide(hold?.id ?? '', end)).status).toBe(428);
+    // Decided by now, so there is nothing to sign for.
+    expect((await decide(one.id, { decision: 'clear' })).status).toBe(409);
   });
 
   it('asks a decision’s own question, and shows the answer', async () => {

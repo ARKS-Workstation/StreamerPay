@@ -30,6 +30,7 @@ export const SIGN_IN_RETURNS = [
   'new_address',
   'support',
   'ask',
+  'payout_details',
 ] as const;
 export type SignInReturn = (typeof SIGN_IN_RETURNS)[number];
 

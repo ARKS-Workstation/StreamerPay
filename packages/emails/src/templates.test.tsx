@@ -259,7 +259,7 @@ describe('Confirm (design 10.2)', () => {
     const withAction = (await rendered).find((e) => e.name === 'confirm-opt-in');
     expect(withAction?.text).toContain(`The link works for ${CONFIRM_LINK_SECONDS / 3600} hours.`);
     expect(withAction?.text).toContain("If this wasn't you, ignore this email.");
-    const notice = (await rendered).find((e) => e.name === 'confirm-security');
+    const notice = (await rendered).find((e) => e.name === 'confirm-bank-details');
     expect(notice?.text).not.toContain('The link works');
     expect(notice?.html).not.toContain('class="sp-button"');
     expect(notice?.text).toContain("If this wasn't you, reply to this email right away.");

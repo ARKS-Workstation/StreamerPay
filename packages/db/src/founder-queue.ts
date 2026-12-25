@@ -277,6 +277,9 @@ async function decide(
     letter: decision.letter ?? null,
     reason: decision.reason ?? null,
     now: by.at,
+    openHold: async (hold) => {
+      await openQueueItem(tx, { kind: 'payee_hold', ...hold, now: by.at });
+    },
   });
   return {
     before: { status: 'open' },
