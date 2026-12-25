@@ -1,6 +1,8 @@
 import {
   ANSWER_TEMPLATE_ID,
+  BANK_DETAILS_TEMPLATE_ID,
   EMAIL_CHANGE_TEMPLATE_ID,
+  FIRST_SALE_CLEARED_TEMPLATE_ID,
   LAUNCH_TEMPLATE_ID,
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
@@ -22,6 +24,7 @@ import { launchTemplate } from './launch-mail';
 import { e3NewsTemplate, sequenceTemplate, signInReplyTemplate } from './lead-templates';
 import { linkFixTemplate } from './link-fix';
 import type { MessageTemplates } from './messages';
+import { bankDetailsTemplate, firstSaleClearedTemplate } from './money-notices';
 import { notifyConfirmTemplate } from './notify-templates';
 import {
   receiptTemplate,
@@ -41,10 +44,11 @@ import { supportTemplate } from './support-template';
  * a creator's account, and the link to a new address of theirs, with the message gate (M1b.32), the
  * notify-me confirmation with its lists (M1a.31), the email about a missing link with its re-check
  * (M1b.34), the sign-in code with signing in by email (M2.1), "Paid $X" with the payout batches
- * (M2b.8), an answer to a buyer with the support inbox (M2.28), E3 and what creators hear of a playtest
- * with telling people of one (M3a.25), the launch email with putting a game on sale (LG.4), the other
- * nudges, recaps and service messages with theirs. A queued message whose template is not here is
- * cancelled as refused, and the founders are alerted.
+ * (M2b.8), an answer to a buyer with the support inbox (M2.28), the first sale that cleared and the
+ * bank details we need (M2.23), E3 and what creators hear of a playtest with telling people of one
+ * (M3a.25), the launch email with putting a game on sale (LG.4), the other nudges, recaps and service
+ * messages with theirs. A queued message whose template is not here is cancelled as refused, and the
+ * founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
@@ -59,6 +63,8 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SIGN_IN_CODE_TEMPLATE_ID]: signInCodeTemplate,
   [PAYOUT_PAID_TEMPLATE_ID]: payoutPaidTemplate,
   [SUPPORT_TEMPLATE_ID]: supportTemplate,
+  [FIRST_SALE_CLEARED_TEMPLATE_ID]: firstSaleClearedTemplate,
+  [BANK_DETAILS_TEMPLATE_ID]: bankDetailsTemplate,
 };
 
 /** All of them: the ones above, and those that also need a setting of the worker's. */

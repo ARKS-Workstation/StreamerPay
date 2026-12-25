@@ -1166,3 +1166,15 @@ export {
   type ShownBalances,
   type TakenBackBy,
 } from './shown-money';
+export {
+  BANK_DETAILS_TEMPLATE_ID,
+  bankDetailsKey,
+  FIRST_SALE_CLEARED_TEMPLATE_ID,
+  firstClearedSale,
+  firstSaleClearedKey,
+  moneyToNowhere,
+  untoldFirstSales,
+  withoutBankDetails,
+  type FirstClearedSale,
+  type ToTell,
+} from './money-notices';

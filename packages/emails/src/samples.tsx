@@ -20,9 +20,11 @@ import { E3_LAUNCH_DRAFT, LAUNCH_CODE_DRAFT, LAUNCH_DRAFT } from './launch-draft
 import { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
 import { fillSlots, recipientSlotValues, termSlotValues, type SlotValues } from './slots';
 import { AnswerEmail } from './templates/answer';
+import { BankDetailsEmail } from './templates/bank-details';
 import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
 import { FounderDigestEmail } from './templates/digest';
+import { FirstSaleClearedEmail } from './templates/first-sale-cleared';
 import { LaunchEmail } from './templates/launch';
 import { LeadNote } from './templates/lead-note';
 import { linkFixWords } from './templates/link-fix';
@@ -605,6 +607,58 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
             ...{ boostCents: 0n, referralCents: 0n, takenBackCents: 0n },
           }}
           dashboardUrl={`${origin}/dashboard`}
+        />
+      ),
+    },
+    {
+      name: 'first-sale-cleared',
+      description: 'Numbers: the first sale that cleared, with its launch boost and the invite.',
+      element: (
+        <FirstSaleClearedEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          sale={{ game: 'Horror', commissionCents: 762n, boostCents: 508n, cents: 1270n }}
+          bar={{
+            ...{ label: '1 more Horror sale to your payout', cleared: 50, total: 81 },
+            facts: ['2 of 3 different buyers', 'oldest sale turns 30 days on Feb 18, 2027'],
+            ...{ clearedCents: 1270n, pendingCents: 762n, minimumCents: 2500n },
+          }}
+          dashboardUrl={`${origin}/dashboard/money`}
+          invite={{ message: sampleInvite(origin) }}
+        />
+      ),
+    },
+    {
+      name: 'bank-details',
+      description: 'Numbers: money is pending, and we have no bank details to send it to.',
+      element: (
+        <BankDetailsEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          money={{ pendingCents: 762n, clearedCents: 0n }}
+          bar={{
+            ...{ label: '3 more Horror sales to your payout', cleared: 0, total: 30 },
+            facts: ['1 of 3 different buyers', 'oldest sale turns 30 days on Feb 18, 2027'],
+            ...{ clearedCents: 0n, pendingCents: 762n, minimumCents: 2500n },
+          }}
+          detailsUrl={`${origin}/dashboard/settings/payout-details`}
+        />
+      ),
+    },
+    {
+      name: 'bank-details-cleared',
+      description: 'Numbers: the same, once enough has cleared for a payout.',
+      element: (
+        <BankDetailsEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          money={{ pendingCents: 762n, clearedCents: 3810n }}
+          bar={{
+            label: 'You’re set for the Mar 1, 2027 batch once we have your bank details',
+            ...{ facts: [], cleared: 152, total: 182 },
+            ...{ clearedCents: 3810n, pendingCents: 762n, minimumCents: 2500n },
+          }}
+          detailsUrl={`${origin}/dashboard/settings/payout-details`}
         />
       ),
     },

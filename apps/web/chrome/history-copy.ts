@@ -1,7 +1,9 @@
 import { terms } from '@sp/config';
 import {
   ANSWER_TEMPLATE_ID,
+  BANK_DETAILS_TEMPLATE_ID,
   EMAIL_CHANGE_TEMPLATE_ID,
+  FIRST_SALE_CLEARED_TEMPLATE_ID,
   LAUNCH_TEMPLATE_ID,
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
@@ -40,6 +42,8 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [RECEIPT_TEMPLATE]: 'Receipt',
   [SIGN_IN_CODE_TEMPLATE_ID]: 'Sign-in code',
   [PAYOUT_PAID_TEMPLATE_ID]: 'Payout sent',
+  [FIRST_SALE_CLEARED_TEMPLATE_ID]: 'First sale cleared',
+  [BANK_DETAILS_TEMPLATE_ID]: 'Bank details needed',
   [REFUND_TEMPLATE]: 'Refund confirmation',
   [REFUND_FAILED_TEMPLATE]: 'Refund that did not reach them',
   [PLAYTEST_TEMPLATE_IDS.invite]: 'Playtest invitation',

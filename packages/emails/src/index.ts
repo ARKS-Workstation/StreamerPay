@@ -180,3 +180,16 @@ export {
   type Breach,
   type LicenceNotice,
 } from './licence-notices';
+export { EMAIL_BAR_DATES, PayoutBar, type PayoutBarProps } from './payout-bar';
+export {
+  FirstSaleClearedEmail,
+  firstSaleClearedSubject,
+  type ClearedSale,
+  type FirstSaleClearedEmailProps,
+} from './templates/first-sale-cleared';
+export {
+  BANK_DETAILS_SUBJECT,
+  BankDetailsEmail,
+  type BankDetailsEmailProps,
+  type WaitingMoney,
+} from './templates/bank-details';
