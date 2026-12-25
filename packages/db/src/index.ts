@@ -1007,7 +1007,10 @@ export {
   type PlaytestReach,
 } from './playtest-mail';
 export {
+  checkoutOrder,
+  keepPaymentPage,
   openOrder,
+  type CheckoutOrder,
   type OpenedOrder,
   type OpenOrder,
   type OrderDeps,

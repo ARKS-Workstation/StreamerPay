@@ -6,7 +6,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeAccount } from './closing';
 import { seedOrder, seedStreamer, type SeededStreamer } from './fixtures';
 import { MESSAGE_SEND_JOB, type TransactionalQueue } from './messages';
-import { openOrder, type OpenedOrder, type OrderToOpen } from './orders';
+import {
+  checkoutOrder,
+  keepPaymentPage,
+  openOrder,
+  type OpenedOrder,
+  type OrderToOpen,
+} from './orders';
 import { syncPayment, type PaymentSource } from './payments';
 import { atOnce, recordReferralVoid, useMigratedDatabase } from './test-helpers';
 
@@ -479,5 +485,49 @@ describe('opening an order (plan 6.1 step 3)', () => {
     await closeAccount(app, { userId: buyer, scope: 'account', now: START });
     expect(await open(buyer)).toEqual({ result: 'no_account' });
     expect(await rows(buyer)).toEqual([]);
+  });
+
+  it('has the payment page of its latest try, and of no other', async () => {
+    const buyer = await newBuyer();
+    const keep = (attempt: number, checkoutId: string) =>
+      keepPaymentPage(app, { orderId: first.id, attempt, checkoutId });
+    const first = await opened(buyer);
+    // The tab that went on later has the page that counts, whichever of them Stripe answers first.
+    await opened(buyer);
+    expect(await keep(1, 'cs_test_first')).toBe(false);
+    expect(await keep(2, 'cs_test_second')).toBe(true);
+    expect(await keep(2, 'cs_test_third')).toBe(false);
+    expect(await checkoutOrder(app, buyer, 'horror')).toEqual({
+      id: first.id,
+      status: 'created',
+      checkoutId: 'cs_test_second',
+    });
+
+    // Another order took its place while Stripe made the page.
+    const next = await opened(buyer, { code: BY_LINK });
+    expect(await keep(2, 'cs_test_late')).toBe(false);
+    expect(await checkoutOrder(app, buyer, 'horror')).toMatchObject({
+      id: next.id,
+      checkoutId: null,
+    });
+    expect(await checkoutOrder(app, buyer, 'cozy')).toBeNull();
+  });
+
+  it('is shown as the one that is paid, whatever came after it', async () => {
+    const { buyerUserId, orderId } = await seedOrder(db.sql, { at: START });
+    const at = new Date(START.getTime() + 60_000);
+    const later = { buyer: { userId: buyerUserId }, status: 'expired', at } as const;
+    await seedOrder(db.sql, later);
+    expect(await checkoutOrder(app, buyerUserId, 'horror')).toMatchObject({
+      id: orderId,
+      status: 'paid',
+    });
+    // Without a paid one, it is their latest.
+    const other = await seedOrder(db.sql, { status: 'refunded', at: START });
+    const last = await seedOrder(db.sql, { ...later, buyer: { userId: other.buyerUserId } });
+    expect(await checkoutOrder(app, other.buyerUserId, 'horror')).toMatchObject({
+      id: last.orderId,
+      status: 'expired',
+    });
   });
 });

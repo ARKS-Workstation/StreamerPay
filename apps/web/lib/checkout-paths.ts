@@ -4,3 +4,7 @@ import { checkoutPath } from '@sp/domain';
 
 /** Where the summary is posted. */
 export const payPath = (slug: string): string => `${checkoutPath(slug)}/pay`;
+/** Our page that leads on to Stripe's. */
+export const toPaymentPath = (slug: string): string => `${checkoutPath(slug)}/go`;
+/** Where Stripe sends a buyer who has paid. */
+export const thankYouPath = (slug: string): string => `${checkoutPath(slug)}/thank-you`;

@@ -7,9 +7,10 @@ import { notFound, redirect } from 'next/navigation';
 import { Checkout, CHECKOUT_STEPS, priceToPay } from '../../../../checkout-ui/checkout';
 import { NotOpen } from '../../../../checkout-ui/not-open';
 import { Owned } from '../../../../checkout-ui/owned';
+import { NOTICE } from '../../../../checkout-ui/problems';
 import { Summary } from '../../../../checkout-ui/summary';
-import { earlierTry, seenNow, summaryTexts } from '../../../../lib/checkout';
-import { payPath } from '../../../../lib/checkout-paths';
+import { earlierTry, seenNow, summaryTexts, whyBack } from '../../../../lib/checkout';
+import { payPath, thankYouPath } from '../../../../lib/checkout-paths';
 import { heldCode } from '../../../../lib/creator-code';
 import { hidePrivate } from '../../../../lib/dashboard-viewer';
 import { webSql } from '../../../../lib/db';
@@ -85,6 +86,9 @@ export default async function CheckoutRoute({
       </Checkout>
     );
   }
+  const { back, notice, ...tried } = earlierTry(query);
+  const why = back ? await whyBack(from, session.userId, game.slug) : null;
+  if (why === 'paid') redirect(thankYouPath(game.slug));
   return (
     <Checkout
       game={game}
@@ -97,7 +101,8 @@ export default async function CheckoutRoute({
         action={payPath(game.slug)}
         seen={seenNow(order.price.cents, order.code?.code ?? null)}
         texts={summaryTexts()}
-        {...earlierTry(query)}
+        notice={why ? NOTICE[why] : notice}
+        {...tried}
       />
     </Checkout>
   );

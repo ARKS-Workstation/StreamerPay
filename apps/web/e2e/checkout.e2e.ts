@@ -4,15 +4,15 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { seedOrder } from '@sp/db/fixtures';
 
 import { expectNoAxeViolations } from './support/axe';
-import { signedIn, withAdmin } from './support/db';
+import { e2eState, signedIn, withAdmin } from './support/db';
 import { askForCode, codeFor, onOwnNetwork } from './support/email-code';
 import { openUntil, whileOnSale } from './support/game';
 import { press } from './support/press';
 import { CHANGES_GAMES } from './support/tags';
 
 /**
- * The checkout of somebody who is signed in (plan 6.1 steps 3 and 4, design 7.2 Checkout steps), on
- * the real server and database.
+ * From the summary to Stripe's payment page and back (plan 6.1 steps 3 to 6, design 7.2 Checkout
+ * steps), on the real server and database, with the stand-in for Stripe and its own payment page.
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -62,16 +62,14 @@ const ordersOf = (userId: string) =>
     `,
   );
 
-/** There is no page to pay on yet: the order waits, and the summary says that nothing was charged. */
-const noPaymentPage = async (page: Page) => {
-  await expect(notice(page)).toHaveText(
-    'We couldn’t open the payment page. Nothing was charged. Try again in a minute.',
-  );
-  await expect(heading(page)).toHaveText('Check your order');
+/** Whether the page is the stand-in's, where a buyer would pay at Stripe. */
+const onPaymentPage = async (page: Page) => {
+  await page.waitForURL(`${e2eState().stripeOrigin}/c/pay/**`);
+  await expect(heading(page)).toHaveText('Pay');
 };
 
 test.describe('the last step before the payment', { tag: CHANGES_GAMES }, () => {
-  test('a new buyer goes from a streamer’s link to the last step, by keyboard alone', async ({
+  test('a new buyer goes from a streamer’s link to the payment page, by keyboard alone', async ({
     browser,
   }) => {
     const context = await browser.newContext({ viewport: DESKTOP });
@@ -112,10 +110,13 @@ test.describe('the last step before the payment', { tag: CHANGES_GAMES }, () => 
       await expect(lives(page, ELSEWHERE)).toBeChecked();
       await expect(question).not.toHaveAccessibleDescription(/Choose one/);
       await goOn(page).press('Enter');
-      await noPaymentPage(page);
-      await expect(notice(page)).toBeFocused();
-      await expect(lives(page, ELSEWHERE)).toBeChecked();
-      await expectNoAxeViolations(page);
+      await onPaymentPage(page);
+      await expect(page.locator('main')).toContainText('$26.99');
+      await expect(page.locator('main')).toContainText(email);
+      // Back from there leads to the summary, not to the page in between, and its button works.
+      await page.goBack();
+      await expect(heading(page)).toHaveText('Check your order');
+      await expect(goOn(page)).not.toHaveAttribute('aria-busy', 'true');
     });
     await context.close();
   });
@@ -149,15 +150,51 @@ test.describe('the last step before the payment', { tag: CHANGES_GAMES }, () => 
       await expect(box(page)).toBeChecked();
       await expect(box(page)).not.toHaveAttribute('aria-invalid', 'true');
       await goOn(page).click();
-      await noPaymentPage(page);
+      await onPaymentPage(page);
       expect(await ordersOf(id)).toMatchObject([
         { status: 'created', price: '2999', withdrawal: { version: '0.1.0-draft' } },
       ]);
       expect((await ordersOf(id))[0]?.consent).toBeInstanceOf(Date);
 
-      // They are not asked again where they live, but for the box.
+      // Back without having paid, they are not asked again where they live, but for the box.
+      await button(page, 'Back').click();
+      await expect(heading(page)).toHaveText('Check your order');
+      await expect(notice(page)).toHaveCount(0);
       await expect(lives(page, EU_UK)).toBeChecked();
       await expect(box(page)).not.toBeChecked();
+    });
+    await context.close();
+  });
+
+  test('a card that is refused, and time that runs out, are said on the way back', async ({
+    browser,
+  }) => {
+    const { id, context, page } = await newBuyer(browser);
+    await whileOnSale('horror', async () => {
+      await openUntil(page, () => page.goto('/checkout/horror'), SUMMARY);
+      await lives(page, ELSEWHERE).check();
+      await press(goOn(page));
+      await onPaymentPage(page);
+      await button(page, 'Pay with a card that is declined').click();
+      await button(page, 'Back').click();
+      await expect(notice(page)).toHaveText(
+        'Your payment didn’t go through. Nothing was charged. Try another card.',
+      );
+      await expect(notice(page)).toBeFocused();
+      await expect(lives(page, ELSEWHERE)).toBeChecked();
+      await expectNoAxeViolations(page);
+
+      // "Start again" is the same button: signed in, with everything they said.
+      await withAdmin(
+        (sql) => sql`UPDATE orders SET status = 'expired' WHERE buyer_user_id = ${id}`,
+      );
+      await page.reload();
+      await expect(notice(page)).toHaveText(
+        'Checkout timed out. Nothing was charged. Start again.',
+      );
+      await press(goOn(page));
+      await onPaymentPage(page);
+      expect((await ordersOf(id)).map(({ status }) => status)).toEqual(['expired', 'created']);
     });
     await context.close();
   });
@@ -185,7 +222,7 @@ test.describe('the last step before the payment', { tag: CHANGES_GAMES }, () => 
       await expect(order(page).locator('[data-price]')).toHaveText('$29.99');
       expect(await ordersOf(id)).toEqual([]);
       await press(goOn(page));
-      await noPaymentPage(page);
+      await onPaymentPage(page);
       expect(await ordersOf(id)).toMatchObject([{ price: '2999' }]);
     });
     await context.close();
@@ -204,7 +241,8 @@ test.describe('the last step before the payment', { tag: CHANGES_GAMES }, () => 
       await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
       await box(page).check();
       await goOn(page).click();
-      await noPaymentPage(page);
+      // The page in between moves on by itself.
+      await onPaymentPage(page);
       expect(await ordersOf(id)).toMatchObject([{ status: 'created', attempt: 1 }]);
     });
     await context.close();
