@@ -1304,7 +1304,7 @@ export const QUEUE_KINDS = {
         text:
           e.cause === 'fraud_warning'
             ? 'The money is with us again. Whoever paid may not be the owner of the card, so nobody was written to. Pay it back only to somebody who shows that the card is theirs. If a streamer earns on the sale, that is on hold, and a fraud flag in this queue is about it.'
-            : 'The money is with us again, and it is the buyer’s. We asked them by email how else we can pay them back, and they answer that email.',
+            : 'The money is with us again, and it is the buyer’s. Agree with them on another way to pay it back: they answer the email in which we asked them.',
         rows: [
           { label: 'Refund', value: { cents: e.amount_cents } },
           { label: 'Of', value: { cents: e.total_cents } },
@@ -1320,7 +1320,7 @@ export const QUEUE_KINDS = {
         label: 'Record as paid back',
         done: 'Paid back another way',
         says: (e, format) =>
-          `You have sent the buyer ${format.money(e.amount_cents)} some other way. ${
+          `You have sent the buyer ${format.money(e.amount_cents)} some other way. We confirm it by email if we still have their address. ${
             e.cause === 'paid_twice'
               ? 'Their other payment and the game stay as they are.'
               : e.cause === 'account_deleted'
@@ -1337,10 +1337,8 @@ export const QUEUE_KINDS = {
       leave: {
         label: 'Leave it',
         done: 'Left as it is',
-        says: ({ cause }) =>
-          cause === 'account_deleted'
-            ? 'No money goes back, and the sale stands. They have no account to have the game in.'
-            : 'No money goes back, the sale stands and the buyer keeps the game.',
+        says: () =>
+          'We pay nothing back for this refund. The sale and the game stay as they are now.',
         reason: 'required',
       },
     },

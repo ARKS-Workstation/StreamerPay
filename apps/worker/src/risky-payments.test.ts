@@ -202,6 +202,7 @@ describe('a card network says that a card was probably stolen (plan 13, Refund P
       expect(await openAlerts()).toEqual(['refunds_unsent']);
       expect(shop.alerts.at(-1)?.detail).toMatchObject({ payments: [paymentIntentId] });
 
+      // Stripe says the same to the same request for a day, so the next try is another one.
       shop.standIn.recover();
       expect(await sweep()).toMatchObject({ refunded: 1, unsent: 0 });
       expect(await openAlerts()).toEqual([]);

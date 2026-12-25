@@ -175,15 +175,20 @@ async function releaseCreator(tx: postgres.TransactionSql, creatorId: string): P
 
 /**
  * Whether something is still on its way to somebody, so that we may have to write to them (policy
- * 23.1): something they bought is not settled, or they are owed money as a streamer. That is a
- * balance which no payout from before `before` has paid, since a transfer can come back, or an order
- * from before their account closed, with their code or a code of somebody they invited, that can
- * still change it.
+ * 23.1): something they bought is not settled, or they are owed money as a streamer. The first is an
+ * order that is open, or a refund that went out since `before`: their bank can still send it back, and
+ * then we ask them how else to pay it (Refund Policy 9.6). The second is a balance which no payout from
+ * before `before` has paid, since a transfer can come back too, or an order from before their account
+ * closed, with their code or a code of somebody they invited, that can still change it.
  */
 const unsettled = (sql: Sql, userId: Id, before: Date) => sql`(
   EXISTS (
-    SELECT FROM orders o WHERE o.buyer_user_id = ${userId}
-      AND o.status IN ('created', 'paid', 'partially_refunded', 'disputed') AND order_is_open(o.id)
+    SELECT FROM orders o WHERE o.buyer_user_id = ${userId} AND (
+      order_is_open(o.id) OR EXISTS (
+        SELECT FROM refunds r
+        WHERE r.order_id = o.id AND r.status = 'succeeded' AND r.updated_at >= ${before}
+      )
+    )
   )
   OR EXISTS (
     SELECT FROM creators c

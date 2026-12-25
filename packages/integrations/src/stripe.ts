@@ -472,7 +472,10 @@ export function stripeClient(settings: StripeSettings): StripeClient {
               // The webhook finds our row by this, also when it is faster than this answer.
               metadata: { refund_id: refund.refundId, order_id: refund.orderId },
             },
-            { idempotencyKey: `refund:${refund.refundId}` },
+            // The same key gets the same answer for a day, also when that was a failure at Stripe.
+            {
+              idempotencyKey: `refund:${refund.refundId}${refund.tries > 0 ? `:${refund.tries}` : ''}`,
+            },
           ),
         ),
       ),

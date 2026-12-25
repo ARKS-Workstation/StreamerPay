@@ -53,6 +53,7 @@ const SAMPLES = [
   'refund-part',
   'refund-paid-twice',
   'refund-stolen-card',
+  'refund-another-way',
   'refund-failed',
   'founder-digest',
   'founder-digest-clear',
@@ -94,6 +95,7 @@ const WITH_BUTTON = new Set([
   'refund-part',
   'refund-paid-twice',
   'refund-stolen-card',
+  'refund-another-way',
   'refund-failed',
   'founder-digest',
 ]);

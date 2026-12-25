@@ -249,9 +249,9 @@ describe('a row of the sale list, in words', () => {
 });
 
 const REASONS = [
-  ...['radar_elevated', 'partial_refund', 'partial_dispute', 'fraud_review', 'dispute_rate'],
-  ...['bank_change', 'details_check', 'sanctions_match', 'tax_information', 'suspension'],
-  'referral_check',
+  ...['radar_elevated', 'partial_refund', 'partial_dispute', 'refund_pending', 'fraud_review'],
+  ...['dispute_rate', 'bank_change', 'details_check', 'sanctions_match', 'tax_information'],
+  ...['suspension', 'referral_check'],
 ] as HeldReason[];
 
 /** Nothing sold, nothing to have. */

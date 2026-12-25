@@ -167,6 +167,7 @@ const HELD_FOR: Readonly<Record<HeldReason, string>> = {
   partial_dispute: 'part of the payment was disputed',
   // It blames nobody: a buyer can have paid with a stolen card.
   fraud_review: 'we’re checking for signs of fraud',
+  refund_pending: 'the payment is being refunded',
   dispute_rate: `more than ${DISPUTE_HOLD.percent}% of your sales in the last ${DISPUTE_HOLD.days} days were disputed, and at least ${DISPUTE_HOLD.atLeast} of them`,
   bank_change: 'your bank details are new',
   details_check: 'we’re checking that your bank details came from you',

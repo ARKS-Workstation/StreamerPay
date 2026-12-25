@@ -39,3 +39,11 @@ export const NOTICE_DAYS = {
  * at least this many of them (Creator Terms 27.2, P28).
  */
 export const DISPUTE_HOLD = { percent: 1, days: 90, atLeast: 3 } as const;
+
+/**
+ * A dispute is about all that was left of a payment when it is about at least this much of it. A bank
+ * reckons in the money of its card, at the rate of the day on which the buyer disputes, so what it takes
+ * for a whole payment is mostly not what was paid, to the cent. An order is one game: whoever disputes
+ * less than this disputes a part (P4).
+ */
+export const WHOLE_DISPUTE_PERCENT = 80;

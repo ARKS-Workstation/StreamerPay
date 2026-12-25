@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   cardFeeCents,
+  allOfPayment,
+  disputeFeesCents,
   takenCents,
   usCents,
   type BalanceTransactionFacts,
@@ -80,6 +82,8 @@ describe('the card fee F of a payment (plan 5.2 step 4, P2)', () => {
     expect(usCents(euros, -146n)).toBe(-159n);
     expect(usCents(settled(), -1500n)).toBe(-1500n);
     expect(() => cardFeeCents(settled({ currency: 'eur' }))).toThrow('no exchange rate');
+    // But nothing is nothing, and where no money was changed Stripe names no rate.
+    expect(usCents(settled({ currency: 'eur' }), 0n)).toBe(0n);
   });
 });
 
@@ -119,5 +123,57 @@ describe('what the bank has of a disputed payment (plan 5.5)', () => {
         expect(takenCents(dispute(all, [first, second, third]))).toBe(all);
       }),
     );
+  });
+
+  it('and what Stripe took for it, though the fee for our answer has no rate of its own (6.7)', () => {
+    const abroad = (amount: bigint, fee: bigint, exchangeRate: string | null) =>
+      settled({ type: 'adjustment', currency: 'aed', amount, fee, exchangeRate });
+    const [taken, back] = [abroad(-9912n, 5509n, '3.6725'), abroad(9915n, -5510n, '3.6735')];
+    const answer = abroad(0n, 5509n, null);
+    // At the rate at which the money was taken, wherever Stripe lists it.
+    for (const all of [
+      [taken, answer, back],
+      [answer, back, taken],
+    ]) {
+      const fees = disputeFeesCents(dispute(2699n, all));
+      expect(all.map((one, i) => [one, fees[i]])).toEqual(
+        all.map((one) => [one, one === back ? -1500n : 1500n]),
+      );
+      expect(takenCents(dispute(2699n, all))).toBe(0n);
+    }
+    expect(takenCents(dispute(2699n, [taken, answer]))).toBe(2699n);
+    expect(
+      disputeFeesCents(dispute(2699n, [moved(-2699n), settled({ amount: 0n, fee: 1500n })])),
+    ).toEqual([159n, 1500n]);
+    expect(() => disputeFeesCents(dispute(2699n, [answer]))).toThrow('no exchange rate');
+  });
+});
+
+describe('whether anything of a payment is left with us (plan 5.5, P4)', () => {
+  const left = (refundedCents: bigint, taken: bigint, totalCents = 2699n) =>
+    !allOfPayment({ totalCents, refundedCents, takenCents: taken });
+
+  it('counts refunds to the cent', () => {
+    expect(left(0n, 0n)).toBe(true);
+    expect(left(2698n, 0n)).toBe(true);
+    expect(left(2699n, 0n)).toBe(false);
+  });
+
+  it('takes a dispute for all of it whose bank reckons at another rate, up or down', () => {
+    expect(left(0n, 2699n)).toBe(false);
+    expect(left(0n, 2676n)).toBe(false);
+    expect(left(0n, 2731n)).toBe(false);
+    // From four fifths on: 2159.2 cents.
+    expect(left(0n, 2160n)).toBe(false);
+    expect(left(0n, 2159n)).toBe(true);
+    expect(left(0n, 1000n)).toBe(true);
+  });
+
+  it('and of what refunds have left, not of the payment', () => {
+    expect(left(1000n, 1690n)).toBe(false);
+    expect(left(1000n, 1359n)).toBe(true);
+    expect(left(1000n, 1360n)).toBe(false);
+    // The bank takes the whole of a payment of which a part had gone back.
+    expect(left(1000n, 2699n)).toBe(false);
   });
 });

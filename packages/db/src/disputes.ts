@@ -1,4 +1,4 @@
-import { PAYMENT_CURRENCY, takenCents, usCents, type DisputeFacts } from '@sp/domain';
+import { disputeFeesCents, PAYMENT_CURRENCY, takenCents, type DisputeFacts } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { insertEntryGroup, unusedKey, type NewLedgerLine } from './ledger';
@@ -41,9 +41,9 @@ export async function followDisputes(
       throw new Error(`${id} is in another currency than our prices are in`);
     }
     const taken = takenCents(dispute);
-    const fees = transactions.map((transaction) => usCents(transaction, transaction.fee));
+    const fees = disputeFeesCents(dispute);
     // A fee without any money moving is the one that Stripe takes for an answer (6.7).
-    const forAnswer = transactions.filter(({ amount, fee }) => amount === 0n && fee > 0n);
+    const forAnswer = fees.filter((fee, i) => transactions[i]?.amount === 0n && fee > 0n);
     const sum = (amounts: bigint[]) => amounts.reduce((total, amount) => total + amount, 0n);
     const stands = {
       status,
@@ -51,7 +51,7 @@ export async function followDisputes(
       taken_cents: taken.toString(),
       fee_cents: sum(fees.filter((fee) => fee > 0n)).toString(),
       fee_returned_cents: (-sum(fees.filter((fee) => fee < 0n))).toString(),
-      counter_fee_cents: sum(forAnswer.map((one) => usCents(one, one.fee))).toString(),
+      counter_fee_cents: sum(forAnswer).toString(),
       outcome: outcomeOf(status, taken),
       reason: dispute.reason || null,
       answer_by: dispute.answerBy,

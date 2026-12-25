@@ -1,4 +1,4 @@
-import { balances, syncPayment } from '@sp/db';
+import { balances, decideQueueItem, syncPayment } from '@sp/db';
 import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -448,6 +448,138 @@ describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => 
       expect((await standing(order)).mails).not.toContain('refund-failed');
     }
     expect(await standing(again.order)).toMatchObject({ status: 'refunded' });
+  });
+
+  it('is told once the bank has found for us, however long ago it came back', async () => {
+    const maya = await streamer();
+    const { order, charge } = await bought({ code: maya.code });
+    const refund = shop.standIn.refund(charge.id);
+    await shop.hearAll();
+    // Nothing arrives, so the buyer goes to their bank, which takes the money. Then it comes back to us.
+    shop.later(8);
+    const dispute = shop.standIn.dispute(charge.id, { reason: 'credit_not_processed' });
+    await shop.hearAll();
+    shop.later(2);
+    shop.standIn.failRefund(refund.id, 'expired_or_canceled_card');
+    const cameBack = shop.now.toISOString();
+    await shop.hearAll();
+    expect(await itemsAbout(order.orderId)).toEqual([]);
+    expect((await standing(order)).mails).toEqual(['receipt', 'refund']);
+
+    shop.later(40);
+    shop.standIn.winDispute(dispute.id);
+    await shop.hearAll();
+    expect(await standing(order)).toEqual({
+      ...{ status: 'paid', licences: ['active'], mails: ['receipt', 'refund', 'refund-failed'] },
+    });
+    const items = await itemsAbout(order.orderId);
+    expect(items).toMatchObject([
+      {
+        ...{ kind: 'failed_refund', status: 'open' },
+        evidence: { why: 'expired_or_canceled_card', amount_cents: 2699, failed_at: cameBack },
+      },
+    ]);
+    // Once, however often the payment is looked at.
+    const outcome = await syncPayment(shop.deps, { chargeId: charge.id }, 'request');
+    expect(outcome).toMatchObject({ changes: [] });
+    expect(await itemsAbout(order.orderId)).toEqual(items);
+    expect((await standing(order)).mails).toHaveLength(3);
+  });
+
+  it('is told of the last try alone, and not of a part that went out once more', async () => {
+    const { order, charge } = await bought();
+    const part = shop.standIn.refund(charge.id, { amount: 500 });
+    shop.standIn.failRefund(part.id);
+    shop.later(0, 1);
+    shop.standIn.refund(charge.id, { amount: 500 });
+    await shop.hearAll();
+    // All that was to go back has gone back: the first try is nobody's business any more.
+    expect((await itemsAbout(order.orderId)).map(({ kind }) => kind)).toEqual(['partial_refund']);
+    expect((await standing(order)).mails).toEqual(['receipt', 'refund']);
+  });
+
+  it('is confirmed to the buyer when a founder has paid it back some other way', async () => {
+    const [founder] = await shop.sql<{ id: string }[]>`
+      WITH ada AS (
+        INSERT INTO users (email, email_normalized) VALUES ('ada@kept.test', 'ada@kept.test')
+        RETURNING id
+      )
+      INSERT INTO founders (user_id) SELECT id FROM ada RETURNING user_id AS id
+    `;
+    const { order, charge } = await bought();
+    shop.standIn.failRefund(shop.standIn.refund(charge.id).id);
+    await shop.hearAll();
+    await shop.post();
+    shop.outbox.clear();
+    const [item] = await shop.sql<{ id: string }[]>`
+      SELECT id FROM founder_queue_items WHERE evidence ->> 'order_id' = ${order.orderId}
+    `;
+    await decideQueueItem(shop.app, item?.id ?? '', {
+      ...{ founderId: founder?.id ?? '', decision: 'paid_back', reason: 'With PayPal' },
+      now: shop.now,
+    });
+    shop.later(0, 0.2);
+    // Again and again: the buyer hears of it once.
+    await sweepPayments(shop.deps, shop.context);
+    await sweepPayments(shop.deps, shop.context);
+    await syncPayment(shop.deps, { chargeId: charge.id }, 'request');
+    await shop.post();
+    expect(await standing(order)).toEqual({
+      ...{ status: 'refunded', licences: ['revoked'] },
+      mails: ['receipt', 'refund-failed', 'refund'],
+    });
+    const [mail, ...more] = shop.outbox.sent;
+    expect(more).toEqual([]);
+    expect(mail).toMatchObject({ to: order.email, subject: 'Your refund for Horror game' });
+    expect(words(mail?.text)).toContain('We paid you back another way.');
+    expect(words(mail?.text)).toContain('We refunded your order for Horror game in full.');
+    expect(words(mail?.text)).toContain('The game has left your library.');
+    // Their bank shows no such credit on the card.
+    expect(words(mail?.text)).not.toMatch(/to the card|5 to 10 days/);
+  });
+
+  it('and says then why it was refunded in the first place', async () => {
+    const [founder] = await shop.sql<{ id: string }[]>`SELECT user_id AS id FROM founders LIMIT 1`;
+    const { order, charge } = await bought();
+    shop.standIn.warn(charge.id);
+    await shop.hearAll();
+    const [refund] = [...shop.standIn.refunds.values()].slice(-1);
+    shop.standIn.failRefund(refund?.id ?? '');
+    await shop.hearAll();
+    await shop.post();
+    shop.outbox.clear();
+    const [item] = await shop.sql<{ id: string }[]>`
+      SELECT id FROM founder_queue_items WHERE evidence ->> 'order_id' = ${order.orderId}
+    `;
+    await decideQueueItem(shop.app, item?.id ?? '', {
+      ...{ founderId: founder?.id ?? '', decision: 'paid_back', reason: 'To the card’s owner' },
+      now: shop.now,
+    });
+    await syncPayment(shop.deps, { chargeId: charge.id }, 'request');
+    await shop.post();
+    const [mail] = shop.outbox.sent;
+    expect(words(mail?.text)).toContain('probably made with a stolen card, so we refunded it.');
+    expect(words(mail?.text)).toContain('so we sent it the way we agreed on with you.');
+  });
+
+  it('tells the founders of one that has waited at Stripe for a day', async () => {
+    const { charge } = await bought();
+    shop.standIn.refundsPend = true;
+    const refund = shop.standIn.refund(charge.id);
+    shop.standIn.refundsPend = false;
+    await shop.hearAll();
+    const open = async () => {
+      await sweepPayments(shop.deps, shop.context);
+      return (await shop.alerter.open(['refunds_'])).map(({ key }) => key);
+    };
+    shop.later(0, 23);
+    expect(await open()).toEqual([]);
+    shop.later(0, 2);
+    expect(await open()).toEqual(['refunds_waiting']);
+    expect(shop.alerts.at(-1)?.detail).toMatchObject({ payments: [charge.payment_intent] });
+    shop.standIn.succeedRefund(refund.id);
+    await shop.hearAll();
+    expect(await open()).toEqual([]);
   });
 
   it('closes the page on which the buyer was about to buy the game again', async () => {

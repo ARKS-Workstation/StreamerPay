@@ -293,6 +293,10 @@ export const refunds = pgTable('refunds', {
   })
     .notNull()
     .default('requested'),
+  /** It was decided, and never sent: the bank had the money by then, or it had gone another way (0240). */
+  calledOff: boolean('called_off').notNull().default(false),
+  /** How often Stripe has answered that it did not take it (0240). */
+  tries: smallint('tries').notNull().default(0),
   reason: text('reason'),
   createdAt: at('created_at').notNull().defaultNow(),
   updatedAt: at('updated_at').notNull().defaultNow(),

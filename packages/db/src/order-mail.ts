@@ -38,6 +38,8 @@ export interface RefundMail {
   cause: RefundCause;
   /** Whether the buyer has the money, or the bank sent it back to us. */
   status: 'arrived' | 'sent_back';
+  /** Some other way than to the card is how a founder paid back what its bank could not accept. */
+  to: 'card' | 'another_way';
   /** When it was asked for, or else when it was made. */
   at: Date;
   /** Whether the buyer has the game all the same: only a part went back, for instance. */
@@ -64,8 +66,15 @@ export async function refundMail(
       coalesce(r.tax_cents, 0) AS "taxCents",
       -- One of ours may have been the buyer's own request until we knew better.
       CASE r.path WHEN 'automatic' THEN r.updated_at ELSE r.created_at END AS at,
-      ${refundCause(sql)} AS cause,
+      -- What a founder paid some other way is for the refund that had come back.
+      coalesce(CASE WHEN r.reason = 'paid_another_way' THEN (
+        SELECT ${refundCause(sql)} FROM refunds r
+        WHERE r.order_id = o.id AND r.second_payment_id IS NOT DISTINCT FROM p.payment_intent_id
+          AND r.status = 'failed'
+        ORDER BY r.updated_at DESC, r.id DESC LIMIT 1
+      ) END, ${refundCause(sql)}) AS cause,
       CASE r.status WHEN 'succeeded' THEN 'arrived' ELSE 'sent_back' END AS status,
+      CASE WHEN r.stripe_refund_id IS NULL THEN 'another_way' ELSE 'card' END AS "to",
       EXISTS (
         SELECT 1 FROM entitlements e
         WHERE e.user_id = o.buyer_user_id AND e.game_id = o.game_id AND e.status <> 'revoked'

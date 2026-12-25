@@ -280,9 +280,9 @@ async function applyPaid(
   pages.push(...closing);
 
   const mails = back.arrived.map((id) => ({ templateId: REFUND_TEMPLATE, key: `refund:${id}` }));
-  for (const { id, why } of back.failed) {
-    if (await tellSentBack(applying, id, why)) {
-      mails.push({ templateId: REFUND_FAILED_TEMPLATE, key: `refund_failed:${id}` });
+  for (const failed of back.failed) {
+    if (await tellSentBack(applying, failed)) {
+      mails.push({ templateId: REFUND_FAILED_TEMPLATE, key: `refund_failed:${failed.id}` });
     }
   }
   // Whoever had their money back before we heard of the payment has no receipt until the game is theirs.
@@ -368,8 +368,7 @@ async function goBack(
  */
 async function tellSentBack(
   { tx, now }: Applying,
-  refundId: string,
-  why: string | null,
+  { id: refundId, why, at }: FollowedRefunds['failed'][number],
 ): Promise<boolean> {
   const refund = await readRefund(tx, refundId);
   if (!refund) throw new Error(`no refund ${refundId}`);
@@ -378,7 +377,7 @@ async function tellSentBack(
     kind: 'failed_refund',
     subject: `refund:${refundId}`,
     evidence: {
-      ...{ order_id: orderId, game, cause, why, failed_at: now.toISOString() },
+      ...{ order_id: orderId, game, cause, why, failed_at: at.toISOString() },
       ...{ amount_cents: Number(refund.amountCents), total_cents: Number(refund.totalCents) },
     },
     now,
@@ -518,15 +517,29 @@ async function closePages(stripe: PaymentSource, pages: string[]): Promise<strin
   return left;
 }
 
+/** What Stripe answers while it is busy with the very same request, or with too many. */
+const BUSY: readonly unknown[] = [409, 429];
+
 /**
  * Asks Stripe for a refund, and says why if it did not take it. The row waits then: the next look at
  * the payment tries again, and by then may know that the money is gone already.
+ *
+ * Stripe repeats its answer to the same request for a day. So once it has said no, the next try is a
+ * request of its own. That gives nothing back twice: each comes after a look at what went back, and is
+ * for all that is left. Without an answer it stays the same request, since the first may have been done.
  */
 async function sendRefund({ sql, stripe }: PaymentDeps, refund: NewRefund): Promise<string | null> {
   let made: RefundFacts;
   try {
     made = await stripe.refund(refund);
   } catch (error) {
+    const { status } = error as { status?: unknown };
+    if (typeof status === 'number' && !BUSY.includes(status)) {
+      await sql`
+        UPDATE refunds SET tries = tries + 1
+        WHERE id = ${refund.refundId} AND tries = ${refund.tries} AND stripe_refund_id IS NULL
+      `;
+    }
     return error instanceof Error ? error.message : 'no reason given';
   }
   await sql`

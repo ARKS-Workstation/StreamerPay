@@ -145,7 +145,14 @@ describe('disputes as the founders see them (plan 6.7, 14.2)', () => {
   it('says what it does to the buyer and to whoever earns on the sale', () => {
     const effect = (of: Partial<DisputeDetail>) =>
       disputeView({ ...DISPUTE, ...of }, DATES, NOW).effect;
-    expect(effect({ status: 'won', outcome: 'won' })).toMatch(/^The buyer has the game again/);
+    // The bank's word comes first, and the money after it.
+    const won = { status: 'won', outcome: 'won' } as const;
+    expect(effect(won)).toMatch(
+      /^The buyer has the game again\. .* once the bank has sent the money/,
+    );
+    expect(effect({ ...won, takenCents: 0n })).toBe(
+      'The buyer has the game again, and everybody has their share of the sale.',
+    );
     expect(effect({ status: 'lost', outcome: 'lost' })).toMatch(/no longer the game/);
     expect(effect({ status: 'warning_under_review' })).toMatch(/^The bank only asks so far/);
     expect(effect({ status: 'warning_closed' })).toMatch(/keeps the game, and the sale stands/);

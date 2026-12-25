@@ -1,3 +1,4 @@
+import { WHOLE_DISPUTE_PERCENT } from '@sp/config';
 import { beforeExchange } from '@sp/ledger';
 
 /**
@@ -99,6 +100,8 @@ export interface RefundFacts {
 export interface NewRefund {
   /** Our row in `refunds`: asking again for it never refunds twice. */
   refundId: string;
+  /** How often Stripe has said that it does not take it. Each number is a request of its own. */
+  tries: number;
   orderId: string;
   paymentIntentId: string;
   /**
@@ -159,7 +162,8 @@ export const PAYMENT_CURRENCY = 'usd';
  * Stripe's own rate leads back to what it was in dollars.
  */
 export function usCents(transaction: BalanceTransactionFacts, amount: bigint): bigint {
-  if (transaction.currency === PAYMENT_CURRENCY) return amount;
+  // Nothing is nothing in every currency, and Stripe names no rate where it changed no money.
+  if (transaction.currency === PAYMENT_CURRENCY || amount === 0n) return amount;
   if (!transaction.exchangeRate) {
     throw new RangeError(
       `${transaction.id} is in ${transaction.currency} and has no exchange rate`,
@@ -198,4 +202,37 @@ export function takenCents({ amountCents, transactions }: DisputeFacts): bigint 
   const off = BigInt(transactions.filter(({ currency }) => currency !== PAYMENT_CURRENCY).length);
   if (taken <= off) return 0n;
   return taken >= amountCents - off ? amountCents : taken;
+}
+
+/**
+ * What Stripe took for a dispute with each of its movements, in US cents; less than zero for what it
+ * gave back. The fee for our answer moves none of the payment's money, so Stripe may name no rate for
+ * it (6.7): it is worth what it is at the rate at which this dispute took the money.
+ */
+export function disputeFeesCents({ transactions }: DisputeFacts): bigint[] {
+  const rated = transactions.filter(({ exchangeRate }) => exchangeRate !== null);
+  const rate = (rated.find(({ amount }) => amount < 0n) ?? rated[0])?.exchangeRate ?? null;
+  return transactions.map((one) =>
+    usCents({ ...one, exchangeRate: one.exchangeRate ?? rate }, one.fee),
+  );
+}
+
+/**
+ * Whether nothing of a payment is left with us once these refunds and these disputes have gone out. A
+ * bank reckons in the money of its card, so what it takes for a whole payment can be more or less than
+ * what was paid (`WHOLE_DISPUTE_PERCENT`). The cents between are nobody's earnings, and the nightly checks
+ * show them (5.7).
+ */
+export function allOfPayment({
+  totalCents,
+  refundedCents,
+  takenCents: taken,
+}: {
+  totalCents: bigint;
+  refundedCents: bigint;
+  /** What banks have of it for disputes (`takenCents`). */
+  takenCents: bigint;
+}): boolean {
+  const left = totalCents - refundedCents;
+  return taken >= left || (taken > 0n && taken * 100n >= left * BigInt(WHOLE_DISPUTE_PERCENT));
 }

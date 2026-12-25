@@ -12,6 +12,7 @@ import {
   type ClosingScope,
 } from './closing';
 import { usableCodes } from './codes';
+import { decideQueueItem, openQueueItem } from './founder-queue';
 import { endFreeCopies, giveFreeCopies, giveReviewCopy } from './free-copies';
 import { insertEntryGroup, type StoredLedgerLine } from './ledger';
 import { queueMessage } from './messages';
@@ -610,6 +611,72 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await holding([installId, 'buys@buyer.test'])).toEqual([]);
       expect(await holding([buyer])).toEqual(['entitlements', 'orders', 'users']);
       expect(await emptyDeletedAccounts(app, job(3))).toBe(0);
+    });
+
+    /** A buyer of a game that is in the ledger, who has played it. */
+    const buys = async (name: string) => {
+      const f = await seedPaidOrder(db.sql, name);
+      await sell(f);
+      const [order] = await db.sql<{ buyer: string; game: string }[]>`
+        SELECT buyer_user_id AS buyer, game_id AS game FROM orders WHERE id = ${f.orderId}
+      `;
+      const { buyer = '', game = '' } = order ?? {};
+      const bought = await insert('entitlements', {
+        ...{ user_id: buyer, game_id: game, kind: 'purchase', order_id: f.orderId },
+      });
+      const { installId } = await played(buyer, bought);
+      return { orderId: f.orderId, buyer, installId, email: `${name}@buyer.test` };
+    };
+    const RECORDS = ['crash_reports', 'device_codes', 'devices', 'licence_tokens', 'play_sessions'];
+
+    it('keeps the address of a buyer whose refund came back, until a founder has decided (9.6)', async () => {
+      const { orderId, buyer, installId, email } = await buys('sent_back');
+      const refund = await insert('refunds', {
+        ...{ order_id: orderId, amount_cents: 2699, path: 'review', status: 'failed' },
+      });
+      const { id: item } = await openQueueItem(app, {
+        ...{ kind: 'failed_refund', subject: `refund:${refund}`, now: NOW },
+        evidence: {
+          ...{ order_id: orderId, game: 'Horror game', cause: 'asked', why: null },
+          ...{ amount_cents: 2699, total_cents: 2699, failed_at: NOW.toISOString() },
+        },
+      });
+      expect(await close(buyer)).toBe('account');
+      expect(await addressAfter(buyer, 60)).toBe(email);
+      await decideQueueItem(app, item, {
+        ...{ founderId, decision: 'leave', reason: 'They gave the game to a friend', now: day(60) },
+      });
+      expect(await addressAfter(buyer, 60)).toBeNull();
+      expect(await holding([installId, email])).toEqual([]);
+    });
+
+    it('and of one who got a refund for 25 days, since their bank can still send it back', async () => {
+      const { orderId, buyer, installId, email } = await buys('gets_it_back');
+      await insert('refunds', {
+        ...{ order_id: orderId, amount_cents: 2699, path: 'review', status: 'succeeded' },
+        ...{ created_at: day(-9), updated_at: day(-2) },
+      });
+      await db.sql`UPDATE orders SET status = 'refunded' WHERE id = ${orderId}`;
+      expect((await closingChoice(app, buyer, NOW)).waits).toBe(true);
+      expect(await close(buyer)).toBe('account');
+      // That is all that we need for it: how they played is nobody's business any more.
+      expect(await holding([installId])).toEqual([]);
+      expect(await addressAfter(buyer, 22.9)).toBe(email);
+      expect(await addressAfter(buyer, 23.1)).toBeNull();
+    });
+
+    it('and how a buyer played while their bank only asks, for it may take the money yet (6.7)', async () => {
+      const { orderId, buyer, installId, email } = await buys('bank_asks');
+      const dispute = await insert('disputes', {
+        ...{ order_id: orderId, stripe_dispute_id: 'du_asks', status: 'warning_under_review' },
+        amount_cents: 2699,
+      });
+      expect(await close(buyer)).toBe('account');
+      expect(await addressAfter(buyer, 60)).toBe(email);
+      expect(await holding([installId])).toEqual(RECORDS);
+      await db.sql`UPDATE disputes SET status = 'warning_closed' WHERE id = ${dispute}`;
+      expect(await addressAfter(buyer, 61)).toBeNull();
+      expect(await holding([installId, email])).toEqual([]);
     });
 
     it('writes to a buyer about an open order, and deletes those emails when it is settled', async () => {

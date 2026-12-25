@@ -227,7 +227,8 @@ export class StripeStandIn {
 
   /**
    * Answers the next `times` calls that match with this status, before anything is done. The SDK
-   * tries again by itself, twice, unless `retry` is false.
+   * tries again by itself, twice, unless `retry` is false. A 500 is what a request gets from then on, by
+   * its key, as at Stripe for a day; any other status passes with the calls it was asked for.
    */
   fail(
     status: number,
@@ -751,7 +752,8 @@ export class StripeStandIn {
       amount: this.settled(made.cents),
       fees: made.fees ?? [],
       currency: this.settlement?.currency ?? 'usd',
-      exchangeRate: this.settlement?.rate ?? null,
+      // Named only where money was changed, "if applicable" as Stripe says.
+      exchangeRate: made.cents === 0 ? null : (this.settlement?.rate ?? null),
       description: made.description,
       source: made.source,
       status: 'pending',
@@ -882,14 +884,17 @@ export class StripeStandIn {
     const failure = failing >= 0 ? this.failures.splice(failing, 1)[0] : undefined;
     if (failure && failure.status !== 'lost') {
       const { status } = failure;
-      refuse(
-        new Refusal(status, {
-          type: status === 429 ? 'invalid_request_error' : 'api_error',
-          ...(status === 429 ? { code: 'rate_limit' } : {}),
-          message: 'as the test asked',
-        }),
-        failure.retry ? {} : { 'stripe-should-retry': 'false' },
-      );
+      const refusal = new Refusal(status, {
+        type: status === 429 ? 'invalid_request_error' : 'api_error',
+        ...(status === 429 ? { code: 'rate_limit' } : {}),
+        message: 'as the test asked',
+      });
+      // It broke while it was at it. Stripe keeps that answer too, as it does any other.
+      if (status === 500 && method === 'POST' && key !== null) {
+        const body = JSON.stringify({ error: refusal.error });
+        this.answers.set(key, { request: JSON.stringify([call, params]), status, body });
+      }
+      refuse(refusal, failure.retry ? {} : { 'stripe-should-retry': 'false' });
       return;
     }
 

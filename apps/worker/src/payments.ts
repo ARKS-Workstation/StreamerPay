@@ -11,6 +11,7 @@ import {
   unsentRefunds,
   unsettledPage,
   unsettledPayments,
+  waitingRefunds,
   type Alert,
   type Alerter,
   type FollowedPayment,
@@ -144,6 +145,8 @@ const UNSETTLED_TOO_LONG_HOURS = 24;
 const UNSENT_AFTER_MINUTES = 1;
 /** A buyer was promised their money at once (Refund Policy 9.5). */
 const UNSENT_TOO_LONG_MINUTES = 60;
+/** Stripe mostly passes a refund on at once. By now it waits for something, such as money of ours. */
+const WAITING_TOO_LONG_HOURS = 24;
 /** When the job of an event has used up its own tries, which take a day. */
 const GIVEN_UP_AFTER_HOURS = 26;
 /** The most of either in one run; the next run takes the rest. */
@@ -245,6 +248,14 @@ export async function sweepPayments(
     detail: {
       payments: unsentLate.map(({ paymentIntentId }) => paymentIntentId),
       fix: 'Their buyers wait for their money. We try again every ten minutes, and the log of payment-sweep has what Stripe answers. When it cannot be fixed soon, refund the payment in full in Stripe: that is noticed here, and our own refund is dropped.',
+    },
+  });
+  const waitingLate = await waitingRefunds(sql, ago(WAITING_TOO_LONG_HOURS * 60), 20);
+  await tellAbout(alerter, 'refunds_waiting', waitingLate, {
+    title: 'Refunds have waited at Stripe for over a day',
+    detail: {
+      payments: waitingLate.map(({ paymentIntentId }) => paymentIntentId),
+      fix: 'Their buyers wait for their money. Open the payment in Stripe, which says what its refund waits for. Mostly that is money: when our balance there is too low, the refund goes out once it is high enough again.',
     },
   });
   return sweep;
