@@ -43,7 +43,7 @@ import {
   type Inline,
   type Section,
 } from './legal-document';
-import { CONTACT_PATH, contactPath } from './paths';
+import { contactPath } from './paths';
 
 /**
  * The help pages (plan 14.1, design 7.3; task M2.27), as `/help` lists them. Each is a file in

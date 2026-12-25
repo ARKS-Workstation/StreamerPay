@@ -15,14 +15,7 @@ import { lookupsOf, PERSON_NAMES, soOfOrder } from './people';
 import { recordedApi, recording } from './recorded';
 import { evalAssistant } from './run';
 import { judge, RIGHT_NEEDED, score, type Judged } from './score';
-import {
-  QUESTION_KINDS,
-  readQuestions,
-  readTurns,
-  turnsFile,
-  turnsOf,
-  type SetQuestion,
-} from './set';
+import { QUESTION_KINDS, readQuestions, readTurns, turnsFile, type SetQuestion } from './set';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const file = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');

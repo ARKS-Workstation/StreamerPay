@@ -41,7 +41,6 @@ import {
 import { prepareLaunch, undoLaunch } from './launch';
 import { checkedMoney, uncheckMoney } from './money-checks';
 import { leadWithHistory } from './leads';
-import { withMetrics } from './metrics';
 import { ASKED } from './mock-claude';
 import { enoughSales, firstSales, paidSales, recapped } from './money';
 import { signupLink } from './notify';
