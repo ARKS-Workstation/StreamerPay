@@ -9,6 +9,7 @@ import {
 import { OVERLAY_COUNTERS, OVERLAY_PLACES } from '@sp/domain/overlay';
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   date,
   integer,
@@ -70,6 +71,9 @@ export const streams = pgTable('streams', {
   /** Since when it says so (0091); null while nothing is known. */
   linkStatusAt: at('link_status_at'),
   refreshedAt: at('refreshed_at').notNull().defaultNow(),
+  /** How many were watching at each look, all together, and how many looks that was (0150). */
+  viewersSeen: bigint('viewers_seen', { mode: 'number' }).notNull().default(0),
+  viewerLooks: integer('viewer_looks').notNull().default(0),
 });
 
 export const videos = pgTable('videos', {

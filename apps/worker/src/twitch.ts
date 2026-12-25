@@ -12,6 +12,7 @@ import {
   handleRevocation,
   type EventSubDeps,
 } from './eventsub';
+import { followerCountJob } from './followers';
 import { enqueue, type JobDefinition } from './jobs';
 import { streamPollJob } from './stream-poll';
 import { handleOffline, handleOnline, handleUpdate } from './streams';
@@ -92,6 +93,7 @@ export function twitchJobs({
     streamPollJob({ sql, helix }),
     tierJob({ sql, source: twitchTiers(helix), alerter }),
     twitchRefreshJob({ sql, helix }),
+    followerCountJob({ sql, helix }),
     twitchEventPruneJob(sql),
   ];
 }

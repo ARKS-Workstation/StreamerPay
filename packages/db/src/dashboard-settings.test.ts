@@ -49,6 +49,7 @@ describe('dashboard settings', () => {
       shortcuts: true,
       streamerSafe: false,
       streamerSafeAuto: true,
+      callOffer: true,
       ...{ earlyBuilds: false, liveNow: false },
     });
   });
@@ -65,10 +66,8 @@ describe('dashboard settings', () => {
     await saveDashboardSetting(app, maya, 'streamerSafeAuto', false, NOW);
     await saveDashboardSetting(app, maya, 'streamerSafe', false, NOW);
     expect(await dashboardSettings(app, maya)).toEqual({
-      shortcuts: false,
-      streamerSafe: false,
-      streamerSafeAuto: false,
-      ...{ earlyBuilds: false, liveNow: false },
+      ...DASHBOARD_DEFAULTS,
+      ...{ shortcuts: false, streamerSafe: false, streamerSafeAuto: false },
     });
     expect(await dashboardSettings(app, other)).toEqual(DASHBOARD_DEFAULTS);
   });
@@ -150,10 +149,8 @@ describe('dashboard settings', () => {
         streamerSafe: true,
       });
       expect(await dashboardSettings(app, alex)).toEqual({
-        shortcuts: false,
-        streamerSafe: true,
-        streamerSafeAuto: true,
-        ...{ earlyBuilds: false, liveNow: false },
+        ...DASHBOARD_DEFAULTS,
+        ...{ shortcuts: false, streamerSafe: true },
       });
       expect(await isSafe(other)).toBe(false);
     });

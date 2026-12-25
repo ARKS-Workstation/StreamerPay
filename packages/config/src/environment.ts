@@ -515,6 +515,16 @@ export const assetsEnvironmentSchema = z
 export type AssetsEnvironment = z.infer<typeof assetsEnvironmentSchema>;
 
 /**
+ * The page where a creator books a call with a founder (plan 9.1, T35), such as one of a scheduling
+ * service. Unset, nobody is offered a call.
+ */
+export const founderCallEnvironmentSchema = z.object({
+  FOUNDER_CALL_URL: z.url({ protocol: /^https$/, hostname: z.regexes.domain }).optional(),
+});
+
+export type FounderCallEnvironment = z.infer<typeof founderCallEnvironmentSchema>;
+
+/**
  * A secret that we choose and an outside service signs its messages to us with: made by the owners,
  * and the same on the api, which checks the messages, and the worker, which hands it to the
  * service. Twitch takes 10 to 100 ASCII characters and WebSub fewer than 200; fewer than 32 would

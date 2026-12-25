@@ -103,6 +103,11 @@ export const HELIX = {
   },
   /** The same for a channel that has no videos, or whose broadcasts Twitch does not keep. */
   videosNone: { status: 200, headers: bucket(797), body: { data: [], pagination: {} } },
+  /**
+   * `GET /helix/channels/followers?broadcaster_id=141981764&first=1` with an application's token:
+   * how many there are, and nobody by name.
+   */
+  followers: { status: 200, headers: bucket(796), body: { total: 1240, data: [], pagination: {} } },
   /** `GET /helix/streams?user_id=141981764&user_id=98765&first=100`: one of the two is live. */
   streamsByUser: {
     status: 200,

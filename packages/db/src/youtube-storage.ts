@@ -84,6 +84,14 @@ export async function dropAgedChannels(
   sql: postgres.Sql,
   { before, now, limit }: { before: Date; now: Date; limit: number },
 ): Promise<number> {
+  // How many are subscribed can be older than the channel's name, which a sign-in tells us too.
+  await sql`
+    UPDATE channels SET followers = NULL, followers_at = NULL
+    WHERE id IN (
+      SELECT id FROM channels WHERE platform = 'youtube' AND followers_at < ${before}
+      FOR NO KEY UPDATE SKIP LOCKED
+    )
+  `;
   const aged = await sql<{ id: string; creatorId: string; channelId: string }[]>`
     SELECT id, creator_id AS "creatorId", platform_channel_id AS "channelId" FROM channels
     WHERE platform = 'youtube' AND ${sql.unsafe(TOLD)} < ${before}

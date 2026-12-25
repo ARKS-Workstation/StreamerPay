@@ -126,6 +126,31 @@ describe('the ten-minute look at what Twitch lists (plan 10.1)', () => {
       expect(await rows()).toEqual([{ ...night, ended: null }]);
     });
 
+    it('adds up how many are watching a stream of ours, once for each look (P35)', async () => {
+      const watching = async () => {
+        const [row] = await db.sql<{ seen: number; looks: number }[]>`
+          SELECT viewers_seen::int AS seen, viewer_looks AS looks FROM streams
+        `;
+        return row && [row.seen, row.looks];
+      };
+      // What the event itself found is not one of the looks, which come every ten minutes.
+      twitch.live.set(CHANNEL, stream({ viewers: 900 }));
+      await online(0);
+      expect(await watching()).toEqual([0, 0]);
+      const counts = [40, 65, 0];
+      for (const [look, viewers] of counts.entries()) {
+        twitch.live.set(CHANNEL, stream({ viewers }));
+        await lookAt(5 + look * 10);
+      }
+      expect(await watching()).toEqual([105, 3]);
+      // By its title, in no category of ours: still one look.
+      const title = 'NightShift, night two';
+      await db.sql`UPDATE games SET stream_names = ARRAY['NightShift'] WHERE slug = 'horror'`;
+      twitch.live.set(CHANNEL, stream({ gameId: '509658', gameName: 'Talk', title, viewers: 15 }));
+      await lookAt(35);
+      expect(await watching()).toEqual([120, 4]);
+    });
+
     it('counts everyone else’s, and says and keeps nothing else about them (AT-38)', async () => {
       const strangers = Array.from({ length: 120 }, (_, i) => ({
         userId: String(5_550_001_000 + i),

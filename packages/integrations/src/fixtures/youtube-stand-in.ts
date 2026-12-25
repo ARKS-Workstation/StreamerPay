@@ -14,6 +14,8 @@ export interface HostedChannel {
   handle?: string;
   avatarUrl?: string;
   createdAt?: Date;
+  /** 120 unless the test says otherwise; null when the channel keeps it to itself. */
+  subscribers?: number | null;
 }
 
 /** A video as YouTube has it. */
@@ -135,6 +137,17 @@ export class YouTubeStandIn {
             ...(asks ? { publishedAt: created } : {}),
           },
           contentDetails: { relatedPlaylists: { likes: '', uploads: uploadsOf(id) } },
+          // YouTube writes its counts as text, and says 0 for one that is hidden.
+          ...(asked.get('part')?.includes('statistics')
+            ? {
+                statistics: {
+                  subscriberCount: String(
+                    channel.subscribers === undefined ? 120 : (channel.subscribers ?? 0),
+                  ),
+                  hiddenSubscriberCount: channel.subscribers === null,
+                },
+              }
+            : {}),
         },
       ];
     });

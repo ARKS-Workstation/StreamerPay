@@ -385,6 +385,13 @@ export const PAGES: readonly PageState[] = [
   },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
   { name: 'dashboard-invite-open', path: '/dashboard/invite', creator: 'invites' },
+  // The offer of a call with a founder, for a creator whom many follow (plan 9.1, P35).
+  {
+    name: 'dashboard-call-offer',
+    path: '/dashboard',
+    creator: 'invites',
+    only: '[data-call-card]',
+  },
   {
     name: 'dashboard-invite-earning',
     path: '/dashboard/invite',
@@ -701,9 +708,9 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
  * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. The
  * rest have agreed: one is live, something of the next one's page was taken down, one has read what
  * we told them, one has a notice to read and an address that our emails do not reach, the invites
- * of one are unlocked (T49), one's link is missing on two videos and a stream, one has streams and
- * videos of every kind, we dropped the YouTube channel of one, one has their first sales, one was
- * paid, and the last one has enough for a payout.
+ * of one are unlocked (T49) and many follow them, one's link is missing on two videos and a stream,
+ * one has streams and videos of every kind, we dropped the YouTube channel of one, one has their
+ * first sales, one was paid, and the last one has enough for a payout.
  */
 const AGREED = [
   'new',
@@ -789,6 +796,13 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     await sql`
       INSERT INTO funnel_events (subject_id, event, occurred_at, source)
       VALUES (${creator?.id ?? ''}, 'creator.link_live', ${now}, 'visit_logger') ON CONFLICT DO NOTHING
+    `;
+  }
+  if (agreed === 'invites') {
+    await sql`UPDATE creators SET tier = 'full' WHERE id = ${creator?.id ?? ''}`;
+    await sql`
+      UPDATE channels SET followers = 1240, followers_at = ${now}
+      WHERE creator_id = ${creator?.id ?? ''}
     `;
   }
   const seller = { creatorId: creator?.id ?? '', code };

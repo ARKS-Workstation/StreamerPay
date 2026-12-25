@@ -12,6 +12,8 @@ export interface DashboardSettings {
   earlyBuilds: boolean;
   /** Their channel under "Live now" on a game's page, likewise. */
   liveNow: boolean;
+  /** A call with a founder may be offered to them (0150): off once they have closed the offer. */
+  callOffer: boolean;
 }
 
 /** The settings of a creator who has changed none. */
@@ -21,6 +23,7 @@ export const DASHBOARD_DEFAULTS: Readonly<DashboardSettings> = {
   streamerSafeAuto: true,
   earlyBuilds: false,
   liveNow: false,
+  callOffer: true,
 };
 
 const COLUMN = {
@@ -29,6 +32,7 @@ const COLUMN = {
   streamerSafeAuto: 'streamer_safe_auto',
   earlyBuilds: 'early_builds',
   liveNow: 'live_now',
+  callOffer: 'call_offer',
 } as const satisfies Record<keyof DashboardSettings, string>;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -36,7 +40,7 @@ type Sql = postgres.Sql | postgres.TransactionSql;
 export async function dashboardSettings(sql: Sql, creatorId: string): Promise<DashboardSettings> {
   const [row] = await sql<DashboardSettings[]>`
     SELECT shortcuts, streamer_safe AS "streamerSafe", streamer_safe_auto AS "streamerSafeAuto",
-           early_builds AS "earlyBuilds", live_now AS "liveNow"
+           early_builds AS "earlyBuilds", live_now AS "liveNow", call_offer AS "callOffer"
     FROM dashboard_settings WHERE creator_id = ${creatorId}
   `;
   return row ? { ...row } : { ...DASHBOARD_DEFAULTS };

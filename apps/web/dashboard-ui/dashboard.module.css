@@ -199,6 +199,15 @@
   }
 }
 
+/* One that can be closed has the button for it in its corner. */
+.closable {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.closable > button {
+  align-self: start;
+}
+
 .cardText {
   display: grid;
   gap: var(--sp-space-4);

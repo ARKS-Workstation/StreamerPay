@@ -69,7 +69,9 @@ export function streamPoll({
         if (!creatorId) continue;
         ours += 1;
         seen.add(creatorId);
-        await recordListed(sql, stream, asListed(stream, clock()), clock());
+        // One look every ten minutes, so that they add up to an average (P35).
+        const about = { ...asListed(stream, clock()), viewers: stream.viewers };
+        await recordListed(sql, stream, about, clock());
       }
       return ours;
     };

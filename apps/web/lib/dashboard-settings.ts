@@ -29,6 +29,7 @@ const change = z.object({
     'shortcuts',
     'streamerSafe',
     'streamerSafeAuto',
+    'callOffer',
     // The perks of a proven seller (plan 9.11).
     'earlyBuilds',
     'liveNow',

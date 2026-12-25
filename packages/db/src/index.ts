@@ -996,6 +996,7 @@ export {
 export { followReferrals, type FollowedReferrals } from './follow-referrals';
 export { findOwnPurchases, type OwnPurchasesFound } from './own-purchases';
 export { payoutProgress } from './payout-progress';
+export { dueFollowerCounts, followersUnanswered, offersCall, recordFollowers } from './top-fit';
 export { contentSales } from './content-sales';
 export { playedOnStream, type PlayedGame } from './played-on-stream';
 export {
