@@ -75,7 +75,7 @@ export async function markMilestonesShown(
 ): Promise<void> {
   await sql`
     INSERT INTO dashboard_settings (creator_id, milestones_shown, updated_at)
-    VALUES (${creatorId}, ${[...new Set(names)]}::text[], ${now})
+    VALUES (${creatorId}, ${[...names]}::text[], ${now})
     ON CONFLICT (creator_id) DO UPDATE SET milestones_shown = ARRAY(
       SELECT DISTINCT unnest(dashboard_settings.milestones_shown || excluded.milestones_shown)
       ORDER BY 1

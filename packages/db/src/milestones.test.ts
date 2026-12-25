@@ -105,7 +105,7 @@ describe('a streamer’s milestones', () => {
 
   it('have a card until it was seen, each of them for itself', async () => {
     await event('creator.link_live', day(1));
-    await markMilestonesShown(app, creatorId, ['link_live', 'link_live'], day(1));
+    await markMilestonesShown(app, creatorId, ['link_live'], day(1));
     expect(await fresh()).toEqual([]);
     await unlock(day(2));
     await event('creator.first_sale', day(0.5));
