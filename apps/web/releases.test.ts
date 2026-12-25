@@ -1323,6 +1323,7 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
           }
           return Response.json(listing);
         };
+        requests = [];
         const typed = await playtest.renew('5.1.0', ['--required'], '5.3.0');
         expect(typed).toMatchObject({ code: 1, out: '' });
         expect(typed.said).toMatch(
