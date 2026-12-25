@@ -175,7 +175,7 @@ export function FirstConversion({
       <p className={`t-body ${styles.muted}`}>
         Active streamers whose viewers took the next step within {days} days of the activation.
       </p>
-      <h3 className="t-h4">Before the launch</h3>
+      <h3 className={`t-h4 ${metrics.part}`}>Before the launch</h3>
       <p className={`t-body-sm ${styles.muted}`}>
         A viewer of theirs confirmed that they want to hear when a game is out.
       </p>
@@ -189,7 +189,7 @@ export function FirstConversion({
           body: 'Streamers who do are counted by the sign-ups that their viewers confirm.',
         }}
       />
-      <h3 className="t-h4">After the launch</h3>
+      <h3 className={`t-h4 ${metrics.part}`}>After the launch</h3>
       <p className={`t-body-sm ${styles.muted}`}>
         A credited sale of theirs that was not refunded.
       </p>
