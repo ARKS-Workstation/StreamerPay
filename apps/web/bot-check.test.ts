@@ -183,7 +183,7 @@ describe('the policy of a page with a form that the bot check protects', () => {
     const { hasOwnPolicy } = await import('./lib/own-policy');
     for (const path of [
       ...['/games/horror', '/games/Horror/?code=MAYA', '/c/maya', '/c/maya#games'],
-      ...['/checkout/horror', '/activate', '/activate?sent=x'],
+      ...['/checkout/horror', '/checkout/horror/thank-you', '/activate', '/activate?sent=x'],
       ...['/help/contact', '/help/contact?sent=x', '/help/contact/not-working?about=x'],
     ]) {
       expect(hasOwnPolicy(path), path).toBe(true);

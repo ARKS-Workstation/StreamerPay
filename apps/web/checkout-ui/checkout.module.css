@@ -129,6 +129,32 @@
   margin-block-start: var(--sp-space-8);
 }
 
+/* The shape of what comes: the button, and the steps under it. */
+.waiting {
+  display: grid;
+  gap: var(--sp-space-16);
+  margin-block-start: var(--sp-space-8);
+}
+
+.waitingButton {
+  width: 100%;
+  height: 48px;
+}
+
+.waitingLine {
+  width: 80%;
+}
+
+.next {
+  display: grid;
+  gap: var(--sp-space-12);
+  margin-block-start: var(--sp-space-16);
+}
+
+.next h2 {
+  margin: 0;
+}
+
 /* The way on, or back: as wide as the column on a phone. */
 .actions {
   display: grid;

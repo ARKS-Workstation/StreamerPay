@@ -1,5 +1,6 @@
 import { ACTIVATE_PATH, checkoutSlugOf, creatorHandleOf, gameSlugOf } from '@sp/domain';
 
+import { isThankYou } from './checkout-paths';
 import { CONTACT_PATH } from './paths';
 
 /**
@@ -16,6 +17,7 @@ export function hasOwnPolicy(href: string): boolean {
     path.startsWith(`${CONTACT_PATH}/`) ||
     gameSlugOf(path) !== null ||
     creatorHandleOf(path) !== null ||
-    checkoutSlugOf(path) !== null
+    checkoutSlugOf(path) !== null ||
+    isThankYou(path)
   );
 }

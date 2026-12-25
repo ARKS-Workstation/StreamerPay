@@ -4,6 +4,7 @@ import { expect, type Page } from '@playwright/test';
 import { pollActivation, startActivation } from '@sp/db';
 
 import { withAdmin } from './db';
+import { addReleases, removeReleases, type MadeRelease } from './releases';
 
 /** A game that waits to be activated, as its SDK does it (plan 8.2). */
 export interface WaitingGame {
@@ -104,6 +105,25 @@ export async function whilePaused<T>(slug: string, body: () => Promise<T>): Prom
     return await body();
   } finally {
     await set(true);
+  }
+}
+
+/**
+ * With a build of a game that players can download, for each system, while `body` runs. Every other
+ * check starts without any.
+ */
+export async function withBuilds<T>(game: MadeRelease['game'], body: () => Promise<T>): Promise<T> {
+  const build = { game, version: '1.0.2', manifestSeq: 3, published: '2025-09-02' };
+  await addReleases([
+    { ...build, size: 2_140_000_000 },
+    { ...build, platform: 'macos', size: 2_210_000_000 },
+  ]);
+  try {
+    return await body();
+  } finally {
+    // What was downloaded names its release.
+    await withAdmin((sql) => sql`DELETE FROM downloads`);
+    await removeReleases();
   }
 }
 

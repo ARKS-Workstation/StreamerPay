@@ -62,6 +62,12 @@ export function formatTime(date: Date, context: DateContext): string {
   }).format(date);
 }
 
+/** The size of a download, as systems count it: `5.4 GB`, `820 MB`, never less than `1 MB`. */
+export function formatSize(bytes: number): string {
+  const megabytes = Math.max(1, Math.round(bytes / 1_000_000));
+  return megabytes < 1000 ? `${megabytes} MB` : `${(bytes / 1_000_000_000).toFixed(1)} GB`;
+}
+
 /** An activation user code in two groups of four: `WDJB-MJHT` (design 4.3, plan 8.2). */
 export function formatUserCode(code: string): string {
   const compact = code.replace(/[^A-Za-z]/g, '').toUpperCase();
