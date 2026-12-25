@@ -1,0 +1,194 @@
+import { RECAP } from '@sp/config';
+import { QUICK_LOOKS } from '@sp/domain';
+import type postgres from 'postgres';
+
+import { lineStates } from './balances';
+import { contentSales } from './content-sales';
+import { couldSell } from './games';
+import { RECAP_DELAY_MINUTES, takeFollowup } from './streams';
+import { isDoubtful } from './videos';
+
+/**
+ * The recap an hour after a stream of theirs, or once we have found a new video (plan 9.10, T42,
+ * P31): what it sold and what that brings them, beside their last streams. `recaps` says that there
+ * is one. What it says is counted from the ledger each time it is read (`streamerRecaps`), so the
+ * dashboard and the email cannot say different things.
+ *
+ * Only what could sell a game has one. Before the launch there is nothing to tell.
+ */
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/**
+ * Makes the recap of a stream that has ended, if it is due (`stream_followups`). One whose end was
+ * long ago by then is on their dashboard, and no email tells of it.
+ */
+export function makeStreamRecap(
+  sql: postgres.Sql,
+  { streamId, now }: { streamId: string; now: Date },
+): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    const stream = await takeFollowup(tx, { streamId, kind: 'recap', now });
+    if (!stream) return false;
+    const isNews = now.getTime() - stream.endedAt.getTime() < DAY;
+    const made = await tx`
+      INSERT INTO recaps (creator_id, stream_id, made_at, mail_until)
+      SELECT s.creator_id, s.id, ${now}, ${isNews ? mailUntil(now) : null}
+      FROM streams s
+      WHERE s.id = ${streamId} AND ${couldSell(tx, { gameId: 's.game_id', at: 's.started_at' })}
+      ON CONFLICT DO NOTHING
+    `;
+    return made.count > 0;
+  });
+}
+
+const mailUntil = (now: Date): Date => new Date(now.getTime() + RECAP.mailHours * HOUR);
+
+/**
+ * Makes the recaps of the videos that we have found since: once the first looks at their
+ * description are over, which say whether the link is there. A Short has none, since no sale can be
+ * told to be from it, and neither has a stream on YouTube before it is over, nor an old video.
+ */
+export async function makeVideoRecaps(sql: Sql, now: Date): Promise<number> {
+  const made = await sql`
+    INSERT INTO recaps (creator_id, video_id, made_at, mail_until)
+    SELECT videos.creator_id, videos.id, ${now}, ${mailUntil(now)}
+    FROM videos JOIN creators c ON c.id = videos.creator_id AND c.status IN ('active', 'paused')
+    WHERE videos.published_at > ${new Date(now.getTime() - RECAP.videoDays * DAY)}
+      AND videos.published_at <= ${now} AND videos.published_at >= c.created_at
+      AND NOT videos.is_short AND NOT ${isDoubtful(sql)}
+      AND (videos.link_status IN ('ok', 'fixed') OR videos.links_looks > ${QUICK_LOOKS})
+      AND NOT EXISTS (
+        SELECT FROM youtube_broadcasts b WHERE b.platform_video_id = videos.platform_video_id
+      )
+      AND ${couldSell(sql, { gameId: 'videos.game_id', at: 'videos.published_at' })}
+      AND NOT EXISTS (SELECT FROM recaps r WHERE r.video_id = videos.id)
+    ON CONFLICT DO NOTHING
+  `;
+  return made.count;
+}
+
+/** What the streams before one have brought in the same time: as many as there are, five at most. */
+export interface RecapAverage {
+  streams: number;
+  /** Sales of all of them together, and what those bring. */
+  sales: number;
+  cents: bigint;
+}
+
+/** What there is to say of a stream or a video. */
+export interface Recap {
+  platform: 'twitch' | 'youtube';
+  /** Its ID there. */
+  id: string;
+  title: string | null;
+  /** When the stream began, or the video came out. */
+  at: Date;
+  /**
+   * Its sales (`contentSales`): of a stream until an hour after its end, and of a video so far. Only
+   * those that stand, without the launch boost.
+   */
+  sales: number;
+  cents: bigint;
+  /** Of `cents`, what is still in the refund window, and what is on hold. */
+  pendingCents: bigint;
+  heldCents: bigint;
+  /** Sales through the stream's own link that came later than that. */
+  later: number;
+  /** Null for a video, and for a streamer's first stream. */
+  average: RecapAverage | null;
+}
+
+type Which =
+  /** The one on Home: the latest, until their next stream begins. */
+  | { latest: true }
+  /** Those that this email tells of. */
+  | { messageId: string }
+  /** Those of these streams and videos, by their IDs on their platforms. */
+  | { ids: readonly string[] };
+
+/** The recaps of a streamer's that are asked for, the newest first. */
+export async function streamerRecaps(
+  sql: Sql,
+  { creatorId, now }: { creatorId: string; now: Date },
+  which: Which,
+): Promise<Recap[]> {
+  const { lines } = await lineStates(sql, creatorId, now);
+  const wanted =
+    'latest' in which
+      ? sql`NOT EXISTS (
+          SELECT FROM streams next WHERE next.creator_id = ${creatorId} AND next.started_at > w.at
+        )`
+      : 'messageId' in which
+        ? sql`r.message_id = ${which.messageId}`
+        : sql`w.id = ANY (${which.ids as string[]})`;
+  const rows = await sql<
+    (Omit<Recap, 'cents' | 'pendingCents' | 'heldCents' | 'average'> & {
+      cents: string;
+      pendingCents: string;
+      heldCents: string;
+      streams: number;
+      salesBefore: number;
+      centsBefore: string;
+    })[]
+  >`
+    WITH ${contentSales(sql, creatorId)}, ${lines},
+    own AS (
+      SELECT s.id AS content_id, 'twitch' AS platform, s.platform_stream_id AS id, s.title,
+             s.started_at AS at,
+             s.ended_at + make_interval(mins => ${RECAP_DELAY_MINUTES}) AS until
+      FROM streams s
+      WHERE s.creator_id = ${creatorId} AND s.ended_at IS NOT NULL
+        AND ${couldSell(sql, { gameId: 's.game_id', at: 's.started_at' })}
+      UNION ALL
+      SELECT v.id, 'youtube', v.platform_video_id, v.title, v.published_at, 'infinity'
+      FROM videos v WHERE v.creator_id = ${creatorId} AND v.published_at IS NOT NULL
+    ),
+    counted AS (
+      SELECT own.content_id,
+        count(*) FILTER (WHERE o.paid_at < own.until)::int AS sales,
+        coalesce(sum(cs.amount_cents) FILTER (WHERE o.paid_at < own.until), 0) AS cents,
+        coalesce(sum(cs.amount_cents) FILTER (
+          WHERE o.paid_at < own.until AND l.state = 'pending'), 0) AS pending,
+        coalesce(sum(cs.amount_cents) FILTER (
+          WHERE o.paid_at < own.until AND l.state = 'held'), 0) AS held,
+        count(*) FILTER (WHERE o.paid_at >= own.until)::int AS later
+      FROM own LEFT JOIN content_sales cs ON cs.content_id = own.id
+      LEFT JOIN orders o ON o.id = cs.order_id
+      LEFT JOIN line_states l ON l.order_id = cs.order_id AND l.line = 'commission'
+      GROUP BY own.content_id
+    ),
+    w AS (
+      SELECT own.*, counted.sales, counted.cents, counted.pending, counted.held, counted.later,
+        count(*) OVER before AS streams, sum(counted.sales) OVER before AS sales_before,
+        sum(counted.cents) OVER before AS cents_before
+      FROM own JOIN counted USING (content_id)
+      WINDOW before AS (
+        PARTITION BY own.platform ORDER BY own.at, own.id
+        ROWS BETWEEN ${RECAP.averageOver} PRECEDING AND 1 PRECEDING
+      )
+    )
+    SELECT w.platform, w.id, w.title, w.at, w.sales, w.cents::text, w.pending::text AS "pendingCents",
+           w.held::text AS "heldCents", w.later, w.streams::int,
+           coalesce(w.sales_before, 0)::int AS "salesBefore",
+           coalesce(w.cents_before, 0)::text AS "centsBefore"
+    FROM recaps r JOIN w ON w.content_id = coalesce(r.stream_id, r.video_id)
+    WHERE r.creator_id = ${creatorId} AND r.made_at <= ${now} AND ${wanted}
+    ORDER BY w.at DESC, w.id DESC LIMIT ${'latest' in which ? 1 : null}
+  `;
+  return rows.map(
+    ({ cents, pendingCents, heldCents, streams, salesBefore, centsBefore, ...recap }) => ({
+      ...recap,
+      cents: BigInt(cents),
+      pendingCents: BigInt(pendingCents),
+      heldCents: BigInt(heldCents),
+      average:
+        recap.platform === 'twitch' && streams > 0
+          ? { streams, sales: salesBefore, cents: BigInt(centsBefore) }
+          : null,
+    }),
+  );
+}

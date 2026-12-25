@@ -909,3 +909,10 @@ export {
   type StalledSeries,
 } from './series';
 export { recordRepeatSellers } from './repeat-sellers';
+export {
+  makeStreamRecap,
+  makeVideoRecaps,
+  streamerRecaps,
+  type Recap,
+  type RecapAverage,
+} from './recaps';
