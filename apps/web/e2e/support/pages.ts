@@ -35,6 +35,7 @@ import {
 } from './game';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
+import { ASKED } from './mock-claude';
 import { signupLink } from './notify';
 import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
@@ -120,6 +121,8 @@ export interface PageState {
   asks?: boolean;
   /** Signing in with a code from an email, taken as far as this step. */
   emailSignIn?: EmailSignInStep;
+  /** With these questions put to the assistant, one after another, and answered. */
+  talk?: readonly string[];
 }
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
@@ -338,6 +341,15 @@ export const PAGES: readonly PageState[] = [
   { name: 'help-nothing-found', path: '/help?q=xyzzy', firstScreen: true },
   { name: 'help-refunds', path: '/help/refunds', ready: SECTION_LIST },
   { name: 'help-requirements', path: '/help/system-requirements', ready: SECTION_LIST },
+  {
+    ...{ name: 'assistant', path: '/help', asks: true, opens: 'Ask the assistant' },
+    ...{ firstScreen: true, talk: [] },
+  },
+  {
+    ...{ name: 'assistant-talk', path: '/help', asks: true, opens: 'Ask the assistant' },
+    ...{ firstScreen: true, talk: [ASKED.refund, ASKED.unknown] },
+  },
+  { name: 'assistant-sign-in', path: '/help/ask' },
   { name: 'contact-sign-in', path: '/help/contact/not-working' },
   { name: 'contact-form', path: '/help/contact/not-working', asks: true },
   { name: 'contact-sent', path: '/help/contact?sent=K7Q2MD', asks: true },
@@ -1117,6 +1129,12 @@ async function openInState(
       }
       await expect(dialog).toBeVisible({ timeout: 500 });
     }).toPass();
+  }
+  for (const question of state.talk ?? []) {
+    await page.getByRole('textbox', { name: 'Your question' }).fill(question);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-turn]').last()).toContainText(question);
+    await expect(page.locator('[data-turn]').last().getByRole('link').first()).toBeVisible();
   }
   if (state.ready && width >= state.ready.from)
     await expect(page.locator(state.ready.selector)).toBeVisible();

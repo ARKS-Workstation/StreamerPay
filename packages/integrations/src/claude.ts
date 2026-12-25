@@ -109,6 +109,8 @@ export interface ClaudeSettings {
   /** `ai_model` (T30). */
   model: string;
   log: (usage: ClaudeUsage) => void;
+  /** ANTHROPIC_API_ORIGIN: the UI checks' stand-in. */
+  origin?: string | undefined;
   fetch?: typeof globalThis.fetch;
   /** For one attempt, instead of what the task's longest answer takes. A failed one is tried twice more. */
   timeoutMs?: number;
@@ -197,7 +199,7 @@ export function claudeClient(settings: ClaudeSettings): Claude {
     ...(settings.fetch ? { fetch: settings.fetch } : {}),
     // The SDK would take these from the environment, where one variable could send people's mail to
     // another server, or write it to a log or a trace.
-    baseURL: CLAUDE_API_ORIGIN,
+    baseURL: settings.origin ?? CLAUDE_API_ORIGIN,
     logLevel: 'warn',
     openTelemetry: false,
   });
