@@ -134,7 +134,7 @@ describe('a row of the sale list, in words', () => {
       'We’re running a check: the card processor rated the payment as higher risk. On hold since Jan 26. Nothing to do unless we email you.',
     ],
     ['cleared', {}, null, 'Yours. It goes out with your next payout.'],
-    ['in a payout', IN_PAYOUT, 'In the February batch', 'On its way in the February batch.'],
+    ['in a payout', IN_PAYOUT, 'In the Feb 1 batch', 'On its way in the Feb 1 batch.'],
     [
       'paid',
       PAID,
@@ -200,8 +200,8 @@ describe('a row of the sale list, in words', () => {
       'It comes off your next payout. We never take money from your bank.',
     ]);
     expect([note({ ...refund, ...IN_PAYOUT }), meaning({ ...refund, ...IN_PAYOUT })]).toEqual([
-      'The buyer got a refund · Taken off the February batch',
-      'Taken off the February batch.',
+      'The buyer got a refund · Taken off the Feb 1 batch',
+      'Taken off the Feb 1 batch.',
     ]);
     expect([note({ ...refund, ...PAID }), meaning({ ...refund, ...PAID })]).toEqual([
       'The buyer got a refund · Taken off what we sent on Feb 3',
@@ -211,7 +211,7 @@ describe('a row of the sale list, in words', () => {
 
   it('names a batch by its month wherever the reader is', () => {
     const far = { ...DATES, timeZone: 'Pacific/Pago_Pago' };
-    expect(view(IN_PAYOUT, { ...OPEN, dates: far }).note?.full).toBe('In the February batch');
+    expect(view(IN_PAYOUT, { ...OPEN, dates: far }).note?.full).toBe('In the Feb 1 batch');
   });
 
   it('says less to a creator’s viewers (design 8.1)', () => {

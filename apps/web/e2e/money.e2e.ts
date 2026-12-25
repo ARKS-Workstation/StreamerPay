@@ -109,7 +109,7 @@ test('a balance below zero says how it gets even, and what was sent stays', asyn
   await expect(figure(page, 'paid')).toHaveText('$22.86');
   expect((await rows(page)).map(([, , state, amount, note]) => [state, amount, note])).toEqual([
     ['Cleared', '−$7.62', 'The buyer got a refund · Comes off your next payout'],
-    ['In payout', '$3.26', 'In the February batch'],
+    ['In payout', '$3.26', 'In the Feb 3, 2031 batch'],
     ...Array<string[]>(3).fill([
       ...['Paid', '$7.62', 'Sent on Sep 3, 2025 · Bank reference SP-2025-09-0007'],
     ]),

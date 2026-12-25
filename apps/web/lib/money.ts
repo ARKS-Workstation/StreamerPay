@@ -11,6 +11,7 @@ import {
   type SaleRowKind,
   type ShownBalances,
 } from '@sp/db';
+import { payoutDay } from '@sp/domain';
 import { formatDate, type DateContext } from '@sp/ui/format';
 
 import { webSql } from './db';
@@ -170,9 +171,9 @@ const GONE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> = {
 /** What a cleared sale waits for before the first payout (T25). */
 const RESERVED = `Counts toward your first payout once it’s ${terms.first_payout_min_age_days} days old and you have sales from ${terms.first_payout_min_buyers} different buyers.`;
 
-/** A batch by its month, which is a day of no time zone. */
-const batchName = (period: string, { locale }: DateContext): string =>
-  new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(new Date(period));
+/** A batch by the day it is prepared on: a day of the calendar, the same wherever it is read. */
+const batchOf = (period: string, dates: DateContext): string =>
+  `${formatDate(payoutDay(period), { ...dates, timeZone: 'UTC' })} batch`;
 
 /** What a row’s state means. `safe`: as far as a streamer’s viewers may read it. */
 function meaning(row: SaleRow, dates: DateContext, safe: boolean): string {
@@ -193,7 +194,7 @@ function meaning(row: SaleRow, dates: DateContext, safe: boolean): string {
     return `Sent on ${on}.${reference ? ` Bank reference ${reference}.` : ''}`;
   }
   if (payout) {
-    return `${off ? 'Taken off' : 'On its way in'} the ${batchName(payout.period, dates)} batch.`;
+    return `${off ? 'Taken off' : 'On its way in'} the ${batchOf(payout.period, dates)}.`;
   }
   if (state === 'reserved') return RESERVED;
   if (state === 'cleared') {
@@ -224,7 +225,7 @@ function noteOf(row: SaleRow, dates: DateContext, safe: boolean): string {
   if (payout?.paidAt) {
     said.push(`${off ? 'Taken off what we sent on' : 'Sent on'} ${day(payout.paidAt)}`);
   } else if (payout) {
-    said.push(`${off ? 'Taken off' : 'In'} the ${batchName(payout.period, dates)} batch`);
+    said.push(`${off ? 'Taken off' : 'In'} the ${batchOf(payout.period, dates)}`);
   } else if (off && row.state === 'cleared') {
     said.push('Comes off your next payout');
   }
