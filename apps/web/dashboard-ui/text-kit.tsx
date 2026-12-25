@@ -1,3 +1,5 @@
+'use client';
+
 import type { TextKit } from '@sp/domain';
 import { ButtonLink, CopyBlock, CopyField } from '@sp/ui/components';
 import { Download } from 'lucide-react';
