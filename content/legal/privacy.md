@@ -532,7 +532,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **20.2** We keep Orders, refunds, disputes, commission, payouts and invites for as long as tax and accounting law in {{company.country}} requires. Our accountant sets that period. We cannot delete these records earlier, even if you ask.
 
-**20.3** Backups hold copies of our database. We use them only to repair a failure. Data that we deleted can stay in a backup for up to 90 days. If we ever restore a backup, we delete that data again. So that we can, we keep a list of the accounts that were closed since: their numbers and when it was, and nothing else.
+**20.3** Backups hold copies of our database. We use them only to repair a failure. Data that we deleted can stay in a backup for up to 90 days. If we ever restore a backup, we delete that data again. So that we can, we keep a list of the accounts that were closed since: their numbers and when it was, and nothing else. A second list has the addresses that came onto our do-not-email list since, with the reason, the day and which kinds of email they turned off or on, so that a restored backup never makes us write to you again.
 
 **20.4** A Code is never deleted and never given to someone else after it has earned credit, because links in old videos must keep working. Since a Code is usually a channel name, that name stays with us after an account is closed. The same goes for the name in your page's web address.
 

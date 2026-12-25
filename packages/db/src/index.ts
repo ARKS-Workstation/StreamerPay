@@ -1101,3 +1101,4 @@ export {
   type LaunchPlatform,
   type LaunchProblem,
 } from './launch';
+export { stopAgain, stopsOnRecord, type StopOnRecord } from './stopped-addresses';

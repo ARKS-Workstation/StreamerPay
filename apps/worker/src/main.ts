@@ -33,7 +33,6 @@ import postgres from 'postgres';
 import { activationCheckJob } from './activation';
 import { weeklyDumpJob } from './backup';
 import { clearingJob } from './clearing';
-import { closedAccountsJob } from './closed-accounts';
 import {
   accountCasesJob,
   founderDigestJob,
@@ -64,6 +63,7 @@ import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { replyDraftJob } from './reply-draft';
 import { resendEventJob } from './resend';
+import { restoreListsJob } from './restore-lists';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
@@ -232,7 +232,7 @@ await registerJobs(
     variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
-    ...(backupTarget ? [closedAccountsJob(sql, backupTarget)] : []),
+    ...(backupTarget ? [restoreListsJob(sql, backupTarget)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [
           weeklyDumpJob({
