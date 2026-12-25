@@ -26,6 +26,8 @@ export interface PayoutPaidEmailProps extends Pick<
   'company' | 'origin' | 'invite'
 > {
   payout: SentPayout;
+  /** The end of the number of the account that it went to: `•••• 4821`. */
+  ending: string;
   dashboardUrl: string;
 }
 
@@ -60,11 +62,11 @@ function figures(payout: SentPayout): FigureRow[] {
 }
 
 /**
- * "Paid $X" (plan 7.2 step 5, Creator Terms 15.1 (d)): what we sent, what it is made of, and the bank's
- * reference to ask for it by. It names no buyer, and of invited streamers only what they come to
+ * "Paid $X" (plan 7.2 step 5, Creator Terms 15.1 (d)): what we sent and where to, what it is made of, and
+ * the bank's reference to ask for it by. It names no buyer, and of invited streamers only what they come to
  * together.
  */
-export function PayoutPaidEmail({ payout, dashboardUrl, ...rest }: PayoutPaidEmailProps) {
+export function PayoutPaidEmail({ payout, ending, dashboardUrl, ...rest }: PayoutPaidEmailProps) {
   const of = month.format(new Date(`${payout.period}T00:00:00Z`));
   return (
     <NumbersEmail
@@ -79,7 +81,10 @@ export function PayoutPaidEmail({ payout, dashboardUrl, ...rest }: PayoutPaidEma
       rows={figures(payout)}
       button={{ label: 'Open your dashboard', href: dashboardUrl }}
     >
-      <SmallPrint>Sent on {day.format(payout.paidAt)}</SmallPrint>
+      <SmallPrint>
+        Sent on {day.format(payout.paidAt)} to{' '}
+        <span style={{ fontFamily: MONO }}>•••• {ending}</span>
+      </SmallPrint>
       <SmallPrint>
         Bank reference
         <br />

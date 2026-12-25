@@ -209,7 +209,15 @@ export const referralVoids = pgTable('referral_voids', {
 });
 
 /** What a recruit and who invited them can have in common, never the value itself (plan 12.3). */
-export const REFERRAL_MATCHES = ['bank_account', 'card', 'payout_name', 'device', 'ip'] as const;
+export const REFERRAL_MATCHES = [
+  'bank_account',
+  'card',
+  // In one country and with the same last digits: one account given in two ways, or two by chance.
+  'bank_account_alike',
+  'payout_name',
+  'device',
+  'ip',
+] as const;
 
 /** Whether the two are different people: append-only, the newest row of a pair counts (0190). */
 export const referralChecks = pgTable('referral_checks', {

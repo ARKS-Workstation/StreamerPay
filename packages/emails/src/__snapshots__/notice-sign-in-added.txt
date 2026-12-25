@@ -1,0 +1,11 @@
+StreamerPay
+
+A Google account signed in to your StreamerPay account, because it has the same email address. It can sign in from now on.
+
+If that was you, there’s nothing to do. If it wasn’t, reply to our email right away. Somebody may be able to read your emails, so change the password of your mailbox too.
+
+Open your dashboard https://streamerpay.example/dashboard/notices
+
+Notices about our terms and your account reach you even if you’ve unsubscribed.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

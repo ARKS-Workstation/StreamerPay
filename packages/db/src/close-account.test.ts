@@ -857,6 +857,67 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await at(creatorId, day(41))).toMatchObject({ agreed: true });
     });
 
+    it('is told to the address it had before, when it comes back on another one', async () => {
+      const queue = async () => ({ send: async () => 'job' });
+      const mail = {
+        ...{ queue, requestId: 'req_back' },
+        // Nobody adds a sign-in here: they come back with the one that they had.
+        added: (): never => {
+          throw new Error('no sign-in was added');
+        },
+      };
+      /** Closed with money on its way, so we still know where they were. */
+      const closed = async (seed: string) => {
+        const f = await seedPaidOrder(db.sql, seed);
+        const userId = await owner(f.creatorId);
+        const twitchAccount = { ...twitch(seed), channel: null };
+        await insert('oauth_identities', {
+          ...{ user_id: userId, provider: 'twitch', provider_subject: twitchAccount.subject },
+          scopes: [],
+        });
+        await sell(f);
+        await close(userId);
+        return { ...f, person: { ...twitchAccount, now: day(2) }, email: await address(userId) };
+      };
+      const told = async (creatorId: string) => {
+        const [row] = await db.sql`
+          SELECT a.after, a.actor, m.recipient, m.template_id AS template, m.kind
+          FROM audit_log a LEFT JOIN messages m
+            ON m.creator_id = ${creatorId} AND m.template_id = 'account.came_back'
+          WHERE a.entity = ${`creator:${creatorId}`} AND a.action = 'creator.come_back'
+        `;
+        return row;
+      };
+
+      const moved = await closed('thief');
+      const back = await signInCreator(app, moved.person, mail);
+      expect(back).toMatchObject({ creatorId: moved.creatorId, reopened: true });
+      expect(await told(moved.creatorId)).toEqual({
+        ...{ after: { address: 'other' }, actor: 'system:sign-in' },
+        ...{ recipient: moved.email, template: 'account.came_back', kind: 'service' },
+      });
+      // Signing in once more tells nobody anything.
+      await signInCreator(app, { ...moved.person, now: day(3) }, mail);
+      const [count] = await db.sql`
+        SELECT count(*)::int AS n FROM messages WHERE template_id = 'account.came_back'
+      `;
+      expect(count).toEqual({ n: 1 });
+
+      const same = await closed('owner_back');
+      await signInCreator(app, { ...same.person, email: same.email ?? '' }, mail);
+      expect(await told(same.creatorId)).toMatchObject({
+        ...{ after: { address: 'same' }, recipient: null },
+      });
+
+      // Without money that waits, the address is forgotten with the account.
+      const quiet = await streamer('quiet_back');
+      await close(quiet.userId);
+      await signInCreator(app, { ...quiet.person, email: 'new@stream.test', now: day(1) }, mail);
+      expect(await told(quiet.creatorId)).toMatchObject({
+        ...{ after: { address: 'forgotten' }, recipient: null },
+      });
+    });
+
     it('gives the share of a sale by somebody they invited to who earned it, and to nobody twice', async () => {
       const f = await seedPaidOrder(db.sql, 'returns');
       const late = await seedPaidOrder(db.sql, 'returns_late', { codeOf: f });

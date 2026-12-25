@@ -118,6 +118,15 @@ const ASKS: Readonly<Record<string, (who: E2eCreator) => Ask>> = {
     at: '/dashboard/settings/email/confirm',
     send: { form: { t: 'A'.repeat(43) } },
   }),
+  '/dashboard/settings/payout-details/save': () => ({
+    at: '/dashboard/settings/payout-details/save',
+    send: { json: {} },
+    status: 400,
+  }),
+  '/dashboard/settings/payout-details/confirm': () => ({
+    at: '/dashboard/settings/payout-details/confirm',
+    send: { form: { t: 'none' } },
+  }),
   '/dashboard/settings/export': () => ({ at: '/dashboard/settings/export' }),
   // Not enough to close anything.
   '/dashboard/settings/close': () => ({
@@ -198,9 +207,11 @@ async function plant(creator: E2eCreator): Promise<{ secrets: Secret[]; own: Sec
     const one = await seedStreamer(sql, `sigrid_${tag}`, { invitedBy: creator });
     const two = await seedStreamer(sql, `tyra_${tag}`, { invitedBy: creator });
     await sql`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-        account_hmac, hmac_key_version, payout_name, country)
-      VALUES (${one.creatorId}, 1, ${Buffer.alloc(48, 5)}, 1, ${'f'.repeat(64)}, 1,
+      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, ending_encrypted,
+        key_version, account_hmac, details_hmac, account_end_hmac, hmac_key_version, payout_name,
+        country)
+      VALUES (${one.creatorId}, 1, ${Buffer.alloc(48, 5)}, ${Buffer.alloc(32, 5)}, 1,
+              ${'f'.repeat(64)}, ${'f'.repeat(64)}, ${'f'.repeat(64)}, 1,
               ${`Sigrid Secretsson ${tag}`}, 'VU')
     `;
     // $7.19 and $7.43 for the first, $2.57 for the second; $1.20, $1.24 and $0.43 for the inviter.

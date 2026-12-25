@@ -63,6 +63,7 @@ export const HOLD_REASONS = [
   'dispute_rate',
   'bank_change',
   'sanctions_match',
+  'details_check',
   'tax_information',
   'suspension',
 ] as const;

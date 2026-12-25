@@ -96,3 +96,21 @@
   flex: none;
   color: var(--sp-warning);
 }
+
+/* Whose account they are paid to, a fact a line (7.3). */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-space-8) var(--sp-space-16);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--sp-text-2);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

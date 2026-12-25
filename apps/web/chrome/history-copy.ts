@@ -10,6 +10,8 @@ import {
   NEWS_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  CAME_BACK_TEMPLATE_ID,
+  PAYOUT_DETAILS_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   PLAYTEST_TEMPLATE_IDS,
   RECAP_TEMPLATE_ID,
@@ -59,6 +61,8 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [PLAYTEST_TEMPLATE_IDS.over]: 'Playtest over sooner than told',
   [SUPPORT_TEMPLATE_ID]: 'Our answer from support',
   [LAUNCH_TEMPLATE_ID]: 'Launch email',
+  [PAYOUT_DETAILS_TEMPLATE_ID]: 'New bank details',
+  [CAME_BACK_TEMPLATE_ID]: 'Closed account open again',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

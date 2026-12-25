@@ -528,6 +528,7 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
 
     it('tells them what their money waits for as things stand, and not as somebody typed it', async () => {
       const [maya, erik, sam, noa] = [await ready(), await ready(), await ready(), await ready()];
+      const lea = await ready();
       const batchId = await batchOf(MARCH);
       // Maya has given other details since the batch went out, and the old account sends it back.
       await seedPayee(db.sql, keys, maya.creatorId, { name: 'Maya at another bank' });
@@ -545,6 +546,11 @@ describe('what became of the transfers (plan 7.2 step 5, 7.3)', () => {
       `;
       await fail(batchId, erik, 'not_sent', { newDetails: false });
       expect(await told(erik)).toMatchObject({ details: 'needed' });
+
+      // Lea has moved to where we may not send money: no day, and nothing to enter.
+      await seedPayee(db.sql, keys, lea.creatorId, { country: 'RU' });
+      await fail(batchId, lea, 'not_sent');
+      expect(await told(lea)).toMatchObject({ details: 'blocked' });
 
       // Nobody is promised a day while their payouts are on hold (Creator Terms 27.4).
       const change = { reason: 'fraud_review', actor: 'system:test', now } as const;

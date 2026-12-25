@@ -458,6 +458,13 @@ summary: The agreement between you and us when you promote our games with your c
 
 **16.8** If you get a notice about a change you did not make, tell us at once.
 
+**16.9** Your first bank details count once you open the link that we email to you. If you do not open it, they count 7 days after we sent that email. If you open it, your first payout is still on hold for 7 days if one of these is so:
+
+- (a) your email address has changed, we have changed how you sign in, or you came back to an account that you had closed;
+- (b) another Twitch or Google account signed in to your account in the 30 days before.
+
+**16.10** If bank details may not be yours, we hold your payouts until we know. We do the same if our email about your first bank details does not reach you. We ask you about it on your channel. Clause 27.12 sets the times for that review.
+
 ## 17. When a payout goes wrong
 
 **17.1** If your bank rejects a transfer, the money goes back to your Cleared balance. We tell you, and the Dashboard asks you to fix your details. Your payout goes out with the next monthly batch after that. New bank details also get the 7-day hold in clause 16.6.
@@ -708,7 +715,8 @@ summary: The agreement between you and us when you promote our games with your c
 | More than 1% of your sales in the last 90 days were disputed, and at least 3 of them                      | Your payouts                                      | When the rate is back at 1% or below, or when our review finds nothing wrong, whichever comes first. Clause 27.12 sets the times for the review |
 | Signs that these terms were broken, such as sales pointing to a coupon site, false sales or fake accounts | The sales in question or, if needed, your payouts | When our review is finished, within the times in clause 27.12                                                                                   |
 | The check between you and a Creator you invited, or who invited you                                       | Referral shares only (Schedule 1)                 | When the check is passed, or when a person has decided (clause 36.21)                                                                           |
-| You changed your bank details                                                                             | Your next payout                                  | After 7 days                                                                                                                                    |
+| You changed your bank details, or gave your first ones in a case of clause 16.9                           | Your next payout                                  | After 7 days                                                                                                                                    |
+| Bank details may not be yours, or our email about your first ones did not reach you (clause 16.10)        | Your payouts                                      | When we know whose they are, within the times in clause 27.12                                                                                   |
 | Your name matches a sanctions list (clause 16.5)                                                          | Your payout                                       | When the match is cleared up                                                                                                                    |
 | We need tax information from you (clause 18.3)                                                            | Your payouts                                      | When you have given it to us                                                                                                                    |
 | Your account is suspended (clause 27.6)                                                                   | Your payouts                                      | When our review is finished (clause 27.10), within the times in clause 27.12                                                                    |
@@ -1077,24 +1085,26 @@ summary: The agreement between you and us when you promote our games with your c
 
 ### Part B. When you are paid
 
-| Figure                                                  | Amount                                                 | Clause    |
-| ------------------------------------------------------- | ------------------------------------------------------ | --------- |
-| Refund Window                                           | 14 days from payment                                   | 2.1, 11.1 |
-| Check whether a sale has cleared                        | Once an hour                                           | 11.2      |
-| Playtime limit for a change-of-mind refund              | Less than 2 hours                                      | 11.4      |
-| First payout, minimum amount                            | $25.00                                                 | 14.1      |
-| First payout, age of the sales                          | At least 30 days from payment                          | 14.1      |
-| First payout, number of Different Buyers                | At least 3                                             | 14.1      |
-| First payout, hand check instead of 3 Buyers            | If you ask, from 90 days after your first sale cleared | 14.7      |
-| Later payouts, minimum amount                           | $50.00                                                 | 14.3      |
-| Final payout, minimum amount                            | None                                                   | 30.5      |
-| Final payout, age of the sales                          | At least 30 days from payment                          | 30.5      |
-| Batch day                                               | First working day of each month                        | 15.1      |
-| Latest day a payout leaves our bank                     | 10 working days after the batch day                    | 15.9      |
-| Follow-up of an unconfirmed transfer                    | 7 days after we sent the batch to the bank             | 15.2      |
-| Hold after a change of bank details                     | 7 days                                                 | 16.6      |
-| Life of the link that confirms a change of bank details | 24 hours                                               | 16.6      |
-| Fee for sending your payout                             | $0.00 for you, we pay it                               | 15.4      |
+| Figure                                                                      | Amount                                                 | Clause     |
+| --------------------------------------------------------------------------- | ------------------------------------------------------ | ---------- |
+| Refund Window                                                               | 14 days from payment                                   | 2.1, 11.1  |
+| Check whether a sale has cleared                                            | Once an hour                                           | 11.2       |
+| Playtime limit for a change-of-mind refund                                  | Less than 2 hours                                      | 11.4       |
+| First payout, minimum amount                                                | $25.00                                                 | 14.1       |
+| First payout, age of the sales                                              | At least 30 days from payment                          | 14.1       |
+| First payout, number of Different Buyers                                    | At least 3                                             | 14.1       |
+| First payout, hand check instead of 3 Buyers                                | If you ask, from 90 days after your first sale cleared | 14.7       |
+| Later payouts, minimum amount                                               | $50.00                                                 | 14.3       |
+| Final payout, minimum amount                                                | None                                                   | 30.5       |
+| Final payout, age of the sales                                              | At least 30 days from payment                          | 30.5       |
+| Batch day                                                                   | First working day of each month                        | 15.1       |
+| Latest day a payout leaves our bank                                         | 10 working days after the batch day                    | 15.9       |
+| Follow-up of an unconfirmed transfer                                        | 7 days after we sent the batch to the bank             | 15.2       |
+| Hold after a change of bank details                                         | 7 days                                                 | 16.6, 16.9 |
+| When first bank details count if you do not open the link                   | 7 days after our email                                 | 16.9       |
+| How long another Twitch or Google account counts as new before bank details | 30 days                                                | 16.9       |
+| Life of the link that confirms a change of bank details                     | 24 hours                                               | 16.6       |
+| Fee for sending your payout                                                 | $0.00 for you, we pay it                               | 15.4       |
 
 ### Part C. Accounts, tools and emails
 

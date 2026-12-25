@@ -77,6 +77,20 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
     subject: `inbound_reply:${ORDER}`,
     evidence: { because: 'bounce' },
   },
+  payee_check: {
+    subject: `payout_profile:${ORDER}`,
+    evidence: { listed: 'DOE, John Michael' },
+  },
+  new_details: {
+    subject: `payout_profile:${ORDER}`,
+    evidence: {
+      reasons: [{ why: 'new_sign_in', at: '2027-03-01T09:00:00Z', provider: 'google' }],
+    },
+  },
+  payee_hold: {
+    subject: `sanctions_match:${ORDER}`,
+    evidence: { reason: 'sanctions_match', unreached: false },
+  },
   reconciliation: {
     subject: 'stripe:txn_1',
     evidence: { side: 'stripe', summary: 'A charge with no order', facts: FACTS },
@@ -246,10 +260,13 @@ describe('the founder queue (plan 14.2, P36)', () => {
         }
       }
       expect((await openQueueItems(app)).total).toBe(KINDS.length);
-      // The urgent one comes first, then the one with a rule.
-      const [first, second] = (await openQueueItems(app, { limit: 2 })).items;
-      expect([first?.kind, second?.kind]).toEqual(['email_unblock', 'review_refund']);
-      await decideQueueItem(app, first?.id ?? '', { founderId: ada, decision: 'done' });
+      // The urgent ones come first, then the one with a rule.
+      const { items } = await openQueueItems(app, { limit: 3 });
+      expect(items.map(({ kind }) => kind)).toEqual([
+        ...['email_unblock', 'new_details', 'review_refund'],
+      ]);
+      await decideQueueItem(app, items[0]?.id ?? '', { founderId: ada, decision: 'done' });
+      await decideQueueItem(app, items[1]?.id ?? '', { founderId: ada, decision: 'own' });
     });
 
     it('says in each decision what happens, with the amounts', () => {

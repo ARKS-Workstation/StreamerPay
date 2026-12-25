@@ -153,6 +153,11 @@ async function inCommon(
         WHERE p.creator_id = one.id AND q.creator_id = other.id
       ) AS bank_account,
       EXISTS (
+        SELECT 1 FROM payout_profiles p JOIN payout_profiles q
+          ON q.account_end_hmac = p.account_end_hmac AND q.hmac_key_version = p.hmac_key_version
+        WHERE p.creator_id = one.id AND q.creator_id = other.id
+      ) AS bank_account_alike,
+      EXISTS (
         SELECT 1 FROM orders p JOIN orders q ON q.card_fingerprint = p.card_fingerprint
         WHERE p.buyer_user_id = one.user_id AND q.buyer_user_id = other.user_id
           AND p.paid_at IS NOT NULL AND q.paid_at IS NOT NULL
@@ -167,12 +172,12 @@ async function inCommon(
   if (!found) throw new Error('no such pair of streamers');
   const { names, otherNames, comparable, ...seen } = found;
   const payoutName = names.some((name) => otherNames.some((other) => samePersonName(name, other)));
-  return {
-    matches: REFERRAL_MATCHES.filter((match) =>
-      match === 'payout_name' ? payoutName : seen[match],
-    ),
-    comparable,
+  const same = {
+    ...{ ...seen, payout_name: payoutName },
+    // Of the very same account it says nothing more.
+    bank_account_alike: seen.bank_account_alike && !seen.bank_account,
   };
+  return { matches: REFERRAL_MATCHES.filter((match) => same[match]), comparable };
 }
 
 /**

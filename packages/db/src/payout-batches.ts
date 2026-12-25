@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 
-import { terms } from '@sp/config';
+import { NO_PAYOUT_COUNTRIES, terms } from '@sp/config';
 import { payoutPeriod } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { withAudit, writeAudit } from './audit';
 import { acceptFewBuyers, mayGoByHand, payableLines } from './balances';
 import type { TransactionalQueue } from './messages';
+import { matchIsOpen, PAYEE_HOLDS } from './payee-record';
 import { BUYERS_BY_HAND, type HoldReason } from './schema/ledger';
 
 /**
@@ -45,12 +46,18 @@ interface OpenBatch {
   cutoffAt: Date;
 }
 
-/** The profiles that can be paid: checked, screened, not refused by a bank, and the newest. */
+/**
+ * The profiles that can be paid: confirmed, screened, not refused by a bank, the newest, not of a country
+ * that we may send nothing to by now, and of nobody who gave a name that is still to be compared with
+ * one on a sanctions list.
+ */
 const usableProfile = (sql: Sql) => sql`
   p.verified_at IS NOT NULL AND p.sanctions_checked_at IS NOT NULL AND p.needs_update_at IS NULL
+  AND p.country <> ALL(${[...NO_PAYOUT_COUNTRIES]})
   AND NOT EXISTS (
     SELECT FROM payout_profiles newer WHERE newer.creator_id = p.creator_id AND newer.version > p.version
   )
+  AND NOT ${matchIsOpen(sql, sql`p.creator_id`)}
 `;
 
 /** Everybody a batch might pay: money that had cleared at its cutoff, and bank details to use. */
@@ -321,6 +328,12 @@ export function approveBatch(
   return sql.begin(async (tx) => {
     const batch = await lockBatch(tx, batchId);
     if (batch?.status !== 'draft') return 'not_a_draft';
+    // Whoever changes something about one of them waits, and then finds the batch approved; or came
+    // first, and then it is another batch than the founder saw.
+    await tx`
+      SELECT FROM creators WHERE id IN (SELECT creator_id FROM payouts WHERE batch_id = ${batchId})
+      ORDER BY id FOR NO KEY UPDATE
+    `;
     const audit = (action: string, before: DraftTotals | null, after: object) =>
       writeAudit(
         tx,
@@ -391,8 +404,10 @@ export interface BatchPayout {
   first: boolean;
   /** A founder let their first payout go with fewer than 3 different buyers (Creator Terms 14.7). */
   byHand: boolean;
-  /** Their bank details are not those that the last payout went to. */
+  /** They gave other bank details than the last payout went to, or changed them before their first. */
   newDetails: boolean;
+  /** They have given other details since this was approved. It still goes to these (16.7). */
+  olderDetails: boolean;
   /** A closed account gets one last payout (30.5), a suspended one what it honestly earned (27.10). */
   account: 'active' | 'paused' | 'suspended' | 'closed';
   /** Why it, or a sale in it, is on hold by now, though it was drafted before. */
@@ -444,6 +459,11 @@ export interface PayoutBatch {
   exportable: boolean;
   /** The largest first. */
   payouts: BatchPayout[];
+  /**
+   * Of a draft: how many streamers can be paid by now and are not in it, since a founder checked their
+   * name or ended a hold after it was made.
+   */
+  readySince: number;
   /** What a founder approves with it (`approveBatch`). */
   digest: string;
 }
@@ -454,7 +474,7 @@ export async function payoutBatch(
   batchId: string,
   now: Date,
 ): Promise<PayoutBatch | null> {
-  const [batch] = await sql<Omit<PayoutBatch, 'payouts' | 'digest'>[]>`
+  const [batch] = await sql<Omit<PayoutBatch, 'payouts' | 'readySince' | 'digest'>[]>`
     SELECT b.id, b.period::text, b.status, b.cutoff_at AS "cutoffAt", b.approved_at AS "approvedAt",
       u.email AS "approvedBy", b.exported_at AS "exportedAt", b.provider,
       b.provider_reference AS "providerReference", b.file_format AS "fileFormat",
@@ -479,7 +499,10 @@ export async function payoutBatch(
       earlier.details IS NULL AND EXISTS (
         SELECT FROM hold_events h WHERE h.creator_id = c.id AND h.reason = ${BUYERS_BY_HAND}
       ) AS "byHand",
-      coalesce(earlier.details <> p.payout_profile_id, false) AS "newDetails",
+      coalesce(earlier.details <> p.payout_profile_id, d.version > 1) AS "newDetails",
+      b.status <> 'draft' AND EXISTS (
+        SELECT FROM payout_profiles n WHERE n.creator_id = c.id AND n.version > d.version
+      ) AS "olderDetails",
       c.status AS account, hold.reason AS "heldFor",
       (SELECT coalesce(sum(e.amount_cents), 0)::text
        FROM payout_items i JOIN ledger_entries e ON e.id = i.ledger_entry_id
@@ -489,11 +512,13 @@ export async function payoutBatch(
            AND (o.paid_at IS NOT NULL OR (o.failure = 'not_sent' AND o.left_at IS NOT NULL))
        )) AS "sentBefore",
       (SELECT count(*)::int FROM founder_queue_items q
-       WHERE q.status = 'open' AND q.subject = 'creator:' || c.id) AS "openItems",
+       WHERE q.status = 'open'
+         AND (q.subject = 'creator:' || c.id OR q.subject = 'payout_profile:' || d.id)) AS "openItems",
       p.status, p.exported_at AS "exportedAt", p.left_at AS "leftAt", p.paid_at AS "paidAt",
       p.bank_reference AS "bankReference", p.failed_at AS "failedAt", p.failure,
       p.failure_reason AS "failureReason"
     FROM payouts p
+    JOIN payout_batches b ON b.id = p.batch_id
     JOIN creators c ON c.id = p.creator_id
     JOIN payout_profiles d ON d.id = p.payout_profile_id
     LEFT JOIN LATERAL (
@@ -510,6 +535,7 @@ export async function payoutBatch(
   `;
   return {
     ...batch,
+    readySince: batch.status === 'draft' ? await readySince(sql, batch) : 0,
     payouts: payouts.map(({ cents, sentBefore, profileId: _, ...payout }) => ({
       ...payout,
       amountCents: BigInt(cents),
@@ -518,6 +544,31 @@ export async function payoutBatch(
     // Of these very payouts: a founder approves what the page showed them, and nothing newer.
     digest: digestOf(batch, payouts),
   };
+}
+
+/**
+ * How many could be paid by now who could not be when the draft was made, and are not in it: a founder
+ * has checked their name since, or ended a hold on their payouts.
+ */
+async function readySince(
+  sql: Sql,
+  { id, cutoffAt }: Pick<PayoutBatch, 'id' | 'cutoffAt'>,
+): Promise<number> {
+  const since = await sql<{ creatorId: string }[]>`
+    SELECT "creatorId" FROM (
+      SELECT creator_id AS "creatorId" FROM payout_profiles WHERE sanctions_checked_at > ${cutoffAt}
+      UNION
+      SELECT creator_id FROM hold_events
+      WHERE creator_id IS NOT NULL AND order_id IS NULL AND action = 'release'
+        AND reason IN ${sql(PAYEE_HOLDS)} AND created_at > ${cutoffAt}
+    ) AS changed
+    WHERE NOT EXISTS (
+      SELECT FROM payouts p WHERE p.batch_id = ${id} AND p.creator_id = changed."creatorId"
+    )
+  `;
+  let ready = 0;
+  for (const { creatorId } of since) if (await shareOf(sql, creatorId, cutoffAt)) ready += 1;
+  return ready;
 }
 
 /** A batch in the list of all of them. */

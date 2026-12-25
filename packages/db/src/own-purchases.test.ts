@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { OrderToSeed, SeededOrder, SeededStreamer } from './fixtures';
+import {
+  seedPayoutProfile,
+  type OrderToSeed,
+  type SeededOrder,
+  type SeededStreamer,
+} from './fixtures';
 import { findOwnPurchases, foundOwnPurchase } from './own-purchases';
 import { atOnce, payOut } from './test-helpers';
 import { useSales } from './test-sales';
@@ -53,13 +58,8 @@ describe('own purchases that are found later', () => {
       VALUES (${`evt_${randomUUID()}`}, ${type}, ${sales.sql.json(payload)})
     `;
   };
-  const paidTo = (name: string, { creatorId } = maya) => sales.sql`
-    INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-      account_hmac, hmac_key_version, payout_name, country, created_at)
-    SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1,
-      ${randomUUID().replaceAll('-', '').repeat(2)}, 1, ${name}, 'SE', ${sales.now}
-    FROM payout_profiles WHERE creator_id = ${creatorId}
-  `;
+  const paidTo = (name: string, { creatorId } = maya) =>
+    seedPayoutProfile(sales.sql, creatorId, { name, createdAt: sales.now });
 
   describe('by the card, once the streamer pays for an order of their own with it', () => {
     it('takes back what they and their inviter earned, and the boost, to the cent', async () => {
