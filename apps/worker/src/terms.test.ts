@@ -114,10 +114,10 @@ describe('the job that tells creators about new terms', () => {
     expect(await news()).toEqual({ told: TERMS_NOTICES_AT_ONCE + 1, left: 0 });
 
     // The same job tells everybody with an account of a new Privacy Policy, the founder too.
-    const news = { about: 'privacy', version: '1.1', startsOn: '2027-02-15' } as const;
+    const subject = { about: 'privacy', version: '1.1', startsOn: '2027-02-15' } as const;
     const policy = { subject: 'Our Privacy Policy changes on Feb 15, 2027', body: 'What’s new.' };
     const by = { founderId, reason: 'The lawyer approved it', now: NOW };
-    expect(await announceNews(app, { ...news, words: policy }, by)).toBe(NEWS_AT_ONCE + 2);
+    expect(await announceNews(app, { ...subject, words: policy }, by)).toBe(NEWS_AT_ONCE + 2);
     const before = queued.length;
     await run();
     await run();
