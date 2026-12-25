@@ -9,6 +9,9 @@ const STEP_NAMES: Readonly<Record<string, string>> = {
   reply_sign_in: 'Sign-in reply, when they want in',
   missing_link_video: 'Missing link, on a video',
   missing_link_stream: 'Missing link, after a stream',
+  no_sale: 'Three streams without a sale, one tip in each',
+  stall_sold: 'A series that stopped, with sales',
+  stall_next: 'A series that stopped, without a sale',
 };
 export const stepName = (step: string): string => STEP_NAMES[step] ?? step.replaceAll('_', ' ');
 export const stepOrder = (step: string): number => {
@@ -22,7 +25,11 @@ export const exampleNote = (slots: readonly string[]): string | null =>
     ? 'The form date is an example; each lead gets their own.'
     : slots.includes('title')
       ? 'The title is an example; each email has its own.'
-      : null;
+      : slots.includes('next_game')
+        ? 'The games and the sales are examples; each email has its streamer’s own.'
+        : slots.includes('link_check')
+          ? 'What it says of their links is an example; each email has its streamer’s own.'
+          : null;
 
 export const STATUS_LABEL: Readonly<Record<VariantStatus, string>> = {
   draft: 'Draft',

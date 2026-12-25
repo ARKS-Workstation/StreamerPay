@@ -1,4 +1,5 @@
 import type { VariantText } from './lead-drafts';
+import { LINK_FIX_DRAFTS, LINK_FIX_SLOTS } from './link-fix-drafts';
 
 /**
  * The first drafts of the emails that a streamer gets when a series of theirs has stopped, or when
@@ -39,13 +40,16 @@ export const STALL_SLOTS = ['game', 'next_game'] as const;
 /** Those that only a series with sales has. */
 export const STALL_MONEY_SLOTS = ['series_earnings', 'series_sales'] as const;
 
+/** The step of the email after three streams or videos without a sale. */
+export const NO_SALE_STEP = 'no_sale';
+
 /**
  * After three streams or videos without a sale: how their links are doing, and a tip. The approved
  * wordings of this step are the bank that the tip comes from, one in each (11.4).
  */
 export const NO_SALE_DRAFTS: readonly VariantText[] = [
   {
-    step: 'no_sale',
+    step: NO_SALE_STEP,
     subject: 'We checked your links, and here’s a tip',
     preheader: '{{link_check}}',
     body: [
@@ -56,7 +60,7 @@ export const NO_SALE_DRAFTS: readonly VariantText[] = [
     ].join('\n\n'),
   },
   {
-    step: 'no_sale',
+    step: NO_SALE_STEP,
     subject: 'A look at your links, and one thing to try',
     preheader: '{{link_check}}',
     body: [
@@ -67,7 +71,7 @@ export const NO_SALE_DRAFTS: readonly VariantText[] = [
     ].join('\n\n'),
   },
   {
-    step: 'no_sale',
+    step: NO_SALE_STEP,
     subject: 'How your links are doing',
     preheader: '{{link_check}}',
     body: [
@@ -81,3 +85,15 @@ export const NO_SALE_DRAFTS: readonly VariantText[] = [
 
 /** The slot of that email, and of no other. */
 export const NO_SALE_SLOTS = ['link_check'] as const;
+
+const OWN_SLOTS: Readonly<Record<string, readonly string[]>> = {
+  [LINK_FIX_DRAFTS.youtube.step]: LINK_FIX_SLOTS,
+  [LINK_FIX_DRAFTS.twitch.step]: LINK_FIX_SLOTS,
+  [STALL_SOLD_DRAFT.step]: [...STALL_SLOTS, ...STALL_MONEY_SLOTS],
+  [STALL_NEXT_DRAFT.step]: STALL_SLOTS,
+  [NO_SALE_STEP]: NO_SALE_SLOTS,
+};
+
+/** The slots that the emails of a step have beside those of any message (`SLOTS`). */
+export const ownSlotsOf = (step: string): readonly string[] =>
+  (Object.hasOwn(OWN_SLOTS, step) && OWN_SLOTS[step]) || [];

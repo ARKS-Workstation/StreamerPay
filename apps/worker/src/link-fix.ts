@@ -8,7 +8,7 @@ import {
   type TransactionalQueue,
 } from '@sp/db';
 import { shownVideoTitle } from '@sp/domain';
-import { LINK_FIX_DRAFTS, LINK_FIX_SLOTS, linkFixWords } from '@sp/emails';
+import { LINK_FIX_DRAFTS, linkFixWords } from '@sp/emails';
 
 import { RenderRefused, type NudgeTemplate } from './messages';
 import { chosenWording, nextWording } from './wording';
@@ -35,7 +35,7 @@ export const offerLinkFix =
     const link = await missingLink(tx, { creatorId, contentId, now, origin });
     // It has no card either: the match may be wrong, or a later stream speaks for this one.
     if (!link) return;
-    const wording = await nextWording(tx, LINK_FIX_DRAFTS[link.platform].step, LINK_FIX_SLOTS);
+    const wording = await nextWording(tx, LINK_FIX_DRAFTS[link.platform].step);
     if (!wording) return;
     await offerNudge(tx, queue, {
       ...{ kind: 'nudge', creatorId, templateId: LINK_FIX_TEMPLATE_ID, variantId: wording.id },

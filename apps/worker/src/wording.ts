@@ -1,5 +1,5 @@
 import { approvedSequenceVariants, sequenceVariant, type SequenceVariant } from '@sp/db';
-import { slotsIn, termSlotValues } from '@sp/emails';
+import { ownSlotsOf, slotsIn, termSlotValues } from '@sp/emails';
 import type postgres from 'postgres';
 
 import { RenderRefused } from './messages';
@@ -12,15 +12,13 @@ import { leastUsed } from './sequence';
 
 /**
  * The approved wording of a step that is sent next, the least used one first; null while there is
- * none. One with a slot that this email could not fill is passed over: `slots` are those that it
- * has beside the terms.
+ * none. One with a slot that the emails of this step could not fill is passed over.
  */
 export async function nextWording(
   tx: postgres.TransactionSql,
   step: string,
-  slots: readonly string[],
 ): Promise<SequenceVariant | null> {
-  const filled = [...Object.keys(termSlotValues()), ...slots];
+  const filled = [...Object.keys(termSlotValues()), ...ownSlotsOf(step)];
   const approved = await approvedSequenceVariants(tx, [step]);
   return leastUsed(
     approved.filter(({ subject, preheader, body }) =>

@@ -17,12 +17,9 @@ import {
 } from '@sp/db';
 import { offerText } from '@sp/domain';
 import {
-  NO_SALE_DRAFTS,
-  NO_SALE_SLOTS,
+  NO_SALE_STEP,
   noSaleWords,
-  STALL_MONEY_SLOTS,
   STALL_NEXT_DRAFT,
-  STALL_SLOTS,
   STALL_SOLD_DRAFT,
   stallWords,
 } from '@sp/emails';
@@ -59,12 +56,9 @@ type Outcome =
   /** Nothing to say, or no approved wording to say it with. */
   | 'nothing';
 
-/** The wording for a series, with sales or without, and what fills it beside the terms. */
-const stallStep = ({ cents }: Pick<StalledSeries, 'cents'>) =>
-  cents > 0n
-    ? { step: STALL_SOLD_DRAFT.step, slots: [...STALL_SLOTS, ...STALL_MONEY_SLOTS] }
-    : { step: STALL_NEXT_DRAFT.step, slots: STALL_SLOTS };
-const NO_SALE_STEP = NO_SALE_DRAFTS[0]?.step ?? '';
+/** The step whose wordings are for a series like this one: with money to speak of, or without. */
+const stallStep = ({ cents }: Pick<StalledSeries, 'cents'>): string =>
+  (cents > 0n ? STALL_SOLD_DRAFT : STALL_NEXT_DRAFT).step;
 
 /** The tag of the links in the texts for a chat, so that their sales can be told apart (9.3). */
 const CHAT_TAG = 'chat';
@@ -91,7 +85,7 @@ const offerNoSale =
   ({ queue }: Pick<NudgeTriggerDeps, 'queue'>): Offer =>
   async (tx, { creatorId, now, requestId }) => {
     if (!(await nothingSold(tx, { creatorId, now }))) return 'nothing';
-    const wording = await nextWording(tx, NO_SALE_STEP, NO_SALE_SLOTS);
+    const wording = await nextWording(tx, NO_SALE_STEP);
     if (!wording) return 'nothing';
     const { status } = await offerNudge(tx, queue, {
       ...{ kind: 'nudge', creatorId, templateId: NO_SALE_TEMPLATE_ID, variantId: wording.id },
@@ -105,8 +99,7 @@ const offerStall =
   async (tx, { creatorId, now, requestId }) => {
     const stall = await stalledSeries(tx, { creatorId, now });
     if (!stall || now.getTime() - stall.since.getTime() > NUDGE_OFFER_DAYS * DAY) return 'nothing';
-    const { step, slots } = stallStep(stall);
-    const wording = await nextWording(tx, step, slots);
+    const wording = await nextWording(tx, stallStep(stall));
     if (!wording) return 'nothing';
     const { status } = await offerNudge(tx, queue, {
       ...{ kind: 'nudge', creatorId, templateId: STALL_TEMPLATE_ID, variantId: wording.id },
@@ -186,7 +179,7 @@ export const stallTemplate: NudgeTemplate = {
     const { title, next, sales, cents } = stall;
     const text = await chatText(sql, { creatorId, game: next, origin });
     return stallWords(
-      await chosenWording(sql, variantId, stallStep(stall).step),
+      await chosenWording(sql, variantId, stallStep(stall)),
       { game: title, nextGame: next.title, sales, cents, text },
       { origin },
     );

@@ -8,11 +8,13 @@ import {
   LINK_FIX_TEMPLATE_ID,
   MESSAGE_CANCEL_REASONS,
   migrate,
+  NO_SALE_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
+  STALL_TEMPLATE_ID,
   type AddressMail,
   type HistoryReply,
   type LeadNext,
@@ -265,6 +267,8 @@ describe('a history in words', () => {
       NOTICE_TEMPLATE_ID,
       EMAIL_CHANGE_TEMPLATE_ID,
       LINK_FIX_TEMPLATE_ID,
+      NO_SALE_TEMPLATE_ID,
+      STALL_TEMPLATE_ID,
       RECEIPT_TEMPLATE,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);

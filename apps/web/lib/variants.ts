@@ -13,14 +13,23 @@ import {
   linkFixPlatform,
   linkFixValues,
   linkFixWords,
+  NO_SALE_STEP,
+  noSaleValues,
+  noSaleWords,
   NoteEmail,
   nudgeNote,
   recipientSlotValues,
   renderEmail,
   slotKeys,
   slotsIn,
+  STALL_NEXT_DRAFT,
+  STALL_SOLD_DRAFT,
+  stallValues,
+  stallWords,
   termSlotValues,
+  type NudgeWords,
   type SlotValues,
+  type StallFacts,
   type VariantProblem,
 } from '@sp/emails';
 import { createElement, type ReactElement } from 'react';
@@ -67,37 +76,60 @@ export function variantProblems(v: Variant): VariantProblem[] {
 export const PREVIEW_FORM_DATE = new Date('2025-11-12T00:00:00Z');
 /** The example of a stream's or a video's title. */
 export const PREVIEW_TITLE = 'Horror, part 1: the first night';
+/** The example of a series that stopped, with sales or without. */
+const previewStall = (step: string): StallFacts | null => {
+  const games = { game: 'Horror', nextGame: 'Cozy' };
+  if (step === STALL_SOLD_DRAFT.step) return { ...games, sales: 3, cents: 2286n };
+  return step === STALL_NEXT_DRAFT.step ? { ...games, sales: 0, cents: 0n } : null;
+};
+/** The example of a look at somebody's links. */
+const PREVIEW_LINKS = { checked: 3, working: 2 };
 
 /** What a preview fills the slots of a step with: the terms in force, and an example of the rest. */
 export function previewValues(step: string, now: Date = new Date()): SlotValues {
   const platform = linkFixPlatform(step);
   if (platform) return linkFixValues({ platform, title: PREVIEW_TITLE }, webOurHosts());
+  const stall = previewStall(step);
+  if (stall) return stallValues(stall);
+  if (step === NO_SALE_STEP) return noSaleValues(PREVIEW_LINKS);
   return { ...termSlotValues(), ...recipientSlotValues({ formDate: PREVIEW_FORM_DATE, now }) };
 }
 
 /** A founder's first name: letters (any Latin, accents included), spaces, dots, hyphens, apostrophes. */
 export const SIGNATURE = /^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .'-]{0,39}$/u;
 
-/** The email of a variant with the examples in it: to a lead, or about a missing link (10.4). */
+/** The words of a nudge to a streamer, with the examples in them; null when a step has none. */
+function previewNudge(
+  step: string,
+  variant: ReturnType<typeof variantText> & { signature: string },
+  origin: string,
+): NudgeWords | null {
+  const paste = (slug: string, title: string) => {
+    const game = { slug, title };
+    const kit = { preLaunch: false, cheaper: true, freeCopy: false };
+    return offerText({ ...kit, game, code: 'MAYA', origin }, 'preview');
+  };
+  const site = { origin, ourHosts: webOurHosts() };
+  const text = paste('horror', 'Horror');
+  const platform = linkFixPlatform(step);
+  if (platform) return linkFixWords(variant, { platform, title: PREVIEW_TITLE, text }, site);
+  const stall = previewStall(step);
+  if (stall) return stallWords(variant, { ...stall, text: paste('cozy', stall.nextGame) }, site);
+  return step === NO_SALE_STEP ? noSaleWords(variant, { ...PREVIEW_LINKS, text }, site) : null;
+}
+
+/** The email of a variant with the examples in it: to a streamer (11.4), or to a lead. */
 function previewEmail(v: Variant, origin: string): ReactElement {
   const variant = { ...variantText(v), signature: v.signature ?? 'First name' };
   const unsubscribeUrl = `${origin}/unsubscribe?t=preview`;
   const frame = { company: webCompany(), origin, unsubscribeUrl };
-  const platform = linkFixPlatform(v.step);
-  if (!platform) {
-    return createElement(LeadNote, {
-      ...{ ...frame, variant },
-      values: previewValues(v.step),
-      joinUrl: `${origin}/join?t=preview`,
-    });
-  }
-  const kit = {
-    ...{ game: { slug: 'horror', title: 'Horror' }, code: 'MAYA', origin },
-    ...{ preLaunch: false, cheaper: true, freeCopy: false },
-  };
-  const fix = { platform, title: PREVIEW_TITLE, text: offerText(kit, 'preview') };
-  const words = linkFixWords(variant, fix, { origin, ourHosts: webOurHosts() });
-  return createElement(NoteEmail, nudgeNote(words, frame));
+  const nudge = previewNudge(v.step, variant, origin);
+  if (nudge) return createElement(NoteEmail, nudgeNote(nudge, frame));
+  return createElement(LeadNote, {
+    ...{ ...frame, variant },
+    values: previewValues(v.step),
+    joinUrl: `${origin}/join?t=preview`,
+  });
 }
 
 /** The email a variant sends, as HTML for the preview frame: light, or dark forced on. */

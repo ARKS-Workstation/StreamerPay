@@ -106,6 +106,8 @@ export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix'
 export {
   NO_SALE_DRAFTS,
   NO_SALE_SLOTS,
+  NO_SALE_STEP,
+  ownSlotsOf,
   STALL_MONEY_SLOTS,
   STALL_NEXT_DRAFT,
   STALL_SLOTS,
