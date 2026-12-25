@@ -32,7 +32,7 @@ const byNow = async (shop: Shop, subject: string) => {
   const item = { kind: 'reconciliation', subject } as const;
   return (await liveEvidence({ sql: shop.app, sealing }, item)).map(({ text }) => text);
 };
-const LATE = 'Both sides have it. It came late, so you can close this.';
+const LATE = 'Both sides have it: it only came late. This closes by itself within the hour.';
 /** An order that was paid, and that we know of. */
 const sale = async (shop: Shop, payment = {}): Promise<ShopOrder & { chargeId: string }> => {
   const order = await shop.order();

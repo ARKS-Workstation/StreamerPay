@@ -30,8 +30,12 @@ type Sql = postgres.Sql | postgres.TransactionSql;
 /** Who the audit log names when the rule decides. */
 export const QUEUE_RULE_ACTOR = 'system:founder_queue';
 
+/** The resolution of an item that ended because what it was about is right again (0220). */
+const CLEARED = 'cleared';
+
 export interface QueueOutcome {
-  by: 'founder' | 'rule';
+  /** `itself`: nobody decided, since what was found by comparing the books is right again. */
+  by: 'founder' | 'rule' | 'itself';
   /** The deciding founder's address, while their account exists. */
   founderEmail: string | null;
   decision: string;
@@ -62,7 +66,7 @@ interface ItemRow {
   created_at: Date;
   default_action: string | null;
   default_at: Date | null;
-  status: 'open' | 'resolved' | 'defaulted';
+  status: 'open' | 'resolved' | 'defaulted' | 'cleared';
   resolution: string | null;
   resolved_at: Date | null;
   resolver_email: string | null;
@@ -71,6 +75,8 @@ interface ItemRow {
 /** A resolution is the decision's name, and its choice after a colon when it asks one. */
 const resolutionOf = (decision: string, choice: string | null) =>
   choice === null ? decision : `${decision}:${choice}`;
+
+const DECIDED_BY = { resolved: 'founder', defaulted: 'rule', cleared: 'itself' } as const;
 
 const toItem = (row: ItemRow): QueueItem => {
   const [decision = '', choice = null] = (row.resolution ?? '').split(':');
@@ -89,7 +95,7 @@ const toItem = (row: ItemRow): QueueItem => {
       row.status === 'open' || !row.resolved_at
         ? null
         : {
-            by: row.status === 'resolved' ? 'founder' : 'rule',
+            by: DECIDED_BY[row.status],
             founderEmail: row.resolver_email,
             decision,
             choice,
@@ -407,6 +413,33 @@ export async function settleQueueItems(
     const actor = `founder:${founderId}`;
     await writeAudit(tx, { actor, action: 'founder_queue.decide', entity, before, after }, at);
   }
+}
+
+/**
+ * Closes an item because what it is about is right again, audited. Only what was found by comparing the
+ * books ends like this: a ledger check, and what one side had alone (0220). False when somebody has
+ * decided it, or does at this moment: then it is theirs.
+ */
+export function clearQueueItem(
+  sql: postgres.Sql,
+  id: string,
+  { actor, reason, now }: { actor: string; reason: string; now: Date },
+): Promise<boolean> {
+  const entry = { actor, action: 'founder_queue.clear', entity: `founder_queue_item:${id}` };
+  return withAudit(sql, { ...entry, reason, now }, async (tx) => {
+    const item = await lockItem(tx, id, true);
+    if (!item || item.outcome) return { before: null, after: null, result: false, unchanged: true };
+    const at = now > item.openedAt ? now : item.openedAt;
+    await tx`
+      UPDATE founder_queue_items SET status = 'cleared', resolution = ${CLEARED}, resolved_at = ${at}
+      WHERE id = ${id}
+    `;
+    const { kind, subject } = item;
+    return {
+      ...{ before: { status: 'open' }, after: { status: 'cleared', kind, subject } },
+      ...{ result: true, at },
+    };
+  });
 }
 
 export interface RuleDecision {

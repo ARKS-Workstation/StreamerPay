@@ -11,6 +11,7 @@ import { withAudit } from './audit';
 import { issueConsoleInvite } from './console';
 import {
   applyQueueRules,
+  clearQueueItem,
   decidedQueueItems,
   decideQueueItem,
   digestWeek,
@@ -938,6 +939,35 @@ describe('the founder queue (plan 14.2, P36)', () => {
       await expect(
         app`UPDATE founder_queue_items SET default_action = NULL, default_at = NULL WHERE id = ${id}`,
       ).rejects.toThrow(/changed without an audit row/);
+    });
+
+    it('lets what was found by comparing the books close by itself, audited, and nothing else', async () => {
+      const { id } = await open('invariant', { subject: fresh('invariant') });
+      const other = await open('support', { subject: fresh('support') });
+      const close = (item: string, resolution = 'cleared') =>
+        app`UPDATE founder_queue_items SET status = 'cleared', resolution = ${resolution},
+              resolved_at = ${now()} WHERE id = ${item}`;
+      await expect(close(id)).rejects.toThrow(/changed without an audit row/);
+      await expect(close(id, 'resolve')).rejects.toThrow(/only what was found by comparing/);
+      await expect(close(other.id)).rejects.toThrow(/only what was found by comparing/);
+      const by = { actor: 'system:ledger-checks', reason: 'Right again', now: now() };
+      expect(await clearQueueItem(app, id, by)).toBe(true);
+      expect((await getQueueItem(app, id))?.outcome).toEqual({
+        ...{ by: 'itself', founderEmail: null, decision: 'cleared', choice: null, at: now() },
+      });
+      expect(await audits(id)).toMatchObject([
+        {
+          ...{ action: 'founder_queue.clear', actor: 'system:ledger-checks' },
+          ...{ reason: 'Right again', before: { status: 'open' } },
+        },
+      ]);
+      // It is over like any other: nobody decides it, or closes it, once more.
+      expect(await clearQueueItem(app, id, by)).toBe(false);
+      const late = { founderId: ada, decision: 'resolve', reason: 'x', now: now() };
+      expect(await refusal(decideQueueItem(app, id, late))).toMatchObject({
+        ...{ code: 'already_decided', outcome: { by: 'itself' } },
+      });
+      expect((await decidedQueueItems(app, { limit: 1 })).map((item) => item.id)).toEqual([id]);
     });
 
     it('lets the application open and decide items, and nothing else', async () => {
