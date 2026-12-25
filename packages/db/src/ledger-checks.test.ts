@@ -422,9 +422,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           orderId: f.orderId,
           lines: reversalOf(sale.entries.slice(0, 1)),
         }),
-      ).rejects.toThrow(
-        /a refund leaves every line of the order at zero/,
-      );
+      ).rejects.toThrow(/a refund leaves every line of the order at zero/);
     });
 
     it('fails a refund that sums to minus N by leaving a boost line in place', async () => {
@@ -442,9 +440,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       lines[0] = { ...(lines[0] as NewLedgerLine), amountCents: -254n };
       await expect(
         post({ key: 'refund:re_slack', kind: 'refund', orderId: f.orderId, lines }),
-      ).rejects.toThrow(
-        /leaves every line of the order at zero/,
-      );
+      ).rejects.toThrow(/leaves every line of the order at zero/);
     });
 
     it('fails a second full reversal of the same line', async () => {
@@ -955,9 +951,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           orderId: f.orderId,
           lines: reversalOf(notReferral),
         }),
-      ).rejects.toThrow(
-        /leaves every line of the order at zero/,
-      );
+      ).rejects.toThrow(/leaves every line of the order at zero/);
       const refund = await post({
         key: 'refund:re_void',
         kind: 'refund',

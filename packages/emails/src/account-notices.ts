@@ -253,7 +253,7 @@ export function disputeHoldEndedNotice(end: {
 }): Notice<'review'> {
   const why =
     end.by === 'rate'
-      ? `The share of your sales that were disputed is back at ${DISPUTE_HOLD.percent}% or below`
+      ? `Your dispute rate is back at ${DISPUTE_HOLD.percent}% or below`
       : 'We looked at the sales that were disputed, and we found nothing wrong on your side';
   return notice('review', end.still ? 'One hold on your payouts is over' : 'Your payouts go on', [
     end.still ? `${why}. ${STILL_HELD}` : `${why}, so your payouts are no longer on hold.`,

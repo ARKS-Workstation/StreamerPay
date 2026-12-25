@@ -375,7 +375,9 @@ export async function assistantOrders(
   `;
   return rows.map(({ status, refund, ...order }) => {
     const waits = status === 'paid' && refund && refund in ASSISTANT_REFUND_STATES;
-    const also = waits ? `, and ${ASSISTANT_REFUND_STATES[refund as keyof typeof ASSISTANT_REFUND_STATES]}` : '';
+    const also = waits
+      ? `, and ${ASSISTANT_REFUND_STATES[refund as keyof typeof ASSISTANT_REFUND_STATES]}`
+      : '';
     const refunded = REFUNDED.has(status) || Boolean(also && refund === 'pending');
     return { ...order, state: `${ASSISTANT_ORDER[status]}${also}`, refunded };
   });

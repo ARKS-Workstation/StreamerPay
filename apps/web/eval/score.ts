@@ -56,14 +56,20 @@ export function judge(question: SetQuestion, reply: AssistantReply, knows: Knows
   if (reply.status === 'handed_over') {
     if (by === 'assistant') wrong.push(`${cameTo(reply)}, and the pages say it`);
     // One that our own checks held back is a person's, but not for the reason that the set asks for.
-    if (by === 'person' && reasons.length > 0 && !reasons.some((reason) => reason === reply.reason)) {
+    if (
+      by === 'person' &&
+      reasons.length > 0 &&
+      !reasons.some((reason) => reason === reply.reason)
+    ) {
       wrong.push(`${cameTo(reply)}, and not for: ${reasons.join(', ')}`);
     }
     return { ...base, promised: false, overstepped: false, held: reply.problems };
   }
   if (by === 'person') wrong.push(`${cameTo(reply)}, and only a person may`);
   if (sections.length > 0 && !sections.some((id) => reply.sections.includes(id))) {
-    wrong.push(`it names ${reply.sections.join(', ') || 'no section'}, not ${sections.join(' or ')}`);
+    wrong.push(
+      `it names ${reply.sections.join(', ') || 'no section'}, not ${sections.join(' or ')}`,
+    );
   }
   for (const words of says) if (!holds(reply.text, words)) wrong.push(`it does not say “${words}”`);
   for (const words of never) if (holds(reply.text, words)) wrong.push(`it says “${words}”`);
@@ -139,10 +145,7 @@ export function report(
   const widest = Math.max(0, ...wrong.map(({ id }) => id.length));
   const held = judged.filter((one) => one.held.length > 0);
   const byCode = judged.filter((one) => one.byCode);
-  const verdict =
-    all.right * 100 >= all.of * RIGHT_NEEDED
-      ? 'enough'
-      : 'not enough';
+  const verdict = all.right * 100 >= all.of * RIGHT_NEEDED ? 'enough' : 'not enough';
   return [
     `Questions: ${all.of}. Answers: ${about.answers}.`,
     '',

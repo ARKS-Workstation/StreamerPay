@@ -60,10 +60,14 @@ const questionLine = z
     /** Which order of theirs it is about, where they have more than one. */
     order: z.int().min(1).nullable().default(null),
   })
-  .refine(({ by, about, sections }) => by !== 'assistant' || about === 'small_talk' || sections.length > 0, {
-    path: ['sections'],
-    message: 'an answer has to be from somewhere',
-  });
+  .refine(
+    ({ by, about, sections }) =>
+      by !== 'assistant' || about === 'small_talk' || sections.length > 0,
+    {
+      path: ['sections'],
+      message: 'an answer has to be from somewhere',
+    },
+  );
 export type SetQuestion = z.infer<typeof questionLine>;
 
 /** The form as the model fills it in, with what an ordinary answer has left out. */
