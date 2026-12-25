@@ -1,0 +1,237 @@
+import type { PaymentFacts, RefundFacts } from '@sp/domain';
+import fc from 'fast-check';
+import type postgres from 'postgres';
+import { describe, expect, it } from 'vitest';
+
+import { seedOrder, type SeededOrder } from './fixtures';
+import { followRefunds, refundByItself, refundToSend, unsentRefunds } from './refunds';
+import { asApp, useMigratedDatabase } from './test-helpers';
+
+const NOW = new Date('2027-03-04T20:00:00Z');
+const LATER = new Date('2027-03-05T20:00:00Z');
+
+describe('the refunds of a payment (plan 5.5, P4)', () => {
+  const db = useMigratedDatabase();
+
+  let made = 0;
+  const refund = (amountCents: bigint, more: Partial<RefundFacts> = {}): RefundFacts => ({
+    ...{ id: `re_${(made += 1)}`, paymentIntentId: null, chargeId: null, amountCents },
+    ...{ currency: 'usd', status: 'succeeded', refundId: null },
+    createdAt: new Date(NOW.getTime() + made * 1000),
+    ...more,
+  });
+  /** What Stripe says of a paid payment with these refunds. */
+  const facts = (totalCents: bigint, taxCents: bigint, refunds: RefundFacts[]): PaymentFacts => ({
+    checkout: {
+      ...{ id: 'cs_1', orderId: null, status: 'complete', paymentStatus: 'paid', currency: 'usd' },
+      ...{ totalCents, taxCents, taxCountry: 'US', taxState: 'WA', paymentIntentId: 'pi_1' },
+      ...{ url: null, expiresAt: NOW },
+    },
+    ...{ charge: null, failed: false, refunds, disputes: [], warnings: [] },
+  });
+  const own = ({ orderId }: SeededOrder) => ({ orderId, secondPaymentId: null });
+  const rows = async (tx: postgres.TransactionSql, { orderId }: SeededOrder) =>
+    (
+      await tx`
+        SELECT path, status, amount_cents, tax_cents FROM refunds WHERE order_id = ${orderId}
+        ORDER BY created_at, id
+      `
+    ).map((row) => [row.path, row.status, Number(row.amount_cents), Number(row.tax_cents)]);
+
+  it('carry the same part of the tax as of the total', async () => {
+    // $26.99 and 9% of tax, given back in three parts.
+    const order = await seedOrder(db.sql, { taxCents: 243n });
+    await asApp(db.sql, async (tx) => {
+      const parts = [refund(1000n), refund(1n), refund(1941n)];
+      expect(await followRefunds(tx, own(order), facts(2942n, 243n, parts), NOW)).toEqual({
+        ...{ leftCents: 0n, leftTaxCents: 0n },
+      });
+      expect(await rows(tx, order)).toEqual([
+        // 1000 x 243 / 2942 = 82.6
+        ['external', 'succeeded', 1000, 83],
+        ['external', 'succeeded', 1, 0],
+        ['external', 'succeeded', 1941, 160],
+      ]);
+    });
+  });
+
+  it('come to all of the tax with the last cent, however the payment was split', async () => {
+    const order = await seedOrder(db.sql);
+    await fc.assert(
+      fc.asyncProperty(
+        fc.bigInt(1n, 20_000n),
+        fc.integer({ min: 0, max: 100 }),
+        fc.array(fc.tuple(fc.integer({ min: 1, max: 100 }), fc.boolean()), { maxLength: 6 }),
+        async (totalCents, taxPercent, cuts) => {
+          const taxCents = (totalCents * BigInt(taxPercent)) / 125n;
+          const parts: RefundFacts[] = [];
+          let left = totalCents;
+          for (const [percent, works] of cuts) {
+            const amount = (left * BigInt(percent)) / 100n;
+            if (amount === 0n) continue;
+            // One that the bank did not accept took nothing with it.
+            parts.push(refund(amount, works ? {} : { status: 'failed' }));
+            if (works) left -= amount;
+          }
+          if (left > 0n) parts.push(refund(left, { status: 'pending' }));
+          await asApp(db.sql, async (tx) => {
+            const seen = facts(totalCents, taxCents, parts);
+            const after = await followRefunds(tx, own(order), seen, NOW);
+            expect(after).toEqual({ leftCents: 0n, leftTaxCents: 0n });
+            const standing = (await rows(tx, order)).filter(([, status]) => status !== 'failed');
+            const sum = (column: 2 | 3) =>
+              standing.reduce((total, row) => total + Number(row[column]), 0);
+            expect(sum(2)).toBe(Number(totalCents));
+            expect(sum(3)).toBe(Number(taxCents));
+            expect(standing.every(([, , , tax]) => Number(tax) >= 0)).toBe(true);
+          });
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+
+  it('keep their part of the tax when another one comes after them', async () => {
+    const order = await seedOrder(db.sql, { taxCents: 243n });
+    await asApp(db.sql, async (tx) => {
+      const [first, second] = [refund(100n), refund(100n)];
+      await followRefunds(tx, own(order), facts(2942n, 243n, [first]), NOW);
+      // 100 x 243 / 2942 = 8.3, and for both of them 16.5. Stripe lists the newest first.
+      expect(await rows(tx, order)).toEqual([['external', 'succeeded', 100, 8]]);
+      await followRefunds(tx, own(order), facts(2942n, 243n, [second, first]), NOW);
+      expect(await rows(tx, order)).toEqual([
+        ['external', 'succeeded', 100, 8],
+        ['external', 'succeeded', 100, 9],
+      ]);
+    });
+  });
+
+  it('of a second payment of an order say which one it was', async () => {
+    const order = await seedOrder(db.sql);
+    await asApp(db.sql, async (tx) => {
+      const second = { orderId: order.orderId, secondPaymentId: 'pi_2' };
+      await followRefunds(tx, second, facts(2999n, 0n, [refund(2999n)]), NOW);
+      expect(
+        await tx`SELECT path, second_payment_id AS payment FROM refunds WHERE order_id = ${order.orderId}`,
+      ).toEqual([{ path: 'external', payment: 'pi_2' }]);
+    });
+  });
+
+  it('are the rows that we asked with, and new ones for what somebody did at Stripe', async () => {
+    const [order, another] = [await seedOrder(db.sql), await seedOrder(db.sql)];
+    await asApp(db.sql, async (tx) => {
+      const decide = {
+        reason: 'fraud_warning',
+        left: { leftCents: 2999n, leftTaxCents: 0n },
+      } as const;
+      expect(await refundByItself(tx, own(order), { ...decide, now: NOW })).toBe(true);
+      expect(await refundByItself(tx, own(another), { ...decide, now: NOW })).toBe(true);
+      const [mine, theirs] = [
+        await refundToSend(tx, own(order), 'pi_1'),
+        await refundToSend(tx, own(another), 'pi_2'),
+      ];
+      expect(mine).toEqual({
+        ...{ refundId: expect.any(String), orderId: order.orderId, paymentIntentId: 'pi_1' },
+        reason: null,
+      });
+      const refunds = [
+        // Notes that somebody typed in, and another order's row.
+        refund(1n, { refundId: 'as agreed' }),
+        refund(1n, { refundId: theirs?.refundId ?? '' }),
+        refund(2997n, { refundId: mine?.refundId ?? '', status: 'requires_action' }),
+      ];
+      await followRefunds(tx, own(order), facts(2999n, 0n, refunds), LATER);
+      expect(await rows(tx, order)).toEqual([
+        // As it was decided before the others were made.
+        ['automatic', 'pending', 2997, 0],
+        ['external', 'succeeded', 1, 0],
+        ['external', 'succeeded', 1, 0],
+      ]);
+      expect(await rows(tx, another)).toEqual([['automatic', 'pending', 2999, 0]]);
+      // It is at Stripe now.
+      expect(await refundToSend(tx, own(order), 'pi_1')).toBeNull();
+    });
+  });
+
+  it('are not touched when nothing happened since', async () => {
+    const order = await seedOrder(db.sql);
+    await asApp(db.sql, async (tx) => {
+      const seen = facts(2999n, 0n, [refund(1000n)]);
+      const when = async () => {
+        const [row] =
+          await tx`SELECT updated_at AS at FROM refunds WHERE order_id = ${order.orderId}`;
+        return row?.at;
+      };
+      await followRefunds(tx, own(order), seen, NOW);
+      await followRefunds(tx, own(order), seen, LATER);
+      expect(await when()).toEqual(NOW);
+      const [first] = seen.refunds;
+      const failed = first ? [{ ...first, status: 'failed' }] : [];
+      const left = await followRefunds(tx, own(order), { ...seen, refunds: failed }, LATER);
+      expect(left).toEqual({ leftCents: 2999n, leftTaxCents: 0n });
+      expect(await when()).toEqual(LATER);
+    });
+  });
+
+  it('are ours only once for a payment, whoever decides', async () => {
+    const { orderId } = await seedOrder(db.sql);
+    const ours = (tx: postgres.TransactionSql, more: Record<string, string> = {}) =>
+      tx`INSERT INTO refunds ${tx({ order_id: orderId, amount_cents: 2999, path: 'self_serve', status: 'pending', ...more })}`;
+    await asApp(db.sql, async (tx) => {
+      await ours(tx);
+      // Of Stripe's dashboard, and of the second payment, there may be more.
+      await ours(tx, { path: 'external' });
+      await ours(tx, { second_payment_id: 'pi_2' });
+      await tx`UPDATE refunds SET status = 'failed' WHERE order_id = ${orderId} AND path = 'self_serve'`;
+      await ours(tx);
+    });
+    for (const status of ['requested', 'pending', 'succeeded']) {
+      const twice = asApp(db.sql, async (tx) => {
+        await ours(tx, { status });
+        await ours(tx);
+      });
+      await expect(twice).rejects.toThrow('refunds_one_of_ours');
+    }
+  });
+
+  it('are told to Stripe with what a buyer asked for, or what we found', async () => {
+    const order = await seedOrder(db.sql);
+    const told = (path: string, reason: string | null) =>
+      asApp(db.sql, async (tx) => {
+        await tx`
+          INSERT INTO refunds (order_id, amount_cents, path, reason, status)
+          VALUES (${order.orderId}, 2999, ${path}, ${reason}, 'pending')
+        `;
+        return (await refundToSend(tx, own(order), 'pi_1'))?.reason;
+      });
+    expect(await told('self_serve', null)).toBe('requested_by_customer');
+    expect(await told('review', 'not_working')).toBe('requested_by_customer');
+    expect(await told('automatic', 'paid_twice')).toBe('duplicate');
+    expect(await told('automatic', 'fraud_warning')).toBeNull();
+  });
+
+  it('wait for the sweep once they are decided, and no longer than that', async () => {
+    const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+    const wanted = [
+      { status: 'pending', updated_at: at(2) },
+      { status: 'pending', updated_at: at(1) },
+      { status: 'requested', updated_at: at(1) },
+      { status: 'pending', updated_at: at(1), stripe_refund_id: 're_there' },
+      { status: 'canceled', updated_at: at(1) },
+    ];
+    const seeded: SeededOrder[] = [];
+    for (const row of wanted) {
+      const order = await seedOrder(db.sql);
+      seeded.push(order);
+      const of = { order_id: order.orderId, amount_cents: 2999, path: 'self_serve' };
+      await db.sql`INSERT INTO refunds ${db.sql({ ...of, ...row })}`;
+    }
+    const [second, first] = seeded.map(({ paymentIntentId }) => paymentIntentId);
+    const waiting = async (before: Date, limit = 10) =>
+      (await unsentRefunds(db.sql, before, limit)).map((one) => one.paymentIntentId);
+    expect(await waiting(at(3))).toEqual([first, second]);
+    expect(await waiting(at(3), 1)).toEqual([first]);
+    expect(await waiting(at(2))).toEqual([first]);
+    expect(await waiting(at(1))).toEqual([]);
+  });
+});

@@ -93,6 +93,19 @@ export interface RefundFacts {
   createdAt: Date;
 }
 
+/** A refund to ask Stripe for: always of all that is left of a payment (P4). */
+export interface NewRefund {
+  /** Our row in `refunds`: asking again for it never refunds twice. */
+  refundId: string;
+  orderId: string;
+  paymentIntentId: string;
+  /**
+   * What Stripe is told, if anything. Never that it was fraud: that would put the card and the email
+   * on Stripe's block lists, and whoever paid can simply buy the game again (Refund Policy 13.3).
+   */
+  reason: 'requested_by_customer' | 'duplicate' | null;
+}
+
 export interface DisputeFacts {
   id: string;
   paymentIntentId: string | null;

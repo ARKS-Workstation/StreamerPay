@@ -32,6 +32,7 @@ import postgres from 'postgres';
 
 import { activationCheckJob } from './activation';
 import { weeklyDumpJob } from './backup';
+import { clearingJob } from './clearing';
 import { founderDigestJob, queueRulesJob, replyChecksJob, urgentQueueJob } from './founder-queue';
 import { freeCopiesJob } from './free-copies';
 import { heartbeatJob } from './heartbeat';
@@ -197,6 +198,7 @@ await registerJobs(
       ...{ env: stripeEnv, origin, sql, boss, alerter, log },
       queue: transactionalQueue(boss, [sendJob]),
     }),
+    clearingJob(sql),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),

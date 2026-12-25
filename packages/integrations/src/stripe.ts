@@ -6,6 +6,7 @@ import {
   type CheckoutFacts,
   type DisputeFacts,
   type FraudWarningFacts,
+  type NewRefund,
   type PaymentFacts,
   type PaymentRef,
   type RefundFacts,
@@ -75,15 +76,6 @@ export interface NewCheckout {
   expiresAt: Date;
   successUrl: string;
   cancelUrl: string;
-}
-
-export interface NewRefund {
-  /** Our row in `refunds`: asking again for it never refunds twice. */
-  refundId: string;
-  orderId: string;
-  paymentIntentId: string;
-  /** What Stripe is told; `fraudulent` also teaches Radar about the card. */
-  reason: 'requested_by_customer' | 'duplicate' | 'fraudulent';
 }
 
 /** An address of ours that Stripe sends events to. */
@@ -442,7 +434,7 @@ export function stripeClient(settings: StripeSettings): StripeClient {
           await stripe.refunds.create(
             {
               payment_intent: refund.paymentIntentId,
-              reason: refund.reason,
+              ...(refund.reason ? { reason: refund.reason } : {}),
               // The webhook finds our row by this, also when it is faster than this answer.
               metadata: { refund_id: refund.refundId, order_id: refund.orderId },
             },

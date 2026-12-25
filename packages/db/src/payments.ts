@@ -1,13 +1,16 @@
 import {
   PAYMENT_CURRENCY,
   type CheckoutFacts,
+  type NewRefund,
   type PaymentFacts,
   type PaymentRef,
+  type RefundFacts,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { openQueueItem } from './founder-queue';
 import { queueMessage, type TransactionalQueue } from './messages';
+import { followRefunds, refundByItself, refundToSend } from './refunds';
 import type { ORDER_STATUSES } from './schema/commerce';
 
 /**
@@ -15,6 +18,8 @@ import type { ORDER_STATUSES } from './schema/commerce';
  * happened to a payment. This asks Stripe how the payment stands now and brings the order there, so
  * events that come late, twice or in any order all end the same, and so does whatever asks without
  * one: the sweep for orders that nobody told us about.
+ *
+ * It goes the other way for refunds that we decided on: what Stripe does not have yet, it gets here.
  */
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -25,6 +30,8 @@ export interface PaymentSource {
   payment(ref: PaymentRef): Promise<PaymentFacts | null>;
   /** Closes a payment page, so nobody can pay there any more. */
   expireCheckout(id: string): Promise<CheckoutFacts>;
+  /** Gives back all that is left of a payment, once for each row of ours. */
+  refund(refund: NewRefund): Promise<RefundFacts>;
 }
 
 export interface PaymentDeps {
@@ -47,7 +54,9 @@ export type PaymentChange =
   /** The buyer chose a method that takes days, and the money never came. */
   | 'failed'
   /** Money for a game that the buyer had already paid for with another order (or with this one). */
-  | 'paid_twice';
+  | 'paid_twice'
+  /** A card network says that the card was probably stolen, so the money goes back (13). */
+  | 'warned';
 
 export type PaymentOutcome =
   /** Not a payment from our checkout: one that somebody made by hand at Stripe. */
@@ -61,6 +70,8 @@ export type PaymentOutcome =
       changes: PaymentChange[];
       /** Payment pages that should be closed now and could not be. */
       leftOpen: string[];
+      /** Why Stripe did not take a refund that was decided on, which waits for the next try. */
+      refundWaits: string | null;
     };
 
 /** The statuses of which a buyer has one order per game (`orders_one_open_per_buyer_and_game`). */
@@ -113,6 +124,8 @@ export async function syncWithFacts(
   requestId: string,
 ): Promise<{ outcome: PaymentOutcome; facts: PaymentFacts | null }> {
   const { sql, stripe } = deps;
+  const changes: PaymentChange[] = [];
+  const leftOpen: string[] = [];
   let known = await orderOf(sql, ref);
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     // Asked only once `known` has been read, so that what comes back is newer than everything that
@@ -127,9 +140,13 @@ export async function syncWithFacts(
     }
     const applied = await apply(deps, known, facts, requestId);
     if (applied) {
-      const { changes, pages } = applied;
-      const leftOpen = await closePages(stripe, pages);
-      return { outcome: { result: 'synced', orderId, changes, leftOpen }, facts };
+      changes.push(...applied.changes);
+      leftOpen.push(...(await closePages(stripe, applied.pages)));
+      const refundWaits = applied.refund && (await sendRefund(deps, applied.refund));
+      if (!applied.refund || refundWaits !== null) {
+        return { outcome: { result: 'synced', orderId, changes, leftOpen, refundWaits }, facts };
+      }
+      // Stripe has it. What became of it is in the next answer.
     }
     known = await orderById(sql, orderId);
     if (!known) return { outcome: { result: 'unknown_order', orderId }, facts };
@@ -167,6 +184,8 @@ interface Applied {
   changes: PaymentChange[];
   /** Payment pages that nobody should pay on any more. */
   pages: string[];
+  /** A refund that Stripe should have now. */
+  refund: NewRefund | null;
 }
 
 /**
@@ -224,18 +243,12 @@ async function applyFacts(
 ): Promise<Applied> {
   const { tx } = applying;
   const { checkout } = facts;
-  const nothing: Applied = { changes: [], pages: [] };
+  const nothing: Applied = { changes: [], pages: [], refund: null };
 
   if (checkout.paymentStatus === 'paid') {
-    // An order has one payment. Its own needs nothing more; another one is money too much.
-    if (order.paidAt || order.duplicateOf) {
-      return order.paymentIntentId === checkout.paymentIntentId
-        ? nothing
-        : paidTwice(applying, order, order.duplicateOf ?? order.id, facts);
-    }
-    const open = others.find(({ status }) => OPEN.has(status));
-    if (open && open.status !== 'created') return paidTwice(applying, order, open.id, facts);
-    return confirm(applying, order, open ?? null, facts);
+    const { changes, pages } = await arrive(applying, order, others, facts);
+    const after = await goBack(applying, order, facts);
+    return { changes: [...changes, ...after.changes], pages, refund: after.refund };
   }
 
   // Nobody paid on this page. That ends the order only while it is the order's own page: an earlier
@@ -244,7 +257,55 @@ async function applyFacts(
   const status = checkout.status === 'expired' ? 'expired' : facts.failed ? 'failed' : null;
   if (!status) return nothing;
   await tx`UPDATE orders SET status = ${status} WHERE id = ${order.id}`;
-  return { changes: [status], pages: [] };
+  return { ...nothing, changes: [status] };
+}
+
+type Arrived = Omit<Applied, 'refund'>;
+
+/** The money of a payment is there. An order has one payment: another one is money too much. */
+async function arrive(
+  applying: Applying,
+  order: OrderRow,
+  others: OrderRow[],
+  facts: PaymentFacts,
+): Promise<Arrived> {
+  if (order.paidAt || order.duplicateOf) {
+    return order.paymentIntentId === facts.checkout.paymentIntentId
+      ? { changes: [], pages: [] }
+      : paidTwice(applying, order, order.duplicateOf ?? order.id, facts);
+  }
+  const open = others.find(({ status }) => OPEN.has(status));
+  if (open && open.status !== 'created') return paidTwice(applying, order, open.id, facts);
+  return confirm(applying, order, open ?? null, facts);
+}
+
+/**
+ * What became of the money since it arrived: refunds, and a card network's word that the card was
+ * probably stolen. Then it goes back at once, before the bank asks for it with a fee (plan 13).
+ */
+async function goBack(
+  { tx, now }: Applying,
+  order: OrderRow,
+  facts: PaymentFacts,
+): Promise<Pick<Applied, 'changes' | 'refund'>> {
+  const { paymentIntentId } = received(facts);
+  // An order that had no payment until now has this one.
+  const own = (order.paymentIntentId ?? paymentIntentId) === paymentIntentId;
+  const payment = { orderId: order.id, secondPaymentId: own ? null : paymentIntentId };
+  const left = await followRefunds(tx, payment, facts, now);
+
+  const changes: PaymentChange[] = [];
+  const [warned] = facts.warnings.map(({ createdAt }) => createdAt).sort((a, b) => +a - +b);
+  if (warned && own) {
+    await tx`
+      UPDATE orders SET fraud_warned_at = ${warned} WHERE id = ${order.id} AND fraud_warned_at IS NULL
+    `;
+  }
+  if (facts.warnings.some(({ actionable }) => actionable)) {
+    const decided = await refundByItself(tx, payment, { reason: 'fraud_warning', left, now });
+    if (decided) changes.push('warned');
+  }
+  return { changes, refund: await refundToSend(tx, payment, paymentIntentId) };
 }
 
 /** What Stripe says about money that arrived, checked for everything an order needs to keep. */
@@ -258,16 +319,19 @@ function received(facts: PaymentFacts) {
     throw new Error(`${checkout.id} was paid in another currency than our prices are in`);
   }
   return {
-    stripe_checkout_session_id: checkout.id,
-    stripe_payment_intent_id: paymentIntentId,
-    stripe_charge_id: charge.id,
-    total_cents: totalCents.toString(),
-    tax_cents: taxCents.toString(),
-    tax_country: checkout.taxCountry,
-    tax_state: checkout.taxState,
-    card_fingerprint: charge.cardFingerprint,
-    radar_risk_level: charge.riskLevel,
+    paymentIntentId,
     paidAt: charge.createdAt,
+    columns: {
+      stripe_checkout_session_id: checkout.id,
+      stripe_payment_intent_id: paymentIntentId,
+      stripe_charge_id: charge.id,
+      total_cents: totalCents.toString(),
+      tax_cents: taxCents.toString(),
+      tax_country: checkout.taxCountry,
+      tax_state: checkout.taxState,
+      card_fingerprint: charge.cardFingerprint,
+      radar_risk_level: charge.riskLevel,
+    },
   };
 }
 
@@ -281,11 +345,11 @@ async function confirm(
   /** Another order the same buyer has open for this game, which nobody paid for. */
   open: OrderRow | null,
   facts: PaymentFacts,
-): Promise<Applied> {
-  const { paidAt, ...paid } = received(facts);
+): Promise<Arrived> {
+  const { paidAt, columns } = received(facts);
   if (open) await tx`UPDATE orders SET status = 'expired' WHERE id = ${open.id}`;
   const [buyer] = await tx<{ email: string | null }[]>`
-    UPDATE orders o SET ${tx(paid)}, status = 'paid', paid_at = ${paidAt}
+    UPDATE orders o SET ${tx(columns)}, status = 'paid', paid_at = ${paidAt}
     FROM users u
     WHERE o.id = ${order.id} AND u.id = o.buyer_user_id
     RETURNING u.email
@@ -318,7 +382,8 @@ async function confirm(
  * The buyer had paid for this game already, with another order or on another page of this one. The
  * payment gives no licence and is no sale, and the money goes back (6.4, Refund Policy 13.1).
  *
- * M2.8 refunds it here by itself. Until then a founder does, from the queue.
+ * M2.8 refunds it by itself, with `refundByItself` where a stolen card is (`goBack`). Until then a
+ * founder does, from the queue.
  */
 async function paidTwice(
   { tx, now }: Applying,
@@ -326,21 +391,21 @@ async function paidTwice(
   /** The order whose payment stands. */
   standingId: string,
   facts: PaymentFacts,
-): Promise<Applied> {
-  const { paidAt, ...paid } = received(facts);
+): Promise<Arrived> {
+  const { paidAt, paymentIntentId, columns } = received(facts);
   // An order keeps the first payment it got, whether that one stands or not.
   if (!order.paidAt && !order.duplicateOf) {
-    await tx`UPDATE orders SET ${tx(paid)}, duplicate_of = ${standingId} WHERE id = ${order.id}`;
+    await tx`UPDATE orders SET ${tx(columns)}, duplicate_of = ${standingId} WHERE id = ${order.id}`;
   }
   const { opened } = await openQueueItem(tx, {
     kind: 'reconciliation',
-    subject: `stripe:${paid.stripe_payment_intent_id}`,
+    subject: `stripe:${paymentIntentId}`,
     evidence: {
       side: 'stripe',
       summary: 'A buyer paid twice for the same game. Refund this payment in full at Stripe.',
       facts: [
-        { label: 'Payment to refund', value: { code: paid.stripe_payment_intent_id } },
-        { label: 'Amount', value: { cents: Number(paid.total_cents) } },
+        { label: 'Payment to refund', value: { code: paymentIntentId } },
+        { label: 'Amount', value: { cents: Number(columns.total_cents) } },
         { label: 'Paid', value: { at: paidAt.toISOString() } },
         { label: 'Its order', value: { code: order.id } },
         { label: 'The order that stands', value: { code: standingId } },
@@ -362,6 +427,24 @@ async function closePages(stripe: PaymentSource, pages: string[]): Promise<strin
     }
   }
   return left;
+}
+
+/**
+ * Asks Stripe for a refund, and says why if it did not take it. The row waits then: the next look at
+ * the payment tries again, and by then may know that the money is gone already.
+ */
+async function sendRefund({ sql, stripe }: PaymentDeps, refund: NewRefund): Promise<string | null> {
+  let made: RefundFacts;
+  try {
+    made = await stripe.refund(refund);
+  } catch (error) {
+    return error instanceof Error ? error.message : 'no reason given';
+  }
+  await sql`
+    UPDATE refunds SET stripe_refund_id = ${made.id}
+    WHERE id = ${refund.refundId} AND stripe_refund_id IS NULL
+  `;
+  return null;
 }
 
 /** After this an order without a payment page is given up. */

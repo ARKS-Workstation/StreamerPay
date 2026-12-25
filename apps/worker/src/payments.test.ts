@@ -40,6 +40,7 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
         orderId: order.orderId,
         changes: ['paid'],
         leftOpen: [],
+        refundWaits: null,
         attributed: 'no_code',
         sale: 'posted',
       },
@@ -491,6 +492,8 @@ describe('payments that no webhook told us about', () => {
       abandoned: 0,
       settled: 0,
       waiting: 0,
+      refunded: 0,
+      unsent: 0,
       events: 0,
       failed: 0,
     });

@@ -187,6 +187,8 @@ export const orders = pgTable('orders', {
   syncSeq: integer('sync_seq').notNull().default(0),
   /** The order that was paid first, on one that was paid beside it: its money goes back (0111). */
   duplicateOf: uuid('duplicate_of').references((): AnyPgColumn => orders.id),
+  /** When a card network first said that the card was probably stolen (0114). */
+  fraudWarnedAt: at('fraud_warned_at'),
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),
@@ -214,6 +216,8 @@ export const refunds = pgTable('refunds', {
   orderId: uuid('order_id')
     .notNull()
     .references(() => orders.id),
+  /** The payment it gives back, when the buyer paid twice and it is not the order's own (0114). */
+  secondPaymentId: text('second_payment_id'),
   stripeRefundId: text('stripe_refund_id'),
   amountCents: cents('amount_cents').notNull(),
   taxCents: cents('tax_cents'),

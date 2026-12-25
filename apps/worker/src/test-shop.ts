@@ -236,6 +236,26 @@ export class Shop {
     return rows.map(({ kind, line, whose, cents }) => [kind, line, whose, Number(cents)]);
   }
 
+  /** The refunds of an order, the first one decided first, with money as text. */
+  refunds(orderId: string) {
+    return this.sql<
+      {
+        id: string;
+        path: string;
+        reason: string | null;
+        status: string;
+        amount: string;
+        tax: string;
+        stripe_refund_id: string | null;
+        second_payment_id: string | null;
+      }[]
+    >`
+      SELECT id, path, reason, status, amount_cents AS amount, tax_cents AS tax, stripe_refund_id,
+        second_payment_id
+      FROM refunds WHERE order_id = ${orderId} ORDER BY created_at, id
+    `;
+  }
+
   /** Resolves once a job waits for something that a transaction of the test holds. */
   async someoneWaits(): Promise<void> {
     const waiting = () => this.sql`

@@ -2,6 +2,7 @@ import type { PaymentFacts, PaymentRef } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { attributeOrder, type Attribution } from './attribution';
+import { placeHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
 import { postSale, type SalePosting } from './sale';
 
@@ -37,6 +38,12 @@ export async function followPayment(
 }
 
 /**
+ * What Radar calls a payment that was more likely than others made with a stolen card. It blocks the
+ * highest risk by itself, unless somebody let such a payment through.
+ */
+export const RISKY = ['elevated', 'highest'];
+
+/**
  * Settles a paid order, in one transaction. What there is to do follows from what the order says by
  * now, so a run that died half way, a repeat and two at once all end the same. Of `charge`, which may
  * be older than that, it takes only what never changes: the fee, once there is one.
@@ -56,10 +63,12 @@ export function settleOrder(
         attribution: Attribution | null;
         nCents: string | null;
         chargeId: string | null;
+        risk: string | null;
+        warned: boolean;
       }[]
     >`
       SELECT status, paid_at AS "paidAt", attribution, n_cents AS "nCents",
-        stripe_charge_id AS "chargeId"
+        stripe_charge_id AS "chargeId", radar_risk_level AS risk, fraud_warned_at IS NOT NULL AS warned
       FROM orders WHERE id = ${orderId} FOR NO KEY UPDATE
     `;
     const settlement: Settlement = { attributed: null, sale: null };
@@ -71,9 +80,15 @@ export function settleOrder(
       const transaction = charge?.id === order.chargeId ? charge.transaction : null;
       settlement.sale = await postSale(tx, { orderId, transaction, now });
     }
-    // A sale that was given back before we heard of it is no news any more.
-    if (settlement.attributed === 'credited' && order.status === 'paid') {
-      await announce(tx, orderId, now);
+    if (settlement.attributed === 'credited') {
+      if (order.risk !== null && RISKY.includes(order.risk)) {
+        // What the sale earns, its alert and its boost wait until it would clear (plan 13, P28).
+        const hold = { reason: 'radar_elevated', actor: 'system:settlement', now } as const;
+        await placeHold(tx, { orderId }, hold);
+      } else if (order.status === 'paid' && !order.warned) {
+        // A sale that was given back before we heard of it is no news any more.
+        await announceSale(tx, orderId, now);
+      }
     }
     return settlement;
   });
@@ -84,7 +99,11 @@ export function settleOrder(
  * else (plan 9.6, 9.7). The caller does it once for an order, as the last thing in its transaction:
  * the streamer's next event waits for it.
  */
-async function announce(tx: postgres.TransactionSql, orderId: string, now: Date): Promise<void> {
+export async function announceSale(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  now: Date,
+): Promise<void> {
   await tx`
     INSERT INTO sale_events (creator_id, game_id, kind, created_at)
     SELECT c.id, o.game_id, 'sale', ${now}

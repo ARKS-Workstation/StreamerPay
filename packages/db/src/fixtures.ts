@@ -6,6 +6,7 @@ import {
   orderSnapshotJson,
   type KeyedHash,
   type OrderSnapshot,
+  type RiskLevel,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -35,6 +36,8 @@ export interface OrderToSeed {
    */
   attribution?: 'credited' | 'self_purchase' | 'no_code' | null;
   cardFingerprint?: string;
+  /** What Radar thought of the payment; `normal` unless said. */
+  risk?: RiskLevel;
   /** `deviceHash` of the buyer's device. */
   deviceHash?: string;
   /** `ipHashCandidates` of the buyer's address: under the current key, and under earlier ones. */
@@ -130,7 +133,8 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
         ${checkoutId}, ${wanted.deviceHash ?? null}, ${ip?.hash ?? null}, ${ip?.keyVersion ?? null},
         ${earlierIps.map(({ hash }) => hash)}::text[], ${placed.withdrawal?.consentedAt ?? null}, ${at},
         ${once(tax)}, ${once(total)}, ${once(fee)}, ${once(fee === null ? null : total - tax - fee)},
-        ${paymentIntentId}, ${chargeId}, ${once(fee === null ? null : `txn_${tag}`)}, ${once('normal')},
+        ${paymentIntentId}, ${chargeId}, ${once(fee === null ? null : `txn_${tag}`)},
+        ${once(wanted.risk ?? 'normal')},
         ${once(wanted.cardFingerprint ?? `fp${tag}`)}, ${once(attribution)},
         ${once(reasons)}::text[], ${once(at)})
       RETURNING id

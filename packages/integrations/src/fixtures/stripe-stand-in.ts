@@ -463,6 +463,7 @@ export class StripeStandIn {
       charge: charge.id,
       paymentIntent: charge.payment_intent as string | null,
     });
+    warning.actionable = !charge.refunded && !charge.disputed;
     this.warnings.set(warning.id, warning);
     this.emit('radar.early_fraud_warning.created', warning);
     return warning;
@@ -793,7 +794,7 @@ export class StripeStandIn {
     this.refunds.set(refund.id, refund);
     charge.amount_refunded += amount;
     charge.refunded = charge.amount_refunded === charge.amount;
-    this.warned(charge, false);
+    if (charge.refunded) this.warned(charge, false);
     if (refund.status === 'succeeded') this.takeRefund(refund);
     this.emit('refund.created', refund);
     this.emit('charge.refunded', charge);

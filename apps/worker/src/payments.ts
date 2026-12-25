@@ -7,8 +7,10 @@ import {
   STRIPE_EVENT_JOB,
   STRIPE_EVENT_POLICY,
   unpaidPages,
+  unsentRefunds,
   unsettledPage,
   unsettledPages,
+  type Alert,
   type Alerter,
   type FollowedPayment,
   type PaymentDeps,
@@ -36,6 +38,10 @@ const AT_ONCE = 4;
 /** What a log may say of an outcome: our own IDs, and never what Stripe wrote. */
 const logged = (outcome: FollowedPayment) =>
   outcome.result === 'synced' ? { ...outcome, leftOpen: outcome.leftOpen.length } : outcome;
+
+/** Whether there is a refund that Stripe did not take. The sweep tries again. */
+const refundWaits = (outcome: FollowedPayment) =>
+  outcome.result === 'synced' && outcome.refundWaits !== null;
 
 export interface CardFeeLook {
   orderId: string;
@@ -79,6 +85,7 @@ export async function handleStripeEvent(
   const about = { eventId, type: event.type, ...(outcome ? logged(outcome) : {}) };
   if (!outcome) log.warn(about, 'a Stripe event names no payment');
   else if (outcome.result === 'unknown_order') log.warn(about, 'a payment for an order we lack');
+  else if (refundWaits(outcome)) log.warn(about, 'Stripe did not take a refund');
   else log.info(about, 'handled a Stripe event');
   await lookAgainForFee(deps, outcome, 0, requestId);
   // Last: dying before only means that the same facts are looked at once more.
@@ -132,7 +139,10 @@ const LATE_AFTER_MINUTES = 35;
 const UNSETTLED_AFTER_MINUTES = 5;
 /** Stripe is seldom this slow. The founders are told, since a streamer waits to see their sale. */
 const UNSETTLED_TOO_LONG_HOURS = 24;
-const UNSETTLED_ALERT = 'sales_unsettled';
+/** Whoever decides on a refund sends it as well. By now, that did not work. */
+const UNSENT_AFTER_MINUTES = 1;
+/** A buyer was promised their money at once (Refund Policy 9.5). */
+const UNSENT_TOO_LONG_MINUTES = 60;
 /** When the job of an event has used up its own tries, which take a day. */
 const GIVEN_UP_AFTER_HOURS = 26;
 /** The most of either in one run; the next run takes the rest. */
@@ -149,6 +159,10 @@ export interface PaymentSweep {
   settled: number;
   /** Paid orders whose card fee Stripe still has not said. */
   waiting: number;
+  /** Refunds that were decided and had not gone to Stripe, and that are done with now. */
+  refunded: number;
+  /** Those that Stripe still did not take. */
+  unsent: number;
   /** Events handled after their own job had given up on them. */
   events: number;
   /** What Stripe gave no answer about; the next run asks again. */
@@ -167,8 +181,8 @@ export async function sweepPayments(
   const { requestId, log, signal } = context;
   const now = clock();
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
-  const nothing = { asked: 0, changed: 0, abandoned: 0, settled: 0, waiting: 0 };
-  const sweep: PaymentSweep = { ...nothing, events: 0, failed: 0 };
+  const nothing = { asked: 0, changed: 0, abandoned: 0, settled: 0, waiting: 0, refunded: 0 };
+  const sweep: PaymentSweep = { ...nothing, unsent: 0, events: 0, failed: 0 };
   /** One that fails must not keep the others waiting. */
   const each = async <T>(items: readonly T[], work: (item: T) => Promise<void>) => {
     for (const item of items) {
@@ -202,24 +216,48 @@ export async function sweepPayments(
     if (outcome.sale === 'waits_for_fee') sweep.waiting += 1;
     else sweep.settled += 1;
   });
+  const decided = await unsentRefunds(sql, ago(UNSENT_AFTER_MINUTES), MOST);
+  await each(decided, async ({ paymentIntentId }) => {
+    const outcome = await followPayment(deps, { paymentIntentId }, requestId);
+    if (!refundWaits(outcome)) sweep.refunded += 1;
+    else {
+      sweep.unsent += 1;
+      log.warn(logged(outcome), 'Stripe did not take a refund');
+    }
+  });
   await each(await overdueStripeEvents(sql, ago(GIVEN_UP_AFTER_HOURS * 60), MOST), async (id) => {
     await handleStripeEvent(deps, id, context);
     sweep.events += 1;
   });
 
-  const late = await unsettledPages(sql, ago(UNSETTLED_TOO_LONG_HOURS * 60), 20);
-  if (late.length === 0) await alerter.clear(UNSETTLED_ALERT);
-  else {
-    await alerter.raise({
-      key: UNSETTLED_ALERT,
-      title: 'Orders that were paid over a day ago are not in the ledger',
-      detail: {
-        orders: late.map(({ orderId }) => orderId),
-        fix: 'Their buyers have the game, and nobody earns on them yet. In Stripe, open the payment of one: if its balance transaction names no fee, ask Stripe why. If it does, the log of payment-sweep says why the order could not be settled.',
-      },
-    });
-  }
+  const unsettledLate = await unsettledPages(sql, ago(UNSETTLED_TOO_LONG_HOURS * 60), 20);
+  await tellAbout(alerter, 'sales_unsettled', unsettledLate, {
+    title: 'Orders that were paid over a day ago are not in the ledger',
+    detail: {
+      orders: unsettledLate.map(({ orderId }) => orderId),
+      fix: 'Their buyers have the game, and nobody earns on them yet. In Stripe, open the payment of one: if its balance transaction names no fee, ask Stripe why. If it does, the log of payment-sweep says why the order could not be settled.',
+    },
+  });
+  const unsentLate = await unsentRefunds(sql, ago(UNSENT_TOO_LONG_MINUTES), 20);
+  await tellAbout(alerter, 'refunds_unsent', unsentLate, {
+    title: 'Stripe has not taken refunds that were decided over an hour ago',
+    detail: {
+      payments: unsentLate.map(({ paymentIntentId }) => paymentIntentId),
+      fix: 'Their buyers wait for their money. We try again every ten minutes, and the log of payment-sweep has what Stripe answers. When it cannot be fixed soon, refund the payment in full in Stripe: that is noticed here, and our own refund is dropped.',
+    },
+  });
   return sweep;
+}
+
+/** Raises an alert for as long as there is something to tell, and ends it after. */
+async function tellAbout(
+  alerter: Alerter,
+  key: string,
+  late: readonly unknown[],
+  alert: Omit<Alert, 'key'>,
+): Promise<void> {
+  if (late.length === 0) await alerter.clear(key);
+  else await alerter.raise({ key, ...alert });
 }
 
 /** Every ten minutes: a buyer whose payment we never heard of is waiting for their game. */

@@ -1475,7 +1475,8 @@
         "tax_state text",
         "sync_seq int4 not null default 0",
         "duplicate_of uuid",
-        "attribution_reasons _text"
+        "attribution_reasons _text",
+        "fraud_warned_at timestamptz"
       ],
       "constraints": [
         "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
@@ -1965,21 +1966,25 @@
         "status text not null default 'requested'::text",
         "reason text",
         "created_at timestamptz not null default now()",
-        "updated_at timestamptz not null default now()"
+        "updated_at timestamptz not null default now()",
+        "second_payment_id text"
       ],
       "constraints": [
         "refunds_amount_cents_check: CHECK ((amount_cents > 0))",
         "refunds_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "refunds_path_check: CHECK ((path = ANY (ARRAY['self_serve'::text, 'review'::text, 'auto_approved'::text, 'automatic'::text, 'external'::text])))",
         "refunds_pkey: PRIMARY KEY (id)",
+        "refunds_second_payment_id_check: CHECK ((second_payment_id ~ '^pi_'::text))",
         "refunds_status_check: CHECK ((status = ANY (ARRAY['requested'::text, 'pending'::text, 'succeeded'::text, 'failed'::text, 'canceled'::text, 'declined'::text])))",
         "refunds_stripe_refund_id_key: UNIQUE (stripe_refund_id)",
         "refunds_tax_cents_check: CHECK ((tax_cents >= 0))"
       ],
       "indexes": [
+        "CREATE UNIQUE INDEX refunds_one_of_ours ON public.refunds USING btree (order_id, COALESCE(second_payment_id, ''::text)) WHERE ((path <> 'external'::text) AND (status = ANY (ARRAY['requested'::text, 'pending'::text, 'succeeded'::text])))",
         "CREATE INDEX refunds_order ON public.refunds USING btree (order_id)",
         "CREATE UNIQUE INDEX refunds_pkey ON public.refunds USING btree (id)",
-        "CREATE UNIQUE INDEX refunds_stripe_refund_id_key ON public.refunds USING btree (stripe_refund_id)"
+        "CREATE UNIQUE INDEX refunds_stripe_refund_id_key ON public.refunds USING btree (stripe_refund_id)",
+        "CREATE INDEX refunds_unsent ON public.refunds USING btree (updated_at) WHERE ((status = 'pending'::text) AND (stripe_refund_id IS NULL))"
       ],
       "triggers": []
     },
@@ -3073,6 +3078,7 @@
     "sp_app UPDATE orders(duplicate_of)",
     "sp_app UPDATE orders(fee_cents)",
     "sp_app UPDATE orders(fee_exchange_rate)",
+    "sp_app UPDATE orders(fraud_warned_at)",
     "sp_app UPDATE orders(ip_country)",
     "sp_app UPDATE orders(ip_hmac)",
     "sp_app UPDATE orders(ip_hmac_earlier)",

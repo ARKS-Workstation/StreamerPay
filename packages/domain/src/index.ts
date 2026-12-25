@@ -428,6 +428,7 @@ export {
   type CheckoutFacts,
   type DisputeFacts,
   type FraudWarningFacts,
+  type NewRefund,
   type PaymentFacts,
   type PaymentRef,
   type RefundFacts,
