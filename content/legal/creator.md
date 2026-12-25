@@ -820,7 +820,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **30.6** If a sale is refunded after your final payout, that is our cost.
 
-**30.7** Closing is final. Signing in later with the same Twitch or Google account does not open a new Creator account. Write to us if you want to come back.
+**30.7** You can come back. If you closed your account yourself, sign in again with the same Twitch or Google account and press "I agree" to the terms that apply then. You get back your Code, your page name, any balance we have not paid yet and the streamers you invited. Your launch boosts go on where they stopped (clause 10.8). What we deleted stays deleted. If you do not press "I agree" within 90 days, your account closes again under this section, not under clause 1.8. If we closed your account, write to us if you want to come back.
 
 **30.8** Closing your Creator account is not the same as deleting your whole StreamerPay account. If you bought Games with the same email address, you keep them when you close only the Creator side. If you delete the whole account, section 21 of the Buyer Terms says what happens to your Games.
 

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { RETENTION_DAYS, YOUTUBE_REFRESH_DAYS } from './retention';
+import { CLOSED_ACCOUNT_DAYS, RETENTION_DAYS, YOUTUBE_REFRESH_DAYS } from './retention';
 
 const legal = (name: string) =>
   readFileSync(
@@ -113,6 +113,12 @@ describe('how long things are kept (plan 10.6, 17.2, P20)', () => {
         Expiration: { Days: RETENTION_DAYS.crashReports },
       },
     ]);
+  });
+
+  it('finishes a closed account some days before the policy says it is', () => {
+    expect(clause(policy, '23.1')).toContain('We finish deleting within 30 days');
+    expect(clause(policy, '23.1')).toContain('We delete it within 30 days after that');
+    expect(CLOSED_ACCOUNT_DAYS).toBeLessThanOrEqual(27);
   });
 
   it('leaves YouTube more than a week to answer before its data goes', () => {

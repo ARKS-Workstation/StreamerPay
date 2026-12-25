@@ -1,0 +1,25 @@
+/* The page after closing an account: one narrow column, no card. Tokens only (2.5). */
+.column {
+  display: grid;
+  gap: var(--sp-space-24);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: var(--sp-space-96) var(--sp-space-16);
+}
+
+.column h1,
+.column p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.intro {
+  display: grid;
+  gap: var(--sp-space-8);
+}
+
+.quiet {
+  color: var(--sp-text-2);
+}

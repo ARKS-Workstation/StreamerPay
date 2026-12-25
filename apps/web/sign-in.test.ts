@@ -1,5 +1,5 @@
 import { googleEnvironmentSchema, twitchEnvironmentSchema } from '@sp/config';
-import { agreeToTerms, createSessionStore, issueCreatorCode, migrate } from '@sp/db';
+import { agreeToTerms, closeAccount, createSessionStore, issueCreatorCode, migrate } from '@sp/db';
 import {
   generateKeyEntry,
   leadToken,
@@ -335,6 +335,41 @@ describe('sign-in routes (plan 9.1)', () => {
     expect(await signIn('t3')).toBe('/join/terms');
     await agree(creatorTermsVersion());
     expect(await signIn('t4')).toBe('/dashboard');
+  });
+
+  it('lets who closed their account come back to the terms, and not into one that we closed', async () => {
+    const who = account();
+    const signIn = async (returnTo: 'activate' | null = null) => {
+      const begun = started({ returnTo });
+      const response = await twitchRoutes(fakeTwitch({ user: who })).callback(
+        callback({ code: 'r1', state: begun.state }, begun.nonce),
+      );
+      const cookies = response.headers.getSetCookie().join();
+      return [response.headers.get('location'), cookies.includes('__Host-sp_session=')];
+    };
+    const owner = async () => {
+      const [row] = await app<{ id: string; status: string }[]>`
+        SELECT c.user_id AS id, c.status FROM oauth_identities i JOIN creators c USING (user_id)
+        WHERE i.provider_subject = ${who.id}
+      `;
+      return row ?? { id: '', status: '' };
+    };
+    await signIn();
+    const { id: userId } = await owner();
+    await agreeToTerms(app, {
+      ...{ userId, document: 'creator', version: creatorTermsVersion(), now: NOW },
+    });
+    expect(await signIn()).toEqual(['/dashboard', true]);
+    await closeAccount(app, { userId, scope: 'account', now: NOW });
+    // A game that asks who they are finds nobody, and that opens nothing again.
+    expect(await signIn('activate')).toEqual(['/activate?signin=no_account&with=twitch', false]);
+    expect((await owner()).status).toBe('closed');
+    expect(await signIn()).toEqual(['/join/terms', true]);
+    expect((await owner()).status).toBe('active');
+
+    await db.sql`UPDATE users SET deleted_at = ${NOW} WHERE id = ${(await owner()).id}`;
+    expect(await signIn()).toEqual(['/join?signin=closed&with=twitch', false]);
+    expect(signInProblemText('closed', 'twitch')).toMatch(/^We closed .* Contact support/);
   });
 
   it('gives the page that asked for the sign-in its person back, and signs nobody up for it', async () => {

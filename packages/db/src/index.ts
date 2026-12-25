@@ -739,10 +739,16 @@ export {
   type OldRows,
 } from './forgetting';
 export {
+  closeAccount,
   closeCreator,
   closeUnfinishedSignups,
+  closingChoice,
+  emptyClosedCreators,
+  emptyDeletedAccounts,
   forgetReviewAccounts,
   type ClosingCause,
+  type ClosingChoice,
+  type ClosingScope,
 } from './closing';
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';
@@ -790,3 +796,4 @@ export { placeHold, releaseHold, type HoldChange, type HoldSubject } from './hol
 export { HOLD_REASONS, type HoldReason } from './schema/ledger';
 export { REFERRAL_MATCHES } from './schema/people';
 export { sameBuyer } from './buyers';
+export { exportCreator, type CreatorExport } from './account-export';

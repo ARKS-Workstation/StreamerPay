@@ -14,6 +14,11 @@
   padding-bottom: 0;
 }
 
+/* The danger zone, the last part (7.3): its rule says so. */
+.danger {
+  border-top-color: var(--sp-danger);
+}
+
 .controls {
   display: grid;
   gap: var(--sp-space-24);

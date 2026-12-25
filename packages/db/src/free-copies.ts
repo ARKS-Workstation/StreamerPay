@@ -50,6 +50,19 @@ const count = (rows: readonly { kind: RuledCopy }[]): CopyCounts => ({
 });
 
 /**
+ * That a creator `c` had a creator copy `e` before, on this account or on one they closed. A copy
+ * that ended with their account does not count once they are back (Creator Terms 30.7).
+ */
+const hadCreatorCopy = (sql: Sql) => sql`
+  e.kind = 'creator'
+  AND (e.user_id = c.user_id OR e.user_id IN (
+    SELECT x.closed_user_id FROM creator_closures x WHERE x.creator_id = c.id))
+  AND NOT EXISTS (
+    SELECT FROM creator_closures x
+    WHERE x.creator_id = c.id AND e.revoked_at BETWEEN x.closed_at AND x.reopened_at)
+`;
+
+/**
  * Gives every copy that the rules say someone should have and has not, or only `userId`'s. A creator
  * copy is given once: one that ended, say for breaking the Game Licence, does not come back by
  * itself.
@@ -66,8 +79,7 @@ export async function giveFreeCopies(
     FROM creators c CROSS JOIN games g
     WHERE ${accountWorks(sql)} ${whose} AND g.status <> 'retired'
       AND NOT EXISTS (
-        SELECT FROM entitlements e
-        WHERE e.user_id = c.user_id AND e.game_id = g.id AND e.kind = 'creator')
+        SELECT FROM entitlements e WHERE e.game_id = g.id AND ${hadCreatorCopy(sql)})
     ORDER BY c.user_id, g.id
     FOR SHARE OF c
     ON CONFLICT (user_id, game_id, kind) WHERE kind <> 'purchase' AND status <> 'revoked'

@@ -1,9 +1,11 @@
-import { RETENTION_DAYS } from '@sp/config';
+import { CLOSED_ACCOUNT_DAYS, RETENTION_DAYS } from '@sp/config';
 import {
   closeUnfinishedSignups,
   dropAgedChannels,
   dropAgedVideos,
   dropCrashReports,
+  emptyClosedCreators,
+  emptyDeletedAccounts,
   foldVisits,
   forgetClosedCounts,
   forgetEmailNotices,
@@ -75,6 +77,12 @@ export const PERIODS: readonly Period[] = [
     what: 'totals of closed accounts',
     days: RETENTION_DAYS.closedCounts,
     remove: forgetClosedCounts,
+  },
+  { what: 'what closed accounts left', days: CLOSED_ACCOUNT_DAYS, remove: emptyClosedCreators },
+  {
+    what: 'addresses of deleted accounts',
+    days: CLOSED_ACCOUNT_DAYS,
+    remove: emptyDeletedAccounts,
   },
 ];
 

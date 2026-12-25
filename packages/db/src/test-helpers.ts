@@ -74,6 +74,27 @@ export async function someoneWaits(sql: postgres.Sql): Promise<void> {
   while ((await waiting()).length === 0) await new Promise((next) => setTimeout(next, 5));
 }
 
+/** The tables that hold one of these words anywhere, in the order of their names. */
+export async function tablesHolding(
+  sql: postgres.Sql,
+  words: readonly string[],
+): Promise<string[]> {
+  const tables = await sql<{ name: string }[]>`
+    SELECT table_name AS name FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1
+  `;
+  const found: string[] = [];
+  for (const { name } of tables) {
+    const [row] = await sql`
+      SELECT 1 FROM ${sql(name)} t WHERE EXISTS (
+        SELECT FROM unnest(${[...words]}::text[]) word WHERE position(word IN t::text) > 0
+      ) LIMIT 1
+    `;
+    if (row) found.push(name);
+  }
+  return found;
+}
+
 /** Inserts a user and a creator who has agreed to the terms, returning their IDs. */
 export async function seedCreator(
   sql: postgres.Sql | postgres.TransactionSql,

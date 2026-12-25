@@ -41,12 +41,18 @@ export async function recipientState(
   sql: postgres.Sql | postgres.TransactionSql,
   email: string,
   now: Date = new Date(),
-  /** The notify-me sign-up a message is about: `onLaunchList` then asks about this one only. */
-  signupId: string | null = null,
+  /**
+   * What a message is about: the notify-me sign-up, and `onLaunchList` then asks about this one
+   * only, or the streamer it is for, whose account may have been closed since it was queued.
+   */
+  about: { signupId?: string | null; creatorId?: string | null } = {},
 ): Promise<{
   suppression: SuppressionReason | null;
   preferences: EmailPreferences;
-  /** The address is a creator's whose pause (`creators.paused_until`, T32) is not over. */
+  /**
+   * The address is a creator's whose pause (`creators.paused_until`, T32) is not over. A closed
+   * account counts as paused for good: nothing goes to it that we start ourselves.
+   */
   paused: boolean;
   /**
    * When they last unsubscribed. The suppression keeps the first time; every one after it turns
@@ -88,11 +94,14 @@ export async function recipientState(
              SELECT 1 FROM users u JOIN creators c ON c.user_id = u.id
              WHERE u.email_normalized = a.email_normalized AND u.deleted_at IS NULL
                AND c.paused_until > ${now}
+           ) OR EXISTS (
+             SELECT 1 FROM creators c
+             WHERE c.id = ${about.creatorId ?? null}::uuid AND c.status = 'closed'
            ) AS paused,
            EXISTS (
              SELECT 1 FROM notify_signups n
              WHERE n.email_normalized = a.email_normalized AND n.confirmed_at IS NOT NULL
-               AND n.unsubscribed_at IS NULL AND n.id = coalesce(${signupId}::uuid, n.id)
+               AND n.unsubscribed_at IS NULL AND n.id = coalesce(${about.signupId ?? null}::uuid, n.id)
            ) AS "onLaunchList"
     FROM (SELECT ${normalized}::text AS email_normalized) a
     LEFT JOIN suppressions s USING (email_normalized)

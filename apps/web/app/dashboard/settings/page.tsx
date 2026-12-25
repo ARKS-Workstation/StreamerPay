@@ -1,5 +1,6 @@
 import {
   canReplaceAddress,
+  closingChoice,
   creatorChannels,
   creatorMail,
   hasNotices,
@@ -24,10 +25,11 @@ import { cookies } from 'next/headers';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { CloseAccount } from '../../../dashboard-ui/close-account';
 import pageStyles from '../../../dashboard-ui/dashboard.module.css';
 import { DisplaySettings } from '../../../dashboard-ui/display-settings';
 import { PauseEmails } from '../../../dashboard-ui/pause-emails';
-import { SHORTCUTS_ID } from '../../../dashboard-ui/places';
+import { CLOSE_ACCOUNT_ID, SHORTCUTS_ID } from '../../../dashboard-ui/places';
 import { SafeSetting } from '../../../dashboard-ui/safe-setting';
 import { SettingSwitch } from '../../../dashboard-ui/setting-switch';
 import styles from '../../../dashboard-ui/settings.module.css';
@@ -47,9 +49,24 @@ export const metadata = privatePageMetadata('Settings');
 /** The kinds of email a creator can turn off, those about their own streams first. */
 const MAIL: readonly PreferenceCategory[] = ['nudges', 'recaps', 'lead_mail'];
 
-function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Part({
+  id,
+  title,
+  danger = false,
+  children,
+}: {
+  id: string;
+  title: string;
+  /** What is done here cannot be undone (design 7.3). */
+  danger?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section id={id} className={styles.part} aria-labelledby={`${id}-title`}>
+    <section
+      id={id}
+      className={danger ? `${styles.part} ${styles.danger}` : styles.part}
+      aria-labelledby={`${id}-title`}
+    >
       <h2 id={`${id}-title`} className="t-h4">
         {title}
       </h2>
@@ -89,23 +106,23 @@ function Channel({ channel }: { channel: CreatorChannel }) {
 /**
  * Dashboard Settings (plan 9.4, T32; design 7.3, 8.1, 8.2): how the site looks and moves, the
  * keyboard, streamer-safe mode, their channels, our emails and their pause, our notices, the terms,
- * signing out, and closing the account.
+ * their data, signing out, and closing the account.
  */
 export default async function SettingsPage() {
   const creator = await dashboardCreator();
   const now = new Date();
-  const [{ settings }, hide, channels, mail, told, agreed, reader, cookieStore] = await Promise.all(
-    [
+  const [{ settings }, hide, channels, mail, told, agreed, closing, reader, cookieStore] =
+    await Promise.all([
       dashboardFrame(),
       hidePrivate(),
       creatorChannels(webSql(), creator.creatorId),
       creatorMail(webSql(), creator.creatorId, now),
       hasNotices(webSql(), creator.creatorId),
       lastAgreed(webSql(), creator.userId, 'creator'),
+      closingChoice(webSql(), creator.userId, now),
       readerDateContext(),
       cookies(),
-    ],
-  );
+    ]);
   const stopped = mail.suppression !== null && mail.suppression !== 'unsubscribe';
   const onPlatform = (platform: CreatorChannel['platform']) =>
     channels.some((channel) => channel.platform === platform);
@@ -236,6 +253,16 @@ export default async function SettingsPage() {
             you.
           </p>
         </Part>
+        <Part id="your-data" title="Your data">
+          <p className="t-body">
+            Your profile, codes, channels, content and messages with us, in one JSON file.
+          </p>
+          <ButtonLink href="/dashboard/settings/export">Export my data</ButtonLink>
+          <p className={`t-body-sm ${styles.quiet}`}>
+            Fraud checks and payout details aren’t in it.{' '}
+            <Link href={LEGAL_PLACES.contact.path}>Write to us</Link> if you want those too.
+          </p>
+        </Part>
         <Part id="sign-out" title="Sign out">
           <form method="post" action={SIGN_OUT_PATH} className={styles.signOut}>
             <Button type="submit">Sign out</Button>
@@ -247,12 +274,41 @@ export default async function SettingsPage() {
             Everywhere means every browser and device. Use it when you’ve lost one.
           </p>
         </Part>
-        <Part id="close-account" title="Close your account">
+        <Part
+          id={CLOSE_ACCOUNT_ID}
+          title={closing.creator ? 'Close your account' : 'Delete your account'}
+          danger
+        >
           <p className="t-body">
-            Write to us and we’ll close it. Your sales so far still clear and get paid. New ones
-            earn nothing.
+            Your code stops working for new orders, and your page comes down. Sales so far still
+            clear and get paid. We hold on to your code and page name, so you can come back. What we
+            delete stays deleted.
           </p>
-          <ButtonLink href={LEGAL_PLACES.contact.path}>Ask us to close it</ButtonLink>
+          {closing.creator ? (
+            <p className="t-body">
+              {closing.account
+                ? 'Close your creator account alone to keep your games. Delete your account, and they go too.'
+                : 'You’re a founder, so your account itself stays: the console opens with it.'}
+            </p>
+          ) : null}
+          <div className={styles.signOut}>
+            {closing.creator ? (
+              <CloseAccount
+                scope="creator"
+                code={creator.code}
+                games={closing.games}
+                waits={closing.waits}
+              />
+            ) : null}
+            {closing.account ? (
+              <CloseAccount
+                scope="account"
+                code={creator.code}
+                games={closing.games}
+                waits={closing.waits}
+              />
+            ) : null}
+          </div>
         </Part>
       </div>
     </div>

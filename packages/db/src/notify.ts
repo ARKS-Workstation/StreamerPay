@@ -148,7 +148,7 @@ async function readLink(
   const [row] = await sql<LinkRow[]>`
     SELECT s.id, s.email, s.email_normalized AS "emailNormalized", s.game_id AS "gameId",
            g.slug, g.title, g.status,
-           CASE WHEN o.status <> 'suspended' THEN c.code END AS code,
+           CASE WHEN o.status IN ('active', 'paused') THEN c.code END AS code,
            coalesce(
              (SELECT max(m.sent_at) FROM messages m WHERE m.notify_signup_id = s.id),
              s.created_at

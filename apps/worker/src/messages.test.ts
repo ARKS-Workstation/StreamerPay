@@ -390,6 +390,27 @@ describe('message send pipeline (plan 4.1, 3.7)', () => {
     expect(await sendQueuedMessage(deps(), id)).toEqual({ status: 'already_done' });
   });
 
+  it('starts nothing with somebody who closed their account, and still tells them of a payout', async () => {
+    const mail = (kind: 'recap' | 'payout_notice', templateId: string) =>
+      queue({
+        ...{ kind, templateId, recipient: CREATOR_EMAIL, creatorId },
+        idempotencyKey: `closed:${kind}`,
+      });
+    const recap = await mail('recap', 'test.recap');
+    const payout = await mail('payout_notice', 'test.payout');
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${creatorId}`;
+    try {
+      expect(await sendQueuedMessage(deps(), recap.id)).toEqual({
+        status: 'cancelled',
+        reason: 'paused',
+      });
+      expect((await sendQueuedMessage(deps(), payout.id)).status).toBe('sent');
+      expect(transport.sent).toHaveLength(1);
+    } finally {
+      await db.sql`UPDATE creators SET status = 'active' WHERE id = ${creatorId}`;
+    }
+  });
+
   it('sends the launch email by the list as it stands when its turn comes', async () => {
     const email = 'viewer.list@example.test';
     const leave = () =>

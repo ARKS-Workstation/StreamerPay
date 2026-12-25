@@ -556,6 +556,13 @@
       "breakpoints": true
     },
     {
+      "idx": 102,
+      "version": "7",
+      "when": 1798007750000,
+      "tag": "0102_deleting_accounts",
+      "breakpoints": true
+    },
+    {
       "idx": 110,
       "version": "7",
       "when": 1798010000000,

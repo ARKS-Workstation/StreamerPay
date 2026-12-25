@@ -303,6 +303,36 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
       expect((await postSale(f, null)).created).toBe(true);
     });
 
+    it('pays an inviter who closed their account for the checkouts before that, and no later ones', async () => {
+      const before = await seedPaidOrder(db.sql, 'refclosed');
+      const after = await seedPaidOrder(db.sql, 'refclosed_late', { codeOf: before });
+      const closedAt = new Date(Date.now() + 60_000);
+      await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${before.referrerId}`;
+      await db.sql`
+        INSERT INTO creator_closures (creator_id, closed_at, cause)
+        VALUES (${before.referrerId}, ${closedAt}, 'asked')
+      `;
+      await db.sql`UPDATE orders SET created_at = ${closedAt} WHERE id = ${after.orderId}`;
+      await expect(postSale(after, before.referrerId)).rejects.toThrow(
+        /only while the referral counts/,
+      );
+      expect((await postSale(after, null)).created).toBe(true);
+      await expect(postSale(before, null)).rejects.toThrow(
+        /pays the referral share to the streamer's referrer/,
+      );
+      expect((await postSale(before, before.referrerId)).created).toBe(true);
+      // The rule by itself, which the checkout asks for.
+      const shares = (at: Date) =>
+        asApp(db.sql, async (tx) => {
+          const [row] = await tx<{ id: string | null }[]>`
+            SELECT sale_referrer(${before.creatorId}, ${at}) AS id
+          `;
+          return row?.id;
+        });
+      expect(await shares(new Date(closedAt.getTime() - 1))).toBe(before.referrerId);
+      expect(await shares(closedAt)).toBeNull();
+    });
+
     it('moves a voided referral share handed back by a failed refund to the platform', async () => {
       for (const absorbed of [false, true]) {
         const f = await seedPaidOrder(db.sql, absorbed ? 'voidback_paid' : 'voidback');
@@ -400,9 +430,7 @@ describe('referrals, voids and the audit log (plan 4.1, 4.2, T48, P33)', () => {
         INSERT INTO referral_voids (referred_creator_id, reason, confirmed_by)
         VALUES (${f.creatorId}, 'same card', ${founder?.id ?? ''})
       `;
-      await expect(postSale(f, f.referrerId)).rejects.toThrow(
-        /only while the referral is not voided/,
-      );
+      await expect(postSale(f, f.referrerId)).rejects.toThrow(/only while the referral counts/);
       expect((await postSale(f, null)).created).toBe(true);
     });
 

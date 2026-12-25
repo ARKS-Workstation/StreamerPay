@@ -8,7 +8,7 @@ import { closeUnfinishedSignups, forgetReviewAccounts } from './closing';
 import { giveReviewCopy, listReviewCopies, takeBackReviewCopy } from './free-copies';
 import { createSessionStore } from './sessions';
 import { signInCreator, signInKnown, type PlatformSignIn } from './sign-in';
-import { someoneWaits, useMigratedDatabase } from './test-helpers';
+import { someoneWaits, tablesHolding, useMigratedDatabase } from './test-helpers';
 import { agreeToTerms } from './terms';
 
 const NOW = new Date('2026-12-24T04:53:00Z');
@@ -30,23 +30,7 @@ describe('emptying accounts that came to nothing (M1b.47)', () => {
     await app?.end({ timeout: 5 });
   });
 
-  /** Everything in the database that holds one of these words, by table. */
-  const holding = async (words: readonly string[]) => {
-    const tables = await db.sql<{ name: string }[]>`
-      SELECT table_name AS name FROM information_schema.tables
-      WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1
-    `;
-    const found: string[] = [];
-    for (const { name } of tables) {
-      const [row] = await db.sql`
-        SELECT 1 FROM ${db.sql(name)} t WHERE EXISTS (
-          SELECT FROM unnest(${[...words]}::text[]) word WHERE position(word IN t::text) > 0
-        ) LIMIT 1
-      `;
-      if (row) found.push(name);
-    }
-    return found;
-  };
+  const holding = (words: readonly string[]) => tablesHolding(db.sql, words);
 
   let twitchIds = 700_000;
   const twitch = (name: string, now: Date, more: Partial<PlatformSignIn> = {}): PlatformSignIn => {

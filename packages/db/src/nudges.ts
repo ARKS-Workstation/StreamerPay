@@ -93,11 +93,13 @@ export async function offerNudge(
 ): Promise<NudgeOffer> {
   const { kind, creatorId, idempotencyKey, now } = nudge;
   // Two offers for one creator take turns, so the second sees the first.
-  const [creator] = await tx<{ email: string }[]>`
+  const [creator] = await tx<{ email: string | null }[]>`
     SELECT u.email FROM creators c JOIN users u ON u.id = c.user_id
     WHERE c.id = ${creatorId} FOR NO KEY UPDATE OF c
   `;
   if (!creator) throw new Error('no such creator');
+  // Only an account that was closed has no address (policy 23.1).
+  if (creator.email === null) return { status: 'blocked', reason: 'account_not_open' };
   const earlier = await tx<{ id: string; same: boolean }[]>`
     SELECT id, idempotency_key = ${idempotencyKey} AS same FROM messages
     WHERE idempotency_key = ${idempotencyKey}

@@ -174,8 +174,9 @@ describe('signing a creator in from a platform', () => {
     expect(await kept(moved)).toEqual([]);
     expect(await kept(reviewer)).toMatchObject([{ user_id: user?.id, scopes: ['openid'] }]);
 
+    // One that was deleted is nobody's, whatever is left of it.
     await db.sql`UPDATE users SET deleted_at = ${NOW} WHERE id = ${user?.id ?? ''}`;
-    await expect(signInKnown(app, reviewer)).rejects.toBeInstanceOf(ClosedAccountError);
+    expect(await signInKnown(app, reviewer)).toBeNull();
   });
 
   it('puts a Twitch channel on the list to watch, in the same transaction (10.1)', async () => {
@@ -325,11 +326,15 @@ describe('signing a creator in from a platform', () => {
     expect(made?.n).toBe(0);
   });
 
-  it('refuses the identity of a closed account', async () => {
+  it('refuses the identity of an account that its owner did not close', async () => {
     const input = twitch();
     const signedIn = await signInCreator(app, input);
     await db.sql`UPDATE users SET deleted_at = ${NOW} WHERE id = ${signedIn.userId}`;
     await expect(signInCreator(app, input)).rejects.toBeInstanceOf(ClosedAccountError);
+    const [made] = await db.sql`
+      SELECT count(*)::int AS n FROM users WHERE email_normalized = ${input.email.toLowerCase()}
+    `;
+    expect(made?.n).toBe(1);
   });
 
   it('makes a creator with no code and a neutral handle when no channel is proved (Google)', async () => {

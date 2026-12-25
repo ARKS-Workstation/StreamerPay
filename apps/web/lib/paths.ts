@@ -1,5 +1,7 @@
 /** Where every "Sign out" posts (`lib/sign-out.ts`). */
 export const SIGN_OUT_PATH = '/sign-out';
+/** What somebody sees who has just closed their account. */
+export const GOODBYE_PATH = '/goodbye';
 /** Where a founder signs in, and where the console sends anyone who has not. */
 export const CONSOLE_SIGN_IN = '/console/sign-in';
 

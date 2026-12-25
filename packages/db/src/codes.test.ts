@@ -267,7 +267,7 @@ describe('issuing creator codes', () => {
       expect(await found('sasha_old', 'TOVE', 'NOBODY')).toEqual(['SASHA_OLD', 'TOVE']);
     });
 
-    it('stops with a suspension, every code of theirs, and comes back with its end', async () => {
+    it('stops while they are suspended or closed, every code of theirs, and no longer', async () => {
       const id = await creator();
       await issue(id, 'Uma_Plays', 'twitch');
       await db.sql`
@@ -275,11 +275,14 @@ describe('issuing creator codes', () => {
       `;
       const status = (value: string) =>
         db.sql`UPDATE creators SET status = ${value} WHERE id = ${id}`;
-      await status('suspended');
-      expect(await found('UMA', 'UMA_PLAYS')).toEqual([]);
-      for (const still of ['paused', 'closed', 'active']) {
-        await status(still);
-        expect(await found('UMA', 'UMA_PLAYS'), still).toEqual(['UMA', 'UMA_PLAYS']);
+      for (const [value, codes] of [
+        ['suspended', []],
+        ['paused', ['UMA', 'UMA_PLAYS']],
+        ['closed', []],
+        ['active', ['UMA', 'UMA_PLAYS']],
+      ] as const) {
+        await status(value);
+        expect(await found('UMA', 'UMA_PLAYS'), value).toEqual(codes);
       }
     });
 

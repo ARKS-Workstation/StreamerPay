@@ -8,6 +8,7 @@ import {
 import type postgres from 'postgres';
 
 import { creatorChannels } from './channels';
+import { holdClosedCreator, reopenCreator } from './closing';
 import { issueCreatorCode } from './codes';
 import { recordLeadEngaged, recordLeadEngagedWithin } from './engagement';
 import { watchTwitchChannel } from './eventsub';
@@ -54,7 +55,9 @@ export interface SignedInCreator {
   code: string | null;
   /** This sign-in made the creator. */
   newCreator: boolean;
-  /** Their first sign-in with this Twitch or Google account. */
+  /** They had closed their account, and have it back with this sign-in. */
+  reopened: boolean;
+  /** Their first sign-in with this Twitch or Google account, or the first since they came back. */
   newIdentity: boolean;
   /** This sign-in recorded who invited them. */
   referred: boolean;
@@ -68,10 +71,10 @@ export class SignupsClosedError extends Error {
   }
 }
 
-/** The account was closed: its platform identity cannot open a new one. */
+/** We closed the account that this platform account had: only we can open it again. */
 export class ClosedAccountError extends Error {
   constructor() {
-    super('this platform account belongs to a closed StreamerPay account');
+    super('this platform account belongs to a StreamerPay account that we closed');
     this.name = 'ClosedAccountError';
   }
 }
@@ -103,6 +106,8 @@ export class ChannelTakenError extends Error {
  * - the sign-in itself, as a fast signal for the last email they had from us (11.6);
  * - who invited them, when this sign-in makes the creator and only then (12.1): somebody who has an
  *   account already cannot be referred, and a lead can (T17).
+ * Somebody who had closed their account comes back to it with the Twitch or Google account they had
+ * then, as with a new sign-up: their code and page name are the same (Creator Terms 30.7).
  * While sign-ups are closed, only someone who is a creator already can sign in.
  * The account is made in one transaction; the code follows in its own, and making it is
  * idempotent, so a sign-in that stops between them finishes at the next one.
@@ -114,9 +119,10 @@ export async function signInCreator(
   const email = canonicalEmail(input.email);
   const emailNormalized = normalizeEmail(email);
   const made = await sql.begin(async (tx) => {
-    const { userId, newIdentity } = await findOrMakeUser(tx, input, email, emailNormalized);
-    await keepScopes(tx, input);
-    const { creatorId, newCreator } = await findOrMakeCreator(tx, userId, input);
+    const found = await findOrMakeUser(tx, input, email, emailNormalized);
+    const { creatorId, newCreator, reopened } = await findOrMakeCreator(tx, found, input);
+    const { userId, newIdentity } = found;
+    await keepScopes(tx, userId, input);
     if (input.channel) {
       if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
       await proveChannel(tx, creatorId, input.channel, 'oauth', input.now);
@@ -133,7 +139,10 @@ export async function signInCreator(
       newCreator && input.inviterId !== null
         ? await recordReferral(tx, { creatorId, inviterId: input.inviterId })
         : false;
-    return { userId, creatorId, newCreator, newIdentity, referred };
+    return {
+      ...{ userId, creatorId, newCreator, reopened, referred },
+      newIdentity: newIdentity || reopened,
+    };
   });
   // Also a lead that is somebody else's by now: its email was passed on, and led to a sign-in.
   if (input.lead) {
@@ -162,44 +171,42 @@ export async function signInCreator(
  * Signs in whoever has an account already, for a page that gives nobody a new one (`/activate`): a
  * creator as `signInCreator` does, and anybody else, such as a reviewer with a free copy, by the
  * platform identity or the verified address. Null when nobody has an account with either, and then
- * nothing is kept of them.
+ * nothing is kept of them. An account that is closed stays closed here, and its identity with it:
+ * whoever kept another one, for the games in it, gets in by the address.
  */
 export async function signInKnown(
   sql: postgres.Sql,
   input: Omit<PlatformSignIn, 'lead' | 'inviterId' | 'signupsOpen'>,
 ): Promise<{ userId: string } | null> {
-  const person = { ...input, lead: null, inviterId: null, signupsOpen: false };
   try {
+    const person = { ...input, lead: null, inviterId: null, signupsOpen: false };
     const { userId } = await signInCreator(sql, person);
     return { userId };
   } catch (error) {
-    if (!(error instanceof SignupsClosedError)) throw error;
+    if (!(error instanceof SignupsClosedError || error instanceof ClosedAccountError)) throw error;
   }
-  const email = canonicalEmail(input.email);
-  const emailNormalized = normalizeEmail(email);
+  const emailNormalized = normalizeEmail(canonicalEmail(input.email));
   return sql.begin(async (tx) => {
-    const [known] = await tx`
-      SELECT 1 FROM users
-      WHERE deleted_at IS NULL AND id IN (
-        SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
-        UNION ALL
-        SELECT user_id FROM oauth_identities
-        WHERE provider = ${input.provider} AND provider_subject = ${input.subject})
-      FOR UPDATE
-    `;
-    if (!known) return null;
-    const { userId } = await findOrMakeUser(tx, person, email, emailNormalized);
-    await keepScopes(tx, input);
+    const owner = await identityOwner(tx, input);
+    const userId = owner && !owner.deleted ? owner.userId : await holdUserAt(tx, emailNormalized);
+    if (userId === null) return null;
+    if (!owner) await addIdentity(tx, userId, input);
+    await keepScopes(tx, userId, input);
     return { userId };
   });
 }
 
+type PlatformIdentity = Pick<PlatformSignIn, 'provider' | 'subject' | 'scopes'>;
+
+/** What they allow us now. An identity that is still a closed account's keeps nothing. */
 const keepScopes = (
   tx: postgres.TransactionSql,
-  input: Pick<PlatformSignIn, 'provider' | 'subject' | 'scopes' | 'now'>,
+  userId: string,
+  input: PlatformIdentity & Pick<PlatformSignIn, 'now'>,
 ) => tx`
   UPDATE oauth_identities SET scopes = ${[...input.scopes]}, updated_at = ${input.now}
   WHERE provider = ${input.provider} AND provider_subject = ${input.subject}
+    AND user_id = ${userId}
 `;
 
 async function primaryCode(sql: postgres.Sql, creatorId: string): Promise<string | null> {
@@ -218,48 +225,89 @@ async function provedBefore(
   return first ? { platform: first.platform, name: first.login ?? first.displayName ?? '' } : null;
 }
 
+/**
+ * Whose a platform identity is, and whether they have deleted that account. It is held from here on,
+ * and the account is read after that: whoever closes one holds its identities first.
+ */
+async function identityOwner(
+  tx: postgres.TransactionSql,
+  { provider, subject }: Pick<PlatformSignIn, 'provider' | 'subject'>,
+): Promise<{ userId: string; deleted: boolean } | null> {
+  const [identity] = await tx<{ userId: string }[]>`
+    SELECT user_id AS "userId" FROM oauth_identities
+    WHERE provider = ${provider} AND provider_subject = ${subject}
+    FOR UPDATE
+  `;
+  if (!identity) return null;
+  const [live] = await tx`
+    SELECT 1 FROM users WHERE id = ${identity.userId} AND deleted_at IS NULL
+  `;
+  return { userId: identity.userId, deleted: !live };
+}
+
+/** Holds the account with a verified address; null when nobody has one. */
+async function holdUserAt(
+  tx: postgres.TransactionSql,
+  emailNormalized: string,
+): Promise<string | null> {
+  const [user] = await tx<{ id: string }[]>`
+    SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
+    FOR UPDATE
+  `;
+  return user?.id ?? null;
+}
+
+const addIdentity = (tx: postgres.TransactionSql, userId: string, input: PlatformIdentity) => tx`
+  INSERT INTO oauth_identities (user_id, provider, provider_subject, scopes)
+  VALUES (${userId}, ${input.provider}, ${input.subject}, ${[...input.scopes]})
+  ON CONFLICT (provider, provider_subject) DO NOTHING
+`;
+
+/** The account that a sign-in is for. */
+interface SigningIn {
+  userId: string;
+  /** The streamer's account that its owner closed, and the deleted account that it is on. */
+  closed: { creatorId: string; from: string } | null;
+}
+
 async function findOrMakeUser(
   tx: postgres.TransactionSql,
   input: PlatformSignIn,
   email: string,
   emailNormalized: string,
-): Promise<{ userId: string; newIdentity: boolean }> {
-  const known = async () => {
-    const [row] = await tx<{ user_id: string; deleted_at: Date | null }[]>`
-      SELECT i.user_id, u.deleted_at
-      FROM oauth_identities i JOIN users u ON u.id = i.user_id
-      WHERE i.provider = ${input.provider} AND i.provider_subject = ${input.subject}
-      FOR UPDATE OF i
-    `;
-    if (row?.deleted_at) throw new ClosedAccountError();
-    return row?.user_id ?? null;
-  };
-  const existing = await known();
-  if (existing) return { userId: existing, newIdentity: false };
+): Promise<SigningIn & { newIdentity: boolean }> {
+  const owner = await identityOwner(tx, input);
+  if (owner && !owner.deleted) return { userId: owner.userId, newIdentity: false, closed: null };
   // The same address is the same person: their buyer account, or the other platform's sign-up.
-  await tx`
-    INSERT INTO users (email, email_normalized) VALUES (${email}, ${emailNormalized})
-    ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING
-  `;
-  const [user] = await tx<{ id: string }[]>`
-    SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
-    FOR UPDATE
-  `;
-  if (!user) throw new Error('the user could not be made');
-  await tx`
-    INSERT INTO oauth_identities (user_id, provider, provider_subject, scopes)
-    VALUES (${user.id}, ${input.provider}, ${input.subject}, ${[...input.scopes]})
-    ON CONFLICT (provider, provider_subject) DO NOTHING
-  `;
+  // Somebody may close that very account meanwhile, and then this is a new one.
+  let userId: string | null = null;
+  for (let tries = 0; userId === null && tries < 3; tries += 1) {
+    await tx`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${emailNormalized})
+      ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING
+    `;
+    userId = await holdUserAt(tx, emailNormalized);
+  }
+  if (userId === null) throw new Error('the user could not be made');
+  if (owner) {
+    // They closed the account that they had with it, and can have it back; one we closed is ours.
+    const closed = await holdClosedCreator(tx, owner.userId);
+    if (closed?.cause !== 'asked') throw new ClosedAccountError();
+    const { creatorId } = closed;
+    return { userId, newIdentity: false, closed: { creatorId, from: owner.userId } };
+  }
+  const added = await addIdentity(tx, userId, input);
+  if (added.count === 1) return { userId, newIdentity: true, closed: null };
   // Two sign-ins of one account at once: the first to commit made the identity.
-  return { userId: (await known()) ?? user.id, newIdentity: true };
+  return { ...(await findOrMakeUser(tx, input, email, emailNormalized)), newIdentity: true };
 }
 
 async function findOrMakeCreator(
   tx: postgres.TransactionSql,
-  userId: string,
+  { userId, closed }: SigningIn,
   input: PlatformSignIn,
-): Promise<{ creatorId: string; newCreator: boolean }> {
+): Promise<{ creatorId: string; newCreator: boolean; reopened: boolean }> {
+  const had = (creatorId: string) => ({ creatorId, newCreator: false, reopened: false });
   const find = async () => {
     const [row] = await tx<{ id: string }[]>`
       SELECT id FROM creators WHERE user_id = ${userId} FOR UPDATE
@@ -267,9 +315,13 @@ async function findOrMakeCreator(
     return row?.id ?? null;
   };
   const existing = await find();
-  if (existing) return { creatorId: existing, newCreator: false };
+  if (existing) return had(existing);
   // Nothing is kept of someone who cannot join: the user made above goes with the transaction.
   if (!input.signupsOpen) throw new SignupsClosedError();
+  if (closed) {
+    await reopenCreator(tx, { ...closed, to: userId, now: input.now });
+    return { ...had(closed.creatorId), reopened: true };
+  }
   // The handle as the code is made: the channel name and a free variant, or a neutral one.
   const name = input.channel?.name ?? '';
   const platform = input.channel?.platform ?? (input.provider === 'google' ? 'youtube' : 'twitch');
@@ -280,9 +332,9 @@ async function findOrMakeCreator(
       ON CONFLICT DO NOTHING
       RETURNING id
     `;
-    if (row) return { creatorId: row.id, newCreator: true };
+    if (row) return { creatorId: row.id, newCreator: true, reopened: false };
     const raced = await find();
-    if (raced) return { creatorId: raced, newCreator: false };
+    if (raced) return had(raced);
     tries += 1;
     if (tries > 2000) break;
   }

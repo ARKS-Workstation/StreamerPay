@@ -148,6 +148,18 @@ describe('notices to a creator (Creator Terms 26.1 (d), 34.6, 34.8)', () => {
     await expect(tell({ creatorId: randomUUID() })).rejects.toThrow('no such creator');
   });
 
+  it('is kept without an email once we have deleted the address of a closed account', async () => {
+    await db.sql`
+      UPDATE users SET deleted_at = ${NOW}, email = NULL, email_normalized = NULL
+      WHERE id = (SELECT user_id FROM creators WHERE id = ${creatorId})
+    `;
+    expect(await tell({ key: 'closing:late' })).toMatchObject({ told: true });
+    expect(await creatorNotices(app, creatorId, NOW)).toMatchObject([
+      { body: HOLD.body, emailedAt: null, undelivered: false },
+    ]);
+    expect(jobs).toEqual([]);
+  });
+
   it('begins its period when the email went, or when they saw it if that did not arrive', async () => {
     const arrived = await tell();
     const sentAt = new Date(NOW.getTime() + 60_000);

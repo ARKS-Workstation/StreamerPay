@@ -444,8 +444,8 @@ describe('forgetting what was kept long enough', () => {
   });
 
   it('deletes the totals and milestones of an account closed 24 months ago, once', async () => {
-    const seed = async (name: string, closedAt: Date | null) => {
-      const { creatorId } = await seedCreator(db.sql, name);
+    const seed = async (name: string, closedAt: Date | null, reopened = false) => {
+      const { userId, creatorId } = await seedCreator(db.sql, name);
       const [code] = await db.sql<{ id: string }[]>`
         INSERT INTO creator_codes (code, creator_id, is_primary)
         VALUES (${name.toUpperCase()}, ${creatorId}, true) RETURNING id
@@ -457,18 +457,26 @@ describe('forgetting what was kept long enough', () => {
       const event = { subject_id: creatorId, event: 'creator.activated', source: 'stream' };
       await db.sql`INSERT INTO funnel_events ${db.sql({ ...event, occurred_at: minute })}`;
       await db.sql`
-        UPDATE creators SET activated_at = ${minute}, status = ${closedAt ? 'closed' : 'active'}
+        UPDATE creators SET activated_at = ${minute},
+                            status = ${closedAt && !reopened ? 'closed' : 'active'}
         WHERE id = ${creatorId}
       `;
       if (closedAt) {
-        const closure = { creator_id: creatorId, closed_at: closedAt, cause: 'unfinished' };
+        const closure = { creator_id: creatorId, closed_at: closedAt, cause: 'asked' };
         await app`INSERT INTO creator_closures ${app(closure)}`;
+      }
+      if (reopened) {
+        await db.sql`
+          UPDATE creator_closures SET reopened_at = ${ago(700)}, closed_user_id = ${userId}
+          WHERE creator_id = ${creatorId}
+        `;
       }
       return { creatorId, codeId };
     };
     const gone = await seed('long_gone', ago(730, 1));
     const closed = await seed('closed', ago(729));
     const open = await seed('open_still', null);
+    const back = await seed('came_back', ago(731), true);
     const left = async ({ creatorId, codeId }: typeof gone) => {
       const [row] = await db.sql`
         SELECT (SELECT count(*)::int FROM visit_totals WHERE code_id = ${codeId}) AS visits,
@@ -486,6 +494,7 @@ describe('forgetting what was kept long enough', () => {
     });
     expect(await left(closed)).toEqual({ ...all, code: 'CLOSED' });
     expect(await left(open)).toEqual({ ...all, code: 'OPEN_STILL' });
+    expect(await left(back)).toEqual({ ...all, code: 'CAME_BACK' });
     expect(await forgetClosedCounts(app, old(730))).toBe(0);
   });
 });

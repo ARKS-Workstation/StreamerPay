@@ -342,8 +342,10 @@ export async function sendQueuedMessage(
           };
         } else {
           askedAt = (await template.askedAt?.(message, tx)) ?? null;
-          // The launch email goes by the very sign-up it is about, as it stands now.
-          const state = await recipientState(tx, message.recipient, now, message.notifySignupId);
+          // The launch email goes by the very sign-up it is about, as it stands now, and what is
+          // for a streamer by whether they still have an account.
+          const { notifySignupId: signupId, creatorId } = message;
+          const state = await recipientState(tx, message.recipient, now, { signupId, creatorId });
           const decision = sendPolicy(template.kind, state, askedAt);
           if (!decision.send) return await cancel(decision.reason);
           rendered = await template.render(message, context);

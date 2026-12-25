@@ -16,7 +16,8 @@ export const NOTICE_TEMPLATE_ID = 'account.notice';
  * Tells a creator something, in the caller's transaction: the notice is on their dashboard and its
  * email queued once that commits. The same `key` (`<what>:<which>`) is told once, whatever the
  * text says the second time; `told` is then false. An address our mail does not reach changes
- * nothing here: the dashboard shows the notice all the same.
+ * nothing here: the dashboard shows the notice all the same. A closed account whose address we have
+ * deleted (policy 23.1) gets the notice alone, as our record of it.
  */
 export async function tellCreator(
   tx: postgres.TransactionSql,
@@ -25,7 +26,7 @@ export async function tellCreator(
 ): Promise<{ id: string; told: boolean }> {
   const { creatorId, notice, key, requestId, now } = input;
   // Whoever tells the same creator at the same moment waits here, and then sees this one.
-  const [creator] = await tx<{ email: string }[]>`
+  const [creator] = await tx<{ email: string | null }[]>`
     SELECT u.email FROM creators c JOIN users u ON u.id = c.user_id
     WHERE c.id = ${creatorId} FOR NO KEY UPDATE OF c
   `;
@@ -35,19 +36,22 @@ export async function tellCreator(
   `;
   if (told) return { id: told.id, told: false };
   const id = uuidv7();
-  const email = await queueMessage(tx, queue, {
-    kind: 'account_notice',
-    recipient: creator.email,
-    creatorId,
-    templateId: NOTICE_TEMPLATE_ID,
-    idempotencyKey: `notice:${id}`,
-    requestId,
-    now,
-  });
+  const email =
+    creator.email === null
+      ? null
+      : await queueMessage(tx, queue, {
+          kind: 'account_notice',
+          recipient: creator.email,
+          creatorId,
+          templateId: NOTICE_TEMPLATE_ID,
+          idempotencyKey: `notice:${id}`,
+          requestId,
+          now,
+        });
   await tx`
     INSERT INTO account_notices (id, creator_id, kind, key, subject, body, message_id, created_at)
     VALUES (${id}, ${creatorId}, ${notice.kind}, ${key}, ${notice.subject}, ${notice.body},
-            ${email.id}, ${now})
+            ${email?.id ?? null}, ${now})
   `;
   return { id, told: true };
 }

@@ -124,6 +124,13 @@ describe('nudges (plan 11.4; T32, T33)', () => {
     await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${creatorId}`;
     expect(await offer()).toEqual(blocked('account_not_open'));
     await db.sql`UPDATE creators SET status = 'active' WHERE id = ${creatorId}`;
+    // One that was closed, whose address has gone with it.
+    const { creatorId: gone, userId } = await seedCreator(db.sql, `gone_${creatorId.slice(-8)}`);
+    await db.sql`
+      UPDATE users SET deleted_at = ${NOW}, email = NULL, email_normalized = NULL
+      WHERE id = ${userId}
+    `;
+    expect(await offer({ creatorId: gone })).toEqual(blocked('account_not_open'));
 
     await db.sql`ALTER TABLE runtime_switches DISABLE TRIGGER USER`;
     await db.sql`UPDATE runtime_switches SET is_on = false WHERE name = 'agent_nudges'`;

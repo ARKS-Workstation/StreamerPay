@@ -3,24 +3,17 @@ import type postgres from 'postgres';
 
 import { creatorChannels } from './channels';
 import { canInvite } from './invites';
-import { creatorHasAgreed } from './terms';
 
 /**
- * SQL that is true for a referral (a row of `referrals`, under that name) that counts: the streamer
- * who was invited and the one who invited them have both agreed to the terms (Creator Terms 1.7,
- * 36.6), and no founder has found that they are one person (P33). The row is written with the
- * account, before its owner can agree to anything, so whatever pays, counts or announces a referral
- * asks this and nothing else.
+ * SQL that is true for a referral (a row of `referrals`, under that name) that counts now: the
+ * streamer who was invited and the one who invited them have both agreed to the terms (Creator Terms
+ * 1.7, 36.6), the inviter's account is not closed (36.30), and no founder has found that they are one
+ * person (P33). The row is written with the account, before its owner can agree to anything, so
+ * whatever counts or announces a referral asks this and nothing else. Whose the share of a sale is
+ * says the function behind it, for the time the order was started: `sale_referrer` (migration 0102).
  */
 export const referralCounts = (sql: postgres.Sql | postgres.TransactionSql) => sql`(
-  NOT EXISTS (
-    SELECT 1 FROM creators
-    WHERE creators.id IN (referrals.referred_creator_id, referrals.referrer_creator_id)
-      AND NOT ${creatorHasAgreed(sql)}
-  ) AND NOT EXISTS (
-    SELECT 1 FROM referral_voids v
-    WHERE v.referred_creator_id = referrals.referred_creator_id
-  )
+  sale_referrer(referrals.referred_creator_id, 'infinity') IS NOT NULL
 )`;
 
 /** Whose invite link somebody came through. */

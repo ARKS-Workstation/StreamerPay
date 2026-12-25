@@ -171,7 +171,10 @@ test('a new version of the terms asks again at the next sign-in, and only then',
   await expect(heading(page)).toHaveText('The Creator Terms have changed.');
   // Their code is nothing new.
   await expect(chip(page)).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'ask us to close your account' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'close your account' })).toHaveAttribute(
+    'href',
+    '/dashboard/settings#close-account',
+  );
   await expectNoAxeViolations(page);
 
   // They need not agree to go on: the code works, and the next sign-in asks again.

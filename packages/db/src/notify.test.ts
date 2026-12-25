@@ -313,13 +313,21 @@ describe('notify-me lists (plan 9.5)', () => {
     }
   });
 
-  it('names no suspended streamer’s code', async () => {
+  it('names no code that has stopped working', async () => {
     const token = await signUp('suspended@example.test', { codeId: streamers.alex.codeId });
-    await db.sql`UPDATE creators SET status = 'suspended' WHERE id = ${streamers.alex.creatorId}`;
+    const status = (value: string) =>
+      db.sql`UPDATE creators SET status = ${value} WHERE id = ${streamers.alex.creatorId}`;
     try {
-      expect(await notifyLink(app, token, later(1))).toMatchObject({ code: null });
+      for (const [value, code] of [
+        ['suspended', null],
+        ['closed', null],
+        ['paused', 'ALEX'],
+      ] as const) {
+        await status(value);
+        expect(await notifyLink(app, token, later(1)), value).toMatchObject({ code });
+      }
     } finally {
-      await db.sql`UPDATE creators SET status = 'active' WHERE id = ${streamers.alex.creatorId}`;
+      await status('active');
     }
   });
 

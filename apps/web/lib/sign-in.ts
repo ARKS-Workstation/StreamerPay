@@ -111,7 +111,7 @@ export function signInProblemText(problem: SignInProblem, provider: JoinProvider
     case 'channel_taken':
       return `This ${name} channel is already on another StreamerPay account. Sign in with the account that added it, or contact support.`;
     case 'closed':
-      return `This ${name} account belonged to a closed StreamerPay account. Contact support to reopen it.`;
+      return `We closed the StreamerPay account that this ${name} account had. Contact support if you want to come back.`;
     case 'not_open':
       return `No StreamerPay account uses this ${name} account, and sign-ups aren’t open right now, so nothing was set up.`;
     case 'no_account':
@@ -262,6 +262,8 @@ const redirect = (location: string, cookies: string[] = []): Response => {
 interface SignedInPerson {
   userId: string;
   newCreator: boolean;
+  /** They had closed their account, and came back to it. */
+  reopened: boolean;
   /** Who invited them was recorded with their new account. */
   referred: boolean;
   /** Where they go now. */
@@ -295,7 +297,8 @@ async function signIn(
 ): Promise<SignedInPerson | null> {
   if (returnTo) {
     const known = await signInKnown(sql, person);
-    return known && { ...known, newCreator: false, referred: false, next: RETURN_PATH[returnTo] };
+    const nothingNew = { newCreator: false, reopened: false, referred: false };
+    return known && { ...known, ...nothingNew, next: RETURN_PATH[returnTo] };
   }
   const signedIn = await signInCreator(sql, {
     ...person,
@@ -303,12 +306,12 @@ async function signIn(
     inviterId,
     signupsOpen: await open(),
   });
-  const { userId, newCreator, referred, code } = signedIn;
+  const { userId, newCreator, reopened, referred, code } = signedIn;
   const agreedTerms = await agreedVersions(sql, userId, 'creator');
   const next = (await offerChannelCheck(sql, person.provider, signedIn))
     ? CHANNEL_CHECK_PATH
     : nextStep({ code, agreedTerms });
-  return { userId, newCreator, referred, next };
+  return { userId, newCreator, reopened, referred, next };
 }
 
 export function signInRoutes(
@@ -414,7 +417,7 @@ export function signInRoutes(
         throw error;
       }
       if (!signedIn) return back('no_account');
-      const { userId, newCreator, referred, next } = signedIn;
+      const { userId, newCreator, reopened, referred, next } = signedIn;
       const { setCookie } = await startSession(
         request,
         { userId, method: provider },
@@ -422,7 +425,7 @@ export function signInRoutes(
       );
       // An invite that was carried here and not recorded shows, for when somebody asks after it.
       const invite = state.inviterId ? { invite: referred ? 'recorded' : 'refused' } : {};
-      log.info({ event, outcome: 'signed_in', newCreator, ...invite }, 'signed in');
+      log.info({ event, outcome: 'signed_in', newCreator, reopened, ...invite }, 'signed in');
       return redirect(next, [setCookie, clear]);
     },
   };

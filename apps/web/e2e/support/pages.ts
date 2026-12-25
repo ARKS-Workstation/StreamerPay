@@ -14,6 +14,7 @@ import {
   takeBackReviewCopy,
   takeDownPagePart,
 } from '@sp/db';
+import { seedOrder } from '@sp/db/fixtures';
 import { holdNotice, termsNotice, warningNotice } from '@sp/emails';
 import type { Sql } from 'postgres';
 
@@ -64,6 +65,8 @@ export interface PageState {
   firstScreen?: boolean;
   /** A key that opens a dialog. */
   press?: string;
+  /** A button that opens a dialog, by its name. */
+  opens?: string;
   /** Opened first, by the same visitor. */
   after?: string;
   /** Screenshots: only this part of the page, one state of it, when the rest is in another. */
@@ -221,6 +224,22 @@ export const PAGES: readonly PageState[] = [
     creator: 'stopped',
     newAddressLink: true,
   },
+  {
+    name: 'dashboard-delete-account',
+    path: '/dashboard/settings',
+    creator: 'agreed',
+    mask: '[data-version]',
+    opens: 'Delete account',
+    firstScreen: true,
+  },
+  // With a game of their own, they can close the creator side alone.
+  {
+    name: 'dashboard-close-account',
+    path: '/dashboard/settings',
+    creator: 'told',
+    only: '#close-account',
+  },
+  { name: 'goodbye', path: '/goodbye' },
   { name: 'terms', path: '/terms' },
   // The longest text, as far down as one screen: its whole length would change with each edit.
   {
@@ -533,6 +552,15 @@ async function tellThem(sql: Sql, creator: 'told' | 'stopped', creatorId: string
   `;
 }
 
+/** A game that somebody bought, long enough ago for its money to be settled. */
+async function boughtGame(userId: string): Promise<void> {
+  await withAdmin(async (sql) => {
+    const [earlier] = await sql`SELECT 1 FROM orders WHERE buyer_user_id = ${userId}`;
+    if (earlier) return;
+    await seedOrder(sql, { buyer: { userId }, at: new Date('2025-09-02T10:00:00Z') });
+  });
+}
+
 /** A creator who signed in with Google, with no channel yet, or with a check of one open. */
 async function channelChecker(sql: Sql, step: ChannelCheckStep): Promise<string> {
   const email = `visual.${step}@example.test`;
@@ -774,6 +802,7 @@ export async function preparePages(): Promise<void> {
   );
   newAddressLink = await askedLink(stopped?.id ?? '', 'visual.maya.new@example.test');
   creators.set('referred', await cameThroughInvite());
+  await boughtGame(creators.get('told') ?? '');
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');
@@ -902,11 +931,17 @@ export async function openPage(
     await expect(page.getByRole('button', { name: 'Create passkey' })).toBeVisible();
   if (state.activate) await activateUntil(page, state.activate);
   if (state.repliesRead) await readOldReplies(page);
-  const { press } = state;
-  if (press) {
+  const { press, opens } = state;
+  if (press || opens) {
+    const dialog = page.getByRole('dialog');
+    // The page's own button: the dialog has one of the same name, which does it.
+    const button = page.getByRole('main').getByRole('button', { name: opens, exact: true });
     await expect(async () => {
-      await page.keyboard.press(press);
-      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 500 });
+      if (!(await dialog.isVisible())) {
+        if (press) await page.keyboard.press(press);
+        if (opens) await button.click({ timeout: 500 });
+      }
+      await expect(dialog).toBeVisible({ timeout: 500 });
     }).toPass();
   }
   if (state.ready && width >= state.ready.from)

@@ -1,6 +1,7 @@
 import { Banner, Button, ButtonLink, Checkbox, CodeChip } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { CLOSE_ACCOUNT_ID } from '../dashboard-ui/places';
 import { EMAIL_SWITCHES } from '../lib/email-switches';
 import { DASHBOARD_PATH } from '../lib/join';
 import { LEGAL_PLACES, writtenDay } from '../lib/legal';
@@ -114,8 +115,10 @@ export function TermsStep({
             <>
               {' '}
               If you don’t want to agree at all, you can{' '}
-              <Link href={LEGAL_PLACES.contact.path}>ask us to close your account</Link>. What
-              you’ve earned stays under the terms you agreed to.
+              <Link href={`${DASHBOARD_PATH}/settings#${CLOSE_ACCOUNT_ID}`}>
+                close your account
+              </Link>
+              . What you’ve earned stays under the terms you agreed to.
             </>
           ) : null}
         </p>

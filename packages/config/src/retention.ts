@@ -39,5 +39,13 @@ export const RETENTION_DAYS = {
   closedCounts: 730,
 } as const;
 
+/**
+ * What is left of an account after it was closed (policy 23.1): an email that had to go out after
+ * that, something its owner wrote that nobody has answered yet, and their address once their last
+ * payout has gone out, which can still come back. Under the 30 days that the policy promises, since
+ * the job that deletes them may miss a day.
+ */
+export const CLOSED_ACCOUNT_DAYS = 25;
+
 /** At this age YouTube is asked again, which leaves more than a week to get an answer. */
 export const YOUTUBE_REFRESH_DAYS = 20;
