@@ -789,10 +789,29 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **The profile should use `AddressFacts` and `PersonRecord`** (`console-ui/person-record.tsx`) for "Emails to them", "Messages" and "Events". They are not on my base, so the page has its own copy of the same three parts, on the same `addressMail`, `personHistory` and `personEvents`. I swap them when you tell me to rebase, and it also brings "let emails through again" to the profile. The person page can then link a creator to `/console/creators/<id>`.
 
     **Promises that are now built:** Creator Terms 3.7, 3.8, 4.8, 4.10, 27.5, 27.8, 27.12, 30.10. Built on the way: 27.3 (a look every week), 27.10 and 27.14, and 30.7 for an account that we closed.
-- [ ] **M1b.38b** Console: referral and code corrections (§12.1, T48, P13, P33)
+- [x] **M1b.38b** Console: referral and code corrections (§12.1, T48, P13, P33)
   - Done when: on the creator profile, the referral correction form (reason required, calls `correct_referral`), void confirmation (calls `record_referral_void`, records the confirming founder) and code reassignment (calls `reassign_code`) work through destructive confirm dialogs that restate the change; a refused correction shows the function's reason; e2e for each; UI checks pass.
   - From the M1a review and M1b.29: a reassignment gives the previous holder their new code at that moment and sends the email of Creator Terms 6.8 (today they get it at their next sign-in). A referral that is corrected after the recruit's activation records nothing for the new referrer yet.
   - From M1b.12: the ledger's own check (migration 0023) pays the referrer of every referral that is not void, and `referralCounts` also asks that both have agreed to the Creator Terms. A correction to an inviter who never agreed is the one case where the two differ, so refuse such an inviter here.
+  - Verified:
+    Commit `00aa6e5` on `stream/founder`, on top of M1b.38a. On a creator's page a founder puts right who invited them, voids a referral, and moves a code to the channel whose name it is. Each goes through a dialog that says the change again and shows what each of them will read.
+
+    - **One place** (`packages/db/src/corrections.ts`): `correctReferral`, `voidReferral` and `moveCode` call the functions of migration 0007 and do the rest in the same transaction. The rows of the streamers are held first, in one order, so two founders, a payment, an activation and a sign-in follow one another. The page sends whom it showed as the inviter; if that is somebody else by now, nothing is changed and the founder is told.
+    - **A refusal is the function's own sentence**, without the plan's numbers: "A referral can be corrected only within 30 days of sign-up." The page leaves out what it knows would be refused, and says why: a void referral, a first sale, 30 days that are over, a code that has sold (`codes[].sold` on the profile).
+    - **A moved code** (Creator Terms 6.7, 6.8): the previous holder gets a new one at that moment, a T or a Y and five digits, and reads why, by email and on the dashboard. A sign-in later finds that one and makes no other. The other streamer shares the moved code from then on, and theirs from before keeps working (6.5). Launch sign-ups go along with it.
+    - **A corrected inviter** (36.10): the new one and the former one hear of it. Neither reads which streamer it is about (36.18).
+    - **A void** (36.24): the founder picks what shows that they are one person, from the list of 36.20 or "They told us themselves" (4.10). The inviter reads the result, that reason and how to object.
+    - **An active recruit** (the open line from M1b.29): when the streamer is active already, the new inviter gets `referral.first_recruit_activated` with the day on which the streamer became active, and the source "Console". The former inviter's event stays, since the funnel is a record.
+    - **The audit log** finds by an ID now also what names it in the values before and after. Without that, the page's link to "the audit log of this account" would miss a moved code, and a second account that was closed.
+    - **A new notice kind, `code`** (migration `0104_code_notices`), so that the dashboard's banner shows it as a warning: they have links to swap.
+    - **Tests**, as `sp_app`: db `corrections` 17, `creators` 20, `audit` 5, `notices`; emails `correction-notices` 6; web `creators` 25, `legal`. Each of 35 deliberate faults was caught. Type-check and lint of what changed.
+    - **Browser:** `console-corrections` 4 (a corrected inviter, a void, a moved code, a refusal with the function's own reason), `console-creators` 6, `console-creator-pages` 4, `console-ops` 4, `account-news` 8, `referral` 8. Eight new pictures (`console-creator-inviter`, `console-creator-code`) and eight that changed (`console-creator`, `console-creator-case`, which have the new buttons); I looked at the two new ones at both widths and at the changed profile. All six creator states pass the page checklist.
+
+    **Meeting points in the merge**
+    - `NOTICE_KINDS` gets `code`. 0104 adds it to the rule in the database as it stands.
+    - `NOTICE_DAYS.explain` (14, clause 36.24) is new in `@sp/config`.
+
+    **Promise that is now built:** Creator Terms 6.8. From the table's row of M2.22, the 14 days to explain and the decision within 30 days stay with M2.22.
 - [x] **M1b.39** Console: messages (§14.2)
   - Done when: message history per person, reply drafts waiting for a founder (`reply_drafts`, `reply_answers`, `answerStart`) and the variant approval queue sit in one section; a variant is approved only in the wording the founder read, as `approveBankAnswer` does (M1b.7); UI checks pass.
   - Verified:
@@ -1398,6 +1417,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M1b.44: after a void `sale_referrer` answers null, for every order.
   - From M2.9: a match that comes later (the name on the payment, or the streamer's own later order with the same card) reverses the line that was posted (plan 13, Creator Terms 8.3). That is part of this task; the reversal itself comes with M2.12 to M2.14.
   - From M1b.39: a new email needs a name for its template in `apps/web/chrome/history-copy.ts`; without one the history shows the template's ID.
+  - From M1b.38b: "Confirm self-referral" in the queue should call `voidReferral`, with the match as `shows` (`SHOWS_ONE_PERSON` in `chrome/creator-copy.ts` has the same names as `referral_checks.matches`). The shares that are held already move there. The dialog on the profile only reminds the founder of the 14 days; the letter that starts them is this task's.
 - [ ] **M2.23** Service messages for money events (§11.4, §12.7, design 10.2 Numbers)
   - Done when: the first-sale-cleared notice (with the invite ask once unlocked, and its milestone card) and "bank details needed" once money is pending (a dashboard link, never a form in the email) go out as Numbers emails through the send pipeline with ledger slots; tests; UI checks pass.
 - [ ] **M2.24** Fraud rules: refund rate, dispute rate, coupon pattern (§13, P28, T54, T55, T56)
@@ -2323,3 +2343,10 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **`creators.status = 'paused'`** is set by nobody. "Pause" in the plan is the pause of our emails (T32), which a founder can now start and end for somebody who asked.
   - **The tier is only shown.** It follows from rules (9.2), so there is no button for it.
   - **A founder's own notes are not in the streamer's export** (policy 22.3) and go with the account.
+- Console: referral and code corrections (M1b.38b):
+  - **The moved code becomes the one that its new owner shares.** `reassign_code` leaves it beside the one they have, and then their dashboard would never show it.
+  - **Who gets a code has to have proved a channel.** Else nobody knows that the name is theirs (6.7 (a)).
+  - **Somebody who still has an older code** goes on with that one instead of getting a new one. That happens only after two moves.
+  - **A closed account hears nothing when its code moves**, and gets no new one: `signInCreator` gives them one if they come back.
+  - **Notices about corrected referrals are not promised anywhere.** Clause 28.1 lets a creator object to a decision about their referral shares, so they have to know of it. The streamer who was invited hears nothing: their page shows who invited them, and nothing changes for their money.
+  - **A new inviter must have agreed to the terms, and their account must be open.** The function in the database would take any earlier account, and that referral would count for nobody.
