@@ -890,3 +890,17 @@ export {
 export { refundOrder } from './refund-order';
 export { readUpTo } from './founder-queue';
 export { forgetSupport } from './forgetting';
+export {
+  askAssistant,
+  assistantCost,
+  assistantOrders,
+  assistantRefund,
+  assistantSpent,
+  assistantTalk,
+  endAssistantQuestion,
+  type AskedAssistant,
+  type AssistantEnd,
+  type AssistantOrder,
+  type AssistantTalk,
+  type AssistantTurn,
+} from './assistant';

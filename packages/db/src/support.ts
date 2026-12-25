@@ -214,7 +214,7 @@ const lockOpenItem = (tx: postgres.TransactionSql, threadId: string) => tx`
 `;
 
 /** Holds an account that is open, so that nothing is written for one that closes at this moment. */
-async function lockAccount(tx: postgres.TransactionSql, userId: string): Promise<boolean> {
+export async function lockAccount(tx: postgres.TransactionSql, userId: string): Promise<boolean> {
   const held = await tx`
     SELECT 1 FROM users WHERE id = ${userId} AND deleted_at IS NULL FOR NO KEY UPDATE
   `;
@@ -349,7 +349,7 @@ export async function sendSupportRequest(
 }
 
 /** A new conversation, under a reference that no other has. */
-async function beginThread(
+export async function beginThread(
   tx: postgres.TransactionSql,
   start: {
     userId: string;

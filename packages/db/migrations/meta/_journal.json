@@ -631,6 +631,13 @@
       "when": 1798100000000,
       "tag": "0200_support",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1798110000000,
+      "tag": "0201_assistant",
+      "breakpoints": true
     }
   ]
 }

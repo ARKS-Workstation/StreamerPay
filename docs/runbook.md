@@ -6,19 +6,20 @@ One page for when something is wrong (plan 3.8). Details: docs/infra.md, docs/db
 
 Every switch is on (the feature runs) until an owner turns it off, except `signups_open`, which is
 off in production until an owner opens sign-ups. Change one in the console (Kill switches,
-`/console/switches`), with a reason. Every change is in the audit log, and every service sees it
+`/console/switches`), with a reason. Every change is in the audit log and reaches every service
 within 10 seconds.
 
-| Switch            | Off means                                                                     |
-| ----------------- | ----------------------------------------------------------------------------- |
-| `lead_waves`      | No lead or launch wave sends (each wave also pauses itself on its own; below) |
-| `agent_nudges`    | No agent-drafted nudge is queued or sent                                      |
-| `overlay_alerts`  | OBS overlays show no sale alerts                                              |
-| `payout_drafting` | No payout batch is drafted                                                    |
-| `checkout:horror` | Checkout for the horror game is closed                                        |
-| `checkout:cozy`   | Checkout for the cozy platformer is closed                                    |
-| `checkout:szr`    | Checkout for SZR racing is closed                                             |
-| `signups_open`    | Nobody new can join; creators still sign in                                   |
+| Switch            | Off means                                                     |
+| ----------------- | ------------------------------------------------------------- |
+| `lead_waves`      | No lead or launch wave sends (each also pauses itself; below) |
+| `agent_nudges`    | No agent-drafted nudge is queued or sent                      |
+| `overlay_alerts`  | OBS overlays show no sale alerts                              |
+| `payout_drafting` | No payout batch is drafted                                    |
+| `checkout:horror` | Nobody can buy the horror game                                |
+| `checkout:cozy`   | Nobody can buy the cozy platformer                            |
+| `checkout:szr`    | Nobody can buy SZR racing                                     |
+| `assistant`       | Help pages offer the form only                                |
+| `signups_open`    | Nobody new can join; creators still sign in                   |
 
 A new game gets its `checkout:<slug>` switch in the migration that adds it; until then its
 checkout counts as paused.

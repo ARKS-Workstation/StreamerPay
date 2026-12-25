@@ -1,6 +1,13 @@
-import { SENDER_CHECKS, SUPPORT_AUTHORS, SUPPORT_STARTS, SUPPORT_TOPICS } from '@sp/domain';
+import {
+  HAND_OVER_REASONS,
+  SENDER_CHECKS,
+  SUPPORT_AUTHORS,
+  SUPPORT_STARTS,
+  SUPPORT_TOPICS,
+} from '@sp/domain';
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   date,
   integer,
@@ -215,6 +222,29 @@ export const supportMessages = pgTable('support_messages', {
     onDelete: 'set null',
   }),
   createdAt: at('created_at').notNull(),
+});
+
+/** 0201: what became of a question to the AI assistant, and what it cost. */
+export const assistantQuestions = pgTable('assistant_questions', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  askedAt: at('asked_at').notNull(),
+  /** Null while it is being answered. */
+  outcome: text('outcome', { enum: ['answered', 'handed_over'] }),
+  reason: text('reason', { enum: HAND_OVER_REASONS }),
+  answerId: uuid('answer_id')
+    .unique()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  sections: text('sections').array().notNull().default([]),
+  flow: text('flow'),
+  requests: smallint('requests').notNull().default(0),
+  /** Millionths of a cent. */
+  costMicrocents: bigint('cost_microcents', { mode: 'bigint' }).notNull(),
+  endedAt: at('ended_at'),
 });
 
 export const runtimeSwitches = pgTable('runtime_switches', {
