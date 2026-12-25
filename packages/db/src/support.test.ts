@@ -181,7 +181,7 @@ describe('buyer support (M2.28)', () => {
       // The queue has what it is about, and none of what they wrote.
       expect(item).toMatchObject({ kind: 'support', urgent: false, rule: null });
       expect(item.evidence).toEqual({
-        ...{ topic: 'not_working', game: 'Horror game', order_id: maya.orderId, again: false },
+        ...{ topic: 'not_working', game: 'Horror game', again: false },
       });
       const [row] = await db.sql`SELECT * FROM support_messages WHERE thread_id = ${threadId}`;
       expect(row).toMatchObject({ author: 'buyer', with_details: true, sent_by: null });
@@ -230,7 +230,7 @@ describe('buyer support (M2.28)', () => {
       expect(both.map(({ status }) => status).sort()).toEqual(['refused', 'sent']);
       // About no game at all.
       const other = await waiting(maya, { about: null, topic: 'other' });
-      expect(other.item.evidence).toMatchObject({ game: null, order_id: null });
+      expect(other.item.evidence).toMatchObject({ topic: 'other', game: null });
       await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${bo.userId}`;
       expect(await write(bo)).toEqual({ status: 'refused' });
     });

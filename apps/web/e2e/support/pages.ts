@@ -776,7 +776,7 @@ async function readOldReplies(page: Page): Promise<void> {
 async function supportItem(): Promise<string> {
   const text =
     'It stops at the loading screen, every time I start it. The sound goes on.\n\nWindows 11, GeForce GTX 1060, 16 GB. I tried it on two computers.';
-  const { itemId } = await writeToSupport(await supportBuyer(ASKER), text, {
+  const { itemId } = await writeToSupport(await asker(), text, {
     ...{ withDetails: true, reference: 'K7Q2MD', now: new Date('2025-09-06T09:00:00Z') },
   });
   return itemId;
@@ -883,8 +883,8 @@ const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
 /** Who buys something in the pictures. */
 const BUYER = 'maya.buys@example.com';
-/** Who writes to support in them. */
-const ASKER = 'maya.asks@example.com';
+/** Who writes to support in them, always about the same order. */
+const asker = () => supportBuyer('maya.asks@example.com', '0199097a-9d80-7c3e-8f21-5b7d2e4a6c10');
 let buyerId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
@@ -1036,7 +1036,7 @@ async function openInState(
         }
       : state.buyer || state.asks
         ? {
-            userId: state.asks ? (await supportBuyer(ASKER)).userId : buyerId,
+            userId: state.asks ? (await asker()).userId : buyerId,
             method: 'email_code' as const,
           }
         : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };

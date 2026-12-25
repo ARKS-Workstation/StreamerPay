@@ -86,7 +86,7 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
   },
   support: {
     subject: `support_thread:${ORDER}`,
-    evidence: { topic: 'not_working', game: 'Horror game', order_id: ORDER, again: false },
+    evidence: { topic: 'not_working', game: 'Horror game', again: false },
   },
   identity_check: {
     subject: `referral:${ORDER}`,
@@ -216,8 +216,9 @@ describe('the founder queue (plan 14.2, P36)', () => {
         });
         const definition = QUEUE_KINDS[kind];
         expect(definition.title(item?.evidence).length, kind).toBeGreaterThan(5);
+        // What it is about is on the page: from the evidence, or read as the item opens.
         const sections = definition.show(item?.evidence);
-        expect(sections.length, kind).toBeGreaterThan(0);
+        expect(sections.length > 0 || definition.detail !== null, kind).toBe(true);
         expect(Object.keys(definition.decisions).length, kind).toBeGreaterThan(0);
         for (const decision of Object.values(definition.decisions)) {
           expect(decision.says(item?.evidence, FORMAT), kind).toMatch(/^[A-Z].*\.$/s);

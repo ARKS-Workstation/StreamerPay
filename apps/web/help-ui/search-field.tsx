@@ -23,7 +23,7 @@ export function HelpSearchField({
         type="search"
         defaultValue={query}
         maxLength={maxLength}
-        placeholder="For example: refund, code, devices"
+        placeholder="For example, refunds"
         autoComplete="off"
         enterKeyHint="search"
         prefixIcon={Search}

@@ -46,7 +46,7 @@ export default async function ContactSupportPage({
     webSql(),
     session.userId,
     {
-      ...{ topic, again: oneParam(query.again) !== undefined },
+      ...{ topic, again: oneParam(query.again) !== null },
       ...(about ? { about } : {}),
       ...(sent ? { sent } : {}),
     },

@@ -837,7 +837,6 @@ export const QUEUE_KINDS = {
       topic: z.enum(SUPPORT_TOPICS),
       /** The game it is about, by its name. */
       game: evidenceLine(80).nullable(),
-      order_id: uuid.nullable(),
       /** They had written before: they answer an answer, or add to what waited. */
       again: z.boolean(),
     }),
@@ -845,16 +844,8 @@ export const QUEUE_KINDS = {
       `${again ? 'Wrote again: ' : ''}${SUPPORT_TOPIC_NAMES[topic]}${game ? `, ${game}` : ''}`,
     detail: (sources, threadId) => supportEvidence(sources, threadId),
     readUpTo: supportReadUpTo,
-    show: ({ topic, game, order_id: orderId }) => [
-      {
-        heading: 'Why it is here',
-        rows: [
-          { label: 'About', value: { text: SUPPORT_TOPIC_NAMES[topic] } },
-          ...(game ? [{ label: 'Game', value: { text: game } }] : []),
-          ...(orderId ? [{ label: 'Order', value: { code: orderId } }] : []),
-        ],
-      },
-    ],
+    // The title has all of it.
+    show: () => [],
     decisions: {
       answer: {
         label: 'Send answer',

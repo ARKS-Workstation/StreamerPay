@@ -16,9 +16,9 @@ export interface SupportBuyer {
 
 /**
  * The buyer with this address, who has the horror game since a fixed day, on two computers. One of
- * them has crashed, and the game sent no log with it.
+ * them has crashed, and the game sent no log with it. `id` is the order's, where a picture shows it.
  */
-export function supportBuyer(email: string): Promise<SupportBuyer> {
+export function supportBuyer(email: string, id?: string): Promise<SupportBuyer> {
   return withAdmin(async (sql) => {
     const [known] = await sql<{ userId: string; orderId: string }[]>`
       SELECT o.buyer_user_id AS "userId", o.id AS "orderId"
@@ -27,7 +27,7 @@ export function supportBuyer(email: string): Promise<SupportBuyer> {
     // A server kept between local runs has them already.
     if (known) return { email, ...known };
     const at = new Date('2025-09-02T10:00:00Z');
-    const order = await seedOrder(sql, { buyer: { email }, at });
+    const order = await seedOrder(sql, { buyer: { email }, at, ...(id ? { id } : {}) });
     await sql`UPDATE users SET created_at = ${at} WHERE id = ${order.buyerUserId}`;
     for (const [name, day] of [
       ['Attic PC', '2025-09-05'],

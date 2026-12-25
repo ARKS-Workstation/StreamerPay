@@ -4,6 +4,7 @@ import { estimatedCardFee, snapshot } from '@sp/config';
 import {
   newOrderSnapshot,
   orderSnapshotJson,
+  uuidv7,
   type KeyedHash,
   type OrderSnapshot,
 } from '@sp/domain';
@@ -14,6 +15,8 @@ import type { ORDER_STATUSES } from './schema/commerce';
 /** Rows for tests and local runs, of every package: nothing that runs in production imports this. */
 
 export interface OrderToSeed {
+  /** Its ID, for a picture that has to stay the same; a new one unless said. */
+  id?: string;
   /** Where the order stands; `paid` unless said. */
   status?: (typeof ORDER_STATUSES)[number];
   /** A game's slug; the horror game unless said. */
@@ -118,15 +121,16 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
     /** What only a paid order has. */
     const once = <T>(value: T): T | null => (paid ? value : null);
     const [order] = await tx<{ id: string }[]>`
-      INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, tracking_tag, status,
-        list_price_cents, discount_cents, price_cents, snapshot, stripe_checkout_session_id, device_id,
+      INSERT INTO orders (id, buyer_user_id, game_id, creator_code_id, code_source, tracking_tag,
+        status, list_price_cents, discount_cents, price_cents, snapshot, stripe_checkout_session_id, device_id,
         ip_hmac, ip_key_version, ip_hmac_earlier, withdrawal_consent_at, created_at,
         tax_cents, total_cents, fee_cents, n_cents, stripe_payment_intent_id, stripe_charge_id,
         stripe_balance_transaction_id, radar_risk_level, card_fingerprint, attribution,
         attribution_reasons, paid_at)
-      VALUES (${buyerUserId}, ${game.id}, ${code?.id ?? null}, ${code ? source : 'none'},
-        ${placed.trackingTag}, ${status}, ${placed.listPriceCents}, ${placed.discountCents},
-        ${placed.priceCents}, ${tx.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)},
+      VALUES (${wanted.id ?? uuidv7()}, ${buyerUserId}, ${game.id}, ${code?.id ?? null},
+        ${code ? source : 'none'}, ${placed.trackingTag}, ${status}, ${placed.listPriceCents},
+        ${placed.discountCents}, ${placed.priceCents},
+        ${tx.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)},
         ${checkoutId}, ${wanted.deviceHash ?? null}, ${ip?.hash ?? null}, ${ip?.keyVersion ?? null},
         ${earlierIps.map(({ hash }) => hash)}::text[], ${placed.withdrawal?.consentedAt ?? null}, ${at},
         ${once(tax)}, ${once(total)}, ${once(fee)}, ${once(fee === null ? null : total - tax - fee)},

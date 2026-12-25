@@ -236,7 +236,7 @@ async function waitForFounder(
   await openQueueItem(tx, {
     kind: 'support',
     subject: `support_thread:${thread.id}`,
-    evidence: { topic: thread.topic, game: thread.game, order_id: thread.orderId, again },
+    evidence: { topic: thread.topic, game: thread.game, again },
     now,
   });
 }

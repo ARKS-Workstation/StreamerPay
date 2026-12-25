@@ -63,6 +63,7 @@ test('every help page leads to it, and it asks who you are first', async ({ page
   await page.keyboard.type(await codeFor(email));
   await expect(topic(page)).toHaveValue('not_working');
   await expect(page).toHaveURL(/\/help\/contact\/not-working$/);
+  await expect(page.locator('main')).not.toContainText('That didn’t go through');
   // Their only game is picked, and the box is ticked.
   await expect(game(page).locator('option:checked')).toHaveText(
     /^Horror game, bought Sep 2, 2025 for \$29\.99$/,
@@ -155,6 +156,22 @@ test('nothing goes along without a game, and a refusal keeps what was typed', as
   await expect(words(page)).toHaveValue('Hello');
   expect(seen).toMatchObject([{ about: null, details: false }]);
   await page.context().close();
+});
+
+test('works without a script, and says when it has to be written again', async ({ browser }) => {
+  people += 1;
+  const buyer = await supportBuyer(`writes.${process.pid}.${people}@example.test`);
+  const context = await signedIn(browser, buyer.userId, 'email_code', { javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto('/help/contact/refunds');
+  await expect(topic(page)).toHaveValue('refunds');
+  await expect(page.locator('main')).not.toContainText('That didn’t go through');
+  // Nothing written: it comes back with the topic, and says so.
+  await send(page).click();
+  await expect(page).toHaveURL(/\/help\/contact\/refunds\?again=1$/);
+  await expect(page.locator('main')).toContainText('That didn’t go through. Please write');
+  await expect(topic(page)).toHaveValue('refunds');
+  await context.close();
 });
 
 test('an address that names no topic is a 404', async ({ page }) => {

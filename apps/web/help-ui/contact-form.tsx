@@ -66,10 +66,13 @@ function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-/** What stands in the form's place once it was sent. */
+/** What stands in the form's place once it was sent, and then takes the focus from it. */
 function Sent({ reference, view }: { reference: string; view: ContactView }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  const inPlace = view.sent !== reference;
+  useEffect(() => {
+    if (inPlace) heading.current?.focus();
+  }, [inPlace]);
   return (
     <section className={styles.sent} aria-labelledby="sent-title" data-contact="sent">
       <CircleCheck size={24} aria-hidden="true" />

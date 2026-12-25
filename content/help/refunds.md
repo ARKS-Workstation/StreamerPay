@@ -99,4 +99,4 @@ While a dispute is open, you can't download or activate that game. Your account 
 
 - **Paid twice for one game on the same account:** we refund the later payment without being asked, and you keep the game.
 - **You didn't make this payment:** tell your bank, and [write to us](/help/contact).
-- **Your card was declined:** nothing was charged. [Your card was declined](/help/buying#your-card-was-declined) says more.
+- **Your card was declined:** nothing was charged. Here's [what you can try](/help/buying#your-card-was-declined).
