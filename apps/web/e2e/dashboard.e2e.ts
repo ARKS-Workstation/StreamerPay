@@ -174,6 +174,11 @@ test('the chat-bot lines have each bot ask us, and show what it will answer (pla
   const { code, creatorId } = creator;
   const page = await dashboardOf(browser, creator, { viewport: DESKTOP });
   await page.goto('/dashboard/tools');
+  const copies = page.getByRole('region', { name: 'Your copies' });
+  await expect(copies.getByRole('link', { name: 'your library' })).toHaveAttribute(
+    'href',
+    '/library',
+  );
   const lines = page.getByRole('region', { name: 'Chat-bot lines' });
   const copy = async (name: string) => {
     await lines.getByRole('button', { name: `Copy ${name}`, exact: true }).click();

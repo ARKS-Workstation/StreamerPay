@@ -34,7 +34,7 @@ export function ContactSignIn({
 }) {
   return (
     <div className={layout.page} data-contact="sign-in">
-      <p className="t-body-sm">
+      <p className={`t-body-sm ${styles.back}`}>
         <Link href={HELP_PATH} className="sp-tap">
           All help pages
         </Link>

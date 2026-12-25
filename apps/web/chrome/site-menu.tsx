@@ -50,7 +50,7 @@ export function SiteMenu({
   }, [open]);
 
   return (
-    <div className={styles.menu} ref={wrap} data-site-menu="">
+    <div ref={wrap} data-site-menu="">
       <IconButton
         ref={button}
         icon={open ? X : Menu}

@@ -85,7 +85,7 @@ export function Finder<Answer extends object>({
           {...(error ? { error } : {})}
         />
       </form>
-      <p role="status" className={found ? `t-body-sm ${styles.found}` : 'sp-visually-hidden'}>
+      <p role="status" className={found ? 't-body-sm' : 'sp-visually-hidden'}>
         {found ? says(found.typed, found.answer) : ''}
       </p>
       {found ? (

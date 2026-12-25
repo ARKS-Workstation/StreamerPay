@@ -81,9 +81,9 @@ export function BadgeCard({
       data-lit={lit ? '' : undefined}
     >
       <span className={styles.pixel} />
-      <span className={styles.word}>{words.label}</span>
+      <span>{words.label}</span>
       <span className={styles.badgeCode}>{code}</span>
-      <span className={styles.word}>{words.site}</span>
+      <span>{words.site}</span>
       <span className={styles.tag}>{words.tag}</span>
     </span>
   ) : null;

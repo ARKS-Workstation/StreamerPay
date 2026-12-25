@@ -55,7 +55,7 @@ export function ConsoleChrome({
           <div className={styles.column}>
             <StatusBanner />
             {notice}
-            <main id={MAIN_ID} tabIndex={-1} className={`${styles.main} ${styles.consoleMain}`}>
+            <main id={MAIN_ID} tabIndex={-1} className={styles.main}>
               {children}
             </main>
           </div>

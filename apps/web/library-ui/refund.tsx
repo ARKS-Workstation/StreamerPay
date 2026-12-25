@@ -301,7 +301,11 @@ export function Refund({
         <Dialog
           open={open}
           onOpenChange={change}
-          trigger={<Button variant="ghost">Request refund</Button>}
+          trigger={
+            <Button variant="ghost" className={styles.ask}>
+              Request refund
+            </Button>
+          }
           title={telling ? PATHS[telling].name : `Refund for ${game}`}
           footer={footer}
           toRead

@@ -111,7 +111,7 @@
 
 /* On a phone it is as wide as the checkout's buttons. */
 @media (max-width: 767.98px) {
-  .download > button {
+  .get {
     width: 100%;
   }
 }
@@ -148,6 +148,13 @@
   border-block-start: 1px solid var(--sp-border);
 }
 
+.foot > div {
+  display: grid;
+  gap: var(--sp-space-8);
+  align-content: start;
+  justify-items: start;
+}
+
 .ofGame {
   display: grid;
   gap: var(--sp-space-8);
@@ -173,7 +180,7 @@
 }
 
 /* Its first letter stands where the lines above begin. */
-.refund > button {
+.ask {
   margin-inline-start: calc(-1 * var(--sp-space-16));
 }
 

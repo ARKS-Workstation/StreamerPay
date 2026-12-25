@@ -13,6 +13,7 @@ import {
   BADGE_DISCLOSURE,
   BADGE_LABEL,
   chatReplies,
+  LIBRARY_PATH,
   overlayUrl,
   textKit,
   type ChatCommand,
@@ -20,6 +21,7 @@ import {
 import { Tabs } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { SiteLink } from '../../../chrome/site-link';
 import { BadgeCard } from '../../../dashboard-ui/badge-card';
 import { ChatLines } from '../../../dashboard-ui/chat-lines';
 import styles from '../../../dashboard-ui/dashboard.module.css';
@@ -39,7 +41,8 @@ export const metadata = privatePageMetadata('Tools');
 /**
  * Dashboard Tools (plan 9.4, 9.6 to 9.9, 9.11): the texts and pictures to use with each game, code
  * and link included, the lines that have the creator's own chat bot answer with them, their stream
- * overlay, the badge in their games, and the perks of a proven seller.
+ * overlay, the badge in their games, the way to their free copies (design 7.3 Library), and the
+ * perks of a proven seller.
  */
 export default async function ToolsPage() {
   const { creatorId, code } = await dashboardCreator();
@@ -71,8 +74,8 @@ export default async function ToolsPage() {
             Text and pictures
           </h2>
           <p className={`t-body ${styles.quiet}`}>
-            Your code and links are already in them. Make the texts sound like you, and keep the line
-            about your commission. The{' '}
+            Your code and links are already in them. Make the texts sound like you, and keep the
+            line about your commission. The{' '}
             <Link href={LEGAL_PLACES.disclosure.path}>disclosure guidelines</Link> say where it
             goes.
           </p>
@@ -118,9 +121,9 @@ export default async function ToolsPage() {
             Stream overlay
           </h2>
           <p className={`t-body ${styles.quiet}`}>
-            An alert when someone buys with your code, and a counter. Your viewers never see a price,
-            a buyer or what you earn. In OBS, add a Browser source, paste this URL, and make it 1920
-            wide and 1080 high. Keep the URL to yourself.
+            An alert when someone buys with your code, and a counter. Your viewers never see a
+            price, a buyer or what you earn. In OBS, add a Browser source, paste this URL, and make
+            it 1920 wide and 1080 high. Keep the URL to yourself.
           </p>
         </div>
         <OverlayCard
@@ -150,6 +153,17 @@ export default async function ToolsPage() {
           words={{ label: BADGE_LABEL, site: new URL(origin).host, tag: BADGE_DISCLOSURE }}
           settings={badge}
         />
+      </section>
+      <section className={styles.section} aria-labelledby="copies">
+        <div className={styles.heading}>
+          <h2 id="copies" className="t-h4">
+            Your copies
+          </h2>
+          <p className={`t-body ${styles.quiet}`}>
+            Our games are free for you, to play and to stream. They’re all in{' '}
+            <SiteLink href={LIBRARY_PATH}>your library</SiteLink>.
+          </p>
+        </div>
       </section>
       <Perks perks={perks} />
     </div>

@@ -106,6 +106,7 @@ export function Download({
       <Button
         variant={primary ? 'primary' : 'secondary'}
         size="lg"
+        className={styles.get}
         loading={busy}
         onClick={() => void download()}
       >

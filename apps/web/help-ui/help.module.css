@@ -86,6 +86,10 @@
 }
 
 /* Writing to support (design 7.3): the column of the help pages, the form no wider than it reads. */
+.back {
+  margin: 0;
+}
+
 .signIn {
   max-width: 480px;
   margin-top: var(--sp-space-24);
@@ -123,7 +127,12 @@
 .contactSend {
   display: grid;
   gap: var(--sp-space-12);
-  justify-items: start;
+}
+
+@media (min-width: 768px) {
+  .contactSend {
+    justify-items: start;
+  }
 }
 
 .problem {
