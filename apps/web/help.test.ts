@@ -185,6 +185,9 @@ describe('the pages in content/help (plan 14.1)', () => {
     const changed = helpValues(with_([all, all, all]));
     expect(changed.get('refund.days')).toBe('30 days');
     expect(changed.get('refund.play')).toBe('90 minutes');
+    const hour = { refund_window_days: 1, refund_max_play_minutes: 60 };
+    const least = helpValues(with_([hour, hour, hour]));
+    expect([least.get('refund.days'), least.get('refund.play')]).toEqual(['1 day', '1 hour']);
     expect(() => helpValues(with_([{ refund_window_days: 30 }]))).toThrow(
       'different refund windows',
     );
