@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  askAssistant,
   createSessionStore,
+  endAssistantQuestion,
   getQueueItem,
   getSupportThread,
   issueConsoleInvite,
@@ -203,9 +205,57 @@ describe('support on the site and in the console (M2.28)', () => {
       expect(await again({ key: 'x' })).toBe('/help/contact?again=1');
     });
 
+    it('opens with the conversation that the assistant handed over, and takes it along', async () => {
+      const [maya, bo] = [await buyer(), await buyer()];
+      const ask = async (text: string, threadId: string | null = null) => {
+        const question = { userId: maya.userId, threadId, key: randomUUID(), text };
+        const taken = await askAssistant(app, sealing, question, NOW);
+        if (taken.status !== 'ask') throw new Error(taken.status);
+        return { id: taken.questionId, chat: taken.talk.threadId };
+      };
+      const end = { requests: 1, cost: 0n, now: NOW };
+      const { id, chat } = await ask('How many devices?');
+      const answer = { answer: 'Up to 3.', sections: [], flow: null };
+      await endAssistantQuestion(app, sealing, id, { ...answer, ...end });
+      const next = await ask('And on a Mac?', chat);
+      const about = { topic: 'activation', orderId: maya.orderId } as const;
+      await endAssistantQuestion(app, sealing, next.id, {
+        reason: 'not_covered',
+        ...about,
+        ...end,
+      });
+
+      const from = { sql: app, sealing };
+      const view = await contactView(from, maya.userId, { topic: null, chat }, dates);
+      expect(view).toMatchObject({
+        ...{ topic: 'activation', about: maya.orderId, chat: { id: chat, text: 'And on a Mac?' } },
+      });
+      expect((await contactView(from, bo.userId, { topic: null, chat }, dates)).chat).toBeNull();
+      expect(
+        (await contactView(from, bo.userId, { topic: null, chat: 'x' }, dates)).chat,
+      ).toBeNull();
+
+      const sent = fields(maya, { topic: 'activation', text: 'And on a Mac?', chat });
+      expect((await post(maya.cookie, sent)).status).toBe(200);
+      expect(await threads(maya.userId)).toMatchObject([{ id: chat, topic: 'activation' }]);
+      expect(await getSupportThread(app, chat)).toMatchObject({ status: 'escalated' });
+      const { messages } = await supportMessages(app, sealing, chat, 9);
+      expect(messages.map(({ author }) => author)).toEqual([
+        ...['buyer', 'assistant', 'buyer', 'buyer'],
+      ]);
+      // Somebody else's conversation is not theirs to go on.
+      expect((await post(bo.cookie, fields(bo, { chat }))).status).toBe(200);
+      expect(await threads(bo.userId)).toHaveLength(1);
+    });
+
     it('shows their games, what goes along with each, and where the answer goes', async () => {
       const maya = await buyer();
-      const view = await contactView(app, maya.userId, { topic: 'not_working' }, dates);
+      const view = await contactView(
+        { sql: app, sealing },
+        maya.userId,
+        { topic: 'not_working' },
+        dates,
+      );
       expect(view).toMatchObject({
         ...{ topic: 'not_working', about: maya.orderId, answerTo: 'm•••@buyer.test' },
         ...{ answerDays: 7, sent: null, again: false },
@@ -235,7 +285,8 @@ describe('support on the site and in the console (M2.28)', () => {
                 'Attic PC')
       `;
       const attached = async () =>
-        (await contactView(app, maya.userId, { topic: null }, dates)).games[0]?.attached;
+        (await contactView({ sql: app, sealing }, maya.userId, { topic: null }, dates)).games[0]
+          ?.attached;
       expect(await attached()).toBe(
         'The game has sent us no crash log yet, so that’s the name and system of 1 computer and when each was last online.',
       );
@@ -252,14 +303,20 @@ describe('support on the site and in the console (M2.28)', () => {
       // With more than one, none is picked for them, but the one that the page before it named.
       await seedOrder(db.sql, { buyer: { userId: maya.userId }, game: 'cozy', at: NOW });
       const pick = async (about?: string) =>
-        (await contactView(app, maya.userId, { topic: null, ...(about ? { about } : {}) }, dates))
-          .about;
+        (
+          await contactView(
+            { sql: app, sealing },
+            maya.userId,
+            { topic: null, ...(about ? { about } : {}) },
+            dates,
+          )
+        ).about;
       expect(await pick()).toBeNull();
       expect(await pick(maya.orderId)).toBe(maya.orderId);
       expect(await pick((await buyer()).orderId)).toBeNull();
       // Only what can be a reference is shown as one.
       const shown = async (sent: string) =>
-        (await contactView(app, maya.userId, { topic: null, sent }, dates)).sent;
+        (await contactView({ sql: app, sealing }, maya.userId, { topic: null, sent }, dates)).sent;
       expect(await shown('K7Q2MD')).toBe('K7Q2MD');
       expect(await shown('<b>hi')).toBeNull();
     });

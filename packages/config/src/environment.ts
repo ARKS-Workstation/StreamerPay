@@ -198,15 +198,27 @@ export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
 export type EmailEnvironment = z.infer<typeof emailEnvironmentSchema>;
 
 /**
- * The Claude API (plan 11.3, T30). Not required anywhere: without the key nothing is sorted by
- * itself, and every reply that a person wrote waits for a founder.
+ * The Claude API (plan 11.3, 14.1, T30). Not required anywhere: without the key nothing is sorted by
+ * itself, every reply that a person wrote waits for a founder, and the help pages have no assistant.
+ * `ANTHROPIC_API_ORIGIN` points it at the UI checks' stand-in. What people write goes there, so it
+ * is refused wherever somebody could write.
  */
-export const claudeEnvironmentSchema = z.object({
-  ANTHROPIC_API_KEY: z
-    .string()
-    .regex(/^sk-ant-[A-Za-z0-9_-]{20,}$/, 'a Claude API key')
-    .optional(),
-});
+export const claudeEnvironmentSchema = z
+  .object({
+    APP_ENV: z.enum(['development', 'test', 'staging', 'production']).optional(),
+    ANTHROPIC_API_KEY: z
+      .string()
+      .regex(/^sk-ant-[A-Za-z0-9_-]{20,}$/, 'a Claude API key')
+      .optional(),
+    ANTHROPIC_API_ORIGIN: z.url({ protocol: /^https?$/ }).optional(),
+  })
+  .superRefine(({ APP_ENV: on, ANTHROPIC_API_ORIGIN: origin }, context) => {
+    if (!origin || on === 'development' || on === 'test') return;
+    context.addIssue({
+      ...{ code: 'custom', path: ['ANTHROPIC_API_ORIGIN'] },
+      message: 'allowed only in development and tests',
+    });
+  });
 
 export type ClaudeEnvironment = z.infer<typeof claudeEnvironmentSchema>;
 

@@ -61,6 +61,7 @@ describe('monitoring, support and ops (plan 4.1, 3.8, 9.5, 9.7, 10, 13, 14.2)', 
     >`SELECT name, is_on FROM runtime_switches ORDER BY name`;
     expect(rows.map((r) => r.name)).toEqual([
       'agent_nudges',
+      'assistant',
       'checkout:cozy',
       'checkout:horror',
       'checkout:szr',

@@ -11,11 +11,24 @@ import { signInProblemText, type SignInProblem } from '../lib/sign-in';
 import { EmailSignIn } from '../sign-in-ui/email-sign-in';
 import styles from './help.module.css';
 
-/** The support form for somebody who is not signed in: who they are comes first. */
+const WHERE_TO = {
+  support: {
+    title: 'Contact support',
+    lead: 'Sign in first. We then know which games are yours, and where to answer.',
+  },
+  ask: {
+    title: 'Ask the assistant',
+    lead: 'Sign in first. The assistant can then look up your orders and your games.',
+  },
+} as const;
+
+/** The support form and the assistant for somebody who is not signed in: who they are comes first. */
 export function ContactSignIn({
+  to = 'support',
   start,
   problem,
 }: {
+  to?: keyof typeof WHERE_TO;
   start: EmailSignInStart;
   problem: { what: SignInProblem; provider: JoinProvider } | null;
 }) {
@@ -29,8 +42,7 @@ export function ContactSignIn({
       <div className={styles.signIn}>
         <EmailSignIn
           start={start}
-          title="Contact support"
-          lead="Sign in first. We then know which games are yours, and where to answer."
+          {...WHERE_TO[to]}
           help="If it’s about an order, the address you bought it with."
           notice={
             problem ? (
@@ -40,7 +52,7 @@ export function ContactSignIn({
         >
           <div className={styles.otherWays}>
             <p className="t-body-sm">Streamer? Sign in the way you signed up.</p>
-            <SignInChoices back="support" />
+            <SignInChoices back={to} />
           </div>
           <p className="t-body-sm">
             Can’t sign in? <Link href={LEGAL_PLACES.contact.path}>Write to us by email</Link>.

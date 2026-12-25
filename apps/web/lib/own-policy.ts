@@ -7,7 +7,7 @@ import {
 } from '@sp/domain';
 
 import { isThankYou } from './checkout-paths';
-import { CONTACT_PATH } from './paths';
+import { ASK_PATH, CONTACT_PATH } from './paths';
 
 /**
  * Whether an address of ours is a page that may load something from elsewhere: the bot check of its
@@ -20,6 +20,7 @@ export function hasOwnPolicy(href: string): boolean {
   return (
     path === ACTIVATE_PATH ||
     path === LIBRARY_PATH ||
+    path === ASK_PATH ||
     path === CONTACT_PATH ||
     path.startsWith(`${CONTACT_PATH}/`) ||
     gameSlugOf(path) !== null ||

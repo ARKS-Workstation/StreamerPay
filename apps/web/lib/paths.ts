@@ -26,6 +26,15 @@ export const CONTACT_PATH = '/help/contact';
 export const CONTACT_SEND_PATH = '/help/contact/send';
 
 /**
+ * The AI assistant (plan 14.1). It opens over the help pages; at its own address somebody signs in
+ * first, and it then opens over the index.
+ */
+export const ASK_PATH = '/help/ask';
+export const ASK_SEND_PATH = '/help/ask/send';
+/** Opens it on the index of the help pages, `/help?ask=1`. */
+export const ASK_PARAM = 'ask';
+
+/**
  * The support form with its first question answered: `/help/contact/not-working`. The topic is in
  * the path, so it is still known after somebody had to sign in first.
  */
