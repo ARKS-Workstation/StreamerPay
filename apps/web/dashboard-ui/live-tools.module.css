@@ -33,7 +33,8 @@
   min-width: 0;
 }
 
-.picture > fieldset:last-child {
+/* The picker, whose own size comes from its width alone. */
+.picture > fieldset {
   width: 100%;
 }
 
