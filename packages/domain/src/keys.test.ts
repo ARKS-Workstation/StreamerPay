@@ -118,6 +118,15 @@ describe('keyed hashes and sealing (plan 3.6, 7.4, 10.6)', () => {
       expect(hashIp(ring, '203.0.113.8').hash).not.toBe(stored.hash);
     });
 
+    it('hashes an IPv6 address by its /64, which a home keeps while its computers change the rest', () => {
+      const ring = parseKeyring(`1:${key()}`, hmac, 'IP_HASH_KEYS');
+      const monday = hashIp(ring, '2001:db8:1:2:aaaa:bbbb:cccc:dddd');
+      expect(hashIp(ring, '2001:db8:1:2:1234::9')).toEqual(monday);
+      expect(ipHashCandidates(ring, '2001:db8:1:2::9')).toEqual([monday]);
+      expect(ipMatches(ring, '2001:db8:1:2::9', monday)).toBe(true);
+      expect(ipMatches(ring, '2001:db8:1:3::9', monday)).toBe(false);
+    });
+
     it("AT-26 (helper half) an IP hashed under last month's key still matches after rotation", () => {
       const lastMonth = key();
       const before = parseKeyring(`1:${lastMonth}`, hmac, 'IP_HASH_KEYS');

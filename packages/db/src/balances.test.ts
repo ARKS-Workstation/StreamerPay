@@ -833,26 +833,51 @@ describe('what a payout takes (plan 7.1, M2b.5)', () => {
     );
   });
 
-  it('pays a closed account once, however little, when nothing is left to wait for (30.5)', async () => {
+  it('pays a closed account what has cleared, however little, when its last sale is old enough (30.5)', async () => {
     const { by } = await book.paidStreamer();
-    const close = () => db.sql`UPDATE creators SET status = 'closed' WHERE id = ${by.creatorId}`;
+    const pay = async ({ lines }: Awaited<ReturnType<typeof payable>>) =>
+      payOut(
+        db.sql,
+        by.creatorId,
+        lines.map(({ id }) => id),
+      );
     await book.sale(by, 25, { cents: 7n });
     const risky = await book.sale(by, 35, { cents: 8n });
     await book.hold({ orderId: risky.orderId }, 'radar_elevated');
+    // Nobody can tell yet whether these two are two people, and perhaps nobody ever can (36.22).
+    await book.sale(await book.streamer(by), 40);
     expect(await payable(by)).toMatchObject({ ...rollsOver, minimumCents: 5000n });
-    await close();
+    await db.sql`UPDATE creators SET status = 'closed' WHERE id = ${by.creatorId}`;
+    // One sale is younger than 30 days.
     expect(await payable(by)).toMatchObject({ ...rollsOver, minimumCents: 1n });
-    // One sale is younger than 30 days, and one is held.
-    await book.release({ orderId: risky.orderId }, 'radar_elevated');
-    expect(await payable(by)).toMatchObject(rollsOver);
-    expect(await payable(by, daysAgo(-5))).toMatchObject({ amountCents: 15n });
-    const { lines } = await payable(by, daysAgo(-5));
-    await payOut(
-      db.sql,
-      by.creatorId,
-      lines.map(({ id }) => id),
-    );
+    const last = await payable(by, daysAgo(-5));
+    expect(last).toMatchObject({ amountCents: 7n });
+    await pay(last);
     expect(await payable(by, daysAgo(-5))).toMatchObject({ ...rollsOver, clearedCents: 0n });
+    // What was held kept nothing back, and follows once it is let go.
+    await book.release({ orderId: risky.orderId }, 'radar_elevated');
+    const rest = await payable(by, daysAgo(-6));
+    expect(rest).toMatchObject({ amountCents: 8n });
+    await pay(rest);
+    expect(await payable(by, daysAgo(-60))).toMatchObject({ ...rollsOver, clearedCents: 0n });
+  });
+
+  it('pays no share of an invitation that a founder voided, from that moment (36.24)', async () => {
+    const { by: leo } = await book.paidStreamer();
+    const maya = await book.streamer(leo);
+    const { referral } = await book.sale(maya, 20);
+    await book.checked(maya, 'passed', { at: daysAgo(5) });
+    const stands = async () => {
+      const { lines } = await lineStates(db.sql, leo.creatorId, NOW);
+      const [row] = await db.sql<{ state: string; reason: string | null }[]>`
+        WITH ${lines} SELECT state, held_for AS reason FROM line_states WHERE id = ${referral ?? ''}
+      `;
+      return row;
+    };
+    expect(await stands()).toEqual({ state: 'cleared', reason: null });
+    await recordReferralVoid(db.sql, maya.creatorId);
+    // It goes to the platform within the hour, and a batch may be drafted before that.
+    expect(await stands()).toEqual({ state: 'held', reason: 'referral_check' });
   });
 
   describe('without 3 different buyers (Creator Terms 14.7)', () => {

@@ -713,6 +713,7 @@ summary: The agreement between you and us when you promote our games with your c
 | The card processor rates a payment as higher risk                                                         | The Commission, alert and boost for that sale     | When the sale would clear, if there is no dispute or fraud warning. This is automatic                                                           |
 | Part of a payment was refunded or disputed                                                                | The money from that sale                          | When we have worked out the right share (clause 12.2), within the times in clause 27.12                                                         |
 | More than 1% of your sales in the last 90 days were disputed, and at least 3 of them                      | Your payouts                                      | When the rate is back at 1% or below, or when our review finds nothing wrong, whichever comes first. Clause 27.12 sets the times for the review |
+| A card network says that a payment was probably made with a stolen card, and our refund came back         | The Commission, alert and boost for that sale     | When the money went back after all, when we won a dispute about it, or when a person has decided, within the times in clause 27.12              |
 | Signs that these terms were broken, such as sales pointing to a coupon site, false sales or fake accounts | The sales in question or, if needed, your payouts | When our review is finished, within the times in clause 27.12                                                                                   |
 | The check between you and a Creator you invited, or who invited you                                       | Referral shares only (Schedule 1)                 | When the check is passed, or when a person has decided (clause 36.21)                                                                           |
 | You changed your bank details, or gave your first ones in a case of clause 16.9                           | Your next payout                                  | After 7 days                                                                                                                                    |
@@ -821,7 +822,7 @@ summary: The agreement between you and us when you promote our games with your c
 
 **30.5** We pay your remaining balance in one final payout:
 
-- (a) It goes out with the first monthly batch after your last sale has cleared, every hold has ended and your sales are at least 30 days old.
+- (a) It goes out with the first monthly batch after your last sale has cleared and your sales are at least 30 days old. Money that is still Held then does not delay the rest: we pay it with the next batch after its hold ends.
 - (b) The $25.00 and $50.00 minimums do not apply to it.
 - (c) If you have never been paid before, we check your sales by hand instead of requiring 3 Different Buyers.
 - (d) You need valid payout details. If you have not saved any, do it before you close. If you forget, write to us. The money stays on record under the ID of your Twitch or Google account, and we ask you to show that this account is yours.

@@ -5,7 +5,7 @@ import { raiseTier } from './creator-tiers';
 import { DECIDED } from './disputes';
 import { releaseHold } from './holds';
 import { proveSeller } from './perks';
-import { announceSale, RISKY } from './settlement';
+import { announceSale, probablyStolen, RISKY } from './settlement';
 
 /**
  * What becomes of a sale when its refund window is over (plan 5.3, 13; Creator Terms 10, 11 and 27).
@@ -142,7 +142,7 @@ const salesOf = (sql: postgres.Sql | postgres.TransactionSql) => sql`
 /** Of `salesOf`: its window is over, the streamer has it, and nothing speaks against it. */
 const clears = (sql: postgres.Sql | postgres.TransactionSql, now: Date) => sql`
   o.attribution = 'credited' AND o.cleared_at IS NULL
-  AND o.status IN ('paid', 'partially_refunded') AND o.fraud_warned_at IS NULL
+  AND o.status IN ('paid', 'partially_refunded') AND NOT ${probablyStolen(sql)}
   AND sale.available_at <= ${now} AND ledger_line_remaining(sale.id) > 0
   AND NOT EXISTS (
     SELECT 1 FROM refunds r
@@ -170,7 +170,7 @@ const clears = (sql: postgres.Sql | postgres.TransactionSql, now: Date) => sql`
 /** Of `orders o`: a risky sale whose window is over, that is still held and need not be. */
 const harmless = (sql: postgres.Sql | postgres.TransactionSql, now: Date) => sql`
   o.radar_risk_level IN ${sql(RISKY)} AND o.attribution = 'credited'
-  AND o.status IN ('paid', 'partially_refunded') AND o.fraud_warned_at IS NULL
+  AND o.status IN ('paid', 'partially_refunded') AND NOT ${probablyStolen(sql)}
   AND EXISTS (
     SELECT 1 FROM ledger_entry_groups g JOIN ledger_entries e ON e.entry_group_id = g.id
     WHERE g.order_id = o.id AND g.kind = 'sale' AND e.available_at <= ${now}

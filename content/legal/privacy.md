@@ -290,7 +290,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **10.1** Your IP address is the number that your internet connection uses. Our servers need it to answer you. We do not write it into our database or our logs.
 
-**10.2** In some places we store a keyed hash of it. A keyed hash is a scrambled code made from your address and a secret key. The same address gives the same code while we use the same key. The address cannot be read out of the code. A person who has the key could test a guessed address against it, so we treat the code as personal data and keep the key outside the database.
+**10.2** In some places we store a keyed hash of it. A keyed hash is a scrambled code made from your address and a secret key. Of a newer address (IPv6) we take only the first 64 bits, which stand for the whole home or office network. The same address gives the same code while we use the same key. The address cannot be read out of the code. A person who has the key could test a guessed address against it, so we treat the code as personal data and keep the key outside the database.
 
 **10.3** We store this keyed hash with visits (clause 4.1), notify-me sign-ups (clause 5.1), dashboard sightings (clause 7.5) and Orders (clause 8.1). Try counters use a separate one (clause 10.6).
 
@@ -298,7 +298,7 @@ summary: What data StreamerPay holds about visitors, notify-me sign-ups, streame
 
 **10.5** We compare these codes only with codes from the last 30 days.
 
-**10.6** To limit tries, we count requests under a separate keyed hash. For newer addresses (IPv6) we count the whole home or office network, which is the first 64 bits of the address, as one. We delete these counters after about 1 day.
+**10.6** To limit tries, we count requests under a separate keyed hash. It is made from the same part of the address as in clause 10.2, so a home or office network counts as one. We delete these counters after about 1 day.
 
 **10.7** Your device ID is a random number that we make and keep in a cookie in your browser. It is not built from your fonts, screen or hardware. We do not use such fingerprinting. The Cookie and Device Notice says when we set it.
 

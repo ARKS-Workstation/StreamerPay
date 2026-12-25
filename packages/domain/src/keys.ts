@@ -225,12 +225,17 @@ function matchesWith(keyring: Keyring, purpose: string, value: string, stored: K
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+/**
+ * What we keep of an address: a hash of all of an IPv4 address, and of the /64 of an IPv6 one
+ * (`rateLimitIpBucket`). A computer gives itself another address in there every day or so, and a home has
+ * one /64 as it has one IPv4 address.
+ */
 export const hashIp = (keyring: Keyring, ip: string): KeyedHash =>
-  hashWith(keyring, 'ip', canonicalIp(ip));
+  hashWith(keyring, 'ip', rateLimitIpBucket(ip));
 export const ipHashCandidates = (keyring: Keyring, ip: string): KeyedHash[] =>
-  candidatesWith(keyring, 'ip', canonicalIp(ip));
+  candidatesWith(keyring, 'ip', rateLimitIpBucket(ip));
 export const ipMatches = (keyring: Keyring, ip: string, stored: KeyedHash): boolean =>
-  matchesWith(keyring, 'ip', canonicalIp(ip), stored);
+  matchesWith(keyring, 'ip', rateLimitIpBucket(ip), stored);
 
 export const hashAccount = (keyring: Keyring, account: BankAccount): KeyedHash =>
   hashWith(keyring, 'account', canonicalBankAccount(account));
@@ -261,8 +266,8 @@ export const bankFileMatches = (keyring: Keyring, content: string, stored: Keyed
   matchesWith(keyring, 'bank_file', content, stored);
 
 /**
- * The network a per-IP rate limit counts as one client: an IPv4 address on its own, an IPv6
- * address by its /64. Any ordinary IPv6 host can use every address in its /64, so counting each
+ * The network that counts as one client, for a per-IP rate limit and for `hashIp`: an IPv4 address on its
+ * own, an IPv6 address by its /64. Any ordinary IPv6 host can use every address in its /64, so counting each
  * address apart would let one host start afresh with every request.
  */
 export function rateLimitIpBucket(ip: string): string {

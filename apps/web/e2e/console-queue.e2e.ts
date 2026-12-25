@@ -555,7 +555,7 @@ test('a buyer writes to support, a founder answers, and whatever comes after is 
   await writeAgain(reference, 'And now the sound is gone too.');
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(page.locator('main [role="alert"]')).toContainText(
-    'They’ve written again since you opened this.',
+    'There is something new since you opened this.',
   );
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // The page has it now, and what the founder wrote is still there.

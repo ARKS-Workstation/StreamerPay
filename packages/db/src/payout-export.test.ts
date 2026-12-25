@@ -31,7 +31,12 @@ import {
 } from './payout-export';
 import { markPayoutFailed, markPayoutsPaid } from './payout-results';
 import { books, seedPayee, type PayeeToSeed, type Streamer } from './test-books';
-import { someoneWaits, tablesHolding, useMigratedDatabase } from './test-helpers';
+import {
+  recordReferralVoid,
+  someoneWaits,
+  tablesHolding,
+  useMigratedDatabase,
+} from './test-helpers';
 
 const MARCH = new Date('2027-03-01T06:00:00Z');
 const minutes = (count: number, from = MARCH) => new Date(from.getTime() + count * 60_000);
@@ -625,6 +630,32 @@ describe('handing a payout batch over (plan 7.2 step 3)', () => {
       await hold({ orderId: sold?.orderId ?? '' }, 'fraud_review');
       expect((await payoutOf(batchId, maya.creatorId)).heldFor).toBe('fraud_review');
       await expect(handOver(batchId)).rejects.toThrow(PayoutExportError);
+    });
+
+    // 36.20 and 36.24: once the bank has it, a share stays paid, whoever they turn out to be.
+    it('counts a share in the sales of somebody who may be the same person', async () => {
+      const bo = await ready();
+      const maya = await book.streamer(bo);
+      await book.sale(maya, 40);
+      await book.checked(maya, 'passed');
+      const batchId = await approved();
+      expect(await payoutOf(batchId, bo.creatorId)).toMatchObject({
+        ...{ amountCents: 3005n, heldFor: null },
+      });
+      await book.checked(maya, 'soft', { matches: ['device'], at: minutes(5) });
+      expect((await payoutOf(batchId, bo.creatorId)).heldFor).toBe('referral_check');
+      await expect(handOver(batchId)).rejects.toThrow(PayoutExportError);
+      // A founder says that they are two people, and then finds that they are one, while the file waits.
+      const actor = `founder:${founderId}`;
+      await book.checked(maya, 'passed', { matches: ['device'], at: minutes(6), actor });
+      expect(await handOver(batchId)).toBe('exported');
+      await recordReferralVoid(db.sql, maya.creatorId);
+      const { handle, heldFor } = await payoutOf(batchId, bo.creatorId);
+      expect(heldFor).toBe('referral_check');
+      expect(await takeKnowing(batchId, null)).toEqual({ onHold: [handle] });
+      // Once it has left, the share stays paid (36.26).
+      await db.sql`UPDATE payouts SET left_at = ${minutes(7)} WHERE batch_id = ${batchId}`;
+      expect((await payoutOf(batchId, bo.creatorId)).heldFor).toBeNull();
     });
 
     it('keeps the file back when the hold comes while it waits', async () => {

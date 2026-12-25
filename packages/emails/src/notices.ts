@@ -280,7 +280,7 @@ export const CLOSED: Readonly<Record<ClosingReason, string>> = {
 
 /** The end of a closed account's money (30.5). */
 export const LAST_PAYOUT =
-  'We send what’s left in one last payout, with no minimum, after your last sale has cleared and every hold has ended.';
+  'We send what’s left in one last payout, with no minimum, after your last sale has cleared. Money that’s on hold then follows once its hold has ended.';
 
 export interface Closing {
   reason: AnnouncedClosing;

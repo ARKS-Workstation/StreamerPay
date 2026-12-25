@@ -438,7 +438,7 @@ describe('support on the site and in the console (M2.28)', () => {
         status: 409,
         error: {
           code: 'more_to_read',
-          message: 'They’ve written again since you opened this. Close this and read it first.',
+          message: 'There is something new since you opened this. Close this and read it first.',
         },
       };
       for (const read of ['1', null, undefined, '3']) {
