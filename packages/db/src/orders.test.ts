@@ -530,4 +530,23 @@ describe('opening an order (plan 6.1 step 3)', () => {
       status: 'expired',
     });
   });
+
+  it('is found by its buyer without reading everybody else’s', async () => {
+    const { buyerUserId } = await seedOrder(db.sql, { at: START });
+    await db.sql.begin(async (tx) => {
+      // The other buyers need no account here.
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        INSERT INTO orders (buyer_user_id, game_id, status, list_price_cents, price_cents, snapshot)
+        SELECT uuidv7(), (SELECT id FROM games WHERE slug = 'horror'), 'expired', ${LIST.toString()},
+          ${LIST.toString()}, '{}'
+        FROM generate_series(1, 5000)
+      `;
+    });
+    await db.sql`ANALYZE orders`;
+    // As the checkout, a payment, the library, support and the referral checks ask. The unique index
+    // does not help them: it has only the orders that stand.
+    const lines = await app`EXPLAIN SELECT id FROM orders WHERE buyer_user_id = ${buyerUserId}`;
+    expect(lines.map((line) => line['QUERY PLAN']).join('\n')).toContain('orders_buyer');
+  });
 });

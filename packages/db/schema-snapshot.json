@@ -1875,6 +1875,7 @@
         "orders_tracking_tag_check: CHECK ((tracking_tag ~ '^[A-Za-z0-9_-]{1,64}$'::text))"
       ],
       "indexes": [
+        "CREATE INDEX orders_buyer ON public.orders USING btree (buyer_user_id, game_id)",
         "CREATE INDEX orders_card_fingerprint ON public.orders USING btree (card_fingerprint) WHERE (card_fingerprint IS NOT NULL)",
         "CREATE INDEX orders_changed ON public.orders USING btree (updated_at)",
         "CREATE INDEX orders_code_paid ON public.orders USING btree (creator_code_id, paid_at) WHERE ((creator_code_id IS NOT NULL) AND (paid_at IS NOT NULL))",
