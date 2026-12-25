@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { SeededOrder, SeededStreamer } from './fixtures';
 import { insertEntryGroup, type NewLedgerLine } from './ledger';
 import { atOnce, payOut, recordReferralVoid, someoneWaits } from './test-helpers';
-import { useSales } from './test-sales';
+import { EXAMPLES, useSales } from './test-sales';
 
 const DAY = 86_400_000;
 
@@ -34,88 +34,11 @@ describe('a sale whose money went back (plan 5.5)', () => {
     });
   const now = () => ({ availableAt: sales.now });
 
-  interface Example {
-    name: string;
-    with: { code?: boolean; referred?: boolean; boosted?: boolean; own?: boolean };
-    /** The lines it takes back, as the plan's example 5.4 posts them. */
-    takes: (whose: { maya: string; bo: string; publisher: string }) => [string, string, number][];
-  }
-  const examples: Example[] = [
-    {
-      name: 'of a normal sale',
-      with: { code: true },
-      takes: ({ maya, publisher }) => [
-        ['reversal', maya, -762],
-        ['reversal', 'platform', -127],
-        ['reversal', publisher, -1651],
-      ],
-    },
-    {
-      name: 'of a referred sale',
-      with: { code: true, referred: true },
-      takes: ({ maya, bo, publisher }) => [
-        ['reversal', maya, -762],
-        ['referral_reversal', bo, -127],
-        ['reversal', publisher, -1651],
-      ],
-    },
-    {
-      name: 'of a boosted sale',
-      with: { code: true, boosted: true },
-      takes: ({ maya, publisher }) => [
-        ['reversal', maya, -762],
-        ['reversal', 'platform', -127],
-        ['reversal', publisher, -1651],
-        ['reversal', maya, -508],
-        ['reversal', publisher, 508],
-      ],
-    },
-    {
-      name: 'of a boosted and referred sale',
-      with: { code: true, referred: true, boosted: true },
-      takes: ({ maya, bo, publisher }) => [
-        ['reversal', maya, -762],
-        ['referral_reversal', bo, -127],
-        ['reversal', publisher, -1651],
-        ['reversal', maya, -508],
-        ['reversal', publisher, 508],
-      ],
-    },
-    {
-      name: 'of a streamer’s own purchase',
-      with: { code: true, own: true },
-      takes: ({ publisher }) => [
-        ['reversal', 'platform', -127],
-        ['reversal', publisher, -2413],
-      ],
-    },
-    {
-      name: 'without a code',
-      with: {},
-      takes: ({ publisher }) => [
-        ['reversal', 'platform', -142],
-        ['reversal', publisher, -2698],
-      ],
-    },
-  ];
-  /** One of them, sold and settled. */
-  const sold = async ({ with: { code, referred, boosted, own } }: Example) => {
-    const bo = await sales.streamer();
-    const maya = await sales.streamer(referred ? bo : undefined);
-    const order = await sales.sale({
-      ...(code ? { code: maya.code } : {}),
-      ...(own ? { buyer: { userId: maya.userId } } : {}),
-    });
-    if (boosted) await sales.boost(order);
-    const publisher = await sales.publisher(order);
-    return { order, maya: maya.creatorId, bo: bo.creatorId, publisher };
-  };
-
   describe('AT-06 a full refund', () => {
-    it.each(examples)(
+    it.each(EXAMPLES)(
       'nets every line to zero, and the company bears the card fee: $name',
       async (example) => {
-        const { order, ...whose } = await sold(example);
+        const { order, ...whose } = await sales.example(example);
         const { stripeId } = await sales.refund(order);
         const settled = await sales.settle(order);
         expect(settled).toEqual({
@@ -427,10 +350,10 @@ describe('a sale whose money went back (plan 5.5)', () => {
   });
 
   describe('AT-08 a refund that the bank sent back', () => {
-    it.each(examples)(
+    it.each(EXAMPLES)(
       'is put back line for line, and everybody has what they had: $name',
       async (example) => {
-        const { order, ...whose } = await sold(example);
+        const { order, ...whose } = await sales.example(example);
         const before = [await sales.sums(order), await sales.standing(order)];
         const refund = await sales.refund(order);
         await sales.settle(order);

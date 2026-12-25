@@ -2,10 +2,11 @@ import type { PaymentFacts, PaymentRef } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { attributeOrder, type Attribution } from './attribution';
+import { postDisputeFees } from './disputes';
 import { openQueueItem } from './founder-queue';
 import { placeHold, releaseHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
-import { saleMoney } from './refunds';
+import { saleMoney, type SaleMoney } from './refunds';
 import { followMoneyBack, type SaleMove } from './reversals';
 import { postSale, type SalePosting } from './sale';
 import { settleSecondPayments } from './second-payments';
@@ -93,6 +94,7 @@ export function settleOrder(
     if (!order) return settlement;
 
     settlement.settled = await settleSecondPayments(tx, { orderId, charge, now });
+    let posted = false;
     if (order.paidAt) {
       if (!order.attribution) settlement.attributed = await attributeOrder(tx, orderId);
       if (order.nCents === null) {
@@ -103,8 +105,12 @@ export function settleOrder(
       // A sale that is not in the ledger yet cannot be taken out of it: both come with the card fee.
       if (settlement.sale === 'waits_for_fee') settlement.settled = false;
       else settlement.moved = await followMoneyBack(tx, orderId, now);
-      settlement.held = await followPart(tx, orderId, now);
+      const money = await saleMoney(tx, orderId);
+      settlement.held = await followPart(tx, orderId, money, now);
+      // What a part does to a sale is not worked out yet, and what Stripe took for it waits too (P4).
+      posted = settlement.sale !== 'waits_for_fee' && money.state !== 'part';
     }
+    await postDisputeFees(tx, { orderId, sale: posted, now });
     if (order.unsettled && settlement.settled) {
       await tx`UPDATE orders SET unsettled_since = NULL WHERE id = ${orderId}`;
     }
@@ -122,31 +128,40 @@ export function settleOrder(
   });
 }
 
+/** Why an order is held of which a part of the money went to the buyer, by how it went. */
+const PART_HELD = { refund: 'partial_refund', dispute: 'partial_dispute' } as const;
+
 /**
- * Holds what everybody earns on an order when only a part of its money goes back, and brings it to the
- * founders: what that does to each line is worked out later (P4, M5.3). Nothing is posted until then. It
- * ends when the rest goes back too, or the part comes back. Says what it changed, as `Settlement.held`.
+ * Holds what everybody earns on an order when only a part of its money goes to the buyer, and brings it
+ * to the founders: what that does to each line is worked out later (P4, M5.3). Nothing is posted until
+ * then. It ends when the rest goes too, or the part comes back. Says what it changed, as
+ * `Settlement.held`.
  */
 async function followPart(
   tx: postgres.TransactionSql,
   orderId: string,
+  { state, totalCents, out }: SaleMoney,
   now: Date,
 ): Promise<boolean | null> {
-  const { state, totalCents, refunds } = await saleMoney(tx, orderId);
-  const hold = { reason: 'partial_refund', actor: 'system:settlement', now } as const;
-  if (state !== 'part') return (await releaseHold(tx, { orderId }, hold)) ? false : null;
-  for (const { id, cents } of refunds) {
-    await openQueueItem(tx, {
-      kind: 'partial_refund',
-      subject: `stripe:${id}`,
-      evidence: {
-        ...{ order_id: orderId, cause: 'refund' },
-        ...{ amount_cents: Number(cents), total_cents: Number(totalCents) },
-      },
-      now,
-    });
+  let changed = false;
+  for (const by of ['refund', 'dispute'] as const) {
+    const hold = { reason: PART_HELD[by], actor: 'system:settlement', now };
+    const parts = state === 'part' ? out.filter((one) => one.by === by) : [];
+    for (const { id, cents } of parts) {
+      await openQueueItem(tx, {
+        kind: 'partial_refund',
+        subject: `stripe:${id}`,
+        evidence: {
+          ...{ order_id: orderId, cause: by },
+          ...{ amount_cents: Number(cents), total_cents: Number(totalCents) },
+        },
+        now,
+      });
+    }
+    const change = parts.length > 0 ? placeHold : releaseHold;
+    if (await change(tx, { orderId }, hold)) changed = true;
   }
-  return (await placeHold(tx, { orderId }, hold)) ? true : null;
+  return changed ? state === 'part' : null;
 }
 
 /**

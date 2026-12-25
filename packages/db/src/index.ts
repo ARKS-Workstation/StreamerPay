@@ -794,7 +794,6 @@ export {
   unpaidPages,
   unsettledPage,
   unsettledPayments,
-  type OrderStatus,
   type PaymentChange,
   type PaymentDeps,
   type PaymentOutcome,
@@ -869,4 +868,4 @@ export { copyOf, type Copy } from './library';
 export { unsentRefunds, type AutomaticRefund } from './refunds';
 export { releaseRiskySales } from './clearing';
 export type { SaleMove } from './reversals';
-export { followOrder, type FollowedOrder } from './order-state';
+export { followOrder, type FollowedOrder, type OrderStatus } from './order-state';

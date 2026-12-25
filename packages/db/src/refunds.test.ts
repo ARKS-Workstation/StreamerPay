@@ -188,8 +188,8 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     await asApp(db.sql, async (tx) => {
       const stands = async (...refunds: RefundFacts[]) => {
         await followRefunds(tx, own(order), facts(3242n, 243n, refunds), NOW);
-        const { state, refunds: counted } = await saleMoney(tx, order.orderId);
-        return [state, ...counted.map(({ id }) => id)];
+        const { state, out } = await saleMoney(tx, order.orderId);
+        return [state, ...out.map(({ id }) => id)];
       };
       expect(await stands()).toEqual(['here']);
       const part = refund(3241n);
@@ -210,7 +210,7 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     await asApp(db.sql, async (tx) => {
       const second = await paidAgain(tx, order, 'pi_2');
       await followRefunds(tx, second, facts(2999n, 0n, [refund(2999n)]), NOW);
-      expect(await saleMoney(tx, order.orderId)).toMatchObject({ state: 'here', refunds: [] });
+      expect(await saleMoney(tx, order.orderId)).toMatchObject({ state: 'here', out: [] });
     });
   });
 

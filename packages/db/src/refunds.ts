@@ -1,6 +1,6 @@
 import {
   isUuid,
-  type DisputeFacts,
+  takenCents,
   type NewRefund,
   type PaymentFacts,
   type RefundFacts,
@@ -55,10 +55,6 @@ export interface FollowedRefunds extends LeftOfPayment {
 /** How a refund ends at Stripe. Until then it is on its way, whatever Stripe calls that. */
 const ENDS = ['succeeded', 'failed', 'canceled'] as const;
 const statusOf = ({ status }: RefundFacts) => ENDS.find((end) => end === status) ?? 'pending';
-
-/** The bank took the money of a disputed payment, and has not given it back. */
-const chargedBack = ({ transactions }: DisputeFacts) =>
-  transactions.reduce((sum, { amount }) => sum + amount, 0n) < 0n;
 
 /**
  * Brings our rows about the refunds of a payment to where Stripe says those are, in the caller's
@@ -131,7 +127,7 @@ export async function followRefunds(
   `;
   back += BigInt(byHand?.cents ?? 0);
   // What the bank took for a dispute is not ours to give back, and Stripe would refuse to.
-  const left = disputes.some(chargedBack) ? 0n : totalCents - back;
+  const left = disputes.some((dispute) => takenCents(dispute) > 0n) ? 0n : totalCents - back;
   if (left <= 0n) {
     const dropped = await tx`
       UPDATE refunds SET status = 'canceled', updated_at = ${now}
@@ -142,12 +138,23 @@ export async function followRefunds(
   return { leftCents: left, leftTaxCents: taxCents - taxIn(back), changed, arrived, failed };
 }
 
-/** Where the money of an order's sale is, by our rows about its refunds. */
+/** Money of a sale that goes to its buyer. */
+export interface MoneyOut {
+  /** By a refund, or since the bank took it for a dispute. */
+  by: 'refund' | 'dispute';
+  /** Its ID at Stripe. */
+  id: string;
+  cents: bigint;
+  /** False for a refund that is still on its way. */
+  arrived: boolean;
+}
+
+/** Where the money of an order's sale is, by our rows about its refunds and disputes. */
 export interface SaleMoney {
   state:
     /** With us, all of it. */
     | 'here'
-    /** A part of it goes back to the buyer, or went. */
+    /** A part of it goes to the buyer, or went. */
     | 'part'
     /** All of it goes back: that is decided, and the buyer does not have it yet. */
     | 'leaving'
@@ -155,33 +162,41 @@ export interface SaleMoney {
     | 'back';
   /** What the buyer paid. */
   totalCents: bigint;
-  /** The refunds that count, those on their way too, oldest first: by their IDs at Stripe. */
-  refunds: { id: string; cents: bigint; arrived: boolean }[];
+  /** What went, or is on its way, oldest first. */
+  out: MoneyOut[];
 }
 
 /** Whether the money of an order's sale goes back to its buyer, how much of it, and if it is there. */
 export async function saleMoney(tx: postgres.TransactionSql, orderId: string): Promise<SaleMoney> {
-  const rows = await tx<{ id: string; cents: string; arrived: boolean; total: string }[]>`
-    SELECT coalesce(r.stripe_refund_id, r.id::text) AS id, r.amount_cents AS cents,
-      r.status = 'succeeded' AS arrived, o.total_cents AS total
-    FROM refunds r JOIN orders o ON o.id = r.order_id
-    WHERE r.order_id = ${orderId} AND r.second_payment_id IS NULL
-      AND r.status IN ('pending', 'succeeded')
-    ORDER BY r.created_at, r.id
+  const rows = await tx<
+    { by: MoneyOut['by']; id: string; cents: string; arrived: boolean; total: string }[]
+  >`
+    SELECT gone.by, gone.id, gone.cents, gone.arrived, o.total_cents AS total
+    FROM orders o CROSS JOIN LATERAL (
+      SELECT 'refund' AS by, coalesce(r.stripe_refund_id, r.id::text) AS id, r.amount_cents AS cents,
+        r.status = 'succeeded' AS arrived, r.created_at AS at
+      FROM refunds r
+      WHERE r.order_id = o.id AND r.second_payment_id IS NULL
+        AND r.status IN ('pending', 'succeeded')
+      UNION ALL
+      SELECT 'dispute', d.stripe_dispute_id, d.taken_cents, true, d.created_at
+      FROM disputes d
+      WHERE d.order_id = o.id AND d.second_payment_id IS NULL AND d.taken_cents > 0
+    ) gone
+    WHERE o.id = ${orderId} ORDER BY gone.at, gone.id
   `;
-  const refunds = rows.map(({ id, cents, arrived }) => ({ id, cents: BigInt(cents), arrived }));
+  const out = rows.map(({ by, id, cents, arrived }) => ({ by, id, cents: BigInt(cents), arrived }));
   const totalCents = BigInt(rows[0]?.total ?? 0);
-  const all = (some: typeof refunds) =>
-    some.reduce((sum, { cents }) => sum + cents, 0n) >= totalCents;
+  const all = (some: MoneyOut[]) => some.reduce((sum, { cents }) => sum + cents, 0n) >= totalCents;
   const state =
-    refunds.length === 0
+    out.length === 0
       ? 'here'
-      : !all(refunds)
+      : !all(out)
         ? 'part'
-        : all(refunds.filter(({ arrived }) => arrived))
+        : all(out.filter(({ arrived }) => arrived))
           ? 'back'
           : 'leaving';
-  return { state, totalCents, refunds };
+  return { state, totalCents, out };
 }
 
 /**
@@ -318,11 +333,16 @@ export async function readRefund(
 /** Whether an order is still held for a part of its money, as a founder opens the item about that. */
 export async function partEvidence(
   sql: postgres.Sql | postgres.TransactionSql,
-  stripeRefundId: string,
+  /** The refund's or the dispute's. */
+  stripeId: string,
 ): Promise<EvidenceSection[]> {
   const [last] = await sql<{ action: string }[]>`
-    SELECT h.action FROM hold_events h JOIN refunds r ON r.order_id = h.order_id
-    WHERE r.stripe_refund_id = ${stripeRefundId} AND h.reason = 'partial_refund'
+    SELECT h.action FROM hold_events h
+    JOIN (
+      SELECT order_id, 'partial_refund' AS reason FROM refunds WHERE stripe_refund_id = ${stripeId}
+      UNION ALL
+      SELECT order_id, 'partial_dispute' FROM disputes WHERE stripe_dispute_id = ${stripeId}
+    ) part ON part.order_id = h.order_id AND part.reason = h.reason
     ORDER BY h.created_at DESC, h.id DESC LIMIT 1
   `;
   if (last?.action !== 'release') return [];

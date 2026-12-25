@@ -164,9 +164,10 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
     if (status === 'disputed' || status === 'dispute_lost') {
       const lost = status === 'dispute_lost';
       await tx`
-        INSERT INTO disputes (order_id, stripe_dispute_id, status, amount_cents, fee_cents, outcome, created_at)
-        VALUES (${orderId}, ${`du_${tag}`}, ${lost ? 'lost' : 'needs_response'}, ${total}, 1500,
-                ${lost ? 'lost' : null}, ${at})
+        INSERT INTO disputes (order_id, stripe_dispute_id, status, amount_cents, taken_cents,
+          fee_cents, outcome, created_at)
+        VALUES (${orderId}, ${`du_${tag}`}, ${lost ? 'lost' : 'needs_response'}, ${total}, ${total},
+          1500, ${lost ? 'lost' : null}, ${at})
       `;
     }
     return {

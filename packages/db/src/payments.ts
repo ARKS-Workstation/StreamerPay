@@ -10,7 +10,8 @@ import type postgres from 'postgres';
 
 import { openQueueItem } from './founder-queue';
 import { queueMessage, type TransactionalQueue } from './messages';
-import { followOrder } from './order-state';
+import { followDisputes } from './disputes';
+import { followOrder, OPEN, type FollowedOrder, type OrderStatus } from './order-state';
 import {
   followRefunds,
   readRefund,
@@ -19,7 +20,6 @@ import {
   type FollowedRefunds,
   type PaymentOfOrder,
 } from './refunds';
-import type { ORDER_STATUSES } from './schema/commerce';
 import { recordSecondPayment } from './second-payments';
 
 /**
@@ -30,8 +30,6 @@ import { recordSecondPayment } from './second-payments';
  *
  * It goes the other way for refunds that we decided on: what Stripe does not have yet, it gets here.
  */
-
-export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /** What is asked of Stripe here; `stripeClient` in @sp/integrations answers it. */
 export interface PaymentSource {
@@ -70,10 +68,10 @@ export type PaymentChange =
   | 'paid_twice'
   /** A card network says that the card was probably stolen, so the money goes back (13). */
   | 'warned'
-  /** The buyer has all of their money again. The game was gone from their library before. */
-  | 'refunded'
-  /** The bank could not accept a refund: the money is with us again, and the buyer has the game. */
-  | 'refund_failed';
+  /** The bank could not accept a refund, and the money is with us again. */
+  | 'refund_failed'
+  /** What the buyer has of the order changed with where the money is. */
+  | NonNullable<FollowedOrder['change']>;
 
 export type PaymentOutcome =
   /** Not a payment from our checkout: one that somebody made by hand at Stripe. */
@@ -90,14 +88,6 @@ export type PaymentOutcome =
       /** Why Stripe did not take a refund that was decided on, which waits for the next try. */
       refundWaits: string | null;
     };
-
-/** The statuses of which a buyer has one order per game (`orders_one_open_per_buyer_and_game`). */
-const OPEN: ReadonlySet<OrderStatus> = new Set([
-  'created',
-  'paid',
-  'partially_refunded',
-  'disputed',
-]);
 
 interface OrderRow {
   id: string;
@@ -286,7 +276,7 @@ async function applyPaid(
   const back = await goBack(applying, payment, facts);
   changes.push(...back.changes);
   const { hasGame, change, pages: closing } = await followOrder(tx, order.id, now);
-  if (change === 'refunded') changes.push(change);
+  if (change) changes.push(change);
   pages.push(...closing);
 
   const mails = back.arrived.map((id) => ({ templateId: REFUND_TEMPLATE, key: `refund:${id}` }));
@@ -333,15 +323,16 @@ async function arrive(
 }
 
 /**
- * What became of the money since it arrived: refunds, and a card network's word that the card was
- * probably stolen. Then it goes back at once, before the bank asks for it with a fee (plan 13).
+ * What became of the money since it arrived: refunds, disputes, and a card network's word that the
+ * card was probably stolen. Then it goes back at once, before the bank asks for it with a fee (13).
  */
 async function goBack(
   { tx, now }: Applying,
   payment: PaymentOfOrder,
   facts: PaymentFacts,
 ): Promise<Pick<FollowedRefunds, 'changed' | 'arrived' | 'failed'> & Pick<Applied, 'changes'>> {
-  const { changed, arrived, failed, ...left } = await followRefunds(tx, payment, facts, now);
+  const { arrived, failed, ...left } = await followRefunds(tx, payment, facts, now);
+  const changed = (await followDisputes(tx, payment, facts.disputes, now)) || left.changed;
 
   const changes: PaymentChange[] = [];
   const [warned] = facts.warnings.map(({ createdAt }) => createdAt).sort((a, b) => +a - +b);

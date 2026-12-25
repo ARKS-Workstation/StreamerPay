@@ -1,7 +1,15 @@
 import { estimatedCardFee } from '@sp/config';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { cardFeeCents, usCents, type BalanceTransactionFacts, type StripeFeeFacts } from './index';
+import {
+  cardFeeCents,
+  takenCents,
+  usCents,
+  type BalanceTransactionFacts,
+  type DisputeFacts,
+  type StripeFeeFacts,
+} from './index';
 
 const stripeFee = (amount: bigint, description = 'Stripe processing fees'): StripeFeeFacts => ({
   type: 'stripe_fee',
@@ -72,5 +80,44 @@ describe('the card fee F of a payment (plan 5.2 step 4, P2)', () => {
     expect(usCents(euros, -146n)).toBe(-159n);
     expect(usCents(settled(), -1500n)).toBe(-1500n);
     expect(() => cardFeeCents(settled({ currency: 'eur' }))).toThrow('no exchange rate');
+  });
+});
+
+describe('what the bank has of a disputed payment (plan 5.5)', () => {
+  const dispute = (amountCents: bigint, transactions: BalanceTransactionFacts[]): DisputeFacts => ({
+    ...{ id: 'du_1', paymentIntentId: 'pi_1', chargeId: 'ch_1', amountCents, currency: 'usd' },
+    ...{ status: 'needs_response', reason: 'fraudulent', answerBy: null, transactions },
+    createdAt: new Date('2027-10-01T09:00:00Z'),
+  });
+  const moved = (amount: bigint) => settled({ type: 'adjustment', amount });
+
+  it('is what it took, less what it gave back, whatever the fees were', () => {
+    expect(takenCents(dispute(2699n, []))).toBe(0n);
+    expect(takenCents(dispute(2699n, [moved(-2699n)]))).toBe(2699n);
+    expect(takenCents(dispute(2699n, [moved(-2699n), moved(2699n)]))).toBe(0n);
+    // Opened again after we had won.
+    expect(takenCents(dispute(2699n, [moved(-2699n), moved(2699n), moved(-2699n)]))).toBe(2699n);
+    // Every cent counts in our own currency.
+    expect(takenCents(dispute(1n, [moved(-1n)]))).toBe(1n);
+    expect(takenCents(dispute(2699n, [moved(-2699n), moved(2698n)]))).toBe(1n);
+  });
+
+  it('is the same for an account in another currency, whose rate is another one each day', () => {
+    // What a dollar is in it, in ten thousandths: from half a unit up, as pounds and yen are.
+    const rates = fc.integer({ min: 5_100, max: 1_600_000 });
+    fc.assert(
+      fc.property(fc.integer({ min: 5, max: 9_000 }), rates, rates, rates, (cents, ...days) => {
+        const [first, second, third] = days.map((rate, i) => {
+          const amount = BigInt(Math.round((cents * rate) / 10_000)) * (i === 1 ? 1n : -1n);
+          const exchangeRate = (rate / 10_000).toFixed(4);
+          return settled({ type: 'adjustment', amount, currency: 'aed', exchangeRate });
+        });
+        if (!first || !second || !third) throw new Error('three days');
+        const all = BigInt(cents);
+        expect(takenCents(dispute(all, [first]))).toBe(all);
+        expect(takenCents(dispute(all, [first, second]))).toBe(0n);
+        expect(takenCents(dispute(all, [first, second, third]))).toBe(all);
+      }),
+    );
   });
 });

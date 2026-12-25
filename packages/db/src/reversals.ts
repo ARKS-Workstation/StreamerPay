@@ -1,13 +1,15 @@
 import type postgres from 'postgres';
 
+import { unpostedFees } from './disputes';
 import {
   insertEntryGroup,
+  unusedKey,
   type LedgerAccountType,
   type LedgerGroupKind,
   type LedgerLineName,
   type NewLedgerLine,
 } from './ledger';
-import { saleMoney } from './refunds';
+import { saleMoney, type MoneyOut } from './refunds';
 
 /** What the ledger did because the money of a sale went somewhere else. */
 export type SaleMove =
@@ -28,17 +30,27 @@ interface Standing {
   availableAt: Date;
 }
 
-/** Which posting of an order took its sale back. */
-type TakenBy = 'refund';
+/** How a sale is taken back, and put back, by what the money went with: the kinds and their keys. */
+const BY = {
+  refund: {
+    takes: { kind: 'refund', key: (id: string) => `refund:${id}` },
+    puts: { kind: 'refund_failed', key: (id: string) => `refund:${id}:failed` },
+  },
+  dispute: {
+    takes: { kind: 'dispute_withdrawn', key: (id: string) => `dispute:${id}:withdrawn` },
+    puts: { kind: 'dispute_reinstated', key: (id: string) => `dispute:${id}:reinstated` },
+  },
+} as const;
 
-/** What puts back what each of them took. */
-const PUTS_BACK = { refund: 'refund_failed' } as const satisfies Record<TakenBy, LedgerGroupKind>;
+/** The refund or the dispute that a posting is about, by its ID at Stripe. */
+type Cause = Pick<MoneyOut, 'by' | 'id'>;
 
 /**
  * Brings the sale of an order to where its money is (plan 5.5). Once all of it is back with the
- * buyer, every line that still stands gets a reversal that points at it, and the card fee, which
- * Stripe keeps, is the company's. Nobody else pays for it (AT-15). If the money comes back to us, the
- * same is put back line for line (AT-08). A part that went back changes nothing here (P4).
+ * buyer, by refunds or since the bank took it for a dispute, every line that still stands gets a
+ * reversal that points at it, and the card fee, which Stripe keeps, is the company's. Nobody else pays
+ * for it (AT-15). If the money comes back to us, the same is put back line for line (AT-07, AT-08). A
+ * part that went back changes nothing here (P4).
  *
  * In the caller's transaction, which holds the order; its sale is posted, or there was nothing to
  * share. What there is to do follows from our rows and from the ledger, so a repeat does nothing.
@@ -48,12 +60,12 @@ export async function followMoneyBack(
   orderId: string,
   now: Date,
 ): Promise<SaleMove | null> {
-  const { state, refunds } = await saleMoney(tx, orderId);
+  const { state, out } = await saleMoney(tx, orderId);
   const taken = await takenBack(tx, orderId);
-  // Named after the refund that made it all.
-  const last = refunds.at(-1);
+  // Named after what brought the last of it there.
+  const last = out.at(-1);
   if (state === 'back' && last && !taken) {
-    await takeBack(tx, orderId, { key: `refund:${last.id}`, kind: 'refund' }, now);
+    await takeBack(tx, orderId, last, now);
     return 'taken_back';
   }
   if (state !== 'back' && taken) {
@@ -67,22 +79,24 @@ export async function followMoneyBack(
 async function takenBack(
   tx: postgres.TransactionSql,
   orderId: string,
-): Promise<{ id: string; key: string; kind: TakenBy } | null> {
+): Promise<(Cause & { groupId: string }) | null> {
   // Each of them has the card fee, if only of 0 cents, and whatever puts one back has its negation.
-  const [group] = await tx<{ id: string; key: string; kind: TakenBy }[]>`
-    SELECT g.id, g.idempotency_key AS key, g.kind
+  const [group] = await tx<{ groupId: string; key: string; kind: string }[]>`
+    SELECT g.id AS "groupId", g.idempotency_key AS key, g.kind
     FROM ledger_entry_groups g
     JOIN ledger_entries fee ON fee.entry_group_id = g.id AND fee.line = 'unreturned_fee'
-    WHERE g.order_id = ${orderId} AND g.kind IN ${tx(Object.keys(PUTS_BACK))}
+    WHERE g.order_id = ${orderId} AND g.kind IN ('refund', 'dispute_withdrawn')
       AND NOT EXISTS (SELECT 1 FROM ledger_entries back WHERE back.reverses_entry_id = fee.id)
   `;
-  return group ?? null;
+  if (!group) return null;
+  const [, id = ''] = group.key.split(':');
+  return { groupId: group.groupId, by: group.kind === 'refund' ? 'refund' : 'dispute', id };
 }
 
 async function takeBack(
   tx: postgres.TransactionSql,
   orderId: string,
-  { key, kind }: { key: string; kind: TakenBy },
+  { by, id }: Cause,
   now: Date,
 ): Promise<void> {
   const lines: NewLedgerLine[] = [];
@@ -98,31 +112,34 @@ async function takeBack(
     amountCents: -BigInt(order?.fee ?? 0),
     availableAt: now,
   });
-  await insertEntryGroup(tx, { key: await unusedKey(tx, key), kind, orderId, lines });
+  // What Stripe took for the dispute itself comes with it.
+  if (by === 'dispute') lines.push(...(await unpostedFees(tx, orderId, id, now)));
+  const { kind, key } = BY[by].takes;
+  await insertEntryGroup(tx, { key: await unusedKey(tx, key(id)), kind, orderId, lines });
 }
 
 /**
  * Puts back what `taken` took, each line on the account it left: the company gets back an inviter's
- * share that it had borne. Then the sale is as it was, except for what a founder or a check has
- * found out about it since.
+ * share that it had borne, and what Stripe gives back of its own fees. Then the sale is as it was,
+ * except for what a founder or a check has found out about it since.
  */
 async function putBack(
   tx: postgres.TransactionSql,
   orderId: string,
-  taken: { id: string; key: string; kind: TakenBy },
+  { by, id, groupId }: Cause & { groupId: string },
   now: Date,
 ): Promise<void> {
-  const lines = await tx<Omit<Standing, 'kind'>[]>`
+  const taken = await tx<Omit<Standing, 'kind'>[]>`
     SELECT id, line, account_type AS "accountType", account_id AS "accountId",
       ledger_line_remaining(id) AS cents, available_at AS "availableAt"
-    FROM ledger_entries WHERE entry_group_id = ${taken.id} ORDER BY position
+    FROM ledger_entries
+    WHERE entry_group_id = ${groupId} AND line NOT IN ('dispute_fee', 'dispute_fee_returned')
+    ORDER BY position
   `;
-  await insertEntryGroup(tx, {
-    key: await unusedKey(tx, `${taken.key}:failed`),
-    kind: PUTS_BACK[taken.kind],
-    orderId,
-    lines: lines.map((line) => ({ ...negationOf(line, now), line: line.line })),
-  });
+  const lines = taken.map((line) => ({ ...negationOf(line, now), line: line.line }));
+  if (by === 'dispute') lines.push(...(await unpostedFees(tx, orderId, id, now)));
+  const { kind, key } = BY[by].puts;
+  await insertEntryGroup(tx, { key: await unusedKey(tx, key(id)), kind, orderId, lines });
   await moveOwnPurchase(tx, orderId, now);
   await moveVoidedShare(tx, orderId, now);
 }
@@ -255,16 +272,4 @@ async function wasPaid(tx: postgres.TransactionSql, entryId: string): Promise<bo
     WHERE i.ledger_entry_id = ${entryId} AND i.released_at IS NULL FOR SHARE OF p
   `;
   return payout?.status === 'exported' || payout?.status === 'paid';
-}
-
-/**
- * A key that no posting has. The same cause can come twice, such as a dispute that is opened again
- * after we won it. Nobody else posts for an order that the caller holds.
- */
-async function unusedKey(tx: postgres.TransactionSql, key: string): Promise<string> {
-  for (let nth = 1; ; nth += 1) {
-    const name = nth === 1 ? key : `${key}:${nth}`;
-    const [used] = await tx`SELECT 1 FROM ledger_entry_groups WHERE idempotency_key = ${name}`;
-    if (!used) return name;
-  }
 }

@@ -45,10 +45,14 @@ const harmless = (sql: postgres.Sql | postgres.TransactionSql, now: Date) => sql
     SELECT 1 FROM ledger_entry_groups g JOIN ledger_entries e ON e.entry_group_id = g.id
     WHERE g.order_id = o.id AND g.kind = 'sale' AND e.available_at <= ${now}
   )
-  AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.status = 'pending')
+  AND NOT EXISTS (
+    SELECT 1 FROM refunds r
+    WHERE r.order_id = o.id AND r.second_payment_id IS NULL AND r.status = 'pending'
+  )
   AND NOT EXISTS (
     SELECT 1 FROM disputes d
-    WHERE d.order_id = o.id AND d.status NOT IN ('won', 'warning_closed', 'prevented')
+    WHERE d.order_id = o.id AND d.second_payment_id IS NULL
+      AND d.status NOT IN ('won', 'warning_closed', 'prevented')
   )
   AND 'place' = (
     SELECT h.action FROM hold_events h

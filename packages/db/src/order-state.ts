@@ -1,6 +1,18 @@
 import type postgres from 'postgres';
 
-import { saleMoney } from './refunds';
+import { DECIDED, INQUIRIES } from './disputes';
+import { saleMoney, type MoneyOut, type SaleMoney } from './refunds';
+import type { ORDER_STATUSES } from './schema/commerce';
+
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** The statuses of which a buyer has one order per game (`orders_one_open_per_buyer_and_game`). */
+export const OPEN: ReadonlySet<OrderStatus> = new Set([
+  'created',
+  'paid',
+  'partially_refunded',
+  'disputed',
+]);
 
 /** What following the money did to an order. */
 export interface FollowedOrder {
@@ -9,21 +21,46 @@ export interface FollowedOrder {
   change:
     /** The buyer has their money again, and this is the first we hear of it. */
     | 'refunded'
-    /** The money did not go back after all, and the game is in their library again. */
+    /** They dispute the payment at their bank: the licence is on hold. */
+    | 'disputed'
+    /** The bank decided for them, and the licence has ended. */
+    | 'dispute_lost'
+    /** The money is ours after all, and the game is in their library again. */
     | 'restored'
     | null;
   /** Payment pages that nobody should pay on any more, since the buyer has the game. */
   pages: string[];
 }
 
-/** Where refunds bring an order, and from where they bring it back. */
-const BY_REFUNDS = new Set(['paid', 'partially_refunded', 'refunded']);
+/** What an order should be, and the licence that came with it. */
+interface Standing {
+  /** Null for what it is: a refund that is decided changes the order once the money is there. */
+  status: OrderStatus | null;
+  licence: 'active' | 'suspended' | 'revoked';
+}
+
+/** By where the money is and how the disputes stand (plan 5.5, P4; Refund Policy 11 and 14). */
+function standingOf(
+  { totalCents, out }: SaleMoney,
+  disputes: { open: boolean; lost: boolean },
+): Standing {
+  const refunds = out.filter(({ by }) => by === 'refund');
+  const arrived = refunds.filter((refund) => refund.arrived);
+  const all = (some: MoneyOut[]) =>
+    some.length > 0 && some.reduce((sum, { cents }) => sum + cents, 0n) >= totalCents;
+  if (all(arrived)) return { status: 'refunded', licence: 'revoked' };
+  if (disputes.lost) return { status: 'dispute_lost', licence: 'revoked' };
+  if (disputes.open) return { status: 'disputed', licence: 'suspended' };
+  if (all(refunds)) return { status: null, licence: 'revoked' };
+  return { status: arrived.length > 0 ? 'partially_refunded' : 'paid', licence: 'active' };
+}
 
 /**
- * Brings what a buyer has of an order to where the money of its sale is (plan 5.5, Refund Policy 9.6
- * and 11). Their licence ends as soon as it is decided that all of it goes back, and with it every
- * token that the game holds: those are only good while the licence is. The order is refunded once the
- * money is there. When the bank cannot accept it, they have the game again, tokens and all.
+ * Brings what a buyer has of an order to where the money of its sale is (plan 5.5, Refund Policy 9.6,
+ * 11 and 14). Their licence ends as soon as it is decided that all of the money goes back, and with it
+ * every token that the game holds: those are only good while the licence is. It is on hold while they
+ * dispute the payment at their bank. When the money is ours after all, since the bank could not accept
+ * a refund or decided for us, they have the game again, tokens and all.
  *
  * In the caller's transaction, which holds the order. `syncPayment` calls it with everything it
  * hears; whoever approves a refund calls it too, so that the game goes as the refund is approved.
@@ -35,8 +72,8 @@ export async function followOrder(
 ): Promise<FollowedOrder> {
   const [order] = await tx<
     {
-      status: string;
-      licence: string | null;
+      status: OrderStatus;
+      licence: Standing['licence'] | null;
       deleted: boolean;
       buyerId: string;
       gameId: string;
@@ -49,42 +86,52 @@ export async function followOrder(
     WHERE o.id = ${orderId} AND o.paid_at IS NOT NULL
   `;
   if (!order) return { hasGame: false, change: null, pages: [] };
-  const { state, refunds } = await saleMoney(tx, orderId);
-
-  if (state === 'leaving' || state === 'back') {
-    await tx`
-      UPDATE entitlements SET status = 'revoked', revoked_at = GREATEST(${now}, created_at)
-      WHERE order_id = ${orderId} AND status <> 'revoked'
-    `;
-    if (state === 'leaving' || order.status === 'refunded') {
-      return { hasGame: false, change: null, pages: [] };
-    }
-    await tx`UPDATE orders SET status = 'refunded' WHERE id = ${orderId}`;
-    return { hasGame: false, change: 'refunded', pages: [] };
-  }
-
-  const status = refunds.some(({ arrived }) => arrived) ? 'partially_refunded' : 'paid';
-  const lacksGame = order.licence === 'revoked' && !order.deleted;
-  if ((order.status === status && !lacksGame) || !BY_REFUNDS.has(order.status)) {
-    return { hasGame: order.licence === 'active', change: null, pages: [] };
-  }
-  // They may have bought it again since. One order at a time has the game, and one is open.
-  const [newer] = await tx<{ id: string; status: string; page: string | null }[]>`
-    SELECT id, status, stripe_checkout_session_id AS page FROM orders
-    WHERE buyer_user_id = ${order.buyerId} AND game_id = ${order.gameId} AND id <> ${orderId}
-      AND status IN ('created', 'paid', 'partially_refunded', 'disputed')
+  const [disputes] = await tx<{ open: boolean | null; lost: boolean | null }[]>`
+    SELECT bool_or(outcome = 'lost') AS lost,
+      -- A bank that only asked has no say yet, unless it has the money all the same.
+      bool_or(status <> ALL (${DECIDED}::text[])
+              AND (status <> ALL (${INQUIRIES}::text[]) OR taken_cents > 0)) AS open
+    FROM disputes WHERE order_id = ${orderId} AND second_payment_id IS NULL
   `;
-  if (newer && newer.status !== 'created') return { hasGame: false, change: null, pages: [] };
-  if (newer) await tx`UPDATE orders SET status = 'expired' WHERE id = ${newer.id}`;
-  await tx`UPDATE orders SET status = ${status} WHERE id = ${orderId} AND status <> ${status}`;
-  if (lacksGame) {
+  const should = standingOf(await saleMoney(tx, orderId), {
+    ...{ open: disputes?.open ?? false, lost: disputes?.lost ?? false },
+  });
+  const status = should.status ?? order.status;
+  // What was ended with somebody's account stays so.
+  const licence = order.deleted && order.licence === 'revoked' ? 'revoked' : should.licence;
+  const revives = order.licence === 'revoked' && licence !== 'revoked';
+
+  const pages: string[] = [];
+  if (OPEN.has(status) && (revives || !OPEN.has(order.status))) {
+    // They may have bought it again since. One order at a time has the game, and one is open.
+    const [newer] = await tx<{ id: string; status: string; page: string | null }[]>`
+      SELECT id, status, stripe_checkout_session_id AS page FROM orders
+      WHERE buyer_user_id = ${order.buyerId} AND game_id = ${order.gameId} AND id <> ${orderId}
+        AND status IN ${tx([...OPEN])}
+    `;
+    if (newer && newer.status !== 'created') return { hasGame: false, change: null, pages };
+    if (newer) await tx`UPDATE orders SET status = 'expired' WHERE id = ${newer.id}`;
+    if (newer?.page) pages.push(newer.page);
+  }
+  if (status !== order.status) {
+    await tx`UPDATE orders SET status = ${status} WHERE id = ${orderId}`;
+  }
+  if (licence !== order.licence) {
     await tx`
-      UPDATE entitlements SET status = 'active', revoked_at = NULL WHERE order_id = ${orderId}
+      UPDATE entitlements SET status = ${licence},
+        revoked_at = CASE WHEN ${licence === 'revoked'} THEN GREATEST(${now}, created_at) END
+      WHERE order_id = ${orderId}
     `;
   }
+  const ends = status === 'refunded' || status === 'dispute_lost' || status === 'disputed';
   return {
-    hasGame: lacksGame || order.licence === 'active',
-    change: lacksGame ? 'restored' : null,
-    pages: newer?.page ? [newer.page] : [],
+    hasGame: licence === 'active',
+    change:
+      ends && status !== order.status
+        ? status
+        : licence === 'active' && order.licence !== 'active'
+          ? 'restored'
+          : null,
+    pages,
   };
 }

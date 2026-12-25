@@ -364,7 +364,11 @@ describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => 
     shop.later(5);
     shop.standIn.failRefund(refund.id, 'expired_or_canceled_card');
     const [first, ...others] = await shop.hearAll();
-    expect(first).toMatchObject({ changes: ['refund_failed'], moved: 'put_back', settled: true });
+    expect(first).toMatchObject({
+      changes: ['refund_failed', 'restored'],
+      moved: 'put_back',
+      settled: true,
+    });
     expect(others.every((one) => one?.result === 'synced' && one.changes.length === 0)).toBe(true);
     const back = (await shop.ledger(order.orderId)).filter(([kind]) => kind === 'refund_failed');
     expect(back.map(([, line, whose, cents]) => [line, whose, cents])).toEqual(
@@ -455,7 +459,7 @@ describe('a refund does not get there (plan 5.5, P4, Refund Policy 9.6)', () => 
     const again = await shop.order({ buyer: { userId: order.buyerUserId } });
     shop.standIn.failRefund(refund.id);
     const [heard] = await shop.hearAll();
-    expect(heard).toMatchObject({ changes: ['refund_failed'], leftOpen: [] });
+    expect(heard).toMatchObject({ changes: ['refund_failed', 'restored'], leftOpen: [] });
     expect(shop.standIn.sessions.get(again.checkoutId)?.status).toBe('expired');
     expect((await shop.row(again.orderId)).status).toBe('expired');
     expect(await standing(order)).toMatchObject({ status: 'paid', licences: ['active'] });

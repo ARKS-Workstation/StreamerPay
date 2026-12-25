@@ -187,3 +187,15 @@ export function cardFeeCents(transaction: BalanceTransactionFacts): bigint | nul
     card.reduce((total, fee) => total + fee.amount, 0n),
   );
 }
+
+/**
+ * What the bank has of a payment for a dispute at this moment, in US cents: what it took, less what it
+ * gave back. That is all that is disputed, or nothing. An account in another currency has each of the
+ * two at the rate of its day, so in dollars either may be a cent off.
+ */
+export function takenCents({ amountCents, transactions }: DisputeFacts): bigint {
+  const taken = -transactions.reduce((sum, one) => sum + usCents(one, one.amount), 0n);
+  const off = BigInt(transactions.filter(({ currency }) => currency !== PAYMENT_CURRENCY).length);
+  if (taken <= off) return 0n;
+  return taken >= amountCents - off ? amountCents : taken;
+}

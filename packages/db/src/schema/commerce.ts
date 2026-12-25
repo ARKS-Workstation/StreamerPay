@@ -255,10 +255,19 @@ export const disputes = pgTable('disputes', {
   orderId: uuid('order_id')
     .notNull()
     .references(() => orders.id),
+  /** The payment it is about, when that is not the one that the sale is of (0117). */
+  secondPaymentId: text('second_payment_id').references(() => secondPayments.paymentIntentId),
   stripeDisputeId: text('stripe_dispute_id').notNull(),
   status: text('status').notNull(),
   amountCents: cents('amount_cents').notNull(),
+  /** What of the payment the bank has at this moment, mostly all that is disputed, or nothing (0117). */
+  takenCents: cents('taken_cents').notNull().default(0n),
+  /** All that Stripe took for it, and what it gave back of that. */
   feeCents: cents('fee_cents'),
+  feeReturnedCents: cents('fee_returned_cents').notNull().default(0n),
+  /** Why, in Stripe's word, and until when it takes an answer (0117). */
+  reason: text('reason'),
+  answerBy: at('answer_by'),
   evidenceSubmittedAt: at('evidence_submitted_at'),
   outcome: text('outcome', { enum: ['won', 'lost'] }),
   createdAt: at('created_at').notNull().defaultNow(),

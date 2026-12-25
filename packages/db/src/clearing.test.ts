@@ -104,6 +104,20 @@ describe('sales that Radar called risky, when their window is over (plan 13, P28
         VALUES (${orderId}, 2699, 'review', ${status})
       `;
     };
+    /** The buyer paid twice, and the bank or we give the second payment back. */
+    const second = (happen: (orderId: string) => Promise<void>) => async (orderId: string) => {
+      const paymentIntentId = `pi_second_${orderId.slice(-8)}`;
+      await db.sql`
+        INSERT INTO second_payments (payment_intent_id, order_id, charge_id, total_cents, tax_cents, paid_at)
+        VALUES (${paymentIntentId}, ${orderId}, ${`ch_second_${orderId.slice(-8)}`}, 2699, 0, ${PAID})
+      `;
+      await happen(orderId);
+      for (const table of ['refunds', 'disputes']) {
+        await db.sql`
+          UPDATE ${db.sql(table)} SET second_payment_id = ${paymentIntentId} WHERE order_id = ${orderId}
+        `;
+      }
+    };
     const stand = (status: string) => async (orderId: string) => {
       await db.sql`UPDATE orders SET status = ${status} WHERE id = ${orderId}`;
     };
@@ -134,6 +148,8 @@ describe('sales that Radar called risky, when their window is over (plan 13, P28
       ['a dispute that we won', dispute('won')],
       ['a question by the bank that came to nothing', dispute('warning_closed')],
       ['a refund that a founder has to decide on', refund('requested')],
+      ['a second payment that the bank took back', second(dispute('lost'))],
+      ['a second payment that is on its way back', second(refund('pending'))],
       ['a refund that a founder declined', refund('declined')],
     ])('%s does not', async (_name, happen) => {
       const { code, creatorId } = await streamer();

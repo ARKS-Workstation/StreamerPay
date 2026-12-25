@@ -556,16 +556,25 @@
         "evidence_submitted_at timestamptz",
         "outcome text",
         "created_at timestamptz not null default now()",
-        "updated_at timestamptz not null default now()"
+        "updated_at timestamptz not null default now()",
+        "second_payment_id text",
+        "taken_cents int8 not null default 0",
+        "fee_returned_cents int8 not null default 0",
+        "reason text",
+        "answer_by timestamptz"
       ],
       "constraints": [
         "disputes_amount_cents_check: CHECK ((amount_cents > 0))",
         "disputes_fee_cents_check: CHECK ((fee_cents >= 0))",
+        "disputes_fee_returned_cents_check: CHECK ((fee_returned_cents >= 0))",
         "disputes_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "disputes_outcome_check: CHECK ((outcome = ANY (ARRAY['won'::text, 'lost'::text])))",
         "disputes_pkey: PRIMARY KEY (id)",
+        "disputes_reason_check: CHECK ((reason <> ''::text))",
+        "disputes_second_payment_id_fkey: FOREIGN KEY (second_payment_id) REFERENCES second_payments(payment_intent_id)",
         "disputes_status_check: CHECK ((status <> ''::text))",
-        "disputes_stripe_dispute_id_key: UNIQUE (stripe_dispute_id)"
+        "disputes_stripe_dispute_id_key: UNIQUE (stripe_dispute_id)",
+        "disputes_taken: CHECK (((taken_cents >= 0) AND (taken_cents <= amount_cents)))"
       ],
       "indexes": [
         "CREATE INDEX disputes_order ON public.disputes USING btree (order_id)",

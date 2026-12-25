@@ -183,6 +183,18 @@ export async function insertEntryGroup(
   };
 }
 
+/**
+ * A key that no posting has. The same cause can come twice, such as a dispute that is opened again
+ * after we won it. Nobody else posts for an order that the caller holds.
+ */
+export async function unusedKey(tx: postgres.TransactionSql, key: string): Promise<string> {
+  for (let nth = 1; ; nth += 1) {
+    const name = nth === 1 ? key : `${key}:${nth}`;
+    const [used] = await tx`SELECT 1 FROM ledger_entry_groups WHERE idempotency_key = ${name}`;
+    if (!used) return name;
+  }
+}
+
 /** A streamer's figures for message slots (`{{pending_total}}`, `{{sales_count}}`; plan 11.5). */
 export interface CreatorLedgerFigures {
   /** Their lines still inside the refund window (plan 5.6 Pending), net of any reversal. */

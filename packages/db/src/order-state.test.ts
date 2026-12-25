@@ -12,6 +12,7 @@ import { giveDownload } from './downloads';
 import type { SeededOrder } from './fixtures';
 import { giveFirstLicence, readTokenLicence, refreshLicence, type GivenLicence } from './licences';
 import { followOrder } from './order-state';
+import { recordSecondPayment } from './second-payments';
 import { useSales } from './test-sales';
 
 const SIGNER = 'licence-1a2b3c4d5e6f';
@@ -190,6 +191,118 @@ describe('what a buyer has of an order whose money goes back (Refund Policy 11)'
       await sales.sentBack(refund);
       expect(await follow(order)).toEqual(HAS_NONE);
       expect(await stands(order)).toEqual(['paid', 'revoked', endedAt]);
+    });
+  });
+
+  describe('while they dispute it at their bank (Refund Policy 14)', () => {
+    it('is on hold, comes back when we win, and is gone when we lose', async () => {
+      const [won, lost] = [await sales.sale(), await sales.sale()];
+      const { tokenId, refreshToken, installId } = await activate(won);
+      const works = async () => {
+        const token = await readTokenLicence(sales.app, tokenId, sales.now);
+        const next = await sales.app.begin((tx) =>
+          refreshLicence(tx, { refreshToken, installId }, SIGNER, sales.now),
+        );
+        return [token?.status, next.status];
+      };
+      const ids = [await sales.dispute(won), await sales.dispute(lost)];
+      for (const order of [won, lost]) {
+        expect(await follow(order)).toEqual({ ...HAS_NONE, change: 'disputed' });
+        expect(await follow(order)).toEqual(HAS_NONE);
+        expect(await stands(order)).toEqual(['disputed', 'suspended', null]);
+      }
+      // What the game holds is not thrown away: it works again once the bank has decided for us.
+      expect(await works()).toEqual(['suspended', 'suspended']);
+      await sales.dispute(won, { id: ids[0] ?? '', status: 'won' });
+      expect(await follow(won)).toEqual({ ...HAS_IT, change: 'restored' });
+      expect(await stands(won)).toEqual(['paid', 'active', null]);
+      expect(await works()).toEqual(['active', 'given']);
+
+      const decidedAt = sales.later(30);
+      await sales.dispute(lost, { id: ids[1] ?? '', status: 'lost' });
+      expect(await follow(lost)).toEqual({ ...HAS_NONE, change: 'dispute_lost' });
+      expect(await follow(lost)).toEqual(HAS_NONE);
+      expect(await stands(lost)).toEqual(['dispute_lost', 'revoked', decidedAt]);
+    });
+
+    it('stays as it is while the bank only asks, or when nothing came of it', async () => {
+      const order = await sales.sale();
+      const id = await sales.dispute(order, { status: 'warning_needs_response', taken: false });
+      for (const status of ['warning_needs_response', 'warning_under_review', 'warning_closed']) {
+        await sales.dispute(order, { id, status, taken: false });
+        expect(await follow(order)).toEqual(HAS_IT);
+      }
+      await sales.dispute(order, { id, status: 'prevented', taken: false });
+      expect(await follow(order)).toEqual(HAS_IT);
+      // A question that became a dispute, whose status we have not heard of yet.
+      await sales.dispute(order, { id, status: 'warning_under_review' });
+      expect(await follow(order)).toMatchObject({ change: 'disputed' });
+    });
+
+    it('is on hold too when it is about a part, or while the bank thinks again', async () => {
+      const [part, appeal] = [await sales.sale(), await sales.sale()];
+      await sales.dispute(part, { cents: 1000n });
+      expect(await follow(part)).toMatchObject({ change: 'disputed' });
+      const id = await sales.dispute(appeal, { status: 'lost' });
+      expect(await follow(appeal)).toMatchObject({ change: 'dispute_lost' });
+      await sales.dispute(appeal, { id, status: 'appeal_under_review' });
+      expect(await follow(appeal)).toEqual({ ...HAS_NONE, change: 'disputed' });
+      expect(await stands(appeal)).toEqual(['disputed', 'suspended', null]);
+    });
+
+    it('stays gone when we had given the money back ourselves', async () => {
+      const [refunded, waiting] = [await sales.sale(), await sales.sale()];
+      await sales.refund(refunded);
+      await follow(refunded);
+      const id = await sales.dispute(refunded, { taken: false });
+      expect(await follow(refunded)).toEqual(HAS_NONE);
+      await sales.dispute(refunded, { id, status: 'lost', taken: false });
+      expect(await follow(refunded)).toEqual(HAS_NONE);
+      expect(await stands(refunded)).toMatchObject(['refunded', 'revoked', expect.any(Date)]);
+
+      // The bank was faster than our refund: now it is for the bank to say.
+      const refund = await sales.refund(waiting, { status: 'pending' });
+      await follow(waiting);
+      const disputeId = await sales.dispute(waiting);
+      expect(await follow(waiting)).toMatchObject({ change: 'disputed' });
+      await sales.sentBack(refund);
+      await sales.dispute(waiting, { id: disputeId, status: 'won', taken: false });
+      expect(await follow(waiting)).toEqual({ ...HAS_IT, change: 'restored' });
+    });
+
+    it('goes back to an order of which a part was refunded', async () => {
+      const order = await sales.sale();
+      await sales.refund(order, { cents: 500n });
+      await follow(order);
+      const id = await sales.dispute(order, { cents: 2499n });
+      expect(await follow(order)).toMatchObject({ change: 'disputed' });
+      await sales.dispute(order, { id, cents: 2499n, status: 'won', taken: false });
+      expect(await follow(order)).toMatchObject({ change: 'restored' });
+      expect(await stands(order)).toEqual(['partially_refunded', 'active', null]);
+    });
+
+    it('is not given a second time to somebody who bought it again after we had lost', async () => {
+      const order = await sales.sale();
+      const id = await sales.dispute(order, { status: 'lost' });
+      await follow(order);
+      const again = await sales.sale({ buyer: { userId: order.buyerUserId } });
+      await sales.dispute(order, { id, status: 'won', taken: false });
+      expect(await follow(order)).toEqual(HAS_NONE);
+      expect(await stands(order)).toMatchObject(['dispute_lost', 'revoked', expect.any(Date)]);
+      expect(await stands(again)).toEqual(['paid', 'active', null]);
+    });
+
+    it('has nothing to do with a second payment that was disputed', async () => {
+      const order = await sales.sale();
+      const paymentIntentId = 'pi_second_disputed';
+      await sales.app.begin((tx) =>
+        recordSecondPayment(tx, {
+          ...{ orderId: order.orderId, paymentIntentId, chargeId: 'ch_second_disputed' },
+          ...{ totalCents: 2999n, taxCents: 0n, paidAt: sales.now },
+        }),
+      );
+      await sales.dispute(order, { secondPaymentId: paymentIntentId, status: 'lost' });
+      expect(await follow(order)).toEqual(HAS_IT);
     });
   });
 

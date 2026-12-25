@@ -421,6 +421,7 @@ export {
 } from './order-snapshot';
 export {
   cardFeeCents,
+  takenCents,
   PAYMENT_CURRENCY,
   usCents,
   type BalanceTransactionFacts,
