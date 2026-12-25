@@ -290,6 +290,12 @@ export default async function CreatorPage({
                 ) : null}
               </div>
             </div>
+            {actions.watching.length > 0 ? (
+              <div className={own.group}>
+                <h3 className="t-label">Watching their channel</h3>
+                <ActionButtons creatorId={creator.id} actions={actions.watching} />
+              </div>
+            ) : null}
             <div className={own.group}>
               <h3 className="t-label">Signing in</h3>
               <SignInActions

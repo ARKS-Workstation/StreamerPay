@@ -1,5 +1,6 @@
 import type postgres from 'postgres';
 
+import { AccountChangeError, changeAccount, type AccountChange } from './account-change';
 import { forgetYouTubeChannel } from './websub';
 
 /**
@@ -114,6 +115,27 @@ export async function dropAgedChannels(
     });
   }
   return dropped;
+}
+
+/**
+ * Stops watching a YouTube channel because its owner wrote to us and asked (Creator Terms 25.5,
+ * Privacy Policy 14.12): there is no switch for that at YouTube, as there is at Twitch. What we know
+ * of the channel goes with it, and its owner can prove it again.
+ */
+export function stopWatchingYouTube(
+  sql: postgres.Sql,
+  { channelId, ...change }: Omit<AccountChange, 'requestId'> & { channelId: string },
+): Promise<void> {
+  const { creatorId, now } = change;
+  return changeAccount(sql, change, 'creator.stop_watching', async (tx) => {
+    const gone = await tx`
+      DELETE FROM channels
+      WHERE creator_id = ${creatorId} AND platform = 'youtube' AND platform_channel_id = ${channelId}
+    `;
+    if (gone.count === 0) throw new AccountChangeError('no_change');
+    await forgetYouTubeChannel(tx, { channelId, now });
+    return { before: { watched: 'youtube' }, after: { watched: null }, result: undefined };
+  });
 }
 
 /** How long their dashboard says that it was dropped, unless they prove one again sooner. */

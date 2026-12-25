@@ -99,7 +99,14 @@ export async function forgetTwitchChannel(
     RETURNING creator_id AS "creatorId"
   `;
   if (!row) return false;
-  await tx`DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'twitch'`;
+  // They may have another channel, and be live there. If it was this one, the next look at Twitch's
+  // list says so.
+  await tx`
+    DELETE FROM live_status WHERE creator_id = ${row.creatorId} AND platform = 'twitch' AND NOT EXISTS (
+      SELECT FROM eventsub_subscriptions
+      WHERE creator_id = ${row.creatorId} AND type = 'stream.online' AND wanted
+    )
+  `;
   await tx`DELETE FROM streams WHERE platform = 'twitch' AND platform_channel_id = ${twitchUserId}`;
   await tx`
     UPDATE channels SET followers = NULL, followers_at = NULL
@@ -250,13 +257,14 @@ export interface ListedEventSub {
   type: EventSubType;
   twitchUserId: string | null;
   twitchId: string | null;
+  wanted: boolean;
   confirmedAt: Date | null;
 }
 
 /** The whole list, whatever the state of each. */
 export async function listEventSubs(sql: Sql): Promise<ListedEventSub[]> {
   return sql<ListedEventSub[]>`
-    SELECT id, type, twitch_user_id AS "twitchUserId", twitch_id AS "twitchId",
+    SELECT id, type, twitch_user_id AS "twitchUserId", twitch_id AS "twitchId", wanted,
            confirmed_at AS "confirmedAt"
     FROM eventsub_subscriptions ORDER BY id
   `;

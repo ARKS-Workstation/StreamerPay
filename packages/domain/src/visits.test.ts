@@ -78,6 +78,11 @@ describe('who opened a page (plan 9.3, 10.6)', () => {
       expect(isProgram(userAgent), userAgent).toBe(false);
     }
     for (const userAgent of PROGRAMS) expect(isProgram(userAgent), userAgent).toBe(true);
+    // What follows the links under a video before anybody has seen it.
+    for (const name of ['Google-Youtube-Links', 'Google-InspectionTool/1.0', 'GoogleOther']) {
+      expect(isProgram(`Mozilla/5.0 (compatible; ${name})`), name).toBe(true);
+      expect(isProgram(`${ANDROID} ${CHROMIUM} Mobile Safari/537.36 (${name})`), name).toBe(true);
+    }
     expect(isProgram(null)).toBe(true);
     expect(browserFamily('Lynx/2.9.0')).toBe('other');
     expect(browserFamily(null)).toBe('other');

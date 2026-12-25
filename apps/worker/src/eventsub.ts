@@ -11,6 +11,7 @@ import {
   type Alerter,
   type DueEventSub,
   type EventSubType,
+  type ListedEventSub,
 } from '@sp/db';
 import {
   EVENTSUB_VERSIONS,
@@ -288,16 +289,70 @@ export async function handleAuthorizationRevoke(
 /** Above this share of what Twitch allows our application, the founders are told. */
 const COST_ALERT_SHARE = 0.8;
 
+/**
+ * More streamers than this, and more than this share of all, do not disconnect us within a day
+ * without a word from Twitch, and never all of them. If it looks so, we rather read Twitch wrong,
+ * and nobody is forgotten.
+ */
+const LEAVING_AT_ONCE = { channels: 5, share: 0.1 } as const;
+
 export interface EventSubReconcile {
   /** On our list and working as far as we knew, but not at Twitch: to be made again. */
   missing: number;
   /** At Twitch for our callback, but not on our list: deleted. */
   strays: number;
+  /** Channels whose owners disconnected us without our hearing of it: watched no longer. */
+  left: number;
+}
+
+/**
+ * Forgets the channels whose owners no longer authorize us (Creator Terms 25.5). Twitch says so in
+ * a message (`handleAuthorizationRevoke`), which may be lost. What tells as well is that their
+ * subscriptions cost something from then on. Gives the channels that are watched no longer.
+ */
+async function forgetThoseWhoLeft(
+  { sql, alerter }: Pick<EventSubDeps, 'sql' | 'alerter'>,
+  rows: readonly ListedEventSub[],
+  atTwitch: ReadonlyMap<string, { cost: number }>,
+  now: Date,
+): Promise<Set<string>> {
+  const watched = new Set<string>();
+  const leaving = new Set<string>();
+  for (const { wanted, twitchUserId, twitchId } of rows) {
+    if (!wanted || !twitchUserId) continue;
+    watched.add(twitchUserId);
+    if ((atTwitch.get(twitchId ?? '')?.cost ?? 0) > 0) leaving.add(twitchUserId);
+  }
+  const { channels, share } = LEAVING_AT_ONCE;
+  const all = leaving.size > 0 && leaving.size === watched.size;
+  if (all || leaving.size > Math.max(channels, watched.size * share)) {
+    await alerter.raise({
+      key: 'eventsub_unauthorized',
+      title: 'Twitch says that many streamers do not authorize us any more',
+      detail: {
+        channels: `${leaving.size} of ${watched.size}`,
+        next: 'We go on watching all of them until somebody has looked into it.',
+      },
+    });
+    return new Set();
+  }
+  await alerter.clear('eventsub_unauthorized');
+  const justNow = new Date(now.getTime() - SIGN_IN_ECHO_MINUTES * MINUTE);
+  const left = new Set<string>();
+  for (const twitchUserId of leaving) {
+    // Their subscriptions may not have been made anew yet.
+    const signedInAt = await lastTwitchSignIn(sql, twitchUserId);
+    if (signedInAt && signedInAt > justNow) continue;
+    await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId, now }));
+    left.add(twitchUserId);
+  }
+  return left;
 }
 
 /**
  * Compares our list with Get EventSub Subscriptions (plan 10.1, daily). What Twitch no longer has,
- * or has but does not deliver, is due again at once and made by the next `eventsub-sync`.
+ * or has but does not deliver, is due again at once and made by the next `eventsub-sync`. Whoever
+ * disconnected us at Twitch is watched no longer.
  */
 export async function reconcileEventSub(
   deps: EventSubDeps,
@@ -310,11 +365,14 @@ export async function reconcileEventSub(
   const young = new Date(clock().getTime() - EVENTSUB_CONFIRM_MINUTES * MINUTE);
   const { subscriptions, cost } = await helix.subscriptions(options);
   const rows = await listEventSubs(sql);
-  const result: EventSubReconcile = { missing: 0, strays: 0 };
-
   const atTwitch = new Map(subscriptions.map((one) => [one.id, one]));
-  for (const { id, type, twitchId, confirmedAt } of rows) {
+  const left = await forgetThoseWhoLeft(deps, rows, atTwitch, clock());
+  const result: EventSubReconcile = { missing: 0, strays: 0, left: left.size };
+
+  for (const { id, type, twitchUserId, twitchId, confirmedAt } of rows) {
     if (!twitchId || !confirmedAt || confirmedAt > young) continue;
+    // The next sync ends these.
+    if (twitchUserId && left.has(twitchUserId)) continue;
     const one = atTwitch.get(twitchId);
     if (
       one?.status === 'enabled' &&

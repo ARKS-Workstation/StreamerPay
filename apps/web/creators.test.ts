@@ -9,6 +9,7 @@ import {
   markMessageSending,
   migrate,
   openQueueItem,
+  watchYouTubeChannel,
   type CreatorStanding,
   type RateLimiter,
   type TransactionalQueue,
@@ -128,8 +129,8 @@ describe('the console’s creators', () => {
   const offered = async () =>
     accountActions(await profile(), await creatorCases(app, creatorId), { now, origin: ORIGIN });
   const everything = async () => {
-    const { account, cases, emails, signIn } = await offered();
-    return [...Object.values(cases).flat(), ...account, ...emails, ...signIn];
+    const { account, cases, emails, watching, signIn } = await offered();
+    return [...Object.values(cases).flat(), ...account, ...emails, ...watching, ...signIn];
   };
   const labels = async () => (await everything()).map(({ label }) => label);
 
@@ -204,6 +205,39 @@ describe('the console’s creators', () => {
     for (const id of ['nobody', '00000000-0000-7000-8000-000000000000']) {
       expect(await change('warn', { problem: 'Say more.' }, { id })).toEqual([404, 'not_found']);
     }
+  });
+
+  it('stop watching a YouTube channel for somebody who wrote to us, and leave the rest', async () => {
+    const channelId = `UC${String(n).padStart(22, 'w')}`;
+    await db.sql`
+      INSERT INTO channels (creator_id, platform, platform_channel_id, display_name, verified_via)
+      VALUES (${creatorId}, 'youtube', ${channelId}, 'Maya Plays', 'description_code'),
+             (${creatorId}, 'twitch', ${String(9_100_000 + n)}, 'maya', 'oauth')
+    `;
+    await app.begin((tx) => watchYouTubeChannel(tx, { creatorId, channelId, now }));
+    await db.sql`
+      INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, evidence)
+      VALUES (${creatorId}, 'youtube', ${channelId}, ${`watched${n}`}, '{}')
+    `;
+    const label = 'Stop watching Maya Plays on YouTube';
+    await press(label);
+    expect((await profile()).channels.map(({ platform }) => platform)).toEqual(['twitch']);
+    expect(await db.sql`SELECT 1 FROM videos WHERE creator_id = ${creatorId}`).toHaveLength(0);
+    const [subscription] = await db.sql<{ wanted: boolean }[]>`
+      SELECT wanted FROM websub_subscriptions WHERE channel_id = ${channelId}
+    `;
+    expect(subscription?.wanted).toBe(false);
+    expect((await profile()).standing).toBe('open');
+    // Pressed in another tab as well, and never for a channel of somebody else's.
+    expect(await labels()).not.toContain(label);
+    const again = { channelId, reason: 'They wrote to us' };
+    expect(await change('stop-watching', again)).toEqual([409, 'no_change']);
+    const [logged] = await db.sql<{ said: string }[]>`
+      SELECT to_jsonb(a)::text AS said FROM audit_log a
+      WHERE entity = ${`creator:${creatorId}`} AND action = 'creator.stop_watching'
+    `;
+    expect(logged?.said).toContain('youtube');
+    expect(logged?.said).not.toContain(channelId);
   });
 
   it('take nothing that the page would not send', async () => {
@@ -851,17 +885,23 @@ describe('the dialogs of an account', () => {
     foundFraud: false,
     closure: null,
     pausedUntil: null,
+    channels: [
+      {
+        ...{ platform: 'youtube', platformChannelId: `UC${'m'.repeat(22)}`, login: null },
+        ...{ displayName: null, verifiedVia: 'description_code', verifiedAt: NOW },
+      },
+    ],
   };
   const reading = { now: NOW, origin: ORIGIN };
-  const all = ({ account, cases, emails, signIn }: ReturnType<typeof accountActions>) => [
-    ...[...account, ...Object.values(cases).flat(), ...emails, ...signIn],
+  const all = ({ account, cases, emails, watching, signIn }: ReturnType<typeof accountActions>) => [
+    ...[...account, ...Object.values(cases).flat(), ...emails, ...watching, ...signIn],
   ];
 
   it('ask for a reason where nobody is told, or where a founder has to know that it was them', () => {
     const reasons = (view: ActionView[]) =>
       view.filter(({ reason }) => reason).map(({ change }) => change);
     expect(reasons(all(accountActions(profile, [], reading)))).toEqual([
-      ...['hold-payouts', 'close-as-asked', 'pause-emails', 'sign-out'],
+      ...['hold-payouts', 'close-as-asked', 'pause-emails', 'stop-watching', 'sign-out'],
     ]);
     for (const view of all(accountActions(profile, [], reading))) {
       const notices = view.choice?.options.map(({ notice }) => notice) ?? [view.notice];

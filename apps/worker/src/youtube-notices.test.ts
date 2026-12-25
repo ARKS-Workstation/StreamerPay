@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream';
 
+import { YOUTUBE_DAILY_UNITS } from '@sp/config';
 import { migrate, storeProviderEvent, watchYouTubeChannel } from '@sp/db';
 import { createLogger } from '@sp/domain';
 import { youTubeApi, type NoticedVideo } from '@sp/integrations';
@@ -12,7 +13,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { JobContext } from './jobs';
+import type { JobContext, JobDefinition } from './jobs';
 import { youTubeNoticeJob, youTubeNoticePruneJob } from './youtube-notices';
 
 const CHANNEL = FIXTURE_YOUTUBE_CHANNEL.id;
@@ -25,6 +26,7 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
   let youTube: YouTubeStandIn;
   let now: Date;
   let waits: { eventId: string; requestId: string; seconds: number }[];
+  let job: JobDefinition<{ eventId: string }>;
   const lines: string[] = [];
   const log = createLogger(
     { level: 'debug' },
@@ -64,6 +66,14 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     now = NOW;
     waits = [];
     lines.length = 0;
+    job = youTubeNoticeJob({
+      sql,
+      youTube: youTubeApi(youTube.settings),
+      clock: () => now,
+      again: async (payload, requestId, seconds) => {
+        waits.push({ ...payload, requestId, seconds });
+      },
+    });
   });
 
   const later = (minutes: number) => {
@@ -91,18 +101,11 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     });
     return eventId;
   };
-  const run = async (eventId: string) => {
-    const job = youTubeNoticeJob({
-      sql,
-      youTube: youTubeApi(youTube.settings),
-      clock: () => now,
-      again: async (payload, requestId, seconds) => {
-        waits.push({ ...payload, requestId, seconds });
-      },
-    });
-    const context = { requestId: 'req-youtube-1', log } as unknown as JobContext;
-    await job.handler({ eventId }, context);
-  };
+  const context = { requestId: 'req-youtube-1', log } as unknown as JobContext;
+  const run = (eventId: string) => job.handler({ eventId }, context);
+  /** One run with all of these, as they come from the queue. Gives what went wrong with each. */
+  const runAll = async (events: readonly string[]) =>
+    (await job.batch?.handler(events.map((eventId) => ({ payload: { eventId }, context })))) ?? [];
   const eventOf = async (eventId: string) => {
     const [event] = await db.sql<{ payload: object; done: boolean }[]>`
       SELECT payload, processed_at IS NOT NULL AS done FROM provider_events
@@ -289,6 +292,85 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     await run('odd');
     expect(await eventOf('odd')).toEqual(HANDLED);
     expect(youTube.calls).toEqual([]);
+  });
+
+  it('asks about fifty videos with one call, so that a bulk edit costs nobody the quota', async () => {
+    const events: string[] = [];
+    for (let n = 0; n < 120; n += 1) {
+      const id = `bulk${String(n).padStart(7, '0')}`;
+      host({ title: 'NightShift, an old one' }, id);
+      events.push(await store(id));
+    }
+    if (!job.batch) throw new Error('it takes them one by one');
+    const { size, everySeconds } = job.batch;
+    for (let from = 0; from < events.length; from += size) {
+      const failures = await runAll(events.slice(from, from + size));
+      expect(failures.filter(Boolean)).toEqual([]);
+    }
+    expect(youTube.calls).toHaveLength(3);
+    expect(await videos()).toHaveLength(120);
+    expect(waits).toEqual([]);
+    // And if they come one by one all day, what is left of the quota is still most of it.
+    expect((24 * 60 * 60) / everySeconds).toBeLessThan(YOUTUBE_DAILY_UNITS / 3);
+  });
+
+  it('asks in two calls when the notices name more videos than fit in one', async () => {
+    const named = (of: string) => Array.from({ length: 30 }, (_, n) => `${of}${n}`.padEnd(11, 'x'));
+    for (const id of [...named('a'), ...named('b')]) host({}, id);
+    await runAll([await store(...named('a')), await store(...named('b'))]);
+    expect(youTube.calls.map((call) => call.split(',').length)).toEqual([50, 10]);
+    expect(await videos()).toHaveLength(60);
+  });
+
+  it('has only what YouTube does not show yet looked up again', async () => {
+    host({}, 'aaaaaaaaaa1');
+    const [fine, early] = [await store('aaaaaaaaaa1'), await store(VIDEO)];
+    const again = await store('aaaaaaaaaa1');
+    await runAll([fine, early, again]);
+    expect(youTube.calls).toEqual([`videos.list aaaaaaaaaa1,${VIDEO}`]);
+    expect(waits.map(({ eventId }) => eventId)).toEqual([early]);
+    expect(await eventOf(fine)).toEqual(HANDLED);
+    expect(await eventOf(again)).toEqual(HANDLED);
+    expect(await eventOf(early)).toMatchObject({ done: false });
+  });
+
+  it('asks once for all of them while YouTube refuses, and once when it answers again', async () => {
+    host();
+    const events = [await store(VIDEO), await store(VIDEO), await store(VIDEO)];
+    youTube.fail('quotaExceeded');
+    expect(await runAll(events)).toEqual([null, null, null]);
+    expect(waits.map(({ eventId, seconds }) => [eventId, seconds])).toEqual(
+      events.map((eventId) => [eventId, 3600]),
+    );
+    youTube.fail(503);
+    expect(await runAll(events)).toEqual(
+      events.map(() => expect.objectContaining({ name: 'YouTubeApiError' })),
+    );
+    expect(youTube.calls).toHaveLength(2);
+    await runAll(events);
+    expect(youTube.calls).toHaveLength(3);
+    for (const eventId of events) expect(await eventOf(eventId)).toEqual(HANDLED);
+  });
+
+  it('goes on with the others when one cannot be put down', async () => {
+    host({}, 'aaaaaaaaaa1');
+    host();
+    await db.sql.unsafe(`
+      CREATE FUNCTION refuse_video() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.platform_video_id = '${VIDEO}' THEN RAISE EXCEPTION 'refused by the test'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_video BEFORE INSERT ON videos FOR EACH ROW EXECUTE FUNCTION refuse_video();
+    `);
+    const [broken, fine] = [await store(VIDEO), await store('aaaaaaaaaa1')];
+    const failures = await runAll([broken, fine]);
+    expect(failures.map(String)).toEqual([expect.stringContaining('refused by the test'), 'null']);
+    expect(await eventOf(fine)).toEqual(HANDLED);
+    expect(await eventOf(broken)).toMatchObject({ done: false });
+    await db.sql`DROP TRIGGER refuse_video ON videos`;
+    await run(broken);
+    expect(await eventOf(broken)).toEqual(HANDLED);
   });
 
   it('deletes notices after three days, handled or not', async () => {

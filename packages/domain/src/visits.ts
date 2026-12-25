@@ -38,11 +38,13 @@ export function browserFamily(userAgent: string | null | undefined): BrowserFami
 
 /**
  * Programs that fetch a page nobody is looking at: the link previews of chat apps and social
- * networks, search engines, monitors. Most say "bot" or give an address to complain to. Browsers
- * inside apps are people, and so are the phones of a maker called Cubot.
+ * networks, search engines, monitors. Most say "bot" or give an address to complain to. Google's
+ * go by names such as "Google-Youtube-Links", which follows the links under a video. No browser of
+ * the last ten years calls itself "compatible". Browsers inside apps are people, and so are the
+ * phones of a maker called Cubot.
  */
 const PROGRAM =
-  /(?<!cu)bot|crawl|spider|preview|external(?:hit|agent|fetcher)|whatsapp\/|\+https?:|http.?client|headless|lighthouse|embedly|iframely|mastodon/i;
+  /^mozilla\/5\.0 \(compatible;|\bgoogle-|\bgoogleother\b|mediapartners|(?<!cu)bot|crawl|spider|preview|external(?:hit|agent|fetcher)|whatsapp\/|\+https?:|http.?client|headless|lighthouse|embedly|iframely|mastodon/i;
 
 /** Whether a program rather than a person sent this user agent; none at all is a program's. */
 export function isProgram(userAgent: string | null | undefined): boolean {

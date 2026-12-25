@@ -6,7 +6,7 @@
  *
  * - A code is the streamer's own channel name in capitals (P13), which a title may hold for its
  *   own sake. It counts where it is written as a code, next to the word for one: "code MAYA",
- *   "código: MAYA", "MAYA kodu", or `code=MAYA` in a link.
+ *   "código de creador: MAYA", "MAYA kodu", or `code=MAYA` in a link.
  * - A game goes by the names the founders gave to look for (`games.stream_names`), not by its
  *   display title, which may still be a working one as common as "Horror game".
  */
@@ -35,14 +35,16 @@ export interface StreamMatch {
   reasons: StreamReason[];
 }
 
-/** Text as it is compared: compatibility forms, accents and case set aside, single spaces. */
-const fold = (text: string): string =>
+/** Compatibility forms and accents set aside, single spaces. */
+const flat = (text: string): string =>
   text
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .normalize('NFC')
-    .toLowerCase()
     .replace(/\s+/g, ' ');
+
+/** Text as it is compared: flat, and its case set aside as well. */
+const fold = (text: string): string => flat(text).toLowerCase();
 
 /** The word for "code", or the end of a compound with it ("promocode", "Rabattcode"). */
 const CODE_WORDS = [
@@ -53,19 +55,41 @@ const CODE_WORDS = [
 /** The same where the code comes first. English "MAYA code…" may as well be another game's name. */
 const CODE_WORDS_AFTER = ['kodu', 'kodum', 'koden', 'koodi', 'コード', '코드'];
 
+/** What kind of code it is, where a language says so after the word: "code promo", "kod rabatowy". */
+const CODE_KINDS = [
+  ...['promo', 'promotion', 'promotionnel', 'créateur', 'créatrice', 'partenaire', 'réduction'],
+  ...['creator', 'streamer'],
+  ...['promocional', 'creador', 'creadora', 'criador', 'criadora', 'descuento', 'desconto'],
+  ...['creatore', 'creatrice', 'sconto', 'promozionale', 'twórcy', 'rabatowy', 'promocyjny'],
+];
+
 const any = (words: readonly string[]): string => `(?:${words.map(fold).join('|')})`;
 
+/** A colon, or something that points at what comes next, in any colour of skin. */
+const SIGN = String.raw`(?:[:=>→➡➜➤►▶👉👇]|[-=]>)[\u{fe0e}\u{fe0f}\u{1f3fb}-\u{1f3ff}]*`;
+const QUOTES = String.raw`["'“”„«»‘’「『【(\[{#*]*`;
+
 /** Between the word and the code: a space, a colon, an arrow. Not a "|", which starts afresh. */
-const GAP = String.raw`(?: ?(?:[:=>→➡]|[-=]>)? ?|-)["'“”„«»‘’「『【(\[{#*]*`;
+const GAP = `(?: ?(?:${SIGN})? ?|-)${QUOTES}`;
+/** The same after what kind of code it is, where a dash is as good as a colon. */
+const KIND = `(?: d[eio])? ${any(CODE_KINDS)} ?(?:${SIGN}|[-–—])? ?${QUOTES}`;
+/**
+ * A dash with room around it, or an emoji. That may start afresh as well, as in "Learning to code -
+ * Maya", so it takes a code in capitals, as we write ours: "code - MAYA".
+ */
+const LOOSE = String.raw` ?(?:[-–—]|(?:\p{Extended_Pictographic}[\u{fe0e}\u{fe0f}\u{200d}\u{1f3fb}-\u{1f3ff}]*){1,3}) ?`;
 
 /** Whether a text gives one of these codes (`creator_codes.code`) as a code. */
 export function givesCode(text: string, codes: readonly string[]): boolean {
   const written = fold(text);
+  const asWritten = flat(text);
   return codes.some((code) => {
     const itself = `(?<![a-z0-9_])${code.toLowerCase()}(?![a-z0-9_])`;
-    const before = `${any(CODE_WORDS)}${GAP}${itself}`;
+    const before = `${any(CODE_WORDS)}(?:${GAP}|${KIND})${itself}`;
     const after = String.raw`${itself}["'”’»」』】)\]}*]*[ -]?${any(CODE_WORDS_AFTER)}`;
-    return new RegExp(`${before}|${after}`, 'u').test(written);
+    if (new RegExp(`${before}|${after}`, 'u').test(written)) return true;
+    const loose = new RegExp(`${any(CODE_WORDS)}${LOOSE}${QUOTES}(?<code>${itself})`, 'giu');
+    return [...asWritten.matchAll(loose)].some(({ groups }) => groups?.code === code.toUpperCase());
   });
 }
 

@@ -595,6 +595,7 @@ export {
   dropAgedChannels,
   dropAgedVideos,
   refreshChannel,
+  stopWatchingYouTube,
   youTubeState,
   type AgedChannel,
   type AgedVideo,

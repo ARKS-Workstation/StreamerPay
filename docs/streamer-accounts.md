@@ -40,6 +40,12 @@ their dashboard, in words that you see before you send them, and is in the audit
   and before the code's first sale. Ask the channel for proof, as for a lost sign-in; they need an
   account of their own first, with that channel. Then move the code on the page of the streamer who
   has it. They get a new one at that moment, a T or a Y and five digits, and we tell them why.
+- **They want us to stop watching their YouTube channel** (25.5): there is no switch for it at
+  YouTube, so they write to us. Make sure that it is them, as for a lost sign-in, and press "Stop
+  watching" on their page. The channel leaves their page and their dashboard with its videos; the
+  code and the money stay. This step sends them nothing, so answer their message. They can prove the
+  channel again whenever they like. A channel on Twitch they disconnect themselves, in their settings
+  there.
 
 ## Somebody who bought a game
 

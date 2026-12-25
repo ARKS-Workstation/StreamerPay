@@ -25,6 +25,7 @@ import {
   releaseSales,
   SALES_AT_ONCE,
   signOutCreator,
+  stopWatchingYouTube,
   suspendCreator,
   takeSalesBack,
   voidReferral,
@@ -246,6 +247,11 @@ const CHANGES = {
   ),
   /** Holds their payouts while it is not clear whose their bank details are (16.10). */
   'hold-payouts': change(because, ({ sql, by }, why) => holdPayouts(sql, { ...by, ...why })),
+  /** Stops watching a YouTube channel for somebody who wrote to us (25.5). */
+  'stop-watching': change(
+    z.strictObject({ channelId: z.string().min(1).max(64), reason }),
+    ({ sql, by }, input) => stopWatchingYouTube(sql, { ...by, ...input }),
+  ),
   /** Ends every session, on every device. */
   'sign-out': change(because, ({ sql, by }, why) => signOutCreator(sql, { ...by, ...why })),
   /** Another address, or no more sign-in with the platform accounts they had (4.8). */
