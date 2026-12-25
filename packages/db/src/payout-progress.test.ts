@@ -242,6 +242,10 @@ describe('after the first payout', () => {
       WHERE period = '2027-03-01'
     `;
     expect(await progress(maya)).toMatchObject({ clearedCents: 0n, batch: null });
+    // The day is not over, and its batch is made: the next one is next month's.
+    expect(await progress(maya, new Date('2027-03-01T08:00:00Z'))).toMatchObject({
+      nextBatch: new Date('2027-04-01T00:00:00Z'),
+    });
   });
 
   it('has no batch while payouts are on hold', async () => {
@@ -262,18 +266,24 @@ describe('after the first payout', () => {
 describe('with shares in others’ sales (Creator Terms 36.18)', () => {
   const db = useMigratedDatabase();
   const { streamer, sale, progress } = world(() => db.sql);
-
-  it('tells nothing of a single recruit’s sales until a batch is prepared, and never of a day', async () => {
-    const maya = await streamer();
-    const recruit = await streamer(maya);
+  /** Somebody they invited, and whom we have checked. */
+  const recruitOf = async (inviter: SeededStreamer) => {
+    const recruit = await streamer(inviter);
     await db.sql`
       INSERT INTO referral_checks (referred_creator_id, referrer_creator_id, result, matches, actor,
         created_at)
-      VALUES (${recruit.creatorId}, ${maya.creatorId}, 'passed', '{}', 'system:test', ${daysAgo(40)})
+      VALUES (${recruit.creatorId}, ${inviter.creatorId}, 'passed', '{}', 'system:test', ${daysAgo(40)})
     `;
-    // Hers alone are $22.86 of three buyers. With two shares of $1.27 it is enough.
+    return recruit;
+  };
+
+  it('tells nothing of a single recruit’s sales until a batch is prepared, and never of a day', async () => {
+    const maya = await streamer();
+    const recruit = await recruitOf(maya);
+    // Hers alone are $22.86 of three buyers. With two shares of $1.27 it is enough. Those are 20 days
+    // old when the batch is prepared, and old enough for the next one.
     for (const at of [50, 51, 52]) await sale(maya, at);
-    for (const at of [48, 49]) await sale(recruit, at);
+    for (const at of [29, 30]) await sale(recruit, at);
     const before = await progress(maya);
     expect(before).toMatchObject({ clearedCents: 3n * HORROR, batch: null, first: { buyers: 3 } });
 
@@ -282,6 +292,20 @@ describe('with shares in others’ sales (Creator Terms 36.18)', () => {
     const after = await progress(maya);
     expect(after.clearedCents + after.pendingCents).toBe(3n * HORROR + 254n);
     expect(day(after.batch)).toBe('2027-04-01');
+
+    // Two buyers of three games each bring enough. The third buyer is one of a sale that she cannot
+    // see yet, and the bar does not give that away.
+    const alex = await streamer();
+    for (const at of [60, 61]) {
+      const { buyerUserId } = await sale(alex, at, brings(809n));
+      for (const game of ['cozy', 'szr']) {
+        await sale(alex, at, { game, buyer: { userId: buyerUserId }, feeCents: 0n });
+      }
+    }
+    await sale(await recruitOf(alex), 3);
+    const hidden = await progress(alex);
+    expect(hidden).toMatchObject({ batch: null, first: { buyers: 2 }, pendingCents: 0n });
+    expect(hidden.clearedCents).toBeGreaterThan(2500n);
 
     // Somebody whose only money is a share learns how much, and not how old that sale is.
     const quiet = await streamer();
