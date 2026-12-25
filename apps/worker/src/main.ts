@@ -70,6 +70,7 @@ import { resendEventJob } from './resend';
 import { restoreListsJob } from './restore-lists';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
+import { sharedCopiesJob } from './shared-copies';
 import { stripeJobs } from './stripe';
 import { supportWaitingJob } from './support';
 import { checkTemplates, messageTemplates } from './templates';
@@ -238,6 +239,7 @@ await registerJobs(
     supportWaitingJob({ sql, alerter, origin }),
     replyChecksJob(sql),
     accountCasesJob(sql),
+    sharedCopiesJob({ sql, alerter, origin }),
     variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),

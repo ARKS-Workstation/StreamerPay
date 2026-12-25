@@ -57,5 +57,5 @@ WHERE NOT EXISTS (SELECT 1 FROM message_variants WHERE step = 'launch');
 INSERT INTO message_variants (step, slot, subject_template, preheader_template, body_template)
 SELECT 'e3_launch', 1, E'{{game}} is out',
   E'Viewers can buy it with your code now.',
-  E'Hi,\n\n{{game}} is on sale now. Viewers who buy it with a streamer’s code pay {{code_discount}} less, and the streamer gets {{creator_share}} of each sale after sales tax and card fees.\n\nSign in with the Twitch or YouTube account you stream from, and you get your own code. You also get a copy of the game to stream, for free.\n\nThis is our last email unless you sign in or write back.'
+  E'Hi,\n\n{{game}} is on sale now. Viewers who buy it with a streamer’s code pay {{code_discount}} less, and the streamer gets {{creator_share}} of each sale after sales tax and card fees.\n\nSign in with the Twitch or YouTube account you stream from, and you get your own code. If your channel is at least a month old and active, you also get a copy of the game to stream, for free.\n\nThis is our last email unless you sign in or write back.'
 WHERE NOT EXISTS (SELECT 1 FROM message_variants WHERE step = 'e3_launch');

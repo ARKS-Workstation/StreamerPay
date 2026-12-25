@@ -1184,3 +1184,4 @@ export {
   type ToTell,
 } from './money-notices';
 export { doubtBuild, liveBuilds, type FileProblem, type LiveBuild } from './release-checks';
+export { sharedCopies, type SharedCopy } from './shared-copies';
