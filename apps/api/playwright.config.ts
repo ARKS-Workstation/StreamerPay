@@ -14,5 +14,22 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   workers: process.env.CI ? 2 : 1,
   use: { browserName: 'chromium', trace: 'off', viewport: { width: 1920, height: 1080 } },
-  projects: [{ name: 'overlay' }],
+  projects: [
+    { name: 'overlay', testIgnore: '**/*-look.e2e.ts' },
+    // Pictures rasterise the same on every machine, as the web app's do (apps/web).
+    {
+      name: 'look',
+      testMatch: '**/*-look.e2e.ts',
+      use: {
+        launchOptions: {
+          args: [
+            '--disable-skia-runtime-opts',
+            '--font-render-hinting=none',
+            '--disable-font-subpixel-positioning',
+            '--disable-lcd-text',
+          ],
+        },
+      },
+    },
+  ],
 });

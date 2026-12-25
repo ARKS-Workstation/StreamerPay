@@ -935,6 +935,7 @@ Migration `0130_overlay` (plan 9.7, T39, design 8.3; `packages/db/src/overlay.ts
 - **Never late.** An alert says that somebody "just got" a game, so nothing older than two minutes (`OVERLAY_FRESH_SECONDS`) is shown. An overlay that was offline counts what it missed.
 - **The counter.** "This stream" is since we saw them go live, or since "Reset" if that was later; between two streams, since the last one ended. "Today" is since midnight in their zone. Test alerts count nowhere. Until they choose, it counts launch sign-ups while no game is sold, and this stream after that.
 - **Launch sign-ups** are events too. `confirmNotifySignup` writes one, last in its transaction, for a sign-up that counts for the streamer.
+- **What the page does with it** is in `packages/overlay/src/page`: `watch.ts` asks, every 5 seconds after news and every 10 when nothing is new, and after 5 to 60 seconds when there was no answer; `queue.ts` shows one alert after the other; `view.ts` draws. It keeps its ticket and how far it has read in its place in the browser's history, so "Refresh" in OBS changes nothing, and in no storage. Whatever goes wrong, it shows no error. `pnpm --filter @sp/api test:ui` opens it in a browser, on an api and a database of its own.
 
 ## The founder queue
 

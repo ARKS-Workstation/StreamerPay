@@ -1,17 +1,13 @@
 export {
   cubicBezier,
-  easingCss,
   growSegment,
-  overlayAlertEnter,
-  overlayAlertExit,
   playMilestone,
   pulseOnce,
-  rollDigit,
   shake,
   SHAKE_DISTANCE,
-  type EasingName,
-  type OverlayMotion,
 } from './animate';
+export { easingCss, type EasingName } from './easing';
+export { overlayAlertEnter, overlayAlertExit, rollDigit, type OverlayMotion } from './overlay';
 export { Animated, useAnimated } from './animated';
 export {
   DEFAULT_MOTION,

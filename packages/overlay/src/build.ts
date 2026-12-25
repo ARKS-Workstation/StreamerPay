@@ -34,10 +34,52 @@ async function script(): Promise<string> {
   return outputFiles[0]?.text.trim() ?? '';
 }
 
+/** What the dark theme's tokens stand for, from the stylesheet that every page of ours has. */
+async function tokens(): Promise<ReadonlyMap<string, string>> {
+  const css = await readFile(file('../../ui/tokens.css'), 'utf8');
+  const found = new Map<string, string>();
+  for (const [, body = ''] of css.matchAll(/^:root(?:,\n\[data-theme="dark"\])? \{([^}]*)\}/gm)) {
+    for (const [, name = '', value = ''] of body.matchAll(/(--sp-[\w-]+):\s*([^;]+);/g)) {
+      found.set(name, value);
+    }
+  }
+  return found;
+}
+
+/** The Latin subsets of our two families, every weight in one file each (design 8.3). */
+const FONTS = [
+  { family: 'Familjen Grotesk', weights: '400 700', path: 'FamiljenGrotesk-latin.woff2' },
+  { family: 'JetBrains Mono', weights: '100 800', path: 'JetBrainsMono-latin.woff2' },
+];
+
+/** The fonts as part of the document: there is no second request that could fail. */
+async function fontFaces(): Promise<string> {
+  const faces = FONTS.map(async ({ family, weights, path }) => {
+    const data = await readFile(file(`../../ui/fonts/${path}`), 'base64');
+    return (
+      `@font-face{font-family:"${family}";font-weight:${weights};` +
+      `src:url(data:font/woff2;base64,${data}) format("woff2")}`
+    );
+  });
+  return (await Promise.all(faces)).join('');
+}
+
+/** The page's styles: tokens as what they stand for, and pixels as parts of the root's size. */
 async function styles(): Promise<string> {
-  const css = await readFile(file('./page/overlay.css'), 'utf8');
-  const { code } = await transform(css, { loader: 'css', minify: true, target: BROWSER });
-  return code.trim();
+  const [css, known, faces] = await Promise.all([
+    readFile(file('./page/overlay.css'), 'utf8'),
+    tokens(),
+    fontFaces(),
+  ]);
+  const plain = css
+    .replace(/var\((--sp-[\w-]+)\)/g, (_, name: string) => {
+      const value = known.get(name);
+      if (!value) throw new Error(`overlay.css names a token that there is not: ${name}`);
+      return value;
+    })
+    .replace(/(\d*\.?\d+)px/g, (_, pixels: string) => `${Number(pixels) / 16}rem`);
+  const { code } = await transform(plain, { loader: 'css', minify: true, target: BROWSER });
+  return faces + code.trim();
 }
 
 /** What a policy names an inline script or style by. */

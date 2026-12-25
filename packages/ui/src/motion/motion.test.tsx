@@ -153,7 +153,8 @@ describe('the sequenced moments (design 6.2)', () => {
   it('follows Calm alerts on the overlay, whatever the OS says', () => {
     osReduces = true;
     overlayAlertEnter(el(), el(), { calm: false });
-    expect(transforms()).toContain(`translateY(${move[4]}px)`);
+    // As a part of the overlay's root, which grows with the source.
+    expect(transforms()).toContain(`translateY(${move[4] / 16}rem)`);
     expect(transforms()).toContain('scaleY(0)');
     animateCalls.length = 0;
     overlayAlertEnter(el(), el(), { calm: true });

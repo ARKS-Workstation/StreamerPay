@@ -19,6 +19,7 @@
     "./typography.css": "./typography.css",
     "./format": "./src/format.ts",
     "./motion": "./src/motion/index.ts",
+    "./motion/overlay": "./src/motion/overlay.ts",
     "./motion.css": "./motion.css",
     "./motion-setting": "./src/motion/reduced-motion.ts",
     "./components": "./src/components/index.ts"

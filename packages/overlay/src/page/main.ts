@@ -1,4 +1,6 @@
 import type { Around } from './api';
+import { alertQueue } from './queue';
+import { createView } from './view';
 import { watch, type Kept } from './watch';
 
 /**
@@ -14,15 +16,26 @@ const around: Around = {
     return () => clearTimeout(timer);
   },
   elapsed: () => performance.now(),
+  today: () => Date.now(),
   random: Math.random,
 };
+
+const root = document.body.appendChild(document.createElement('main'));
+const view = createView(around, root);
+const queue = alertQueue(around, view);
 
 watch(around, {
   token: location.hash.slice(1) || null,
   kept: history.state as Kept | null,
   keep: (kept) => history.replaceState(kept, '', location.pathname),
   screen: {
-    arrange: () => undefined,
-    blank: () => document.body.replaceChildren(),
+    arrange: view.arrange,
+    tell: ({ code, counter, alerts }) => {
+      view.count(counter);
+      // Without a code that works there is nothing to show, nor anything to go on showing.
+      if (code === null) queue.clear();
+      else queue.add(alerts.map((alert) => ({ ...alert, code })));
+    },
+    blank: () => root.remove(),
   },
 });
