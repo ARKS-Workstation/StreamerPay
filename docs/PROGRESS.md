@@ -711,15 +711,30 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **Privacy Policy** 6.3 and 7.8 say what we note and for how long.
     - **Tests:** domain `variant-harm` (5); db `reactions` (11), `variant-harm` (10), `variants` and `founder-queue`; worker `variants` (2) and three more in `reply-classify`; web `variants`. 39 deliberate faults were all caught. In the browser, `console-messages` and `console-queue` passed (14), and so did the pictures of the messages, variant and queue pages, none of them changed.
     - That browser run was on `e27ace1`. The checklist failed there on `console-queue-reply` and `console-queue-answer` (the text box under the footer on a phone), which is what `6f688ae` repairs. After moving the commit onto `0dbe8e1` I ran type-check, lint and the unit tests again, and not the browser.
-- [ ] **M1b.37** Console: leads (§14.2)
+- [x] **M1b.37** Console: leads (§14.2)
   - Done when: the lead list and detail (status, messages, replies, funnel events), wave scheduling and the auto-reply upload sit in one console section; UI checks pass.
   - From the M1a review: the stop form is on the Leads page already. A lead's own page can offer the same with `POST /console/api/leads/stop` and the lead's address.
   - From M1b.47: a lead can be gone, a year after our last email to them, while a page about it is open.
+  - Verified:
+    - **The Leads section** has what §14.2 asks for: the CSV import, the import of old replies, waves, "Stop emails to an address", the number of leads in each status, and the list. New: a search over the list, and a page for each lead.
+    - **Search** (`findLeads`, `POST /console/api/leads/find`): by a full address in any spelling of the same mailbox, or by a part of the address, the name or the channel. It asks by POST, so no address stands in a link or a server log.
+    - **A lead's page** (`/console/leads/<id>`):
+      - its status, wave, channel, form date and the creator it became
+      - what it gets next and what holds that (`leadNextStep`: E1 on its day, E2 four days after E1, E3 with the launch; the kill switch, a paused wave or an unsettled reply)
+      - what mail still goes to each address of that person (`addressMail`)
+      - a "Stop emails" button, on the route that was there already
+      - every message both ways, 20 a page: emails with their step, their variant and what came of them, replies with their words and the founder's decision, and our answers (`personHistory`)
+      - every funnel event (`personEvents`)
+    - **A person is more than a lead.** The page also shows mail to the creator that a lead became and to their launch sign-ups, by account or by the same mailbox (`personOf`).
+    - **What strangers wrote** is shown as text only. A long message gets a box of its own that the keyboard can scroll.
+    - **Tests:** db `lead-next` (7, each beside what the sequence job would queue at that moment), `people` (8), `leads` (one more); web `lead-pages` (11); ui `product` (one more). In the worktree: type-check of the eight packages concerned, lint, stylelint and Prettier pass, and 20 unit files with 301 tests.
+    - **Browser:** `console-leads` and `console-queue` passed (17), and the pictures and checklist of the lead, leads and queue pages too. `console-lead` is a new picture; `console-leads` changed. The phone check in `console.e2e.ts` now also runs at 320px and opens a lead with a long name and address. It passed before my last changes to the styles and runs again with M1b.39.
 - [ ] **M1b.38a** Console: creators (§14.2)
   - Done when: the creator list (data table with search and tier and status filters) and the creator profile (tier, codes, channels, referral shown read-only, notes, pause and suspend through confirm dialogs, each audited) exist; e2e suspends a creator and sees the audit row; UI checks pass.
   - From M1b.42: keep the link to "Reported pages" (`/console/creators/pages`), and link to it from one creator's page (`/console/creators/pages?page=<handle>`).
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
   - From M1b.12: whatever counts a referral uses `referralCounts(sql)`.
+  - From M1b.44: `creator_closures.cause` gets the founders' reasons, and `closeCreator` closes with them. A sign-in to an account that we closed is refused already, with the right words. From M1b.37: `personOf`, `personHistory`, `personEvents`, `addressMail` and `StopEmailsButton` work for a creator's ID too.
 - [ ] **M1b.38b** Console: referral and code corrections (§12.1, T48, P13, P33)
   - Done when: on the creator profile, the referral correction form (reason required, calls `correct_referral`), void confirmation (calls `record_referral_void`, records the confirming founder) and code reassignment (calls `reassign_code`) work through destructive confirm dialogs that restate the change; a refused correction shows the function's reason; e2e for each; UI checks pass.
   - From the M1a review and M1b.29: a reassignment gives the previous holder their new code at that moment and sends the email of Creator Terms 6.8 (today they get it at their next sign-in). A referral that is corrected after the recruit's activation records nothing for the new referrer yet.
@@ -728,6 +743,7 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
   - Done when: message history per person, reply drafts waiting for a founder (`reply_drafts`, `reply_answers`, `answerStart`) and the variant approval queue sit in one section; a variant is approved only in the wording the founder read, as `approveBankAnswer` does (M1b.7); UI checks pass.
 - [ ] **M1b.40** Console command palette and shortcuts (design 7.2, 8.2)
   - Done when: `Ctrl+K` or `Cmd+K` opens a cmdk palette searching creators, leads, orders by ID, batches and sections; `/`, `j`, `k`, `Enter`, `x`, `Esc`, `?` and the `g` sequences work per design 8.2; no money, refund, suspension, switch, referral, release or overlay action has a shortcut (test); UI checks pass.
+  - From M1b.37: `findLeads` is the search for leads. M1b.39 adds `findPeople`, which finds anybody.
 - [x] **M1b.41** Dashboard: content and per-video links (§9.3, §9.4, design 7.2 content row)
   - Done when: the Content page lists detected streams and videos with link-health chips (Working, Missing, Checking, Code only) and "Copy link for this video" (tagged with its video ID); the credited-sales count is added in M2.21b; UI checks pass.
   - Verified:
@@ -756,10 +772,36 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **One source for the words**: `packages/domain/src/disclosure.ts`. The text kit on `/dashboard/tools` takes its lines from there. Tests hold section 19 of the Creator Terms to the same words, and the page to everything section 19 asks for.
     - **Links.** Creator Terms 19.7 and the text kit link to it, and `/disclosure` is out of the link check's `toCome` list (`layouts.e2e.ts`), so the footer's link is followed like every other.
     - **Tests.** `packages/domain/src/disclosure.test.ts` (4), new cases in `apps/web/legal.test.ts` (28 in all), `layouts.test.ts` and `text-kit.test.ts`. Browser, on the commit itself: `legal`, `layouts` and `dashboard` in `chromium` (50 passed), `checklist` for `disclosure` and `dashboard-tools` (2 passed). Screenshots: `disclosure-*` new, `dashboard-tools-*` changed (a new sentence, and the title), all eight looked at in both widths and themes. They come with M1b.42's commit, and so does one reworded sentence: the note above the lines is now "Where these lines say YOUR-CODE, put your own.", which keeps the placeholder on one line on a phone.
-- [ ] **M1b.44** Creator data export and account deletion (§9.4, §10.6)
+- [x] **M1b.44** Creator data export and account deletion (§9.4, §10.6)
   - Done when: Settings offers an export (JSON of profile, codes, channels, content and messages) and, in the danger zone, deletion (monitoring data deleted, EventSub and WebSub subscriptions removed, ledger kept); tests; UI checks pass.
   - From M1b.42 and M1b.27: `page_takedowns` goes when the account closes, and `sp_app` has no DELETE on it nor on `command_hits`.
   - From M1b.32: the export includes `account_notices`. From M3a.20: deleting an account needs a grant to delete the row in `badge_settings`.
+  - Verified:
+    Commit `a432fa4` (`f73fcee` on `stream/merge4`). In Settings a streamer can take their data with them and delete their account. Whoever did can come back.
+
+    - **Export.** "Your data" gives one JSON file (`exportCreator`, `packages/db/src/account-export.ts`): profile, codes, channels, content, messages with what they wrote and we answered, notices, settings, terms, invited count, commission and payouts. It leaves out what policy 22.3 names (fraud checks, IP hashes, payout details) and the founders' notes, and never has anything of a buyer.
+    - **Deletion** (`closeAccount`, `packages/db/src/closing.ts`), behind a dialog that says what stops, what stays and what is still owed. It is one transaction, so a crash half-way leaves everything as it was, and a repeat changes nothing. At once: signed out everywhere, code and page off, queued mail and everything we kept for an open account gone (table in `docs/db.md`), free copies ended, Twitch and YouTube subscriptions marked for the worker, which ends them. The ledger, orders, payouts, terms, notices, code and page name stay.
+    - **What has to wait** goes within 25 days (`CLOSED_ACCOUNT_DAYS`; we promise 30), by the `retention` job. The address stays while money is on its way (policy 20.6, 23.1).
+    - **Whoever has a game of their own, or is a founder,** can close the creator side alone and keeps the rest. A founder can close only that.
+    - **Coming back** (clauses 23.3 and 30.7 together, as agreed): a sign-in at `/join` with the same Twitch or Google account gives the same code, page name, money, boosts and invited streamers. Nothing works before "I agree". A suspension goes on.
+    - **One rule for the inviter's 5%:** `sale_referrer(streamer, at)` (migration `0102_deleting_accounts`). The ledger's own check and `referralCounts` stand on it.
+    - **Tests**, as `sp_app` with a fake clock: `close-account` 23 (among them closing at the very moment of a sign-in, a gift of games, an activation and a second closing), `account-export` 2, `closing` 9, `forgetting` 17; the whole `@sp/db` suite 1037; web `own-data` 5, `sign-in` 26 and `creator-terms`, `join`, `notices`, `legal`, `copy`; worker `retention`, `messages`, `account-mail`, `nudges`. Type-check of db, config, worker, web, api; lint of db, config, worker, web. 16 deliberate faults: 15 were caught, the 16th after I added a check.
+    - **Browser** (chromium): `own-data` 6, `settings`, `terms`, `sign-out`, `twitch-sign-in`, `google-sign-in`, `activate`, `referral` and `account-news`, 61 tests, all green (before the merge, on `0ba18f9`). Pictures (32 passed) of `dashboard-settings`, `dashboard-delete-account`, `dashboard-close-account`, `goodbye` and `join-terms-changed`, all looked at, and the checklist for them and their neighbours (8 passed).
+
+    **Everything stands on this one**: the ledger's check, `usableCodes`, `recipientState`, the sign-in and the referral rule changed. Please run the whole suite on the merged branch.
+
+    **Meeting points in the merge**
+    - `recipientState(sql, email, now, { signupId, creatorId })` instead of a bare sign-up ID.
+    - A closed creator can have no address: `creatorMail` and `users.email` may be null.
+    - Migration 0102 in the journal between 0101 and 0110.
+    - A new table with a `creator_id` that is for an open account only belongs in `WITH_THE_ACCOUNT` or `KEPT_FROM_US` (`closing.ts`), and in the table of `docs/db.md`.
+
+    **Promises that are now built** (the whole M1b.44 row can go): Creator Terms 30.3 to 30.8 and 36.30; Privacy Policy 20.6, 23.1. Creator Terms 30.5, the last payout of a closed account, stays with M2b.6 and M2b.8.
+
+    **The money stream's rules, a line each**
+    - M2.3: the order's snapshot takes `referrerCreatorId` from `sale_referrer(<streamer>, orders.created_at)`, not from a row of `referrals`, and the checkout takes codes through `usableCodes`.
+    - M2.10: the posting asks `sale_referrer(<streamer>, orders.created_at)` again, since a void or a correction may have come in between. The ledger refuses a line that says otherwise.
+    - M2.22: after a void it answers null, for every order.
 - [ ] **M1b.45** Live detection smoke test (§15 M1b exit) — BLOCKED: the Twitch developer application, a company Twitch test channel, and staging on DigitalOcean with HTTPS on port 443 (M0.33)
   - Done when: a live stream on the test channel with the code in the title is detected; on YouTube, so are an announced stream when it begins and the first upload of a channel that had none (M1b.21).
 - [ ] **M1b.46** Google `youtube.readonly` verification (§9.1) — BLOCKED: the owners submit Google's verification for `youtube.readonly` in their Google Cloud project (it needs the final domain, the published privacy policy and a demo video)
@@ -1091,6 +1133,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.3** Orders and the snapshot (§6.1 step 3, §6.2, §6.3, AT-27)
   - Done when: a buyer has at most one open order per game (reused, with its earlier Checkout Session expired); the §6.3 snapshot is written at creation and never changes; an owned game links to the library instead; 100%-discounted orders never reach Stripe and post nothing; AT-27 passes.
   - From M1b.12: the referrer that the snapshot keeps is the one of a referral that counts at that moment (`referralCounts`), not of any row in `referrals`. From M3a.21: `refundEligibility` needs the country of the tax address and `withdrawal_consent_at`. From the merge of M2.6: Stripe's client is imported from `@sp/integrations/stripe`, and `@sp/domain` checks the snapshot with zod, because no page of the site may load the contract's schemas.
+  - From M1b.44: the snapshot takes `referrerCreatorId` from `sale_referrer(<streamer>, orders.created_at)` (0102), not from a row of `referrals`, and the checkout takes codes through `usableCodes`.
 - [ ] **M2.4** Checkout summary and withdrawal consent (§6.1 step 4, design 7.3)
   - Done when: step 3 of checkout shows the summary, and buyers in the EU and UK must tick the express-consent box before paying; the consent is stored on the order and repeated in the receipt; the wording lives in `content/legal/withdrawal.md` marked DRAFT; tests; UI checks pass.
   - From M3a.21: `WITHDRAWAL_COUNTRIES` (`@sp/config`) says who sees the box.
@@ -1129,6 +1172,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M1b.12: `referralCounts(sql)` says whether a referral earns; a function that also knows an inviter whose account was closed comes with M1b.44. From M3a.20: a posted sale adds a row to `sale_events` in the same transaction, for the overlay and the badge.
 - [ ] **M2.10** Allocation posting (§5.2, §6.4, AT-01, AT-20)
   - Done when: a job reads the balance transaction's `stripe_fee` (converted at its exchange rate when needed), stores A, T, F and N on the order and posts `alloc:<order_id>` through `allocate()`; while the fee is missing it retries and the buyer keeps the game; a streamer's first credited sale records `creator.first_sale` (§11.7 S5) and shows the First sale milestone card (M1b.31); with an injected fee at the §5.4 estimate a coded purchase posts the §5.4 amounts (M2 exit, first half); AT-20 passes.
+  - From M1b.44: the posting asks `sale_referrer(<streamer>, orders.created_at)` again, since a void or a correction may have come in between. The ledger refuses a line that says otherwise.
 - [ ] **M2.11** Radar handling (§13 stolen cards, P28, T55)
   - Done when: the order stores `radar_risk_level`; for `elevated`, the buyer gets the game while commission, alert and boost eligibility are held in `hold_events` until clearing, then released automatically when no dispute or early fraud warning arrived; `radar.early_fraud_warning.created` refunds at once; tests.
 - [ ] **M2.12** Full-refund reversal (§5.5, T23, P4, AT-06, AT-15)
@@ -1173,6 +1217,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
   - From M1b.12: `referralCounts(sql)` already leaves out a referral that a founder has voided.
   - From M2.20: write what the check found to `referral_checks` (0190). The newest row of a pair counts, and without a `passed` one the shares stay Held. Only a founder passes a match.
+  - From M1b.44: after a void `sale_referrer` answers null, for every order.
 - [ ] **M2.23** Service messages for money events (§11.4, §12.7, design 10.2 Numbers)
   - Done when: the first-sale-cleared notice (with the invite ask once unlocked, and its milestone card) and "bank details needed" once money is pending (a dashboard link, never a form in the email) go out as Numbers emails through the send pipeline with ledger slots; tests; UI checks pass.
 - [ ] **M2.24** Fraud rules: refund rate, dispute rate, coupon pattern (§13, P28, T54, T55, T56)
@@ -1198,7 +1243,8 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.32** Buyer data export and account deletion (§14.1)
   - Done when: the Buyer account page of design 7.3 lets a buyer export their account, orders, entitlements, devices and support threads as JSON, and delete the account (personal fields erased, order and ledger records kept as the accountant requires); tests; UI checks pass.
   - From M1b.47: "What we hold of people" in `docs/db.md` lists every table with its period and what deletes it, and a test fails for one that is missing. The lines that name this task are its to build.
-  - From M2.7: receipts in `messages` hold the buyer's address and go with the account.
+  - From M2.7 and M1b.44: the emails about orders hold the buyer's address. `forget_player` deletes them with the account, once the order is settled (0191).
+  - From M1b.44: `closeAccount` with `scope: 'account'` works for a buyer too, and only the button is missing. There is no export for buyers yet. A checkout that is open at that moment, and a dispute won afterwards, meet a deleted account: end the open payment page as the account closes, and say what becomes of a payment that comes in all the same. A crash report's row goes with the account, its log file by the rule of its bucket (M2.41 too).
 - [ ] **M2.33** Stripe balance-transaction sync (§5.7)
   - Done when: a daily job pages balance transactions from its last cursor, stores them and matches each to an order, refund or dispute by Stripe ID; unmatched items on either side go to the founder queue; tests on paged fixtures.
 - [ ] **M2.34** Per-order checks and nightly invariants (§5.7, §3.8)
@@ -1219,7 +1265,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - From M3a.17: `play_sessions.claimed_ahead` holds single minutes too, and goes with `covered`.
   - From M2.6: `sp_app` can neither delete nor empty a row of `stripe_events`; deleting them after 90 days needs a grant or a function.
   - From M1b.47: "What we hold of people" in `docs/db.md` lists every table with its period and what deletes it, and a test fails for one that is missing. The lines that name this task are its to build.
-  - From M2.7: receipts in `messages` hold the buyer's address and go with the account.
+  - From M2.7 and M1b.44: the emails about orders hold the buyer's address. `forget_player` deletes them with the account, once the order is settled (0191).
 - [ ] **M2.39** Design consistency pass, buyer side (design 11)
   - Done when: every M2 page (price block, checkout steps, thank-you, library, refund, `/activate`, help, support, assistant) is reviewed against the design 11 checklist and its design 7.3 blueprint, with the result per page in `docs/screenshots/m2/README.md`; deviations are fixed; screenshots at both widths and in both themes are committed under `docs/screenshots/m2/`; the full Playwright suite passes against the updated baselines. The VoiceOver and NVDA pass (design 11) needs macOS and Windows machines and is listed as M2.40.
 - [ ] **M2.40** Screen-reader pass (design 11) — BLOCKED: a person with VoiceOver on macOS and iOS and NVDA on Windows (this container has no screen reader)
@@ -1268,6 +1314,7 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
 - [ ] **M2b.2** Payout details form (§7.4, T27)
   - Done when: the Payout details section of design 7.3 appears only once money is pending; legal name, country and bank details in the country's format (IBAN, US routing and account number, SWIFT fallback) are validated, sealed with AES-256-GCM under a key version and stored with `account_hmac` as a new profile version; saving runs the referral identity check (M2.22) for the creator as referrer and as recruit; nothing is ever collected by email; the section is hidden in streamer-safe mode; tests; UI checks pass.
   - From M1b.32: ask for a sign-in that is a few minutes old before new bank details are taken (`isFreshSignIn` in `@sp/domain`, `FRESH_SIGN_IN_SECONDS`), as for a new email address.
+  - From M1b.44: the dialog that closes an account should ask somebody who has money and no payout details to add them first (Creator Terms 30.5 (d)).
 - [ ] **M2b.3** Sanctions blocklist and payee screening (§7.4)
   - Done when: profiles from countries on the configured blocklist cannot be saved; payee names go through a screening interface (a list-based screener until the bank's requirement under O8 is known); tests.
 - [ ] **M2b.4** Bank-detail change protection (§7.4, P10, §13)
@@ -1422,7 +1469,6 @@ The drafts in `content/legal/` say these things about the product, and no task's
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | M1b.39 | A founder announces new Creator Terms 30 days ahead, or 90 for a lower rate, and every creator is told once by email and on the dashboard (`termsNotice` and `tellCreator`, M1b.32). A founder lifts the block of an address whose owner wrote from another one (`liftBlock`, M1b.32), within 3 days | Creator Terms 26.6, 29.2, 29.3; Privacy Policy 17.5 |
 | M1b.38a | A founder can warn (14 days to fix), suspend and close an account from the listed reasons, with the review deadlines on the case. Each is told by email and on the dashboard as it is decided (`tellCreator` with `warningNotice`, `suspensionNotice` or `closingNotice`, M1b.32). A creator who lost their sign-in, or has two accounts, is helped by hand | Creator Terms 3.7, 3.8, 4.8, 4.10, 27.5, 27.8, 27.12, 30.10 |
-| M1b.44           | Closing only the creator side keeps bought games. A closed creator's links still open our pages and earn nothing. The inviter's share ends. The email address stays until the money is settled, then goes within 30 days.                   | Creator Terms 30.3 to 30.8, 36.30; Privacy Policy 20.6, 23.1        |
 | M3a.32           | Only creator copies send chapters                                                                                                                                                                                                                                                     | Game Licence 9.3                                                    |
 | M3a.33           | The game asks before it sends a crash log                                                                                                                                                                                                                                             | Game Licence 9.3                                                    |
 | M3a.29           | An activated game keeps running past its 30 days while our servers are down                                                                                                                                                                                                           | Buyer Terms 10.7; Game Licence 5.3                                  |
@@ -1988,3 +2034,17 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - A sale that is held or was refunded does not count toward the 3 different buyers.
   - When a payout minimum is raised, what was held or reserved on that day counts as reached, in the streamer's favour.
   - The first payout ends "Reserved" once the bank confirmed it, not when the batch is approved.
+- Creator data export and account deletion (M1b.44):
+  - **Changed clauses, old and new.** - Privacy Policy 23.3, old: "We keep the ID of the Twitch or Google account you signed in with. It stops anyone from taking over a closed account and its Code. It also means that you cannot open a new Creator account with the same Twitch or Google account. Write to us if you want to come back." New: "If you are a Creator, we keep the ID of the Twitch or Google account you signed in with. It stops anyone else from taking over your closed account and its Code, and it lets you come back. If you closed the account yourself, sign in again with the same Twitch or Google account. You then get back your Code, your page name and the other records that we kept (clause 23.2). What we deleted stays deleted. If you do not press "I agree" within 90 days of coming back, the account closes again as before. If we closed your account, write to us if you want to come back." - Privacy Policy 23.2, "A Creator", what we keep: after "The terms you accepted." it now also says "Our notices about our terms or your account (clause 7.8)." - Creator Terms 30.7, old: "Closing is final. Signing in later with the same Twitch or Google account does not open a new Creator account. Write to us if you want to come back." New: "You can come back. If you closed your account yourself, sign in again with the same Twitch or Google account and press "I agree" to the terms that apply then. You get back your Code, your page name, any balance we have not paid yet and the streamers you invited. Your launch boosts go on where they stopped (clause 10.8). What we deleted stays deleted. If you do not press "I agree" within 90 days, your account closes again under this section, not under clause 1.8. If we closed your account, write to us if you want to come back."
+  - **Codes of closed accounts stop like those of suspended ones**: list price, no credit. That answers the open line of M1a.29b. Codes of paused accounts go on.
+  - **No confirmation email and no audit line.** The page after it says it is done; `creator_closures` is the record, and the audit log is for what founders and jobs do.
+  - **No fresh sign-in is asked for**, unlike for a new address: deleting should not be hard to do, and coming back undoes most of it.
+  - **A take-down goes with the account**, as the policy says (7.1), so the page of somebody who comes back is up again. The audit log still has it.
+  - A closed account counts as paused for mail that can be paused. Payout notices, answers and receipts still go out.
+  - A notice to a closed account whose address is gone is kept without an email.
+  - Whoever has another streamer's account under their address by now gets that one when they sign in; the closed one stays closed and keeps its sign-in ID. `/activate` and the change of address reopen nothing.
+  - Two sign-ins of one person with two platform accounts of the same closed account, at the very same moment, can end in one failed try. The next works.
+- Console: leads (M1b.37):
+  - The lead's page mirrors the rules of the sequence job without its locks. It says what holds now; the job decides again when the time comes.
+  - The words E1, E2 and E3 are on the page, since founders know the emails by these names.
+  - After a look at a lead's page, going back shows the whole list again and not the last search.
