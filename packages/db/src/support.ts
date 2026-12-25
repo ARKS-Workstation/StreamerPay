@@ -42,6 +42,26 @@ export interface SupportWords {
 
 const sealContext = (messageId: string) => `support:${messageId}`;
 
+/** A message's sealed words, as its row holds them. */
+export interface SealedSupportMessage {
+  id: string;
+  body_encrypted: Buffer;
+  body_key_version: number;
+}
+
+/** What a message says; null when it was changed, or sealed with a key that we no longer have. */
+export function openSupportWords(
+  sealing: Keyring,
+  { id, body_encrypted, body_key_version }: SealedSupportMessage,
+): SupportWords | null {
+  const sealed = { ciphertext: body_encrypted, keyVersion: body_key_version };
+  try {
+    return JSON.parse(open(sealing, sealed, sealContext(id)).toString('utf8')) as SupportWords;
+  } catch {
+    return null;
+  }
+}
+
 export interface SupportThread {
   id: string;
   userId: string;
@@ -112,11 +132,7 @@ export async function supportMessages(
   limit: number,
 ): Promise<{ messages: SupportMessage[]; total: number }> {
   const rows = await sql<
-    (Omit<SupportMessage, 'words'> & {
-      body_encrypted: Buffer;
-      body_key_version: number;
-      total: number;
-    })[]
+    (Omit<SupportMessage, 'words'> & SealedSupportMessage & { total: number })[]
   >`
     SELECT id, author, with_details AS "withDetails", sender_check AS "senderCheck", signature,
            created_at AS at, body_encrypted, body_key_version, count(*) OVER ()::int AS total
@@ -124,17 +140,10 @@ export async function supportMessages(
     ORDER BY created_at DESC, id DESC LIMIT ${limit}
   `;
   const messages = rows
-    .map(({ body_encrypted, body_key_version, total: _, ...message }) => {
-      let words: SupportWords | null = null;
-      try {
-        const sealed = { ciphertext: body_encrypted, keyVersion: body_key_version };
-        const json = open(sealing, sealed, sealContext(message.id)).toString('utf8');
-        words = JSON.parse(json) as SupportWords;
-      } catch {
-        // Sealed with a key that we no longer have: the rest of the conversation can still be read.
-      }
-      return { ...message, words };
-    })
+    .map(({ body_encrypted, body_key_version, total: _, ...message }) => ({
+      ...message,
+      words: openSupportWords(sealing, { id: message.id, body_encrypted, body_key_version }),
+    }))
     .reverse();
   return { messages, total: rows[0]?.total ?? 0 };
 }

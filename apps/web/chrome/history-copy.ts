@@ -8,6 +8,7 @@ import {
   RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
+  SUPPORT_TEMPLATE_ID,
   type HistoryEmail,
   type HistoryReply,
   type MessageCancelReason,
@@ -30,6 +31,7 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [EMAIL_CHANGE_TEMPLATE_ID]: 'Link to confirm a new address',
   [LINK_FIX_TEMPLATE_ID]: 'Link missing on a stream or a video',
   [RECEIPT_TEMPLATE]: 'Receipt',
+  [SUPPORT_TEMPLATE_ID]: 'Our answer from support',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

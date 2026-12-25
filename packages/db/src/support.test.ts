@@ -22,6 +22,8 @@ import {
   type QueueItem,
 } from './founder-queue';
 import type { TransactionalQueue } from './messages';
+import { personOf } from './people';
+import { personHistory } from './person-history';
 import type { EvidenceSection, LetterToSend } from './queue-kinds';
 import { storeReply, type IncomingReply } from './replies';
 import { forgetSupport } from './forgetting';
@@ -796,6 +798,39 @@ describe('buyer support (M2.28)', () => {
       const later = await mail(maya.email, `Re: (#${thread.reference})`);
       expect(later).toMatchObject({ status: 'stored', from: 'unknown' });
     });
+  });
+
+  it('is in the history of whoever wrote it, with our answer and the way to the queue', async () => {
+    const maya = await buyer();
+    const thread = await waiting(maya);
+    const email = await answer(thread);
+    const back = await mail(maya.email, `Re: (#${thread.reference})`, {}, 'Still broken.');
+    const person = await personOf(app, maya.userId);
+    if (!person) throw new Error('nobody');
+    const history = await personHistory(app, sealing, person, { limit: 10 });
+    const item = await itemOf(thread.threadId);
+    // By its time: an answer that waits stands where it was queued.
+    expect(history).toMatchObject([
+      {
+        ...{ what: 'support', id: back.status === 'support' ? back.id : '', senderCheck: 'pass' },
+        words: { subject: `Re: (#${thread.reference})`, text: 'Still broken.' },
+        item: { id: item.id, open: true },
+      },
+      {
+        ...{ what: 'email', id: email.id, state: 'waiting', templateId: SUPPORT_TEMPLATE_ID },
+        words: { text: 'Try the newest version.\n\nAda' },
+      },
+      {
+        ...{ what: 'support', topic: 'not_working', reference: thread.reference },
+        ...{ senderCheck: null, words: { subject: null, text: 'It stops at the menu.' } },
+      },
+    ]);
+    const [other] = await personHistory(app, keyring(), person, { limit: 1 });
+    expect(other).toMatchObject({ words: 'sealed' });
+    // Of somebody else there is nothing.
+    const bo = await personOf(app, (await buyer()).userId);
+    if (!bo) throw new Error('nobody');
+    expect(await personHistory(app, sealing, bo, { limit: 10 })).toEqual([]);
   });
 
   it('names each conversation by a word of its own', async () => {

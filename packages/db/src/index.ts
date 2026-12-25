@@ -835,6 +835,7 @@ export {
   type HistoryEmail,
   type HistoryEntry,
   type HistoryReply,
+  type HistorySupport,
   type PersonEvent,
 } from './person-history';
 export { attributeOrder, type Attribution, type AttributionReason } from './attribution';

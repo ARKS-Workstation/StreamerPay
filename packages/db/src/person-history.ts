@@ -1,4 +1,10 @@
-import { isUuid, type Keyring, type ReplyCategory, type SenderCheck } from '@sp/domain';
+import {
+  isUuid,
+  type Keyring,
+  type ReplyCategory,
+  type SenderCheck,
+  type SupportTopic,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { answerMail } from './answers';
@@ -6,10 +12,13 @@ import type { Person } from './people';
 import type { Reaction } from './reactions';
 import { openReplyWords, type ReplyWords, type SealedReply } from './reply-record';
 import type { MESSAGE_KINDS, MessageCancelReason } from './schema/messages';
+import { openSupportWords, type SealedSupportMessage, type SupportWords } from './support';
+import { supportMail } from './support-answers';
 
 /**
- * What went between us and somebody (plan 14.2 Leads, Messages): every email that we queued for them
- * and every reply that is known to be theirs, with the stages of the funnel that they reached.
+ * What went between us and somebody (plan 14.2 Leads, Messages): every email that we queued for
+ * them, every reply that is known to be theirs and whatever they wrote to support, with the stages
+ * of the funnel that they reached.
  */
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -56,7 +65,22 @@ export interface HistoryReply {
   item: { id: string; open: boolean } | null;
 }
 
-export type HistoryEntry = HistoryEmail | HistoryReply;
+/** What they wrote to support, on the form or by email (14.1). */
+export interface HistorySupport {
+  what: 'support';
+  id: string;
+  at: Date;
+  /** The name of the conversation, as it stands in our emails. */
+  reference: string;
+  topic: SupportTopic;
+  /** For one that came by email. */
+  senderCheck: SenderCheck | null;
+  words: SupportWords | 'sealed';
+  /** The newest item of the conversation in the founder queue. */
+  item: { id: string; open: boolean } | null;
+}
+
+export type HistoryEntry = HistoryEmail | HistoryReply | HistorySupport;
 
 /**
  * The newest `limit` of them, or those before the entry `before`, an ID from the page before it. A
@@ -76,6 +100,14 @@ export async function personHistory(
       WHERE creator_id = ${creatorId} OR lead_id = ANY (${leadIds}::uuid[])
          OR notify_signup_id = ANY (${signupIds}::uuid[])
          OR order_id IN (SELECT id FROM orders WHERE buyer_user_id = ANY (${userIds}::uuid[]))
+         OR support_message_id IN (
+              SELECT m.id FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+              WHERE t.buyer_user_id = ANY (${userIds}::uuid[])
+            )
+      UNION ALL
+      SELECT 'support', m.id, m.created_at
+      FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+      WHERE m.author = 'buyer' AND t.buyer_user_id = ANY (${userIds}::uuid[])
       UNION ALL
       SELECT 'reply', id, received_at FROM inbound_replies
       WHERE creator_id = ${creatorId} OR lead_id = ANY (${leadIds}::uuid[])
@@ -96,6 +128,7 @@ export async function personHistory(
   const entries = new Map<string, HistoryEntry>();
   for (const email of await emailsOf(sql, sealing, idsOf('email'))) entries.set(email.id, email);
   for (const reply of await repliesOf(sql, sealing, idsOf('reply'))) entries.set(reply.id, reply);
+  for (const said of await supportOf(sql, sealing, idsOf('support'))) entries.set(said.id, said);
   return rows.flatMap(({ id }) => entries.get(id) ?? []);
 }
 
@@ -112,6 +145,7 @@ async function emailsOf(
       noticeSubject: string | null;
       noticeBody: string | null;
       answered: boolean;
+      supportMessageId: string | null;
     })[]
   >`
     SELECT m.id, coalesce(m.sent_at, m.cancelled_at, m.created_at) AS at, m.recipient AS to, m.kind,
@@ -125,7 +159,8 @@ async function emailsOf(
            ARRAY(SELECT r.reaction FROM message_reactions r WHERE r.message_id = m.id
                  ORDER BY r.at, r.reaction) AS reactions,
            n.subject AS "noticeSubject", n.body AS "noticeBody",
-           EXISTS (SELECT 1 FROM reply_answers a WHERE a.message_id = m.id) AS answered
+           EXISTS (SELECT 1 FROM reply_answers a WHERE a.message_id = m.id) AS answered,
+           m.support_message_id AS "supportMessageId"
     FROM messages m
     LEFT JOIN message_variants v ON v.id = m.variant_id
     LEFT JOIN account_notices n ON n.message_id = m.id
@@ -133,12 +168,17 @@ async function emailsOf(
   `;
   return Promise.all(
     rows.map(async (row) => {
-      const { variantId, variantSubject, noticeSubject, noticeBody, answered, ...email } = row;
+      const { variantId, variantSubject, noticeSubject, noticeBody, answered, ...rest } = row;
+      const { supportMessageId, ...email } = rest;
       let words: HistoryEmail['words'] = null;
       if (noticeSubject !== null && noticeBody !== null) {
         words = { subject: noticeSubject, text: noticeBody };
-      } else if (answered) {
-        const letter = await answerMail(sql, sealing, email.id).catch(() => null);
+      } else if (answered || supportMessageId) {
+        const letter = await (
+          supportMessageId
+            ? supportMail(sql, sealing, supportMessageId)
+            : answerMail(sql, sealing, email.id)
+        ).catch(() => null);
         words = letter
           ? { subject: letter.subject, text: `${letter.text}\n\n${letter.signature}` }
           : 'sealed';
@@ -184,6 +224,34 @@ async function repliesOf(
     const item = itemId ? { id: itemId, open: itemOpen ?? false } : null;
     return { what: 'reply' as const, ...reply, words, item };
   });
+}
+
+async function supportOf(
+  sql: Sql,
+  sealing: Keyring,
+  ids: readonly string[],
+): Promise<HistorySupport[]> {
+  if (ids.length === 0) return [];
+  const rows = await sql<
+    (Omit<HistorySupport, 'what' | 'words' | 'item'> &
+      SealedSupportMessage & { itemId: string | null; itemOpen: boolean | null })[]
+  >`
+    SELECT m.id, m.created_at AS at, t.reference, t.topic, m.sender_check AS "senderCheck",
+           m.body_encrypted, m.body_key_version, q.id AS "itemId", q.status = 'open' AS "itemOpen"
+    FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+    LEFT JOIN LATERAL (
+      SELECT id, status FROM founder_queue_items
+      WHERE kind = 'support' AND subject = 'support_thread:' || t.id::text
+      ORDER BY status = 'open' DESC, created_at DESC, id DESC LIMIT 1
+    ) q ON true
+    WHERE m.id = ANY (${[...ids]}::uuid[])
+  `;
+  return rows.map(({ body_encrypted, body_key_version, itemId, itemOpen, ...said }) => ({
+    what: 'support' as const,
+    ...said,
+    words: openSupportWords(sealing, { id: said.id, body_encrypted, body_key_version }) ?? 'sealed',
+    item: itemId ? { id: itemId, open: itemOpen ?? false } : null,
+  }));
 }
 
 /** A stage of the funnel that somebody reached (11.7), or something else of theirs on record. */
