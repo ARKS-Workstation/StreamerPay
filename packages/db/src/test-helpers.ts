@@ -213,10 +213,11 @@ export async function seedPaidOrder(
   const [order] = await sql<{ id: string }[]>`
     INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, status,
       list_price_cents, discount_cents, price_cents, snapshot, tax_cents, total_cents, fee_cents,
-      n_cents, attribution, paid_at)
+      n_cents, attribution, attribution_reasons, paid_at)
     VALUES (${buyer?.id ?? ''}, ${game?.id ?? ''}, ${streamer.codeId}, 'link', 'paid', 2999, 300, 2699,
       ${sql.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)}, 0, ${totalCents}, 159,
-      ${totalCents - 159}, ${attribution}, now())
+      ${totalCents - 159}, ${attribution},
+      ${attribution === 'self_purchase' ? ['account'] : null}::text[], now())
     RETURNING id
   `;
   return { ...streamer, orderId: order?.id ?? '', publisherId: game?.publisher_id ?? '' };

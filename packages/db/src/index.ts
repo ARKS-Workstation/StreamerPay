@@ -772,6 +772,7 @@ export {
   RECEIPT_TEMPLATE,
   syncPayment,
   unpaidPages,
+  unsettledPages,
   type OrderStatus,
   type PaymentChange,
   type PaymentDeps,
@@ -808,3 +809,5 @@ export {
   type HistoryReply,
   type PersonEvent,
 } from './person-history';
+export { attributeOrder, type Attribution, type AttributionReason } from './attribution';
+export { followPayment, settleOrder, type FollowedPayment, type Settlement } from './settlement';

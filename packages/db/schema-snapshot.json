@@ -1468,10 +1468,12 @@
         "tax_country text",
         "tax_state text",
         "sync_seq int4 not null default 0",
-        "duplicate_of uuid"
+        "duplicate_of uuid",
+        "attribution_reasons _text"
       ],
       "constraints": [
         "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
+        "orders_attribution_reasons: CHECK (\nCASE\n    WHEN (NOT (attribution IS DISTINCT FROM 'self_purchase'::text)) THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) > 0) AND (attribution_reasons <@ ARRAY['account'::text, 'card'::text, 'device'::text, 'ip'::text, 'payout_name'::text]))\n    ELSE (attribution_reasons IS NULL)\nEND)",
         "orders_attribution_settled: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "orders_buyer_user_id_fkey: FOREIGN KEY (buyer_user_id) REFERENCES users(id)",
         "orders_check: CHECK ((price_cents = (list_price_cents - discount_cents)))",
@@ -2995,6 +2997,7 @@
     "sp_app UPDATE notify_signups(unsubscribed_at)",
     "sp_app UPDATE oauth_identities",
     "sp_app UPDATE orders(attribution)",
+    "sp_app UPDATE orders(attribution_reasons)",
     "sp_app UPDATE orders(card_fingerprint)",
     "sp_app UPDATE orders(checkout_attempt)",
     "sp_app UPDATE orders(device_id)",

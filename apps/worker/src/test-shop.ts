@@ -5,9 +5,9 @@ import {
   recipientState,
   storeStripeEvent,
   type Alerter,
+  type FollowedPayment,
   type Incident,
   type PaymentDeps,
-  type PaymentOutcome,
 } from '@sp/db';
 import { seedOrder, type OrderToSeed, type SeededOrder } from '@sp/db/fixtures';
 import { createLogger, generateKeyEntry, parseKeyring } from '@sp/domain';
@@ -135,7 +135,7 @@ export class Shop {
   }
 
   /** Stores an event as the api does, and runs its job. */
-  async hear(event: StandInEvent): Promise<PaymentOutcome | null> {
+  async hear(event: StandInEvent): Promise<FollowedPayment | null> {
     await storeStripeEvent(this.app, {
       eventId: event.id,
       type: event.type,
@@ -146,8 +146,8 @@ export class Shop {
   }
 
   /** Hears every event since the last time, one after another, and says what each did. */
-  async hearAll(): Promise<(PaymentOutcome | null)[]> {
-    const outcomes: (PaymentOutcome | null)[] = [];
+  async hearAll(): Promise<(FollowedPayment | null)[]> {
+    const outcomes: (FollowedPayment | null)[] = [];
     for (const event of this.news()) outcomes.push(await this.hear(event));
     return outcomes;
   }

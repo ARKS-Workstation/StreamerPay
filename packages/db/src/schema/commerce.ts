@@ -125,6 +125,13 @@ export const ORDER_STATUSES = [
   'failed',
 ] as const;
 
+/**
+ * By what an order was seen to be the streamer's own purchase (plan 13, Creator Terms 8.2 and 8.3):
+ * the same account, a card they pay with, a device or an address that opened their dashboard, or
+ * their payout name on the payment.
+ */
+export const ATTRIBUTION_REASONS = ['account', 'card', 'device', 'ip', 'payout_name'] as const;
+
 export const orders = pgTable('orders', {
   id: id(),
   buyerUserId: uuid('buyer_user_id')
@@ -173,6 +180,8 @@ export const orders = pgTable('orders', {
   attribution: text('attribution', {
     enum: ['credited', 'self_purchase', 'no_code', 'free_copy'],
   }),
+  /** Why it is the streamer's own purchase, on one that is; the streamer is not shown it (0112). */
+  attributionReasons: text('attribution_reasons', { enum: ATTRIBUTION_REASONS }).array(),
   snapshot: jsonb('snapshot').notNull(),
   /** How often Stripe's news were applied to it (0110). */
   syncSeq: integer('sync_seq').notNull().default(0),

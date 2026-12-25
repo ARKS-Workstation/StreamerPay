@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { estimatedCardFee, snapshot } from '@sp/config';
-import { newOrderSnapshot, orderSnapshotJson, type OrderSnapshot } from '@sp/domain';
+import {
+  newOrderSnapshot,
+  orderSnapshotJson,
+  type KeyedHash,
+  type OrderSnapshot,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import type { ORDER_STATUSES } from './schema/commerce';
@@ -28,6 +33,8 @@ export interface OrderToSeed {
   cardFingerprint?: string;
   /** `deviceHash` of the buyer's device. */
   deviceHash?: string;
+  /** `ipHashCandidates` of the buyer's address: under the current key, and under earlier ones. */
+  ip?: readonly KeyedHash[];
   withdrawal?: OrderSnapshot['withdrawal'];
   /** When it was placed, and paid; now unless said. */
   at?: Date;
@@ -98,6 +105,8 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
     const fee = wanted.feeCents === undefined ? estimatedCardFee(total) : wanted.feeCents;
     const attribution =
       wanted.attribution === undefined ? (code ? 'credited' : 'no_code') : wanted.attribution;
+    const reasons = attribution === 'self_purchase' ? ['account'] : null;
+    const [ip, ...earlierIps] = wanted.ip ?? [];
     const checkoutId = `cs_test_${tag}`;
     const paymentIntentId = paid ? `pi_${tag}` : null;
     const chargeId = paid ? `ch_${tag}` : null;
@@ -106,16 +115,19 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
     const [order] = await tx<{ id: string }[]>`
       INSERT INTO orders (buyer_user_id, game_id, creator_code_id, code_source, tracking_tag, status,
         list_price_cents, discount_cents, price_cents, snapshot, stripe_checkout_session_id, device_id,
-        withdrawal_consent_at, created_at,
+        ip_hmac, ip_key_version, ip_hmac_earlier, withdrawal_consent_at, created_at,
         tax_cents, total_cents, fee_cents, n_cents, stripe_payment_intent_id, stripe_charge_id,
-        stripe_balance_transaction_id, radar_risk_level, card_fingerprint, attribution, paid_at)
+        stripe_balance_transaction_id, radar_risk_level, card_fingerprint, attribution,
+        attribution_reasons, paid_at)
       VALUES (${buyerUserId}, ${game.id}, ${code?.id ?? null}, ${code ? source : 'none'},
         ${placed.trackingTag}, ${status}, ${placed.listPriceCents}, ${placed.discountCents},
         ${placed.priceCents}, ${tx.json(orderSnapshotJson(placed) as unknown as postgres.JSONValue)},
-        ${checkoutId}, ${wanted.deviceHash ?? null}, ${placed.withdrawal?.consentedAt ?? null}, ${at},
+        ${checkoutId}, ${wanted.deviceHash ?? null}, ${ip?.hash ?? null}, ${ip?.keyVersion ?? null},
+        ${earlierIps.map(({ hash }) => hash)}::text[], ${placed.withdrawal?.consentedAt ?? null}, ${at},
         ${once(tax)}, ${once(total)}, ${once(fee)}, ${once(fee === null ? null : total - tax - fee)},
         ${paymentIntentId}, ${chargeId}, ${once(fee === null ? null : `txn_${tag}`)}, ${once('normal')},
-        ${once(wanted.cardFingerprint ?? `fp${tag}`)}, ${once(attribution)}, ${once(at)})
+        ${once(wanted.cardFingerprint ?? `fp${tag}`)}, ${once(attribution)},
+        ${once(reasons)}::text[], ${once(at)})
       RETURNING id
     `;
     const orderId = order?.id ?? '';

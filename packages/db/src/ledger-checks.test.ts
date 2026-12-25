@@ -1326,7 +1326,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       ).rejects.toThrow(/attribution is fixed once its sale is posted/);
       // The self-purchase match without its reattribution leaves the commission standing.
       await expect(
-        db.sql`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`,
+        db.sql`UPDATE orders SET attribution = 'self_purchase', attribution_reasons = '{card}' WHERE id = ${f.orderId}`,
       ).rejects.toThrow(/post its reattribution in the same transaction/);
     });
 
@@ -1346,7 +1346,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       // Not to the platform instead of the publisher.
       await expect(
         db.sql.begin(async (tx) => {
-          await tx`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+          await tx`UPDATE orders SET attribution = 'self_purchase', attribution_reasons = '{card}' WHERE id = ${f.orderId}`;
           const wrong = reattribution(f, sale.entries, boost.entries);
           await insertEntryGroup(tx, {
             ...wrong,
@@ -1366,7 +1366,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
         /moves the commission to the publisher and the referral share to the platform/,
       );
       const moved = await db.sql.begin(async (tx) => {
-        await tx`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+        await tx`UPDATE orders SET attribution = 'self_purchase', attribution_reasons = '{card}' WHERE id = ${f.orderId}`;
         return insertEntryGroup(tx, reattribution(f, sale.entries, boost.entries));
       });
       expect(moved.entries.reduce((sum, e) => sum + e.amountCents, 0n)).toBe(0n);
@@ -1416,7 +1416,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       // reattribution is refused so it cannot use up the order's one reattribution.
       await expect(
         db.sql.begin(async (tx) => {
-          await tx`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+          await tx`UPDATE orders SET attribution = 'self_purchase', attribution_reasons = '{card}' WHERE id = ${f.orderId}`;
           await insertEntryGroup(tx, {
             key: `reattribution:${f.orderId}`,
             kind: 'reattribution',
@@ -1433,7 +1433,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           });
         }),
       ).rejects.toThrow(/moves a commission, referral or boost that is still there/);
-      await db.sql`UPDATE orders SET attribution = 'self_purchase' WHERE id = ${f.orderId}`;
+      await db.sql`UPDATE orders SET attribution = 'self_purchase', attribution_reasons = '{card}' WHERE id = ${f.orderId}`;
       // Winning the dispute alone would put the commission, referral and boost back.
       await expect(
         post({

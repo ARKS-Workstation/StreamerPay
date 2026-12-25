@@ -375,6 +375,22 @@ export async function unpaidPages(
 }
 
 /**
+ * The payment pages of the orders that were paid before `before` and that nobody has settled: what
+ * was to follow broke off, or cannot go on. The longest paid comes first.
+ */
+export async function unsettledPages(
+  sql: postgres.Sql,
+  before: Date,
+  limit: number,
+): Promise<{ orderId: string; checkoutId: string }[]> {
+  return sql<{ orderId: string; checkoutId: string }[]>`
+    SELECT id AS "orderId", stripe_checkout_session_id AS "checkoutId" FROM orders
+    WHERE paid_at < ${before} AND attribution IS NULL AND stripe_checkout_session_id IS NOT NULL
+    ORDER BY paid_at LIMIT ${limit}
+  `;
+}
+
+/**
  * Ends the orders that nobody can pay for any more: those that never got a payment page, because
  * something broke between the two and the buyer did not come back within a day, and those on one of
  * `unknownPages`, which Stripe does not know. How many there were.
