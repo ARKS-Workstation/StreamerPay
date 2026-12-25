@@ -377,6 +377,7 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
         '36.10',
         `no more than ${terms.referral_correction_days} days since the invited streamer signed up`,
       ],
+      ['creator', '36.21', `A person decides each match within ${review} days`],
       ['creator', '36.24', `give you ${NOTICE_DAYS.explain} days to explain`],
       [
         'creator',

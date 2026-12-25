@@ -6,6 +6,7 @@ import {
   codeMovedNotice,
   codeReceivedNotice,
   referralGivenNotice,
+  referralReleasedNotice,
   referralTakenNotice,
   referralVoidedNotice,
   type CodeMoved,
@@ -31,6 +32,8 @@ const told = [
   referralGivenNotice(),
   referralVoidedNotice({ by: 'told', origin }),
 ];
+/** All that somebody had asked for: nothing to object to, and no mistake to report. */
+const released = referralReleasedNotice({ common: ['payout name', 'device', 'internet address'] });
 
 describe('notices about a code or an invite that a founder put right', () => {
   it('a code that is somebody else’s name: why, the new one, and where to swap it (6.7, 6.8)', () => {
@@ -84,6 +87,14 @@ describe('notices about a code or an invite that a founder put right', () => {
     expect(theirs).not.toContain('we decided');
   });
 
+  it('two people after all: what we had asked, and that it holds nothing again (36.21, 36.24)', () => {
+    const { subject, body } = released;
+    expect(subject).toBe('Your referral shares are no longer on hold');
+    expect(body).toContain('have the same payout name, device and internet address.');
+    expect(body).toContain('you’re two different people');
+    expect(body).toContain('the same match won’t hold them again');
+  });
+
   it('a decision says how to object, and the rest whom to tell of a mistake', () => {
     for (const { body } of decided) {
       expect(body).toContain(`write to us at ${origin}/contact`);
@@ -96,7 +107,7 @@ describe('notices about a code or an invite that a founder put right', () => {
   });
 
   it('are plain sentences: nothing left unfilled, no link but ours, our words for an invite', () => {
-    for (const { subject, body } of [...decided, ...told]) {
+    for (const { subject, body } of [...decided, ...told, released]) {
       const text = `${subject}\n${body}`;
       expect(text).not.toMatch(/undefined|null|NaN|Invalid|\{\{|!|\n{3}|\s\s$/);
       expect(text).not.toMatch(/recruit|network|referred|level/i);

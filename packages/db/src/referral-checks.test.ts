@@ -1,0 +1,380 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { balances } from './balances';
+import type { SeededStreamer } from './fixtures';
+import { openQueueItems } from './founder-queue';
+import { QUEUE_KINDS } from './queue-kinds';
+import { checkReferral, checkReferrals, checkReferralsOf } from './referral-checks';
+import { atOnce, payOut, recordReferralVoid } from './test-helpers';
+import { useSales } from './test-sales';
+
+const DAY = 86_400_000;
+/** What a bank account, a card, a device or an address is to us: something that never repeats. */
+let made = 0;
+const hash = () => (made += 1).toString(16).padStart(64, '0');
+
+/** Whether an inviter and the streamer they invited are two people (plan 12.3, P33). */
+describe('the referral identity check', () => {
+  const sales = useSales();
+
+  let leo: SeededStreamer;
+  let maya: SeededStreamer;
+
+  /** What somebody wants to be paid to. */
+  const payTo = async (
+    { creatorId }: SeededStreamer,
+    { account = hash(), name = `Payee ${hash()}`, keyVersion = 1 } = {},
+  ) => {
+    await sales.sql`
+      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
+        account_hmac, hmac_key_version, payout_name, country, created_at)
+      SELECT ${creatorId}, coalesce(max(version), 0) + 1, ${Buffer.alloc(48, 5)}, 1, ${account},
+        ${keyVersion}, ${name}, 'SE', ${sales.now}
+      FROM payout_profiles WHERE creator_id = ${creatorId}
+    `;
+  };
+  /** Somebody opens their dashboard on a device, or from an address. */
+  const opens = async (
+    { userId }: SeededStreamer,
+    kind: 'device' | 'ip',
+    value: string,
+    { daysAgo = 0, keyVersion = 1 } = {},
+  ) => {
+    await sales.sql`
+      INSERT INTO account_sightings (user_id, kind, value_hash, key_version, seen_at)
+      VALUES (${userId}, ${kind}, ${value}, ${kind === 'ip' ? keyVersion : null},
+        ${new Date(sales.now.getTime() - daysAgo * DAY)})
+    `;
+  };
+  /** Somebody buys a game for themselves. */
+  const buys = ({ userId }: SeededStreamer, wanted: Parameters<typeof sales.paid>[0]) =>
+    sales.paid({ buyer: { userId }, ...wanted });
+
+  const check = () =>
+    sales.app.begin((tx) =>
+      checkReferral(tx, { referrerId: leo.creatorId, recruitId: maya.creatorId }, sales.now),
+    );
+  /** Every row about the two, oldest first. */
+  const rows = async () =>
+    (
+      await sales.sql<{ result: string; matches: string[]; actor: string }[]>`
+        SELECT result, matches, actor FROM referral_checks
+        WHERE referrer_creator_id = ${leo.creatorId} AND referred_creator_id = ${maya.creatorId}
+        ORDER BY created_at, id
+      `
+    ).map(({ result, matches, actor }) => [result, matches.join(' '), actor.split(':')[0]]);
+  /** What waits for the founders about these two: its kind, whom it is about, what it says. */
+  const items = async () => {
+    const about = new Map([
+      [`referral:${maya.creatorId}`, 'the two'],
+      [`creator:${leo.creatorId}`, 'the inviter'],
+      [`creator:${maya.creatorId}`, 'the invited'],
+    ]);
+    const { items: open } = await openQueueItems(sales.app, { limit: 500 });
+    return open
+      .filter(({ subject }) => about.has(subject))
+      .map(({ kind, subject, evidence, urgent }) => {
+        return [kind, about.get(subject), QUEUE_KINDS[kind].title(evidence), urgent];
+      })
+      .sort();
+  };
+  const held = async () => {
+    const { heldCents, holds } = await balances(sales.app, leo.creatorId, sales.now);
+    return [heldCents, holds.map(({ reason }) => reason)];
+  };
+
+  beforeEach(async () => {
+    leo = await sales.streamer();
+    maya = await sales.streamer(leo);
+    await sales.sale({ code: maya.code });
+    sales.later(14);
+  });
+
+  it('two people: the share is held until both have payout details, and then it is not', async () => {
+    expect(await held()).toEqual([127n, ['referral_check']]);
+    expect(await check()).toEqual({ result: 'waits', matches: [], changed: false });
+    await payTo(leo);
+    expect(await check()).toMatchObject({ result: 'waits', changed: false });
+    expect(await rows()).toEqual([]);
+    expect(await held()).toEqual([127n, ['referral_check']]);
+    await payTo(maya);
+    expect(await check()).toEqual({ result: 'passed', matches: [], changed: true });
+    expect(await held()).toEqual([0n, []]);
+    // A second look finds nothing new, writes nothing, and nobody has anything to decide.
+    sales.later(1);
+    expect(await check()).toEqual({ result: 'passed', matches: [], changed: false });
+    expect(await rows()).toEqual([['passed', '', 'system']]);
+    expect(await items()).toEqual([]);
+  });
+
+  describe('a hard match holds the share, and both accounts are flagged', () => {
+    it('AT-24 one bank account, also one that they had before', async () => {
+      const account = hash();
+      await payTo(leo, { account });
+      await payTo(leo);
+      await payTo(maya, { account });
+      expect(await check()).toEqual({ result: 'hard', matches: ['bank_account'], changed: true });
+      expect(await held()).toEqual([127n, ['referral_check']]);
+      expect(await items()).toEqual([
+        [
+          'fraud_flag',
+          'the invited',
+          expect.stringMatching(/^The same bank account as the /),
+          false,
+        ],
+        ['fraud_flag', 'the inviter', 'The same bank account as a streamer they invited', false],
+        ['identity_check', 'the two', 'Same bank account', true],
+      ]);
+    });
+
+    it('one card on their own orders, before either has payout details', async () => {
+      const cardFingerprint = `fp_${hash()}`;
+      await buys(leo, { cardFingerprint });
+      await buys(maya, { cardFingerprint, game: 'cozy' });
+      expect(await check()).toEqual({ result: 'hard', matches: ['card'], changed: true });
+      expect((await items()).map(([kind]) => kind)).toEqual([
+        ...['fraud_flag', 'fraud_flag', 'identity_check'],
+      ]);
+    });
+
+    it('but two accounts under different keys say nothing, so the share goes on waiting', async () => {
+      await payTo(leo, { keyVersion: 1 });
+      await payTo(maya, { keyVersion: 1 });
+      await payTo(maya, { keyVersion: 2 });
+      expect(await check()).toEqual({ result: 'waits', matches: [], changed: false });
+      expect(await held()).toEqual([127n, ['referral_check']]);
+      await payTo(leo, { keyVersion: 2 });
+      expect(await check()).toMatchObject({ result: 'passed' });
+    });
+
+    it('nor a card that only one of them used, or that nobody paid with', async () => {
+      const cardFingerprint = `fp_${hash()}`;
+      await buys(leo, { cardFingerprint });
+      await sales.paid({ code: maya.code, cardFingerprint });
+      await payTo(leo);
+      await payTo(maya);
+      expect(await check()).toMatchObject({ result: 'passed' });
+    });
+  });
+
+  describe('a soft match holds the share and waits for the weekly review', () => {
+    it('one payout name, however it is written', async () => {
+      await payTo(leo, { name: 'Maya Lind' });
+      await payTo(maya, { name: 'LIND, MÄYA' });
+      expect(await check()).toEqual({ result: 'soft', matches: ['payout_name'], changed: true });
+      expect(await held()).toEqual([127n, ['referral_check']]);
+      expect(await items()).toEqual([['identity_check', 'the two', 'Same payout name', false]]);
+    });
+
+    it('one device: on their dashboards, or of their own orders', async () => {
+      const [device, other] = [hash(), hash()];
+      await opens(leo, 'device', device, { daysAgo: 80 });
+      await opens(maya, 'device', other);
+      expect(await check()).toMatchObject({ result: 'waits' });
+      await buys(maya, { deviceHash: device });
+      expect(await check()).toEqual({ result: 'soft', matches: ['device'], changed: true });
+    });
+
+    it('one internet address, for 30 days, under one key', async () => {
+      const address = hash();
+      await opens(leo, 'ip', address, { daysAgo: 31 });
+      await opens(maya, 'ip', address);
+      expect(await check()).toMatchObject({ result: 'waits' });
+      await opens(leo, 'ip', address, { daysAgo: 29, keyVersion: 2 });
+      expect(await check()).toMatchObject({ result: 'waits' });
+      await buys(leo, { ip: [{ hash: address, keyVersion: 1 }] });
+      expect(await check()).toEqual({ result: 'soft', matches: ['ip'], changed: true });
+    });
+
+    it('goes on waiting when it is no longer seen, and more of it is added', async () => {
+      const address = hash();
+      await opens(leo, 'ip', address);
+      await opens(maya, 'ip', address);
+      await check();
+      sales.later(40);
+      expect(await check()).toEqual({ result: 'soft', matches: ['ip'], changed: false });
+      await payTo(leo, { name: 'Maya Lind' });
+      await payTo(maya, { name: 'Maya Lind' });
+      expect(await check()).toEqual({
+        ...{ result: 'soft', matches: ['payout_name', 'ip'], changed: true },
+      });
+      expect(await rows()).toEqual([
+        ['soft', 'ip', 'system'],
+        ['soft', 'payout_name ip', 'system'],
+      ]);
+      // One item about the two; what is known by now is read when it is opened.
+      expect(await items()).toEqual([
+        ['identity_check', 'the two', 'Same IP address within 30 days', false],
+      ]);
+      // A hard match on top of it flags both.
+      const account = hash();
+      await payTo(leo, { account });
+      await payTo(maya, { account });
+      expect(await check()).toMatchObject({
+        ...{ result: 'hard', matches: ['bank_account', 'payout_name', 'ip'], changed: true },
+      });
+      expect(await items()).toHaveLength(3);
+    });
+  });
+
+  it('what a founder accepted never holds the shares again, and something else does', async () => {
+    const [device, account] = [hash(), hash()];
+    await opens(leo, 'device', device);
+    await opens(maya, 'device', device);
+    await check();
+    await sales.sql`
+      INSERT INTO referral_checks (referrer_creator_id, referred_creator_id, result, matches, actor,
+        created_at)
+      VALUES (${leo.creatorId}, ${maya.creatorId}, 'passed', '{device}', 'founder:somebody',
+        ${sales.later(1)})
+    `;
+    expect(await held()).toEqual([0n, []]);
+    expect(await check()).toEqual({ result: 'passed', matches: [], changed: false });
+    await payTo(leo, { account });
+    await payTo(maya, { account });
+    expect(await check()).toEqual({ result: 'hard', matches: ['bank_account'], changed: true });
+    expect(await held()).toEqual([127n, ['referral_check']]);
+  });
+
+  it('a look at a clock that is behind still counts as the newest', async () => {
+    await payTo(leo);
+    await payTo(maya);
+    await check();
+    const device = hash();
+    await opens(leo, 'device', device);
+    await opens(maya, 'device', device);
+    sales.later(-1);
+    expect(await check()).toMatchObject({ result: 'soft' });
+    sales.later(1);
+    expect(await held()).toEqual([127n, ['referral_check']]);
+  });
+
+  it('several at once find the same thing once', async () => {
+    const device = hash();
+    await opens(leo, 'device', device);
+    await opens(maya, 'device', device);
+    // Until all three have come as far as they can, nobody writes anything down.
+    const found = await atOnce(sales.sql, (tx) => tx`LOCK TABLE referral_checks IN SHARE MODE`, [
+      check,
+      check,
+      check,
+    ]);
+    expect(found.map((one) => one?.changed).sort()).toEqual([false, false, true]);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it('says nothing of an invitation that was voided', async () => {
+    await payTo(leo);
+    await payTo(maya);
+    await recordReferralVoid(sales.sql, maya.creatorId);
+    expect(await check()).toBeNull();
+    expect(await rows()).toEqual([]);
+  });
+
+  describe('of everybody', () => {
+    const run = async () => {
+      const { checked, changed, failed } = await checkReferrals(sales.app, sales.now);
+      return [checked, changed, failed.length];
+    };
+    /** Settles what the tests before this one left. */
+    beforeEach(async () => {
+      await sales.sql`INSERT INTO founders (user_id) VALUES (${leo.userId})`;
+      await sales.sql`
+        INSERT INTO referral_voids (referred_creator_id, reason, confirmed_by)
+        SELECT r.referred_creator_id, 'over', ${leo.userId} FROM referrals r
+        WHERE r.referred_creator_id <> ${maya.creatorId} ON CONFLICT DO NOTHING
+      `;
+    });
+
+    it('checks whoever has a share that is not paid, and nobody without one', async () => {
+      const [sam, kim] = [await sales.streamer(leo), await sales.streamer(leo)];
+      const device = hash();
+      // Nothing is at stake between Leo and Sam yet, whatever they have in common.
+      for (const one of [leo, sam]) await opens(one, 'device', device);
+      await payTo(leo);
+      await payTo(maya);
+      expect(await run()).toEqual([1, 1, 0]);
+      expect(await rows()).toEqual([['passed', '', 'system']]);
+      // Sam sells something, and what Kim sold was refunded.
+      await sales.sale({ code: sam.code });
+      await sales.refundAll(await sales.sale({ code: kim.code }));
+      expect(await run()).toEqual([2, 1, 0]);
+      expect(await run()).toEqual([2, 0, 0]);
+    });
+
+    it('leaves out a share that was paid or is on its way to the bank', async () => {
+      const [share] = await sales.sql<{ id: string }[]>`
+        SELECT id FROM ledger_entries WHERE account_id = ${leo.creatorId} AND line = 'referral'
+      `;
+      await payOut(sales.sql, leo.creatorId, [share?.id ?? ''], {
+        to: 'exported',
+        whileIncluded: async () => {
+          expect(await run()).toEqual([1, 0, 0]);
+        },
+      });
+      expect(await run()).toEqual([0, 0, 0]);
+    });
+
+    it('goes on after one that went wrong, and says which', async () => {
+      const sam = await sales.streamer(leo);
+      await sales.sale({ code: sam.code });
+      for (const one of [leo, maya, sam]) await payTo(one);
+      await sales.sql`
+        CREATE FUNCTION fails() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'no'; END $$
+      `;
+      await sales.sql.unsafe(`
+        CREATE TRIGGER fails BEFORE INSERT ON referral_checks FOR EACH ROW
+        WHEN (NEW.referred_creator_id = '${maya.creatorId}') EXECUTE FUNCTION fails()
+      `);
+      const { checked, changed, failed } = await checkReferrals(sales.app, sales.now);
+      expect([checked, changed]).toEqual([1, 1]);
+      expect(failed).toMatchObject([{ referrerId: leo.creatorId, recruitId: maya.creatorId }]);
+      await sales.sql`DROP TRIGGER fails ON referral_checks`;
+      await sales.sql`DROP FUNCTION fails()`;
+      expect(await run()).toEqual([2, 1, 0]);
+    });
+
+    it('checks one streamer with both sides, as they save their payout details', async () => {
+      const [ada, sam] = [await sales.streamer(), await sales.streamer(maya)];
+      // Two others who could be compared as well, but have nothing to do with it.
+      const kim = await sales.streamer(ada);
+      for (const one of [sam, kim]) await sales.sale({ code: one.code });
+      for (const one of [leo, sam, ada, kim]) await payTo(one);
+      await payTo(maya);
+      await sales.app.begin((tx) => checkReferralsOf(tx, maya.creatorId, sales.now));
+      const passed = await sales.sql<{ one: string; other: string }[]>`
+        SELECT referrer_creator_id AS one, referred_creator_id AS other FROM referral_checks
+        WHERE result = 'passed' AND referred_creator_id IN ${sales.sql(
+          [maya, sam, kim].map(({ creatorId }) => creatorId),
+        )}
+      `;
+      expect(passed.map(({ one, other }) => [one, other]).sort()).toEqual(
+        [
+          [leo.creatorId, maya.creatorId],
+          [maya.creatorId, sam.creatorId],
+        ].sort(),
+      );
+    });
+
+    it('two who save one bank account at the same moment do not miss each other', async () => {
+      const account = hash();
+      const saves = (one: SeededStreamer) => () =>
+        sales.app.begin(async (tx) => {
+          await tx`
+            INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
+              account_hmac, hmac_key_version, payout_name, country)
+            VALUES (${one.creatorId}, 1, ${Buffer.alloc(48, 5)}, 1, ${account}, 1, 'Somebody Else', 'SE')
+          `;
+          await checkReferralsOf(tx, one.creatorId, sales.now);
+        });
+      await atOnce(
+        sales.sql,
+        (tx) =>
+          tx`SELECT pg_advisory_xact_lock(hashtextextended(${`referral:${maya.creatorId}`}, 0))`,
+        [saves(leo), saves(maya)],
+      );
+      expect(await rows()).toEqual([['hard', 'bank_account payout_name', 'system']]);
+    });
+  });
+});

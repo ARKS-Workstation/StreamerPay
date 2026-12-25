@@ -183,6 +183,12 @@ async function draftTotals(tx: Sql, batchId: string): Promise<DraftTotals> {
   return { ...row };
 }
 
+/** Whether this month still has no batch. */
+export async function batchIsDue(sql: Sql, now: Date): Promise<boolean> {
+  const there = await sql`SELECT 1 FROM payout_batches WHERE period = ${payoutPeriod(now)}`;
+  return there.length === 0;
+}
+
 /**
  * Prepares this month's batch, if there is none yet (plan 7.2 step 1): everybody whose cleared money
  * can be paid at `now` goes into it, with a checked bank account and nothing on hold (`payableLines`).

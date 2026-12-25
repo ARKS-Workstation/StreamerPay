@@ -1,6 +1,6 @@
 import { formatShare, terms } from '@sp/config';
 
-import { notice, objection, type Notice } from './notices';
+import { inCommon, notice, objection, type Notice } from './notices';
 
 /**
  * What we write when a founder has put right whose a code is, or who invited a streamer (Creator
@@ -87,5 +87,18 @@ export function referralVoidedNotice(voided: { by: OnePerson; origin: string }):
       : `We looked at you and a streamer you invited, and we decided that you’re one person. ${SHOWN_BY[by]}`,
     'A referral share is for inviting someone else (Creator Terms 36.19). So we keep the shares from that account that are still on hold, and its later sales pay you none. The commission that you earn with your own code isn’t affected.',
     by === 'told' ? MISTAKE : objection(origin),
+  ]);
+}
+
+/** They could explain what we had asked them about (36.24), and the shares that were held are theirs. */
+export function referralReleasedNotice({
+  common,
+}: {
+  /** What both accounts have in common: "device", "payout name". */
+  common: readonly string[];
+}): Notice<'review'> {
+  return notice('review', 'Your referral shares are no longer on hold', [
+    `We asked you why your account and that of a streamer you invited have the same ${inCommon(common)}. We looked at it, and you’re two different people.`,
+    'So the referral shares that were on hold are yours. Those whose refund window is over go out with your next payout, and the same match won’t hold them again.',
   ]);
 }

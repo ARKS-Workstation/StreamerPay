@@ -57,6 +57,7 @@ import {
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { payoutJobs } from './payouts';
 import { createBoss, stopGracefully } from './queue';
+import { followReferralsJob, identityChecksJob } from './referrals';
 import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
 import { replyDraftJob } from './reply-draft';
@@ -211,6 +212,8 @@ await registerJobs(
       ...{ sql, alerter, queue: mailQueue, origin },
       ...{ sealing: keyrings.sealing, accounts: keyrings.accountHash },
     }),
+    identityChecksJob({ sql, alerter }),
+    followReferralsJob({ sql, queue: mailQueue, origin }),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),

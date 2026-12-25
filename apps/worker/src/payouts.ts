@@ -1,6 +1,8 @@
 import {
   bankFileStore,
+  batchIsDue,
   byBankFile,
+  checkReferrals,
   createSwitchReader,
   draftPayouts,
   dropOldBankFiles,
@@ -44,7 +46,9 @@ export interface PayoutJobDeps {
 
 /**
  * Drafts the batch of the month if there is none yet. The first run on the first working day does; the
- * later ones are for a month whose batch the `payout_drafting` switch or a failure has held up.
+ * later ones are for a month whose batch the `payout_drafting` switch or a failure has held up. Whoever
+ * has a referral share to come is compared with the streamer they invited just before, and without
+ * an answer about all of them there is no batch (12.3; Creator Terms 36.21).
  */
 export const payoutDraftJob = ({
   sql,
@@ -57,7 +61,14 @@ export const payoutDraftJob = ({
     retryDelaySeconds: 1,
     handler: async (_payload, { log }) => {
       if (await createSwitchReader(sql).isPaused('payout_drafting')) return;
-      const drafted = await draftPayouts(sql, clock());
+      const now = clock();
+      if (!(await batchIsDue(sql, now))) return;
+      const { failed } = await checkReferrals(sql, now);
+      for (const { recruitId, error } of failed) {
+        log.error({ recruitId, err: error }, 'a referral check went wrong');
+      }
+      if (failed.length > 0) throw new Error('no batch without every referral check');
+      const drafted = await draftPayouts(sql, now);
       if (drafted) log.info(drafted, 'payout batch drafted');
     },
   });
