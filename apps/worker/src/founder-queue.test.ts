@@ -24,6 +24,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  accountCasesJob,
   founderDigestJob,
   queueRulesJob,
   replyChecksJob,
@@ -322,5 +323,34 @@ describe('what the founder queue does by itself (plan 14.2, P36)', () => {
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? '')).toMatchObject({ level: 30, opened: 1 });
     expect(lines.join('')).not.toContain('sam@');
+  });
+
+  it('puts cases about accounts in the queue every morning, once, before the digest', async () => {
+    const [user] = await db.sql<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES ('kim@streams.example', 'kim@streams.example')
+      RETURNING id
+    `;
+    const [creator] = await db.sql<{ id: string }[]>`
+      INSERT INTO creators (user_id, handle, status) VALUES (${user?.id ?? ''}, 'kim', 'suspended')
+      RETURNING id
+    `;
+    const at = new Date(now.getTime() - 9 * 24 * 3600 * 1000);
+    const [found] = await db.sql<{ id: string }[]>`
+      INSERT INTO account_cases (creator_id, opened_at, suspended_at, suspended_by, suspended_for,
+                                 facts, looked_at)
+      VALUES (${creator?.id ?? ''}, ${at}, ${at}, ${ada}, 'fraud', 'Orders with one card.', ${at})
+      RETURNING id
+    `;
+    const job = accountCasesJob(app, clock);
+    expect(job).toMatchObject({ name: 'account-cases', cron: '37 5 * * *' });
+    lines.length = 0;
+    await job.handler({} as never, context);
+    await job.handler({} as never, context);
+    expect(
+      await db.sql`SELECT subject, urgent FROM founder_queue_items WHERE kind = 'account_case'`,
+    ).toEqual([{ subject: `account_case:${found?.id ?? ''}`, urgent: false }]);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ level: 30, opened: 1 });
+    expect(lines.join('')).not.toMatch(/kim|card/);
   });
 });

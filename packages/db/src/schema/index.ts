@@ -3,6 +3,7 @@
  * plain SQL migrations in ../../migrations, which also hold every constraint and trigger;
  * src/schema.test.ts checks these definitions match the migrated database.
  */
+export * from './accounts';
 export * from './audit';
 export * from './commerce';
 export * from './console';

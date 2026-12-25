@@ -8,8 +8,10 @@ export const NOTICE_DAYS = {
   fix: 14,
   /** 27.2: the next payout waits after new bank details (P10). */
   bankChange: 7,
-  /** 27.12 (a): the review behind a hold or a suspension. */
+  /** 27.12 (a) and (b): the review behind a hold or a suspension, and between two words about it. */
   review: 30,
+  /** 27.12 (c): the most that a review takes, unless a law, an authority or a dispute stands in the way. */
+  reviewLimit: 180,
   /** 28.3: our answer to an objection. */
   objection: 14,
   /** 29.2: before new terms start. */

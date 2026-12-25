@@ -81,6 +81,7 @@ const PROMISED: Record<keyof typeof RETENTION_DAYS, readonly Promise[]> = {
   ],
   reviewAccounts: [['privacy', '8.8', 'we delete your email address {} later.']],
   queueItems: [['privacy', '20.8', 'stays with its evidence for {} after the decision']],
+  accountCases: [['privacy', '20.8', 'stays with its evidence for {} after the decision']],
   closedCounts: [['privacy', '20.6', 'When a Creator account closes, we keep both for {}.']],
 };
 

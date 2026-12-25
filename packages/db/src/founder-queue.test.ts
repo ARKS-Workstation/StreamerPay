@@ -107,6 +107,10 @@ const SAMPLES: { [K in FounderQueueKind]: { subject: string; evidence: QueueEvid
       until: '2027-02-26T09:00:00.000Z',
     },
   },
+  account_case: {
+    subject: `account_case:${ORDER}`,
+    evidence: { page: '@maya', waits: 'fix_over' },
+  },
   alert: {
     subject: 'alert:sending_domain',
     evidence: { summary: 'The sending domain has a new owner', facts: [] },
@@ -362,8 +366,10 @@ describe('the founder queue (plan 14.2, P36)', () => {
         const { id } = await open('reply', { subject: fresh('reply'), evidence: { topics } });
         opened.push(id);
       }
-      expect((await urgentQueueItems(app)).map((item) => item.id)).toEqual(opened.slice(0, 2));
-      expect((await urgentQueueItems(app)).map((item) => queueItemTitle(item))).toEqual([
+      // Two that were opened in one millisecond have no order of their own.
+      const urgent = await urgentQueueItems(app);
+      expect(urgent.map(({ id }) => id).sort()).toEqual(opened.slice(0, 2).sort());
+      expect(urgent.map((item) => queueItemTitle(item)).sort()).toEqual([
         'Legal reply',
         'Reply from the press',
       ]);

@@ -4,7 +4,17 @@ import { NOTICE_DAYS } from '@sp/config';
  * Notices about our terms and somebody's account (Creator Terms 26.1 (d), 34.6): each goes out by
  * email and stands on their dashboard, whatever they have turned off.
  */
-export const NOTICE_KINDS = ['terms', 'hold', 'warning', 'suspension', 'closing'] as const;
+export const NOTICE_KINDS = [
+  'terms',
+  'hold',
+  'warning',
+  'suspension',
+  'closing',
+  /** How a review goes on, or that something is settled: never bad news by itself. */
+  'review',
+  /** How they sign in was changed for them (4.8, 4.10). */
+  'sign_in',
+] as const;
 
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 

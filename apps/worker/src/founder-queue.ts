@@ -2,6 +2,7 @@ import {
   applyQueueRules,
   digestWeek,
   foundersAwaitingDigest,
+  openCaseItems,
   openReplyChecks,
   queueDigest,
   queueItemTitle,
@@ -17,7 +18,7 @@ import { defineJob } from './jobs';
 /**
  * What the founder queue does by itself (plan 14.2, P36): the rules decide what is past its
  * deadline, the founders hear at once about what cannot wait, and once a week they get a digest,
- * with a few of the replies that Claude sorted to check.
+ * with a few of the replies that Claude sorted to check and the cases about streamers' accounts.
  */
 
 /** The prefix of the incidents that tell the founders about an urgent item. */
@@ -168,5 +169,22 @@ export const replyChecksJob = (sql: postgres.Sql, clock: () => Date = () => new 
     handler: async (_payload, context) => {
       const opened = await openReplyChecks(sql, clock());
       if (opened > 0) context.log.info({ opened }, 'replies to check are in the queue');
+    },
+  });
+
+/**
+ * Daily at 05:37 UTC: puts the cases about streamers' accounts that wait for a founder into the
+ * queue (Creator Terms 27.3, 27.12), on a Monday before the digest goes out at 07:00.
+ */
+export const accountCasesJob = (sql: postgres.Sql, clock: () => Date = () => new Date()) =>
+  defineJob<Record<string, never>>({
+    name: 'account-cases',
+    cron: '37 5 * * *',
+    retryLimit: 3,
+    retryDelaySeconds: 60,
+    expireInSeconds: 60,
+    handler: async (_payload, context) => {
+      const opened = await openCaseItems(sql, clock());
+      if (opened > 0) context.log.info({ opened }, 'cases about accounts are in the queue');
     },
   });

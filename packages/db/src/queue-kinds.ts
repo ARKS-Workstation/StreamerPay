@@ -1,6 +1,7 @@
 import { REFUND_REVIEW_DAYS } from '@sp/config';
 import {
   REPLY_CATEGORIES,
+  stepDay,
   VARIANT_HARMS,
   type Keyring,
   type ReplyCategory,
@@ -11,6 +12,7 @@ import type postgres from 'postgres';
 import { z } from 'zod';
 
 import { answerEvidence, answerStart, draftState, sendAnswer } from './answers';
+import { caseForQueue, markCaseLooked } from './case-record';
 import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
 import type { TransactionalQueue } from './messages';
@@ -46,7 +48,9 @@ export type EvidenceValue =
   /** US cents. */
   | { cents: number }
   /** A moment (ISO 8601), shown in the reader's time zone. */
-  | { at: string };
+  | { at: string }
+  /** A streamer by their ID, shown as `text` with a link to their profile: in a `detail` only. */
+  | { creator: string; text: string };
 
 export interface EvidenceRow {
   label: string;
@@ -395,6 +399,48 @@ const CATEGORY_CHOICE = {
     says: SORTED_AS[category],
   })),
 };
+
+/** Why a case about a streamer's account waits for a founder, and what to do about it. */
+const CASE_WAITS = {
+  fix_over: {
+    title: 'Did they fix it?',
+    what: 'The days that our warning gave them are over. If they fixed it, settle the warning. If not, you can suspend the account.',
+  },
+  review: {
+    title: 'A review is open',
+    what: 'We look at a suspended account once a week. Finish the review as soon as you can: their payouts are on hold until then.',
+  },
+  deadline: {
+    title: 'A review has to be over soon',
+    what: 'We promised to finish a review in time. Finish it, or tell them what we are waiting for.',
+  },
+  confirmed: {
+    title: 'Did they fix it?',
+    what: 'The account is suspended, and the review is over. If the reason is gone, end the suspension.',
+  },
+  closing: {
+    title: 'An account is about to close',
+    what: 'They still have time to fix it. If they did, end the suspension, and the account stays open.',
+  },
+  closing_due: {
+    title: 'An account can be closed',
+    what: 'The day that we gave them has come. Close the account, or call it off.',
+  },
+} as const;
+
+type CaseWaits = keyof typeof CASE_WAITS;
+const caseWaits = Object.keys(CASE_WAITS) as [CaseWaits, ...CaseWaits[]];
+
+/** What the day of a case's step is called. */
+const CASE_DAYS = {
+  fix: 'They have until',
+  fix_over: 'Their time was over on',
+  review: 'The review has to be over by',
+  confirmed: 'The review was over on',
+  closing: 'It closes on',
+  closing_due: 'It could be closed from',
+  ended: 'The case ended on',
+} as const;
 
 /** What people did after emails from one wording, or from several. */
 const variantResults = z.strictObject({
@@ -958,6 +1004,47 @@ export const QUEUE_KINDS = {
               'It has been retired since. Choose “Retire this wording” to close this.',
             );
           }
+          return undefined;
+        },
+      },
+    },
+  }),
+
+  /**
+   * A case about a streamer's account (Creator Terms 27.3, 27.5, 27.12, 30.10): once a week, when a
+   * day comes that we promised, and in time before a review has to be over. What is done about it is
+   * done on their profile, which settles this.
+   */
+  account_case: queueKind({
+    label: 'Account case',
+    subjects: ['account_case', 'account_deadline'],
+    once: false,
+    evidence: z.strictObject({ page: evidenceLine(40), waits: z.enum(caseWaits) }),
+    title: ({ page, waits }) => `${CASE_WAITS[waits].title} ${page}`,
+    show: ({ waits }) => [{ heading: 'What to do', text: CASE_WAITS[waits].what }],
+    detail: async ({ sql }, id) => {
+      const found = await caseForQueue(sql, id, new Date());
+      if (!found) return [{ heading: 'The case', text: 'It ended two years ago, and is deleted.' }];
+      const { creatorId, handle, about, step } = found;
+      const day = stepDay(step);
+      const rows = [
+        { label: 'Streamer', value: { creator: creatorId, text: `@${handle}` } },
+        ...(day && step.step !== 'too_young'
+          ? [{ label: CASE_DAYS[step.step], value: { at: day.toISOString() } }]
+          : []),
+      ];
+      return [{ heading: 'The case', rows, ...(about === null ? {} : { text: about }) }];
+    },
+    urgent: ({ waits }) => waits === 'deadline',
+    decisions: {
+      looked: {
+        label: 'Mark as looked at',
+        done: 'Looked at',
+        says: () =>
+          'Nothing changes for the streamer. It comes back next week, or earlier when a day comes that we promised them.',
+        reason: 'optional',
+        apply: async ({ tx, subjectId, now }) => {
+          await markCaseLooked(tx, subjectId, now);
           return undefined;
         },
       },

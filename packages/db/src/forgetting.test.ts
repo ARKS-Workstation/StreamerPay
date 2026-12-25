@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  forgetAccountCases,
   forgetClosedCounts,
   forgetEmailNotices,
   forgetLaunchSignups,
@@ -102,10 +103,10 @@ describe('forgetting what was kept long enough', () => {
     const held = Object.entries(RETENTION_DAYS).filter(([name]) =>
       [
         ...['sightings', 'unconfirmedSignups', 'launchSignups', 'signupNetworks', 'leads'],
-        ...['replies', 'notices', 'queueItems', 'closedCounts'],
+        ...['replies', 'notices', 'queueItems', 'accountCases', 'closedCounts'],
       ].includes(name),
     );
-    expect(held).toHaveLength(9);
+    expect(held).toHaveLength(10);
     for (const [name, days] of held) {
       const [row] = await db.sql`SELECT retention_days(${name}) AS days`;
       expect([name, row?.days]).toEqual([name, days]);
@@ -124,6 +125,7 @@ describe('forgetting what was kept long enough', () => {
       [forgetReplies, RETENTION_DAYS.replies],
       [forgetEmailNotices, RETENTION_DAYS.notices],
       [forgetQueueItems, RETENTION_DAYS.queueItems],
+      [forgetAccountCases, RETENTION_DAYS.accountCases],
       [forgetClosedCounts, RETENTION_DAYS.closedCounts],
     ] as const;
     for (const [forget, days] of functions) {
@@ -141,6 +143,7 @@ describe('forgetting what was kept long enough', () => {
       ...['leads', 'messages', 'inbound_replies', 'reply_answers', 'notify_signups', 'users'],
       ...['account_sightings', 'founder_queue_items', 'email_harm', 'funnel_events', 'creators'],
       ...['visit_totals', 'creator_closures', 'terms_acceptances', 'audit_log', 'account_notices'],
+      'account_cases',
     ];
     for (const table of tables) {
       await expect(app`DELETE FROM ${app(table)}`, table).rejects.toThrow('permission denied');
@@ -441,6 +444,24 @@ describe('forgetting what was kept long enough', () => {
       'support_thread:newer',
       'support_thread:open',
     ]);
+  });
+
+  it('deletes a case about an account 24 months after it ended, and never an open one', async () => {
+    const { userId, creatorId } = await seedCreator(db.sql, 'in_a_case');
+    const add = (facts: string, endedAt: Date | null) => {
+      const suspension = { suspended_at: ago(900), suspended_by: userId, suspended_for: 'fraud' };
+      const ended = { ended_at: endedAt, outcome: endedAt ? 'lifted' : null };
+      const stored = { creator_id: creatorId, opened_at: ago(900), looked_at: ago(800), facts };
+      return app`INSERT INTO account_cases ${app({ ...stored, ...suspension, ...ended })}`;
+    };
+    await add('older', ago(731));
+    await add('old', ago(730, 1));
+    await add('newer', ago(729));
+    await add('open', null);
+    expect(await forgetAccountCases(app, old(730, 1))).toBe(1);
+    expect(await forgetAccountCases(app, old(730))).toBe(1);
+    const left = await db.sql`SELECT facts FROM account_cases ORDER BY 1`;
+    expect(left.map((row) => row.facts as string)).toEqual(['newer', 'open']);
   });
 
   it('deletes the totals and milestones of an account closed 24 months ago, once', async () => {

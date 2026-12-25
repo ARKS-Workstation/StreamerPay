@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { PageNotice, type TakenOffPage } from './dashboard-ui/page-notice';
-import { pageTakedownRoutes, reportedHandle, takenDownWords } from './lib/page-takedowns';
+import { pageTakedownRoutes, takenDownWords } from './lib/page-takedowns';
+import { reportedHandle } from './lib/reported-handle';
 
 const ORIGIN = 'https://streamerpay.example';
 const NOW = new Date('2027-01-04T09:00:00Z');

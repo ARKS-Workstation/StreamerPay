@@ -7,8 +7,6 @@ export interface PlannedSection {
   arrives: string;
   /** What founders do there (plan 14.2). */
   what: string;
-  /** A page of the section that is there already. */
-  ready?: { href: string; label: string };
 }
 
 /**
@@ -16,12 +14,6 @@ export interface PlannedSection {
  * when its page lands: its own route then takes the path, ahead of `[section]`.
  */
 export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
-  creators: {
-    label: 'Creators',
-    arrives: 'M1b.38a',
-    what: 'Profile, tier, codes, channels, referral with the correction form, notes, pause and suspend.',
-    ready: { href: '/console/creators/pages', label: 'Reported pages' },
-  },
   releases: {
     label: 'Releases',
     arrives: 'M3a.15',
