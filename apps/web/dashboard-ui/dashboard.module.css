@@ -106,7 +106,7 @@
   }
 }
 
-/* A picture of the kit, as it will look: a panel in Twitch's dark, a card over a video. */
+/* A picture of the kit with what to do with it. */
 .kitPicture {
   display: grid;
   gap: var(--sp-space-12);
@@ -114,7 +114,7 @@
   min-width: 0;
 }
 
-.kitPicture > :not(img) {
+.kitPicture > * {
   max-width: 100%;
 }
 
@@ -122,10 +122,20 @@
   width: 100%;
 }
 
-.kitPicture img {
+/* Dark as the pictures are, they lie on a lighter ground, on which their edges show in both themes. */
+.kitFrame {
+  display: block;
+  box-sizing: border-box;
+  padding: var(--sp-space-16);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+}
+
+.kitFrame img {
+  display: block;
   max-width: 100%;
   height: auto;
-  border-radius: var(--sp-radius-md);
 }
 
 /* A line for the chat bot, and what the bot answers with it. */
