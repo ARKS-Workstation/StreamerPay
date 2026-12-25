@@ -90,6 +90,7 @@ export function FormGallery({ theme }: { theme: string }) {
             </Button>
           }
         />
+        <TextField label="With a key" placeholder="A name or an address" shortcut="/" />
         <SelectField
           label="Game"
           help="Pick the game this link is for."

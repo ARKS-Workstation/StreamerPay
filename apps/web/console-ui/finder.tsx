@@ -70,6 +70,7 @@ export function Finder<Answer extends object>({
           help={help}
           autoComplete="off"
           maxLength={200}
+          shortcut="/"
           action={
             <Button type="submit" loading={busy}>
               Find

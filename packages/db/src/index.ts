@@ -1042,3 +1042,11 @@ export {
 export { refundOrder } from './refund-order';
 export { readUpTo } from './founder-queue';
 export { forgetSupport } from './forgetting';
+export { founderShortcuts, setFounderShortcuts } from './console';
+export {
+  findBatches,
+  findOrders,
+  type BatchHit,
+  type BatchStatus,
+  type OrderHit,
+} from './console-search';

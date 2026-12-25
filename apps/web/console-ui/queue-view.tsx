@@ -22,7 +22,7 @@ import {
 import { readerDateContext } from '../lib/reader';
 import shared from './console.module.css';
 import { LongText } from './long-text';
-import { QueueDecisions, QueueEmpty, QueueHeading, QueueList } from './queue';
+import { BackToList, QueueDecisions, QueueEmpty, QueueHeading, QueueList } from './queue';
 import styles from './queue.module.css';
 
 /** The most items the list shows at once; the rest move up as these are decided. */
@@ -109,9 +109,7 @@ function Detail({
     <article className={styles.detail} data-queue-item={item.id} data-picked={picked}>
       <div className={styles.header}>
         <p className={`t-body-sm ${styles.back}`}>
-          <Link href="/console/queue" className="sp-tap">
-            All items
-          </Link>
+          <BackToList />
         </p>
         <p className={`t-body-sm ${styles.meta}`}>
           {item.kind}

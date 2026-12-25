@@ -14,6 +14,7 @@ import {
   RadioGroup,
   SegmentedControl,
   SelectField,
+  ShortcutsProvider,
   Switch,
   Tabs,
   TextArea,
@@ -53,6 +54,21 @@ describe('text fields (design 7.1, 7.2)', () => {
     expect(describedBy(input)).toBe('We send your code here.');
     await user.type(input, 'maya@example.com');
     expect((input as HTMLInputElement).value).toBe('maya@example.com');
+  });
+
+  it('names the key that leads to it, and keeps one that was named for it (design 8.2)', () => {
+    render(
+      <ShortcutsProvider on started={null}>
+        <TextField label="Search" shortcut="/" />
+        <TextField label="Tag" aria-keyshortcuts="t" />
+        <TextField label="Name" />
+      </ShortcutsProvider>,
+    );
+    const keys = ['Search', 'Tag', 'Name'].map((label) =>
+      screen.getByLabelText(label).getAttribute('aria-keyshortcuts'),
+    );
+    expect(keys).toEqual(['/', 't', null]);
+    expect(document.querySelectorAll('[data-shortcut-hint]')).toHaveLength(1);
   });
 
   it('replaces the help with the error, links it and keeps what was typed', () => {

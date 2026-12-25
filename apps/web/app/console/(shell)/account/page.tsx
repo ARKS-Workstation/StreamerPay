@@ -1,5 +1,5 @@
 import { MIN_FOUNDER_PASSKEYS, RELEASE_TOKEN_HOURS } from '@sp/config';
-import { listFounderPasskeys, listFounders, liveReleaseToken } from '@sp/db';
+import { founderShortcuts, listFounderPasskeys, listFounders, liveReleaseToken } from '@sp/db';
 import { formatDate, formatTime } from '@sp/ui/format';
 import type { Metadata } from 'next';
 
@@ -7,6 +7,7 @@ import styles from '../../../../console-ui/console.module.css';
 import { AddPasskey } from '../../../../console-ui/add-passkey';
 import { OwnerTable, PasskeyTable } from '../../../../console-ui/account-tables';
 import { ReleaseToken } from '../../../../console-ui/release-token';
+import { ShortcutSetting } from '../../../../console-ui/shortcut-setting';
 import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
 import { readerDateContext } from '../../../../lib/reader';
@@ -15,8 +16,8 @@ export const metadata: Metadata = { title: 'Account · Console · StreamerPay' }
 
 /**
  * The signed-in founder's passkeys, with Add (plan 3.9 asks for two each), their release token for
- * `release-cli` (8.4), and the owners, with a recovery link for any other owner who lost theirs
- * (M0.24b). `?add` arrives from sign-in or registration while a second passkey is missing, and puts
+ * `release-cli` (8.4), whether single keys do something for them (design 8.2), and the owners, with
+ * a recovery link for any other owner who lost theirs (M0.24b). `?add` arrives from sign-in or registration while a second passkey is missing, and puts
  * the cursor in the form.
  */
 export default async function AccountPage({
@@ -26,8 +27,9 @@ export default async function AccountPage({
 }) {
   const viewer = await requireConsoleViewer();
   const sql = webSql();
-  const [passkeys, token, founders, dates, query] = await Promise.all([
+  const [passkeys, shortcuts, token, founders, dates, query] = await Promise.all([
     listFounderPasskeys(sql, viewer.founder.userId),
+    founderShortcuts(sql, viewer.founder.userId),
     liveReleaseToken(sql, viewer.founder.userId, new Date()),
     listFounders(sql),
     readerDateContext(),
@@ -75,6 +77,12 @@ export default async function AccountPage({
               : null
           }
         />
+      </section>
+      <section className={styles.section} aria-labelledby="shortcuts">
+        <h2 className="t-h3" id="shortcuts">
+          Keyboard shortcuts
+        </h2>
+        <ShortcutSetting on={shortcuts} />
       </section>
       <section className={styles.section} aria-labelledby="owners">
         <h2 className="t-h3" id="owners">

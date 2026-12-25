@@ -851,7 +851,8 @@
     "founders": {
       "columns": [
         "user_id uuid not null",
-        "added_at timestamptz not null default now()"
+        "added_at timestamptz not null default now()",
+        "shortcuts bool not null default true"
       ],
       "constraints": [
         "founders_pkey: PRIMARY KEY (user_id)",
@@ -3371,6 +3372,7 @@
     "sp_app UPDATE founder_queue_items(resolved_at)",
     "sp_app UPDATE founder_queue_items(resolved_by)",
     "sp_app UPDATE founder_queue_items(status)",
+    "sp_app UPDATE founders(shortcuts)",
     "sp_app UPDATE games(igdb_id)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(playtest_ends_at)",

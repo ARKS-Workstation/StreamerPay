@@ -521,10 +521,19 @@ button.navLink {
   color: var(--sp-text-2);
 }
 
-/* Room for the bar's buttons on the narrowest phones; the link's name still says console. */
+/* Room for the bar's four buttons on the narrowest phones, where each takes the 44px of a finger; the
+   link's name still says console. */
 @media (max-width: 399.98px) {
   .consoleName {
     display: none;
+  }
+
+  .consoleTopBar {
+    gap: var(--sp-space-8);
+  }
+
+  .consoleTopBar .topBarActions {
+    gap: 0;
   }
 }
 

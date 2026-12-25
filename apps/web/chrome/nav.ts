@@ -86,19 +86,33 @@ export const DASHBOARD_TABS = 4;
  * with Games after Releases and Metrics after Messages.
  */
 export const CONSOLE_NAV: readonly NavItem[] = [
-  { href: '/console/queue', label: 'Queue', icon: 'queue' },
-  { href: '/console/leads', label: 'Leads', icon: 'leads' },
-  { href: '/console/creators', label: 'Creators', icon: 'creators' },
-  { href: '/console/releases', label: 'Releases', icon: 'releases' },
+  { href: '/console/queue', label: 'Queue', icon: 'queue', goKey: 'q' },
+  { href: '/console/leads', label: 'Leads', icon: 'leads', goKey: 'l' },
+  { href: '/console/creators', label: 'Creators', icon: 'creators', goKey: 'c' },
+  { href: '/console/releases', label: 'Releases', icon: 'releases', goKey: 'r' },
   { href: '/console/games', label: 'Games', icon: 'games' },
-  { href: '/console/disputes', label: 'Disputes', icon: 'disputes' },
-  { href: '/console/payouts', label: 'Payouts', icon: 'money' },
+  { href: '/console/disputes', label: 'Disputes', icon: 'disputes', goKey: 'd' },
+  { href: '/console/payouts', label: 'Payouts', icon: 'money', goKey: 'p' },
   { href: '/console/reconciliation', label: 'Reconciliation', icon: 'reconciliation' },
-  { href: '/console/messages', label: 'Messages', icon: 'messages' },
+  { href: '/console/messages', label: 'Messages', icon: 'messages', goKey: 'm' },
   { href: '/console/metrics', label: 'Metrics', icon: 'metrics' },
-  { href: '/console/switches', label: 'Kill switches', icon: 'switches' },
+  { href: '/console/switches', label: 'Kill switches', icon: 'switches', goKey: 'k' },
   { href: '/console/settings', label: 'Settings', icon: 'settings' },
-  { href: '/console/audit-log', label: 'Audit log', icon: 'audit' },
+  { href: '/console/audit-log', label: 'Audit log', icon: 'audit', goKey: 'a' },
+];
+
+/**
+ * Every page of the console with an address of its own, for the command palette (design 7.2): the
+ * sections, and what is under one of them. A test compares it with the pages there are.
+ */
+export const CONSOLE_PAGES: readonly NavItem[] = [
+  ...CONSOLE_NAV,
+  { href: '/console/queue/decided', label: 'Decided items', icon: 'queue' },
+  { href: '/console/creators/pages', label: 'Reported pages', icon: 'creators' },
+  { href: '/console/games/copies', label: 'Free copies', icon: 'games' },
+  { href: '/console/messages/answers', label: 'Answer bank', icon: 'messages' },
+  { href: '/console/messages/terms', label: 'New Creator Terms', icon: 'messages' },
+  { href: '/console/account', label: 'Your account and passkeys', icon: 'settings' },
 ];
 
 /**

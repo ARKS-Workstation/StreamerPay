@@ -15,7 +15,7 @@ import { StatusBanner } from './status-banner';
 /**
  * The ops console layout (plan 14.2, design 5.2, 7.3): the environment strip outside
  * production, then a top bar across the page (the wordmark; `topBar` on the right, which holds
- * the signed-in founder from M1a.10a and the palette trigger from M1b.40), then a 220px sidebar
+ * the command palette's button and the signed-in founder), then a 220px sidebar
  * with the §14.2 sections beside fluid content with no maximum width (tables need the room).
  * Below `lg` the sections move into the top bar's menu. Compact density, and no animation beyond
  * press, hover, focus, toasts, skeletons and the loader (design 6.3).

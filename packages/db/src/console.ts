@@ -343,6 +343,22 @@ export async function listFounders(sql: Sql): Promise<FounderSummary[]> {
   }));
 }
 
+/** Whether this founder has the console's single-key shortcuts on (design 8.2). */
+export async function founderShortcuts(sql: Sql, userId: string): Promise<boolean> {
+  const [row] = await sql<{ shortcuts: boolean }[]>`
+    SELECT shortcuts FROM founders WHERE user_id = ${userId}
+  `;
+  return row?.shortcuts ?? true;
+}
+
+/**
+ * Switches them on or off for this founder. It is their own keyboard, and nobody else's business,
+ * so the audit log says nothing of it.
+ */
+export async function setFounderShortcuts(sql: Sql, userId: string, on: boolean): Promise<void> {
+  await sql`UPDATE founders SET shortcuts = ${on} WHERE user_id = ${userId}`;
+}
+
 /** A founder's passkey as the console lists it (never the key itself). */
 export interface PasskeySummary {
   id: string;

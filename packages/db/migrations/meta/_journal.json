@@ -598,6 +598,13 @@
       "breakpoints": true
     },
     {
+      "idx": 105,
+      "version": "7",
+      "when": 1798008500000,
+      "tag": "0105_founder_shortcuts",
+      "breakpoints": true
+    },
+    {
       "idx": 110,
       "version": "7",
       "when": 1798010000000,

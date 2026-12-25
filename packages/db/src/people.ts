@@ -173,7 +173,14 @@ export interface FoundPerson {
  * newest. An address finds its owner in any spelling that is the same mailbox. A creator's handle
  * and code stay when their account is closed (policy 20.4), and find them for good.
  */
-export async function findPeople(sql: Sql, typed: string, limit: number): Promise<FoundPerson[]> {
+export async function findPeople(
+  sql: Sql,
+  typed: string,
+  limit: number,
+  {
+    others = false,
+  }: { /** Only whoever is neither a creator nor a lead. */ others?: boolean } = {},
+): Promise<FoundPerson[]> {
   const words = typed.trim();
   // A handle is mostly written with an @ in front, and never holds one.
   const named = words.replace(/^@/, '');
@@ -237,6 +244,7 @@ export async function findPeople(sql: Sql, typed: string, limit: number): Promis
       SELECT id, email, created_at, deleted_at FROM users a WHERE a.email_normalized = p.address
       ORDER BY a.deleted_at DESC NULLS FIRST LIMIT 1
     ) u ON true
+    WHERE NOT ${others} OR (c.id IS NULL AND l.id IS NULL)
     ORDER BY p.exact DESC, since DESC, id DESC
     LIMIT ${limit}
   `;

@@ -12,6 +12,7 @@ import {
 } from './support/creator';
 import { E2E_PORT, withAdmin } from './support/db';
 import { signupLink } from './support/notify';
+import { press, taken } from './support/press';
 
 /** The creator's dashboard (plan 9.3, 9.4, design 7.2, 7.3). */
 
@@ -478,7 +479,8 @@ test.describe('streamer-safe mode (design 8.1)', () => {
     const other = await page.context().newPage();
     await other.goto('/dashboard/dev/private', { waitUntil: 'networkidle' });
     await expect(pending(other)).toHaveText('$43.21');
-    await toggle(page).click();
+    await taken(toggle(other));
+    await press(toggle(page));
     await expect(toggle(other)).toHaveAttribute('aria-pressed', 'true');
     expect(leaks(await other.content())).toEqual([]);
     await page.context().close();
