@@ -408,7 +408,7 @@ export {
   type TermsRule,
 } from './notices';
 export { emailChangeToken, emailChangeUrl, readEmailChangeToken } from './email-change';
-export { NEW_ADDRESS_PATH, NOTICES_PATH } from './dashboard-paths';
+export { NEW_ADDRESS_PATH, NOTICES_PATH, PAYOUT_DETAILS_PATH } from './dashboard-paths';
 export {
   newOrderSnapshot,
   orderSnapshotJson,

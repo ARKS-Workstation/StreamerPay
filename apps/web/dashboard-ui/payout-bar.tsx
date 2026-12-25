@@ -1,6 +1,7 @@
 'use client';
 
-import { ButtonLink, Icon, Money } from '@sp/ui/components';
+import { PAYOUT_DETAILS_PATH } from '@sp/domain/links';
+import { ButtonLink, Icon, Money, useStreamerSafe } from '@sp/ui/components';
 import { growSegment, pulseOnce } from '@sp/ui/motion';
 import { CirclePause } from 'lucide-react';
 import Link from 'next/link';
@@ -8,9 +9,6 @@ import { useLayoutEffect, useRef } from 'react';
 
 import type { PayoutBarView } from '../lib/money';
 import styles from './payout-bar.module.css';
-
-/** Where a creator gives their bank details (design 7.3 Payout details). */
-export const PAYOUT_DETAILS_PATH = '/dashboard/settings#payout-details';
 
 /** What this device last saw, in whole percents of what a payout takes. */
 function lastSeen(key: string): { cleared: number; total: number } | null {
@@ -37,12 +35,13 @@ function remember(key: string, { cleared, total }: { cleared: number; total: num
  * back. Streamer-safe mode hides the amounts and nothing else (8.1).
  */
 export function PayoutBar({
-  bar: { label, facts, cleared, total, cents, held, addBankDetails },
+  bar: { label, facts, cleared, total, cents, held, bankDetails },
   handle,
 }: {
   bar: PayoutBarView;
   handle: string;
 }) {
+  const { on: safe } = useStreamerSafe();
   const clearedPart = useRef<SVGRectElement>(null);
   const totalPart = useRef<SVGRectElement>(null);
   const mark = useRef<SVGRectElement>(null);
@@ -132,11 +131,14 @@ export function PayoutBar({
           </span>
         </p>
       ) : null}
-      {addBankDetails ? (
-        <div>
-          <ButtonLink href={PAYOUT_DETAILS_PATH} variant="primary">
-            Add bank details
-          </ButtonLink>
+      {bankDetails === 'add' || (bankDetails === 'check' && !safe) ? (
+        <div className={styles.bank}>
+          {bankDetails === 'check' ? <p className="t-body">Your bank sent a payout back.</p> : null}
+          <div>
+            <ButtonLink href={PAYOUT_DETAILS_PATH} variant="primary">
+              {bankDetails === 'check' ? 'Check your bank details' : 'Add bank details'}
+            </ButtonLink>
+          </div>
         </div>
       ) : null}
     </div>

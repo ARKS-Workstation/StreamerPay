@@ -165,7 +165,7 @@ describe('before the first payout', () => {
     expect(await payTo()).toBe('their bank');
     // The bank sent a payout back.
     await profile(maya, { needsUpdate: true });
-    expect(await payTo()).toBe('nowhere');
+    expect(await payTo()).toBe('sent back');
   });
 });
 

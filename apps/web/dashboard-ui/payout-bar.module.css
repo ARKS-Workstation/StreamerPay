@@ -45,3 +45,9 @@
   gap: var(--sp-space-8);
   align-items: center;
 }
+
+.bank {
+  display: grid;
+  gap: var(--sp-space-8);
+  margin-top: var(--sp-space-8);
+}

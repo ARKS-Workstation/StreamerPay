@@ -94,9 +94,11 @@ describe('the payout bar before the first payout (plan 9.10)', () => {
       ...{ label: 'You’re in the 2027-03-01 batch', facts: [], cleared: 60, total: 112 },
     });
     // Not without somewhere to send it, or while we still look at where that is.
-    expect(label({ ...enough, first, batch, payTo: 'nowhere' })).toBe(
-      'You’re set for the 2027-03-01 batch once we have your bank details',
-    );
+    for (const payTo of ['nowhere', 'sent back'] as const) {
+      expect(label({ ...enough, first, batch, payTo })).toBe(
+        'You’re set for the 2027-03-01 batch once we have your bank details',
+      );
+    }
     expect(label({ ...enough, first, batch, payTo: 'being checked' })).toBe(
       'You have enough for a payout',
     );

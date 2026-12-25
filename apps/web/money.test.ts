@@ -449,12 +449,20 @@ describe('the payout bar (plan 9.10)', () => {
 
     const nowhere = bar(with$({ payTo: 'nowhere' }));
     expect(words(nowhere).at(-1)).toBe('Add bank details');
-    expect(nowhere).toContain('href="/dashboard/settings#payout-details"');
+    expect(nowhere).toContain('href="/dashboard/settings/payout-details"');
     for (const some of [
       ...[{ payTo: 'being checked' }, { payTo: 'their bank' }],
       { payTo: 'nowhere', clearedCents: 0n, pendingCents: 0n },
     ] as const) {
       expect(bar(with$(some))).not.toContain('Add bank details');
+    }
+    // Their bank sent a payout back, which is between them and us.
+    const back = with$({ payTo: 'sent back' });
+    expect(words(bar(back)).slice(-2)).toEqual([
+      ...['Your bank sent a payout back.', 'Check your bank details'],
+    ]);
+    for (const html of [bar(back, SAFE), bar(back, OPEN, true)]) {
+      expect(html).not.toMatch(/sent a payout back|bank details/);
     }
     // Below zero there is nothing to send, nor to show as theirs.
     const below = bar(with$({ payTo: 'nowhere', clearedCents: -762n, pendingCents: 0n }));

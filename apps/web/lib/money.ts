@@ -118,8 +118,11 @@ export interface PayoutBarView extends PayoutBar {
   cents: bigint | null;
   /** Only when something is on hold. */
   held: { cents: bigint | null } | null;
-  /** There is money, and nowhere to send it (plan 7.4). */
-  addBankDetails: boolean;
+  /**
+   * There is money, and nowhere to send it (plan 7.4): they add their bank details, or check them
+   * after their bank sent a payout back, which is no news for their viewers.
+   */
+  bankDetails: 'add' | 'check' | null;
 }
 
 export interface SaleRowView {
@@ -305,6 +308,7 @@ export function payoutBarView(
   { balances, progress }: Pick<CreatorMoney, 'balances' | 'progress'>,
   { dates, hide }: MoneyReader,
 ): PayoutBarView {
+  const { payTo, minimumCents } = progress;
   const there = progress.clearedCents + progress.pendingCents;
   const { facts, ...bar } = payoutBar(progress, {
     moment: (at) => formatDate(at, dates),
@@ -312,11 +316,18 @@ export function payoutBarView(
   });
   return {
     ...bar,
-    facts: [`of ${formatMoney(progress.minimumCents)}`, ...facts],
+    facts: [`of ${formatMoney(minimumCents)}`, ...facts],
     // Below zero there is nothing for a payout yet. The balance above it says by how much.
     cents: hide(there > 0n ? there : 0n),
     held: balances.heldCents > 0n ? { cents: hide(balances.heldCents) } : null,
-    addBankDetails: progress.payTo === 'nowhere' && there > 0n,
+    bankDetails:
+      there <= 0n
+        ? null
+        : payTo === 'nowhere'
+          ? 'add'
+          : payTo === 'sent back'
+            ? hide('check')
+            : null,
   };
 }
 

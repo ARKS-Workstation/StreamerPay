@@ -32,8 +32,11 @@ export interface PayoutProgress {
   batch: Date | null;
   /** All their payouts are on hold. */
   onHold: boolean;
-  /** Where a payout goes: nowhere yet, to bank details that are being checked, or to theirs. */
-  payTo: 'nowhere' | 'being checked' | 'their bank';
+  /**
+   * Where a payout goes: nowhere yet, or no longer since their bank sent one back; to bank details
+   * that are being checked; or to theirs.
+   */
+  payTo: 'nowhere' | 'sent back' | 'being checked' | 'their bank';
 }
 
 export interface PayoutBar {
@@ -106,7 +109,7 @@ function labelOf(progress: PayoutProgress, day: BarDates['day']): string {
   const { clearedCents, pendingCents, sells, batch, onHold, payTo } = progress;
   if (onHold) return 'Your payouts are on hold';
   if (batch && payTo === 'their bank') return `You’re in the ${day(batch)} batch`;
-  if (batch && payTo === 'nowhere') {
+  if (batch && (payTo === 'nowhere' || payTo === 'sent back')) {
     return `You’re set for the ${day(batch)} batch once we have your bank details`;
   }
   const needed = salesToPayout(progress);

@@ -313,7 +313,7 @@ test.describe('the payout bar (plan 9.10, design 7.2)', () => {
       await expect(part(page, 'pending')).toHaveAttribute('width', '63%');
       await expect(bar(page).getByRole('link', { name: 'Add bank details' })).toHaveAttribute(
         'href',
-        '/dashboard/settings#payout-details',
+        '/dashboard/settings/payout-details',
       );
       await expectNoAxeViolations(page);
     }
