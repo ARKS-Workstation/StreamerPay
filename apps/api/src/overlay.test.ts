@@ -443,6 +443,7 @@ describe('the stream overlay (plan 9.7, T39)', () => {
     // Somebody who mistakes the # for something else.
     for (const url of [
       `/o/${token}`,
+      `/o%23${token}`,
       `/o?${token}`,
       `/o/ticket?ticket=${ticket}`,
       `/o/${ticket}`,
