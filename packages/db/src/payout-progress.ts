@@ -10,6 +10,7 @@ import {
 import type postgres from 'postgres';
 
 import { lineStates } from './balances';
+import { matchIsOpen } from './payee-record';
 import { sharesAsOf, type ShownBalances } from './shown-money';
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -59,7 +60,8 @@ export async function payoutProgress(
     SELECT EXISTS (SELECT FROM holds WHERE order_id IS NULL AND ledger_entry_id IS NULL) AS "onHold",
       (
         SELECT CASE WHEN needs_update_at IS NOT NULL THEN 'sent back'
-                    WHEN verified_at IS NULL OR sanctions_checked_at IS NULL THEN 'being checked'
+                    WHEN verified_at IS NULL OR sanctions_checked_at IS NULL
+                      OR ${matchIsOpen(sql, sql`${creatorId}::uuid`)} THEN 'being checked'
                     ELSE 'their bank' END
         FROM payout_profiles WHERE creator_id = ${creatorId} ORDER BY version DESC LIMIT 1
       ) AS "payTo",

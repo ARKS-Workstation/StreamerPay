@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { decideQueueItem, openQueueItems } from '@sp/db';
-import { seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
+import { seedPayoutProfile, seedStreamer, type SeededStreamer } from '@sp/db/fixtures';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { JobDefinition } from './jobs';
@@ -140,12 +140,9 @@ describe('who is who (plan 12.3, 13; Creator Terms 8.3 and 36)', () => {
     const before = shop.logged.length;
     await check();
     expect((await shop.row(order.orderId)).attribution).toBe('credited');
-    await shop.sql`
-      INSERT INTO payout_profiles (creator_id, version, bank_details_encrypted, key_version,
-        account_hmac, hmac_key_version, payout_name, country, created_at)
-      VALUES (${maya.creatorId}, 1, ${Buffer.alloc(48, 5)}, 1, ${'ab'.repeat(32)}, 1,
-        'OBERG MAYA Q', 'SE', ${shop.now})
-    `;
+    await seedPayoutProfile(shop.sql, maya.creatorId, {
+      ...{ name: 'OBERG MAYA Q', createdAt: shop.now },
+    });
     await check();
     expect(await shop.row(order.orderId)).toMatchObject({
       ...{ attribution: 'self_purchase', attribution_reasons: ['payout_name'] },

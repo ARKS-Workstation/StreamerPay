@@ -1,0 +1,13 @@
+StreamerPay
+
+You gave us the bank account your payouts go to, from maya@example.com. Open the link in the browser you’re signed in with, and we use it from now on. If you don’t, we use it 7 days after this email.
+
+Account: •••• 4821
+
+Confirm https://streamerpay.example/dashboard/settings/payout-details?t=sample-token
+
+The link works until then.
+
+If this wasn't you, reply to this email right away.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

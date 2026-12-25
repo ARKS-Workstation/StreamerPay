@@ -9,6 +9,7 @@ import type {
 import { addWorkingDays, batchName } from '@sp/domain';
 import { formatDate, formatMoney, formatTime, type DateContext } from '@sp/ui/format';
 
+import { countryName } from './countries';
 import { consoleMoment } from './leads';
 import { personPath } from './paths';
 
@@ -28,8 +29,6 @@ export const batchMonth = (period: string): string =>
 
 export const PAYOUTS_PATH = '/console/payouts';
 export const batchPath = (period: string): string => `${PAYOUTS_PATH}/${batchName(period)}`;
-
-const countryNames = new Intl.DisplayNames('en', { type: 'region' });
 
 /** A step of the batch, in the words of design 7.2. */
 export interface StepView {
@@ -123,6 +122,8 @@ export interface BatchView {
   figures: { label: string; value: string; note?: string }[];
   /** How many payouts have something to look into first. */
   toLookAt: number;
+  /** Of a draft: how many streamers can be paid by now and are not in it. */
+  readySince: number;
   rows: PayoutRow[];
   failed: FailedRow[];
 }
@@ -135,12 +136,13 @@ const HELD_FOR: Readonly<Record<NonNullable<BatchPayout['heldFor']>, string>> = 
   dispute_rate: 'too many disputes',
   bank_change: 'new bank details',
   sanctions_match: 'a sanctions match',
+  details_check: 'doubts about the bank details',
   tax_information: 'missing tax information',
   suspension: 'a suspension',
 };
 
 function flagsOf(payout: BatchPayout): PayoutFlag[] {
-  const { heldFor, openItems, account, sentBeforeCents } = payout;
+  const { heldFor, openItems, account, sentBeforeCents, olderDetails } = payout;
   const flags: [says: string, serious: boolean, holds: boolean][] = [
     [`${formatMoney(sentBeforeCents)} of it went to the bank before`, true, sentBeforeCents !== 0n],
     [heldFor ? `On hold by now: ${HELD_FOR[heldFor]}` : '', true, heldFor !== null],
@@ -149,6 +151,7 @@ function flagsOf(payout: BatchPayout): PayoutFlag[] {
       true,
       openItems > 0,
     ],
+    ['Gave other bank details since: this goes to the earlier ones', true, olderDetails],
     ['Suspended', true, account === 'suspended'],
     ['Account closed, the last payout', false, account === 'closed'],
     ['First payout', false, payout.first],
@@ -258,7 +261,7 @@ export function batchView(batch: PayoutBatch, dates: DateContext, now: Date): Ba
         {
           ...who(payout),
           ...{ id, sales, status: payout.status, left: leftAt?.toISOString() ?? null },
-          payee: `${payout.payee}, ${countryNames.of(payout.country) ?? payout.country}`,
+          payee: `${payout.payee}, ${countryName(payout.country)}`,
           amount: formatMoney(amountCents),
           cents: amountCents.toString(),
           flags: flagsOf(payout),
@@ -295,6 +298,7 @@ export function batchView(batch: PayoutBatch, dates: DateContext, now: Date): Ba
     },
     figures: figuresOf(batch),
     toLookAt: rows.filter(({ flags }) => rank(flags) === 0).length,
+    readySince: batch.readySince,
     rows,
     failed: payouts.flatMap((payout): FailedRow[] =>
       payout.status === 'failed'

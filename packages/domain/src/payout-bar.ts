@@ -34,7 +34,7 @@ export interface PayoutProgress {
   onHold: boolean;
   /**
    * Where a payout goes: nowhere yet, or no longer since their bank sent one back; to bank details
-   * that are being checked; or to theirs.
+   * that nobody has confirmed yet, or whose name we check; or to theirs.
    */
   payTo: 'nowhere' | 'sent back' | 'being checked' | 'their bank';
 }

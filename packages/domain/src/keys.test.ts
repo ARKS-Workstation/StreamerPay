@@ -150,7 +150,7 @@ describe('keyed hashes and sealing (plan 3.6, 7.4, 10.6)', () => {
       expect(hashAccount(keys, { iban: 'IBAN SE45 5000 0000 0583 9825 7466' })).toEqual(electronic);
       expect(hashAccount(keys, { iban: 'se45-5000-0000-0583-9825-7466' })).toEqual(electronic);
       expect(() => canonicalIban('SE4550000000058398257467')).toThrow(/Not a valid IBAN/);
-      expect(() => canonicalIban('12345')).toThrow(/Not an IBAN/);
+      expect(() => canonicalIban('12345')).toThrow(/Not a valid IBAN/);
     });
 
     it('hashes a domestic number with its country and bank, so two banks never collide', () => {

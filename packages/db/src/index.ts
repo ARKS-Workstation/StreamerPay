@@ -268,12 +268,14 @@ export {
 export {
   ChannelTakenError,
   ClosedAccountError,
+  CAME_BACK_TEMPLATE_ID,
   signInCreator,
   signInKnown,
   SignupsClosedError,
   type PlatformSignIn,
   type ProvedChannel,
   type SignedInCreator,
+  type SignInMail,
 } from './sign-in';
 export { recordSighting, SIGHTINGS_PER_DAY, type Sighting } from './sightings';
 export { agreedVersions, agreeToTerms, lastAgreed, type AgreedDocument } from './terms';
@@ -1011,6 +1013,26 @@ export {
   type PayoutFailure,
   type PayoutResultContext,
 } from './payout-results';
+export { payeesToCheck, type PayeeHoldReason } from './payee-record';
+export {
+  holdPayouts,
+  confirmPayoutDetails,
+  haveTheseDetails,
+  PAYOUT_DETAILS_TEMPLATE_ID,
+  payoutDetails,
+  payoutAccount,
+  payoutDetailsLinkState,
+  savePayoutDetails,
+  settlePayoutDetails,
+  tellHeldPayees,
+  type DetailsLink,
+  type BankChangeNotice,
+  type DetailsLinkState,
+  type PayoutDetails,
+  type PayoutDetailsKeys,
+  type SavedDetails,
+  type ShownDetails,
+} from './payout-details';
 export { PAYOUT_ALERTS, payoutAlerts } from './payout-watch';
 export {
   closeAgain,

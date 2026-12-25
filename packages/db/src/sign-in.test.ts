@@ -2,6 +2,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { issueCreatorCode } from './codes';
+import { closeAccount } from './closing';
 import {
   ChannelTakenError,
   ClosedAccountError,
@@ -231,6 +232,91 @@ describe('signing a creator in from a platform', () => {
       refreshed_at: later,
       codes: 1,
     });
+  });
+
+  it('tells a streamer when an account that we did not know can sign in to theirs', async () => {
+    const jobs: string[] = [];
+    const mail = {
+      queue: async () => ({
+        send: async (_name: string, { payload }: { payload: object }) => {
+          jobs.push((payload as { messageId: string }).messageId);
+          return 'job';
+        },
+      }),
+      requestId: 'req_added',
+      added: ({ provider, hadAnother }: { provider: string; hadAnother: boolean }) => ({
+        kind: 'sign_in' as const,
+        subject: `A ${provider} account signed in`,
+        body: hadAnother ? 'It had another account.' : 'We did not know it.',
+      }),
+    };
+    const added = (creatorId: string) => db.sql`
+      SELECT actor, after->>'provider' AS provider, at FROM audit_log
+      WHERE entity = ${`creator:${creatorId}`} AND action = 'creator.sign_in_add' ORDER BY id
+    `;
+    const told = (creatorId: string) => db.sql`
+      SELECT subject, body FROM account_notices WHERE creator_id = ${creatorId} ORDER BY created_at, id
+    `;
+    const input = twitch();
+    const made = await signInCreator(app, input, mail);
+    // The account that they sign up with is nothing to tell of.
+    expect([await added(made.creatorId), jobs]).toEqual([[], []]);
+
+    // Whoever has the mailbox can make a Google account with its address.
+    const google = {
+      ...{ ...input, provider: 'google' as const, subject: `g-${input.subject}` },
+      ...{ channel: null, now: new Date(NOW.getTime() + 86_400_000) },
+    };
+    const other = await signInCreator(app, google, mail);
+    expect(other).toMatchObject({ creatorId: made.creatorId, newIdentity: true });
+    expect(await added(made.creatorId)).toEqual([
+      { actor: 'system:sign-in', provider: 'google', at: google.now },
+    ]);
+    // On their dashboard as well: whoever did it may be reading their emails.
+    expect(await told(made.creatorId)).toEqual([
+      { subject: 'A google account signed in', body: 'We did not know it.' },
+    ]);
+    expect(jobs).toHaveLength(1);
+    const [message] = await db.sql`
+      SELECT recipient, template_id AS template, kind FROM messages WHERE id = ${jobs[0] ?? ''}
+    `;
+    expect(message).toEqual({
+      ...{ recipient: `streamer${n}@example.com`, template: 'account.notice' },
+      kind: 'service',
+    });
+    // Known by now, so the next time is an ordinary one.
+    await signInCreator(app, google, mail);
+    expect([(await added(made.creatorId)).length, jobs.length]).toEqual([1, 1]);
+
+    // For a page that makes no accounts it is the same.
+    const page = { ...input, subject: `t-${input.subject}`, channel: null };
+    expect(await signInKnown(app, page, mail)).toEqual({ userId: made.userId });
+    expect([(await added(made.creatorId)).length, jobs.length]).toEqual([2, 2]);
+
+    // One that has a closed account of its own gets in by the address each time. The log has every
+    // time, and they hear of it once in 30 days.
+    const closed = twitch();
+    const former = await signInCreator(app, closed, mail);
+    await closeAccount(app, { userId: former.userId, scope: 'account', now: NOW });
+    const at = (days: number) => ({
+      ...{ ...closed, email: input.email },
+      now: new Date(NOW.getTime() + days * 86_400_000),
+    });
+    for (const days of [2, 3, 31.9]) {
+      expect(await signInCreator(app, at(days), mail)).toMatchObject({
+        ...{ creatorId: made.creatorId, newIdentity: false, reopened: false },
+      });
+    }
+    expect([(await added(made.creatorId)).length, jobs.length]).toEqual([5, 3]);
+    expect((await told(made.creatorId)).at(-1)).toEqual({
+      ...{ subject: 'A twitch account signed in', body: 'It had another account.' },
+    });
+    // Not for one that nobody has used for a month: then it is news once more.
+    await signInCreator(app, at(62), mail);
+    expect([(await added(made.creatorId)).length, jobs.length]).toEqual([6, 4]);
+    // The page that makes no accounts knows it as well.
+    expect(await signInKnown(app, at(63), mail)).toEqual({ userId: made.userId });
+    expect([(await added(made.creatorId)).length, jobs.length]).toEqual([7, 4]);
   });
 
   it('keeps one account per person: a buyer with the same address becomes the creator', async () => {
