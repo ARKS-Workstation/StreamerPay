@@ -10,7 +10,7 @@ within 10 seconds.
 
 | Switch            | Off means                                                                     |
 | ----------------- | ----------------------------------------------------------------------------- |
-| `lead_waves`      | No lead or launch wave sends (each wave also pauses itself on its own; below) |
+| `lead_waves`      | No wave, launch or playtest email sends (each wave also pauses itself; below) |
 | `agent_nudges`    | No agent-drafted nudge is queued or sent                                      |
 | `overlay_alerts`  | OBS overlays show no sale alerts                                              |
 | `payout_drafting` | No payout batch is drafted                                                    |

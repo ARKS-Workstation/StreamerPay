@@ -55,6 +55,8 @@ export const games = pgTable('games', {
     .default('announced'),
   /** When its playtest ends, or ended (0072). */
   playtestEndsAt: at('playtest_ends_at'),
+  /** Since when we tell people of that playtest, by a founder's word (0078). */
+  playtestToldAt: at('playtest_told_at'),
   /** When its notify-me list closed: as it went on sale, or left the store (0101). */
   notifyClosedAt: at('notify_closed_at'),
   /** Where it runs (T6): `windows`, and `mac` for the Unity and Godot games. */

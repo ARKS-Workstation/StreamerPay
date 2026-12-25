@@ -56,6 +56,7 @@ import {
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
 import { payoutJobs } from './payouts';
+import { playtestMailJob } from './playtest-mail';
 import { createBoss, stopGracefully } from './queue';
 import { followReferralsJob, identityChecksJob } from './referrals';
 import { releaseCheckJob } from './release-check';
@@ -197,6 +198,7 @@ await registerJobs(
     sendJob,
     // After the send job, whose queue their messages go to.
     sequenceTickJob({ sql, queue: mailQueue, alerter }),
+    playtestMailJob({ sql, queue: mailQueue, alerter }),
     termsNoticesJob(sql, mailQueue),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
     ...youTubeJobs({

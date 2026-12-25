@@ -992,6 +992,7 @@
         "credit text not null default 'Made and sold by one small studio.'::text",
         "stream_names _text not null default '{}'::text[]",
         "playtest_ends_at timestamptz",
+        "playtest_told_at timestamptz",
         "notify_closed_at timestamptz"
       ],
       "constraints": [
@@ -1007,6 +1008,7 @@
         "games_pkey: PRIMARY KEY (id)",
         "games_platforms_check: CHECK ((((platforms = ARRAY['windows'::text]) OR (platforms = ARRAY['mac'::text])) OR (platforms = ARRAY['windows'::text, 'mac'::text])))",
         "games_playtest_ends: CHECK (((status <> 'playtest'::text) OR (playtest_ends_at IS NOT NULL)))",
+        "games_playtest_told: CHECK (((playtest_told_at IS NULL) OR (playtest_ends_at IS NOT NULL)))",
         "games_publisher_id_fkey: FOREIGN KEY (publisher_id) REFERENCES publishers(id)",
         "games_refund_max_play_minutes_check: CHECK ((refund_max_play_minutes > 0))",
         "games_refund_window_days_check: CHECK ((refund_window_days > 0))",
@@ -1407,7 +1409,7 @@
       "constraints": [
         "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "messages_cancel_reason: CHECK (((cancelled_at IS NULL) = (cancel_reason IS NULL)))",
-        "messages_cancel_reason_check: CHECK (((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])) OR (cancel_reason = 'overtaken'::text)))",
+        "messages_cancel_reason_check: CHECK (((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text, 'overtaken'::text])) OR (cancel_reason = 'overtaken'::text)))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
         "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL))) OR ((kind = 'service'::text) AND (sign_in_code_id IS NOT NULL))))",
@@ -1940,6 +1942,27 @@
       "triggers": [
         "CREATE TRIGGER play_sessions_grow BEFORE UPDATE ON public.play_sessions FOR EACH ROW EXECUTE FUNCTION play_sessions_grow()"
       ]
+    },
+    "playtest_mails": {
+      "columns": [
+        "message_id uuid not null",
+        "game_id uuid not null",
+        "entitlement_id uuid",
+        "ends_at timestamptz"
+      ],
+      "constraints": [
+        "playtest_mails_check: CHECK (((entitlement_id IS NULL) = (ends_at IS NULL)))",
+        "playtest_mails_entitlement_id_fkey: FOREIGN KEY (entitlement_id) REFERENCES entitlements(id)",
+        "playtest_mails_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "playtest_mails_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE",
+        "playtest_mails_pkey: PRIMARY KEY (message_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX playtest_mails_copy ON public.playtest_mails USING btree (entitlement_id) WHERE (entitlement_id IS NOT NULL)",
+        "CREATE INDEX playtest_mails_game ON public.playtest_mails USING btree (game_id)",
+        "CREATE UNIQUE INDEX playtest_mails_pkey ON public.playtest_mails USING btree (message_id)"
+      ],
+      "triggers": []
     },
     "provider_events": {
       "columns": [
@@ -3070,6 +3093,7 @@
     "sp_app INSERT payout_profiles",
     "sp_app INSERT payouts",
     "sp_app INSERT play_sessions",
+    "sp_app INSERT playtest_mails",
     "sp_app INSERT provider_events",
     "sp_app INSERT publishers",
     "sp_app INSERT rate_limit_hits",
@@ -3169,6 +3193,7 @@
     "sp_app SELECT payout_profiles",
     "sp_app SELECT payouts",
     "sp_app SELECT play_sessions",
+    "sp_app SELECT playtest_mails",
     "sp_app SELECT provider_events",
     "sp_app SELECT publishers",
     "sp_app SELECT rate_limit_hits",
@@ -3275,6 +3300,7 @@
     "sp_app UPDATE games(igdb_id)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(playtest_ends_at)",
+    "sp_app UPDATE games(playtest_told_at)",
     "sp_app UPDATE games(status)",
     "sp_app UPDATE games(stream_names)",
     "sp_app UPDATE games(title)",

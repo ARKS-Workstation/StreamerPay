@@ -1,16 +1,19 @@
 # Email drafts, for the founders
 
-E1, E2 (plan 11.2) and the sign-in reply (11.3) as a lead gets them, and the two emails about a
-missing link (10.4) as a streamer gets them. All are drafts: nothing is sent until a founder approves
-them in the console (M1a.16, M1a.17), and a founder can rewrite them there.
+E1, E2, E3 (plan 11.2) and the sign-in reply (11.3) as a lead gets them, and the two emails about a
+missing link (10.4) and the invitation to a playtest (T36) as a streamer gets them. All are drafts:
+nothing is sent until a founder approves them in the console (M1a.16, M1a.17), and a founder can
+rewrite them there.
 
-| Email                                                   | When                                             | Previews                                                                                                                                                                                              |
-| ------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1, "About the revenue from your streams"               | Day 0                                            | [600px light](lead-e1-600-light.png) · [600px dark](lead-e1-600-dark.png) · [phone](lead-e1-375-light.png) · [HTML](lead-e1.html) · [plain text](lead-e1.txt)                                         |
-| E2, "Start your launch list now"                        | Day 4                                            | [600px light](lead-e2-600-light.png) · [600px dark](lead-e2-600-dark.png) · [phone](lead-e2-375-light.png) · [HTML](lead-e2.html) · [plain text](lead-e2.txt)                                         |
-| Sign-in reply, "Here’s how to get your code"            | When a lead writes that they want in             | [600px light](lead-reply-600-light.png) · [600px dark](lead-reply-600-dark.png) · [phone](lead-reply-375-light.png) · [HTML](lead-reply.html) · [plain text](lead-reply.txt)                          |
-| Missing link, "Your link is missing on (title)"         | Half an hour after we find no link under a video | [600px light](link-fix-video-600-light.png) · [600px dark](link-fix-video-600-dark.png) · [phone](link-fix-video-375-light.png) · [HTML](link-fix-video.html) · [plain text](link-fix-video.txt)      |
-| Missing link, "Nobody has used your link since (title)" | Half an hour after a stream without a viewer     | [600px light](link-fix-stream-600-light.png) · [600px dark](link-fix-stream-600-dark.png) · [phone](link-fix-stream-375-light.png) · [HTML](link-fix-stream.html) · [plain text](link-fix-stream.txt) |
+| Email                                                   | When                                                 | Previews                                                                                                                                                                                              |
+| ------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1, "About the revenue from your streams"               | Day 0                                                | [600px light](lead-e1-600-light.png) · [600px dark](lead-e1-600-dark.png) · [phone](lead-e1-375-light.png) · [HTML](lead-e1.html) · [plain text](lead-e1.txt)                                         |
+| E2, "Start your launch list now"                        | Day 4                                                | [600px light](lead-e2-600-light.png) · [600px dark](lead-e2-600-dark.png) · [phone](lead-e2-375-light.png) · [HTML](lead-e2.html) · [plain text](lead-e2.txt)                                         |
+| E3, "Play (game) before it’s out"                       | Once you press "Send the invitations" for a playtest | [600px light](lead-e3-600-light.png) · [600px dark](lead-e3-600-dark.png) · [phone](lead-e3-375-light.png) · [HTML](lead-e3.html) · [plain text](lead-e3.txt)                                         |
+| Sign-in reply, "Here’s how to get your code"            | When a lead writes that they want in                 | [600px light](lead-reply-600-light.png) · [600px dark](lead-reply-600-dark.png) · [phone](lead-reply-375-light.png) · [HTML](lead-reply.html) · [plain text](lead-reply.txt)                          |
+| Missing link, "Your link is missing on (title)"         | Half an hour after we find no link under a video     | [600px light](link-fix-video-600-light.png) · [600px dark](link-fix-video-600-dark.png) · [phone](link-fix-video-375-light.png) · [HTML](link-fix-video.html) · [plain text](link-fix-video.txt)      |
+| Missing link, "Nobody has used your link since (title)" | Half an hour after a stream without a viewer         | [600px light](link-fix-stream-600-light.png) · [600px dark](link-fix-stream-600-dark.png) · [phone](link-fix-stream-375-light.png) · [HTML](link-fix-stream.html) · [plain text](link-fix-stream.txt) |
+| Playtest invitation, "The (game) playtest is open"      | With E3, to streamers who have the build             | [600px light](playtest-invite-600-light.png) · [600px dark](playtest-invite-600-dark.png) · [phone](playtest-invite-375-light.png) · [HTML](playtest-invite.html) · [plain text](playtest-invite.txt) |
 
 What to check before approving:
 
@@ -25,6 +28,12 @@ What to check before approving:
   if they have done anything since. The title is their own, and the text to paste is written by code,
   the same as on their dashboard. Until a wording is approved for videos, and another for streams, no
   such email goes: the text stays on the dashboard, and the recap after a stream will have it (M4.6).
+- **The playtest.** E3 goes to whoever has had E1 and E2 and has not joined, once, so it is about the
+  first playtest and names no day: there is no fourth email that could tell them it moved. It says who
+  gets the build, as the tiers do: channels that are at least 30 days old and were active in the last
+  60 days. The invitation names the day the playtest ends (`{{playtest_end}}`) and cannot be approved
+  without it. When you move that day, or end the playtest sooner, whoever was told hears of it in
+  words that code writes. The game's key art goes on top of the invitation once we have it.
 - **The signature.** "Alex" is an example. The approving founder's first name signs the email; a
   variant cannot be approved without one.
 - **The wording.** Rewrites pass the same check as these drafts: no figure outside a slot such as

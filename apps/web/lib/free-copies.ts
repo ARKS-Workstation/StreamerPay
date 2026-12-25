@@ -4,6 +4,7 @@ import {
   giveReviewCopy,
   openPlaytest,
   takeBackReviewCopy,
+  tellOfPlaytest,
   type FounderChange,
   type FreeCopyProblem,
 } from '@sp/db';
@@ -14,8 +15,8 @@ import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from 
 import { errorResponse } from './http';
 
 /**
- * The console's free copies (plan 4.1, 9.2, T36): a founder opens and ends a game's playtest, and
- * gives review copies. Each change has a reason and is audited (`@sp/db`).
+ * The console's free copies (plan 4.1, 9.2, T36): a founder opens and ends a game's playtest, has us
+ * tell people of it, and gives review copies. Each change has a reason and is audited (`@sp/db`).
  */
 
 const STATUS: Readonly<Record<FreeCopyProblem, number>> = {
@@ -24,6 +25,9 @@ const STATUS: Readonly<Record<FreeCopyProblem, number>> = {
   after_launch: 409,
   unchanged: 409,
   not_running: 409,
+  told: 409,
+  no_build: 409,
+  no_wording: 409,
   has_one: 409,
   ended: 409,
   in_use: 409,
@@ -64,6 +68,10 @@ export function freeCopyRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         z.object({ endsAt: z.string().datetime({ offset: true }), reason }),
         (sql, { endsAt }, by) => openPlaytest(sql, { game, endsAt: new Date(endsAt) }, by),
       ),
+
+    /** POST `{ reason }`: has us tell creators and leads that the playtest is open. */
+    tellOfPlaytest: (request: Request, game: string) =>
+      change(request, z.object({ reason }), (sql, _input, by) => tellOfPlaytest(sql, game, by)),
 
     /** POST `{ reason }`: ends the playtest now, and its copies. */
     endPlaytest: (request: Request, game: string) =>

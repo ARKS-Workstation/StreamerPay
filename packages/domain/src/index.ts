@@ -404,6 +404,7 @@ export {
   type NudgeRecipientFacts,
   type NudgeRefusal,
   type NudgeWordingFacts,
+  waitsForStream,
 } from './message-gate';
 export {
   earliestTermsStart,
