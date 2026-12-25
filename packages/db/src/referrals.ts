@@ -66,3 +66,24 @@ export async function invitedBy(sql: postgres.Sql, creatorId: string): Promise<s
   `;
   return inviter ? streamerName(await creatorChannels(sql, inviter.id), inviter.handle) : null;
 }
+
+/** How many streamers somebody invited. With what all of those bring them, it is all they hear. */
+export interface InvitedStreamers {
+  /** They have agreed to the terms. */
+  signedUp: number;
+  /** Of these, how many went live with their own link, or had it opened. */
+  active: number;
+}
+
+/** Counts the streamers that somebody invited (plan 12.6, Creator Terms 36.18). */
+export async function invitedStreamers(
+  sql: postgres.Sql | postgres.TransactionSql,
+  creatorId: string,
+): Promise<InvitedStreamers> {
+  const [row] = await sql<InvitedStreamers[]>`
+    SELECT count(*)::int AS "signedUp", count(creators.activated_at)::int AS active
+    FROM referrals JOIN creators ON creators.id = referrals.referred_creator_id
+    WHERE referrals.referrer_creator_id = ${creatorId} AND ${referralCounts(sql)}
+  `;
+  return row ? { ...row } : { signedUp: 0, active: 0 };
+}

@@ -730,7 +730,13 @@ export {
   type BadgeSettings,
   type CreatorBadge,
 } from './badge';
-export { invitedBy, inviterWith, type Inviter } from './referrals';
+export {
+  invitedBy,
+  invitedStreamers,
+  inviterWith,
+  type InvitedStreamers,
+  type Inviter,
+} from './referrals';
 export {
   forgetClosedCounts,
   forgetEmailNotices,
@@ -810,6 +816,7 @@ export {
   type HeldReason,
   type LineState,
   type LineStates,
+  type MoneyByState,
   type PayableLines,
 } from './balances';
 export { placeHold, releaseHold, type HoldChange, type HoldSubject } from './holds';
@@ -864,3 +871,11 @@ export {
 } from './sign-in-codes';
 export { accountEmail } from './accounts';
 export { copyOf, type Copy } from './library';
+  ownPurchases,
+  saleRows,
+  shownBalances,
+  type SaleRow,
+  type SaleRowKind,
+  type ShownBalances,
+  type TakenBackBy,
+} from './shown-money';

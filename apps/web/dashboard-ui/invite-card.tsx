@@ -2,15 +2,23 @@ import { CopyButton, CopyField } from '@sp/ui/components';
 import { Lock, UserPlus } from 'lucide-react';
 
 import type { Invite } from '../lib/invites';
+import type { InvitedView } from '../lib/money';
 import { invitePitch } from '../storefront/pitch';
 import styles from './dashboard.module.css';
+import { InvitedMoney } from './invited-money';
 
 /**
  * The invite card (plan 9.4, 12.7, T49; design 7.2), always on Home: locked until the creator has
  * gone live with their own link, and then with their invite link, a message to send, and what they
- * get for it.
+ * get for it. Once somebody has signed up with it, it says what those bring them, all together.
  */
-export function InviteCard({ invite }: { invite: Pick<Invite, 'link' | 'message'> | null }) {
+export function InviteCard({
+  invite,
+  invited,
+}: {
+  invite: Pick<Invite, 'link' | 'message'> | null;
+  invited: InvitedView | null;
+}) {
   const Glyph = invite ? UserPlus : Lock;
   return (
     <section
@@ -35,6 +43,11 @@ export function InviteCard({ invite }: { invite: Pick<Invite, 'link' | 'message'
           <div>
             <CopyButton value={invite.message}>Copy a ready-to-send DM</CopyButton>
           </div>
+        </div>
+      ) : null}
+      {invited ? (
+        <div className={styles.cardBody}>
+          <InvitedMoney invited={invited} />
         </div>
       ) : null}
     </section>

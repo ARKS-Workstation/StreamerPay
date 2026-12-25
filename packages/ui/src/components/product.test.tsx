@@ -134,6 +134,21 @@ describe('Money (design 4.3, 7.2, 8.1)', () => {
     expect(window.localStorage.getItem('k')).toBe('1262');
     delete document.documentElement.dataset.motion;
   });
+
+  it('shows a zero that can count up like any other, and counts the first sale from it', () => {
+    document.documentElement.dataset.motion = 'reduce';
+    window.localStorage.removeItem('k');
+    const { container, rerender } = render(<Money cents={0n} countUp="k" />);
+    expect(container.querySelector('[data-money="zero"]')?.textContent).toContain('$0.00');
+    expect(container.querySelector('.sp-delta')).toBeNull();
+    rerender(<Money cents={762n} countUp="k" />);
+    expect(container.querySelector('[data-money="amount"]')?.textContent).toContain('$7.62');
+    expect(screen.getByText('+$7.62')).toBeTruthy();
+    // What fell is only shown.
+    rerender(<Money cents={0n} countUp="k" />);
+    expect(container.querySelector('.sp-delta')).toBeNull();
+    delete document.documentElement.dataset.motion;
+  });
 });
 
 describe('MoneyStateChip (design 2.3, 7.2)', () => {
