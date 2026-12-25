@@ -265,7 +265,7 @@ function sampleRefund(origin: string, over: Partial<RefundedOrder> = {}): Refund
   const { id, game, totalCents, taxCents } = sampleOrder(origin);
   return {
     ...{ id, game, capsuleUrl: null, paidCents: totalCents, refundedCents: totalCents, taxCents },
-    ...{ cause: 'asked', at: new Date('2027-03-11T20:05:00Z'), keepsGame: false },
+    ...{ cause: 'asked', to: 'card', at: new Date('2027-03-11T20:05:00Z'), keepsGame: false },
     ...over,
   };
 }
@@ -885,6 +885,11 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'refund-account-deleted',
       description: 'Refund: the payment came after the buyer had deleted their account.',
       element: refundSample(origin, { cause: 'account_deleted' }),
+    },
+    {
+      name: 'refund-another-way',
+      description: 'Refund: a founder paid it some other way, after the bank had sent it back.',
+      element: refundSample(origin, { cause: 'other', to: 'another_way' }),
     },
     {
       name: 'refund-failed',

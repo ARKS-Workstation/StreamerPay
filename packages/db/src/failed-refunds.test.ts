@@ -118,7 +118,9 @@ describe('a refund that the bank sent back, for the founders (Refund Policy 9.6)
     const payment = { orderId: order.orderId, secondPaymentId: null };
     await sales.app.begin(async (tx) => {
       const left = await followRefunds(tx, payment, facts, sales.now);
-      expect(left).toMatchObject({ leftCents: 0n, leftTaxCents: 0n, arrived: [], failed: [] });
+      // What was paid by hand is named each time: its email goes out once, by its key.
+      const arrived = [expect.any(String)];
+      expect(left).toMatchObject({ leftCents: 0n, leftTaxCents: 0n, arrived, failed: [] });
       const decision = { reason: 'fraud_warning', left, now: sales.now } as const;
       expect(await refundByItself(tx, payment, decision)).toBe(false);
     });
@@ -157,16 +159,27 @@ describe('a refund that the bank sent back, for the founders (Refund Policy 9.6)
     expect(await sales.settle(part)).toMatchObject({ moved: null, held: true });
   });
 
+  const opened = (refundId: string) =>
+    liveEvidence(
+      { sql: sales.app, sealing },
+      { kind: 'failed_refund', subject: `refund:${refundId}` },
+    );
+
   it('says whom to write to and whether they have the game, as a founder opens it', async () => {
     const order = await sales.sale({ buyer: { email: 'maya.buys@buyer.test' } });
     const { id } = await failed(order);
-    const item = { kind: 'failed_refund', subject: `refund:${id}` } as const;
-    const sources = { sql: sales.app, sealing };
-    const says = async () => (await liveEvidence(sources, item))[0]?.rows;
+    const says = async () =>
+      (await opened(id)).find(({ heading }) => heading === 'The buyer')?.rows;
     expect(await says()).toEqual([
       { label: 'Email', value: { text: 'maya.buys@buyer.test' } },
+      { label: 'Asked how else to pay them', value: { text: 'No email went out' } },
       { label: 'Has the game', value: { text: 'Yes' } },
     ]);
+    await sales.sql`
+      INSERT INTO messages (kind, recipient, template_id, idempotency_key, order_id, sent_at)
+      VALUES ('receipt', 'maya.buys@buyer.test', 'refund-failed', ${`refund_failed:${id}`},
+              ${order.orderId}, ${sales.now})
+    `;
     await sales.sql`
       UPDATE users SET email = NULL, email_normalized = NULL, deleted_at = now()
       WHERE id = ${order.buyerUserId}
@@ -175,7 +188,74 @@ describe('a refund that the bank sent back, for the founders (Refund Policy 9.6)
     await sales.app.begin((tx) => followOrder(tx, order.orderId, sales.now));
     expect(await says()).toEqual([
       { label: 'Email', value: { text: 'None: they deleted their account' } },
+      { label: 'Asked how else to pay them', value: { at: sales.now.toISOString() } },
       { label: 'Has the game', value: { text: 'No' } },
     ]);
+  });
+
+  describe('and the money went to the buyer some other way since', () => {
+    const since = async (refundId: string) => {
+      const [first] = await opened(refundId);
+      return first?.heading === 'Since then' ? first.text : null;
+    };
+    const paidByHand = async (orderId: string) =>
+      (
+        await sales.sql`
+          SELECT 1 FROM refunds WHERE order_id = ${orderId} AND reason = 'paid_another_way'
+        `
+      ).length;
+
+    it('by another refund: the item says so before anybody pays, and takes no record of it', async () => {
+      const order = await sales.sale();
+      const { id, itemId } = await failed(order);
+      expect(await since(id)).toBeNull();
+      const again = await sales.refund(order, { status: 'pending' });
+      expect(await since(id)).toMatch(/^This money has gone back since.* Choose “Leave it”/);
+      // That one failed too: it is the buyer's money still.
+      await sales.sentBack(again);
+      expect(await since(id)).toBeNull();
+      await sales.refund(order);
+      expect(await since(id)).toMatch(/^This money has gone back since/);
+      await expect(decide(itemId, 'paid_back')).rejects.toThrow('This money has gone back since');
+      expect(await paidByHand(order.orderId)).toBe(0);
+    });
+
+    it('by their bank, for a dispute: not before that is decided, and not once it is lost', async () => {
+      const order = await sales.sale();
+      const { id, itemId } = await failed(order);
+      const dispute = await sales.dispute(order, { cents: 2976n });
+      expect(await since(id)).toMatch(/^The buyer disputes this payment.* you can pay it then\.$/);
+      await expect(decide(itemId, 'paid_back')).rejects.toThrow('their bank has the money for now');
+      await sales.dispute(order, { id: dispute, cents: 2976n, status: 'lost' });
+      expect(await since(id)).toMatch(/^The buyer has this money since: their bank gave it back/);
+      await expect(decide(itemId, 'paid_back')).rejects.toThrow('The buyer has this money since');
+      expect(await paidByHand(order.orderId)).toBe(0);
+
+      // Won, the word comes before the money does.
+      const other = await sales.sale();
+      const won = await failed(other);
+      const wonId = await sales.dispute(other, { status: 'won' });
+      expect(await since(won.id)).toMatch(/^The buyer disputes this payment/);
+      await sales.dispute(other, { id: wonId, status: 'won', taken: false });
+      expect(await since(won.id)).toBeNull();
+      await decide(won.itemId, 'paid_back');
+      expect(await paidByHand(other.orderId)).toBe(1);
+    });
+
+    it('but a payment beside it does not count: each is paid back for itself', async () => {
+      const order = await sales.sale();
+      const paymentIntentId = 'pi_beside_it';
+      await sales.app.begin((tx) =>
+        recordSecondPayment(tx, {
+          ...{ orderId: order.orderId, paymentIntentId, chargeId: 'ch_beside_it' },
+          ...{ totalCents: 2999n, taxCents: 0n, paidAt: sales.now },
+        }),
+      );
+      const { id, itemId } = await failed(order);
+      await sales.dispute(order, { status: 'lost', secondPaymentId: paymentIntentId });
+      expect(await since(id)).toBeNull();
+      await decide(itemId, 'paid_back');
+      expect(await stands(order)).toEqual(['refunded', 'revoked']);
+    });
   });
 });

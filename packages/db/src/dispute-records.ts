@@ -2,6 +2,7 @@ import { readOrderSnapshot, stageOf, type DisputedPayment, type DisputeRecords }
 import type postgres from 'postgres';
 
 import { minutesIn, playedMinutes } from './play';
+import { decidedRefunds, owing } from './refunds';
 
 /**
  * What our own records say of a payment that a buyer disputes (plan 6.7; Refund Policy 14.4): the
@@ -53,29 +54,22 @@ export async function disputedOrder(sql: Sql, disputeId: string): Promise<Disput
   if (!stage) return null;
   const { orderId, secondPaymentId, copyId, snapshot, taxCents, totalCents } = found;
   const { game, paidAt, receiptAt, ipCountry, taxCountry } = found;
-  // Those that were decided. One that never went to Stripe was called off since the bank had the money
-  // already (`followRefunds`), and one that failed never reached the buyer: we owe them both.
-  const refunds = await sql<
-    { at: Date; cents: string; stripeRefundId: string | null; done: boolean }[]
-  >`
-    SELECT updated_at AS at, amount_cents AS cents, stripe_refund_id AS "stripeRefundId",
-      status = 'succeeded' AS done
-    FROM refunds
-    WHERE order_id = ${orderId} AND second_payment_id IS NOT DISTINCT FROM ${secondPaymentId}
-      AND (status IN ('pending', 'succeeded', 'failed')
-           OR (status = 'canceled' AND stripe_refund_id IS NULL))
-    ORDER BY updated_at, id
-  `;
-  const arrived = refunds.filter(({ done }) => done);
+  const refunds = await decidedRefunds(sql, { orderId, secondPaymentId });
+  const arrived = refunds.filter(({ status }) => status === 'succeeded');
   const total = BigInt(totalCents);
-  const back = arrived.reduce((sum, { cents }) => sum + BigInt(cents), 0n);
+  const back = arrived.reduce((sum, { cents }) => sum + cents, 0n);
+  // One that is on its way, that failed, or that was called off since the bank had the money already:
+  // the buyer gets it with this dispute, as long as it was of all that they do not have yet.
+  const owed = owing(refunds, total - back).some(
+    ({ cents }) => cents > 0n && cents >= total - back,
+  );
   const used = copyId ? await useOf(sql, copyId) : NOTHING;
   const { listPriceCents, discountCents, legal, ...terms } = readOrderSnapshot(snapshot);
   return {
     payment: {
       stage,
       refunded: back >= total,
-      owed: secondPaymentId !== null || refunds.length > arrived.length,
+      owed: secondPaymentId !== null || owed,
       used: used.activations.length > 0 || used.playedMinutes > 0,
     },
     records: {
@@ -88,9 +82,9 @@ export async function disputedOrder(sql: Sql, disputeId: string): Promise<Disput
         refundMaxPlayMinutes: terms.refundMaxPlayMinutes,
       },
       consentedAt: terms.withdrawal?.consentedAt ?? null,
-      refunds: arrived.map(({ at, cents, stripeRefundId }) => {
-        return { at, cents: BigInt(cents), stripeRefundId };
-      }),
+      refunds: arrived
+        .sort((a, b) => a.at.getTime() - b.at.getTime())
+        .map(({ at, cents, stripeId: stripeRefundId }) => ({ at, cents, stripeRefundId })),
     },
   };
 }

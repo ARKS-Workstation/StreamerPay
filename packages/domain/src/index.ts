@@ -432,7 +432,9 @@ export {
   type StoredOrderSnapshot,
 } from './order-snapshot';
 export {
+  allOfPayment,
   cardFeeCents,
+  disputeFeesCents,
   takenCents,
   PAYMENT_CURRENCY,
   usCents,
