@@ -14,6 +14,7 @@ import {
 import { usableCodes } from './codes';
 import { endFreeCopies, giveFreeCopies, giveReviewCopy } from './free-copies';
 import { insertEntryGroup, type StoredLedgerLine } from './ledger';
+import { queueMessage } from './messages';
 import { registerRelease } from './releases';
 import { createSessionStore } from './sessions';
 import { signInCreator, signInKnown, SignupsClosedError, type PlatformSignIn } from './sign-in';
@@ -604,6 +605,63 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await holding([installId, 'buys@buyer.test'])).toEqual([]);
       expect(await holding([buyer])).toEqual(['entitlements', 'orders', 'users']);
       expect(await emptyDeletedAccounts(app, job(3))).toBe(0);
+    });
+
+    it('writes to a buyer about an open order, and deletes those emails when it is settled', async () => {
+      const queue = { send: async () => 'job' };
+      const mail = (orderId: string, name: string, templateId: string) => ({
+        ...{ kind: 'receipt' as const, recipient: `${name}@buyer.test`, templateId, orderId },
+        ...{ idempotencyKey: `${templateId}:${orderId}`, requestId: 'request' },
+      });
+      const write = (...args: Parameters<typeof mail>) =>
+        app.begin((tx) => queueMessage(tx, queue, mail(...args)));
+      const sent = (id: string) => app`UPDATE messages SET sent_at = ${NOW} WHERE id = ${id}`;
+      const about = async (orderId: string) =>
+        (await db.sql`SELECT template_id FROM messages WHERE order_id = ${orderId} ORDER BY 1`).map(
+          (row) => String(row.template_id),
+        );
+      const buyerOf = async (orderId: string) => {
+        const [row] = await db.sql<{ id: string }[]>`
+          SELECT buyer_user_id AS id FROM orders WHERE id = ${orderId}
+        `;
+        return row?.id ?? '';
+      };
+
+      const settled = await seedPaidOrder(db.sql, 'settled');
+      await sell(settled);
+      const other = await seedPaidOrder(db.sql, 'stays');
+      await sell(other);
+      for (const [f, name] of [
+        [settled, 'settled'],
+        [other, 'stays'],
+      ] as const) {
+        await sent((await write(f.orderId, name, 'receipt')).id);
+      }
+      expect(await close(await buyerOf(settled.orderId))).toBe('account');
+      expect(await about(settled.orderId)).toEqual([]);
+      expect(await about(other.orderId)).toEqual(['receipt']);
+      expect(await holding(['settled@buyer.test'])).toEqual([]);
+
+      const f = await seedPaidOrder(db.sql, 'refunded');
+      await sell(f);
+      const buyer = await buyerOf(f.orderId);
+      await sent((await write(f.orderId, 'refunded', 'receipt')).id);
+      const refund = await insert('refunds', {
+        ...{ order_id: f.orderId, amount_cents: 2699, path: 'review', status: 'requested' },
+      });
+      expect(await close(buyer)).toBe('account');
+      const { id: answer } = await write(f.orderId, 'refunded', 'refund_declined');
+      await emptyDeletedAccounts(app, job(1));
+      expect(await about(f.orderId)).toEqual(['receipt', 'refund_declined']);
+
+      // The answer has not gone out as the order is settled: it can still go, and then it goes too.
+      await db.sql`UPDATE refunds SET status = 'declined' WHERE id = ${refund}`;
+      expect(await addressAfter(buyer, 2)).toBeNull();
+      expect(await about(f.orderId)).toEqual(['refund_declined']);
+      expect(await emptyDeletedAccounts(app, job(3))).toBe(0);
+      await sent(answer);
+      expect(await emptyDeletedAccounts(app, job(4))).toBe(1);
+      expect(await holding(['refunded@buyer.test'])).toEqual([]);
     });
   });
 

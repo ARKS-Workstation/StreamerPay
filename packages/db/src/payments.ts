@@ -279,13 +279,13 @@ async function confirm(
     UPDATE orders o SET ${tx(paid)}, status = 'paid', paid_at = ${paidAt}
     FROM users u
     WHERE o.id = ${order.id} AND u.id = o.buyer_user_id
-    RETURNING CASE WHEN u.deleted_at IS NULL THEN u.email END AS email
+    RETURNING u.email
   `;
   await tx`
     INSERT INTO entitlements (user_id, game_id, kind, order_id)
     SELECT buyer_user_id, game_id, 'purchase', id FROM orders WHERE id = ${order.id}
   `;
-  // An account that was deleted in between has no address to write to.
+  // Whoever deleted their account in between gets it too: their address stays until this is settled.
   if (buyer?.email) {
     await queueMessage(tx, queue, {
       kind: 'receipt',

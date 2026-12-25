@@ -42,14 +42,19 @@ describe('an email about an order (0111)', () => {
         asApp(db.sql, (tx) => queueMessage(tx, queue, receipt(orderId, stranger))),
       ).rejects.toThrow('own address');
     }
-    await db.sql`
-      UPDATE users SET deleted_at = now()
-      WHERE id = (SELECT buyer_user_id FROM orders WHERE id = ${orderId})
-    `;
-    const gone = receipt(orderId, await buyerOf(orderId));
-    await expect(asApp(db.sql, (tx) => queueMessage(tx, queue, gone))).rejects.toThrow(
-      'own address',
-    );
+  });
+
+  it('still goes to somebody who deleted their account, until we have no address', async () => {
+    const { orderId, buyerUserId } = await seedOrder(db.sql);
+    const mail = receipt(orderId, await buyerOf(orderId));
+    await db.sql`UPDATE users SET deleted_at = now() WHERE id = ${buyerUserId}`;
+    await asApp(db.sql, (tx) => queueMessage(tx, queue, mail));
+    await db.sql`UPDATE users SET email = NULL, email_normalized = NULL WHERE id = ${buyerUserId}`;
+    await expect(
+      asApp(db.sql, (tx) =>
+        queueMessage(tx, queue, { ...mail, idempotencyKey: `late:${orderId}` }),
+      ),
+    ).rejects.toThrow('own address');
   });
 
   it('is never filed under a streamer, and is no lead mail', async () => {

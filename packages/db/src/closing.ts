@@ -544,7 +544,7 @@ const OF_A_COPY = [
   'downloads',
 ];
 
-/** A deleted account that nothing keeps any more: its address, or what belongs to its games. */
+/** What a deleted account has that nothing keeps any more: its address, or what is about its games. */
 const nowSettled = (sql: Sql, before: Date) => sql`
   u.deleted_at IS NOT NULL AND (
     (u.email IS NOT NULL AND NOT ${unsettled(sql, sql`u.id`, before)})
@@ -559,6 +559,11 @@ const nowSettled = (sql: Sql, before: Date) => sql`
           (table) => sql`OR EXISTS (SELECT FROM ${sql(table)} t WHERE t.entitlement_id = e.id)`,
         )}
       )
+    )
+    OR EXISTS (
+      SELECT FROM orders o JOIN messages m ON m.order_id = o.id
+      WHERE o.buyer_user_id = u.id AND NOT order_is_open(o.id)
+        AND (m.sent_at IS NOT NULL OR m.cancelled_at IS NOT NULL)
     )
   )
 `;
