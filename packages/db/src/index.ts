@@ -741,7 +741,13 @@ export {
   type BadgeSettings,
   type CreatorBadge,
 } from './badge';
-export { invitedBy, inviterWith, type Inviter } from './referrals';
+export {
+  invitedBy,
+  invitedStreamers,
+  inviterWith,
+  type InvitedStreamers,
+  type Inviter,
+} from './referrals';
 export {
   forgetAccountCases,
   forgetClosedCounts,
@@ -828,6 +834,7 @@ export {
   type HeldReason,
   type LineState,
   type LineStates,
+  type MoneyByState,
   type PayableLines,
 } from './balances';
 export {
@@ -1148,3 +1155,12 @@ export {
   type LicenceProblem,
 } from './licence-cases';
 export { lastSignature } from './signatures';
+export {
+  ownPurchases,
+  saleRows,
+  shownBalances,
+  type SaleRow,
+  type SaleRowKind,
+  type ShownBalances,
+  type TakenBackBy,
+} from './shown-money';

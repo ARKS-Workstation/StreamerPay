@@ -1,0 +1,249 @@
+/* A creator's money (design 7.2 Balance summary, Sale list). Tokens only (2.5). */
+.balance {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+.figures {
+  display: grid;
+  gap: var(--sp-space-24);
+}
+
+.ready {
+  display: grid;
+  gap: var(--sp-space-4);
+  align-content: start;
+}
+
+/* What is not theirs to have yet: a ruled row each on a phone, columns from md up. */
+.waiting {
+  display: grid;
+  margin: 0;
+}
+
+.waiting > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-space-4) var(--sp-space-16);
+  align-content: start;
+  align-items: center;
+  padding: var(--sp-space-12) 0;
+  border-top: 1px solid var(--sp-border);
+}
+
+.waiting dd {
+  margin: 0;
+}
+
+.meaning {
+  grid-column: 1 / -1;
+  color: var(--sp-text-2);
+}
+
+@media (min-width: 768px) {
+  .waiting {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--sp-space-24);
+  }
+
+  .waiting > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-space-8);
+    justify-items: start;
+    padding-bottom: 0;
+  }
+}
+
+/* Beside the figure that counts, once there is room for both. */
+@media (min-width: 1024px) {
+  .figures {
+    grid-template-columns: fit-content(320px) minmax(0, 1fr);
+    column-gap: var(--sp-space-48);
+  }
+}
+
+/* What has gone out, what is on hold, and what was their own purchase: a line each. */
+.lines {
+  display: grid;
+  gap: var(--sp-space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-4) var(--sp-space-12);
+  align-items: center;
+}
+
+/* The sales: a table from md up. On a phone a row is what it was and what it brought, with the rest
+   under it. */
+.sales {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sales th,
+.sales td {
+  padding: 0;
+  text-align: left;
+}
+
+.game {
+  display: flex;
+  gap: var(--sp-space-8);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.dot {
+  flex: none;
+  width: var(--sp-space-8);
+  height: var(--sp-space-8);
+  border-radius: var(--sp-radius-pill);
+  background-color: var(--sp-game, var(--sp-text-3));
+  forced-color-adjust: none;
+}
+
+.amount {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sales .day,
+.sales .note {
+  color: var(--sp-text-2);
+}
+
+.day {
+  white-space: nowrap;
+}
+
+.note {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .sales,
+  .sales tbody {
+    display: block;
+  }
+
+  .sales thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .sales tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--sp-space-8) var(--sp-space-12);
+    align-items: center;
+    padding: var(--sp-space-12) 0;
+    border-top: 1px solid var(--sp-border);
+  }
+
+  .sales td {
+    display: block;
+  }
+
+  .sales td:first-child {
+    grid-column: 1 / 3;
+  }
+
+  .sales .sum {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .sales .note {
+    grid-column: 1 / -1;
+  }
+
+  .sales .note:empty {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .sales {
+    table-layout: fixed;
+  }
+
+  .sales th {
+    padding-bottom: var(--sp-space-8);
+    color: var(--sp-text-2);
+  }
+
+  .sales td {
+    padding: var(--sp-space-12) 0;
+    border-top: 1px solid var(--sp-border);
+    vertical-align: top;
+  }
+
+  .sales th:first-child {
+    width: 28%;
+  }
+
+  .sales .day {
+    width: 14%;
+  }
+
+  .sales .state {
+    width: 15%;
+  }
+
+  .sales .sum {
+    width: 13%;
+    text-align: right;
+  }
+
+  .sales .note {
+    padding-left: var(--sp-space-32);
+  }
+}
+
+/* What streamers they invited bring them: how many there are, and one total by state. */
+.invited {
+  display: grid;
+  gap: var(--sp-space-12);
+}
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-space-12) var(--sp-space-32);
+  margin: 0;
+}
+
+.totals > div {
+  display: grid;
+  gap: var(--sp-space-4);
+  align-content: start;
+  justify-items: start;
+}
+
+.totals dd {
+  margin: 0;
+}
+
+/* The shape of it all while it is being looked up. */
+.shapeDisplay {
+  width: min(100%, 240px);
+  height: 2.75rem;
+}
+
+.shapeWords {
+  width: min(100%, 280px);
+}
+
+.shapeRows {
+  display: grid;
+  gap: var(--sp-space-24);
+}

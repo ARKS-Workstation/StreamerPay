@@ -7,6 +7,7 @@ import styles from '../../dashboard-ui/dashboard.module.css';
 import { FixLinks } from '../../dashboard-ui/fix-links';
 import { InviteCard } from '../../dashboard-ui/invite-card';
 import { LatestContent } from '../../dashboard-ui/latest-content';
+import { LatestMoney } from '../../dashboard-ui/latest-money';
 import { Unlocks } from '../../dashboard-ui/milestones';
 import { NotifyCounts } from '../../dashboard-ui/notify-counts';
 import { PageNotice } from '../../dashboard-ui/page-notice';
@@ -27,28 +28,30 @@ import { fixLinkCards } from '../../lib/fix-links';
 import { creatorInvite } from '../../lib/invites';
 import { privatePageMetadata } from '../../lib/metadata';
 import { unlockRows } from '../../lib/milestones';
+import { balanceView, creatorMoney, invitedView, saleRowView } from '../../lib/money';
 import { takenDownWords } from '../../lib/page-takedowns';
 import { readerDateContext } from '../../lib/reader';
 
 export const metadata = privatePageMetadata('Home');
 
-/** Rows of the latest content: the others are on its own page. */
+/** Rows of the latest sales and of the latest content: the others are on their own pages. */
 const LATEST = 3;
 
 /**
  * Dashboard Home (plan 9.3, 9.4, design 7.3): the links that are missing (10.4), a YouTube channel
  * that was dropped, the code, each game's link and the creator's own page with it, the maker of
- * tagged links, the notify-me counters, their latest streams and videos, the invite card, and what
- * they have reached so far (11.7).
+ * tagged links, the notify-me counters of the games that are not out yet, their money once one is,
+ * their latest streams and videos, the invite card, and what they have reached so far (11.7).
  */
 export default async function DashboardHome() {
   const { creatorId, code, handle } = await dashboardCreator();
-  const [fixLinks, youtube, games, counts, latest, invite, milestones, off, dates, hide] =
+  const [fixLinks, youtube, games, counts, money, latest, invite, milestones, off, dates, hide] =
     await Promise.all([
       fixLinkCards(creatorId),
       youTubeState(webSql(), { creatorId, now: new Date() }),
       dashboardGames(),
       notifyCounts(webSql(), creatorId),
+      creatorMoney(creatorId, { limit: LATEST }),
       contentRows({ creatorId, code, handle }, { limit: LATEST }),
       creatorInvite({ creatorId, code }),
       creatorMilestones(webSql(), creatorId),
@@ -57,6 +60,11 @@ export default async function DashboardHome() {
       hidePrivate(),
     ]);
   const origin = webPublicOrigin();
+  const reader = { dates, hide };
+  const invited = invitedView(money, reader);
+  const sales = money.sales.rows.map((row) => saleRowView(row, reader));
+  // Before launch there is nothing to have, unless a game was on sale before.
+  const canEarn = sales.length > 0 || money.balances.shares !== null || !games.every(isPreLaunch);
   return (
     <div className={styles.page}>
       <h1 className="t-h2">Home</h1>
@@ -145,8 +153,11 @@ export default async function DashboardHome() {
         </p>
       </section>
       <NotifyCounts counts={counts} />
+      {canEarn ? (
+        <LatestMoney balance={balanceView(money.balances, reader)} rows={sales} handle={handle} />
+      ) : null}
       <LatestContent rows={latest.rows} dates={dates} />
-      <InviteCard invite={invite} />
+      <InviteCard invite={invite} invited={invited} />
       <Unlocks rows={unlockRows(milestones, { code, dates })} />
     </div>
   );

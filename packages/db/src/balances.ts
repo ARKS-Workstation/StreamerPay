@@ -13,7 +13,8 @@ import { BUYERS_BY_HAND, type HoldReason } from './schema/ledger';
  * What a streamer's money is doing (plan 5.6, 7.1; Creator Terms 13 and 14): every line on their
  * account is in exactly one state, read from the ledger, the holds and the payouts at a moment.
  * The dashboard's figures and what a payout takes come from the same query, so they cannot
- * disagree.
+ * disagree. What a streamer reads goes through `shown-money.ts`, which leaves out what is not
+ * theirs to see.
  *
  * A reversal stands with the line that it takes back, for as long as that line was not paid out: a
  * sale refunded in time is two lines that come to nothing, and neither is ever paid. Once the line
@@ -70,15 +71,22 @@ export interface LineStates {
   firstPayout: FirstPayout | null;
 }
 
+/** How much a streamer may see of what those they invited bring them (`shown-money.ts`). */
+export interface ShownShares {
+  /** It is shown as it stood then; null when it is up to date. */
+  asOf: Date | null;
+}
+
 /**
  * The states of a streamer's lines at a moment, to read as SQL. `asIfByHand` tells what they would be
- * if a founder had checked the sales by hand (`acceptFewBuyers`).
+ * if a founder had checked the sales by hand (`acceptFewBuyers`). With `shares` they are what that
+ * streamer may see, and not what a payout takes.
  */
 export async function lineStates(
   sql: Sql,
   creatorId: string,
   at: Date,
-  { asIfByHand = false }: { asIfByHand?: boolean } = {},
+  { asIfByHand = false, shares }: { asIfByHand?: boolean; shares?: ShownShares } = {},
 ): Promise<LineStates> {
   const [payee] = await sql<{ paid: boolean; byHand: boolean }[]>`
     SELECT first_payout_at IS NOT NULL AS paid, EXISTS (
@@ -87,11 +95,13 @@ export async function lineStates(
     FROM creators c WHERE id = ${creatorId}
   `;
   if (!payee) throw new Error('no such creator');
-  if (payee.paid) return { lines: linesAt(sql, creatorId, at, 'any age'), firstPayout: null };
+  if (payee.paid) {
+    return { lines: linesAt(sql, creatorId, at, 'any age', shares), firstPayout: null };
+  }
 
   // The sales that only the rule about buyers can still keep back.
   const buyers = await sql<BuyerTraits[]>`
-    WITH ${linesAt(sql, creatorId, at, 'old enough')}
+    WITH ${linesAt(sql, creatorId, at, 'old enough', shares)}
     SELECT DISTINCT o.buyer_user_id AS "accountId", u.email_normalized AS email,
       o.card_fingerprint AS "cardFingerprint", o.device_id AS "deviceHash"
     FROM alone JOIN orders o ON o.id = alone.order_id JOIN users u ON u.id = o.buyer_user_id
@@ -103,8 +113,15 @@ export async function lineStates(
   };
   const enough =
     asIfByHand || firstPayout.byHand || firstPayout.buyers >= terms.first_payout_min_buyers;
-  return { lines: linesAt(sql, creatorId, at, enough ? 'old enough' : 'none'), firstPayout };
+  return {
+    lines: linesAt(sql, creatorId, at, enough ? 'old enough' : 'none', shares),
+    firstPayout,
+  };
 }
+
+/** Whether a line of a streamer's account is about their share in somebody else's sale. */
+export const isShare = (sql: Sql, row: string): Fragment =>
+  sql`(${sql(row)}.line IN ('referral', 'referral_reversal', 'void_transfer'))`;
 
 /** `usable`: which cleared sales can be paid out. */
 function linesAt(
@@ -112,12 +129,25 @@ function linesAt(
   creatorId: string,
   at: Date,
   usable: 'any age' | 'old enough' | 'none',
+  shares?: ShownShares,
 ): Fragment {
+  /** Null unless shares are to be read as of an earlier moment than the rest. */
+  const asOf = shares?.asOf ?? null;
+  /** The moment, or so many days before it, to judge a line `root` by. */
+  const moment = (daysBefore = 0): Fragment => {
+    const before = (day: Date) =>
+      sql`${new Date(day.getTime() - daysBefore * DAY_MS)}::timestamptz`;
+    return asOf
+      ? sql`CASE WHEN root.line = 'referral' THEN ${before(asOf)} ELSE ${before(at)} END`
+      : before(at);
+  };
   const paidBy = {
     'any age': sql`'infinity'::timestamptz`,
-    'old enough': sql`${new Date(at.getTime() - terms.first_payout_min_age_days * DAY_MS)}`,
+    'old enough': moment(terms.first_payout_min_age_days),
     none: sql`'-infinity'::timestamptz`,
   }[usable];
+  /** Why a share is held, and since when, tells of the sale that it comes from. */
+  const hidden = shares ? isShare(sql, 'l') : sql`false`;
   return sql`
     account AS (
       SELECT e.id, e.line, e.amount_cents, e.order_id, e.available_at, e.reverses_entry_id,
@@ -138,20 +168,29 @@ function linesAt(
       -- A refund that failed is a reversal of a reversal. The ledger allows no third.
       LEFT JOIN account above ON above.id = taken_back.reverses_entry_id AND above.payout IS NULL
       WHERE a.payout IS NULL
+        ${asOf ? sql`AND NOT (${isShare(sql, 'a')} AND a.created_at > ${asOf})` : sql``}
     ),
     holds AS (
       SELECT * FROM (
         SELECT DISTINCT ON (h.ledger_entry_id, h.order_id, h.creator_id, h.reason)
           h.ledger_entry_id, h.order_id, h.creator_id, h.reason, h.action, h.created_at
         FROM hold_events h
-        WHERE h.creator_id = ${creatorId} OR (h.creator_id IS NULL AND (
-          h.order_id IN (SELECT order_id FROM unpaid) OR h.ledger_entry_id IN (SELECT id FROM unpaid)))
+        WHERE (h.creator_id = ${creatorId} OR (h.creator_id IS NULL AND (
+          h.order_id IN (SELECT order_id FROM unpaid) OR h.ledger_entry_id IN (SELECT id FROM unpaid))))
+          ${
+            asOf
+              ? sql`AND (h.created_at <= ${asOf} OR NOT EXISTS (
+                      SELECT FROM unpaid u WHERE ${isShare(sql, 'u')}
+                        AND (u.order_id = h.order_id OR u.id = h.ledger_entry_id)))`
+              : sql``
+          }
         ORDER BY h.ledger_entry_id, h.order_id, h.creator_id, h.reason, h.created_at DESC, h.id DESC
       ) AS last WHERE action = 'place'
     ),
     checks AS (
       SELECT DISTINCT ON (referred_creator_id) referred_creator_id, result
       FROM referral_checks WHERE referrer_creator_id = ${creatorId}
+        ${asOf ? sql`AND created_at <= ${asOf}` : sql``}
       ORDER BY referred_creator_id, created_at DESC, id DESC
     ),
     -- Each line that stands by itself with its reversals, before a hold on all payouts.
@@ -159,7 +198,7 @@ function linesAt(
       SELECT root.id, root.order_id, stands.cents, hold.reason, hold.since,
         CASE
           WHEN stands.lines > 1 AND stands.cents = 0 THEN 'reversed'
-          WHEN root.available_at > ${at} THEN 'pending'
+          WHEN root.available_at > ${moment()} THEN 'pending'
           -- Taken back after it was paid out. It comes off what clears next, whatever is held.
           WHEN stands.cents < 0 THEN 'cleared'
           WHEN hold.reason IS NOT NULL THEN 'held'
@@ -199,8 +238,10 @@ function linesAt(
       SELECT l.id, l.line, l.amount_cents, l.order_id, l.available_at, l.reverses_entry_id,
         l.created_at, l.root_id,
         CASE WHEN payouts_held.reason IS NOT NULL THEN 'held' ELSE alone.state END,
-        CASE WHEN alone.state = 'held' THEN alone.reason ELSE payouts_held.reason END,
-        CASE WHEN alone.state = 'held' THEN alone.since ELSE payouts_held.since END
+        CASE WHEN alone.state <> 'held' THEN payouts_held.reason
+             WHEN ${hidden} THEN 'referral_check' ELSE alone.reason END,
+        CASE WHEN alone.state <> 'held' THEN payouts_held.since
+             WHEN ${hidden} THEN NULL ELSE alone.since END
       FROM unpaid l
       JOIN alone ON alone.id = l.root_id
       LEFT JOIN payouts_held ON alone.state IN ('cleared', 'reserved')
@@ -209,7 +250,7 @@ function linesAt(
 }
 
 /** A streamer's money by state. Together the states come to the balance of their account. */
-export interface Balances {
+export interface MoneyByState {
   pendingCents: bigint;
   /**
    * What the next payout comes to so far. Below zero after refunds of sales they were already paid
@@ -223,22 +264,21 @@ export interface Balances {
   paidCents: bigint;
   /** What was taken back before it was paid out. Not part of the balance: it comes to nothing. */
   reversedCents: bigint;
+}
+
+export interface Balances extends MoneyByState {
   /** What `heldCents` waits for, the longest wait first. */
   holds: { reason: HeldReason; since: Date; cents: bigint }[];
   firstPayout: FirstPayout | null;
 }
 
-export async function balances(sql: Sql, creatorId: string, now: Date): Promise<Balances> {
-  const { lines, firstPayout } = await lineStates(sql, creatorId, now);
-  const rows = await sql<
-    { state: LineState; reason: HeldReason | null; since: Date | null; cents: string }[]
-  >`
-    WITH ${lines}
-    SELECT state, held_for AS reason, min(held_since) AS since,
-      coalesce(sum(amount_cents) FILTER (WHERE state <> 'reversed' OR (id = root_id AND amount_cents > 0)), 0)::text
-        AS cents
-    FROM line_states GROUP BY state, held_for ORDER BY since, reason
-  `;
+/** What some lines of `line_states` in one state come to: for the reversed ones, what they were. */
+export const centsOf = (sql: Sql): Fragment => sql`
+  coalesce(sum(amount_cents) FILTER (WHERE state <> 'reversed' OR (id = root_id AND amount_cents > 0)), 0)::text
+`;
+
+/** Sorts sums into the states that they are in. */
+export function byState(rows: readonly { state: LineState; cents: string }[]): MoneyByState {
   const total = (state: LineState) =>
     rows.reduce((sum, row) => (row.state === state ? sum + BigInt(row.cents) : sum), 0n);
   return {
@@ -249,6 +289,20 @@ export async function balances(sql: Sql, creatorId: string, now: Date): Promise<
     inPayoutCents: total('in_payout'),
     paidCents: total('paid'),
     reversedCents: total('reversed'),
+  };
+}
+
+export async function balances(sql: Sql, creatorId: string, now: Date): Promise<Balances> {
+  const { lines, firstPayout } = await lineStates(sql, creatorId, now);
+  const rows = await sql<
+    { state: LineState; reason: HeldReason | null; since: Date | null; cents: string }[]
+  >`
+    WITH ${lines}
+    SELECT state, held_for AS reason, min(held_since) AS since, ${centsOf(sql)} AS cents
+    FROM line_states GROUP BY state, held_for ORDER BY since, reason
+  `;
+  return {
+    ...byState(rows),
     holds: rows.flatMap(({ reason, since, cents }) =>
       reason && since ? [{ reason, since, cents: BigInt(cents) }] : [],
     ),

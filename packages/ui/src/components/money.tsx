@@ -75,29 +75,28 @@ export function Money({
       </span>
     );
   }
-  if (countUp) return <CountingMoney cents={cents} storageKey={countUp} className={classes()} />;
-  return (
-    <span
-      className={classes(cents === 0n ? styles.zero : '')}
-      data-money={cents === 0n ? 'zero' : 'amount'}
-    >
-      {formatMoney(cents)}
-    </span>
-  );
+  const shown = {
+    className: classes(cents === 0n ? styles.zero : ''),
+    'data-money': cents === 0n ? 'zero' : 'amount',
+  };
+  // Zero counts too: that this device saw it is what the first sale counts up from.
+  if (countUp) return <CountingMoney cents={cents} storageKey={countUp} {...shown} />;
+  return <span {...shown}>{formatMoney(cents)}</span>;
 }
 
 function CountingMoney({
   cents,
   storageKey,
-  className,
+  ...shown
 }: {
   cents: bigint;
   storageKey: string;
   className: string;
+  'data-money': string;
 }) {
   const { value, delta } = useCountUp(cents, storageKey);
   return (
-    <span className={className} data-money="amount">
+    <span {...shown}>
       <span aria-hidden="true">{formatMoney(value)}</span>
       <span className="sp-visually-hidden">{formatMoney(cents)}</span>
       {delta > 0n ? (

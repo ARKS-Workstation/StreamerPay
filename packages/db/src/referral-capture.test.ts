@@ -2,7 +2,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { issueCreatorCode } from './codes';
-import { invitedBy, inviterWith, referralCounts } from './referrals';
+import { invitedBy, invitedStreamers, inviterWith, referralCounts } from './referrals';
 import { signInCreator, SignupsClosedError, type PlatformSignIn } from './sign-in';
 import { agreeToTerms } from './terms';
 import {
@@ -326,6 +326,28 @@ describe('inviting a streamer', () => {
       expect(await counting(maya.creatorId)).toEqual([{ id: first.creatorId }]);
       await agree(second.userId);
       expect(await counting(maya.creatorId)).toHaveLength(2);
+    });
+
+    it('and the inviter hears how many there are, and how many of them went live', async () => {
+      const [maya, alex] = [await inviter(), await inviter()];
+      const told = () => invitedStreamers(app, maya.creatorId);
+      expect(await told()).toEqual({ signedUp: 0, active: 0 });
+      const joined = [];
+      for (const by of [maya, maya, maya, alex]) {
+        joined.push(await signInCreator(app, signIn({ inviterId: by.creatorId })));
+      }
+      const [first, second, stopped, other] = joined;
+      if (!first || !second || !stopped || !other) throw new Error('nobody joined');
+      // One of them stopped at the terms.
+      for (const { userId } of [first, second, other]) await agree(userId);
+      expect(await told()).toEqual({ signedUp: 2, active: 0 });
+      for (const { creatorId } of [second, other]) {
+        await db.sql`UPDATE creators SET activated_at = ${NOW} WHERE id = ${creatorId}`;
+      }
+      expect(await told()).toEqual({ signedUp: 2, active: 1 });
+      // Nobody hears of one that a founder found to be the same person.
+      await recordReferralVoid(db.sql, second.creatorId);
+      expect(await told()).toEqual({ signedUp: 1, active: 0 });
     });
 
     it('only for an inviter who has agreed too: a founder’s correction can name one who has not', async () => {

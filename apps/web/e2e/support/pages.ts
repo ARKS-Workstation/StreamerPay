@@ -39,6 +39,7 @@ import {
 import { prepareLaunch, undoLaunch } from './launch';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
+import { firstSales, paidSales } from './money';
 import { signupLink } from './notify';
 import { payoutMonths } from './payouts';
 import { personWithHistory } from './people';
@@ -142,6 +143,9 @@ export interface PageState {
   /** With the card of what this creator has unlocked: everything, or their invites alone. */
   unlocks?: 'all' | 'invites';
 }
+
+/** The day of a sale that has not cleared yet, and the day that it does. */
+const THIS_WEEK = '[data-sale="pending"] td:nth-child(2), [data-sale="pending"] td:nth-child(5)';
 
 /** A text's list of sections, which marks where the reader is once its script runs (from `xl`). */
 const SECTION_LIST = { selector: 'nav [aria-current="location"]', from: 1280 };
@@ -328,6 +332,24 @@ export const PAGES: readonly PageState[] = [
     only: '[data-page-link]',
   },
   { name: 'dashboard-money', path: '/dashboard/money', creator: 'agreed' },
+  // A sale in every state, before and after the first payout (plan 5.6), and what of it a stream may
+  // show (8.1); then while the books are being read, and when they cannot be.
+  {
+    name: 'dashboard-money-first',
+    path: '/dashboard/money',
+    creator: 'first sales',
+    mask: THIS_WEEK,
+  },
+  { name: 'dashboard-money-paid', path: '/dashboard/money', creator: 'paid' },
+  { name: 'dashboard-money-live', path: '/dashboard/money', creator: 'live', mask: THIS_WEEK },
+  { name: 'dashboard-money-loading', path: '/dashboard/money/dev', creator: 'agreed' },
+  { name: 'dashboard-money-error', path: '/dashboard/money/dev?fail', creator: 'agreed' },
+  {
+    name: 'dashboard-home-money',
+    path: '/dashboard',
+    creator: 'paid',
+    only: '[aria-labelledby="your-money"]',
+  },
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
   // Every kind of row (9.4), and the way to add a video.
   { name: 'dashboard-content-list', path: '/dashboard/content', creator: 'content' },
@@ -340,6 +362,12 @@ export const PAGES: readonly PageState[] = [
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
   { name: 'dashboard-invite-open', path: '/dashboard/invite', creator: 'invites' },
+  {
+    name: 'dashboard-invite-earning',
+    path: '/dashboard/invite',
+    creator: 'paid',
+    only: '[data-invite-card]',
+  },
   {
     name: 'dashboard-settings',
     path: '/dashboard/settings',
@@ -651,7 +679,8 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
  * rest have agreed: one is live, something of the next one's page was taken down, one has read what
  * we told them, one has a notice to read and an address that our emails do not reach, the invites
  * of one are unlocked (T49), one's link is missing on two videos and a stream, one has streams and
- * videos of every kind, and we dropped the YouTube channel of the last one.
+ * videos of every kind, we dropped the YouTube channel of one, one has their first sales, and the
+ * last one was paid.
  */
 const AGREED = [
   'new',
@@ -665,6 +694,8 @@ const AGREED = [
   'missing links',
   'content',
   'dropped',
+  'first sales',
+  'paid',
 ] as const;
 type Agreed = (typeof AGREED)[number];
 
@@ -682,6 +713,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     'missing links': { name: 'mayaforgets', twitchId: '900000011' },
     content: { name: 'mayastreams', twitchId: '900000012' },
     dropped: { name: 'mayareturns', twitchId: '900000013' },
+    'first sales': { name: 'mayasells', twitchId: '900000014' },
+    paid: { name: 'mayaearns', twitchId: '900000015' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -703,7 +736,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     ON CONFLICT DO NOTHING
   `;
   const now = new Date();
-  await issueCreatorCode(sql, {
+  const { code } = await issueCreatorCode(sql, {
     creatorId: creator?.id ?? '',
     channelName: name,
     platform: 'twitch',
@@ -722,13 +755,16 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     `;
   }
   if (agreed === 'told' || agreed === 'stopped') await tellThem(sql, agreed, creator?.id ?? '');
-  if (agreed === 'invites') {
+  if (agreed === 'invites' || agreed === 'paid') {
     await sql`UPDATE creators SET invite_unlocked_at = ${now} WHERE id = ${creator?.id ?? ''}`;
     await sql`
       INSERT INTO funnel_events (subject_id, event, occurred_at, source)
       VALUES (${creator?.id ?? ''}, 'creator.link_live', ${now}, 'visit_logger') ON CONFLICT DO NOTHING
     `;
   }
+  const seller = { creatorId: creator?.id ?? '', code };
+  if (agreed === 'first sales' || agreed === 'live') await firstSales(sql, seller);
+  if (agreed === 'paid') await paidSales(sql, seller, ['2025-09-01', '2025-10-01']);
   if (agreed === 'missing links') {
     const content = { creatorId: creator?.id ?? '', link: 'missing' } as const;
     const video = { ...content, id: 'n1ghtSh1ftA', title: 'NIGHT SHIFT: the attic, all endings' };

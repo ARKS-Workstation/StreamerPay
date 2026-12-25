@@ -1,17 +1,113 @@
+import { Suspense } from 'react';
+
+import Link from 'next/link';
+
+import { BalanceSummary } from '../../../dashboard-ui/balance-summary';
+import content from '../../../dashboard-ui/content.module.css';
 import styles from '../../../dashboard-ui/dashboard.module.css';
 import { EmptySection } from '../../../dashboard-ui/empty-section';
-import { creatorLink, dashboardCreator } from '../../../lib/dashboard-viewer';
+import { InvitedMoney } from '../../../dashboard-ui/invited-money';
+import { MoneySkeleton } from '../../../dashboard-ui/money-skeleton';
+import { OwnPurchases } from '../../../dashboard-ui/own-purchases';
+import { SaleList } from '../../../dashboard-ui/sale-list';
+import { pageNumber } from '../../../lib/content';
+import type { DashboardCreator } from '../../../lib/creator';
+import { creatorLink, dashboardCreator, hidePrivate } from '../../../lib/dashboard-viewer';
+import { webCompany } from '../../../lib/env';
 import { privatePageMetadata } from '../../../lib/metadata';
+import {
+  balanceView,
+  creatorMoney,
+  invitedView,
+  ownPurchasesView,
+  saleRowView,
+} from '../../../lib/money';
+import { readerDateContext } from '../../../lib/reader';
 
 export const metadata = privatePageMetadata('Money');
 
-/** Dashboard Money (plan 9.4): balances by state and the sale list. */
-export default async function MoneyPage() {
-  const { handle } = await dashboardCreator();
+/** Rows on a page. */
+const PAGE = 20;
+const address = (page: number) => `/dashboard/money${page > 1 ? `?page=${page}` : ''}`;
+
+/**
+ * Dashboard Money (plan 5.6, 9.4; design 7.2): what a creator's money is doing, every sale with their
+ * code, what the streamers they invited bring them, and the orders that count as their own.
+ */
+export default async function MoneyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
+  // Asked before anything is sent: a visitor who is not signed in goes on to `/join`.
+  const creator = await dashboardCreator();
+  const page = pageNumber((await searchParams).page);
   return (
     <div className={styles.page}>
       <h1 className="t-h2">Money</h1>
-      <EmptySection section="money" link={creatorLink(handle)} />
+      <Suspense key={page} fallback={<MoneySkeleton />}>
+        <TheirMoney creator={creator} page={page} />
+      </Suspense>
     </div>
+  );
+}
+
+async function TheirMoney({ creator, page }: { creator: DashboardCreator; page: number }) {
+  const { creatorId, handle } = creator;
+  const [money, dates, hide] = await Promise.all([
+    creatorMoney(creatorId, { skip: (page - 1) * PAGE, limit: PAGE }),
+    readerDateContext(),
+    hidePrivate(),
+  ]);
+  const reader = { dates, hide };
+  const { rows, more } = money.sales;
+  const invited = invitedView(money, reader);
+  return (
+    <>
+      <BalanceSummary balance={balanceView(money.balances, reader)} handle={handle} />
+      <section className={styles.section} aria-labelledby="sales">
+        <div className={styles.heading}>
+          <h2 id="sales" className="t-h4">
+            Sales
+          </h2>
+          {rows.length > 0 ? (
+            <p className={`t-body ${styles.quiet}`}>
+              Every sale with your code and what it brings you, the newest first. Who bought stays
+              private, for you too.
+            </p>
+          ) : null}
+        </div>
+        {rows.length > 0 ? (
+          <SaleList rows={rows.map((row) => saleRowView(row, reader))} label="Your sales" />
+        ) : page > 1 ? (
+          <p className={`t-body ${styles.quiet}`}>Nothing older.</p>
+        ) : (
+          <EmptySection section="money" link={creatorLink(handle)} />
+        )}
+        {page > 1 || more ? (
+          <nav className={content.pages} aria-label="Pages">
+            {page > 1 ? (
+              <Link href={address(page - 1)} className="t-body sp-tap">
+                Newer
+              </Link>
+            ) : null}
+            {more ? (
+              <Link href={address(page + 1)} className="t-body sp-tap">
+                Older
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
+      </section>
+      {invited ? (
+        <section className={styles.section} aria-labelledby="invited">
+          <h2 id="invited" className="t-h4">
+            From streamers you invited
+          </h2>
+          <InvitedMoney invited={invited} />
+        </section>
+      ) : null}
+      <OwnPurchases own={ownPurchasesView(money.own, reader)} contact={webCompany().contactEmail} />
+    </>
   );
 }
