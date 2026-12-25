@@ -1,6 +1,6 @@
 import { fonts } from '@sp/ui/tokens';
 
-import { PREVIEW_COLORS, PreviewFrame } from '../lib/preview';
+import { codeSize, PREVIEW_COLORS, PreviewFrame } from '../lib/preview';
 
 /** The streamer's picture: beside the name when a capsule has the right side, else in its place. */
 const FACE = { beside: 120, alone: 300 } as const;
@@ -8,8 +8,6 @@ const FACE = { beside: 120, alone: 300 } as const;
 const WIDTH = { beside: 636, alone: 676 } as const;
 const GAP = 28;
 
-/** How wide a letter of the mono family is, with a creator code's tracking (design 4.3). */
-const CODE_LETTER = 0.64;
 const CODE_PADDING = 28;
 const CODE_EDGE = 2;
 
@@ -75,7 +73,6 @@ export function CreatorPreview({
   const nameWidth = capsule ? width - FACE.beside - GAP : width;
   const nameSize = name.length > (capsule ? 11 : 17) ? (capsule ? 42 : 54) : 72;
   const codeRoom = width - 2 * (CODE_PADDING + CODE_EDGE);
-  const codeSize = Math.min(84, Math.floor(codeRoom / (code.length * CODE_LETTER)));
   return (
     <PreviewFrame accent={null} picture={capsule}>
       <div
@@ -117,7 +114,7 @@ export function CreatorPreview({
             border: `${CODE_EDGE}px solid ${PREVIEW_COLORS['border-strong']}`,
             borderRadius: 20,
             fontFamily: fonts.mono.family,
-            fontSize: codeSize,
+            fontSize: codeSize(code, codeRoom, 84),
             fontWeight: 500,
             lineHeight: 1.2,
             letterSpacing: '0.04em',

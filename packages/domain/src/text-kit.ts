@@ -25,11 +25,18 @@ export interface TextKit {
   /** The comment to pin under a video. */
   comment: string;
   disclosure: string;
+  /**
+   * What stands under the picture of a Twitch panel, and where a click on the picture leads. A panel
+   * stays up through a launch, so these words are true before and after it.
+   */
+  panel: string;
+  panelLink: string;
 }
 
 /** The tags that tell the kit's links apart in the statistics (9.3). */
 export const DESCRIPTION_TAG = 'youtube';
 export const COMMENT_TAG = 'pinned';
+export const PANEL_TAG = 'panel';
 
 /** What a text to paste is written for. */
 export interface TextKitFor {
@@ -49,22 +56,26 @@ export interface TextKitFor {
  * The code, the disclosure and the link with `tag`, which says where it was pasted: a place, or the
  * ID of one stream or video (plan 10.4).
  */
-export function offerText(
-  { game, code, origin, preLaunch, cheaper, freeCopy }: TextKitFor,
-  tag: string,
-): string {
+export function offerText(kit: TextKitFor, tag: string): string {
+  const { game, code, preLaunch, cheaper, freeCopy } = kit;
   const offer = preLaunch
     ? `Get an email when ${game.title} is out, and use code ${code}.`
     : `Get ${game.title}${cheaper ? ' for less' : ''} with code ${code}.`;
-  const link = `${origin}${gamePath(game.slug, { code, tag })}`;
-  return `${offer} ${disclosureLine(freeCopy)}\n${link}`;
+  return `${offer} ${disclosureLine(freeCopy)}\n${taggedLink(kit, tag)}`;
 }
+
+const taggedLink = (
+  { game, code, origin }: Pick<TextKitFor, 'game' | 'code' | 'origin'>,
+  tag: string,
+): string => `${origin}${gamePath(game.slug, { code, tag })}`;
 
 export const textKit = (kit: TextKitFor): TextKit => ({
   title: `${kit.game.title} ep. 1 | code ${kit.code} ${SHORT_DISCLOSURE}`,
   description: offerText(kit, DESCRIPTION_TAG),
   comment: `Want to play it too? ${offerText(kit, COMMENT_TAG)}`,
   disclosure: disclosureLine(kit.freeCopy),
+  panel: `Use code ${kit.code} for ${kit.game.title}. ${disclosureLine(kit.freeCopy)}\n${taggedLink(kit, PANEL_TAG)}`,
+  panelLink: taggedLink(kit, PANEL_TAG),
 });
 
 /**

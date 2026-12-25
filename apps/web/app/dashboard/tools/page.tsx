@@ -29,6 +29,7 @@ import { TextKitParts } from '../../../dashboard-ui/text-kit';
 import { dashboardCreator, dashboardGames } from '../../../lib/dashboard-viewer';
 import { webSql, webSwitches } from '../../../lib/db';
 import { webPublicOrigin } from '../../../lib/env';
+import { kitPictureFile } from '../../../lib/kit-files';
 import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
 import { ALERTS_PAUSED } from '../../../lib/overlay';
@@ -36,9 +37,9 @@ import { ALERTS_PAUSED } from '../../../lib/overlay';
 export const metadata = privatePageMetadata('Tools');
 
 /**
- * Dashboard Tools (plan 9.4, 9.6 to 9.9, 9.11): the texts to paste with each game, code and link
- * included, the lines that have the creator's own chat bot answer with them, their stream overlay,
- * the badge in their games, and the perks of a proven seller.
+ * Dashboard Tools (plan 9.4, 9.6 to 9.9, 9.11): the texts and pictures to use with each game, code
+ * and link included, the lines that have the creator's own chat bot answer with them, their stream
+ * overlay, the badge in their games, and the perks of a proven seller.
  */
 export default async function ToolsPage() {
   const { creatorId, code } = await dashboardCreator();
@@ -67,11 +68,11 @@ export default async function ToolsPage() {
       <section className={styles.section} aria-labelledby="text-kit">
         <div className={styles.heading}>
           <h2 id="text-kit" className="t-h4">
-            Text to paste
+            Text and pictures
           </h2>
           <p className={`t-body ${styles.quiet}`}>
-            Your code and links are already in it. Make it sound like you, and keep the line about
-            your commission. The{' '}
+            Your code and links are already in them. Make the texts sound like you, and keep the
+            line about your commission. The{' '}
             <Link href={LEGAL_PLACES.disclosure.path}>disclosure guidelines</Link> say where it
             goes.
           </p>
@@ -84,7 +85,12 @@ export default async function ToolsPage() {
             content: (
               <TextKitParts
                 game={game.title}
+                code={code}
                 kit={textKit(textKitFor(game, { code, free, origin }))}
+                pictures={{
+                  panel: kitPictureFile('panel', game.slug, code),
+                  card: kitPictureFile('card', game.slug, code),
+                }}
               />
             ),
           }))}

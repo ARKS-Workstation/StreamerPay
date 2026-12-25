@@ -106,6 +106,28 @@
   }
 }
 
+/* A picture of the kit, as it will look: a panel in Twitch's dark, a card over a video. */
+.kitPicture {
+  display: grid;
+  gap: var(--sp-space-12);
+  justify-items: start;
+  min-width: 0;
+}
+
+.kitPicture > :not(img) {
+  max-width: 100%;
+}
+
+.kitPicture > div {
+  width: 100%;
+}
+
+.kitPicture img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--sp-radius-md);
+}
+
 /* A line for the chat bot, and what the bot answers with it. */
 .chatLine {
   display: grid;
