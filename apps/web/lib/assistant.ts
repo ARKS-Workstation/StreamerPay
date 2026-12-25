@@ -214,11 +214,14 @@ export function assistantLookups(
   const orders = () => (list ??= assistantOrders(sql, userId, now));
   return {
     lookups: {
-      orders: async () =>
-        (await orders()).map(({ game, at, state }, i): ToldOrder => ({
+      orders: async () => {
+        const theirs = await orders();
+        const said = theirs.map(({ game, at, state }, i): ToldOrder => ({
           ...{ order: i + 1, game, day: formatDate(at, dates) },
           ...{ days_ago: Math.floor((now.getTime() - at.getTime()) / 86_400_000), state },
-        })),
+        }));
+        return { refunded: theirs.some((order) => order.refunded), said };
+      },
       games: async () =>
         (await assistantGames(sql, userId)).map(({ game, kind, onHold, devices }): ToldGame => ({
           ...{ game, copy: COPIES[kind], state: onHold ? 'on hold' : 'works' },

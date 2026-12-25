@@ -28,6 +28,7 @@
     "leads:import": "tsx tools/leads-import/src/cli.ts",
     "leads:import-replies": "tsx tools/leads-import/src/replies-cli.ts",
     "eval:replies": "tsx tools/eval-replies/src/cli.ts",
+    "eval:assistant": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json tsx apps/web/scripts/eval-assistant.ts",
     "release-cli": "tsx tools/release-cli/src/cli.ts",
     "conformance": "tsx sdks/conformance/src/main.ts",
     "conformance:vectors": "tsx sdks/conformance/src/cli.ts"

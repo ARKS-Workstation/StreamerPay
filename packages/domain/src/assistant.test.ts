@@ -182,6 +182,19 @@ describe('what an answer of the assistant may not say (plan 14.1, T66)', () => {
     expect(problems('Your refund is approved.', { refundable: true })).toEqual(['promise']);
   });
 
+  it('may say that a refund is on its way once it has looked, and still promises nothing', () => {
+    for (const answer of [
+      'Your refund was approved and is on its way to your bank.',
+      'Your order was refunded in full.',
+    ]) {
+      expect(problems(answer), answer).toEqual(['promise']);
+      expect(problems(answer, { refunded: true }), answer).toEqual([]);
+    }
+    for (const answer of ['We refunded you.', 'You will get your money back tomorrow.']) {
+      expect(problems(answer, { refunded: true }), answer).toEqual(['promise']);
+    }
+  });
+
   it('has to say something, and not a page of it', () => {
     expect(problems(' ')).toEqual(['length']);
     expect(problems('Read it. '.repeat(ASSISTANT_ANSWER_MAX / 8))).toEqual(['length']);
