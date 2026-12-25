@@ -602,6 +602,12 @@ Migration `0075_offline_play` (plan 8.5, AT-29, AT-30). Without a connection a g
 - **The batches of one licence wait for each other,** so that the `minutes_added` of two devices add up to what the licence gained.
 - **A session of which nothing counts leaves no row,** unless some of it was ahead. So a licence without rows is one whose playtime nobody knows, which is not the same as 0 minutes.
 
+What a refund goes by (plan 6.6, P29) comes from here too. The rules are `refundEligibility` in `@sp/domain`, a function of the order and the time, and `refundPlay` (`packages/db/src/refund-play.ts`) reads what they ask about the play:
+
+- **The minutes, split at the moment the buyer first asked.** What they play after that does not count, and an offline batch that comes later still lands on its own side.
+- **Every device that can still play offline,** with the time we last heard from it. A removed device is one of them until its last licence token runs out, because without a connection it cannot know that it was removed.
+- **Nothing known** is `null`, and such a buyer is asked to open the game online once.
+
 ### Chapters
 
 `game_events` holds the chapters and checkpoints that a creator reaches in their copy (plan 8.2, T60; `packages/db/src/chapters.ts`). `recordChapters` keeps each event once, by the ID the game gave it. `seriesProgress` lists what one licence has reached, with the first and the last time.

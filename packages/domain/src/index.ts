@@ -420,3 +420,4 @@ export {
   type StripeFeeFacts,
 } from './payments';
 export { BADGE_DISCLOSURE } from './disclosure';
+export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
