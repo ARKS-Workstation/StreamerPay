@@ -92,11 +92,15 @@ describe('giving us a new address', () => {
         VALUES (${email}, ${reason}, 'test', ${START})
       `;
     }
-    const { token } = await sessions.signIn({ userId, method, presentedToken: null });
+    const signIn = async (by: SessionMethod) => {
+      const { token } = await sessions.signIn({ userId, method: by, presentedToken: null });
+      return `${SESSION_COOKIE_NAME}=${token}`;
+    };
     return {
       creatorId: creator?.id ?? '',
       email,
-      cookie: `${SESSION_COOKIE_NAME}=${token}`,
+      cookie: await signIn(method),
+      signIn,
       address: async () => {
         const [row] = await db.sql<{ email: string }[]>`
           SELECT email FROM users WHERE id = ${userId}
@@ -213,7 +217,8 @@ describe('giving us a new address', () => {
     const [maya, leo] = [await someone(), await someone()];
     await ask(maya.cookie, { email: `mine${n}@example.org` });
     const token = linkTo(jobs[0]?.messageId ?? '');
-    for (const cookie of [null, leo.cookie]) {
+    // Nor to whoever is in that account with the code of an email, which may be somebody else.
+    for (const cookie of [null, leo.cookie, await maya.signIn('email_code')]) {
       expect(await confirm(cookie, token)).toEqual([303, `${PAGE}?t=${token}`]);
     }
     expect([await maya.address(), await leo.address()]).toEqual([maya.email, leo.email]);

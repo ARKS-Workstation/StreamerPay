@@ -81,7 +81,7 @@ If your bank can't accept the refund, for example because the card's account is 
 
 > [SEARCH] after refund, buy again, keep playing, removed from library, streamer
 
-It leaves your library, and your devices are signed out of it. Stop playing it and delete it. Your other games stay as they are, and you can buy it again later.
+It leaves your library, and your devices are signed out of it. Stop playing it and delete it. Your other games stay as they are, and you can buy it again at any time.
 
 If you used a creator code, that streamer's commission for the sale is canceled. It costs you nothing. A streamer can't give you a refund or stop one, and doesn't see who asked.
 

@@ -88,7 +88,8 @@ export async function followOrder(
     }[]
   >`
     SELECT o.status, o.given_back_at IS NOT NULL AS "gaveWay",
-      e.status AS licence, e.stopped, u.deleted_at IS NOT NULL AS deleted, o.buyer_user_id AS "buyerId", o.game_id AS "gameId"
+      e.status AS licence, e.stopped, u.deleted_at IS NOT NULL AS deleted,
+      o.buyer_user_id AS "buyerId", o.game_id AS "gameId"
     FROM orders o JOIN users u ON u.id = o.buyer_user_id
     LEFT JOIN entitlements e ON e.order_id = o.id
     WHERE o.id = ${orderId} AND o.paid_at IS NOT NULL
