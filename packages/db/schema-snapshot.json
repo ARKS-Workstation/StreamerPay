@@ -1218,7 +1218,7 @@
         "hold_events_ledger_entry_id_fkey: FOREIGN KEY (ledger_entry_id) REFERENCES ledger_entries(id)",
         "hold_events_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "hold_events_pkey: PRIMARY KEY (id)",
-        "hold_events_reason_check: CHECK ((reason = ANY (ARRAY['radar_elevated'::text, 'partial_refund'::text, 'partial_dispute'::text, 'refund_pending'::text, 'fraud_review'::text, 'dispute_rate'::text, 'bank_change'::text, 'sanctions_match'::text, 'tax_information'::text, 'suspension'::text, 'first_payout_buyers'::text])))",
+        "hold_events_reason_check: CHECK ((reason = ANY (ARRAY['radar_elevated'::text, 'partial_refund'::text, 'partial_dispute'::text, 'refund_pending'::text, 'fraud_review'::text, 'dispute_rate'::text, 'bank_change'::text, 'details_check'::text, 'sanctions_match'::text, 'tax_information'::text, 'suspension'::text, 'first_payout_buyers'::text])))",
         "hold_events_reason_subject: CHECK (\nCASE\n    WHEN (reason = ANY (ARRAY['radar_elevated'::text, 'partial_refund'::text, 'partial_dispute'::text, 'refund_pending'::text])) THEN (order_id IS NOT NULL)\n    WHEN (reason = 'fraud_review'::text) THEN true\n    ELSE ((creator_id IS NOT NULL) AND (order_id IS NULL))\nEND)",
         "hold_events_subject: CHECK (((ledger_entry_id IS NULL) OR (num_nonnulls(order_id, creator_id) = 0)))"
       ],

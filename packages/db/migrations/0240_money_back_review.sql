@@ -6,7 +6,7 @@ ALTER TABLE hold_events DROP CONSTRAINT hold_events_reason_check;
 --> statement-breakpoint
 ALTER TABLE hold_events ADD CONSTRAINT hold_events_reason_check CHECK (reason IN (
   'radar_elevated', 'partial_refund', 'partial_dispute', 'refund_pending', 'fraud_review',
-  'dispute_rate', 'bank_change', 'sanctions_match', 'tax_information', 'suspension',
+  'dispute_rate', 'bank_change', 'details_check', 'sanctions_match', 'tax_information', 'suspension',
   'first_payout_buyers'
 ));
 --> statement-breakpoint
