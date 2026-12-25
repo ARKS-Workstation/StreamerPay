@@ -1,10 +1,10 @@
-import { OWN_PURCHASE } from '@sp/config';
+import { OWN_PURCHASE, TYPED_FAR } from '@sp/config';
 import type postgres from 'postgres';
 
-import type { ATTRIBUTION_REASONS, orders } from './schema/commerce';
+import type { ATTRIBUTION_REASONS, ATTRIBUTIONS } from './schema/commerce';
 
 /** Whose sale a paid order is (plan 6.2). */
-export type Attribution = NonNullable<(typeof orders.$inferSelect)['attribution']>;
+export type Attribution = (typeof ATTRIBUTIONS)[number];
 
 /** By what an order was seen to be the streamer's own purchase (plan 13). */
 export type AttributionReason = (typeof ATTRIBUTION_REASONS)[number];
@@ -18,12 +18,17 @@ const SIGNS = ['account', 'card', 'device', 'ip'] as const satisfies Attribution
  * seen (T53, Creator Terms 8.2). One sign is enough. People who live together share cards, devices
  * and addresses too, so a streamer may object, and a founder then sees the signs (8.4).
  *
+ * If the buyer typed the code in, it is noted as well whether its streamer is live at the moment, on
+ * anything, or was until shortly before: nothing can tell later (`fraud-flags.ts`). YouTube says for
+ * certain only that a channel is live, and not since when it is not.
+ *
  * In the caller's transaction, which holds the order. It is paid, and nobody has decided yet: since
  * the payment, its code cannot have gone to another streamer (0007).
  */
 export async function attributeOrder(
   tx: postgres.TransactionSql,
   orderId: string,
+  now: Date,
 ): Promise<Attribution> {
   /** Whether the streamer opened their dashboard from there in the days before the payment. */
   const seen = (kind: 'device' | 'ip', match: postgres.PendingQuery<postgres.Row[]>) => tx`EXISTS (
@@ -61,8 +66,14 @@ export async function attributeOrder(
         ? 'self_purchase'
         : 'credited';
   const reasons = attribution === 'self_purchase' ? signs : null;
+  const justNow = new Date(now.getTime() - TYPED_FAR.hoursAfterStream * 3_600_000);
   await tx`
-    UPDATE orders SET attribution = ${attribution}, attribution_reasons = ${reasons}::text[]
+    UPDATE orders o SET attribution = ${attribution}, attribution_reasons = ${reasons}::text[],
+      streamer_live = CASE WHEN o.code_source = 'typed' THEN EXISTS (
+        SELECT 1 FROM live_status l JOIN creator_codes k ON k.creator_id = l.creator_id
+        WHERE k.id = o.creator_code_id
+          AND (l.is_live OR (l.platform = 'twitch' AND l.since > ${justNow}))
+      ) END
     WHERE id = ${orderId}
   `;
   return attribution;

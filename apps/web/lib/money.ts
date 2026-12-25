@@ -174,6 +174,8 @@ const BECAUSE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> 
   reattribution: 'Self purchase',
   refund_failed: 'The refund didn’t go through, so this sale counts again',
   dispute_reinstated: 'We won the dispute, so this sale counts again',
+  // It credits a sale after all, or takes one back that was none (8.4, 8.6).
+  correction: 'We corrected this sale',
 };
 
 const BOTH_STAY = 'Both lines stay here so the math adds up.';
@@ -183,6 +185,7 @@ const GONE: Readonly<Record<Exclude<SaleRowKind, 'sale' | 'boost'>, string>> = {
   refund: `The buyer got a refund, so this sale was cancelled. ${BOTH_STAY}`,
   dispute_withdrawn: `The buyer disputed the payment, so this sale was cancelled. ${BOTH_STAY}`,
   reattribution: `This counts as your own purchase, and those pay no commission. ${BOTH_STAY}`,
+  correction: `We looked at this sale again, and it earns no commission. ${BOTH_STAY}`,
   // It was taken back once more after that.
   refund_failed: 'This sale was cancelled in the end. Every line stays here so the math adds up.',
   dispute_reinstated:

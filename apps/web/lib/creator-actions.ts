@@ -94,7 +94,10 @@ const more = {
   withheld: null,
 };
 
-type Profile = Pick<CreatorProfile, 'handle' | 'standing' | 'holds' | 'closure' | 'pausedUntil'>;
+type Profile = Pick<
+  CreatorProfile,
+  'handle' | 'standing' | 'holds' | 'foundFraud' | 'closure' | 'pausedUntil'
+>;
 
 export interface AccountActions {
   /** What can be done about the account as a whole. */
@@ -111,7 +114,7 @@ export function accountActions(
   cases: readonly CreatorCase[],
   { now, origin }: { now: Date; origin: string },
 ): AccountActions {
-  const { handle, standing, holds, closure, pausedUntil } = profile;
+  const { handle, standing, holds, foundFraud, closure, pausedUntil } = profile;
   const page = `@${handle}`;
   const notices = accountNotices({ origin, now });
   const closed = standing === 'closed';
@@ -299,8 +302,8 @@ export function accountActions(
             label: 'Finish the review',
             title: 'Finish the review: the problem is confirmed',
             says: closed
-              ? 'The case ends, and the suspension no longer holds their last payout. Whatever was part of a fraud has to be on hold by itself first.'
-              : 'The account stays suspended, and the suspension no longer holds their payouts. Whatever was part of a fraud has to be on hold by itself first.',
+              ? 'The case ends, and the suspension no longer holds their last payout. Take back the sales that were part of a fraud first, on the page of their sales.'
+              : 'The account stays suspended, and the suspension no longer holds their payouts. Take back the sales that were part of a fraud first, on the page of their sales.',
             done: 'The review is finished.',
             words: {
               field: 'finding',
@@ -425,6 +428,19 @@ export function accountActions(
             suspend([...(again ? (['not_fixed'] as const) : []), 'fraud', 'law', 'age'], null),
           ]),
       ...(withoutCase ? [reinstate(null, 'not_fixed')] : []),
+      ...(foundFraud
+        ? [
+            action({
+              change: 'clear-flags',
+              label: 'Take the fraud finding back',
+              title: `Were we wrong about ${page}?`,
+              says: 'A founder confirmed a sign of fraud, and that keeps them on the limited tier. Taking it back opens the way to the full tier. Sales that were taken back stay so: credit them on the page of their sales.',
+              done: 'They can get the full tier again.',
+              reason: `What showed that we were wrong. ${LOGGED}`,
+              notice: notices.flagsCleared,
+            }),
+          ]
+        : []),
       ...(closes
         ? []
         : [

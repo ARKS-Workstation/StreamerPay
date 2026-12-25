@@ -23,6 +23,7 @@ import { creatorTermsVersion } from '../../lib/creator-terms';
 import { askedLink, stopMail, tellWith } from './account-news';
 import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
+import { picturedSales } from './creator-sales';
 import { creatorsWithHistory } from './creators';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { picturedDisputes } from './disputes';
@@ -90,6 +91,8 @@ export interface PageState {
   person?: true | 'games';
   /** The page of a creator whose account stands like this (`/console/creators/<id>`). */
   account?: 'works' | 'suspended' | 'fresh';
+  /** Of that page, the sales of one kind (`/console/creators/<id>/sales`). */
+  sales?: 'credited' | 'nobody';
   /** The page of a dispute that is with the bank, or waits for a founder (`/console/disputes/<id>`). */
   dispute?: 'bank' | 'yours';
   /** Screenshots: only what shows without scrolling. */
@@ -640,6 +643,14 @@ export const PAGES: readonly PageState[] = [
     firstScreen: true,
   },
   { name: 'console-creator', path: '/console/creators/', founder: true, account: 'works' },
+  {
+    ...{ name: 'console-creator-sales', path: '/console/creators/', founder: true },
+    ...{ account: 'works', sales: 'credited' },
+  },
+  {
+    ...{ name: 'console-creator-sales-none', path: '/console/creators/', founder: true },
+    ...{ account: 'works', sales: 'nobody' },
+  },
   { name: 'console-creator-case', path: '/console/creators/', founder: true, account: 'suspended' },
   {
     name: 'console-creator-review',
@@ -1329,6 +1340,7 @@ export async function preparePages(): Promise<void> {
   personId = await personWithHistory();
   playerId = await personWithGames(e2eState().founderUserId);
   accounts = await creatorsWithHistory();
+  await picturedSales(accounts.works);
   disputes = await picturedDisputes();
   inviteToken = (
     await withAdmin((sql) =>
@@ -1442,7 +1454,8 @@ async function openInState(
   const account = state.account ? accounts?.[state.account] : '';
   const dispute = state.dispute ? disputes?.[state.dispute] : '';
   const shown = state.person === 'games' ? playerId : state.person ? personId : '';
-  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${shown}${account ?? ''}${dispute ?? ''}`;
+  const sales = state.sales ? `/sales?view=${state.sales}` : '';
+  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${shown}${account ?? ''}${sales}${dispute ?? ''}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??

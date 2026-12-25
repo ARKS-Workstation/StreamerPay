@@ -7,6 +7,7 @@ import { openQueueItem } from './founder-queue';
 import { placeHold, releaseHold } from './holds';
 import { syncWithFacts, type PaymentDeps, type PaymentOutcome } from './payments';
 import { saleMoney, type SaleMoney } from './refunds';
+import { alertsAreOff } from './refund-rate';
 import { followMoneyBack, type SaleMove } from './reversals';
 import { postSale, type SalePosting } from './sale';
 import { settleSecondPayments } from './second-payments';
@@ -96,7 +97,7 @@ export function settleOrder(
     settlement.settled = await settleSecondPayments(tx, { orderId, charge, now });
     let posted = false;
     if (order.paidAt) {
-      if (!order.attribution) settlement.attributed = await attributeOrder(tx, orderId);
+      if (!order.attribution) settlement.attributed = await attributeOrder(tx, orderId, now);
       if (order.nCents === null) {
         // Another payment may name this order too, when a buyer paid twice. Its fee is not ours.
         const transaction = charge?.id === order.chargeId ? charge.transaction : null;
@@ -166,8 +167,9 @@ async function followPart(
 
 /**
  * Tells the streamer's overlay and badge that somebody bought a game with their code, and nothing
- * else (plan 9.6, 9.7). The caller does it once for an order, as the last thing in its transaction:
- * the streamer's next event waits for it.
+ * else (plan 9.6, 9.7), unless too many of the code's recent orders were refunded (T54). The caller
+ * does it once for an order, as the last thing in its transaction: the streamer's next event waits
+ * for it.
  */
 export async function announceSale(
   tx: postgres.TransactionSql,
@@ -181,6 +183,6 @@ export async function announceSale(
     JOIN creator_codes k ON k.id = o.creator_code_id
     JOIN creators c ON c.id = k.creator_id
     -- Of an account that is closed nothing is kept but its money.
-    WHERE o.id = ${orderId} AND c.status <> 'closed'
+    WHERE o.id = ${orderId} AND c.status <> 'closed' AND NOT ${alertsAreOff(tx, tx`k.id`, now)}
   `;
 }

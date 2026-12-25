@@ -1215,3 +1215,34 @@ export {
   type StalledSeries,
 } from './series';
 export { recordRepeatSellers } from './repeat-sellers';
+export {
+  creditSales,
+  holdSales,
+  releaseSales,
+  SALES_AT_ONCE,
+  takeSalesBack,
+  type FraudKind,
+  type NoSale,
+  type SaleNamed,
+} from './sale-corrections';
+export { codeRefunds, type CodeRefunds } from './refund-rate';
+export { disputeRate, type DisputeRate } from './dispute-rate';
+export {
+  followDisputeRates,
+  type DisputeHoldWords,
+  type FollowedDisputeRates,
+} from './follow-dispute-rates';
+export {
+  clearFlags,
+  flagOwnPurchases,
+  flagTypedCodes,
+  followFlags,
+  forgetLiveMarks,
+} from './fraud-flags';
+export {
+  countCreatorSales,
+  creatorSales,
+  SALE_VIEWS,
+  type CreatorSale,
+  type SaleView,
+} from './creator-sales';

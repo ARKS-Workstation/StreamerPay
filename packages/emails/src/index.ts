@@ -211,3 +211,11 @@ export {
   type LinkCheck,
   type StallFacts,
 } from './templates/series';
+export {
+  nameSales,
+  salesCreditedNotice,
+  salesTakenBackNotice,
+  type NamedSales,
+  type NoSale,
+} from './correction-notices';
+export { disputeHoldEndedNotice, flagsClearedNotice, limitedTierNotice } from './account-notices';

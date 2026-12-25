@@ -29,7 +29,7 @@ describe('whose sale a paid order is (plan 6.2, 13, T53, Creator Terms 8.2)', ()
   /** What the application decides about it, and what the order then says. */
   const decided = (orderId: string) =>
     asApp(db.sql, async (tx) => {
-      const attribution = await attributeOrder(tx, orderId);
+      const attribution = await attributeOrder(tx, orderId, new Date());
       const [order] = await tx<{ attribution: string; reasons: string[] | null }[]>`
         SELECT attribution, attribution_reasons AS reasons FROM orders WHERE id = ${orderId}
       `;
@@ -182,7 +182,9 @@ describe('whose sale a paid order is (plan 6.2, 13, T53, Creator Terms 8.2)', ()
   it('is not decided before the money is there', async () => {
     const { code } = await streamer();
     const { orderId } = await seedOrder(db.sql, { code, status: 'created' });
-    await expect(asApp(db.sql, (tx) => attributeOrder(tx, orderId))).rejects.toThrow('paid order');
+    await expect(asApp(db.sql, (tx) => attributeOrder(tx, orderId, new Date()))).rejects.toThrow(
+      'paid order',
+    );
   });
 
   it('has its reason, and only then, whatever the application says', async () => {

@@ -423,7 +423,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           lines: reversalOf(sale.entries.slice(0, 1)),
         }),
       ).rejects.toThrow(
-        /a refund leaves every sale, boost, void and reattribution line of the order at zero/,
+        /a refund leaves every line of the order at zero/,
       );
     });
 
@@ -443,7 +443,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
       await expect(
         post({ key: 'refund:re_slack', kind: 'refund', orderId: f.orderId, lines }),
       ).rejects.toThrow(
-        /leaves every sale, boost, void and reattribution line of the order at zero/,
+        /leaves every line of the order at zero/,
       );
     });
 
@@ -956,7 +956,7 @@ describe('ledger balance and reversal checks (plan 4.2)', () => {
           lines: reversalOf(notReferral),
         }),
       ).rejects.toThrow(
-        /leaves every sale, boost, void and reattribution line of the order at zero/,
+        /leaves every line of the order at zero/,
       );
       const refund = await post({
         key: 'refund:re_void',

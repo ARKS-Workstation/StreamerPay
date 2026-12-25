@@ -2,6 +2,7 @@ import { isEmailSyntaxOk, isUuid, normalizeEmail, streamerName } from '@sp/domai
 import type postgres from 'postgres';
 
 import type { ClosingCause } from './closing';
+import { foundFraud } from './creator-tiers';
 import { payoutHolds, type PayoutHold } from './holds';
 import { referralCounts } from './referrals';
 import { creatorHasAgreed, lastAgreed } from './terms';
@@ -195,6 +196,8 @@ export interface CreatorProfile extends CreatorRow {
   invited: { joined: number; active: number };
   /** Why their payouts are on hold, and since when. */
   holds: PayoutHold[];
+  /** A founder confirmed a sign of fraud about them, which keeps them on the limited tier. */
+  foundFraud: boolean;
   closure: { at: Date; cause: ClosingCause; mayReturn: boolean } | null;
 }
 
@@ -209,7 +212,12 @@ export async function getCreator(
     (StoredRow &
       Pick<
         CreatorProfile,
-        'email' | 'activatedAt' | 'inviteUnlockedAt' | 'firstPayoutAt' | 'pausedUntil'
+        | 'email'
+        | 'activatedAt'
+        | 'inviteUnlockedAt'
+        | 'firstPayoutAt'
+        | 'pausedUntil'
+        | 'foundFraud'
       > & {
         userId: string;
         closedAt: Date | null;
@@ -220,13 +228,14 @@ export async function getCreator(
     SELECT ${rowColumns(sql)}, u.id AS "userId", u.email, creators.activated_at AS "activatedAt",
            creators.invite_unlocked_at AS "inviteUnlockedAt",
            creators.first_payout_at AS "firstPayoutAt", creators.paused_until AS "pausedUntil",
+           (SELECT ${foundFraud(sql)} FROM creators c WHERE c.id = creators.id) AS "foundFraud",
            x.closed_at AS "closedAt", x.cause, x.may_return_at IS NOT NULL AS "mayReturn"
     FROM creators JOIN users u ON u.id = creators.user_id
     LEFT JOIN creator_closures x ON x.creator_id = creators.id AND x.reopened_at IS NULL
     WHERE creators.id = ${id}
   `;
   if (!row) return null;
-  const { userId, closedAt, cause, mayReturn, pausedUntil, ...stored } = row;
+  const { userId, closedAt, cause, mayReturn, pausedUntil, foundFraud: found, ...stored } = row;
   const [agreed, signIns, codes, channels, [referral], [invited], holds] = await Promise.all([
     lastAgreed(sql, userId, 'creator'),
     sql<CreatorProfile['signIns']>`
@@ -303,6 +312,7 @@ export async function getCreator(
       : null,
     invited: { joined: invited?.joined ?? 0, active: invited?.active ?? 0 },
     holds,
+    foundFraud: found,
     closure: closedAt && cause ? { at: closedAt, cause, mayReturn: mayReturn ?? false } : null,
   };
 }

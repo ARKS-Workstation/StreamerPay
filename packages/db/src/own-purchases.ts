@@ -18,7 +18,8 @@ const LOOK_BACK_DAYS = 7;
 /**
  * Makes a credited sale the streamer's own purchase, and takes back what they and their inviter earned
  * on it: the commission goes to the publisher, the share to the platform, and the boost back where it
- * came from. Its slot stays used. In the caller's transaction. False when somebody was faster.
+ * came from. Its slot stays used. In the caller's transaction. False when somebody was faster, or a
+ * founder has looked at the order: people who live together share a card, and it has a name (8.4).
  */
 export async function foundOwnPurchase(
   tx: postgres.TransactionSql,
@@ -30,6 +31,7 @@ export async function foundOwnPurchase(
   const changed = await tx`
     UPDATE orders SET attribution = 'self_purchase', attribution_reasons = ${[...reasons]}::text[]
     WHERE id = ${orderId} AND attribution = 'credited'
+      AND NOT EXISTS (SELECT 1 FROM order_corrections WHERE order_id = orders.id)
   `;
   if (changed.count === 0) return false;
   // Of a sale that was refunded there is nothing to move, and one without its posting is posted so.

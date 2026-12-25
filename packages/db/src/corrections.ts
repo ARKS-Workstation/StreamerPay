@@ -33,7 +33,7 @@ const CHECK_VIOLATION = '23514';
  * Asks one of the functions for a change. What it refuses is said in its own words, without the
  * numbers that the plan gives its rules.
  */
-async function change(asked: Promise<unknown>): Promise<void> {
+export async function refusable(asked: Promise<unknown>): Promise<void> {
   try {
     await asked;
   } catch (error) {
@@ -118,7 +118,7 @@ export function correctReferral(
     if (!inviter.agreed) {
       throw new CorrectionRefused('Whoever has that page has not agreed to the terms yet.');
     }
-    await change(tx`SELECT correct_referral(${creatorId}, ${to}, ${reason}, ${founderId})`);
+    await refusable(tx`SELECT correct_referral(${creatorId}, ${to}, ${reason}, ${founderId})`);
     await tx`
       INSERT INTO funnel_events (subject_id, event, occurred_at, source)
       SELECT referrals.referrer_creator_id, 'referral.first_recruit_activated', c.activated_at,
@@ -152,7 +152,7 @@ export function voidReferral(
     await holdAll(tx, [creatorId, from]);
     await holdInvitation(tx, creatorId);
     if ((await inviterOf(tx, creatorId)) !== from) throw new AccountChangeError('changed');
-    await change(tx`SELECT record_referral_void(${creatorId}, ${reason}, ${founderId})`);
+    await refusable(tx`SELECT record_referral_void(${creatorId}, ${reason}, ${founderId})`);
     await settleQueueItems(tx, {
       ...{ kind: 'identity_check', subjects: [caseSubject(creatorId)], decision: 'void' },
       ...{ founderId, now },
@@ -198,7 +198,7 @@ export function moveCode(
     if ((await creatorChannels(tx, to)).length === 0) {
       throw new CorrectionRefused('Whoever has that page has not proved a channel yet.');
     }
-    await change(tx`SELECT reassign_code(${moving.id}, ${to}, ${reason}, ${founderId})`);
+    await refusable(tx`SELECT reassign_code(${moving.id}, ${to}, ${reason}, ${founderId})`);
     await tx`
       UPDATE creator_codes SET is_primary = false
       WHERE creator_id = ${to} AND is_primary AND id <> ${moving.id}

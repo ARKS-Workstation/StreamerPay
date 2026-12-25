@@ -1316,7 +1316,7 @@
         "ledger_entry_groups_balanced: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "ledger_entry_groups_idempotency_key_check: CHECK ((idempotency_key ~ '^[a-z_]+:[A-Za-z0-9_:.-]+$'::text))",
         "ledger_entry_groups_idempotency_key_key: UNIQUE (idempotency_key)",
-        "ledger_entry_groups_kind_check: CHECK ((kind = ANY (ARRAY['sale'::text, 'boost'::text, 'refund'::text, 'refund_failed'::text, 'dispute_withdrawn'::text, 'dispute_reinstated'::text, 'void'::text, 'cost'::text, 'reattribution'::text])))",
+        "ledger_entry_groups_kind_check: CHECK ((kind = ANY (ARRAY['sale'::text, 'boost'::text, 'refund'::text, 'refund_failed'::text, 'dispute_withdrawn'::text, 'dispute_reinstated'::text, 'void'::text, 'cost'::text, 'reattribution'::text, 'correction'::text])))",
         "ledger_entry_groups_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "ledger_entry_groups_order_required: CHECK (((kind = 'cost'::text) OR (order_id IS NOT NULL)))",
         "ledger_entry_groups_pkey: PRIMARY KEY (id)",
@@ -1334,7 +1334,7 @@
         "CREATE TRIGGER ledger_entry_groups_append_only BEFORE DELETE OR UPDATE ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
         "CREATE CONSTRAINT TRIGGER ledger_entry_groups_balanced AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ledger_group_balanced()",
         "CREATE TRIGGER ledger_entry_groups_no_truncate BEFORE TRUNCATE ON public.ledger_entry_groups FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()",
-        "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'refund_failed'::text, 'dispute_reinstated'::text, 'void'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
+        "CREATE CONSTRAINT TRIGGER ledger_entry_groups_referrals AFTER INSERT ON public.ledger_entry_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.kind = ANY (ARRAY['sale'::text, 'correction'::text, 'refund_failed'::text, 'dispute_reinstated'::text, 'void'::text]))) EXECUTE FUNCTION ledger_referrals_followed()",
         "CREATE TRIGGER ledger_entry_groups_stamp BEFORE INSERT ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION ledger_group_stamp()"
       ]
     },
@@ -1645,6 +1645,33 @@
       ],
       "triggers": []
     },
+    "order_corrections": {
+      "columns": [
+        "id uuid not null default uuidv7()",
+        "order_id uuid not null",
+        "attribution text not null",
+        "was text not null",
+        "was_reasons _text",
+        "reason text not null",
+        "confirmed_by uuid not null",
+        "created_at timestamptz not null default clock_timestamp()"
+      ],
+      "constraints": [
+        "order_corrections_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'fraud'::text])))",
+        "order_corrections_confirmed_by_fkey: FOREIGN KEY (confirmed_by) REFERENCES users(id)",
+        "order_corrections_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
+        "order_corrections_pkey: PRIMARY KEY (id)",
+        "order_corrections_reason_check: CHECK ((btrim(reason) <> ''::text))"
+      ],
+      "indexes": [
+        "CREATE INDEX order_corrections_order ON public.order_corrections USING btree (order_id, created_at DESC)",
+        "CREATE UNIQUE INDEX order_corrections_pkey ON public.order_corrections USING btree (id)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER order_corrections_append_only BEFORE DELETE OR UPDATE ON public.order_corrections FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
+        "CREATE TRIGGER order_corrections_no_truncate BEFORE TRUNCATE ON public.order_corrections FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()"
+      ]
+    },
     "orders": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1687,11 +1714,12 @@
         "attribution_reasons _text",
         "fraud_warned_at timestamptz",
         "unsettled_since timestamptz",
-        "cleared_at timestamptz"
+        "cleared_at timestamptz",
+        "streamer_live bool"
       ],
       "constraints": [
-        "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
-        "orders_attribution_reasons: CHECK (\nCASE\n    WHEN (NOT (attribution IS DISTINCT FROM 'self_purchase'::text)) THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) > 0) AND (attribution_reasons <@ ARRAY['account'::text, 'card'::text, 'device'::text, 'ip'::text, 'payout_name'::text]))\n    ELSE (attribution_reasons IS NULL)\nEND)",
+        "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'fraud'::text, 'no_code'::text, 'free_copy'::text])))",
+        "orders_attribution_reasons: CHECK (\nCASE COALESCE(attribution, ''::text)\n    WHEN 'self_purchase'::text THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) > 0) AND (attribution_reasons <@ ARRAY['account'::text, 'card'::text, 'device'::text, 'ip'::text, 'payout_name'::text, 'founder'::text]))\n    WHEN 'fraud'::text THEN ((attribution_reasons IS NOT NULL) AND (cardinality(attribution_reasons) = 1) AND (attribution_reasons <@ ARRAY['stolen_card'::text, 'software'::text, 'paid_buyer'::text]))\n    ELSE (attribution_reasons IS NULL)\nEND)",
         "orders_attribution_settled: TRIGGER DEFERRABLE INITIALLY DEFERRED",
         "orders_buyer_user_id_fkey: FOREIGN KEY (buyer_user_id) REFERENCES users(id)",
         "orders_check: CHECK ((price_cents = (list_price_cents - discount_cents)))",
@@ -1731,7 +1759,9 @@
       ],
       "indexes": [
         "CREATE INDEX orders_card_fingerprint ON public.orders USING btree (card_fingerprint) WHERE (card_fingerprint IS NOT NULL)",
+        "CREATE INDEX orders_code_paid ON public.orders USING btree (creator_code_id, paid_at) WHERE ((creator_code_id IS NOT NULL) AND (paid_at IS NOT NULL))",
         "CREATE INDEX orders_creator_code ON public.orders USING btree (creator_code_id) WHERE (creator_code_id IS NOT NULL)",
+        "CREATE INDEX orders_live_marks ON public.orders USING btree (paid_at) WHERE (streamer_live IS NOT NULL)",
         "CREATE INDEX orders_networks_kept ON public.orders USING btree (created_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_one_open_per_buyer_and_game ON public.orders USING btree (buyer_user_id, game_id) WHERE (status = ANY (ARRAY['created'::text, 'paid'::text, 'partially_refunded'::text, 'disputed'::text]))",
         "CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id)",
@@ -3123,9 +3153,10 @@
     "alert_incidents_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f317fc61dc6702dc3091ecffaccb0521",
     "answer_bank_frozen() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3a89873aa4efcf60709a178db065abee",
     "api_idempotency_answer_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=585989948481998979adaa8bc13b10e8",
-    "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1b2b6fe93837af40a831b9e45dd56e14",
+    "audit_log_definer_actions() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2e37fb458780ffcf68a320bb9b64a6da",
     "check_period_over(text,timestamp with time zone) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=229a82081a8d08d7bc2fe950a4777e79",
     "console_registration_links_check() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7b1dd3e589beaf991df40bf72ba04360",
+    "correct_attribution(uuid,text,text[],text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=151854fed64192d79d5e0be851346650",
     "correct_referral(uuid,uuid,text,uuid) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=45979f4fc4a67de7b5508989516d1b36",
     "creator_codes_never_deleted() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ee886e257d1345cafd2254a6f707bac4",
     "creator_codes_store_in_capitals() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eeea4b4385e084c1803f43c6627fc497",
@@ -3166,15 +3197,16 @@
     "lead_last_written(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=8217f54adb8af52d1b1a3a31df8b293a",
     "lead_sequence_stop(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=864d68444d0c6b45f04e9f54cfdc75e1",
     "leads_wave_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=ceaf56699177ed61b1d800099cf63d62",
-    "ledger_check_group(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=74e4889f8170e9577eaf94afa0a28d3c",
+    "ledger_check_group(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=d7cf0930dd0f688adc25f0cf68045076",
     "ledger_check_line_links() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3da53004b23bd5b622e3f37b710e61c",
-    "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=47dc79229ac0dac1479c4729b22f6101",
-    "ledger_current_xact() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=f6c81febba93b2af0bb7dbbfe4ed6ef1",
+    "ledger_check_referrals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=41c49faa814c58dbd86885f0b16507dd",
+    "ledger_current_xact() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=f6c81febba93b2af0bb7dbbfe4ed6ef1",
+    "ledger_earns_nobody(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=ac5c9de5761944f62489a2a394fcb3b4",
     "ledger_group_balanced() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=09aec74c50da380929e8feb7e1c7d191",
     "ledger_group_stamp() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=fc3689b7736f90c6733fca8f2be5b35c",
     "ledger_is_fee(text) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=69a823a05f21fa7ce4e453d194e68369",
-    "ledger_line_remaining(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=7b2bf2fd1f798143900349d2f8419d8a",
-    "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=4e6de071851488adacff98b29f977bdb",
+    "ledger_line_remaining(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=7b2bf2fd1f798143900349d2f8419d8a",
+    "ledger_order_originals(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=5e5277e97a60a3565e6b7c7213555a87",
     "ledger_referral_reversal_follows_payout() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=cac6f64d5a5aa222cf99f3eefb6f5c1c",
     "ledger_referrals_followed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=565e111a32f4618de62ff92e44f2074f",
     "licence_cases_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=5f50a5b60567003db99e102278f3a654",
@@ -3191,8 +3223,8 @@
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
     "order_is_open(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=6b76a5881b046b2165104c7651778963",
     "orders_amounts_written_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=daf315b837428c77e65453f8c9781364",
-    "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b9ea9605e50f720461a594ea43d79c",
-    "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e5cc1498167aba6ffc2b708c9d7fc1a9",
+    "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1148bf01b8b617ef30a15bd37ebb0690",
+    "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=967ec9d146bdee6b30c0da36a2da0cee",
     "orders_paid_locks() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f87b5cac3e10e997e7b0d46460358eea",
     "passkey_credentials_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3bc217c6f967bd11bb4fe03813df7a76",
     "payout_batches_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=74e547eef7798418175ed5a1ebab27f9",
@@ -3453,6 +3485,7 @@
     "sp_app SELECT messages",
     "sp_app SELECT notify_signups",
     "sp_app SELECT oauth_identities",
+    "sp_app SELECT order_corrections",
     "sp_app SELECT orders",
     "sp_app SELECT overlay_settings",
     "sp_app SELECT overlay_tokens",
@@ -3635,6 +3668,7 @@
     "sp_app UPDATE orders(paid_at)",
     "sp_app UPDATE orders(radar_risk_level)",
     "sp_app UPDATE orders(status)",
+    "sp_app UPDATE orders(streamer_live)",
     "sp_app UPDATE orders(stripe_balance_transaction_id)",
     "sp_app UPDATE orders(stripe_charge_id)",
     "sp_app UPDATE orders(stripe_checkout_session_id)",
@@ -3771,6 +3805,7 @@
     "sp_definer DELETE support_threads",
     "sp_definer DELETE visit_totals",
     "sp_definer INSERT audit_log",
+    "sp_definer INSERT order_corrections",
     "sp_definer INSERT referral_voids",
     "sp_definer INSERT referrals",
     "sp_definer INSERT users(deleted_at)",
@@ -3804,6 +3839,7 @@
     "sp_definer SELECT message_send_attempts",
     "sp_definer SELECT messages",
     "sp_definer SELECT notify_signups",
+    "sp_definer SELECT order_corrections",
     "sp_definer SELECT orders",
     "sp_definer SELECT page_takedowns",
     "sp_definer SELECT play_sessions",
@@ -3835,6 +3871,8 @@
     "sp_definer UPDATE leads(creator_id)",
     "sp_definer UPDATE notify_signups(ip_hmac)",
     "sp_definer UPDATE notify_signups(ip_key_version)",
+    "sp_definer UPDATE orders(attribution)",
+    "sp_definer UPDATE orders(attribution_reasons)",
     "sp_definer UPDATE orders(card_fingerprint)",
     "sp_definer UPDATE orders(device_id)",
     "sp_definer UPDATE orders(ip_country)",

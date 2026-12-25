@@ -214,6 +214,35 @@ export class Sales {
     `;
   }
 
+  /**
+   * Puts `n` more orders down that are like this one, each of a buyer of its own, with these columns
+   * changed: for what is counted over many. The ledger has nothing of them.
+   */
+  async like(
+    { orderId }: Pick<SeededOrder, 'orderId'>,
+    n: number,
+    change: Record<string, string | null> = {},
+  ): Promise<string[]> {
+    const rows = await this.sql<{ id: string }[]>`
+      WITH buyers AS (
+        INSERT INTO users (email, email_normalized)
+        SELECT address, address FROM (
+          SELECT 'many_' || gen_random_uuid() || '@buyers.test' AS address
+          FROM generate_series(1, ${n})
+        ) made RETURNING id
+      )
+      INSERT INTO orders
+      SELECT (jsonb_populate_record(o, jsonb_build_object(
+        'id', gen_random_uuid(), 'buyer_user_id', b.id, 'stripe_payment_intent_id', 'pi_' || b.id,
+        'stripe_charge_id', 'ch_' || b.id, 'stripe_checkout_session_id', 'cs_' || b.id,
+        'stripe_balance_transaction_id', 'txn_' || b.id, 'card_fingerprint', 'fp_' || b.id
+      ) || ${this.sql.json(change)}::jsonb)).*
+      FROM orders o, buyers b WHERE o.id = ${orderId}
+      RETURNING id
+    `;
+    return rows.map(({ id }) => id);
+  }
+
   /** Refunds all of an order and settles it. */
   async refundAll(order: SeededOrder): Promise<Settlement> {
     await this.refund(order);

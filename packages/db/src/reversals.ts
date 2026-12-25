@@ -10,6 +10,7 @@ import {
   type NewLedgerLine,
 } from './ledger';
 import { saleMoney, type MoneyOut } from './refunds';
+import { orderToShare, recordFirstSale, shareOut } from './sale';
 
 /** What the ledger did because the money of a sale went somewhere else. */
 export type SaleMove =
@@ -140,8 +141,88 @@ async function putBack(
   if (by === 'dispute') lines.push(...(await unpostedFees(tx, orderId, id, now)));
   const { kind, key } = BY[by].puts;
   await insertEntryGroup(tx, { key: await unusedKey(tx, key(id)), kind, orderId, lines });
-  await moveOwnPurchase(tx, orderId, now);
+  if (!(await shareAnew(tx, orderId, now))) await moveOwnPurchase(tx, orderId, now);
   await moveVoidedShare(tx, orderId, now);
+}
+
+/**
+ * Shares the money of an order out anew, once a founder has corrected whose sale it is (Creator Terms
+ * 8.4, 8.6, 28.4): whatever stands of it is reversed, and everybody gets what is theirs by the order's
+ * attribution. The streamer's part counts from now on, or from when the sale would have cleared.
+ *
+ * A launch boost that the sale had comes back with it, since its slot was never given to another one.
+ * And an inviter who was paid their share, and kept it when the sale was taken from the streamer, has it
+ * already: the company, which bore that, gets it back.
+ *
+ * In the caller's transaction, which holds the order. False when there is nothing to do: no founder has
+ * said anything, the ledger says the same as they do, or the money is with the buyer. When it comes
+ * back from there, this is asked again.
+ */
+export async function shareAnew(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  now: Date,
+): Promise<boolean> {
+  const [corrected] = await tx`SELECT 1 FROM order_corrections WHERE order_id = ${orderId} LIMIT 1`;
+  if (!corrected) return false;
+  const standing = await standingLines(tx, orderId);
+  const order = await orderToShare(tx, orderId);
+  const credited = order.attribution === 'credited';
+  const earned = standing.some(({ line }) => line === 'commission');
+  if (standing.length === 0 || order.nCents === null || earned === credited) return false;
+  const lines: NewLedgerLine[] = [];
+  for (const line of standing) lines.push(await reversalOf(tx, line, now));
+
+  const shared = await shareOut(tx, order, BigInt(order.nCents));
+  if (!shared) throw new Error(`nothing to share of order ${orderId}`);
+  const [boost] = await tx<{ cents: string }[]>`
+    SELECT l.amount_cents AS cents
+    FROM creator_boosts b JOIN ledger_entries l ON l.entry_group_id = b.entry_group_id
+    WHERE b.order_id = ${orderId} AND l.line = 'boost'
+  `;
+  const boosted = credited ? BigInt(boost?.cents ?? 0) : 0n;
+  const reversals = lines.length;
+  for (const { sourceIndex, ...share } of shared.lines) {
+    const kept = share.line === 'referral' ? await keptShare(tx, orderId, share.accountId) : null;
+    if (kept) {
+      lines.push({ ...negationOf(kept, now), line: 'referrer_absorbed' });
+      continue;
+    }
+    const taken = share.line === 'publisher_share' ? boosted : 0n;
+    lines.push({
+      ...share,
+      amountCents: share.amountCents - taken,
+      availableAt: later(share.availableAt, now),
+      ...(sourceIndex === undefined ? {} : { sourceIndex: reversals + sourceIndex }),
+    });
+  }
+  if (boosted > 0n && shared.creatorId) {
+    lines.push({
+      ...{ accountType: 'creator', accountId: shared.creatorId, line: 'boost' },
+      ...{ amountCents: boosted, availableAt: now },
+    });
+  }
+  const key = await unusedKey(tx, `correction:${orderId}`);
+  await insertEntryGroup(tx, { key, kind: 'correction', orderId, lines });
+  if (shared.creatorId) await recordFirstSale(tx, shared.creatorId, order.paidAt);
+  return true;
+}
+
+/** What the company bears of a share in an order that this inviter was paid and kept; null for none. */
+async function keptShare(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  inviterId: string | undefined,
+): Promise<Omit<Standing, 'kind' | 'line'> | null> {
+  const [kept] = await tx<Omit<Standing, 'kind' | 'line'>[]>`
+    SELECT borne.id, borne.account_type AS "accountType", borne.account_id AS "accountId",
+      ledger_line_remaining(borne.id) AS cents, borne.available_at AS "availableAt"
+    FROM ledger_entries share JOIN ledger_entries borne ON borne.reverses_entry_id = share.id
+    WHERE share.order_id = ${orderId} AND share.line = 'referral'
+      AND share.account_id = ${inviterId ?? null}
+      AND borne.line = 'referrer_absorbed' AND ledger_line_remaining(borne.id) <> 0
+  `;
+  return kept ?? null;
 }
 
 /**

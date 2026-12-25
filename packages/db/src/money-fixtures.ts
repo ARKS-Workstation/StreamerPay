@@ -99,7 +99,7 @@ export type GivenBack = 'refund_failed' | 'dispute_reinstated';
 export async function seedTakenBack(
   sql: postgres.Sql,
   { orderId, gameId }: Pick<SeededSale, 'orderId' | 'gameId'>,
-  why: TakenBackBy,
+  why: Exclude<TakenBackBy, 'correction'>,
   at: Date,
 ): Promise<StoredLedgerLine[]> {
   const { entries } = await sql.begin(async (tx) => {
