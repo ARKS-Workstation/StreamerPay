@@ -1,3 +1,4 @@
+import type { Jobs } from './jobs';
 import { MONTH_DAYS, type MonthResult } from './month';
 import type { QueueWeeks } from './queue-weeks';
 import { QUEUE_ITEMS_A_WEEK } from './rates';
@@ -51,6 +52,18 @@ function queueLines({ weeks, kinds, total, aWeek, worst, fits }: QueueWeeks): st
   ];
 }
 
+/** The jobs that took the most of our own time: at this volume, that is what the worker has to do. */
+function jobLines({ runs }: Jobs): string[] {
+  const longest = [...runs].sort(([, a], [, b]) => b.took - a.took).slice(0, 8);
+  const seconds = (milliseconds: number) => `${(milliseconds / 1000).toFixed(1)} s`;
+  return table([
+    ['What the jobs took here', 'runs', 'all', 'the longest'],
+    ...longest.map(([job, { runs: many, took, most }]) => [
+      ...[job, count(many), seconds(took), seconds(most)],
+    ]),
+  ]);
+}
+
 /** What a month came to, for whoever ran it. */
 export function monthReport(result: MonthResult): string {
   const { tally, world, books, queue, streamers } = result;
@@ -78,6 +91,8 @@ export function monthReport(result: MonthResult): string {
     ]),
     '',
     ...queueLines(queue),
+    '',
+    ...jobLines(jobs),
     '',
     ...table([
       ['Compared with Stripe', ''],
