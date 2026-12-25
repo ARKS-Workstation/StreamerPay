@@ -1,13 +1,13 @@
 import { estimatedCardFee } from '@sp/config';
-import { syncPayment } from '@sp/db';
 import type { Payment } from '@sp/integrations/fixtures';
 import { bpsOf } from '@sp/ledger';
 
 import type { Chance } from './chance';
-import { goOnToPay, priceOf, type Basket } from './checkout';
-import { newBuyer, type Buyer, type Streamer } from './people';
+import { comeBack, goOnToPay, priceOf, type Basket } from './checkout';
+import type { Founders } from './founders';
+import { askForMoney, play, tellUs, type Bought } from './library';
+import { newBuyer, onAir, type Buyer, type Streamer } from './people';
 import { ASKED, DISPUTES, PER_10_000, REFUNDS, RISK, SALES, STRIPE } from './rates';
-import { ask, askForReview, play, type Bought, type ReviewPath } from './refund-desk';
 import { DAY, HOUR, MINUTE, SECOND } from './timeline';
 import type { World } from './world';
 
@@ -28,7 +28,9 @@ type Kind =
   /** The same, on the page of an order that another one has taken the place of. */
   | 'paid for two orders'
   /** They had the game before. */
-  | 'has it already';
+  | 'has it already'
+  /** Software bought it, so a founder takes the sale back from its streamer (M2.24). */
+  | 'taken back';
 
 /** What is drawn for a story unless it says so. */
 interface Choices {
@@ -47,6 +49,7 @@ interface Choices {
   rest: boolean;
   unheard: boolean;
   sign: 'device' | 'address' | 'card';
+  objects: boolean;
   risk: (typeof RISK)[number][0];
 }
 
@@ -88,19 +91,21 @@ export const EACH_ONCE: readonly Story[] = [
   { kind: 'disputed', as: { inquiry: false, part: true, won: false } },
   { kind: 'called stolen', as: { sentBack: false } },
   { kind: 'called stolen', as: { sentBack: true } },
-  { kind: 'own purchase', as: { sign: 'device' } },
-  { kind: 'own purchase', as: { sign: 'address' } },
-  { kind: 'own purchase', as: { sign: 'card' } },
+  { kind: 'own purchase', as: { sign: 'device', objects: false } },
+  { kind: 'own purchase', as: { sign: 'address', objects: false } },
+  { kind: 'own purchase', as: { sign: 'address', objects: true } },
+  { kind: 'own purchase', as: { sign: 'card', objects: false } },
   { kind: 'paid twice' },
   { kind: 'paid for two orders' },
   { kind: 'paid for two orders', as: { unheard: true } },
   { kind: 'has it already' },
+  { kind: 'taken back' },
 ];
 
 /** A story by the rates of the month. */
 export function anyStory(chance: Chance): Story {
-  const { refundAsked, refundByHand, partByHand, disputed, warned, ownPurchase, paidTwice } =
-    PER_10_000;
+  const { refundAsked, refundByHand, partByHand, disputed, warned } = PER_10_000;
+  const { ownPurchase, paidTwice, takenBack } = PER_10_000;
   const others: [Kind, number][] = [
     ['asks for a refund', refundAsked],
     ['refunded by hand', refundByHand],
@@ -110,10 +115,14 @@ export function anyStory(chance: Chance): Story {
     ['own purchase', ownPurchase],
     ['paid twice', paidTwice / 2],
     ['paid for two orders', paidTwice / 2],
+    ['taken back', takenBack],
   ];
   const rest = 10_000 - others.reduce((sum, [, weight]) => sum + weight, 0);
   return { kind: chance.weighted([['keeps the game', rest], ...others]) };
 }
+
+/** A game that is theirs, and the payment for it. */
+type Paid = Bought & { chargeId: string };
 
 /** What a month has seen, by what it was: for its report. */
 export type Tally = Map<string, number>;
@@ -127,6 +136,7 @@ export class Stories {
   constructor(
     private readonly world: World,
     private readonly streamers: readonly Streamer[],
+    private readonly founders: Founders,
   ) {}
 
   /** Somebody comes to buy. */
@@ -134,7 +144,9 @@ export class Stories {
     this.count(kind);
     if (kind === 'own purchase') return this.ownPurchase(chance, as);
     const buyer = await this.whoBuys(chance);
-    const basket = this.basket(buyer, chance);
+    // A sale to take back is somebody's.
+    const whose = kind === 'taken back' ? chance.one(this.streamers) : undefined;
+    const basket = await this.basket(buyer, chance, whose);
     if (kind === 'leaves') return this.leaves(buyer, basket, chance);
     if (kind === 'paid twice') return this.paysTwice(buyer, [basket, basket], chance, as);
     if (kind === 'paid for two orders') {
@@ -163,9 +175,17 @@ export class Stories {
         await this.world.time.wait(chance.whole(1, 5) * DAY);
         await this.buys(buyer, basket, chance, as);
         return;
+      case 'taken back':
+        await this.world.time.wait(chance.whole(2, 25) * DAY);
+        if (whose) await this.founders.takesBack(whose, paid.orderId);
+        return;
       default:
         this.keeps(buyer);
     }
+  }
+
+  private get byWeight() {
+    return this.streamers.map((one) => [one, one.weight] as const);
   }
 
   private count(what: string): void {
@@ -186,14 +206,16 @@ export class Stories {
     return newBuyer(this.world, chance);
   }
 
-  private basket(buyer: Buyer, chance: Chance, streamer?: Streamer): Basket {
+  private async basket(buyer: Buyer, chance: Chance, streamer?: Streamer): Promise<Basket> {
     const open = SALES.games.filter(([game]) => !buyer.games.has(game));
     const game = chance.weighted(open);
     buyer.games.add(game);
     if (!streamer && !chance.happens(SALES.withCode)) return { game, code: null };
-    const { code } =
-      streamer ?? chance.weighted(this.streamers.map((one) => [one, one.weight] as const));
-    return { game, code: { code, source: chance.happens(SALES.typed) ? 'typed' : 'link' } };
+    const whose = streamer ?? chance.weighted(this.byWeight);
+    const typed = chance.happens(SALES.typed);
+    // Mostly they type in what they hear on the stream.
+    if (typed && chance.happens(SALES.typedOnStream)) await onAir(this.world, whose);
+    return { game, code: { code: whose.code, source: typed ? 'typed' : 'link' } };
   }
 
   /** What Stripe is told on its page, and what it makes of it. */
@@ -237,7 +259,7 @@ export class Stories {
     basket: Basket,
     chance: Chance,
     as: Partial<Choices>,
-  ): Promise<(Bought & { chargeId: string; buyer: Buyer }) | null> {
+  ): Promise<Paid | null> {
     const { world } = this;
     const { time, standIn } = world;
     let page = await this.page(buyer, basket);
@@ -256,13 +278,11 @@ export class Stories {
     const { id: chargeId, metadata } = standIn.pay(page, payment);
     if (payment.settleLater) this.settles(chargeId, payment, chance);
     this.count('payments');
-    const paid = { orderId: metadata.order_id ?? '', userId: buyer.userId, game: basket.game };
-    if (chance.happens(0.3)) {
-      // Back from Stripe's page, our own asks how the payment stands, beside the webhook (6.1 step 7).
+    if (chance.happens(SALES.waits)) {
       await time.wait(chance.whole(1, 4) * SECOND);
-      await syncPayment(world.payments, { checkoutId: page }, 'request');
+      await comeBack(world, buyer, basket.game);
     }
-    return { ...paid, chargeId, buyer };
+    return { orderId: metadata.order_id ?? '', game: basket.game, buyer, chargeId };
   }
 
   /** Stripe says what it took for the card, some time later. */
@@ -321,7 +341,7 @@ export class Stories {
 
   private async ownPurchase(chance: Chance, as: Partial<Choices>): Promise<void> {
     const { world } = this;
-    const streamer = chance.weighted(this.streamers.map((one) => [one, one.weight] as const));
+    const streamer = chance.weighted(this.byWeight);
     const sign = as.sign ?? chance.one(['device', 'address', 'card'] as const);
     if (sign === 'card') {
       // The card is known as theirs once they have bought something with it themselves.
@@ -337,14 +357,15 @@ export class Stories {
       if (own) await world.time.wait(2 * HOUR);
     }
     const buyer = await newBuyer(world, chance, { [sign]: streamer[sign] });
-    await this.buys(buyer, this.basket(buyer, chance, streamer), chance, as);
+    const paid = await this.buys(buyer, await this.basket(buyer, chance, streamer), chance, as);
+    if (!paid || !(as.objects ?? chance.happens(SALES.objects))) return;
+    // It was somebody who lives with them, and a founder believes it.
+    await world.time.wait(chance.whole(1, 9) * DAY);
+    await this.founders.credits(streamer, paid.orderId);
+    this.count('own purchase: counts after all');
   }
 
-  private async asks(
-    paid: Bought & { chargeId: string; buyer: Buyer },
-    chance: Chance,
-    as: Partial<Choices>,
-  ): Promise<void> {
+  private async asks(paid: Paid, chance: Chance, as: Partial<Choices>): Promise<void> {
     const { world } = this;
     const { time, standIn } = world;
     const does =
@@ -352,38 +373,32 @@ export class Stories {
     this.count(`asks: ${does}`);
     await time.wait(chance.whole(1, 72) * HOUR);
     await this.untilTheirs(paid);
-    if (does === 'does not work') return this.review(paid, 'not_working');
+    if (does === 'does not work') return this.tells(paid, 'not_working');
     if (does === 'little played') await play(world, paid, chance.whole(5, 110));
     if (does === 'played long') await play(world, paid, chance.whole(120, 900));
     if (does === 'no playtime') await play(world, paid, 0);
     if (does === 'too late') await time.wait(chance.whole(14, 18) * DAY);
 
     // The bank takes this one, or the way there takes days: the stand-in has one switch for it.
-    standIn.refundsPend = as.slow ?? chance.happens(REFUNDS.slow);
-    const first = await ask(world, paid);
-    const slow = standIn.refundsPend;
+    const slow = as.slow ?? chance.happens(REFUNDS.slow);
+    standIn.refundsPend = slow;
+    const { answer } = await askForMoney(world, paid);
     standIn.refundsPend = false;
-    if (!first) return;
-    if (first.answer === 'decline') {
-      if (!(as.goesOn ?? chance.happens(REFUNDS.goOnToReview))) return;
-      return this.review(paid, chance.happens(0.5) ? 'not_working' : 'legal_rights');
+    this.count(`the rules say: ${answer}`);
+    if (answer === 'approved') return this.after(paid, slow, chance, as);
+    if (answer === 'decline' && (as.goesOn ?? chance.happens(REFUNDS.goOnToReview))) {
+      return this.tells(paid, chance.happens(0.5) ? 'not_working' : 'legal_rights');
     }
-    if (first.answer === 'sync') {
-      if (as.syncs ?? !chance.happens(REFUNDS.neverSync)) {
-        await time.wait(chance.whole(1, 40) * HOUR);
-        await play(world, paid, chance.whole(1, 30));
-        await ask(world, paid, first.askedAt);
-        return;
-      }
-      await time.until(first.reviewAt);
-      return this.review(paid, 'no_playtime');
-    }
-    await this.after(paid, slow, chance, as);
+    // They are asked to open the game once. Whoever never does has a person look after two days.
+    if (answer !== 'sync' || !(as.syncs ?? !chance.happens(REFUNDS.neverSync))) return;
+    await time.wait(chance.whole(1, 40) * HOUR);
+    await play(world, paid, chance.whole(1, 30));
+    await askForMoney(world, paid);
   }
 
   /** What becomes of a refund that went to Stripe. */
   private async after(
-    paid: Bought & { chargeId: string; buyer: Buyer },
+    paid: Paid,
     slow: boolean,
     chance: Chance,
     as: Partial<Choices>,
@@ -409,10 +424,10 @@ export class Stories {
     }
   }
 
-  /** A person has to look. What they decide, or the queue's rule, comes from `Founders`. */
-  private async review(paid: Bought, path: ReviewPath): Promise<void> {
-    await askForReview(this.world, paid, path);
-    this.count(`review: ${path}`);
+  /** "The game doesn't work", or "Legal rights": a person has to look, or the queue's own rule. */
+  private async tells(paid: Paid, path: 'not_working' | 'legal_rights'): Promise<void> {
+    await tellUs(this.world, paid, path);
+    this.count(`tells us: ${path}`);
   }
 
   private async partBack(
@@ -450,11 +465,7 @@ export class Stories {
    * played the game, and otherwise the buyer keeps the money at once (P36 part 2). So only a payment
    * whose game was played can be won.
    */
-  private async disputes(
-    paid: Bought & { chargeId: string },
-    chance: Chance,
-    as: Partial<Choices>,
-  ): Promise<void> {
+  private async disputes(paid: Paid, chance: Chance, as: Partial<Choices>): Promise<void> {
     const { chargeId } = paid;
     const { time, standIn } = this.world;
     const played = as.played ?? as.won ?? chance.happens(DISPUTES.played);

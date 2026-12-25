@@ -598,6 +598,9 @@ importers:
       '@sp/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@sp/emails':
+        specifier: workspace:*
+        version: link:../../packages/emails
       '@sp/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations

@@ -16,9 +16,7 @@ const depsOf = (shop: Shop): MoneyCheckDeps => ({
   ...{ sql: shop.app, alerter: shop.alerter, origin: ORIGIN, clock: () => shop.now },
 });
 const readBalance = (shop: Shop) =>
-  readStripeBalance({
-    ...{ sql: shop.app, stripe: stripeClient(shop.standIn.settings), clock: () => shop.now },
-  });
+  readStripeBalance({ ...shop.deps, stripe: stripeClient(shop.standIn.settings) }, shop.context);
 const waiting = async (shop: Shop) =>
   (await shop.queueItems())
     .filter(({ kind, status }) => kind === 'invariant' && status === 'open')

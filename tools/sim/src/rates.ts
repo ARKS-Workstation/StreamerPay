@@ -19,6 +19,8 @@ export const SALES = {
    */
   withCode: 0.85,
   typed: 0.25,
+  /** Guess: nine in ten who type it in do so while its streamer is live, or soon after. */
+  typedOnStream: 0.9,
   /**
    * Plan 11.8, metric 5: about 330 to 1,700 streamers for the sales of Q4, which are 25 to 150 for
    * each. Here 60, and at least a few in a small month.
@@ -34,6 +36,10 @@ export const SALES = {
   /** Guess: of 100 buyers so many first have a card refused, or go back and press the button again. */
   declinedFirst: 0.04,
   cameBack: 0.05,
+  /** Guess: three in ten are back on our own page before Stripe's message has done its work. */
+  waits: 0.3,
+  /** Guess: one in five whose sale was taken for their own purchase objects, and is right (8.4). */
+  objects: 0.2,
 } as const;
 
 /** What Stripe does besides taking the money. All guesses: the types of its API allow each of them. */
@@ -70,6 +76,8 @@ export const PER_10_000 = {
   warned: 10,
   /** A streamer's own purchase with their code, from another account (13, T53). Guess. */
   ownPurchase: 5,
+  /** Sales that a founder takes back from their streamer, since nobody real bought them (8.6). Guess. */
+  takenBack: 1,
   /** A second payment that slips through while Stripe cannot close the first page (6.4). Guess. */
   paidTwice: 2,
 } as const;

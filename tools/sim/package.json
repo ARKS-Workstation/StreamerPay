@@ -15,6 +15,7 @@
     "@sp/config": "workspace:*",
     "@sp/db": "workspace:*",
     "@sp/domain": "workspace:*",
+    "@sp/emails": "workspace:*",
     "@sp/integrations": "workspace:*",
     "@sp/ledger": "workspace:*",
     "@sp/testing": "workspace:*",

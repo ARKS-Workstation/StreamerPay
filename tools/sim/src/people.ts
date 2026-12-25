@@ -4,6 +4,7 @@ import { deviceHash, hashIp, SESSION_COOKIE_NAME } from '@sp/domain';
 
 import type { Chance } from './chance';
 import { PAIRS, PLACES, SALES, type Place } from './rates';
+import { HOUR } from './timeline';
 import type { World } from './world';
 
 /** A browser and a card, as Stripe and our pages see them. */
@@ -89,6 +90,21 @@ export async function openDashboards(world: World, all: readonly Streamer[]): Pr
       ip: hashIp(world.keys.ipHash, address),
     });
   }
+}
+
+/** The streamer is live for a while around this moment, if they are not already. */
+export async function onAir(world: World, { creatorId }: Streamer): Promise<void> {
+  const now = world.time.now;
+  const [started, ended] = [-1, 3].map((hours) => new Date(now.getTime() + hours * HOUR));
+  await world.sql`
+    INSERT INTO streams (creator_id, platform, platform_channel_id, platform_stream_id, started_at,
+      ended_at, evidence)
+    SELECT ${creatorId}, 'twitch', ${creatorId}, ${`${creatorId}:${now.getTime()}`}, ${started ?? now},
+      ${ended ?? now}, '{}'
+    WHERE NOT EXISTS (
+      SELECT FROM streams WHERE creator_id = ${creatorId} AND started_at <= ${now} AND ended_at > ${now}
+    )
+  `;
 }
 
 /** Somebody who has never been here. */

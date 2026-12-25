@@ -3,6 +3,7 @@ import { readDeviceCookie, serializeCodeCookie, serializeDeviceCookie } from '@s
 import { discountedPrice } from '@sp/ledger';
 
 import { paymentPage, payRoute, seenNow } from '../../../apps/web/lib/checkout';
+import { orderStanding } from '../../../apps/web/lib/thank-you';
 import { signIn, type Buyer } from './people';
 import { ADDRESS_HEADER, ORIGIN, type World } from './world';
 
@@ -52,6 +53,13 @@ export async function goOnToPay(world: World, buyer: Buyer, basket: Basket): Pro
   const next = await paymentPage(new Headers(headers), game, world.checkout);
   if ('ours' in next) return { instead: next.ours };
   return { page: next.stripe.slice(next.stripe.lastIndexOf('/') + 1) };
+}
+
+/** Back from Stripe's page, where our own asks how the payment stands, beside the webhook (step 7). */
+export async function comeBack(world: World, buyer: Buyer, game: string): Promise<void> {
+  world.stir();
+  const headers = { cookie: await signIn(world, buyer), [ADDRESS_HEADER]: buyer.address };
+  await orderStanding(new Headers(headers), buyer.userId, game, world.checkout);
 }
 
 const pair = (setCookie: string): string => setCookie.split(';')[0] ?? '';

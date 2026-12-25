@@ -33,7 +33,8 @@ describe('a simulated month (plan 15, M2 exit)', () => {
     expect(new Set(EACH_ONCE.map(({ kind }) => tally.get(kind) ?? 0))).not.toContain(0);
     for (const what of [
       ...['refunds sent back by the bank', 'bought again after a refund', 'disputes: won'],
-      ...['disputes: lost', 'disputes: only a question', 'review: no_playtime', 'leaves'],
+      ...['disputes: lost', 'disputes: only a question', 'leaves', 'tells us: not_working'],
+      ...['the rules say: approved', 'the rules say: decline', 'the rules say: sync'],
     ]) {
       expect(tally.get(what), what).toBeGreaterThan(0);
     }
@@ -64,15 +65,9 @@ describe('a simulated month (plan 15, M2 exit)', () => {
     expect(holds).toHaveLength(2);
   });
 
-  it('finds the payment that Stripe never told us of, and a founder puts it right (M2.33)', async () => {
-    const found = await db.sql<{ subject: string; status: string }[]>`
-      SELECT subject, status FROM founder_queue_items
-      WHERE kind = 'reconciliation' AND starts_with(subject, 'stripe:txn_')
-    `;
+  it('finds by itself the payment that Stripe never told us of, and gives it back', async () => {
     expect(month.world.deliveries.lost).toBeGreaterThanOrEqual(1);
-    expect(found.length).toBeGreaterThanOrEqual(1);
-    expect(found.every(({ status }) => status === 'resolved')).toBe(true);
-    // Its buyer has that money again, like whoever else paid twice.
+    // Whoever paid twice has the second payment again, and no founder had to look (M2.8, M2.33).
     const [twice] = await db.sql<{ payments: number; returned: number }[]>`
       SELECT count(*)::int AS payments,
         count(*) FILTER (WHERE EXISTS (
@@ -81,6 +76,25 @@ describe('a simulated month (plan 15, M2 exit)', () => {
     `;
     expect(twice?.payments).toBeGreaterThanOrEqual(3);
     expect(twice?.returned).toBe(twice?.payments);
+    const items = await db.sql`
+      SELECT subject FROM founder_queue_items WHERE kind IN ('reconciliation', 'invariant')
+    `;
+    expect([...items]).toEqual([]);
+  });
+
+  it('gives a sale to its streamer after all, and takes one back, as a founder says (M2.24)', async () => {
+    const corrected = await db.sql<{ was: string; is: string; streamers: string }[]>`
+      SELECT c.was, c.attribution AS is, (
+        SELECT coalesce(sum(amount_cents), 0) FROM ledger_entries e
+        WHERE e.order_id = c.order_id AND e.account_type = 'creator'
+      ) AS streamers
+      FROM order_corrections c ORDER BY was
+    `;
+    expect(corrected).toMatchObject([
+      { was: 'credited', is: 'fraud', streamers: '0' },
+      { was: 'self_purchase', is: 'credited' },
+    ]);
+    expect(Number(corrected[1]?.streamers)).toBeGreaterThan(0);
   });
 
   it('writes to every buyer, and brings to the founders what needs a person', async () => {

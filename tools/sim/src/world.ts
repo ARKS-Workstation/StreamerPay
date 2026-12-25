@@ -36,7 +36,10 @@ import {
   stripeEventJob,
   type PaymentJobDeps,
 } from '../../../apps/worker/src/payments';
+import { disputeRatesJob, fraudFlagsJob } from '../../../apps/worker/src/fraud-rules';
+import { moneyCheckJobs } from '../../../apps/worker/src/money-checks';
 import { followReferralsJob, identityChecksJob } from '../../../apps/worker/src/referrals';
+import { refundRequestsJob } from '../../../apps/worker/src/refund-requests';
 import { stripeBalanceJob, type StripeBalanceDeps } from '../../../apps/worker/src/stripe-balance';
 import { messageTemplates } from '../../../apps/worker/src/templates';
 import { withdrawalText } from '../../../apps/worker/src/withdrawal-text';
@@ -59,9 +62,23 @@ const NEWS_FOR = 50 * MINUTE;
 
 type StandInEvent = StripeStandIn['events'][number];
 
-/** The payment that a message is about, for those about a payment page or a charge. */
+/** The payment that a message about a payment page is about. */
 const paymentOf = ({ data }: StandInEvent): unknown =>
   (data.object as { payment_intent?: unknown }).payment_intent;
+
+/** Puts the games on sale, each with a build that its buyers can download. */
+async function openStore(sql: postgres.Sql): Promise<void> {
+  await sql`UPDATE games SET status = 'on_sale'`;
+  await sql`
+    INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required, min_supported,
+      size_bytes, sha256, object_key, manifest, signature, key_id)
+    SELECT id, 'windows', 'stable', '1.0.0', 1, false, '1.0.0', 1000, ${'ab'.repeat(32)},
+      'builds/' || slug || '.zip', '{"expires_at":"2099-01-01T00:00:00Z"}', 's', 'simulated'
+    FROM games
+  `;
+  await sql`UPDATE releases SET hash_verified_at = now()`;
+  await sql`UPDATE releases SET published_at = now()`;
+}
 
 /** How Stripe's messages reached us. */
 export interface Deliveries {
@@ -115,8 +132,7 @@ export class World {
   readonly alerter: Alerter;
   private readonly chance: Chance;
   private readonly api: ApiServer;
-  /** Stripe's messages that never reached us, and the payments whose messages will not. */
-  private readonly lost: StandInEvent[] = [];
+  /** The payments whose message will not reach us. */
   private readonly unheard = new Set<unknown>();
   private busyUntil = 0;
 
@@ -184,7 +200,7 @@ export class World {
       web: connect('sp_app', false),
       worker: connect('sp_app', true),
     };
-    await connections.owner`UPDATE games SET status = 'on_sale'`;
+    await openStore(connections.owner);
     return new World(options, time, standIn, connections);
   }
 
@@ -232,8 +248,16 @@ export class World {
     jobs.schedule(identityChecksJob({ sql, alerter, clock }));
     // What founders decide is carried out within the hour there, and four times a day here.
     jobs.schedule(followReferralsJob({ sql, queue: jobs, origin: ORIGIN, clock }), { everyNth: 6 });
-    // Every minute there. Its deadlines are days away.
+    jobs.schedule(disputeRatesJob({ sql, queue: jobs, origin: ORIGIN, clock }), { everyNth: 6 });
+    jobs.schedule(fraudFlagsJob({ sql, clock }));
+    // Every minute, and every five minutes there. Their deadlines are days away.
     jobs.schedule(queueRulesJob(sql, clock), { everyNth: 60 });
+    jobs.schedule(refundRequestsJob({ sql, queue: jobs, clock }), { everyNth: 12 });
+    // Every night there. The one of every hour goes by the clock of the database, for which a month
+    // takes minutes here, so it would look at everything each time.
+    for (const job of moneyCheckJobs({ sql, alerter, origin: ORIGIN, clock })) {
+      if (job.name === 'ledger-checks') jobs.schedule(job, { everyNth: 7 });
+    }
     jobs.add(
       messageSendJob({
         ...{ sql, company: COMPANY, origin: ORIGIN, alerter, clock },
@@ -281,16 +305,15 @@ export class World {
   /**
    * Stripe tells us of an event: within seconds, mostly. Some come after others that happened later,
    * and some twice, half of these as two copies at the same moment. A few about a payment page never
-   * come at all; about the rest Stripe goes on asking for days.
+   * come at all: our own looks have to find those. About the rest Stripe goes on asking for days.
    */
   private send(event: StandInEvent): void {
     const { chance, deliveries, time } = this;
     deliveries.events += 1;
     this.stir();
-    const lost = event.type.startsWith('checkout.') && chance.happens(STRIPE.lost);
-    if (lost || this.unheard.has(paymentOf(event))) {
+    const lost = chance.happens(STRIPE.lost) || this.unheard.has(paymentOf(event));
+    if (lost && event.type.startsWith('checkout.')) {
       deliveries.lost += 1;
-      this.lost.push(event);
       return;
     }
     const late = chance.happens(STRIPE.late);
@@ -308,18 +331,7 @@ export class World {
     });
   }
 
-  /**
-   * Somebody opens a payment on Stripe's dashboard, and has it send again what never reached us. Our
-   * sweep finds what it can by itself, but a page whose order had ended is not among that.
-   */
-  async sendAgain(paymentIntentId: string): Promise<void> {
-    this.unheard.delete(paymentIntentId);
-    for (const event of this.lost) {
-      if (paymentOf(event) === paymentIntentId) await this.arrive(event);
-    }
-  }
-
-  /** Stripe's message about this payment gets lost on its way, for good. */
+  /** Stripe's message that this payment was made gets lost on its way, for good. */
   neverHearOf(paymentIntentId: string): void {
     this.unheard.add(paymentIntentId);
   }

@@ -1,10 +1,18 @@
-import { DecisionRefused, decideQueueItem, openQueueItems, type QueueItem } from '@sp/db';
+import {
+  creditSales,
+  decideQueueItem,
+  DecisionRefused,
+  openQueueItems,
+  takeSalesBack,
+  type QueueItem,
+} from '@sp/db';
+import { nameSales, salesCreditedNotice, salesTakenBackNotice } from '@sp/emails';
 
 import type { Chance } from './chance';
 import { REFUNDS } from './rates';
-import { followReviews } from './refund-desk';
+import type { Streamer } from './people';
 import { DAY, HOUR } from './timeline';
-import type { World } from './world';
+import { ORIGIN, type World } from './world';
 
 /**
  * The founders, who work through their queue once a week, on Monday morning when its digest has come
@@ -43,13 +51,6 @@ export class Founders {
         await time.wait(3 * HOUR);
       }
     });
-    // Whatever was decided, by them or by the queue's rule, is carried out (M2.18, by a job).
-    time.join(new Date(midnight), async () => {
-      while (!founders.stopped) {
-        await followReviews(world);
-        await time.wait(HOUR);
-      }
-    });
     return founders;
   }
 
@@ -61,6 +62,30 @@ export class Founders {
   private async review(): Promise<void> {
     const { items } = await openQueueItems(this.world.worker, { limit: 1000 });
     for (const item of items) await this.decide(item);
+  }
+
+  /** A streamer objects: it was somebody at their home who bought the game (Creator Terms 8.4). */
+  async credits({ creatorId }: Streamer, orderId: string): Promise<void> {
+    await creditSales(this.world.web, this.world.jobs, {
+      ...this.about(creatorId, orderId, 'They live together, and they are two people'),
+      notice: (sales) => salesCreditedNotice(nameSales(sales)),
+    });
+  }
+
+  /** It turns out that software bought the game, so nobody earns on it (8.6). */
+  async takesBack({ creatorId }: Streamer, orderId: string): Promise<void> {
+    await takeSalesBack(this.world.web, this.world.jobs, {
+      ...this.about(creatorId, orderId, 'The same software bought it a hundred times'),
+      why: 'software',
+      notice: (sales) =>
+        salesTakenBackNotice({ ...nameSales(sales), why: 'software', origin: ORIGIN }),
+    });
+  }
+
+  private about(creatorId: string, orderId: string, reason: string) {
+    const { founderId, world } = this;
+    const orderIds = [orderId];
+    return { creatorId, orderIds, reason, founderId, requestId: 'simulated', now: world.time.now };
   }
 
   private async lookAtRefunds(): Promise<void> {
@@ -75,7 +100,7 @@ export class Founders {
   private async decide(item: QueueItem): Promise<void> {
     const { world, chance, founderId } = this;
     const by = { founderId, now: world.time.now, reason: 'Looked at in the simulated month' };
-    const decision = await this.decisionFor(item, chance);
+    const decision = this.decisionFor(item, chance);
     world.stir();
     try {
       await decideQueueItem(world.web, item.id, { ...by, ...decision });
@@ -86,10 +111,7 @@ export class Founders {
     }
   }
 
-  private async decisionFor(
-    item: QueueItem,
-    chance: Chance,
-  ): Promise<{ decision: string; choice?: string }> {
+  private decisionFor(item: QueueItem, chance: Chance): { decision: string } {
     switch (item.kind) {
       case 'review_refund':
         return { decision: chance.happens(REFUNDS.founderDeclines) ? 'decline' : 'approve' };
@@ -99,7 +121,6 @@ export class Founders {
       case 'partial_refund':
         return { decision: 'keep_held' };
       case 'reconciliation':
-        await this.putRight(item);
         return { decision: 'explain' };
       case 'invariant':
         return { decision: 'resolve' };
@@ -121,22 +142,5 @@ export class Founders {
       case 'alert':
         return { decision: 'resolve' };
     }
-  }
-
-  /**
-   * Somebody paid twice, and the item asks for the second payment to be refunded at Stripe. Or a
-   * payment of a day ago is at Stripe and not here, for its message never came: Stripe sends it again.
-   */
-  private async putRight({ subject }: QueueItem): Promise<void> {
-    const { standIn } = this.world;
-    const id = subject.slice(subject.indexOf(':') + 1);
-    const movement = standIn.transactions.get(id);
-    if (movement?.type === 'charge') {
-      const missed = standIn.charges.get(String(movement.source));
-      return this.world.sendAgain(String(missed?.payment_intent));
-    }
-    const intent = standIn.intents.get(id);
-    const charge = standIn.charges.get(String(intent?.latest_charge ?? ''));
-    if (charge && !charge.refunded) standIn.refund(charge.id, { reason: 'duplicate' });
   }
 }

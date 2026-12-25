@@ -77,7 +77,7 @@ export async function runMonth(options: MonthOptions): Promise<MonthResult> {
     await openDashboards(world, all);
     const founders = await Founders.join(world, chance);
 
-    const stories = new Stories(world, all);
+    const stories = new Stories(world, all, founders);
     const coming = arrivals(options, chance.apart('arrivals'));
     time.join(time.now, async () => {
       for (const [nth, { story, at }] of coming.entries()) {

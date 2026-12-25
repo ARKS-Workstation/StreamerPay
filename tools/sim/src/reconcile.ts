@@ -1,4 +1,4 @@
-import { balances, QUEUE_KINDS } from '@sp/db';
+import { balances, runMoneyChecks, type FounderQueueKind } from '@sp/db';
 import type postgres from 'postgres';
 
 import { readStripeBalance } from '../../../apps/worker/src/stripe-balance';
@@ -28,28 +28,35 @@ export interface Reconciliation {
 
 /**
  * What the platform checks about its own books by itself: this is where each such check is asked, after
- * the sums of this file. The nightly invariants (M2.34) belong here as soon as they are in the build.
+ * the sums of this file. A new one is one more line here.
  */
-const OWN_CHECKS: readonly ((world: World) => Promise<string[]>)[] = [balanceAsWeRead];
+const OWN_CHECKS: readonly ((world: World) => Promise<string[]>)[] = [
+  movementsAsWeRead,
+  moneyAsWeCheck,
+];
 
-/** The daily reading of Stripe's balance (M2.33): what it found on one side has its other side by now. */
-async function balanceAsWeRead(world: World): Promise<string[]> {
-  const { sql, keys } = world;
-  await readStripeBalance(world.payments);
-  // The item about a second payment is not one of these: it names the payment, and says what to do.
+/** The daily reading of Stripe's balance (M2.33): all month long it had nothing for a founder. */
+async function movementsAsWeRead({ sql, payments, log }: World): Promise<string[]> {
+  await readStripeBalance(payments, { requestId: 'reconcile', log });
+  return waiting(sql, 'reconciliation');
+}
+
+/** The nightly checks of the money, over everything there is (M2.34). */
+async function moneyAsWeCheck({ sql, worker, clock }: World): Promise<string[]> {
+  const { failed } = await runMoneyChecks(worker, { run: 'all', clock });
+  return [
+    ...(await waiting(sql, 'invariant')),
+    ...failed.map(({ check, error }) => `our check "${check}" broke: ${String(error)}`),
+  ];
+}
+
+/** What came to the founders of a kind that nothing in a month may bring. */
+async function waiting(sql: postgres.Sql, kind: FounderQueueKind): Promise<string[]> {
   const items = await sql<{ subject: string; summary: string }[]>`
     SELECT subject, evidence->>'summary' AS summary FROM founder_queue_items
-    WHERE kind = 'reconciliation' AND NOT starts_with(subject, 'stripe:pi_')
-    ORDER BY created_at, id
+    WHERE kind = ${kind} ORDER BY created_at, id
   `;
-  const alone: string[] = [];
-  for (const { subject, summary } of items) {
-    // What a founder reads who opens it: a part of its own once both sides have it.
-    const id = subject.slice(subject.indexOf(':') + 1);
-    const byNow = await QUEUE_KINDS.reconciliation.detail?.({ sql, sealing: keys.sealing }, id);
-    if (!byNow?.length) alone.push(`our own look at the balance, ${subject}: ${summary}`);
-  }
-  return alone;
+  return items.map(({ subject, summary }) => `in the founder queue, ${subject}: ${summary}`);
 }
 
 /** Rounded half up, on the size of the amount (T19). */
@@ -296,7 +303,7 @@ export async function reconcile(world: World): Promise<Reconciliation> {
       const streamer = credited ? share(n, rate('creator_bps')) : 0n;
       const inviter = credited && order.inviter ? share(n, rate('referral_bps')) : 0n;
       const platform = credited && order.inviter ? 0n : share(n, rate('platform_bps'));
-      const boost = order.boosted ? share(n, 5_000n) - streamer : 0n;
+      const boost = credited && order.boosted ? share(n, 5_000n) - streamer : 0n;
       if (credited) gets(String(order.streamer), streamer + boost);
       if (credited && order.inviter) gets(order.inviter, inviter);
       gets('platform', platform);
@@ -354,7 +361,7 @@ export async function reconcile(world: World): Promise<Reconciliation> {
     const n = nOf.get(order) ?? 0n;
     const comesTo: Readonly<Record<string, bigint>> = {
       ...{ sale: n, refund: -n, refund_failed: n, dispute_withdrawn: -n, dispute_reinstated: n },
-      ...{ boost: 0n, void: 0n, reattribution: 0n, cost: 0n },
+      ...{ boost: 0n, void: 0n, reattribution: 0n, correction: 0n, cost: 0n },
     };
     const right = comesTo[kind];
     if (right === undefined) unmatched.push(`posting ${group} is of the unknown kind ${kind}`);
@@ -435,6 +442,8 @@ interface ClearedSale {
   device: string | null;
   /** Nothing of it had been refunded by then. */
   whole: boolean;
+  /** It was its streamer's by then, whatever a founder said later. */
+  credited: boolean;
   boosted: boolean;
 }
 
@@ -449,7 +458,13 @@ async function wrongBoosts(sql: postgres.Sql): Promise<string[]> {
       NOT EXISTS (
         SELECT FROM refunds r WHERE r.order_id = o.id AND r.second_payment_id IS NULL
           AND r.status = 'succeeded' AND r.updated_at <= o.cleared_at
-      ) AS whole
+      ) AS whole,
+      -- A founder corrects an order once here, so before that it was the other way round.
+      (o.attribution = 'credited') <> coalesce((
+        SELECT min(l.available_at) > o.cleared_at FROM ledger_entries l
+        JOIN ledger_entry_groups g ON g.id = l.entry_group_id
+        WHERE l.order_id = o.id AND g.kind = 'correction'
+      ), false) AS credited
     FROM orders o JOIN creator_codes k ON k.id = o.creator_code_id
     JOIN ledger_entries s ON s.order_id = o.id AND s.line = 'commission'
     LEFT JOIN creator_boosts b ON b.order_id = o.id
@@ -467,7 +482,7 @@ async function wrongBoosts(sql: postgres.Sql): Promise<string[]> {
       ({ buyer, card, device }) =>
         buyer === sale.buyer || card === sale.card || (device !== null && device === sale.device),
     );
-    const due = sale.whole && !known && boosts.length < 5;
+    const due = sale.whole && sale.credited && !known && boosts.length < 5;
     if (due !== sale.boosted) {
       wrong.push(`order ${sale.order} ${sale.boosted ? 'has a boost' : 'lacks its boost'}`);
     }
