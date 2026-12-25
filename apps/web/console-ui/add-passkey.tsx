@@ -44,6 +44,7 @@ export function AddPasskey({ autoFocus = false }: { autoFocus?: boolean }) {
       <TextField
         label="Name for the new passkey (optional)"
         placeholder="MacBook, YubiKey"
+        help="First you confirm it with a passkey you have, then you make the new one."
         name="name"
         maxLength={64}
         autoFocus={autoFocus}

@@ -4,8 +4,8 @@ import { Button, CopyField, Dialog, TextArea } from '@sp/ui/components';
 import { LifeBuoy } from 'lucide-react';
 import { useState } from 'react';
 
-import { consoleRequest, LOST_QUESTION } from './console-request';
 import styles from './console.module.css';
+import { confirmedRequest } from './passkey-client';
 
 /**
  * An owner gives another owner who lost their passkeys a recovery link (plan 3.9, M0.24b): a
@@ -35,11 +35,9 @@ export function RecoveryLink({ ownerId, email }: { ownerId: string; email: strin
     }
     setBusy(true);
     setError(null);
-    // One lost on the way opens nothing, as nobody has seen it.
-    const made = await consoleRequest<{ url: string; expiresAt: string }>(
+    const made = await confirmedRequest<{ url: string; expiresAt: string }>(
       `/console/api/founders/${ownerId}/recovery-link`,
       { reason: reason.trim() },
-      LOST_QUESTION,
     );
     setBusy(false);
     if (made.ok) setIssued(made.value);

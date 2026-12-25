@@ -13,10 +13,12 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { consoleRoutes, userHandle, type ConsoleDeps } from './lib/console';
+import { consoleRoutes, type ConsoleDeps } from './lib/console';
+import { userHandle } from './lib/passkey-check';
 import { SIGN_OUT_PATH } from './lib/paths';
 import { signOutRoute } from './lib/sign-out';
 import fixture from './test-fixtures/passkey.json';
+import { SoftPasskey, type AskedPasskey } from './test-fixtures/soft-passkey';
 
 const ORIGIN = fixture.origin;
 const allowAll: RateLimiter = { check: async () => ({ allowed: true }) };
@@ -69,6 +71,19 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
       VALUES (${challenge}, ${purpose}, ${userId}, ${linkTokenHash}, ${now},
               ${new Date(now.getTime() + 300_000)})
     `;
+  };
+
+  /** As the browser does: what the founder's passkey signs goes out with the same request again. */
+  const confirmed = async (
+    passkey: SoftPasskey,
+    body: object,
+    send: (body: object) => Promise<Response>,
+  ) => {
+    const asked = await send(body);
+    expect(asked.status).toBe(428);
+    const { error } = (await asked.json()) as { error: { code: string; options: AskedPasskey } };
+    expect(error.code).toBe('passkey_needed');
+    return send({ ...body, passkey: passkey.answer(error.options) });
   };
 
   beforeAll(async () => {
@@ -314,16 +329,20 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
       needsAnotherPasskey: true,
     });
 
+    // Another passkey of theirs, which can sign what is asked for here.
+    const mine = await new SoftPasskey(fixture.userId, ORIGIN).register(app, now);
     const recover = (target: string, body: unknown) =>
       routes().recoveryLink(
         post(`/console/api/founders/${target}/recovery-link`, body, cookie),
         target,
       );
+    const sure = (target: string, reason: string) =>
+      confirmed(mine, { reason }, (body) => recover(target, body));
     expect((await recover(otherFounder, {})).status).toBe(400);
     expect((await recover(otherFounder, { reason: 'lost\u0000phone' })).status).toBe(400);
-    expect((await recover(fixture.userId, { reason: 'myself' })).status).toBe(404);
+    expect((await sure(fixture.userId, 'myself')).status).toBe(404);
     expect((await recover('not-a-uuid', { reason: 'x' })).status).toBe(404);
-    const issued = await recover(otherFounder, { reason: 'Phone lost on a trip' });
+    const issued = await sure(otherFounder, 'Phone lost on a trip');
     expect(issued.status).toBe(201);
     expect(issued.headers.get('cache-control')).toBe('no-store');
     const { url, expiresAt } = (await issued.json()) as { url: string; expiresAt: string };
@@ -363,14 +382,17 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
     `;
     expect(challenge).toEqual({ user_id: otherFounder, link_token_hash: hashSessionToken(token) });
 
-    // Signed in, a founder can start adding a second passkey; the first is excluded.
-    const second = await routes().registrationOptions(
-      post('/console/api/passkeys/options', {}, cookie),
+    // Signed in, a founder can start adding another passkey; those they have are excluded.
+    const second = await confirmed(mine, {}, (body) =>
+      routes().registrationOptions(post('/console/api/passkeys/options', body, cookie)),
     );
     expect(second.status).toBe(200);
-    expect(
-      ((await second.json()) as { excludeCredentials: { id: string }[] }).excludeCredentials,
-    ).toEqual([expect.objectContaining({ id: fixture.registration.response.id })]);
+    const { excludeCredentials } = (await second.json()) as {
+      excludeCredentials: { id: string }[];
+    };
+    expect(excludeCredentials.map(({ id }) => id).sort()).toEqual(
+      [fixture.registration.response.id, mine.id].sort(),
+    );
 
     // Sign-out ends the console session.
     const out = await signOutRoute(() => sessions)(
@@ -383,6 +405,47 @@ describe('ops-console passkeys, server side (plan 3.4 Auth, 3.9)', () => {
     expect(out.headers.get('location')).toBe('/console/sign-in');
     expect(out.headers.get('set-cookie')).toMatch(/Max-Age=0/);
     expect((await routes().session(get('/console/api/session', cookie))).status).toBe(401);
+  });
+
+  // Somebody finds a founder's console signed in, or has their session cookie.
+  it('lets nobody in with a session alone, for good or for another owner', async () => {
+    now = new Date('2027-07-05T09:00:00Z');
+    const { token } = await sessions.signIn({ userId: fixture.userId, method: 'passkey' });
+    const cookie = `__Host-sp_session=${token}`;
+    const count = async (table: string) =>
+      (await db.sql`SELECT count(*)::int AS n FROM ${db.sql(table)}`)[0]?.n as number;
+    const before = [await count('passkey_credentials'), await count('console_registration_links')];
+    const options = (body: object) =>
+      routes().registrationOptions(post('/console/api/passkeys/options', body, cookie));
+    const recover = (body: object) =>
+      routes().recoveryLink(
+        post(`/console/api/founders/${otherFounder}/recovery-link`, body, cookie),
+        otherFounder,
+      );
+
+    // A passkey of their own is none of the founder's, and one of another owner is not this one's.
+    const stranger = new SoftPasskey(fixture.userId, ORIGIN);
+    const other = await new SoftPasskey(otherFounder, ORIGIN).register(app, now);
+    for (const passkey of [stranger, other]) {
+      expect((await confirmed(passkey, {}, options)).status).toBe(403);
+      expect((await confirmed(passkey, { reason: 'Lost it' }, recover)).status).toBe(403);
+    }
+    // Nor does what the founder signed for one thing do for another.
+    const mine = await new SoftPasskey(fixture.userId, ORIGIN).register(app, now);
+    const asked = (await (await options({})).json()) as { error: { options: AskedPasskey } };
+    const elsewhere = { reason: 'Lost it', passkey: mine.answer(asked.error.options) };
+    expect((await recover(elsewhere)).status).toBe(400);
+
+    // The registration that such a session could still send has no challenge of ours to answer.
+    await armChallenge(fixture.registration.challenge, 'authentication');
+    const register = await routes().register(
+      post('/console/api/passkeys', { response: fixture.registration.response }, cookie),
+    );
+    expect(register.status).toBe(400);
+    // The two that this test itself put there, and nothing else.
+    expect([await count('passkey_credentials'), await count('console_registration_links')]).toEqual(
+      [(before[0] ?? 0) + 2, before[1]],
+    );
   });
 
   it('issues one-time sign-in challenges, and limits attempts per address', async () => {

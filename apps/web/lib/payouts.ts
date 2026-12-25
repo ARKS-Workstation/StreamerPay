@@ -14,17 +14,10 @@ import { acceptRequestId, mentionsAccount, REQUEST_ID_HEADER, type Keyring } fro
 import { payoutFailedNotice } from '@sp/emails';
 import { z } from 'zod';
 
-import {
-  parse,
-  passkeyAnswer,
-  plainText,
-  webConsoleDeps,
-  withConsole,
-  type ConsoleDeps,
-} from './console';
+import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { errorResponse } from './http';
 import { webMessageQueue } from './message-queue';
-import { askPasskey } from './passkey-check';
+import { askPasskey, passkeyAnswer } from './passkey-check';
 import { webSealing } from './sealing';
 
 /**

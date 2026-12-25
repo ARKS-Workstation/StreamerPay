@@ -21,7 +21,6 @@ import {
   liveFounder,
   recordPasskeyUse,
   RecoveryTargetError,
-  signInPasskey,
   storeChallenge,
   listSwitches,
   setStatusBanner,
@@ -41,25 +40,35 @@ import { hashSessionToken, isSessionToken } from '@sp/domain';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
-  verifyAuthenticationResponse,
   verifyRegistrationResponse,
-  type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { decodeClientDataJSON } from '@simplewebauthn/server/helpers';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
 import { webRateLimiter, webSessionStore, webSql } from './db';
 import { webEnvironment, webPublicOrigin } from './env';
 import { errorResponse, readJsonBody } from './http';
+import {
+  answeredChallenge,
+  askPasskey,
+  challengeUnusable,
+  credentialFields,
+  encoded,
+  passkeyAnswer,
+  relyingParty,
+  userHandle,
+  verifiedPasskey,
+} from './passkey-check';
 import { withRateLimit } from './rate-limit';
 import { currentSession, endSession, startSession, withCookie } from './session';
 
 /**
  * The ops console's sign-in, server side (plan 3.4 Auth, 3.9): founders register passkeys through
  * a one-time link (an invite or an owner's recovery link) or, once signed in, add another; they
- * sign in with a passkey, which starts a `passkey` session; console routes take only those.
+ * sign in with a passkey, which starts a `passkey` session; console routes take only those. Whatever
+ * lets another passkey in also takes one of theirs (`askPasskey`), so somebody who has nothing but a
+ * founder's session cannot make themselves at home.
  * WebAuthn is checked with @simplewebauthn/server against PUBLIC_ORIGIN, with user verification
  * required, and every challenge is used once.
  */
@@ -88,46 +97,15 @@ export function webConsoleDeps(): ConsoleDeps {
 const RP_NAME = 'StreamerPay';
 const BODY_LIMIT = 65_536;
 
-/** A founder's WebAuthn user handle: the 16 bytes of their account ID. */
-export function userHandle(userId: string): Uint8Array<ArrayBuffer> {
-  return new Uint8Array(Buffer.from(userId.replaceAll('-', ''), 'hex'));
-}
-
-const base64url = (max: number) =>
-  z
-    .string()
-    .min(1)
-    .max(max)
-    .regex(/^[A-Za-z0-9_-]+$/);
-
-const credentialFields = {
-  id: base64url(1364),
-  rawId: base64url(1364),
-  type: z.literal('public-key'),
-  authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
-  clientExtensionResults: z.record(z.string(), z.unknown()),
-};
-
 const registrationResponse = z.object({
   ...credentialFields,
   response: z.object({
-    clientDataJSON: base64url(4096),
-    attestationObject: base64url(16_384),
-    authenticatorData: base64url(8192).optional(),
+    clientDataJSON: encoded(4096),
+    attestationObject: encoded(16_384),
+    authenticatorData: encoded(8192).optional(),
     transports: z.array(z.string().max(32)).max(10).optional(),
     publicKeyAlgorithm: z.number().int().optional(),
-    publicKey: base64url(4096).optional(),
-  }),
-});
-
-/** A passkey's answer to a challenge of ours, as the browser gives it. */
-export const passkeyAnswer = z.object({
-  ...credentialFields,
-  response: z.object({
-    clientDataJSON: base64url(4096),
-    authenticatorData: base64url(8192),
-    signature: base64url(2048),
-    userHandle: base64url(128).optional(),
+    publicKey: encoded(4096).optional(),
   }),
 });
 
@@ -192,19 +170,6 @@ export async function parse<T>(
   return { ok: true, value: parsed.data };
 }
 
-/** The challenge a WebAuthn response answers, or null for a client data blob we cannot read. */
-export function answeredChallenge(clientDataJSON: string): string | null {
-  try {
-    const { challenge } = decodeClientDataJSON(clientDataJSON);
-    return typeof challenge === 'string' ? challenge : null;
-  } catch {
-    return null;
-  }
-}
-
-export const challengeUnusable = (request: Request) =>
-  errorResponse(request, 400, 'challenge_unusable', 'This attempt timed out. Start again.');
-
 const linkUnusable = (request: Request) =>
   errorResponse(
     request,
@@ -251,45 +216,6 @@ export function withConsole<Context>(
   };
 }
 
-export const relyingParty = (deps: Pick<ConsoleDeps, 'origin'>) => new URL(deps.origin).hostname;
-
-/**
- * The passkey that answered a challenge of ours, if it is a live founder's and signed for this site
- * with its owner checked; null refuses it. Record its use (`recordPasskeyUse`) with what it was for.
- */
-export async function verifiedPasskey(
-  deps: Pick<ConsoleDeps, 'sql' | 'origin'>,
-  answer: z.infer<typeof passkeyAnswer>,
-  challenge: string,
-): Promise<{ id: string; userId: string; newCounter: number } | null> {
-  const response = answer as AuthenticationResponseJSON;
-  const passkey = await signInPasskey(deps.sql, response.id);
-  if (!passkey || !(await liveFounder(deps.sql, passkey.userId))) return null;
-  const handle = Buffer.from(userHandle(passkey.userId)).toString('base64url');
-  if (response.response.userHandle !== undefined && response.response.userHandle !== handle) {
-    return null;
-  }
-  try {
-    const { verified, authenticationInfo } = await verifyAuthenticationResponse({
-      response,
-      expectedChallenge: challenge,
-      expectedOrigin: deps.origin,
-      expectedRPID: relyingParty(deps),
-      credential: {
-        id: passkey.id,
-        publicKey: new Uint8Array(passkey.publicKey),
-        counter: passkey.signCount,
-        transports: passkey.transports,
-      },
-      requireUserVerification: true,
-    });
-    if (!verified) return null;
-    return { id: passkey.id, userId: passkey.userId, newCounter: authenticationInfo.newCounter };
-  } catch {
-    return null;
-  }
-}
-
 const passkeyState = (count: number) => ({
   passkeys: count,
   needsAnotherPasskey: count < MIN_FOUNDER_PASSKEYS,
@@ -315,10 +241,16 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
   const now = (deps: ConsoleDeps) => (deps.clock ?? (() => new Date()))();
 
   return {
-    /** POST: options to register a passkey, through a link or for the signed-in founder. */
+    /**
+     * POST: options to register a passkey, through a link or for the signed-in founder, who confirms
+     * it with one that they have. `register` takes no answer to any other options than these.
+     */
     registrationOptions: limited(async (request) => {
       const deps = getDeps();
-      const body = await parse(request, z.object({ link: linkToken.optional() }));
+      const body = await parse(
+        request,
+        z.object({ link: linkToken.optional(), passkey: passkeyAnswer.optional() }),
+      );
       if (!body.ok) return body.response;
       const at = now(deps);
 
@@ -332,6 +264,9 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         const who = await consoleFounder(request, deps);
         if (who instanceof Response) return who;
         userId = who.founder.userId;
+        const change = { action: 'console.passkey.add', input: {} };
+        const asked = await askPasskey(request, deps, who.founder, change, body.value.passkey, at);
+        if (asked) return asked;
       }
       const founder = await liveFounder(deps.sql, userId);
       if (!founder) return linkUnusable(request);
@@ -567,8 +502,8 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
       }, getDeps)(request, {}),
 
     /**
-     * POST: a recovery registration link for another owner who lost their passkeys (3.9). Owners
-     * only, with a reason, and audited; the link is shown once and works once, within a day.
+     * POST `{ reason, passkey }`: a recovery registration link for another owner who lost their passkeys
+     * (3.9). Owners only, and audited; the link is shown once and works once, within a day.
      */
     recoveryLink: (request: Request, targetUserId: string) =>
       withConsole<object>(async (_request, _context, { founder }) => {
@@ -576,14 +511,19 @@ export function consoleRoutes(getDeps: () => ConsoleDeps = webConsoleDeps) {
         if (!z.uuid().safeParse(targetUserId).success) {
           return errorResponse(request, 404, 'not_found', 'No other owner has that ID.');
         }
-        const body = await parse(request, z.object({ reason: plainText(500) }));
+        const body = await parse(
+          request,
+          z.object({ reason: plainText(500), passkey: passkeyAnswer.optional() }),
+        );
         if (!body.ok) return body.response;
+        const { reason, passkey } = body.value;
+        const input = { owner: targetUserId, reason };
+        const change = { action: 'console.recovery_link.issue', input };
+        const asked = await askPasskey(request, deps, founder, change, passkey, now(deps));
+        if (asked) return asked;
         try {
           const link = await issueRecoveryLink(deps.sql, {
-            issuerId: founder.userId,
-            targetUserId,
-            reason: body.value.reason,
-            now: now(deps),
+            ...{ issuerId: founder.userId, targetUserId, reason, now: now(deps) },
           });
           return Response.json(
             {

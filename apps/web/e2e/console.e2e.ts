@@ -7,6 +7,7 @@ import { PLANNED_SECTIONS } from '../chrome/console-sections';
 import { CONSOLE_NAV } from '../chrome/nav';
 import { expectNoAxeViolations } from './support/axe';
 import { asFounder, E2E_PORT, e2eState, signedIn, withAdmin } from './support/db';
+import { newOwner } from './support/owner';
 import { press } from './support/press';
 
 /**
@@ -88,9 +89,16 @@ test('registers through an invite, asks for a second passkey, signs out and back
   await press(page.getByRole('button', { name: 'Sign in with a passkey' }));
   await expect(page).toHaveURL(/\/console\/account\?add$/);
 
-  // A second passkey, on another device.
-  await first.cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: first.id });
-  await addAuthenticator(page);
+  // A second passkey, on another device, once the first has confirmed it.
+  await page.route('**/console/api/passkeys/options', async (route) => {
+    const { passkey } = route.request().postDataJSON() as { passkey?: unknown };
+    const response = await route.fetch();
+    if (passkey) {
+      await first.cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: first.id });
+      await addAuthenticator(page);
+    }
+    await route.fulfill({ response });
+  });
   await page.getByLabel('Name for the new passkey (optional)').fill('Security key');
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Passkey added.' })).toBeAttached();
@@ -107,6 +115,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   expect(await auditActions(owner.userId)).toEqual([
     'console.passkey.register',
     'console.sign_in',
+    'console.passkey.confirm',
     'console.passkey.register',
     'console.sign_in',
   ]);
@@ -201,11 +210,13 @@ test('gives another owner a recovery link that registers their new passkey', asy
   browser,
 }) => {
   const other = await invite();
-  const context = await asFounder(browser, {
+  const context = await browser.newContext({
     viewport: DESKTOP,
     permissions: ['clipboard-read', 'clipboard-write'],
   });
   const page = await context.newPage();
+  // Their own passkey confirms it: a session alone lets nobody in.
+  await newOwner(page);
   await page.goto('/console/account');
   const row = page.getByRole('row').filter({ hasText: other.email });
   await row.getByRole('button', { name: 'Recovery link' }).click();

@@ -49,22 +49,40 @@ export async function signInWithPasskey(): Promise<PasskeyResult> {
 }
 
 /**
+ * What the server asks for a new passkey with, once the founder has confirmed it with one of theirs. A
+ * browser can want a press of its own for each passkey prompt, and then refuses the second: the next
+ * press goes on from here. Good for the five minutes of its challenge.
+ */
+let confirmed: { options: unknown; until: number } | null = null;
+const CONFIRMED_MS = 4 * 60_000;
+
+/**
  * Registers a passkey: through a one-time `link` (an invite or recovery, which also signs in), or
- * as the signed-in founder's next passkey.
+ * as the signed-in founder's next passkey, which takes one that they have first.
  */
 export async function registerPasskey(input: {
   link?: string;
   name?: string;
 }): Promise<PasskeyResult> {
   const linkPart = input.link ? { link: input.link } : {};
-  const options = await consoleRequest('/console/api/passkeys/options', linkPart, LOST_QUESTION);
-  if (!options.ok) return options;
+  const path = '/console/api/passkeys/options';
+  let options = !input.link && confirmed && confirmed.until > Date.now() ? confirmed.options : null;
+  if (!options) {
+    const asked = input.link
+      ? await consoleRequest<unknown>(path, linkPart, LOST_QUESTION)
+      : await confirmedRequest<unknown>(path);
+    if (!asked.ok) return asked;
+    options = asked.value;
+    if (!input.link) confirmed = { options, until: Date.now() + CONFIRMED_MS };
+  }
   let response: unknown;
   try {
-    response = await startRegistration({ optionsJSON: options.value as never });
+    response = await startRegistration({ optionsJSON: options as never });
   } catch (error) {
     return { ok: false, message: authenticatorMessage(error, 'register') };
   }
+  // Its challenge works once, whatever the server makes of the answer.
+  confirmed = null;
   const name = input.name?.trim();
   const result = await consoleRequest<Taken>('/console/api/passkeys', {
     ...linkPart,

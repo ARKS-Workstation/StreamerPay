@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import { insertPasskey } from '@sp/db';
 import type postgres from 'postgres';
 
-import { userHandle } from '../lib/console';
+import { userHandle } from '../lib/passkey-check';
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest();
 const base64url = (data: Uint8Array) => Buffer.from(data).toString('base64url');
