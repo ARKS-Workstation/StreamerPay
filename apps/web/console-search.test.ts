@@ -8,6 +8,7 @@ import {
   migrate,
   type RateLimiter,
 } from '@sp/db';
+import { seedOrder } from '@sp/db/fixtures';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -101,6 +102,7 @@ describe('the console’s command palette', () => {
     const found = await find('maya');
     expect(found.creators).toEqual([
       {
+        id: maya.id,
         href: `/console/creators/${maya.id}`,
         label: 'MayaPlays',
         note: '@mayaplays · MAYAPLAYS · Open',
@@ -118,9 +120,30 @@ describe('the console’s command palette', () => {
     ]);
   });
 
+  it('finds an order by its ID, on the page of whoever placed it', async () => {
+    const buyer = { email: 'buyer@example.test' };
+    const { orderId, buyerUserId } = await seedOrder(db.sql, { buyer, at: NOW });
+    const another = await seedOrder(db.sql, {
+      buyer: { userId: buyerUserId },
+      game: 'cozy',
+      at: NOW,
+    });
+    const page = `/console/messages/people/${buyerUserId}`;
+    expect((await find(orderId)).orders).toEqual([
+      { id: orderId, href: page, label: 'Horror game', note: 'Paid on Mar 3' },
+    ]);
+    // Two of them within a minute begin alike. Each is a row of its own, and never with an address.
+    const both = await search({ find: orderId.slice(0, 8) });
+    const text = await both.text();
+    const { orders } = JSON.parse(text) as ConsoleFound;
+    expect(orders.map(({ id }) => id).sort()).toEqual([orderId, another.orderId].sort());
+    expect(new Set(orders.map(({ href }) => href))).toEqual(new Set([page]));
+    expect(text).not.toContain(buyer.email);
+  });
+
   it('finds a payout batch by its month', async () => {
     await db.sql`INSERT INTO payout_batches (period) VALUES ('2027-02-01')`;
-    expect((await find('2027-02')).batches).toEqual([
+    expect((await find('2027-02')).batches).toMatchObject([
       { href: '/console/payouts/2027-02', label: 'Payouts of February 2027', note: 'Draft' },
     ]);
   });

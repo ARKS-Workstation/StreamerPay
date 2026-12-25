@@ -21,6 +21,8 @@ import { readerDateContext } from './reader';
 
 /** Something that the console's search found: a page to open, and what to know it by. */
 export interface ConsoleHit {
+  id: string;
+  /** Two orders can have one page: that of the person who placed both. */
   href: string;
   label: string;
   note: string;
@@ -55,19 +57,22 @@ const BATCH_WORDS: Readonly<Record<BatchStatus, string>> = {
 };
 
 const creatorHit = ({ id, name, handle, code, standing }: CreatorRow): ConsoleHit => ({
+  id,
   href: `/console/creators/${id}`,
   label: name,
   note: [`@${handle}`, code, STANDING[standing].label].filter(Boolean).join(' \u00b7 '),
 });
 
 const leadHit = ({ id, name, email, status }: LeadRow): ConsoleHit => ({
+  id,
   href: `/console/leads/${id}`,
   label: name ?? email,
   note: [name ? email : null, LEAD_STATUS[status].label].filter(Boolean).join(' \u00b7 '),
 });
 
 /** An order opens the page of whoever placed it, with its receipt and all that was written since. */
-const orderHit = ({ buyerId, game, status, at }: OrderHit, dates: DateContext): ConsoleHit => ({
+const orderHit = ({ id, buyerId, game, status, at }: OrderHit, dates: DateContext): ConsoleHit => ({
+  id,
   href: personPath(buyerId),
   label: game,
   note: `${ORDER_WORDS[status]} on ${formatDate(at, dates)}`,
@@ -75,6 +80,7 @@ const orderHit = ({ buyerId, game, status, at }: OrderHit, dates: DateContext): 
 
 const month = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const batchHit = (batch: BatchHit): ConsoleHit => ({
+  id: batch.id,
   href: `/console/payouts/${batch.month}`,
   label: `Payouts of ${month.format(new Date(`${batch.month}-01`))}`,
   note: BATCH_WORDS[batch.status],

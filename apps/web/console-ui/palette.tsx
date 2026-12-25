@@ -1,6 +1,6 @@
 'use client';
 
-import { CommandPalette, type PaletteGroup } from '@sp/ui/components';
+import { CommandPalette, type PaletteGroup, type PaletteItem } from '@sp/ui/components';
 import { Banknote, Receipt, Users, UserSearch, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 
@@ -20,6 +20,8 @@ const KINDS: readonly { kind: keyof ConsoleFound; title: string; icon: LucideIco
   { kind: 'orders', title: 'Orders', icon: Receipt },
   { kind: 'batches', title: 'Payout batches', icon: Banknote },
 ];
+
+type PageToOpen = PaletteItem & { href: string };
 
 type Answer = { typed: string; found: ConsoleFound | null; problem: string | null };
 
@@ -74,15 +76,16 @@ export function ConsolePalette({
   const groups = useMemo(() => {
     const word = typed.toLowerCase();
     const pages = CONSOLE_PAGES.filter(({ label }) => label.toLowerCase().includes(word));
-    const found = KINDS.map(({ kind, title, icon }): PaletteGroup => ({
+    const found = KINDS.map(({ kind, title, icon }): PaletteGroup<PageToOpen> => ({
       title,
-      items: (answer?.found?.[kind] ?? []).map(({ href, ...hit }) => ({ id: href, icon, ...hit })),
+      items: (answer?.found?.[kind] ?? []).map((hit) => ({ icon, ...hit })),
     }));
     return [
       {
         title: 'Pages',
         items: pages.map(({ href, label, icon, goKey }) => ({
           id: href,
+          href,
           label,
           ...(icon ? { icon: NAV_ICONS[icon] } : {}),
           ...(goKey ? { keys: ['g', goKey] } : {}),
@@ -103,7 +106,7 @@ export function ConsolePalette({
       groups={groups}
       busy={typed.length >= FEWEST_LETTERS && answer === null}
       problem={answer?.problem ?? null}
-      onPick={onPick}
+      onPick={({ href }) => onPick(href)}
       returnFocus={returnFocus}
     />
   );

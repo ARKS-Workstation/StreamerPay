@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CommandPalette, type PaletteGroup } from './index';
+import { CommandPalette, type PaletteGroup, type PaletteItem } from './index';
 
 beforeEach(() => {
   // jsdom lays nothing out, so it has neither of these.
@@ -41,7 +41,7 @@ describe('CommandPalette (design 7.2)', () => {
     ...rest
   }: {
     found?: (query: string) => PaletteGroup[];
-    onPick?: (id: string) => void;
+    onPick?: (item: PaletteItem) => void;
     busy?: boolean;
     problem?: string | null;
   }) {
@@ -94,7 +94,7 @@ describe('CommandPalette (design 7.2)', () => {
     await user.keyboard('{Control>}n{/Control}');
     expect(selected()).toBe('Queue');
     await user.keyboard('{ArrowUp}{Enter}');
-    expect(onPick).toHaveBeenCalledExactlyOnceWith('maya');
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(PEOPLE.items[0]);
     expect(document.activeElement).toBe(field);
   });
 

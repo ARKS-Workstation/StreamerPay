@@ -22,9 +22,9 @@ export interface PaletteItem {
   keys?: readonly string[];
 }
 
-export interface PaletteGroup {
+export interface PaletteGroup<Item extends PaletteItem = PaletteItem> {
   title: string;
-  items: readonly PaletteItem[];
+  items: readonly Item[];
 }
 
 /**
@@ -33,7 +33,7 @@ export interface PaletteGroup {
  * Esc closes. Whoever shows it decides what is found for what was typed; empty groups do not show.
  * It opens and closes at once, as everything in the console does (6.3).
  */
-export function CommandPalette({
+export function CommandPalette<Item extends PaletteItem>({
   open,
   onOpenChange,
   label,
@@ -53,12 +53,12 @@ export function CommandPalette({
   placeholder: string;
   query: string;
   onQueryChange: (query: string) => void;
-  groups: readonly PaletteGroup[];
+  groups: readonly PaletteGroup<Item>[];
   /** An answer is on its way. */
   busy?: boolean;
   /** Why there may be more than this shows. */
   problem?: string | null;
-  onPick: (id: string) => void;
+  onPick: (item: Item) => void;
   /** Takes the keyboard when it closes. */
   returnFocus: RefObject<HTMLElement | null>;
 }) {
@@ -103,7 +103,7 @@ export function CommandPalette({
                     <Command.Item
                       key={item.id}
                       value={item.id}
-                      onSelect={() => onPick(item.id)}
+                      onSelect={() => onPick(item)}
                       className={styles.item}
                       data-palette-item=""
                     >
