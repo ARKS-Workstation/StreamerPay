@@ -275,6 +275,8 @@ export const disputes = pgTable('disputes', {
   /** All that Stripe took for it, and what it gave back of that. */
   feeCents: cents('fee_cents'),
   feeReturnedCents: cents('fee_returned_cents').notNull().default(0n),
+  /** Of that, what it took for our answer (0120). */
+  counterFeeCents: cents('counter_fee_cents').notNull().default(0n),
   /** Why, in Stripe's word, and until when it takes an answer (0117). */
   reason: text('reason'),
   answerBy: at('answer_by'),
@@ -283,6 +285,24 @@ export const disputes = pgTable('disputes', {
   createdAt: at('created_at').notNull().defaultNow(),
   updatedAt: at('updated_at').notNull().defaultNow(),
 });
+
+/** What we answered a bank: once while it only asked, and once when it took the money (0120). */
+export const disputeAnswers = pgTable(
+  'dispute_answers',
+  {
+    disputeId: uuid('dispute_id')
+      .notNull()
+      .references(() => disputes.id),
+    stage: text('stage', { enum: ['inquiry', 'dispute'] }).notNull(),
+    answer: text('answer', { enum: ['evidence', 'accept'] }).notNull(),
+    why: text('why', { enum: ['refunded', 'owed', 'used', 'unused', 'asked'] }).notNull(),
+    evidence: jsonb('evidence'),
+    decidedAt: at('decided_at').notNull(),
+    sentAt: at('sent_at'),
+    refusal: text('refusal'),
+  },
+  (table) => [primaryKey({ columns: [table.disputeId, table.stage] })],
+);
 
 export const stripeEvents = pgTable('stripe_events', {
   eventId: text('event_id').primaryKey(),

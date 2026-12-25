@@ -627,6 +627,32 @@
         "CREATE TRIGGER devices_limit BEFORE INSERT OR UPDATE ON public.devices FOR EACH ROW EXECUTE FUNCTION devices_limit()"
       ]
     },
+    "dispute_answers": {
+      "columns": [
+        "dispute_id uuid not null",
+        "stage text not null",
+        "answer text not null",
+        "why text not null",
+        "evidence jsonb",
+        "decided_at timestamptz not null",
+        "sent_at timestamptz",
+        "refusal text"
+      ],
+      "constraints": [
+        "dispute_answers_answer_check: CHECK ((answer = ANY (ARRAY['evidence'::text, 'accept'::text])))",
+        "dispute_answers_check: CHECK (((answer = 'evidence'::text) = (evidence IS NOT NULL)))",
+        "dispute_answers_check1: CHECK (((answer = 'evidence'::text) OR (stage = 'dispute'::text)))",
+        "dispute_answers_dispute_id_fkey: FOREIGN KEY (dispute_id) REFERENCES disputes(id)",
+        "dispute_answers_pkey: PRIMARY KEY (dispute_id, stage)",
+        "dispute_answers_refusal_check: CHECK ((refusal <> ''::text))",
+        "dispute_answers_stage_check: CHECK ((stage = ANY (ARRAY['inquiry'::text, 'dispute'::text])))",
+        "dispute_answers_why_check: CHECK ((why = ANY (ARRAY['refunded'::text, 'owed'::text, 'used'::text, 'unused'::text, 'asked'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX dispute_answers_pkey ON public.dispute_answers USING btree (dispute_id, stage)"
+      ],
+      "triggers": []
+    },
     "disputes": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -643,10 +669,12 @@
         "taken_cents int8 not null default 0",
         "fee_returned_cents int8 not null default 0",
         "reason text",
-        "answer_by timestamptz"
+        "answer_by timestamptz",
+        "counter_fee_cents int8 not null default 0"
       ],
       "constraints": [
         "disputes_amount_cents_check: CHECK ((amount_cents > 0))",
+        "disputes_counter_fee_cents_check: CHECK ((counter_fee_cents >= 0))",
         "disputes_fee_cents_check: CHECK ((fee_cents >= 0))",
         "disputes_fee_returned_cents_check: CHECK ((fee_returned_cents >= 0))",
         "disputes_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
@@ -3201,6 +3229,7 @@
     "sp_app INSERT dashboard_settings",
     "sp_app INSERT device_codes",
     "sp_app INSERT devices",
+    "sp_app INSERT dispute_answers",
     "sp_app INSERT disputes",
     "sp_app INSERT downloads",
     "sp_app INSERT email_harm",
@@ -3335,6 +3364,7 @@
     "sp_app SELECT dashboard_settings",
     "sp_app SELECT device_codes",
     "sp_app SELECT devices",
+    "sp_app SELECT dispute_answers",
     "sp_app SELECT disputes",
     "sp_app SELECT downloads",
     "sp_app SELECT email_harm",
@@ -3463,6 +3493,8 @@
     "sp_app UPDATE dashboard_settings",
     "sp_app UPDATE device_codes",
     "sp_app UPDATE devices",
+    "sp_app UPDATE dispute_answers(refusal)",
+    "sp_app UPDATE dispute_answers(sent_at)",
     "sp_app UPDATE disputes",
     "sp_app UPDATE email_preferences",
     "sp_app UPDATE entitlements(revoked_at)",

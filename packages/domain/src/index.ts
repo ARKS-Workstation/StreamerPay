@@ -535,3 +535,14 @@ export {
   type OverlayToken,
 } from './overlay-tokens';
 export { BALANCE_SUBJECTS, balanceSubject, type BalanceSubject } from './stripe-balance';
+export {
+  disputeAnswer,
+  stageOf,
+  type DisputeAnswer,
+  type DisputedPayment,
+  type DisputeEvidence,
+  type DisputeReason,
+  type DisputeRecords,
+  type DisputeStage,
+} from './disputes';
+export { disputeEvidence } from './dispute-evidence';

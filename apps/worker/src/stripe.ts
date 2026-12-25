@@ -5,6 +5,7 @@ import { stripeClient } from '@sp/integrations/stripe';
 import type { PgBoss } from 'pg-boss';
 import type postgres from 'postgres';
 
+import { disputeAnswersJob, openDisputesJob } from './dispute-answers';
 import { enqueue, type JobDefinition } from './jobs';
 import { cardFeeJob, paymentSweepJob, stripeEventJob, type PaymentJobDeps } from './payments';
 import { stripeBalanceJob } from './stripe-balance';
@@ -53,6 +54,8 @@ export function stripeJobs({
     stripeEventJob(payments),
     paymentSweepJob(payments),
     stripeBalanceJob({ sql, stripe }),
+    disputeAnswersJob({ sql, stripe, queue, alerter }),
+    openDisputesJob({ sql, stripe, queue, alerter }),
     // Stripe delivers to https addresses only; a computer at home gets its events another way.
     ...(origin.startsWith('https://')
       ? [stripeEndpointJob({ stripe, alerter, url: `${origin}/webhooks/stripe` })]

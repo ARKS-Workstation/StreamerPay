@@ -5,7 +5,9 @@ import {
   type BalanceTransactionFacts,
   type ChargeFacts,
   type CheckoutFacts,
+  type DisputeEvidence,
   type DisputeFacts,
+  type DisputeStage,
   type FraudWarningFacts,
   type NewRefund,
   type PaymentFacts,
@@ -78,6 +80,13 @@ export interface NewCheckout {
   cancelUrl: string;
 }
 
+export interface NewDisputeAnswer {
+  /** Stripe's ID of the dispute. */
+  disputeId: string;
+  stage: DisputeStage;
+  evidence: DisputeEvidence;
+}
+
 /** An address of ours that Stripe sends events to. */
 export interface WebhookEndpointFacts {
   id: string;
@@ -110,6 +119,13 @@ export interface StripeClient {
   payment(ref: PaymentRef): Promise<PaymentFacts | null>;
   /** Refunds all that is left of a payment (P4: full refunds only). */
   refund(refund: NewRefund): Promise<RefundFacts>;
+  /**
+   * Sends the evidence about a disputed payment to its bank, once for each `stage` (plan 6.7). Null
+   * when Stripe has it, or Stripe's word for why it does not take it.
+   */
+  answerDispute(answer: NewDisputeAnswer): Promise<string | null>;
+  /** Lets the buyer keep a disputed payment, for good: the dispute is lost at once. As above. */
+  acceptDispute(disputeId: string): Promise<string | null>;
   webhookEndpoints(): Promise<WebhookEndpointFacts[]>;
   /**
    * What moved on our balance from `since` on, or ever, a page at a time. As Stripe lists it: the
@@ -331,6 +347,18 @@ export function stripeClient(settings: StripeSettings): StripeClient {
     }
   };
 
+  /** The same for something that Stripe may refuse for good: then its word for why. */
+  const attempt = (act: () => Promise<unknown>): Promise<string | null> =>
+    ask(async () => {
+      try {
+        await act();
+        return null;
+      } catch (error) {
+        if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) throw error;
+        return word(error.code) ?? 'refused';
+      }
+    });
+
   const checkout = (id: string) =>
     ask(async () => checkoutFacts(await stripe.checkout.sessions.retrieve(id)));
 
@@ -448,6 +476,27 @@ export function stripeClient(settings: StripeSettings): StripeClient {
           ),
         ),
       ),
+
+    answerDispute: ({ disputeId, stage, evidence }) =>
+      attempt(() =>
+        stripe.disputes.update(
+          disputeId,
+          {
+            evidence: {
+              product_description: evidence.productDescription,
+              service_date: evidence.serviceDate,
+              access_activity_log: evidence.accessActivityLog,
+              refund_policy_disclosure: evidence.refundPolicyDisclosure,
+              uncategorized_text: evidence.uncategorizedText,
+            },
+            // To the bank at once, which mostly takes an answer only one time.
+            submit: true,
+          },
+          { idempotencyKey: `dispute:${disputeId}:${stage}` },
+        ),
+      ),
+
+    acceptDispute: (disputeId) => attempt(() => stripe.disputes.close(disputeId)),
 
     webhookEndpoints: () =>
       ask(async () => {

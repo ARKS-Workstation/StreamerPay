@@ -25,6 +25,7 @@ import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { creatorsWithHistory } from './creators';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
+import { picturedDisputes } from './disputes';
 import { askForCode, emailCodeField, wrongCodeFor } from './email-code';
 import {
   codeField,
@@ -87,6 +88,8 @@ export interface PageState {
   person?: boolean;
   /** The page of a creator whose account stands like this (`/console/creators/<id>`). */
   account?: 'works' | 'suspended' | 'fresh';
+  /** The page of a dispute that is with the bank, or waits for a founder (`/console/disputes/<id>`). */
+  dispute?: 'bank' | 'yours';
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
@@ -422,18 +425,18 @@ export const PAGES: readonly PageState[] = [
     firstScreen: true,
   },
   // The section that arrives last, so this one stays as it is longest.
-  { name: 'console-section', path: '/console/disputes', founder: true },
+  { name: 'console-section', path: '/console/reconciliation', founder: true },
   // The command palette with the console's pages, and with nothing found; and the list of keys.
   {
     name: 'console-palette',
-    path: '/console/disputes',
+    path: '/console/reconciliation',
     founder: true,
     press: 'Control+k',
     firstScreen: true,
   },
   {
     name: 'console-palette-none',
-    path: '/console/disputes',
+    path: '/console/reconciliation',
     founder: true,
     press: 'Control+k',
     fills: { 'Search the console': 'zzzz' },
@@ -441,11 +444,15 @@ export const PAGES: readonly PageState[] = [
   },
   {
     name: 'console-controls',
-    path: '/console/disputes',
+    path: '/console/reconciliation',
     founder: true,
     press: '?',
     firstScreen: true,
   },
+  { name: 'console-disputes', path: '/console/disputes', founder: true },
+  { name: 'console-disputes-decided', path: '/console/disputes?view=decided', founder: true },
+  { name: 'console-dispute', path: '/console/disputes/', founder: true, dispute: 'bank' },
+  { name: 'console-dispute-yours', path: '/console/disputes/', founder: true, dispute: 'yours' },
   { name: 'console-queue', path: '/console/queue', founder: true },
   { name: 'console-queue-list', path: '/console/queue', founder: true, queue: 'list' },
   { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },
@@ -1121,6 +1128,7 @@ let newAddressLink = '';
 let leadId = '';
 let personId = '';
 let accounts: Awaited<ReturnType<typeof creatorsWithHistory>> | null = null;
+let disputes: Awaited<ReturnType<typeof picturedDisputes>> | null = null;
 
 /**
  * Makes the people, drafts, replies and links that the pages are opened with. Call it once before
@@ -1224,6 +1232,7 @@ export async function preparePages(): Promise<void> {
   leadId = await leadWithHistory();
   personId = await personWithHistory();
   accounts = await creatorsWithHistory();
+  disputes = await picturedDisputes();
   inviteToken = (
     await withAdmin((sql) =>
       issueConsoleInvite(sql, { email: 'visual-owner@example.test', now: new Date() }),
@@ -1327,7 +1336,8 @@ async function openInState(
         : '';
   if (state.after) await page.goto(state.after);
   const account = state.account ? accounts?.[state.account] : '';
-  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}${account ?? ''}`;
+  const dispute = state.dispute ? disputes?.[state.dispute] : '';
+  const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}${account ?? ''}${dispute ?? ''}`;
   const open = () =>
     page.goto(
       (state.notifyLink && notifyLinks.get(state.notifyLink)) ??

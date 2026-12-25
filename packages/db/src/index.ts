@@ -1109,3 +1109,22 @@ export {
   unmatchedMoney,
   type Unmatched,
 } from './stripe-balance';
+export {
+  answerDisputes,
+  LATE_AFTER_HOURS as DISPUTE_LATE_AFTER_HOURS,
+  openDisputes,
+  unansweredDisputes,
+  type AnsweredDisputes,
+  type DisputeDeps,
+  type DisputeDesk,
+} from './dispute-answers';
+export {
+  countDisputes,
+  DISPUTE_VIEWS,
+  getDispute,
+  listDisputes,
+  type DisputeDetail,
+  type DisputeView,
+  type GivenAnswer,
+  type ListedDispute,
+} from './dispute-list';

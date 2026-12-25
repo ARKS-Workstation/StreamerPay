@@ -14,11 +14,6 @@ export interface PlannedSection {
  * when its page lands: its own route then takes the path, ahead of `[section]`.
  */
 export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
-  disputes: {
-    label: 'Disputes',
-    arrives: 'M2.15',
-    what: 'Each dispute’s status and the evidence that was submitted.',
-  },
   reconciliation: {
     label: 'Reconciliation',
     arrives: 'M2.35',
