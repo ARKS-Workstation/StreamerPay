@@ -7,7 +7,7 @@ import {
   type GameEvent,
   type OfflineSession,
 } from '@sp/api-contract';
-import { ROUTE_LIMITS } from '@sp/config';
+import { CHAPTER_EVENTS_PER_LICENCE, ROUTE_LIMITS } from '@sp/config';
 import { playedMinutes, seriesProgress } from '@sp/db';
 import { Value } from 'typebox/value';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -358,6 +358,30 @@ describe('chapters and checkpoints (plan 8.2, T60)', () => {
       expect(await reached(owner)).toEqual([]);
     },
   );
+
+  it('wait for a day once a licence has sent as many as it may, on whichever device', async () => {
+    const maya = await game.licence('creator');
+    const pc = await game.device(maya);
+    const { limit, windowSeconds } = CHAPTER_EVENTS_PER_LICENCE;
+    await game.db.sql`
+      INSERT INTO game_events (event_id, entitlement_id, type, chapter_id, occurred_at, received_at)
+      SELECT gen_random_uuid(), ${maya.entitlementId}, 'chapter', 'ch1', ${at(0)}, ${at(0)}
+      FROM generate_series(1, ${limit - 1}::int)
+    `;
+    expect((await send(pc, [chapter('ch2')])).statusCode).toBe(200);
+    game.clock.now = at(60);
+    const another = await game.device(maya);
+    const events = [chapter('ch3')];
+    for (const device of [pc, another]) {
+      const refused = await send(device, events);
+      expect([refused.statusCode, errorCode(refused), refused.headers['retry-after']]).toEqual([
+        ...[429, 'rate_limited', String(windowSeconds - 60)],
+      ]);
+    }
+    game.clock.now = at(windowSeconds);
+    const later = await game.device(maya);
+    expect((await send(later, events)).json()).toMatchObject({ results: [{ status: 'accepted' }] });
+  });
 
   it('may be sent 120 times an hour by each device', async () => {
     const pc = await game.device(await game.licence('creator'));

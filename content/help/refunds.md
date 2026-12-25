@@ -34,7 +34,7 @@ If you can't get into your account, or have deleted it, [write to us](/help/cont
 
 The {{refund.days}} start when your payment is confirmed, and end at the same time of day. The day you first ask is the one that counts.
 
-Our servers count your playtime for as long as the game runs, menus and pauses included. Downloading, installing and activating don't count. Playing on several devices at the same moment counts once. What you play offline is added when that computer is online again. You can keep playing while you wait for an answer: up to {{refund.after}} more don't count.
+Our servers count your playtime for as long as the game runs, menus and pauses included. Downloading, installing and activating don't count. Playing on several devices at the same moment counts once. What you play offline is added when that computer is online again. If its clock was wrong, we can't count that time, and a person may look at your request. You can keep playing while you wait for an answer: up to {{refund.after}} more don't count.
 
 At exactly {{refund.play}} you've reached the limit. If you think our count is wrong, choose **Legal rights** when you ask, and tell us why.
 

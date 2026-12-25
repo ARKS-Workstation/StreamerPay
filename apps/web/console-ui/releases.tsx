@@ -133,17 +133,19 @@ function ChangeDialog({
       ? []
       : [{ value: 'require', label: `Have everyone update to ${row.version}` }]),
     { value: 'renew', label: `Give ${row.version} another year` },
-    ...row.earlier.map((version) => ({
+    ...row.earlier.map(({ version, formerKey }) => ({
       value: `${BACK}${version}`,
-      label: `Go back to ${version}`,
+      label: formerKey ? `Go back to ${version} (trusts a former key)` : `Go back to ${version}`,
     })),
   ];
   // What the row warns about, if it does.
   const [chosen, setChosen] = useState(row.warning ? 'renew' : (options[0]?.value ?? 'renew'));
   const [required, setRequired] = useState(false);
   const back = chosen.startsWith(BACK);
+  const to = chosen.slice(BACK.length);
+  const formerKey = back && row.earlier.some((had) => had.version === to && had.formerKey);
   const change: LiveChange = back
-    ? { kind: 'back', to: chosen.slice(BACK.length), required }
+    ? { kind: 'back', to, required }
     : { kind: chosen === 'require' ? 'require' : 'renew' };
   return (
     <Dialog
@@ -172,6 +174,13 @@ function ChangeDialog({
           checked={required}
           onChange={(event) => setRequired(event.target.checked)}
         />
+      ) : null}
+      {formerKey ? (
+        <p className="t-body-sm">
+          This build still takes updates that a former release key signed. If somebody else may have
+          that key, do not go back to it: mend the build and publish it as a new version.
+          release-cli says what to add if you have to.
+        </p>
       ) : null}
       <CopyBlock label="the command" value={releaseCommand(row, change, signingKey)} />
       <p className={`t-body-sm ${styles.muted}`}>
@@ -216,14 +225,7 @@ const REGISTERED = 'Registered releases';
  * the one that was signed, until when its manifest is good, and where it stands. One that is ready
  * can be published, with a reason.
  */
-export function RegisteredReleases({
-  rows,
-  refusals,
-}: {
-  rows: readonly ReleaseRow[];
-  /** Why a release cannot be published, by its `refused`. */
-  refusals: Readonly<Record<string, string>>;
-}) {
+export function RegisteredReleases({ rows }: { rows: readonly ReleaseRow[] }) {
   const router = useRouter();
   const [publishing, setPublishing] = useState<ReleaseRow | null>(null);
   const [published, setPublished] = useState<ReleaseRow | null>(null);
@@ -253,13 +255,7 @@ export function RegisteredReleases({
     {
       key: 'state',
       header: 'State',
-      render: (row) => (
-        <State
-          row={row}
-          refusal={row.refused && (refusals[row.refused] ?? null)}
-          onPublish={() => setPublishing(row)}
-        />
-      ),
+      render: (row) => <State row={row} onPublish={() => setPublishing(row)} />,
     },
   ];
   return (
@@ -291,15 +287,7 @@ export function RegisteredReleases({
   );
 }
 
-function State({
-  row,
-  refusal,
-  onPublish,
-}: {
-  row: ReleaseRow;
-  refusal: string | null;
-  onPublish: () => void;
-}) {
+function State({ row, onPublish }: { row: ReleaseRow; onPublish: () => void }) {
   if (row.offer) {
     return (
       <Button
@@ -319,7 +307,7 @@ function State({
       {row.state === 'passed' ? <span>Passed over</span> : null}
       {row.published ? <span className={muted}>Published {row.published}</span> : null}
       {row.state === 'passed' ? <span className={muted}>Players have a later one.</span> : null}
-      {refusal ? <span className="t-body-sm">{refusal}</span> : null}
+      {row.why ? <span className="t-body-sm">{row.why}</span> : null}
     </span>
   );
 }

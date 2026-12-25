@@ -331,7 +331,8 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (b) if you are within the 14 days and under 2 hours, and every device with a licence for offline play has been in contact with us in the last 24 hours, you are refunded at once;
 - (c) if the Game was activated but we have no playtime from it, or one of those devices has not been in contact, we ask you to open the Game online once and then ask again;
 - (d) if you are past the 14 days, or have played for 2 hours or more, and point (e) does not fit you, the change-of-mind refund is declined, and we offer you the two other paths in clause 15.7;
-- (e) if you live in the EU or the UK and still have the right to withdraw (section 14), you are refunded at once, however long you have played. We check this first.
+- (e) if you live in the EU or the UK and still have the right to withdraw (section 14), you are refunded at once, however long you have played. We check this first;
+- (f) if you are within the 14 days and under 2 hours, but a device has sent us more playing time that we could not count because its clock was wrong, and with it you may have played for 2 hours or more, a person looks at your request.
 
 **15.6** In the case in clause 15.5(c), if we are still missing your playtime 48 hours after you first asked, you do not have to do more. A person looks at your request, and the 3 days in clause 15.8 start then. The day and time when you first asked is what counts for the 14 days, and minutes that you play after that do not count against you, up to 2 more hours.
 
@@ -340,7 +341,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 - (a) "The game doesn't work", if the Game does not start, keeps crashing or has another fault;
 - (b) "Legal rights", if you believe that the law gives you a refund.
 
-**15.8** A person looks at requests on these two paths. We decide within 3 days of your request. If we have not decided by then, your request is approved automatically, unless one of these is true:
+**15.8** A person looks at requests on these two paths, and at the ones in clause 15.5(f). We decide within 3 days of your request. If we have not decided by then, your request is approved automatically, unless one of these is true:
 
 - (a) you have already had a refund from us;
 - (b) our fraud checks have flagged the Order.

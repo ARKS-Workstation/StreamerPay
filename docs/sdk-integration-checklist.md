@@ -38,6 +38,8 @@ Every answer says what the server has seen so far: `played_minutes`, `chapters`,
 | Channel     | `stable`                                                      | `stable`, or `playtest` for a playtest build        |
 | Version     | The version of this build, such as `1.3.0`                    | The same one that goes to `release-cli`             |
 
+A playtest build goes on with `stable` by itself once its playtest is over. So the first release on `stable` has to have a higher version than every playtest build. Scenario `left-channel`.
+
 The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `public_pem`, or the `n` and `e` of the `jwk`, of `TEST-licence-current`, `TEST-licence-next`, `TEST-release-current` and `TEST-release-next`.
 
 ## 1. Install
@@ -73,6 +75,9 @@ The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `p
 - [ ] **Let people play without a connection.**
   - Check: quit, turn off the network and start the game: you can play. Quit, set the date of the computer 29 days ahead and start again: you can play, and the game asks you to go online once. Scenario `offline-token`.
 
+- [ ] **Say it when the licence is over, and let the player finish.** After a refund, or when somebody has removed the device, the session that is running is the last one: the next start asks for an activation. Say so in a menu, such as "This copy has ended. You can play until you quit."
+  - Check: play, and send `{"do": "end_licence"}`. Within a few minutes the menu says it, and you can play on. Quit and start again: the game asks for an activation. Then send `{"do": "restore_licence"}` and start it once more: you can play. Scenario `licence-ends`.
+
 ## 4. Licence agreement
 
 - [ ] **Show it before the code**, and let the player accept it. If you build the text into the game, take it from the address in `eula.url`, word for word.
@@ -101,6 +106,8 @@ The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `p
   - Check: send `{"do": "break", "kind": "hold"}`, which leaves every request without an answer, and start the game. The menu is there as fast as before, and you can play. Then `{"do": "mend"}`. Scenario `outage`.
 - [ ] **Keep what cannot be sent.**
   - Check: send `{"do": "break", "kind": "unreachable"}`, play for five minutes, then `{"do": "mend"}` and wait for five more. `played_minutes` has them all. Scenario `offline-batch`.
+- [ ] **Do not rely on the player's clock.** The SDK takes the time from our answers. It needs a clock from the engine that only runs forward, also while the device sleeps.
+  - Check: set the computer's clock an hour back, start the game and play for five minutes. `played_minutes` goes up by four or five. Scenario `heartbeats`.
 
 ## 7. Chapters
 
@@ -117,6 +124,8 @@ The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `p
   - Check: read the log of a run from the activation to the end. There is no name in it, and no `eyJ`, which is how a licence token begins.
 - [ ] **Leave the question to the player.** After a crash the SDK asks if it may send the log. It never sends one unasked (Game Licence 9.3), so do not answer for the player.
   - Check: play, end the game with the task manager, start it again and say no. `requests` has no `reportCrash`. Do it again and say yes. Now it has one, and an `uploadFile`. Scenario `crash-log`.
+- [ ] **Start the SDK first of all,** before the game loads anything large. A crash before that leaves no trace, and "the game does not start" is what the log is for.
+  - Check: install the game anew, and end it with the task manager while it asks for the activation. The next start asks for the log. Scenario `crash-early`.
 
 ## 9. Badge
 

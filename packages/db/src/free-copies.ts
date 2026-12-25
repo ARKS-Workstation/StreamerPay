@@ -1,4 +1,4 @@
-import { terms } from '@sp/config';
+import { CREATOR_COPIES_FOR, terms } from '@sp/config';
 import { canonicalEmail, isEmailSyntaxOk, isUuid, normalizeEmail, uuidv7 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -8,8 +8,8 @@ import { PLAYTEST_INVITE_STEP } from './playtest-mail';
 /**
  * Free copies of the games (plan 4.1 entitlements, 8.3, 9.2, T36, P14): licences without an order.
  *
- * - A creator has a `creator` copy of every game, from the moment their account works until it is
- *   closed.
+ * - A creator of the full tier gets a `creator` copy of every game, and keeps it until their account
+ *   is closed (`CREATOR_COPIES_FOR`).
  * - While a game's playtest runs, every full-tier creator with a verified channel has a `playtest`
  *   copy of it. It ends with the playtest, or when the creator is no longer one of those.
  * - A founder gives `review` copies, one by one, to whoever they like.
@@ -45,42 +45,55 @@ const inPlaytest = (sql: Sql, now: Date) => sql`
   g.status = 'playtest' AND g.playtest_ends_at > ${now}
 `;
 
+/** A creator `c` who gets a creator copy of every game. Whoever has one keeps it. */
+const getsCreatorCopies = (sql: Sql, who: typeof CREATOR_COPIES_FOR) =>
+  who === 'full_tier' ? sql`${accountWorks(sql)} AND c.tier = 'full'` : accountWorks(sql);
+
 const count = (rows: readonly { kind: RuledCopy }[]): CopyCounts => ({
   creator: rows.filter(({ kind }) => kind === 'creator').length,
   playtest: rows.filter(({ kind }) => kind === 'playtest').length,
 });
 
 /**
- * That a creator `c` had a creator copy `e` before, on this account or on one they closed. A copy
- * that ended with their account does not count once they are back (Creator Terms 30.7).
+ * That a creator `c` had a creator copy of a game `g` before, on this account or on one they closed.
+ * A copy that ended with their account does not count once they are back (Creator Terms 30.7).
+ *
+ * The two are looked for apart: joined by OR, no index helps, and every creator is compared with
+ * every copy of the game.
  */
-const hadCreatorCopy = (sql: Sql) => sql`
-  e.kind = 'creator'
-  AND (e.user_id = c.user_id OR e.user_id IN (
-    SELECT x.closed_user_id FROM creator_closures x WHERE x.creator_id = c.id))
-  AND NOT EXISTS (
-    SELECT FROM creator_closures x
-    WHERE x.creator_id = c.id AND e.revoked_at BETWEEN x.closed_at AND x.reopened_at)
-`;
+const hadCreatorCopy = (sql: Sql) => {
+  const counts = sql`
+    e.game_id = g.id AND e.kind = 'creator'
+    AND NOT EXISTS (
+      SELECT FROM creator_closures back
+      WHERE back.creator_id = c.id AND e.revoked_at BETWEEN back.closed_at AND back.reopened_at)
+  `;
+  return sql`(
+    EXISTS (SELECT FROM entitlements e WHERE e.user_id = c.user_id AND ${counts})
+    OR EXISTS (
+      SELECT FROM creator_closures x JOIN entitlements e ON e.user_id = x.closed_user_id
+      WHERE x.creator_id = c.id AND ${counts}))
+  `;
+};
 
 /**
  * Gives every copy that the rules say someone should have and has not, or only `userId`'s. A creator
  * copy is given once: one that ended, say for breaking the Game Licence, does not come back by
- * itself.
+ * itself. `creatorCopies` is another answer to the owners' question, for a test.
  */
 export async function giveFreeCopies(
   sql: Sql,
   now: Date,
   userId: string | null = null,
+  creatorCopies: typeof CREATOR_COPIES_FOR = CREATOR_COPIES_FOR,
 ): Promise<CopyCounts> {
   const whose = userId === null ? sql`` : sql`AND c.user_id = ${userId}`;
   const creators = await sql<{ kind: RuledCopy }[]>`
     INSERT INTO entitlements (user_id, game_id, kind, created_at)
     SELECT c.user_id, g.id, 'creator', ${now}
     FROM creators c CROSS JOIN games g
-    WHERE ${accountWorks(sql)} ${whose} AND g.status <> 'retired'
-      AND NOT EXISTS (
-        SELECT FROM entitlements e WHERE e.game_id = g.id AND ${hadCreatorCopy(sql)})
+    WHERE ${getsCreatorCopies(sql, creatorCopies)} ${whose} AND g.status <> 'retired'
+      AND NOT ${hadCreatorCopy(sql)}
     ORDER BY c.user_id, g.id
     FOR SHARE OF c
     ON CONFLICT (user_id, game_id, kind) WHERE kind <> 'purchase' AND status <> 'revoked'

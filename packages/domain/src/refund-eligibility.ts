@@ -12,7 +12,8 @@ import {
  * - A buyer in the EU or the UK who can still withdraw by law, however long they have played.
  * - Within the window, somebody who never activated the game, or played it for less than the limit.
  *   The second needs word from every device that can play offline. Until we have it, the buyer is
- *   asked to open the game online, and after 48 hours a person looks.
+ *   asked to open the game online, and after 48 hours a person looks. So one does when a device has
+ *   told us of play that we could not count, and it may come to the limit with that.
  *
  * Anybody else is declined. They can still say that the game does not work, or that the law gives
  * them a refund: a person decides those requests, and nothing here applies to them.
@@ -31,7 +32,7 @@ export type RefundEligibility = {
       /** From here on a person looks, and the buyer has nothing more to do. */
       reviewAt: Date;
     }
-  | { answer: 'review'; reason: 'no_playtime' | 'not_synced' }
+  | { answer: 'review'; reason: 'no_playtime' | 'not_synced' | 'unclear_playtime' }
   | { answer: 'decline'; reason: 'too_late' | 'played_too_long' }
 );
 
@@ -60,6 +61,11 @@ export interface RefundOrder {
    * told us of any play, which is not the same as none.
    */
   played: { before: number; since: number } | null;
+  /**
+   * The minutes that a device told us of and that did not count, because its clock was wrong or it
+   * claimed the same hour twice.
+   */
+  refusedMinutes: number;
   /** Each device that holds a licence token it can still play offline with. */
   offlineDevices: readonly { installId: string; lastSeen: Date }[];
 }
@@ -95,7 +101,10 @@ export function refundEligibility(order: RefundOrder, now: Date): RefundEligibil
   const syncedSince = now.getTime() - REFUND_RULES.syncedWithinHours * HOUR;
   const silent = order.offlineDevices.filter(({ lastSeen }) => lastSeen.getTime() < syncedSince);
   if (order.played && silent.length === 0) {
-    return { askedAt, answer: 'refund', reason: 'little_played' };
+    // The buyer can do nothing about it by then: we have what the device had to say.
+    return minutes + order.refusedMinutes >= maxMinutes
+      ? { askedAt, answer: 'review', reason: 'unclear_playtime' }
+      : { askedAt, answer: 'refund', reason: 'little_played' };
   }
   const reason = order.played ? 'not_synced' : 'no_playtime';
   const reviewAt = new Date(askedAt.getTime() + REFUND_RULES.reviewAfterHours * HOUR);

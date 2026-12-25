@@ -1,6 +1,7 @@
 import {
   BADGE_OPACITY,
   BADGE_POLL_SECONDS,
+  CHAPTER_EVENTS_PER_LICENCE,
   DEVICE_CODE_POLL_SECONDS,
   DEVICE_CODE_SECONDS,
   HEARTBEAT_SECONDS,
@@ -183,19 +184,27 @@ export const GAME_OPERATIONS = {
       '- Each refresh gives a new refresh token. Store it, then forget the old one. The old one ' +
         'still works until the new one is used, so a lost answer costs nothing.',
       '- An old refresh token used after that means someone has a copy. The server then ends ' +
-        'every token of this device, and the game has to be activated again.',
+        'every token of this device and answers `refresh_token_reused`, and the game has to be ' +
+        'activated again, under a new install ID.',
       '- So read the refresh token from where it is stored right before you send it: another ' +
         'window of the game on the same device may have replaced it.',
       `- A refresh token that nobody uses for ${REFRESH_TOKEN_DAYS} days expires.`,
-      '- Any failure leaves the licence token the game already holds as it is: the player can ' +
-        'play until it expires.',
+      '- **When it is over.** `licence_ended` means that the copy was refunded or withdrawn. ' +
+        '`invalid_grant` means that the device was removed, if the licence token gets ' +
+        '`licence_revoked`. Never stop anybody in the middle of play for it: let the session that ' +
+        'is running finish, and say in a menu that the game will ask for an activation. Then ' +
+        'forget the licence token, so that the next start does.',
+      '- Any other failure leaves the licence token the game already holds as it is: the player ' +
+        'can play until it expires. So it is while a payment is disputed (`licence_suspended`), ' +
+        'after an account was deleted (`licence_invalid`, then `invalid_grant`), for a code you do ' +
+        'not know, and whenever nobody answers.',
       '- A newer EULA never stops a refresh. A player who does not accept it goes on under the ' +
         'one they accepted.',
     ].join('\n'),
     auth: 'none',
     body: TokenRefreshRequest,
     response: TokenResponse,
-    errors: ['invalid_grant', 'licence_suspended', 'licence_ended'],
+    errors: ['invalid_grant', 'refresh_token_reused', 'licence_suspended', 'licence_ended'],
     example: {
       body: { refresh_token: EXAMPLE.refresh, install_id: EXAMPLE.install },
       response: {
@@ -219,6 +228,12 @@ export const GAME_OPERATIONS = {
       '',
       'Every licence gets `stable`. A `playtest` licence gets `playtest` too, and a proven seller ' +
         'who asked for early builds gets `early`. Any other channel is `wrong_licence_kind`.',
+      '',
+      'A build of another channel than `stable` may be played for longer than its channel can be ' +
+        'followed: a playtest ends, and somebody switches early builds off. Such a build goes on ' +
+        'with `stable`, for the manifest and for the download, or no update would ever reach it. ' +
+        'So ask for `playtest` only under a `playtest` licence, and after `wrong_licence_kind` ask ' +
+        'for `stable`. Then offer only a version that is newer than the one that is running.',
     ].join('\n'),
     auth: 'licence',
     params: Type.Object({ game: GameId }),
@@ -306,9 +321,11 @@ export const GAME_OPERATIONS = {
     summary: 'Count a minute of play',
     description:
       `Send one every ${HEARTBEAT_SECONDS} seconds while the game runs. The minute counted is the ` +
-      'one in which the server receives it. A heartbeat that could not be sent is not repeated: ' +
-      'add its minute to an offline session. No `Idempotency-Key` is needed here, because `seq` ' +
-      'already makes a repeat harmless.',
+      'one in which the server receives it. A heartbeat that could not be sent, or whose answer ' +
+      "never came, is not repeated: add its minute to an offline session, by the server's clock as " +
+      '`PlayedInterval` says. The server may have counted it, and only at the same time does it ' +
+      'count once. No `Idempotency-Key` is needed here, because `seq` already makes a repeat ' +
+      'harmless.',
     auth: 'licence',
     params: Type.Object({ id: described(Uuid, 'The session ID.') }),
     body: HeartbeatRequest,
@@ -333,7 +350,7 @@ export const GAME_OPERATIONS = {
     summary: 'End a play session',
     description:
       'Call it when the player quits. Ending a session that has already ended changes nothing and ' +
-      'answers the same. A session with no end is how the next launch knows that the game crashed.',
+      'answers the same.',
     auth: 'licence',
     params: Type.Object({ id: described(Uuid, 'The session ID.') }),
     body: SessionEndRequest,
@@ -391,7 +408,8 @@ export const GAME_OPERATIONS = {
     description:
       'Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue ' +
       `events for up to ${OFFLINE_QUEUE_DAYS} days, and send them together. Each event counts ` +
-      'once, by its `event_id`.',
+      `once, by its \`event_id\`. A licence can add ${CHAPTER_EVENTS_PER_LICENCE.limit} in a day: ` +
+      'after that the answer is `rate_limited`, and they wait on the device.',
     auth: 'creator_licence',
     body: EventBatchRequest,
     response: EventBatchResponse,
@@ -417,10 +435,14 @@ export const GAME_OPERATIONS = {
     tag: 'Crashes',
     summary: 'Report a crash',
     description:
-      'At the first launch after a crash, ask the player, and call it only after a yes. If the ' +
-      'answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the ' +
-      'game is activated, or when its licence token does not hold, leave the token out: the ' +
-      'install ID is enough, and a stricter limit applies.',
+      'At the first launch after a crash, ask the player, and call it only after a yes. A crash is ' +
+      'a run that did not end with the player quitting, whether anybody played in it or not: save ' +
+      'a mark when the game starts, and take it away when it quits. If the answer has an ' +
+      '`upload`, send the log there with `PUT`, then forget the crash. Before the game is ' +
+      'activated, or when its licence token does not hold, leave the token out: the install ID is ' +
+      'enough, and a stricter limit applies. After a `licence_*` error that no new token cures, ' +
+      `send it again like that. A log waits for up to ${OFFLINE_QUEUE_DAYS} days, for the player's ` +
+      'answer or for a connection. Then delete it.',
     auth: 'licence_optional',
     body: CrashReportRequest,
     response: CrashReportResponse,

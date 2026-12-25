@@ -155,3 +155,13 @@ export type RateLimitedRoute = keyof typeof ROUTE_LIMITS;
  * refused or repeated uses nothing up. A game of 5 GB costs about 5 cents to send (3.6).
  */
 export const DOWNLOADS_PER_LICENCE = { limit: 10, windowSeconds: 21_600 } as const satisfies Limit;
+
+/**
+ * How many chapters and checkpoints one licence can send in a day (plan 8.2). `recordChapters` in
+ * `@sp/db` counts the rows, which stay for as long as somebody has the game: a limit on requests
+ * alone let one free copy write a gigabyte an hour. A month without a connection still fits.
+ */
+export const CHAPTER_EVENTS_PER_LICENCE = {
+  limit: 5000,
+  windowSeconds: 86_400,
+} as const satisfies Limit;

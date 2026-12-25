@@ -152,7 +152,54 @@ export const updates: Scenario[] = [
       await refuses(manifest(43, '1.2.1'), '1.2.1', 'an older manifest after a change of channel');
     },
   },
+  {
+    id: 'left-channel',
+    title: 'A build whose channel is over goes on with `stable`, or no update ever reaches it',
+    async run(scene) {
+      const asked = () => scene.sent('getManifest').map(({ query }) => query.channel);
+      // The playtest is over, and its copy with it. The streamer activates the same build again, and
+      // that takes their creator copy.
+      await scene.begin('creator');
+      await scene.activate();
+      await scene.world.publish({ version: '1.0.0', manifestSeq: 1, notes: 'It is out.' });
+      const playtest = { version: '0.9.0', channel: 'playtest' } as const;
+      const from = asked().length;
+      const { update } = await scene.launch(playtest);
+      check(
+        update?.version === '1.0.0' && update.notes === 'It is out.',
+        'It offers no update to a build of the `playtest` channel under a `creator` licence. The ' +
+          'playtest is over then: ask for `stable`.',
+      );
+      check(
+        asked()
+          .slice(from)
+          .every((channel) => channel === 'stable'),
+        'It asks for the `playtest` channel under a licence that is no `playtest` licence.',
+      );
+      check(update.required && !scene.screen.may_play, UNREACHED);
+      const { opened } = await scene.do('download', {});
+      check(opened.length === 1, 'It does not download from the channel of the release it offers.');
+
+      // Whether somebody still wants early builds is something that only the server knows.
+      await scene.world.publish({ version: '1.1.0', manifestSeq: 2, required: true });
+      await scene.launch({ version: '1.1.0-early.2', channel: 'early' });
+      check(
+        asked().at(-1) === 'stable' && scene.screen.update?.version === '1.1.0',
+        'It gives up when it hears `wrong_licence_kind` for the `early` channel. Ask for `stable`.',
+      );
+      check(scene.screen.update.required && !scene.screen.may_play, UNREACHED);
+      // This one is further than `stable`, and there is no way back to that but to install it.
+      const { update: older, may_play } = await scene.launch({ version: '1.2.0-early.1' });
+      check(
+        !older && may_play,
+        'It asks the player to go back to an older version of another channel.',
+      );
+    },
+  },
 ];
+
+const UNREACHED =
+  'A required update of `stable` does not stop a build that followed another channel before.';
 
 /** The game starts, and this is what it is told when it asks for the manifest. */
 async function readsManifest(scene: Scene, body: string | object): Promise<void> {

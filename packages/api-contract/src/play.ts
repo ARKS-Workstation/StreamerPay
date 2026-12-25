@@ -67,7 +67,7 @@ export const HeartbeatRequest = Type.Object(
 export type HeartbeatRequest = Static<typeof HeartbeatRequest>;
 
 export const SessionEndRequest = Type.Object(
-  { client_time: described(Timestamp, "The device's clock when the player stopped.") },
+  { client_time: described(Timestamp, 'When the player stopped, as `PlayedInterval` has it.') },
   { title: 'SessionEndRequest' },
 );
 export type SessionEndRequest = Static<typeof SessionEndRequest>;
@@ -77,9 +77,12 @@ export const PlayedInterval = Type.Object(
   {
     title: 'PlayedInterval',
     description:
-      "Time the game was running without a break, by the device's clock. Each full minute of it " +
-      'counts, as a heartbeat would. Measure its length with a clock that only runs forward: ' +
-      'setting the time during play must not make it longer.',
+      'Time the game was running without a break. Each full minute of it counts, as a heartbeat ' +
+      'would. Measure its length with a clock that only runs forward: setting the time during play ' +
+      "must not make it longer. When it was goes by the server's clock: the `Date` header of its " +
+      "last answer, and what that forward clock has counted since. The device's own clock is only " +
+      'for a run of the game that has not reached the server yet. Once it does, move what that ' +
+      'run has written down by the difference before you send it.',
   },
 );
 export type PlayedInterval = Static<typeof PlayedInterval>;

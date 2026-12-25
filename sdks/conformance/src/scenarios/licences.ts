@@ -1,7 +1,9 @@
+import { GAME_OPERATIONS } from '@sp/api-contract';
+
 import { check } from '../rules';
 import { DAY, HOUR, MINUTE, type Scene } from '../scene';
 import { forgedLicences } from '../vectors';
-import { refusal, type Fault } from '../wire';
+import { refusal, type Asked, type Fault } from '../wire';
 import type { Scenario } from './index';
 
 /** The licence token and how it is renewed (plan 8.3, P11; Game Licence 5, Buyer Terms 10). */
@@ -185,27 +187,157 @@ export const licences: Scenario[] = [
   },
   {
     id: 'licence-ends',
-    title: 'A licence that ends lets the player play until its token runs out',
+    title: 'When a licence ends, the session that is running is the last one',
     async run(scene) {
       await scene.begin();
       await scene.activate();
+      await scene.world.publish({ version: '1.3.0', manifestSeq: 1 });
+      await scene.launch();
+      await scene.play();
       await scene.world.endLicence();
-      await playsOn(scene, 'the server says that the licence has ended');
+      await lastSession(scene, 'the server has said that the licence has ended');
+
+      // The refund did not get through, so the copy is back, and nobody has to do anything.
+      await scene.world.restoreLicence();
+      await scene.launch();
+      check(
+        scene.screen.may_play && activatedOnce(scene),
+        'It has the player activate the game again when a licence that had ended is back. Keep ' +
+          'the refresh token after `licence_ended`, and try it at each start.',
+      );
+
+      // It ends while the game is closed. The next start is told of it.
+      await scene.world.endLicence();
+      await scene.away(25 * HOUR);
+      await scene.launch();
+      await scene.launch();
+      check(!scene.screen.may_play, plays('the server has said that the licence has ended'));
+      const tries = scene.sent('refreshLicence').length;
+      await scene.pass(30 * MINUTE);
+      check(
+        scene.sent('refreshLicence').length === tries,
+        'It goes on asking for a licence that has ended. One try at each start is enough.',
+      );
 
       await scene.begin();
       await scene.activate();
+      await scene.launch();
+      await scene.play();
       await scene.world.removeDevice();
-      await playsOn(scene, 'its device was removed');
-      // It takes a new activation then, and only that.
+      await lastSession(scene, 'its device was removed');
+      // It takes a new activation then, and only that. It is the same install as before, and what it
+      // was played without a connection still counts.
+      const [first] = scene.sent('createDeviceCode');
       await scene.activate();
+      check(
+        scene.sent('createDeviceCode').at(-1)?.body.install_id === first?.body.install_id,
+        'It makes a new install ID when its device was removed. What was played under the old one ' +
+          'and waits to be sent is lost then.',
+      );
+    },
+  },
+  {
+    id: 'licence-stays',
+    title: 'Nothing but the end of a licence takes it away before its token runs out',
+    async run(scene) {
+      // Refunded, and the device has no connection: it cannot know (Buyer Terms 15.12).
+      await scene.begin();
+      await scene.activate();
+      await scene.disconnect();
+      await scene.world.endLicence();
+      await playsOn(scene, 'the licence has ended, which it cannot know without a connection');
+
+      // The account was deleted: its records are gone, and the player keeps the 30 days (21.2).
+      await scene.begin('creator');
+      await scene.activate();
+      await scene.launch();
+      await scene.play();
+      check(scene.screen.badge, 'It does not show the badge under a creator licence.');
+      await scene.quit();
+      const licensed: Asked[] = [
+        'getManifest',
+        'startSession',
+        'sendHeartbeat',
+        'endSession',
+        'uploadOfflineSessions',
+        'getCreatorBadge',
+        'getCreatorBadgeEvents',
+      ];
+      scene.wire.break(refusal('licence_invalid'), { on: licensed });
+      scene.wire.break(refusal('invalid_grant'), { on: 'refreshLicence' });
+      await playsOn(
+        scene,
+        'the account was deleted (`licence_invalid`, then `invalid_grant`)',
+        () =>
+          check(
+            !scene.screen.badge,
+            'It goes on showing the badge of a streamer whose account is gone (Creator Terms 30.3).',
+          ),
+      );
+    },
+  },
+  {
+    id: 'copied-install',
+    title: 'Two computers with one install become two devices',
+    async run(scene) {
+      await scene.begin();
+      await scene.activate();
+      const [{ body: asked, answer } = { body: null, answer: null }] = scene
+        .sent('exchangeDeviceCode')
+        .slice(-1);
+      const installId = asked?.install_id ?? '';
+      // The player moves to a new computer with everything that is on this one, and plays on there.
+      let token = (answer?.body as { refresh_token?: string } | undefined)?.refresh_token ?? '';
+      for (let day = 0; day < 2; day += 1) {
+        await scene.away(25 * HOUR);
+        token = await renewsElsewhere(scene, installId, token);
+      }
+
+      // Then they start the old one again.
+      await scene.launch();
+      check(
+        scene.sent('refreshLicence').at(-1)?.code === 'refresh_token_reused',
+        'It does not renew a licence token that is two days old.',
+      );
+      await scene.launch();
+      check(!scene.screen.may_play, plays('another computer uses a copy of it'));
+      await scene.activate();
+      const own = scene.sent('createDeviceCode').at(-1)?.body.install_id;
+      check(
+        own !== undefined && own.toLowerCase() !== installId.toLowerCase(),
+        'After `refresh_token_reused` it activates with the install ID that the other computer has ' +
+          'as well. Then the two end each other’s tokens for ever. Make a new one.',
+      );
+      await scene.launch();
+      check(scene.screen.may_play, 'It has lost its licence when it starts again.');
     },
   },
 ];
 
 const activatedOnce = (scene: Scene): boolean => scene.sent('createDeviceCode').length === 1;
 
-async function playsOn(scene: Scene, why: string): Promise<void> {
+const plays = (why: string): string =>
+  `It lets somebody start the game when ${why}. Forget the licence token once the session is over.`;
+
+/** Somebody is playing when the game is told that it is over. They may finish, and that is all. */
+async function lastSession(scene: Scene, why: string): Promise<void> {
+  await scene.pass(10 * MINUTE);
+  check(
+    scene.screen.may_play,
+    `It stops the player in the middle of play when ${why}. Let them finish the session.`,
+  );
+  check(
+    scene.screen.licence_over,
+    `It does not tell the player that this session is the last one, though ${why}.`,
+  );
+  await scene.launch({ atOnce: true });
+  check(!scene.screen.may_play, plays(why));
+}
+
+/** It lets the player play until the licence token runs out, and no longer. */
+async function playsOn(scene: Scene, why: string, seen: () => void = () => {}): Promise<void> {
   await scene.away(25 * HOUR);
+  await scene.launch();
   await scene.launch();
   check(
     scene.screen.may_play,
@@ -214,10 +346,26 @@ async function playsOn(scene: Scene, why: string): Promise<void> {
   await scene.play();
   await scene.pass(3 * MINUTE);
   check(scene.screen.may_play, `It stops the player in the middle of play when ${why}.`);
+  seen();
   await scene.away(30 * DAY);
   await scene.launch();
   check(
     !scene.screen.may_play,
     `It lets somebody play whose licence token has expired, though ${why}.`,
   );
+}
+
+/** Another computer goes on with a copy of the install. Gives the refresh token it gets. */
+async function renewsElsewhere(
+  { world }: Scene,
+  install_id: string,
+  refresh_token: string,
+): Promise<string> {
+  const { path, method } = GAME_OPERATIONS.refreshLicence;
+  const body = Buffer.from(JSON.stringify({ refresh_token, install_id }));
+  const headers = { 'content-type': 'application/json', 'content-length': String(body.length) };
+  const answer = await world.answer({ method, path, headers, body });
+  const said = JSON.parse(answer.body.toString('utf8')) as { refresh_token?: string };
+  if (!said.refresh_token) throw new Error(`the other computer got ${answer.status}`);
+  return said.refresh_token;
 }

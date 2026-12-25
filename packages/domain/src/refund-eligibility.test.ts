@@ -23,6 +23,7 @@ const ORDER: RefundOrder = {
   askedAt: null,
   activated: true,
   played: { before: 30, since: 0 },
+  refusedMinutes: 0,
   offlineDevices: [{ installId: 'desktop', lastSeen: after(3, -HOUR) }],
 };
 
@@ -36,6 +37,21 @@ describe('a refund for the asking (plan 6.6, P29)', () => {
   it('AT-31 is there at 119 minutes, and not at 120', () => {
     expect(said(ask(played(119)))).toBe('refund: little_played');
     expect(said(ask(played(120)))).toBe('decline: played_too_long');
+  });
+
+  it('is for a person to decide when play that did not count may come to the limit', () => {
+    const unclear = (refusedMinutes: number, order: Partial<RefundOrder> = {}) =>
+      said(ask({ ...played(30), refusedMinutes, ...order }));
+    expect(unclear(89)).toBe('refund: little_played');
+    expect(unclear(90)).toBe('review: unclear_playtime');
+    // What comes before it still does: the law, the limit, the dates, and a device that is silent.
+    expect(unclear(600, played(120))).toBe('decline: played_too_long');
+    expect(unclear(600, { paidAt: after(-20) })).toBe('decline: too_late');
+    expect(unclear(600, { offlineDevices: [{ installId: 'laptop', lastSeen: after(1) }] })).toBe(
+      'sync: not_synced',
+    );
+    expect(unclear(600, { played: null })).toBe('sync: no_playtime');
+    expect(unclear(600, { country: 'SE' })).toBe('refund: withdrawal');
   });
 
   it('AT-31 asks for word from an activated game that sent none, and after 48 hours a person looks', () => {

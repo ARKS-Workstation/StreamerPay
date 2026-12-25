@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   dropCrashReports,
+  dropForgottenLog,
+  forgottenLogs,
   reportCrash,
   type CrashLogStore,
   type CrashReport,
@@ -150,5 +152,22 @@ describe('crash reports (plan 8.2, 8.6)', () => {
     expect(await dropCrashReports(sql, { before: days(-90), limit: 2 })).toBe(1);
     expect(await dropCrashReports(sql, { before: days(-90), limit: 2 })).toBe(0);
     expect(await left()).toEqual([old[3]?.one.crashId]);
+  });
+
+  it('knows which logs are left to delete, once no link to them works any more', async () => {
+    await db.sql`
+      INSERT INTO forgotten_crash_logs (object_key, forgotten_at) VALUES
+        ('horror/late.log', ${new Date(NOW.getTime() - 59 * 60_000)}), ('horror/b.log', ${days(-1)}),
+        ('horror/a.log', ${days(-1)}), ('horror/first.log.gz', ${days(-2)})
+    `;
+    expect(await forgottenLogs(sql, { now: NOW, limit: 2 })).toEqual([
+      ...['horror/first.log.gz', 'horror/a.log'],
+    ]);
+    await dropForgottenLog(sql, 'horror/first.log.gz');
+    expect(await forgottenLogs(sql, { now: NOW })).toEqual(['horror/a.log', 'horror/b.log']);
+    // Only the function that forgets an account writes any down.
+    await expect(
+      sql`INSERT INTO forgotten_crash_logs (object_key) VALUES ('horror/x.log')`,
+    ).rejects.toThrow('permission denied');
   });
 });

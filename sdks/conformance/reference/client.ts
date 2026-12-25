@@ -3,7 +3,7 @@ import { Badge } from './badge';
 import { Chapters } from './chapters';
 import { Crashes } from './crashes';
 import type { Engine } from './engine';
-import { Background } from './http';
+import { Background, Server } from './http';
 import { Licence } from './licence';
 import { Playtime } from './playtime';
 import { Store } from './store';
@@ -26,12 +26,13 @@ export class GameClient {
   constructor(config: GameConfig, engine: Engine) {
     const background = this.#background;
     const store = new Store(engine);
-    const licence = new Licence(config, engine, background);
+    const server = new Server(config.api, engine);
+    const playing = () => this.#playtime.playing;
+    const licence = new Licence(config, engine, background, server, playing);
     this.#licence = licence;
     this.#updates = new Updates(config, engine, background, licence, store);
-    this.#playtime = new Playtime(config, engine, background, licence, store);
-    const { crashed } = this.#playtime;
-    this.#crashes = new Crashes(config, engine, background, licence, store, crashed);
+    this.#playtime = new Playtime(config, engine, background, server, licence, store);
+    this.#crashes = new Crashes(config, engine, background, server, licence, store);
     this.#chapters = new Chapters(engine, background, licence, store);
     this.#badge = new Badge(engine, background, licence, store);
   }
@@ -94,11 +95,12 @@ export class GameClient {
   /** The player quits. A game gives `idle` a second or two after this, and then it is gone. */
   quit(): void {
     this.#playtime.stop();
+    this.#crashes.quit();
   }
 
   /** What the player sees. */
   screen(): Omit<Screen, 'opened'> {
-    const { claims, eula, userCode, goOnline } = this.#licence;
+    const { claims, eula, userCode, goOnline, over } = this.#licence;
     const badge = this.#badge.shown(this.#playtime.playing);
     return {
       may_play: this.mayPlay,
@@ -106,6 +108,7 @@ export class GameClient {
       eula,
       activation: userCode,
       go_online: goOnline,
+      licence_over: over,
       update: this.#updates.offer,
       asks_for_crash_log: this.#crashes.asks,
       badge: badge && { text: badge.text, tag: badge.tag, flashed: this.#badge.takeFlash() },

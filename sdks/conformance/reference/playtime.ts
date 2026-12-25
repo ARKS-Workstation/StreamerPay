@@ -4,7 +4,7 @@ import type { OfflineSession } from '@sp/api-contract';
 
 import type { GameConfig } from '../src/control';
 import type { Engine } from './engine';
-import type { Background } from './http';
+import type { Background, Server } from './http';
 import type { Licence } from './licence';
 import { Outbox } from './outbox';
 import type { Store, StoredSession } from './store';
@@ -21,15 +21,19 @@ const INTERVALS_AT_ONCE = 500;
  * there is written down on the device, and is sent when the server can be reached.
  */
 export class Playtime {
-  /** The session that was running when the last run died, if it did. */
-  readonly crashed: StoredSession | null;
   readonly #config: GameConfig;
   readonly #engine: Engine;
+  readonly #server: Server;
   readonly #background: Background;
   readonly #licence: Licence;
   readonly #store: Store;
   readonly #offline: Outbox<'uploadOfflineSessions'>;
   readonly #ends: Outbox<'endSession'>;
+  /**
+   * Of this run, and written down by the device's clock. They wait until we know how wrong it is:
+   * heartbeats count by our clock, and the same minute must not count at two times.
+   */
+  readonly #guessed = new Set<StoredSession>();
   #session: StoredSession | null = null;
   #seq = 0;
   /** By the engine's uptime: when the running minute began, and when the game last ran. */
@@ -40,17 +44,18 @@ export class Playtime {
     config: GameConfig,
     engine: Engine,
     background: Background,
+    server: Server,
     licence: Licence,
     store: Store,
   ) {
     this.#config = config;
     this.#engine = engine;
     this.#background = background;
+    this.#server = server;
     this.#licence = licence;
     this.#store = store;
-    const { sessions } = store.queue;
-    this.crashed = sessions.find(({ running }) => running) ?? null;
-    if (this.crashed) this.crashed.running = false;
+    // The last run died with it.
+    for (const session of store.queue.sessions) session.running = false;
     const shared = { engine, background, licence };
     this.#offline = new Outbox({
       ...{ id: 'uploadOfflineSessions', ...shared },
@@ -78,16 +83,17 @@ export class Playtime {
   }
 
   play(): void {
-    if (!this.#session) this.#start(this.#engine.now);
+    if (!this.#session) this.#start(this.#engine.uptime);
   }
 
-  #start(from: Date): void {
-    const started_at = from.toISOString();
+  #start(uptime: number): void {
+    const started_at = this.#server.at(uptime).toISOString();
     const session: StoredSession = {
       ...{ session_id: randomUUID(), version: this.#config.version, started_at },
-      ...{ ended_at: null, running: true, seen_at: started_at, known: false, played: [] },
+      ...{ ended_at: null, running: true, known: false, played: [] },
     };
     this.#session = session;
+    if (this.#server.ahead === null) this.#guessed.add(session);
     this.#seq = 0;
     this.#minuteFrom = this.#engine.uptime;
     this.#store.queue.sessions.push(session);
@@ -106,21 +112,37 @@ export class Playtime {
   stop(): void {
     const session = this.#session;
     if (!session) return;
-    session.ended_at = this.#engine.now.toISOString();
+    this.#correct();
+    session.ended_at = this.#server.now.toISOString();
     session.running = false;
     this.#session = null;
     this.#store.save();
     this.update();
   }
 
+  /** The server has told us the time, so what was written down before that moves to where it was. */
+  #correct(): void {
+    const { ahead } = this.#server;
+    if (ahead === null || this.#guessed.size === 0) return;
+    const right = (time: string) => new Date(Date.parse(time) + ahead).toISOString();
+    for (const session of this.#guessed) {
+      session.started_at = right(session.started_at);
+      session.ended_at &&= right(session.ended_at);
+      session.played = session.played.map(({ from, to }) => ({ from: right(from), to: right(to) }));
+    }
+    this.#guessed.clear();
+    this.#store.save();
+  }
+
   update(): void {
+    this.#correct();
     const { uptime } = this.#engine;
     if (this.#session) {
       // Nothing ran for a while, so the device was asleep. Nobody played in that time.
       if (uptime - this.#lastSeen > MINUTE) this.#minuteFrom = uptime;
       if (uptime - this.#minuteFrom >= MINUTE) {
         this.#minuteFrom += MINUTE;
-        this.#minuteIsOver(this.#session, uptime - this.#minuteFrom);
+        this.#minuteIsOver(this.#session, this.#minuteFrom);
       }
     }
     this.#lastSeen = uptime;
@@ -130,17 +152,13 @@ export class Playtime {
     this.#ends.update();
   }
 
-  /** It ended `late` seconds ago. Its length comes from the uptime, whatever the clock says. */
-  #minuteIsOver(session: StoredSession, late: number): void {
-    const to = new Date(this.#engine.now.getTime() - late * 1000);
-    const from = new Date(to.getTime() - MINUTE * 1000);
-    session.seen_at = to.toISOString();
+  /** It ended at this uptime, and was a minute long by the same clock. */
+  #minuteIsOver(session: StoredSession, end: number): void {
     if (!session.known || !this.#engine.network || !this.#licence.holds) {
-      return this.#writeDown(session, from, to);
+      return this.#writeDown(session, end);
     }
-    this.#store.save();
     this.#seq += 1;
-    const body = { seq: this.#seq, client_time: to.toISOString() };
+    const body = { seq: this.#seq, client_time: this.#engine.now.toISOString() };
     this.#background.run(async () => {
       const params = { id: session.session_id };
       const answer = await this.#licence.send('sendHeartbeat', { params, body });
@@ -148,29 +166,33 @@ export class Playtime {
       if (answer.code === 'session_not_found') session.known = false;
       if (answer.code === 'session_conflict' && this.#session === session) {
         session.running = false;
-        this.#start(from);
+        this.#start(end - MINUTE);
       }
-      this.#writeDown(this.#session ?? session, from, to);
+      this.#writeDown(this.#session ?? session, end);
     });
   }
 
-  #writeDown({ played }: StoredSession, from: Date, to: Date): void {
+  #writeDown(session: StoredSession, end: number): void {
+    this.#correct();
+    const { played } = session;
+    const from = this.#server.at(end - MINUTE);
+    const to = this.#server.at(end).toISOString();
     const last = played.at(-1);
     const apart = last ? Math.abs(from.getTime() - Date.parse(last.to)) : Infinity;
-    if (last && apart < 1000) last.to = to.toISOString();
-    else played.push({ from: from.toISOString(), to: to.toISOString() });
+    if (last && apart < 1000) last.to = to;
+    else played.push({ from: from.toISOString(), to });
     this.#store.save();
   }
 
   /** What was written down, as the server takes it. */
   #batch(): { body: { sessions: OfflineSession[] } } | null {
-    const oldest = this.#engine.now.getTime() - KEPT_MS;
+    const oldest = this.#server.now.getTime() - KEPT_MS;
     const { platform } = this.#config;
     for (const session of this.#store.queue.sessions) {
       session.played = session.played.filter(({ from }) => Date.parse(from) >= oldest);
     }
     const sessions = this.#store.queue.sessions
-      .filter(({ played }) => played.length > 0)
+      .filter((session) => session.played.length > 0 && !this.#guessed.has(session))
       .slice(0, SESSIONS_AT_ONCE)
       .map(({ session_id, version, started_at, ended_at, played }) => ({
         ...{ session_id, version, platform, started_at, ended_at },

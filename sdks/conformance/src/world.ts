@@ -29,6 +29,8 @@ export interface World {
   removeDevice(): Promise<void>;
   /** The licence ends, as it does after a refund. */
   endLicence(): Promise<void>;
+  /** It is back: the bank has sent the refund back to us. */
+  restoreLicence(): Promise<void>;
   /** Another version of the licence agreement (EULA) comes into force. */
   changeEula(version: string): Promise<void>;
   /** The company publishes a release for Windows on the stable channel. */

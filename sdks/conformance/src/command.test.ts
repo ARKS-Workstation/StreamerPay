@@ -61,6 +61,7 @@ describe('pnpm conformance', () => {
     const { url, lines, done } = await start('run', '--only', 'activation,crash-log');
     const screen: Screen = {
       ...{ may_play: false, licence: null, eula: null, activation: null, go_online: false },
+      licence_over: false,
       ...{ update: null, opened: [], asks_for_crash_log: false, badge: null },
     };
     let answer: object = {};

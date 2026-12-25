@@ -1,4 +1,4 @@
-import { createPrivateKey } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 
 import { SigningKey, signingKeyId } from '@sp/domain';
 import { buildManifest, buildObjectKey, signManifest, type NewManifest } from '@sp/domain/game';
@@ -18,7 +18,9 @@ export interface MadeRelease extends Partial<NewManifest> {
   published?: string;
 }
 
-const SHA256 = 'ab'.repeat(32);
+/** Every build is a file of its own, unless it says which. */
+const fileOf = ({ game, platform = 'windows', version }: MadeRelease): string =>
+  createHash('sha256').update(`${game} ${version} for ${platform}`).digest('hex');
 /** A year in which this code will be old, so that a manifest is good on whatever day this runs. */
 const FAR_OFF = new Date('2035-03-19T12:00:00Z');
 const REGISTERED = new Date('2025-09-01T12:00:00Z');
@@ -35,7 +37,7 @@ export async function addReleases(releases: readonly MadeRelease[]): Promise<voi
         minSupported: release.version,
         size: 1_840_000_000,
         notes: 'Smoother loading, and the lift no longer sticks.',
-        sha256: SHA256,
+        sha256: fileOf(release),
         issuedAt: REGISTERED,
         expiresAt: FAR_OFF,
         ...release,
@@ -131,7 +133,11 @@ export const releasesInEveryState: readonly MadeRelease[] = [
     expiresAt: new Date('2025-10-15T12:00:00Z'),
   },
   // The cozy game on Windows: what players have, the same version once more, and the next one.
-  { game: 'cozy', version: '1.3.0', manifestSeq: 1, published: '2025-09-02' },
+  {
+    ...{ game: 'cozy', version: '1.3.0', manifestSeq: 1 },
+    minSupported: '1.2.0',
+    published: '2025-09-02',
+  },
   {
     game: 'cozy',
     version: '1.3.0+2',
@@ -143,6 +149,8 @@ export const releasesInEveryState: readonly MadeRelease[] = [
     game: 'cozy',
     version: '1.4.0',
     manifestSeq: 3,
+    // Its dialog shows this.
+    sha256: 'ab'.repeat(32),
     minSupported: '1.2.0',
     issuedAt: SECOND,
     notes:

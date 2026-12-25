@@ -1,7 +1,7 @@
 import type { SessionBatchRequest } from '@sp/api-contract';
 
 import { check } from '../rules';
-import { DAY, gaps, HOUR, MINUTE, type Scene, type Sent } from '../scene';
+import { CATCHING_UP, DAY, gaps, HOUR, MINUTE, type Scene, type Sent } from '../scene';
 import { refusal, type Fault } from '../wire';
 import type { Scenario } from './index';
 
@@ -11,6 +11,22 @@ export const playtime: Scenario[] = [
     id: 'heartbeats',
     title: 'AT-29: Each minute of play counts once, whatever becomes of its heartbeat',
     async run(scene) {
+      // An hour behind, as a computer is that has the wrong time zone, or stands in the wrong season.
+      await scene.begin();
+      await scene.activate();
+      await scene.quit();
+      await lostAnswers(scene, async () => {
+        await scene.launch();
+        await scene.play();
+        await scene.do('set_clock', { now: hourBefore(scene).toISOString() });
+      });
+      // The same from the first moment on, before any answer has said what time it is.
+      await scene.quit();
+      await lostAnswers(scene, async () => {
+        await scene.launch({ atOnce: true, ahead: -HOUR });
+        await scene.do('play', {});
+      });
+
       await scene.begin();
       await scene.activate();
       await scene.pass(3 * MINUTE);
@@ -218,6 +234,32 @@ export const playtime: Scenario[] = [
     },
   },
 ];
+
+const hourBefore = ({ world }: Scene): Date => new Date(world.now.getTime() - HOUR * 1000);
+
+/** For most of a session the server takes the heartbeats, and its answers do not get through. */
+async function lostAnswers(scene: Scene, playing: () => Promise<void>): Promise<void> {
+  const before = await scene.world.playedMinutes();
+  await playing();
+  await scene.pass(2 * MINUTE);
+  scene.wire.break({ kind: 'lost_answer' }, { on: 'sendHeartbeat' });
+  await scene.pass(20 * MINUTE);
+  scene.wire.mend();
+  await scene.catchUp();
+  await scene.quit();
+  const minutes = (await scene.world.playedMinutes()) - before;
+  const really = 22 + CATCHING_UP / MINUTE;
+  check(
+    minutes <= really,
+    `The server has counted ${minutes} minutes of play, and there were only ${really}: its ` +
+      'answers got lost, and the clock of the device is an hour behind. Write such a minute down ' +
+      "by the server's clock, from the `Date` of its last answer.",
+  );
+  check(
+    minutes >= really - 3,
+    `The server has counted only ${minutes} of ${really} minutes, on a device whose clock is wrong.`,
+  );
+}
 
 /** In minutes. Whoever waits an hour after an error has not caught up half an hour later. */
 const OUTAGE = 20;

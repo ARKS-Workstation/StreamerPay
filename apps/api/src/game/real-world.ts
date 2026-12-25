@@ -107,6 +107,12 @@ export function useRealWorld(keys: readonly TestKey[]): World {
         WHERE id = ${person.entitlementId}
       `;
     },
+    async restoreLicence() {
+      await db.sql`
+        UPDATE entitlements SET status = 'active', revoked_at = NULL
+        WHERE id = ${person.entitlementId}
+      `;
+    },
     async changeEula(version) {
       eula.version = version;
     },

@@ -466,7 +466,7 @@ describe('POST /v1/game/token/refresh (plan 8.3)', () => {
     lines.length = 0;
     // The refusal is an error, and what it ended stays ended all the same.
     const stolen = await refresh(first, { app: two.app, key: 'thief' });
-    expect([stolen.statusCode, code(stolen)]).toEqual([400, 'invalid_grant']);
+    expect([stolen.statusCode, code(stolen)]).toEqual([400, 'refresh_token_reused']);
     const { licence_token, refresh_token } = third;
     const used = await play(`Bearer ${licence_token}`);
     expect([used.statusCode, code(used)]).toEqual([401, 'licence_revoked']);

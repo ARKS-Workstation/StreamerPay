@@ -112,6 +112,7 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 | Within 14 days, played for less than 2 hours, and every device with a licence for offline play has been in contact with us in the last 24 hours                   | Refunded at once                                                                   |
 | Within 14 days, and the Game was activated, but we have no playtime from it                                                                                       | We ask you to open the Game online once and then ask again                         |
 | Within 14 days, played for less than 2 hours as far as we know, but a device with a licence for offline play has not been in contact with us in the last 24 hours | We ask you to open the Game online once on that device and then ask again          |
+| Within 14 days, played for less than 2 hours, but a device has sent us more playing time that we could not count (clause 6.5)                                     | A person looks at your request under section 8                                     |
 | More than 14 days, or 2 hours of play or more, and no right to withdraw under section 10                                                                          | The change-of-mind refund is declined, and we offer you the two paths in section 7 |
 
 **6.2** We ask you to open the Game online because a device that has been offline may hold playtime that we have not seen yet. The minutes that you spend on it do not count against you.
@@ -119,6 +120,8 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 **6.3** If we are still missing your playtime 48 hours after you first asked, you do not have to do more. This can happen if the computer is broken, sold or cannot go online. A person then looks at your request under section 8.
 
 **6.4** This check is automatic. If you do not agree with its answer, use one of the paths in section 7. A person then decides.
+
+**6.5** If the clock of your computer is wrong while you play offline, we may not be able to count that time, and clause 4.4 says that we do not. We never add it to your playtime. But if you may have played for 2 hours or more with it, a person looks at your request, and not only our system.
 
 ## 7. A Game that does not work, and legal rights
 
@@ -148,7 +151,8 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 
 - (a) "The game doesn't work";
 - (b) "Legal rights";
-- (c) requests where we are still missing your playtime after 48 hours.
+- (c) requests where we are still missing your playtime after 48 hours;
+- (d) requests where we could not count all of your playing time (clause 6.5).
 
 **8.2** We confirm that we have your request. You can keep playing while you wait. For a change-of-mind request, clause 4.7 sets a limit.
 
@@ -278,6 +282,7 @@ summary: When you can get your money back for a Game, how to ask, how fast we de
 | Within 14 days, activated, but we have no playtime                                                                                     | Open the Game online once, then ask again                                             | 6.1                     |
 | Within 14 days, but a device has not been in contact in the last 24 hours                                                              | Open the Game online once on that device, then ask again                              | 6.1                     |
 | Your playtime is still missing 48 hours after you first asked                                                                          | A person decides within 3 more days                                                   | 6.3 and 8.4             |
+| Within 14 days, played for less than 2 hours, but a device sent us more playing time that we could not count                           | A person decides within 3 days                                                        | 6.5 and 8.3             |
 | More than 14 days, even if you never played, and no right to withdraw                                                                  | Change-of-mind refund declined; the paths in section 7 stay open                      | 6.1 and 7.1             |
 | You asked in time, but the 14 days ended while you waited for us                                                                       | Your request still counts                                                             | 3.4                     |
 | You asked for a change-of-mind refund but did not confirm it within 7 days                                                             | The request ends; you can ask again, and the new day counts                           | 3.4                     |

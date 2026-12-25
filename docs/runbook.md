@@ -59,7 +59,9 @@ Staging deploys every push to `main`; production deploys only by hand (docs/infr
 
 Run the `release-cli` command from the console's Releases page, then publish its release there
 (docs/key-ceremony.md, "Publishing a build"). It signs the older build again with a higher sequence,
-since games refuse a lower one: never delete or re-sign an old manifest.
+since games refuse a lower one: never delete or re-sign an old manifest. "Nobody can download
+release ..." means that somebody has replaced its file in the bucket: send your own copy again and
+replace the key that writes there (the same page, "A wrong file").
 
 ## Rotate a secret
 

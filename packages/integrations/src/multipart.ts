@@ -55,14 +55,33 @@ export class FileChangedError extends Error {
 export const partBytesFor = (size: number): number =>
   Math.max(PART_BYTES, Math.ceil(size / MAX_PARTS / MIB) * MIB);
 
-/** The size of an object, or null if there is none. */
-export async function objectSize(
+/** What a bucket says of the file under a key, without sending it. */
+export interface StoredFile {
+  size: number;
+  /** The bucket's own mark for these bytes (S3's ETag). Another file has another one. */
+  tag: string;
+  /** Which writing of the key it is, in a bucket that keeps them all; otherwise null. */
+  version: string | null;
+  writtenAt: Date;
+}
+
+/** The file that is stored under a key now, or this version of it; null if there is none. */
+export async function storedFile(
   client: S3Client,
-  target: { Bucket: string; Key: string },
-): Promise<number | null> {
+  target: { Bucket: string; Key: string; VersionId?: string },
+): Promise<StoredFile | null> {
   try {
-    const { ContentLength } = await client.send(new HeadObjectCommand(target));
-    return ContentLength ?? null;
+    const { ContentLength, ETag, VersionId, LastModified } = await client.send(
+      new HeadObjectCommand(target),
+    );
+    if (ContentLength === undefined) return null;
+    const writtenAt = LastModified ?? new Date(0);
+    return {
+      size: ContentLength,
+      tag: ETag ?? writtenAt.toISOString(),
+      version: VersionId ?? null,
+      writtenAt,
+    };
   } catch (error) {
     if (statusOf(error) === 404) return null;
     throw error;
@@ -105,7 +124,7 @@ export async function uploadInParts(
       );
     } catch (error) {
       // The parts may have been put together and only the answer lost.
-      if ((await objectSize(client, target).catch(() => null)) === size) return;
+      if ((await storedFile(client, target).catch(() => null))?.size === size) return;
       await clearAway(client, upload);
       throw error;
     }

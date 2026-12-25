@@ -41,7 +41,7 @@ export function licenceOperations({ keys, clock = now, eula }: LicenceOptions & 
   return (api: GameApi): void => {
     api.on('refreshLicence', {
       before: [rateLimited('token.refresh', installOf)],
-      // A refusal is returned, not thrown: a stolen token has ended the others, and that stays.
+      // A refusal is returned, not thrown: a stolen token has removed the device, and that stays.
       handle: async ({ db, body, request }) => {
         const result = await refreshLicence(
           db,
@@ -52,7 +52,7 @@ export function licenceOperations({ keys, clock = now, eula }: LicenceOptions & 
         if (result.status === 'stolen') {
           request.log.warn(
             { deviceId: result.deviceId },
-            'a replaced refresh token was used: every token of the device has ended',
+            'a replaced refresh token was used: the device is removed, with every token of it',
           );
         }
         // A player who has not accepted a newer version plays on under the older one (Game Licence
@@ -83,10 +83,12 @@ function answer(result: LicenceResult, keys: LicenceKeys): TokenResponse | ApiEr
       return gameError('licence_ended');
     case 'suspended':
       return gameError('licence_suspended');
-    // The game cannot tell a stolen token from any other that ended: it has to activate again.
     case 'refused':
-    case 'stolen':
       return gameError('invalid_grant');
+    // Said to a thief as well, who learns nothing from it. The game needs it: this may be one of two
+    // computers with the same install, and each has to become a device of its own.
+    case 'stolen':
+      return gameError('refresh_token_reused');
   }
 }
 

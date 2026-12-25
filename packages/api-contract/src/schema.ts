@@ -62,7 +62,8 @@ export const InstallId = Type.String({
   title: 'InstallId',
   description:
     'A random UUID (version 4) the game makes once for each install and keeps. It is never made ' +
-    'from a hardware serial or anything else about the device.',
+    'from a hardware serial or anything else about the device. Only after `refresh_token_reused` ' +
+    'does an install get another one, since a copy of it on another computer has the same.',
   format: 'uuid',
   pattern: `^${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12}$`,
 });

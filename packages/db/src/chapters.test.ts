@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { CHAPTER_EVENTS_PER_LICENCE } from '@sp/config';
 import { DATABASE_HOOK_TIMEOUT_MS } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -45,8 +46,13 @@ describe('chapters and checkpoints (plan 8.2, T60)', () => {
     `;
     return licence?.id ?? '';
   }
-  const send = (licence: string, events: ChapterEvent[], now = NOW) =>
+  const ask = (licence: string, events: ChapterEvent[], now = NOW) =>
     sql.begin((tx) => recordChapters(tx, licence, events, now));
+  const send = async (licence: string, events: ChapterEvent[], now = NOW) => {
+    const result = await ask(licence, events, now);
+    if (result.status !== 'kept') throw new Error(result.status);
+    return result.events;
+  };
   const progress = async (licence: string) =>
     (await seriesProgress(sql, licence)).map(({ type, chapterId }) => `${type} ${chapterId}`);
 
@@ -131,6 +137,46 @@ describe('chapters and checkpoints (plan 8.2, T60)', () => {
     expect(told.map(([name], i) => [name, kept.get(`ch${i}`)])).toEqual(
       told.map(([name, , expected]) => [name, expected]),
     );
+  });
+
+  it('takes so many from a licence in a day, and says when there is room again', async () => {
+    const { limit, windowSeconds } = CHAPTER_EVENTS_PER_LICENCE;
+    const later = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+    const [maya, other] = [await copy(), await copy()];
+    // The device can say what it likes about when it was. What counts is when it came.
+    const had = async (many: number, receivedAt: Date) => {
+      await db.sql`
+        INSERT INTO game_events (event_id, entitlement_id, type, chapter_id, occurred_at, received_at)
+        SELECT gen_random_uuid(), ${maya}, 'chapter', 'ch' || n, ${at('01T12:00:00')}, ${receivedAt}
+        FROM generate_series(1, ${many}::int) AS n
+      `;
+    };
+    await had(limit, later(-windowSeconds));
+    await had(300, later(-600));
+    await had(limit - 302, later(-60));
+    const pair = [reached('ch1', at('01T12:00:00')), reached('ch2')];
+    expect(await send(maya, pair)).toEqual(['accepted', 'accepted']);
+    // Two more wait for the first two of the older ones to leave, and none of them is kept.
+    const more = [reached('ch3'), reached('ch4')];
+    const full = { status: 'too_many', retryAfterSeconds: windowSeconds - 600 };
+    expect(await ask(maya, more)).toEqual(full);
+    expect(await ask(maya, [...pair, ...more])).toEqual(full);
+    // What it sent before is known, and somebody else has room of their own.
+    expect(await send(maya, pair)).toEqual(['duplicate', 'duplicate']);
+    expect(await send(other, [reached('ch3')])).toEqual(['accepted']);
+    expect(await ask(maya, more, later(windowSeconds - 601))).toMatchObject({
+      ...{ status: 'too_many', retryAfterSeconds: 1 },
+    });
+    // Two batches at once cannot both take the last places.
+    const room = Array.from({ length: 200 }, () => reached('ch5'));
+    const [first, second] = await atOnce(
+      db.sql,
+      (tx) => tx`SELECT 1 FROM entitlements WHERE id = ${maya} FOR UPDATE`,
+      [room, room.map((one) => ({ ...one, eventId: randomUUID() }))].map(
+        (events) => () => ask(maya, events, later(windowSeconds - 600)),
+      ),
+    );
+    expect([first?.status, second?.status].sort()).toEqual(['kept', 'too_many']);
   });
 
   it('keeps each event once when two batches with the same ones come at the same moment', async () => {

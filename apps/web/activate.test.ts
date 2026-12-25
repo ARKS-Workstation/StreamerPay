@@ -101,10 +101,11 @@ describe('the requests of /activate (plan 8.2)', () => {
   }
 
   /** A creator as signing up leaves them, up to a step. The last one brings the free copies. */
-  async function creator(step: 'channel' | 'terms' | 'done' = 'done') {
+  async function creator(step: 'channel' | 'terms' | 'done' = 'done', tier = 'full') {
     const who = await person();
     const [row] = await db.sql<{ id: string }[]>`
-      INSERT INTO creators (user_id, handle) VALUES (${who.userId}, ${`plays${n}`}) RETURNING id
+      INSERT INTO creators (user_id, handle, tier) VALUES (${who.userId}, ${`plays${n}`}, ${tier})
+      RETURNING id
     `;
     const id = row?.id ?? '';
     if (step === 'channel') return who;
@@ -205,21 +206,24 @@ describe('the requests of /activate (plan 8.2)', () => {
       expect(await hears()).toBe('pending');
       return answer;
     };
-    expect(await asks((await person()).cookie)).toEqual({ status: 'no_copy', finish: null });
+    const none = { status: 'no_copy', finish: null, limited: false };
+    expect(await asks((await person()).cookie)).toEqual(none);
     // A sign-up that stopped halfway leads on from where it is; the copies come at its end.
     expect(await asks((await creator('channel')).cookie)).toEqual({
-      status: 'no_copy',
+      ...none,
       finish: '/join/channel',
     });
-    expect(await asks((await creator('terms')).cookie)).toEqual({
-      status: 'no_copy',
-      finish: '/join/terms',
+    expect(await asks((await creator('terms')).cookie)).toEqual({ ...none, finish: '/join/terms' });
+    // A streamer of the limited tier has none, and hears why.
+    expect(await asks((await creator('done', 'limited')).cookie)).toEqual({
+      ...none,
+      limited: true,
     });
     const ended = await creator();
     await db.sql`
       UPDATE entitlements SET status = 'revoked', revoked_at = ${NOW} WHERE user_id = ${ended.userId}
     `;
-    expect(await asks(ended.cookie)).toEqual({ status: 'no_copy', finish: null });
+    expect(await asks(ended.cookie)).toEqual(none);
     const disputed = await creator();
     await db.sql`UPDATE entitlements SET status = 'suspended' WHERE user_id = ${disputed.userId}`;
     expect(await asks(disputed.cookie)).toEqual({ status: 'on_hold' });

@@ -129,6 +129,9 @@ test('makes a build required, and goes back, each in words of its own', async ({
   await row(page, 4).getByRole('button').click();
   const back = page.getByRole('dialog', { name: 'Go back to Cozy platformer 1.0.0?' });
   await expect(back).toContainText('is asked to go back to this build from 1.1.0.');
+  await expect(back).toContainText(
+    'It is not required, as 1.1.0 is now: whoever has 1.0.0 or a later version can play on with it.',
+  );
   await back.getByLabel('Reason').fill('It crashes at the start');
   await back.getByRole('button', { name: 'Go back to 1.0.0' }).click();
   await expect(back).toHaveCount(0);
@@ -233,9 +236,11 @@ test('gives the commands for what the release key has to sign', async ({ page })
   const key = /--key release-[0-9a-f]{12}\.private\.pem$/;
   const target = '--game cozy --platform windows --channel stable';
   expect(await command()).toMatch(key);
-  expect(await command()).toContain(`pnpm release-cli renew ${target} --key`);
+  expect(await command()).toContain(`pnpm release-cli renew ${target} --version 1.1.0 --key`);
   await what.selectOption('Have everyone update to 1.1.0');
-  expect(await command()).toContain(`pnpm release-cli renew ${target} --required --key`);
+  expect(await command()).toContain(
+    `pnpm release-cli renew ${target} --version 1.1.0 --required --key`,
+  );
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   await what.selectOption('Go back to 1.0.0');
   expect(await command()).toContain(`pnpm release-cli rollback ${target} --to 1.0.0 --key`);

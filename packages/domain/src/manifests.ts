@@ -139,6 +139,17 @@ export function acceptManifest(
   return verdict;
 }
 
+/**
+ * The oldest version that may go on playing once a release is out: the release's own, if everyone has
+ * to have it, and otherwise the one it names.
+ */
+export const oldestPlaying = ({
+  version,
+  required,
+  min_supported,
+}: Pick<ReleaseManifest, 'version' | 'required' | 'min_supported'>): string =>
+  required ? version : min_supported;
+
 /** Whole seconds, as the contract's examples write them. */
 const toTimestamp = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 

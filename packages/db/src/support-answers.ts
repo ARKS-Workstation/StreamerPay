@@ -208,7 +208,9 @@ const BY_THE_RULES = {
   never_activated: 'Yes: in time, and never activated',
   little_played: 'Yes: in time, and played for less than the limit',
   sync: 'Not yet: the game has to go online once, so that we see how long it was played',
-  review: 'A person decides: we have no playtime for it',
+  no_playtime: 'A person decides: we have no playtime for it',
+  not_synced: 'A person decides: a device has not told us how long it was played',
+  unclear_playtime: 'A person decides: a device told us of play that we could not count',
   too_late: 'No: too late',
   played_too_long: 'No: played for too long',
 } as const;
@@ -236,8 +238,7 @@ async function orderSection(sql: Sql, orderId: string, now: Date): Promise<Evide
   // Without the buyer's own time zone the last day may end some hours later than this says.
   const asked = await refundOrder(sql, orderId, { timeZone: null, now });
   const rule = asked ? refundEligibility(asked, now) : null;
-  const says =
-    rule && (rule.answer === 'sync' || rule.answer === 'review' ? rule.answer : rule.reason);
+  const says = rule && (rule.answer === 'sync' ? rule.answer : rule.reason);
   const played = asked?.played;
   return [
     {
@@ -254,6 +255,9 @@ async function orderSection(sql: Sql, orderId: string, now: Date): Promise<Evide
                 'Played',
                 played ? `${played.before + played.since} minutes` : 'We have no playtime for it',
               ),
+              ...(asked.refusedMinutes > 0
+                ? [row('Not counted', `${asked.refusedMinutes} minutes, by a clock that was wrong`)]
+                : []),
             ]
           : []),
         ...(says ? [row('Refund by the rules', BY_THE_RULES[says])] : []),

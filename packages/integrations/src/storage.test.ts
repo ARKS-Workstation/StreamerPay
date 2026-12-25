@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -92,6 +92,12 @@ describe('object storage (plan 3.1, 3.9)', () => {
     expect(progress.at(-1)).toBe(bytes.length);
     expect(await storage.sizeOf('builds/a/game.zip')).toBe(bytes.length);
     expect(Buffer.concat(await (await storage.read('builds/a/game.zip')).toArray())).toEqual(bytes);
+    // Whatever is put in its place has another mark, though it has the same size.
+    const file = await storage.fileAt('builds/a/game.zip');
+    expect(file).toMatchObject({ size: bytes.length, version: null });
+    await utimes(join(dir, 'builds', 'a', 'game.zip'), 1_800_000_000, 1_800_000_000);
+    expect((await storage.fileAt('builds/a/game.zip'))?.tag).not.toBe(file?.tag);
+    expect(await storage.fileAt('builds/a/other.zip')).toBeNull();
 
     await expect(
       storage.putLargeFile('builds/b/game.zip', source, { sha256: 'f'.repeat(64) }),
@@ -262,6 +268,31 @@ describe('object storage (plan 3.1, 3.9)', () => {
       expect(answer(url.replace('/horror/', '/cozy/'), 0)).toBe(403);
       expect(answer(url.replace('1.3.0', '1.4.0'), 0)).toBe(403);
       expect(answer(url, 0, `${FAKE_SECRET}2`)).toBe(403);
+    });
+
+    it('asks for one version of an object, and signs a URL that gives no other', async () => {
+      const storage = spaces();
+      await storage.fileAt('builds/horror/game.zip', 'v-1');
+      await storage.read('builds/horror/game.zip', { version: 'v-1' });
+      expect(requests.slice(-2).map(({ method, query }) => [method, query.versionId])).toEqual([
+        ['HEAD', 'v-1'],
+        ['GET', 'v-1'],
+      ]);
+      await storage.fileAt('builds/horror/game.zip');
+      expect(requests.at(-1)?.query).not.toHaveProperty('versionId');
+
+      const from = new Date('2027-12-01T10:00:00Z');
+      const options = { from, expiresInSeconds: 900 };
+      const url = await spaces().presignGet('builds/horror/game.zip', {
+        ...options,
+        version: 'v-1',
+      });
+      expect(new URL(url).searchParams.get('versionId')).toBe('v-1');
+      const answer = (address: string) =>
+        answerPresignedGet(address, { secretAccessKey: FAKE_SECRET, now: from });
+      expect(answer(url)).toBe(200);
+      expect(answer(url.replace('versionId=v-1', 'versionId=v-2'))).toBe(403);
+      expect(answer(url.replace('&versionId=v-1', ''))).toBe(403);
     });
 
     it('signs a URL for sending one private file, of one size and type', async () => {

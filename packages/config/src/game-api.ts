@@ -50,6 +50,14 @@ export const REFRESH_TOKEN_DAYS = 365;
 /** Active devices per entitlement (PROPOSED P11). The database enforces it too. */
 export const MAX_ACTIVE_DEVICES = 3;
 
+/**
+ * On more computers than this one copy looks shared (plan 13), and the founders hear of it. Someone
+ * may remove a device whenever they like, and it plays on without a connection for up to 30 days, so
+ * the limit above does not stop a copy from going around. Twice as many as may be active is room for
+ * anybody who changes every computer they have within a month.
+ */
+export const SHARED_COPY_DEVICES = 2 * MAX_ACTIVE_DEVICES;
+
 /** How long sessions, events and crash logs may wait on a device for a connection (plan 8.3). */
 export const OFFLINE_QUEUE_DAYS = 30;
 

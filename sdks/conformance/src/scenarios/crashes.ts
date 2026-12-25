@@ -4,7 +4,7 @@ import type { CrashReportRequest } from '@sp/api-contract';
 import { CRASH_LOG_MAX_BYTES } from '@sp/config';
 
 import { check } from '../rules';
-import { MINUTE, type Scene } from '../scene';
+import { DAY, MINUTE, type Scene } from '../scene';
 import { refusal } from '../wire';
 import type { Scenario } from './index';
 
@@ -69,6 +69,90 @@ export const crashes: Scenario[] = [
       check(!scene.screen.asks_for_crash_log, 'It asks again when the player has said no.');
     },
   },
+  {
+    id: 'crash-early',
+    title: 'It notices a crash before the game is activated too',
+    async run(scene) {
+      await scene.begin();
+      await scene.crash(START_UP);
+      await scene.launch();
+      check(
+        scene.screen.asks_for_crash_log,
+        'It does not notice that the game died before anybody played it. Save a mark when the ' +
+          'game starts, and take it away when the player quits: this log is for "the game does ' +
+          'not start".',
+      );
+      await sends(scene, START_UP);
+      await scene.launch();
+      await scene.launch();
+      check(!scene.screen.asks_for_crash_log, 'It takes it for a crash when the player quits.');
+    },
+  },
+  {
+    id: 'crash-without-licence',
+    title: 'The log of a crash gets through when the licence does not hold',
+    async run(scene) {
+      const ends: [why: string, end: () => unknown][] = [
+        ['its device was removed', () => scene.world.removeDevice()],
+        ['its licence has ended', () => scene.world.endLicence()],
+        [
+          'its licence is on hold',
+          () => scene.wire.break(refusal('licence_suspended'), { on: 'reportCrash', times: 1 }),
+        ],
+      ];
+      for (const [why, end] of ends) {
+        await scene.begin();
+        await scene.activate();
+        await crashesWith(scene, DOOR);
+        await end();
+        await scene.do('send_crash_log', { yes: true });
+        await scene.catchUp();
+        const [log] = scene.sent('uploadFile');
+        check(
+          log?.answer?.status === 200,
+          `It loses the log of a crash when ${why}. Send the report again without the licence ` +
+            'token: the install ID is enough.',
+        );
+        check(!scene.screen.asks_for_crash_log, 'It asks again when the player has said yes.');
+      }
+    },
+  },
+  {
+    id: 'crash-old',
+    title: 'The log of a crash waits for 30 days, and no longer',
+    async run(scene) {
+      await scene.begin();
+      await scene.activate();
+      await crashesWith(scene, DOOR);
+      await scene.away(28 * DAY);
+      await scene.launch();
+      check(scene.screen.asks_for_crash_log, 'It forgets a crash that is less than 30 days old.');
+      await scene.away(3 * DAY);
+      await scene.launch();
+      check(
+        !scene.screen.asks_for_crash_log,
+        'It still asks about a crash that is more than 30 days old. Delete its log on the device ' +
+          '(Privacy Policy 9.3).',
+      );
+
+      // This player has said yes, but the device never had a connection again.
+      await scene.begin();
+      await scene.activate();
+      await crashesWith(scene, DOOR);
+      await scene.disconnect();
+      await scene.do('send_crash_log', { yes: true });
+      await scene.away(31 * DAY);
+      await scene.connect();
+      const before = scene.sent('reportCrash').length;
+      await scene.launch();
+      await scene.catchUp();
+      check(
+        scene.sent('reportCrash').length === before,
+        'It reports a crash that is more than 30 days old. Delete its log on the device ' +
+          '(Privacy Policy 9.3).',
+      );
+    },
+  },
 ];
 
 const DOOR = String.raw`Loading chapter 3
@@ -85,6 +169,11 @@ const LADDER = String.raw`Loading the lighthouse
 IndexOutOfRangeException: Index was outside the bounds of the array
   at Ladder.Climb () in C:\Users\maya\Horror\Ladder.cs:17
 Aborted
+`;
+
+const START_UP = String.raw`Starting up
+DllNotFoundException: Unable to load a file at C:\Users\maya\Horror\sound.dll
+Crash!!!
 `;
 
 /** Somebody plays, the game crashes, and they start it again. */

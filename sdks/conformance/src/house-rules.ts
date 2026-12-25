@@ -26,13 +26,12 @@ const RANDOM_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 /**
  * What holds for every request of one install, whatever the scenario is about: each is one of the
  * contract's, sends nothing that the contract does not list, and does not come over and over. Gives
- * the install ID, or null if the game sent none. `earlier` has those of the installs before it.
+ * the install IDs it had, the first one first. `earlier` has those of the installs before it.
  */
-export function houseRules(
-  exchanges: readonly Exchange[],
-  earlier: ReadonlySet<string>,
-): string | null {
-  const installs = new Set<string>();
+export function houseRules(exchanges: readonly Exchange[], earlier: ReadonlySet<string>): string[] {
+  const installs: string[] = [];
+  /** The server has said that another computer has the same install. */
+  let copied = false;
   for (const exchange of exchanges) {
     const { asked, method, path, headers, body, code } = exchange;
     check(asked !== 'unknown', `It sends \`${method} ${path}\`, which is not in the contract.`);
@@ -47,11 +46,28 @@ export function houseRules(
     const problem = notInContract(GAME_OPERATIONS[asked], exchange);
     check(!problem, `Its \`${asked}\` request is not as the contract has it: ${problem}.`);
     check(
-      !ITS_OWN_FAULT.some((fault) => fault === code),
+      !ITS_OWN_FAULT.some((fault) => fault === code) || asksForEarlyBuilds(exchange),
       `Its \`${asked}\` request gets \`${code}\`.`,
     );
-    const { install_id } = (body ?? {}) as { install_id?: string };
-    if (install_id !== undefined) installs.add(install_id.toLowerCase());
+    const install = (body as { install_id?: string } | null)?.install_id?.toLowerCase();
+    // A crash from before it got another ID may be reported afterwards.
+    const known = asked === 'reportCrash' && installs.includes(install ?? '');
+    if (install !== undefined && install !== installs.at(-1) && !known) {
+      check(
+        installs.length === 0 || copied,
+        'It changes its install ID. There is one for each install, until `refresh_token_reused` ' +
+          'says that another computer has the same.',
+      );
+      check(RANDOM_UUID.test(install), 'Its install ID is no random UUID (version 4).');
+      check(
+        !earlier.has(install) && !installs.includes(install),
+        'It has the install ID of an earlier install on this device. Each install makes a random ' +
+          'one.',
+      );
+      installs.push(install);
+      copied = false;
+    }
+    if (code === 'refresh_token_reused') copied = true;
   }
   for (const asked of new Set(exchanges.map((exchange) => exchange.asked))) {
     const times = exchanges.filter((one) => one.asked === asked).map(({ at }) => at.getTime());
@@ -62,16 +78,17 @@ export function houseRules(
         'repeat a request, and repeat none whose answer was a no.',
     );
   }
-  const [install = null, ...others] = installs;
-  check(others.length === 0, 'It changes its install ID. There is one for each install.');
-  if (install === null) return null;
-  check(RANDOM_UUID.test(install), 'Its install ID is no random UUID (version 4).');
-  check(
-    !earlier.has(install),
-    'It has the install ID of an earlier install on this device. Each install makes a random one.',
-  );
-  return install;
+  return installs;
 }
+
+/**
+ * Whether somebody still has early builds is something that only the server knows: no licence token
+ * says so. So a game may ask for them and hear a no.
+ */
+const asksForEarlyBuilds = ({ asked, query, body, code }: Exchange): boolean =>
+  code === 'wrong_licence_kind' &&
+  ((asked === 'getManifest' && query.channel === 'early') ||
+    (asked === 'createDownload' && (body as { channel?: string } | null)?.channel === 'early'));
 
 function notInContract(
   operation: GameOperation,

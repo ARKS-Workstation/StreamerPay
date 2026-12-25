@@ -15,7 +15,7 @@ import {
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { FileChangedError, objectSize, partBytesFor, uploadInParts } from './multipart';
+import { FileChangedError, partBytesFor, storedFile, uploadInParts } from './multipart';
 
 const MIB = 1024 * 1024;
 const TARGET = { Bucket: 'sp-builds', Key: 'builds/horror/windows/game.zip' };
@@ -265,13 +265,24 @@ describe('uploading a build in parts (plan 8.4)', { timeout: 60_000 }, () => {
     await expect(upload()).rejects.toThrow(/no upload ID/);
   });
 
-  it('knows the size of an object, no object, and a failure apart', async () => {
-    s3.on(HeadObjectCommand).resolves({ ContentLength: 7 });
-    expect(await objectSize(client, TARGET)).toBe(7);
+  it('knows the file under a key, no file, and a failure apart', async () => {
+    const writtenAt = new Date('2027-05-03T09:00:00Z');
+    const head = { ContentLength: 7, ETag: '"a-3"', LastModified: writtenAt };
+    s3.on(HeadObjectCommand).resolves(head);
+    expect(await storedFile(client, TARGET)).toEqual({
+      ...{ size: 7, tag: '"a-3"', version: null, writtenAt },
+    });
+    // A bucket that keeps versions, and a service that gives no mark: then the time has to do.
+    s3.on(HeadObjectCommand, { ...TARGET, VersionId: 'v1' }).resolves({
+      ...{ ContentLength: 7, LastModified: writtenAt, VersionId: 'v1' },
+    });
+    expect(await storedFile(client, { ...TARGET, VersionId: 'v1' })).toEqual({
+      ...{ size: 7, tag: '2027-05-03T09:00:00.000Z', version: 'v1', writtenAt },
+    });
     s3.on(HeadObjectCommand).rejects(notFound());
-    expect(await objectSize(client, TARGET)).toBeNull();
+    expect(await storedFile(client, TARGET)).toBeNull();
     s3.on(HeadObjectCommand).rejects(answered(403, 'Forbidden'));
-    await expect(objectSize(client, TARGET)).rejects.toThrow('Forbidden');
+    await expect(storedFile(client, TARGET)).rejects.toThrow('Forbidden');
   });
 });
 

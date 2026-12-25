@@ -175,6 +175,52 @@ describe('refunds by the playtime we counted (plan 6.6, 8.5)', () => {
     });
   });
 
+  it('leaves it to a person when a device told us of play that we could not count', async () => {
+    /** Two minutes online, then hours without a connection, and back. */
+    const afterwards = async (told: readonly (readonly [from: Date, to: Date])[]) => {
+      const who = await buyer();
+      const { installId } = await activate(who, after(0));
+      await play(who, installId, after(0), 2);
+      const now = after(0, 600);
+      for (const [from, to] of told) await send(who, installId, from, to, now);
+      const { refusedMinutes } = await refundPlay(sql, who.entitlementId, null, now);
+      return [refusedMinutes, await ask(who, now)];
+    };
+    const evening = [after(0, 10), after(0, 70)] as const;
+    // The clock is right, a day ahead, two days behind, and set back after each hour.
+    expect(await afterwards([[after(0, 10), after(0, 190)]])).toEqual([
+      0,
+      'decline: played_too_long',
+    ]);
+    expect(await afterwards([[after(1, 10), after(1, 190)]])).toEqual([
+      180,
+      'review: unclear_playtime',
+    ]);
+    expect(await afterwards([[after(-2, 10), after(-2, 190)]])).toEqual([
+      180,
+      'review: unclear_playtime',
+    ]);
+    expect(await afterwards([evening, evening, evening])).toEqual([
+      120,
+      'review: unclear_playtime',
+    ]);
+    // Under the limit with all of it, there is nothing to look at.
+    expect(await afterwards([[after(1, 10), after(1, 127)]])).toEqual([
+      117,
+      'refund: little_played',
+    ]);
+  });
+
+  it('knows no playtime by a session of which no minute counted', async () => {
+    const who = await buyer();
+    const { installId } = await activate(who, after(0));
+    await send(who, installId, after(-2), after(-2, 180), after(1));
+    expect(await refundPlay(sql, who.entitlementId, null, after(1))).toMatchObject({
+      ...{ played: null, refusedMinutes: 180 },
+    });
+    expect(await ask(who, after(1))).toBe('sync: no_playtime');
+  });
+
   it('tells what was played before they asked from what came after, however late it is sent', async () => {
     const who = await buyer();
     const [desktop, laptop] = [await activate(who, after(0)), await activate(who, after(0))];

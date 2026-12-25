@@ -76,8 +76,7 @@ export class Scene {
   /** The player is done with this install. Now the rules that hold for every request are checked. */
   async end(): Promise<void> {
     if (this.#running) await this.quit();
-    const install = houseRules(this.wire.exchanges, this.#gone);
-    if (install !== null) this.#gone.add(install);
+    for (const install of houseRules(this.wire.exchanges, this.#gone)) this.#gone.add(install);
     this.#clear();
   }
 
@@ -96,23 +95,30 @@ export class Scene {
 
   /**
    * The player starts the game again, perhaps another build of it, and a minute goes by: a game may
-   * take its time over what can wait. `atOnce` gives the first screen instead.
+   * take its time over what can wait. `atOnce` gives the first screen instead. `ahead` is by how many
+   * seconds the device's clock is wrong.
    */
   async launch({
     atOnce = false,
+    ahead = 0,
     ...build
-  }: { atOnce?: boolean; version?: string; channel?: Channel } = {}): Promise<Screen> {
+  }: {
+    atOnce?: boolean;
+    ahead?: number;
+    version?: string;
+    channel?: Channel;
+  } = {}): Promise<Screen> {
     if (this.#running) await this.quit();
     this.#build = { ...this.#build, ...build };
-    await this.#launch({ fresh: false, at_once: atOnce });
+    await this.#launch({ fresh: false, at_once: atOnce }, ahead);
     return atOnce ? this.screen : this.pass(MINUTE);
   }
 
-  async #launch(how: { fresh: boolean; at_once: boolean }): Promise<void> {
+  async #launch(how: { fresh: boolean; at_once: boolean }, ahead = 0): Promise<void> {
     this.#running = true;
     await this.do('launch', {
       ...how,
-      now: this.world.now.toISOString(),
+      now: new Date(this.world.now.getTime() + ahead * 1000).toISOString(),
       network: this.#reconnect === null,
       config: {
         ...{ api: this.#url, game: GAME, platform: 'windows', issuer: this.world.issuer },
@@ -234,11 +240,12 @@ export class Scene {
 /** The build that is installed first. */
 const BUILD = { version: '1.2.0', channel: 'stable' } as const;
 
-const CATCHING_UP = 30 * MINUTE;
+export const CATCHING_UP = 30 * MINUTE;
 
 /** What the player sees of a game that is not running. */
 const DARK: Screen = {
   ...{ may_play: false, licence: null, eula: null, activation: null, go_online: false },
+  licence_over: false,
   ...{ update: null, opened: [], asks_for_crash_log: false, badge: null },
 };
 

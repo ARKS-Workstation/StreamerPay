@@ -26,7 +26,7 @@ import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from 
 import { webEnvironment } from './env';
 import { errorResponse, readJsonBody } from './http';
 import { withRateLimit } from './rate-limit';
-import { RELEASE_REFUSED, type ReleaseRefusal } from './release-view';
+import { refusalWords, type ReleaseRefusal } from './release-view';
 
 /**
  * Registering releases from `release-cli` (plan 8.4), and publishing them. The rest of the console
@@ -103,7 +103,7 @@ const NOT_REGISTERED: Record<
 
 /** Why `publishRelease` did not publish, by the words that the page has for it. */
 function refusalOf(
-  result: Exclude<PublishResult, { status: 'published' | 'not_found' }>,
+  result: Exclude<PublishResult, { status: 'published' | 'not_found' | 'mended' }>,
 ): ReleaseRefusal {
   return result.status === 'not_verified' ? (result.failure ?? 'unchecked') : result.status;
 }
@@ -195,11 +195,11 @@ export function releaseRoutes(getDeps: () => ReleaseDeps = webReleaseDeps) {
         if (!body.ok) return body.response;
         const missing = () =>
           errorResponse(request, 404, 'not_found', 'There is no release by this ID.');
-        const refuse = (reason: ReleaseRefusal) =>
-          errorResponse(request, 409, reason, RELEASE_REFUSED[reason]);
 
         const release = z.uuid().safeParse(id).success ? await findRelease(deps.sql, id) : null;
         if (!release) return missing();
+        const refuse = (reason: ReleaseRefusal, mendedBy = release.mendedBy) =>
+          errorResponse(request, 409, reason, refusalWords(reason, { ...release, mendedBy }));
         const at = now(deps);
         const { problem } = checkStoredManifest(release, deps.keys, at);
         if (problem) return refuse(problem);
@@ -211,6 +211,7 @@ export function releaseRoutes(getDeps: () => ReleaseDeps = webReleaseDeps) {
           now: at,
         });
         if (result.status === 'not_found') return missing();
+        if (result.status === 'mended') return refuse('mended', result.mendedBy);
         if (result.status !== 'published') return refuse(refusalOf(result));
         return Response.json(
           { publishedAt: result.at.toISOString(), repeated: result.repeated },
@@ -237,7 +238,10 @@ export function releaseRoutes(getDeps: () => ReleaseDeps = webReleaseDeps) {
           sha256: release.sha256,
           objectKey: release.objectKey,
           verifiedAt: release.verifiedAt?.toISOString() ?? null,
-          failure: release.failure,
+          failure:
+            release.failure ??
+            // So that `release-cli` sends the file again.
+            (release.fileProblem === 'changed' ? null : release.fileProblem),
           publishedAt: release.publishedAt?.toISOString() ?? null,
           signed: {
             payload_b64: release.manifest.toString('base64'),
