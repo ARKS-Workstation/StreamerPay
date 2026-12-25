@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { canonicalEmail, normalizeEmail } from './email';
+import { canonicalEmail, normalizeEmail, sameMailbox } from './email';
 
 describe('email normalization (plan section 4)', () => {
   it('stores addresses trimmed and lowercased', () => {
@@ -24,6 +24,30 @@ describe('email normalization (plan section 4)', () => {
   it('removes dots for gmail.com and googlemail.com, which are the same mailbox', () => {
     expect(normalizeEmail('Maya.Streams+horror@gmail.com')).toBe('mayastreams@gmail.com');
     expect(normalizeEmail('maya.streams@googlemail.com')).toBe('mayastreams@gmail.com');
+  });
+
+  it('knows one mailbox written two ways, and takes no other spelling for one', () => {
+    for (const [one, other] of [
+      ['maya@host.example', ' Maya@Host.example '],
+      ['maya+x@host.example', 'maya+x@host.example'],
+      ['maya.streams+x@gmail.com', 'mayastreams@googlemail.com'],
+      ['maya+x@outlook.com', 'maya@outlook.com'],
+      ['maya+x@icloud.com', 'maya+y@icloud.com'],
+    ] as const) {
+      expect(sameMailbox(one, other), `${one} and ${other}`).toBe(true);
+      expect(sameMailbox(other, one)).toBe(true);
+    }
+    for (const [one, other] of [
+      // At this host it may be somebody else's.
+      ['maya+x@host.example', 'maya@host.example'],
+      ['maya+x@host.example', 'maya+y@host.example'],
+      ['maya.x@outlook.com', 'mayax@outlook.com'],
+      ['maya@outlook.com', 'maya@hotmail.com'],
+      ['maya@gmail.com', 'kim@gmail.com'],
+    ] as const) {
+      expect(sameMailbox(one, other), `${one} and ${other}`).toBe(false);
+      expect(sameMailbox(other, one)).toBe(false);
+    }
   });
 
   it('rejects things that are not email addresses', () => {

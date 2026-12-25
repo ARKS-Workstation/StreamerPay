@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { attributeOrder } from './attribution';
 import { seedOrder, seedStreamer, type OrderToSeed, type SeededStreamer } from './fixtures';
 import { recordSighting } from './sightings';
-import { asApp, useMigratedDatabase } from './test-helpers';
+import { asApp, leftAndCameBack, useMigratedDatabase } from './test-helpers';
 
 const PAID = new Date('2027-03-31T18:20:00Z');
 const day = (text: string) => new Date(`${text}Z`);
@@ -91,6 +91,19 @@ describe('whose sale a paid order is (plan 6.2, 13, T53, Creator Terms 8.2)', ()
         counts ? ['self_purchase', ['card']] : ['credited', null],
       ]);
     }
+  });
+
+  it('is their own with a card from before they left and came back (30.7)', async () => {
+    const maya = await streamer();
+    const card = { cardFingerprint: `card_${maya.code}` };
+    const at = day('2027-01-10T12:00:00');
+    await seedOrder(db.sql, { game: 'cozy', buyer: { userId: maya.userId }, ...card, at });
+    await leftAndCameBack(db.sql, maya, { left: at, back: day('2027-02-01T12:00:00') });
+    const { orderId } = await paid({ code: maya.code, ...card });
+    expect(await decided(orderId)).toEqual(['self_purchase', ['card']]);
+    // Theirs alone: with anybody else's code it is a sale.
+    const other = await paid({ code: (await streamer()).code, ...card });
+    expect(await decided(other.orderId)).toEqual(['credited', null]);
   });
 
   it('is their own from a device or an address that opened their dashboard in the last 30 days', async () => {

@@ -37,13 +37,16 @@ export async function addSignInCode(
   const typed = canonicalEmail(input.email);
   const normalized = normalizeEmail(typed);
   await sql.begin(async (tx) => {
-    const [account] = await tx<{ email: string }[]>`
-      SELECT email FROM users WHERE email_normalized = ${normalized} AND deleted_at IS NULL
+    // The one at the very address that was typed, if two people have such addresses (`makeAccountAt`).
+    const [account] = await tx<{ email: string; key: string }[]>`
+      SELECT email, email_normalized AS key FROM users
+      WHERE email_normalized IN (${normalized}, ${typed}) AND deleted_at IS NULL
+      ORDER BY email = ${typed} DESC LIMIT 1
     `;
     const email = account?.email ?? typed;
     await tx`
       INSERT INTO sign_in_codes (id, email, email_normalized, code_hash, created_at)
-      VALUES (${input.id}, ${email}, ${normalized}, ${input.codeHash}, ${input.now})
+      VALUES (${input.id}, ${email}, ${account?.key ?? normalized}, ${input.codeHash}, ${input.now})
     `;
     await queueMessage(tx, queue, {
       kind: 'sign_in_code',

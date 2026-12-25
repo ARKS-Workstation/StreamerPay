@@ -14,6 +14,8 @@ import {
   LeadImportError,
   OUTCOME_TEXT,
   REQUEST_ID_HEADER,
+  loadKeyrings,
+  type Keyring,
   type LeadColumn,
   type LeadDecision,
   type LeadOutcome,
@@ -42,7 +44,7 @@ export const OUTCOME_TILES = [
   {
     key: 'duplicate',
     label: 'Duplicate',
-    outcomes: ['duplicate_in_file', 'already_a_lead', 'already_a_creator'],
+    outcomes: ['duplicate_in_file', 'already_a_lead', 'already_a_creator', 'left'],
   },
   { key: 'bad_domain', label: 'Bad domain', outcomes: ['bad_domain'] },
   { key: 'suppressed', label: 'Suppressed', outcomes: ['suppressed'] },
@@ -65,6 +67,8 @@ export const MAIL_BUDGET: MailBudget = { domains: LEAD_ROWS_LIMIT, ms: 15_000 };
 export interface LeadImportDeps extends ConsoleDeps {
   /** A mail check for one request: answers are not kept from one request to the next. */
   mail: () => MailCheck;
+  /** What the addresses of those who deleted their account are hashed with. */
+  keys: () => Keyring;
 }
 
 /**
@@ -93,6 +97,7 @@ export function webLeadImportDeps(): LeadImportDeps {
   return {
     ...webConsoleDeps(),
     mail: fixture ? () => fixtureMail : () => createMailDomainChecker(),
+    keys: () => loadKeyrings().accountHash,
   };
 }
 
@@ -227,6 +232,7 @@ export function leadImportRoutes(getDeps: () => LeadImportDeps = webLeadImportDe
           mail: body.mail,
           budget: commit ? { domains: 0, ms: 0 } : MAIL_BUDGET,
           maxRows: LEAD_ROWS_LIMIT,
+          keys: deps.keys(),
         },
         deps.mail(),
       );

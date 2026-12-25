@@ -99,10 +99,13 @@ export interface AccountNotice {
   startedAt: Date | null;
 }
 
-/** How an email that carried a notice went: the columns of a `NoticeDelivery`. */
+/**
+ * How an email that carried a notice went: the columns of a `NoticeDelivery`. The notice says it itself
+ * where the record of the email went with an account that its owner closed (migration 0260).
+ */
 const delivery = (sql: postgres.Sql | postgres.TransactionSql) => sql`
-  n.created_at AS "createdAt", m.sent_at AS "emailedAt",
-  (m.cancelled_at IS NOT NULL OR EXISTS (
+  n.created_at AS "createdAt", coalesce(m.sent_at, n.emailed_at) AS "emailedAt",
+  (n.undelivered OR m.cancelled_at IS NOT NULL OR EXISTS (
     SELECT 1 FROM email_harm h WHERE h.provider_id = m.provider_id AND h.reason = 'bounce'
   )) AS undelivered,
   n.shown_at AS "shownAt"

@@ -1,6 +1,7 @@
 import { samePersonName } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountsOfCreators } from './accounts';
 import { openQueueItem } from './founder-queue';
 import type { EvidenceRow } from './queue-kinds';
 import {
@@ -119,12 +120,16 @@ async function inCommon(
   { referrerId, recruitId }: InvitedPair,
   now: Date,
 ): Promise<{ matches: ReferralMatch[]; comparable: boolean }> {
+  /** Every account that one of them has had: what they bought before they left and came back counts. */
+  const accountsOf = (creator: 'one' | 'other') => tx`(
+    SELECT user_id FROM ${accountsOfCreators(tx)} theirs WHERE creator_id = ${tx(creator)}.id
+  )`;
   /** The devices of somebody's dashboard and of their own orders, as hashes of their IDs. */
   const devicesOf = (user: 'one' | 'other') => tx`(
     SELECT value_hash FROM account_sightings
     WHERE user_id = ${tx(user)}.user_id AND kind = 'device'
     UNION SELECT device_id FROM orders
-    WHERE buyer_user_id = ${tx(user)}.user_id AND paid_at IS NOT NULL AND device_id IS NOT NULL
+    WHERE buyer_user_id IN ${accountsOf(user)} AND paid_at IS NOT NULL AND device_id IS NOT NULL
   )`;
   const since = new Date(now.getTime() - IP_DAYS * 86_400_000);
   /** The same for internet addresses of late, each with the key that its hash was made with. */
@@ -132,7 +137,7 @@ async function inCommon(
     SELECT value_hash, key_version FROM account_sightings
     WHERE user_id = ${tx(user)}.user_id AND kind = 'ip' AND seen_at >= ${since}
     UNION SELECT ip_hmac, ip_key_version FROM orders
-    WHERE buyer_user_id = ${tx(user)}.user_id AND paid_at >= ${since} AND ip_hmac IS NOT NULL
+    WHERE buyer_user_id IN ${accountsOf(user)} AND paid_at >= ${since} AND ip_hmac IS NOT NULL
   )`;
   /** The key that somebody's present bank account was hashed with. */
   const keyOf = (creator: 'one' | 'other') => tx`(
@@ -159,7 +164,7 @@ async function inCommon(
       ) AS bank_account_alike,
       EXISTS (
         SELECT 1 FROM orders p JOIN orders q ON q.card_fingerprint = p.card_fingerprint
-        WHERE p.buyer_user_id = one.user_id AND q.buyer_user_id = other.user_id
+        WHERE p.buyer_user_id IN ${accountsOf('one')} AND q.buyer_user_id IN ${accountsOf('other')}
           AND p.paid_at IS NOT NULL AND q.paid_at IS NOT NULL
       ) AS card,
       EXISTS (${devicesOf('one')} INTERSECT ${devicesOf('other')}) AS device,

@@ -65,6 +65,7 @@ import { nudgeTriggerJob } from './nudge-triggers';
 import { payoutJobs } from './payouts';
 import { playtestMailJob } from './playtest-mail';
 import { launchMailJob } from './launch-mail';
+import { leftLeadsJob } from './left-leads';
 import { createBoss, stopGracefully } from './queue';
 import { recapJob } from './recaps';
 import { followReferralsJob, identityChecksJob } from './referrals';
@@ -213,6 +214,7 @@ await registerJobs(
     signInCodePruneJob(sql),
     freeCopiesJob(sql),
     retentionJob(sql),
+    leftLeadsJob(sql, keyrings.accountHash),
     resendEventJob(sql),
     watchdogJob(sql, alerter),
     sendJob,

@@ -87,7 +87,7 @@ summary: The contract between you and us when you use our store and buy a Game.
 
 **4.4** You stay signed in on a device until you have not used the site for 7 days, or until 30 days after you signed in, whichever comes first. After that we send you a new code.
 
-**4.5** One email address has one account. Some addresses count as the same address: capital letters make no difference, a tag after a plus sign is ignored, and so are dots in a Gmail address.
+**4.5** One email address has one account. Some addresses count as the same address: capital letters make no difference, a tag after a plus sign is ignored, and so are dots in a Gmail address. There is one exception. If you sign in with Twitch or Google, and the address there has a tag that your account's address does not have, we open that account only where we know that your email provider ignores tags. At other providers the two can be two people's mailboxes, so you get an account of your own.
 
 **4.6** Your email account is the key to your games. Keep it safe, and do not share sign-in codes. We never ask you for a sign-in code by email, chat or phone. If you think that someone else has used your account, write to {{company.contact_email}} as soon as you can.
 

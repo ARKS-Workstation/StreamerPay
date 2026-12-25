@@ -82,6 +82,16 @@ export const leads = pgTable('leads', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
+/** 0260: streamers from the form who joined and left, by a keyed hash of their simplified address. */
+export const leftLeads = pgTable('left_leads', {
+  id: id(),
+  /** Until the worker has hashed it, within the hour. */
+  address: text('address'),
+  addressHash: text('address_hash'),
+  keyVersion: smallint('key_version'),
+  leftAt: at('left_at').notNull(),
+});
+
 export const suppressions = pgTable('suppressions', {
   /** 0067: this block of the address. One that is lifted ends; a later one is another. */
   id: uuid('id')

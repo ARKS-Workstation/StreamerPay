@@ -9,6 +9,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountAt, makeAccountAt } from './accounts';
 import { writeAudit } from './audit';
 import { creatorChannels } from './channels';
 import { holdClosedCreator, reopenCreator } from './closing';
@@ -109,8 +110,8 @@ export class ChannelTakenError extends Error {
 
 /**
  * Signs a creator in from a platform's OAuth callback (plan 9.1), making whatever is missing:
- * - the user, found by the platform identity, else by the verified address (a buyer or a creator
- *   who signed up with the other platform keeps one account), else made;
+ * - the user, found by the platform identity, else by the mailbox of the verified address (a buyer
+ *   or a creator who signed up with the other platform keeps one account), else made;
  * - the `oauth_identities` row with the granted scopes, and never a token (10.6);
  * - the creator, with a `/c/<handle>` made from the channel name like its code (P13), or a
  *   neutral one until a channel is proved: the handle is public, so it is never made from the
@@ -143,9 +144,8 @@ export async function signInCreator(
   mail: SignInMail | null = null,
 ): Promise<SignedInCreator> {
   const email = canonicalEmail(input.email);
-  const emailNormalized = normalizeEmail(email);
   const made = await sql.begin(async (tx) => {
-    const found = await findOrMakeUser(tx, input, email, emailNormalized, mail);
+    const found = await findOrMakeUser(tx, input, email, mail);
     const { creatorId, newCreator, reopened } = await findOrMakeCreator(tx, found, input, mail);
     const { userId, newIdentity } = found;
     await keepScopes(tx, userId, input);
@@ -153,7 +153,7 @@ export async function signInCreator(
       if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
       await proveChannel(tx, creatorId, input.channel, 'oauth', input.now);
     }
-    await linkLead(tx, creatorId, input, emailNormalized);
+    await linkLead(tx, creatorId, input, email);
     const leadId = input.lead?.leadId ?? null;
     await recordReaction(tx, { creatorId, leadId }, 'signed_in', { at: input.now });
     if (input.channel?.platform === 'twitch') {
@@ -212,10 +212,9 @@ export async function signInKnown(
   } catch (error) {
     if (!(error instanceof SignupsClosedError || error instanceof ClosedAccountError)) throw error;
   }
-  const emailNormalized = normalizeEmail(canonicalEmail(input.email));
   return sql.begin(async (tx) => {
     const owner = await identityOwner(tx, input);
-    const userId = owner && !owner.deleted ? owner.userId : await holdUserAt(tx, emailNormalized);
+    const userId = owner && !owner.deleted ? owner.userId : await holdUserAt(tx, input.email);
     if (userId === null) return null;
     if (!owner) await addIdentity(tx, userId, input);
     if (!owner || owner.deleted) await noteAddedSignIn(tx, userId, input, mail);
@@ -273,16 +272,15 @@ async function identityOwner(
   return { userId: identity.userId, deleted: !live };
 }
 
-/** Holds the account with a verified address; null when nobody has one. */
-async function holdUserAt(
-  tx: postgres.TransactionSql,
-  emailNormalized: string,
-): Promise<string | null> {
-  const [user] = await tx<{ id: string }[]>`
-    SELECT id FROM users WHERE email_normalized = ${emailNormalized} AND deleted_at IS NULL
-    FOR UPDATE
+/** Holds the account whose mailbox a verified address is; null when nobody has one. */
+async function holdUserAt(tx: postgres.TransactionSql, email: string): Promise<string | null> {
+  const account = await accountAt(tx, email);
+  if (!account) return null;
+  const [held] = await tx<{ id: string }[]>`
+    SELECT id FROM users
+    WHERE id = ${account.id} AND email = ${account.email} AND deleted_at IS NULL FOR UPDATE
   `;
-  return user?.id ?? null;
+  return held?.id ?? null;
 }
 
 const addIdentity = (tx: postgres.TransactionSql, userId: string, input: PlatformIdentity) => tx`
@@ -381,20 +379,16 @@ async function findOrMakeUser(
   tx: postgres.TransactionSql,
   input: PlatformSignIn,
   email: string,
-  emailNormalized: string,
   mail: SignInMail | null,
 ): Promise<SigningIn & { newIdentity: boolean }> {
   const owner = await identityOwner(tx, input);
   if (owner && !owner.deleted) return { userId: owner.userId, newIdentity: false, closed: null };
-  // The same address is the same person: their buyer account, or the other platform's sign-up.
+  // The same mailbox is the same person: their buyer account, or the other platform's sign-up.
   // Somebody may close that very account meanwhile, and then this is a new one.
   let userId: string | null = null;
   for (let tries = 0; userId === null && tries < 3; tries += 1) {
-    await tx`
-      INSERT INTO users (email, email_normalized) VALUES (${email}, ${emailNormalized})
-      ON CONFLICT (email_normalized) WHERE deleted_at IS NULL DO NOTHING
-    `;
-    userId = await holdUserAt(tx, emailNormalized);
+    await makeAccountAt(tx, email);
+    userId = await holdUserAt(tx, email);
   }
   if (userId === null) throw new Error('the user could not be made');
   if (owner) {
@@ -410,7 +404,7 @@ async function findOrMakeUser(
     return { userId, newIdentity: true, closed: null };
   }
   // Two sign-ins of one account at once: the first to commit made the identity.
-  return { ...(await findOrMakeUser(tx, input, email, emailNormalized, mail)), newIdentity: true };
+  return { ...(await findOrMakeUser(tx, input, email, mail)), newIdentity: true };
 }
 
 async function findOrMakeCreator(
@@ -534,7 +528,7 @@ async function linkLead(
   tx: postgres.TransactionSql,
   creatorId: string,
   { lead: token, now }: PlatformSignIn,
-  emailNormalized: string,
+  email: string,
 ): Promise<void> {
   const [linked] = await tx`SELECT 1 FROM leads WHERE creator_id = ${creatorId}`;
   if (linked) return;
@@ -542,7 +536,7 @@ async function linkLead(
   const [lead] = await tx<{ id: string }[]>`
     SELECT id FROM leads
     WHERE creator_id IS NULL
-      AND (id = ${tokenLeadId}::uuid OR email_normalized = ${emailNormalized})
+      AND (id = ${tokenLeadId}::uuid OR email_normalized = ${normalizeEmail(email)})
     ORDER BY (id = ${tokenLeadId}::uuid) DESC NULLS LAST
     LIMIT 1
     FOR UPDATE

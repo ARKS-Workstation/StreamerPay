@@ -163,18 +163,29 @@ describe('storing a reply (plan 4.1 inbound_replies, 11.3 step 1)', () => {
     expect(row).toMatchObject({ lead_id: leadId, sender: 'samplays+games@googlemail.com' });
   });
 
-  it('knows a creator by the account’s address and by the address they were a lead with', async () => {
+  it('knows a creator by the mailbox that they sign in with, and by no other', async () => {
     const { creatorId } = await seedCreator(db.sql, 'reply_creator');
     await lead('reply_creator@example.com');
-    const own = await stored(store('reply_creator@example.com'));
+    const own = await stored(store('Reply_Creator@example.com'));
     expect(own).toMatchObject({ from: 'creator', row: { creator_id: creatorId, lead_id: null } });
 
+    // They came from the invitation of a lead with another address, who may have forwarded it. What the
+    // lead writes is the lead's: nobody answers it with what the creator earns.
     const leadId = await lead('old-address@streams.example');
     await db.sql`
       UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${leadId}
     `;
     const old = await stored(store('old-address@streams.example'));
-    expect(old).toMatchObject({ from: 'creator', row: { creator_id: creatorId, lead_id: null } });
+    expect(old).toMatchObject({ from: 'lead', row: { creator_id: null, lead_id: leadId } });
+
+    // At this host, a tag can be another person's mailbox.
+    const { userId } = await seedCreator(db.sql, 'reply_tag');
+    expect((await stored(store('reply_tag+x@example.com'))).from).toBe('unknown');
+    await db.sql`
+      UPDATE users SET email = 'reply.tag@gmail.com', email_normalized = 'replytag@gmail.com'
+      WHERE id = ${userId}
+    `;
+    expect((await stored(store('replytag+x@googlemail.com'))).from).toBe('creator');
   });
 
   it('ties a reply to a closed account only while we keep its address', async () => {

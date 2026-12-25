@@ -9,6 +9,7 @@ import {
 } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { simplifiedAddress } from './accounts';
 import { lineStates } from './balances';
 import { matchIsOpen } from './payee-record';
 import { sharesAsOf, type ShownBalances } from './shown-money';
@@ -34,7 +35,7 @@ export async function payoutProgress(
   // What is on hold does not count: it may not come.
   const sales = await sql<(BuyerTraits & { own: boolean; paidAt: Date })[]>`
     WITH ${lines}
-    SELECT o.buyer_user_id AS "accountId", u.email_normalized AS email,
+    SELECT o.buyer_user_id AS "accountId", ${simplifiedAddress(sql, 'u')} AS email,
       o.card_fingerprint AS "cardFingerprint", o.device_id AS "deviceHash",
       l.line = 'commission' AS own, o.paid_at AS "paidAt"
     FROM line_states l JOIN orders o ON o.id = l.order_id JOIN users u ON u.id = o.buyer_user_id

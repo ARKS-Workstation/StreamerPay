@@ -10,6 +10,7 @@ import {
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { makeAccountAt } from './accounts';
 import { askAssistant, endAssistantQuestion } from './assistant';
 import { closeAccount } from './closing';
 import type { CrashLogReader } from './copy-details';
@@ -770,6 +771,34 @@ describe('buyer support (M2.28)', () => {
       const third = await mail(maya.email, 'Something new');
       expect(third).toMatchObject({ status: 'support' });
       expect(third).not.toMatchObject({ threadId: first.threadId });
+    });
+
+    it('from an address with a tag is its owner’s, where somebody else has the one without', async () => {
+      // At this provider nobody knows whether a tag is ignored, so they are two people.
+      const [plain, tagged] = ['kim@tags.test', 'kim+games@tags.test'];
+      const people = new Map<string, string>();
+      for (const email of [plain, tagged]) {
+        await app.begin((tx) => makeAccountAt(tx, email));
+        const [user] = await db.sql<{ id: string }[]>`SELECT id FROM users WHERE email = ${email}`;
+        const { buyerUserId } = await seedOrder(db.sql, { buyer: { userId: user?.id ?? '' } });
+        people.set(email, buyerUserId);
+      }
+      expect(new Set(people.values()).size).toBe(2);
+      for (const email of [tagged, plain]) {
+        const first = await mail(email, 'Where is my game?');
+        if (first.status !== 'support') throw new Error(first.status);
+        const thread = await getSupportThread(app, first.threadId);
+        expect(thread).toMatchObject({ userId: people.get(email), email });
+        // And so is their answer in it.
+        const next = await mail(email, `Re: (#${thread?.reference ?? ''})`);
+        expect(next).toMatchObject({ status: 'support', threadId: first.threadId });
+      }
+      // One with another tag is still taken for the only account that it can be.
+      const bo = await buyer();
+      const odd = bo.email.replace('@', '+shop@');
+      const from = await mail(odd, 'Hello?');
+      if (from.status !== 'support') throw new Error(from.status);
+      expect(await getSupportThread(app, from.threadId)).toMatchObject({ userId: bo.userId });
     });
 
     it('is read although a mail tool put a mailing list’s header on it', async () => {

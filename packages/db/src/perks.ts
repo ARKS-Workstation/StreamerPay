@@ -2,6 +2,7 @@ import { LIVE_NOW_MOST, PROVEN_SELLER_MIN_CENTS } from '@sp/config';
 import { type BuyerTraits, channelPageUrl, salesToDifferentBuyers, streamerName } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { simplifiedAddress } from './accounts';
 import { hasPage } from './codes';
 import { dashboardSettings, saveDashboardSetting } from './dashboard-settings';
 import { pagePartDown } from './page-takedowns';
@@ -39,7 +40,7 @@ export async function proveSeller(
   `;
   if (!creator || creator.proven) return false;
   const sales = await tx<(BuyerTraits & { cents: string })[]>`
-    SELECT o.buyer_user_id AS "accountId", u.email_normalized AS email,
+    SELECT o.buyer_user_id AS "accountId", ${simplifiedAddress(tx, 'u')} AS email,
       o.card_fingerprint AS "cardFingerprint", o.device_id AS "deviceHash",
       sum(e.amount_cents)::text AS cents
     FROM ledger_entries e

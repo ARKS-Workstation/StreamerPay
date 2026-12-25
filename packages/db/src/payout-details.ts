@@ -24,6 +24,7 @@ import {
   founderActor,
   type AccountChange,
 } from './account-change';
+import { simplifiedAddress } from './accounts';
 import { writeAudit } from './audit';
 import { openQueueItem } from './founder-queue';
 import { payoutHolds, placeHold, releaseHold } from './holds';
@@ -755,7 +756,7 @@ async function countFirstDetails(sql: postgres.Sql, now: Date): Promise<boolean>
         m.id IS NULL OR m.cancelled_at IS NOT NULL
         OR EXISTS (SELECT FROM email_harm h WHERE h.provider_id = m.provider_id AND h.reason = 'bounce')
         OR EXISTS (
-          SELECT FROM suppressions s WHERE s.email_normalized = u.email_normalized
+          SELECT FROM suppressions s WHERE s.email_normalized = ${simplifiedAddress(sql, 'u')}
             AND s.reason <> 'unsubscribe'
         )
       ) AS lost

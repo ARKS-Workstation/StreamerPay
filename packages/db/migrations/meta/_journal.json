@@ -911,6 +911,13 @@
       "when": 1798356000000,
       "tag": "0256_order_places",
       "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1798360000000,
+      "tag": "0260_leaving_and_back",
+      "breakpoints": true
     }
   ]
 }

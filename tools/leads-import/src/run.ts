@@ -4,6 +4,7 @@ import { importLeads, previewLeadImport } from '@sp/db';
 import {
   OUTCOME_TEXT,
   type DateOrder,
+  type Keyring,
   type LeadColumn,
   type LeadDecision,
   type LeadOutcome,
@@ -25,6 +26,8 @@ export interface LeadImportOptions {
   overrides?: Partial<Record<LeadColumn, string>>;
   dateOrder?: DateOrder;
   sql: postgres.Sql;
+  /** What the addresses of those who deleted their account are hashed with. */
+  keys?: Keyring | null;
   checkDomain: (domain: string) => Promise<MailDomain>;
   /** Whether DNS answers at all; when it does not, every lead is kept unchecked, and said so. */
   dnsWorks?: () => Promise<boolean>;
@@ -49,6 +52,7 @@ export async function runLeadImport(options: LeadImportOptions): Promise<LeadImp
       text: options.text,
       ...(options.overrides ? { overrides: options.overrides } : {}),
       ...(options.dateOrder ? { dateOrder: options.dateOrder } : {}),
+      keys: options.keys ?? null,
     },
     check,
   );
@@ -77,6 +81,7 @@ const ORDER: readonly LeadOutcome[] = [
   'new',
   'already_a_lead',
   'already_a_creator',
+  'left',
   'suppressed',
   'duplicate_in_file',
   'bad_domain',

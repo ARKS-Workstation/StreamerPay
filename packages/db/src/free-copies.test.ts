@@ -20,7 +20,7 @@ import {
   syncFreeCopies,
   takeBackReviewCopy,
 } from './free-copies';
-import { atOnce, seedCreator, useMigratedDatabase } from './test-helpers';
+import { atOnce, leftAndCameBack, seedCreator, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-04-01T09:00:00Z');
 const days = (count: number) => new Date(NOW.getTime() + count * 86_400_000);
@@ -211,6 +211,27 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
       expect(performance.now() - began).toBeLessThan(3000);
     });
 
+    it('come back with an account that was left, but not one that a founder stopped (30.7)', async () => {
+      const { userId, creatorId } = await creator();
+      await syncFreeCopies(sql, NOW);
+      const stop = (slug: string, change: { status: string; stopped: string }) => db.sql`
+        UPDATE entitlements SET ${db.sql(change)},
+          revoked_at = CASE ${change.status} WHEN 'revoked' THEN ${NOW}::timestamptz END
+        WHERE user_id = ${userId} AND game_id = (SELECT id FROM games WHERE slug = ${slug})
+      `;
+      await stop('horror', { status: 'suspended', stopped: 'paused' });
+      await stop('cozy', { status: 'revoked', stopped: 'ended' });
+      await set(creatorId, { status: 'closed' });
+      expect((await syncFreeCopies(sql, days(1))).ended.creator).toBe(2);
+      const back = await leftAndCameBack(
+        db.sql,
+        { creatorId, userId },
+        { left: NOW, back: days(2) },
+      );
+      expect(await giveFreeCopies(sql, days(2), back)).toEqual({ creator: 1, playtest: 0 });
+      expect(await copies(back)).toEqual(['creator szr']);
+    });
+
     it('come for a new game too, but not for one that is retired', async () => {
       const { userId } = await creator();
       await syncFreeCopies(sql, NOW);
@@ -260,6 +281,25 @@ describe('free copies of the games (plan 4.1, 9.2, T36, P14)', () => {
           at: NOW,
         },
       ]);
+    });
+
+    it('come back with an account that was left, but not one that a founder stopped (30.7)', async () => {
+      const [stopped, left] = [await creator(), await creator()];
+      await openPlaytest(sql, { game: 'horror', endsAt: days(20) }, by());
+      await db.sql`
+        UPDATE entitlements SET status = 'suspended', stopped = 'paused'
+        WHERE user_id = ${stopped.userId} AND kind = 'playtest'
+      `;
+      for (const { creatorId } of [stopped, left]) await set(creatorId, { status: 'closed' });
+      await syncFreeCopies(sql, days(1));
+      const when = { left: NOW, back: days(2) };
+      const [one, other] = [
+        await leftAndCameBack(db.sql, stopped, when),
+        await leftAndCameBack(db.sql, left, when),
+      ];
+      await giveFreeCopies(sql, days(2));
+      expect(await copies(one, 'playtest')).toEqual([]);
+      expect(await copies(other, 'playtest')).toEqual(['playtest horror']);
     });
 
     it('are refused by the table to anyone else, whatever asks for them', async () => {

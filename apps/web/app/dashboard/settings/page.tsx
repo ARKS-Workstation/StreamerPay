@@ -301,7 +301,6 @@ export default async function SettingsPage() {
                 scope="creator"
                 code={creator.code}
                 games={closing.games}
-                waits={closing.waits}
                 payable={unpaid?.payable ?? true}
               />
             ) : null}
@@ -310,7 +309,6 @@ export default async function SettingsPage() {
                 scope="account"
                 code={creator.code}
                 games={closing.games}
-                waits={closing.waits}
                 payable={unpaid?.payable ?? true}
               />
             ) : null}

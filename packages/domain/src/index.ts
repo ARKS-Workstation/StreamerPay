@@ -3,7 +3,7 @@
  * shared conventions they rely on: time-ordered IDs, email normalization, keyed hashes, sealing,
  * log redaction, session tokens and the CSRF check.
  */
-export { canonicalEmail, normalizeEmail } from './email';
+export { canonicalEmail, normalizeEmail, sameMailbox } from './email';
 export { CsvError, parseCsv, type CsvRecord } from './csv';
 export {
   EMAIL_PAUSE_DAYS,
@@ -66,12 +66,14 @@ export { isUuid, isUuidv7, uuidv7, uuidv7Floor, uuidv7Time } from './ids';
 export {
   accountHashCandidates,
   accountMatches,
+  addressHashCandidates,
   canonicalBankAccount,
   canonicalIban,
   canonicalIp,
   generateKeyEntry,
   bankFileMatches,
   hashAccount,
+  hashAddress,
   hashBankFile,
   hashIp,
   ipHashCandidates,

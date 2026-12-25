@@ -1,6 +1,7 @@
 import { normalizeEmail, PREFERENCE_CATEGORIES, type PreferenceCategory } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountKeys } from './accounts';
 import { kindsUnder, recordReaction } from './reactions';
 
 /** Why an address gets no mail (0010): set by bounces, complaints, unsubscribes and founders. */
@@ -62,9 +63,9 @@ export async function recipientState(
   /** The address has a notify-me sign-up that is confirmed and not unsubscribed (9.5). */
   onLaunchList: boolean;
 }> {
-  let normalized: string;
+  let keys: [written: string, simplified: string];
   try {
-    normalized = normalizeEmail(email);
+    keys = accountKeys(email);
   } catch {
     return {
       suppression: 'manual',
@@ -92,7 +93,7 @@ export async function recipientState(
            ) END AS unsubscribed_at,
            EXISTS (
              SELECT 1 FROM users u JOIN creators c ON c.user_id = u.id
-             WHERE u.email_normalized = a.email_normalized AND u.deleted_at IS NULL
+             WHERE u.email_normalized = ANY (${keys}) AND u.deleted_at IS NULL
                AND c.paused_until > ${now}
            ) OR EXISTS (
              SELECT 1 FROM creators c
@@ -103,7 +104,7 @@ export async function recipientState(
              WHERE n.email_normalized = a.email_normalized AND n.confirmed_at IS NOT NULL
                AND n.unsubscribed_at IS NULL AND n.id = coalesce(${about.signupId ?? null}::uuid, n.id)
            ) AS "onLaunchList"
-    FROM (SELECT ${normalized}::text AS email_normalized) a
+    FROM (SELECT ${keys[1]}::text AS email_normalized) a
     LEFT JOIN suppressions s USING (email_normalized)
     LEFT JOIN email_preferences p USING (email_normalized)
   `;

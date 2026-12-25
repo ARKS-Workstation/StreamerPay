@@ -337,6 +337,7 @@ export type LeadOutcome =
   | 'duplicate_in_file'
   | 'already_a_lead'
   | 'already_a_creator'
+  | 'left'
   | 'suppressed'
   | 'bad_domain';
 
@@ -347,6 +348,7 @@ export const OUTCOME_TEXT: Record<LeadOutcome, string> = {
   duplicate_in_file: 'Same address as an earlier row',
   already_a_lead: 'Already a lead',
   already_a_creator: 'Already a creator',
+  left: 'Was a creator, and deleted their account',
   suppressed: 'Unsubscribed, bounced or complained before',
   bad_domain: 'The domain takes no mail',
 };
@@ -365,12 +367,14 @@ export interface LeadDecision {
 export interface KnownAddresses {
   leads: ReadonlySet<string>;
   creators: ReadonlySet<string>;
+  /** Joined from the form, and deleted their account since. */
+  left: ReadonlySet<string>;
   suppressed: ReadonlySet<string>;
 }
 
 /**
  * Sorts every row: its own checks first, then the first row with an address wins over later ones,
- * then suppressions, creators and leads (in that order), then the mail check. A domain whose
+ * then suppressions, creators, who left and leads (in that order), then the mail check. A domain whose
  * lookup failed is not a reason to drop a lead: it is kept, marked `mx_ok = false`.
  */
 export function decideLeads(
@@ -390,6 +394,7 @@ export function decideLeads(
     seen.add(lead.emailNormalized);
     if (known.suppressed.has(lead.emailNormalized)) return { ...base, outcome: 'suppressed' };
     if (known.creators.has(lead.emailNormalized)) return { ...base, outcome: 'already_a_creator' };
+    if (known.left.has(lead.emailNormalized)) return { ...base, outcome: 'left' };
     if (known.leads.has(lead.emailNormalized)) return { ...base, outcome: 'already_a_lead' };
     const domain = mail.get(lead.domain) ?? 'unknown';
     if (domain === 'no_mail') return { ...base, outcome: 'bad_domain' };
@@ -427,7 +432,7 @@ export function domainsToCheck(
     if (!checked.ok || seen.has(checked.lead.emailNormalized)) continue;
     seen.add(checked.lead.emailNormalized);
     const address = checked.lead.emailNormalized;
-    if (known.suppressed.has(address) || known.creators.has(address) || known.leads.has(address)) {
+    if (Object.values(known).some((addresses: ReadonlySet<string>) => addresses.has(address))) {
       continue;
     }
     domains.add(checked.lead.domain);

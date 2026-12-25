@@ -18,6 +18,9 @@ their dashboard, in words that you see before you send them, and is in the audit
 - **Closing** takes 30 days' notice, or a review that confirmed fraud or a breach of the law
   (30.10). Nothing closes by itself: on the day the queue asks you. When somebody writes that they
   want to leave, close the account as they asked (30.1).
+- **They leave by themselves and come back** (30.7): a warning, an announced closing or a confirmed
+  review goes on where it was, with the days that our first notice gave them. A free copy that you
+  had paused or ended does not come back by itself: if the pause was wrong, give them a review copy.
 - **An objection** (28.2, 28.3) goes to the founder who did not decide; the case names who did.
   Answer within 14 days.
 - **They lost their Twitch or Google account, or their address** (3.8, 4.8): ask for proof before

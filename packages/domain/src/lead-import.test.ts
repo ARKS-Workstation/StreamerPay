@@ -85,7 +85,7 @@ describe('lead columns (plan 11.1)', () => {
       columns: { email: 'Email', channelUrl: 'Channel', notes: 'Channel' },
     });
     expect(problem(() => mapColumns(['Email'], { email: 'Mail' }))).toMatchObject({
-      problem: 'unknown_header',
+      problem: 'unallKnownheader',
     });
     expect(problem(() => readLeadFile(''))).toMatchObject({ problem: 'empty', header: [] });
   });
@@ -284,6 +284,7 @@ describe('deciding each row (plan 11.1, design 7.2 CSV import)', () => {
     'gone@ok.com,Suppressed',
     'streamer@ok.com,Creator',
     'lead@ok.com,Lead',
+    'was@ok.com,Left',
     'who@nomail.example,No mail',
     'maybe@slow.example,Lookup failed',
   ].join('\n');
@@ -291,6 +292,7 @@ describe('deciding each row (plan 11.1, design 7.2 CSV import)', () => {
   const known = {
     leads: new Set(['lead@ok.com']),
     creators: new Set(['streamer@ok.com']),
+    left: new Set(['was@ok.com']),
     suppressed: new Set(['gone@ok.com']),
   };
   const mail = new Map([
@@ -309,13 +311,14 @@ describe('deciding each row (plan 11.1, design 7.2 CSV import)', () => {
       [6, 'suppressed'],
       [7, 'already_a_creator'],
       [8, 'already_a_lead'],
-      [9, 'bad_domain'],
-      [10, 'new'],
+      [9, 'left'],
+      [10, 'bad_domain'],
+      [11, 'new'],
     ]);
     expect(decisions[0]?.lead).toMatchObject({ email: 'new@ok.com', mxOk: true });
     // A failed lookup keeps the lead, marked, and says so.
-    expect(decisions[8]?.lead).toMatchObject({ email: 'maybe@slow.example', mxOk: false });
-    expect(decisions[8]?.warnings).toEqual(['mail check for slow.example failed; kept']);
+    expect(decisions[9]?.lead).toMatchObject({ email: 'maybe@slow.example', mxOk: false });
+    expect(decisions[9]?.warnings).toEqual(['mail check for slow.example failed; kept']);
     expect(countOutcomes(decisions)).toEqual({
       new: 2,
       missing_email: 1,
@@ -323,6 +326,7 @@ describe('deciding each row (plan 11.1, design 7.2 CSV import)', () => {
       duplicate_in_file: 1,
       already_a_lead: 1,
       already_a_creator: 1,
+      left: 1,
       suppressed: 1,
       bad_domain: 1,
     });
@@ -334,13 +338,13 @@ describe('deciding each row (plan 11.1, design 7.2 CSV import)', () => {
       'gone@ok.com',
       'streamer@ok.com',
       'lead@ok.com',
+      'was@ok.com',
       'who@nomail.example',
       'maybe@slow.example',
     ]);
     expect(domainsToCheck(rows, known)).toEqual(['ok.com', 'nomail.example', 'slow.example']);
     // A file whose ok.com rows are all known needs no ok.com lookup.
-    expect(domainsToCheck(readLeadFile('email\ngone@ok.com\nlead@ok.com\n').rows, known)).toEqual(
-      [],
-    );
+    const allKnown = readLeadFile('email\ngone@ok.com\nlead@ok.com\nwas@ok.com\n').rows;
+    expect(domainsToCheck(allKnown, known)).toEqual([]);
   });
 });

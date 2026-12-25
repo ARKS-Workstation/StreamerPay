@@ -2,6 +2,7 @@ import { OWN_PURCHASE, RETENTION_DAYS } from '@sp/config';
 import { samePersonName } from '@sp/domain';
 import type postgres from 'postgres';
 
+import { accountsOfCreators } from './accounts';
 import type { AttributionReason } from './attribution';
 import { moveOwnPurchase } from './reversals';
 
@@ -70,8 +71,8 @@ export async function findOwnPurchases(sql: postgres.Sql, now: Date): Promise<Ow
 const byCard = (sql: postgres.Sql, since: Date) => sql<{ orderId: string }[]>`
   SELECT DISTINCT o.id AS "orderId"
   FROM orders own
-  JOIN creators c ON c.user_id = own.buyer_user_id
-  JOIN creator_codes k ON k.creator_id = c.id
+  JOIN ${accountsOfCreators(sql)} theirs ON theirs.user_id = own.buyer_user_id
+  JOIN creator_codes k ON k.creator_id = theirs.creator_id
   JOIN orders o ON o.creator_code_id = k.id AND o.card_fingerprint = own.card_fingerprint
   WHERE own.paid_at >= ${since} AND o.id <> own.id AND o.attribution = 'credited'
     AND o.paid_at >= own.paid_at - make_interval(months => ${OWN_PURCHASE.cardMonths})

@@ -26,15 +26,12 @@ export function CloseAccount({
   scope,
   code,
   games,
-  waits,
   payable,
 }: {
   scope: ClosingScope;
   code: string;
   /** They have a game of their own, which goes or stays with the rest. */
   games: boolean;
-  /** Money is on its way to them, and so we have to be able to write to them. */
-  waits: boolean;
   /** We have an account to pay the rest to, or there is no rest. */
   payable: boolean;
 }) {
@@ -56,9 +53,8 @@ export function CloseAccount({
     games && scope === 'account' ? 'Your games go too, and we can’t give them back.' : null,
     games && scope === 'creator' ? 'You keep your games.' : null,
     'We keep your sales and payout records, as the law requires, and your code and page name in case you come back.',
-    waits
-      ? 'There’s still money to settle, so we keep your email address until that’s done.'
-      : null,
+    // Never whether there is any: it may be the order of somebody they invited (Creator Terms 36.18).
+    'If there’s money to settle, we keep your email address until that’s done.',
   ];
   return (
     <ConfirmDialog
