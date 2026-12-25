@@ -208,6 +208,9 @@ function useLooking(waiting: boolean): void {
   }, [waiting, router]);
 }
 
+/** The table's name. */
+const REGISTERED = 'Registered releases';
+
 /**
  * Every release that `release-cli` registered, the newest first: whether its file was found to be
  * the one that was signed, until when its manifest is good, and where it stands. One that is ready
@@ -225,10 +228,13 @@ export function RegisteredReleases({
   const [publishing, setPublishing] = useState<ReleaseRow | null>(null);
   const [published, setPublished] = useState<ReleaseRow | null>(null);
   useLooking(!publishing && rows.some((row) => row.refused === 'unchecked'));
-  // The button that was pressed goes away with the refresh, so the keyboard moves to its row.
+  // The button that was pressed goes away with the refresh, so the keyboard moves to its row: the one
+  // in this table, since what was published stands among what players have as well.
   useEffect(() => {
     if (!published || document.activeElement !== document.body) return;
-    document.querySelector<HTMLElement>(`tr[data-row="${published.id}"]`)?.focus();
+    document
+      .querySelector<HTMLElement>(`[aria-label="${REGISTERED}"] tr[data-row="${published.id}"]`)
+      ?.focus();
   }, [rows, published]);
 
   const columns: readonly Column<ReleaseRow>[] = [
@@ -259,7 +265,7 @@ export function RegisteredReleases({
   return (
     <>
       <DataTable
-        label="Registered releases"
+        label={REGISTERED}
         columns={columns}
         rows={rows}
         rowId={(row) => row.id}
