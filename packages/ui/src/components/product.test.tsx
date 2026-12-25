@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -15,13 +16,16 @@ import {
   Money,
   MONEY_MASK,
   MoneyStateChip,
+  PositionPicker,
   PRIVATE_MASK,
   PrivateText,
+  SecretField,
   splitForTruncation,
   StreamerSafeProvider,
   TextField,
   useStreamerSafe,
   type Column,
+  type PositionTarget,
 } from './index';
 
 /** user-event installs its own clipboard on setup(); read what was copied back from it. */
@@ -317,6 +321,151 @@ describe('CopyField (design 7.2, 8.1)', () => {
     expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
     await user.click(screen.getByRole('button', { name: 'Copy Overlay URL' }));
     expect(await clipboardText()).toBe(secret);
+  });
+});
+
+describe('SecretField (design 7.2, 8.1)', () => {
+  const start = 'https://streamerpay.example/o#';
+  const secret = `${start}k3y5ecr3tt0k3n`;
+  const name = { name: 'Copy Overlay URL' };
+
+  it('has no secret until it is asked for, copies it without showing it, and forgets it', async () => {
+    const user = userEvent.setup();
+    const read = vi.fn(() => Promise.resolve(secret));
+    const { container } = render(<SecretField label="Overlay URL" start={start} read={read} />);
+    expect(container.textContent).toContain('streamerpay.example/o#••••••••');
+    expect(read).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', name));
+    expect(await clipboardText()).toBe(secret);
+    expect(screen.getByRole('status').textContent).toBe('Copied Overlay URL');
+    expect(document.documentElement.outerHTML).not.toContain('k3y5ecr3tt0k3n');
+
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(container.textContent).toContain('k3y5ecr3tt0k3n');
+    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(document.documentElement.outerHTML).not.toContain('k3y5ecr3tt0k3n');
+    // Shown again, it is asked for again: it may be another one by now.
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows nothing in streamer-safe mode, not even what was on show, and still copies', async () => {
+    const user = userEvent.setup();
+    const field = (
+      <SecretField label="Overlay URL" start={start} read={() => Promise.resolve(secret)} />
+    );
+    const { container, rerender } = render(
+      <StreamerSafeProvider initial={false}>{field}</StreamerSafeProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(container.textContent).toContain('k3y5ecr3tt0k3n');
+    rerender(<StreamerSafeProvider initial>{field}</StreamerSafeProvider>);
+    expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
+    const reveal = screen.getByRole('button', { name: 'Reveal' });
+    expect(reveal.getAttribute('aria-disabled')).toBe('true');
+    await user.click(reveal);
+    expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
+    await user.click(screen.getByRole('button', name));
+    expect(await clipboardText()).toBe(secret);
+  });
+
+  it('says nothing was copied when there is nothing to copy', async () => {
+    const user = userEvent.setup();
+    render(<SecretField label="Overlay URL" start={start} read={() => Promise.resolve(null)} />);
+    await user.click(screen.getByRole('button', name));
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByRole('button', name)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Reveal' }));
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeTruthy();
+  });
+});
+
+describe('PositionPicker (design 7.2)', () => {
+  type Place = 'top_left' | 'top_center' | 'top_right' | 'bottom_left' | 'bottom_right';
+  const target = (
+    value: Place,
+    label: string,
+    row: 'top' | 'bottom',
+    column: 'left' | 'center' | 'right',
+  ): PositionTarget<Place> => ({ value, label, row, column });
+  const targets = [
+    target('top_left', 'Top left', 'top', 'left'),
+    target('top_center', 'Top center', 'top', 'center'),
+    target('top_right', 'Top right', 'top', 'right'),
+    target('bottom_left', 'Bottom left', 'bottom', 'left'),
+    target('bottom_right', 'Bottom right', 'bottom', 'right'),
+  ];
+  const picked: Place[] = [];
+
+  function Picker({ first, taken }: { first: Place | null; taken?: Place }) {
+    const [at, setAt] = useState(first);
+    return (
+      <PositionPicker
+        label="Where alerts show"
+        targets={targets}
+        value={at}
+        onChange={(next) => {
+          picked.push(next);
+          setAt(next);
+        }}
+        part={<b>an alert</b>}
+        {...(taken ? { other: { at: taken, says: 'The counter is here', part: <i>12</i> } } : {})}
+      />
+    );
+  }
+  const checked = () =>
+    screen
+      .getAllByRole('radio')
+      .filter((radio) => (radio as HTMLInputElement).checked)
+      .map((radio) => (radio as HTMLInputElement).value);
+
+  beforeEach(() => {
+    picked.length = 0;
+  });
+
+  it('takes a place with a click, and draws what stands there', async () => {
+    const user = userEvent.setup();
+    render(<Picker first="top_center" taken="top_right" />);
+    expect(screen.getByRole('group', { name: 'Where alerts show' })).toBeTruthy();
+    const place = (name: string) => screen.getByRole('radio', { name }).closest('label');
+    expect(place('Top center')?.textContent).toContain('an alert');
+    await user.click(screen.getByRole('radio', { name: 'Bottom left' }));
+    expect(checked()).toEqual(['bottom_left']);
+    expect(place('Bottom left')?.textContent).toContain('an alert');
+    expect(place('Top center')?.textContent).not.toContain('an alert');
+  });
+
+  it('does not give a place that something else has, and says what that is', async () => {
+    const user = userEvent.setup();
+    render(<Picker first="top_center" taken="top_right" />);
+    const taken = screen.getByRole('radio', { name: 'Top right. The counter is here.' });
+    expect((taken as HTMLInputElement).disabled).toBe(true);
+    expect(taken.closest('label')?.textContent).toContain('12');
+    await user.click(taken);
+    expect(picked).toEqual([]);
+  });
+
+  it('moves the way an arrow key points, past what is taken, and stays at the edge', async () => {
+    const user = userEvent.setup();
+    render(<Picker first="top_left" taken="top_center" />);
+    await user.tab();
+    await user.keyboard('{ArrowUp}{ArrowLeft}');
+    expect(picked).toEqual([]);
+    await user.keyboard('{ArrowRight}');
+    expect(picked).toEqual(['top_right']);
+    expect((document.activeElement as HTMLInputElement).value).toBe('top_right');
+    await user.keyboard('{ArrowDown}{ArrowLeft}{ArrowUp}');
+    expect(picked).toEqual(['top_right', 'bottom_right', 'bottom_left', 'top_left']);
+    expect(checked()).toEqual(['top_left']);
+  });
+
+  it('starts where the keyboard is when nothing is picked yet', async () => {
+    const user = userEvent.setup();
+    render(<Picker first={null} />);
+    expect(checked()).toEqual([]);
+    await user.tab();
+    await user.keyboard('{ArrowDown}');
+    expect(checked()).toEqual(['bottom_left']);
   });
 });
 

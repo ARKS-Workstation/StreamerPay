@@ -127,6 +127,7 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
       ...{ shown_at: day(-5), read_at: day(-5) },
     });
     await insert('badge_settings', { ...creator, size: 'L', corner: 'top_right' });
+    await insert('overlay_settings', { ...creator, counter: 'today', calm: true });
     await insert('page_takedowns', {
       ...{ ...creator, part: 'video', platform_video_id: 'v1', reason: 'It shows an address.' },
       ...{ taken_down_by: founderId, taken_down_at: day(-2) },
@@ -166,6 +167,9 @@ describe('a streamer’s export of their data (plan 9.4, policy 22.2)', () => {
       },
       badgeSettings: {
         ...{ enabled: true, corner: 'top_right', size: 'L', opacity: 90, saleFlash: false },
+      },
+      overlaySettings: {
+        ...{ alertAt: 'top_center', counterAt: 'top_right', counter: 'today', calm: true },
       },
       emailChoices: { stopped: null, lead_mail: null, nudges: null, recaps: null },
       codes: [{ code, current: true, since: expect.any(Date) }],

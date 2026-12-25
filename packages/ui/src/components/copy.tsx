@@ -12,11 +12,11 @@ import { ShortcutHint, useShortcutKey } from './shortcuts';
 import { useStreamerSafe } from './streamer-safe';
 
 /** "Copy" turns to "Copied" with a check for `--sp-hold-copied`, then back (design 6.2). */
-function useCopied(): [boolean, (text: string) => Promise<void>] {
+function useCopied(): [boolean, (text: string | Promise<string | null>) => Promise<void>] {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = async (text: string) => {
+  const copy = async (text: string | Promise<string | null>) => {
     if (!(await copyText(text))) return;
     setCopied(true);
     clearTimeout(timer.current);
@@ -267,6 +267,74 @@ export function CopyField({
         </Button>
       ) : null}
       <CopyAction label={label} value={value} {...(shortcut ? { shortcut } : {})} />
+    </div>
+  );
+}
+
+/**
+ * A secret that the page does not have (design 7.2, 8.1): the server gives it when it is asked for,
+ * so it is neither in the page's source nor in its DOM. "Copy" copies it without showing it. "Reveal"
+ * shows it until "Hide", which forgets it again; in streamer-safe mode nothing is shown, and turning
+ * the mode on hides what was. Otherwise it looks and works as the masked `CopyField`.
+ */
+export function SecretField({
+  label,
+  start,
+  read,
+}: {
+  /** What the secret is, for assistive tech ("Overlay URL"). */
+  label: string;
+  /** What everybody may see of it: `streamerpay.example/o#`. */
+  start: string;
+  /** Asks for the whole of it. Null when there is none; whoever asks says why. */
+  read: () => Promise<string | null>;
+}) {
+  const safe = useStreamerSafe();
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [copied, copy] = useCopied();
+  if (safe.on && revealed !== null) setRevealed(null);
+  const masked = revealed === null;
+  const ask = async (use: (secret: Promise<string | null>) => Promise<void>) => {
+    if (asking) return;
+    setAsking(true);
+    await use(read());
+    setAsking(false);
+  };
+  const [front, end] = splitForTruncation(withoutScheme(revealed ?? maskSecret(start)));
+  const shown = copied ? 'Copied' : 'Copy';
+  return (
+    <div className={styles.field} data-copy-field={masked ? 'masked' : 'shown'}>
+      <span className={`t-mono ${styles.text}`} role="group" aria-label={label}>
+        <span className={styles.value} aria-hidden="true">
+          <span className={styles.start}>{front}</span>
+          <span className={styles.end}>
+            <bdi>{end}</bdi>
+          </span>
+        </span>
+        <span className="sp-visually-hidden">{revealed ?? `${label}, hidden`}</span>
+      </span>
+      <Button
+        variant="secondary"
+        icon={masked ? Eye : EyeOff}
+        onClick={() =>
+          masked ? void ask(async (secret) => setRevealed(await secret)) : setRevealed(null)
+        }
+        {...(safe.on ? { disabledReason: 'Hidden while streamer-safe is on.' } : {})}
+      >
+        {masked ? 'Reveal' : 'Hide'}
+      </Button>
+      <Button
+        variant="secondary"
+        icon={copied ? Check : Copy}
+        onClick={() => void ask(copy)}
+        aria-label={`${shown} ${label}`}
+      >
+        {shown}
+      </Button>
+      <span className="sp-visually-hidden" role="status">
+        {copied ? `Copied ${label}` : ''}
+      </span>
     </div>
   );
 }

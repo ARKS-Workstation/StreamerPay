@@ -4,6 +4,7 @@ import type postgres from 'postgres';
 import { answerMail } from './answers';
 import { BADGE_DEFAULTS, type BadgeSettings } from './badge';
 import { dashboardSettings, type DashboardSettings } from './dashboard-settings';
+import { overlaySettings, type OverlaySettings } from './overlay';
 import type { PagePart } from './page-takedowns';
 import { openReplyWords, type SealedReply } from './reply-record';
 import { recipientState, type EmailPreferences, type SuppressionReason } from './suppressions';
@@ -34,6 +35,7 @@ export interface CreatorExport {
   termsAccepted: { document: string; version: string; at: Date }[];
   dashboardSettings: DashboardSettings;
   badgeSettings: BadgeSettings;
+  overlaySettings: Omit<OverlaySettings, 'version'>;
   emailChoices: EmailPreferences & { stopped: SuppressionReason | null };
   codes: { code: string; current: boolean; since: Date }[];
   channels: {
@@ -147,6 +149,7 @@ export async function exportCreator(
       SELECT enabled, corner, size, opacity, sale_flash AS "saleFlash" FROM badge_settings
       WHERE creator_id = ${creatorId}
     `;
+    const { version: _, ...overlay } = await overlaySettings(tx, creatorId);
 
     return {
       profile,
@@ -164,6 +167,7 @@ export async function exportCreator(
       `,
       dashboardSettings: await dashboardSettings(tx, creatorId),
       badgeSettings: badge ? { ...badge } : { ...BADGE_DEFAULTS },
+      overlaySettings: overlay,
       emailChoices: { stopped: mail.suppression, ...mail.preferences },
       codes: await tx<CreatorExport['codes']>`
         SELECT code, is_primary AS current, created_at AS since FROM creator_codes
