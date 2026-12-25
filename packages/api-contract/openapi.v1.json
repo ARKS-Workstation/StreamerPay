@@ -1926,7 +1926,7 @@
               "$ref": "#/components/schemas/BadgeEvent"
             },
             "maxItems": 50,
-            "description": "Oldest first."
+            "description": "Oldest first. Flash once for an answer, however many events it holds."
           }
         }
       },
@@ -1947,13 +1947,13 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "False: do not show the badge."
+            "description": "False: do not show the badge. The streamer switched it off, or has no code at the moment."
           },
           "text": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The whole line, such as `Code MAYA - streamerpay.example`, for a badge that shows one piece of text. Never build it in the game: it may change."
+            "description": "The whole line, such as `Code MAYA - streamerpay.example`, for a badge that shows one piece of text. Show `tag` behind it. Never build it in the game: it may change."
           },
           "label": {
             "type": "string",
@@ -1962,9 +1962,15 @@
             "description": "The word before the code."
           },
           "code": {
-            "type": "string",
-            "pattern": "^[A-Z0-9_]{3,20}$",
-            "description": "The streamer's code."
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]{3,20}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "site": {
             "type": "string",
@@ -1974,8 +1980,9 @@
           },
           "tag": {
             "type": "string",
-            "const": "AFFILIATE",
-            "description": "Shown whenever the badge is: it tells viewers that the streamer earns from it."
+            "minLength": 1,
+            "maxLength": 20,
+            "description": "Tells viewers that the streamer earns from it, with a word such as `AFFILIATE`. Show it as it is whenever the badge is on screen. The word may change."
           },
           "position": {
             "anyOf": [
@@ -2004,10 +2011,10 @@
           },
           "sale_flash": {
             "type": "boolean",
-            "description": "Whether to flash the border once for each sale event. If false, do not ask for events. The game's own reduce-motion and reduce-flashing settings win."
+            "description": "Whether to flash the border when a sale comes in. If false, do not ask for events. The game's own reduce-motion and reduce-flashing settings win."
           }
         },
-        "description": "`position` is null until the streamer picks a corner: use the game's own default corner."
+        "description": "`position` is null until the streamer picks a corner: use the game's own default corner. `code` is the streamer's code, or null while there is none: then `enabled` is false."
       },
       "Channel": {
         "enum": [

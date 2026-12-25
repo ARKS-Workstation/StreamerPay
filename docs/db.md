@@ -549,6 +549,17 @@ Migration `0075_offline_play` (plan 8.5, AT-29, AT-30). Without a connection a g
 - **It works before activation,** with the install ID alone and a stricter limit. With a licence token the token says which install it is. To find the crashes behind a refund request, go from the licence to its `devices`, and from their `install_id` to the reports.
 - **Whether a log came** is not known here. The game sends it to the bucket, so ask the bucket for `log_object_key`.
 
+### The badge
+
+Migration `0077_sale_events` (plan 9.6, 9.7; `packages/db/src/badge.ts`). A creator copy shows its streamer's code in a corner of the screen, and can flash when somebody buys with it.
+
+- **`badge_settings`** has what a streamer changed: on or off, the corner, the size, the opacity (80 to 100) and the flash. No row means the defaults, `BADGE_DEFAULTS`. The settings hold for all games.
+- **The code is the one that works.** `creatorBadge` gives none while the streamer is suspended or their account is closed, or after a founder gave the code to somebody else. Then the badge is off.
+- **`sale_events`** is all that a stream may learn of a sale: whose it is, for which game, when, and whether it is a test. The overlay (M4) reads the same rows. It never gets a column for a price, a country, a buyer, an order or an amount, and AT-37 holds it to that. The app adds rows and cannot change or remove one.
+- **Its numbers** go 1, 2, 3 for each streamer. A trigger gives them out while it holds a lock on that streamer, so they come in the order in which they are committed. Whoever has read number 7 has missed nothing before it. Write an event last in a transaction, since the streamer's next one waits for it.
+- **The kind** is `sale`, or `notify_signup` for the overlay before launch (P15). The badge reads only the sales.
+- **The `overlay_alerts` switch** pauses the flash as well. What comes in meanwhile never flashes.
+
 ## The founder queue
 
 Migration `0060_founder_queue` (plan 14.2, P36), on the table from `0012`. `packages/db/src/queue-kinds.ts` declares each kind once: what its evidence must hold (a strict schema that clips long text instead of refusing the item), its line and its sections in the console, what is read only as a founder opens the item (`detail`), whether founders hear at once, its rule (a decision, the days until it applies, and what blocks it at the deadline), and its decisions, each with what it says, whether it needs a reason or an answer, and what it changes. A new kind is an entry there and in the table's CHECK.

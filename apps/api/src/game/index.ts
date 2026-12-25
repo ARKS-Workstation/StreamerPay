@@ -5,6 +5,7 @@ import type { LicenceKeys } from '@sp/domain/game';
 import type postgres from 'postgres';
 
 import { activationOperations } from './activation';
+import { badgeOperations } from './badge';
 import { crashOperations } from './crashes';
 import { firstTokens, licenceOperations, licenceReader } from './licences';
 import { playOperations } from './play';
@@ -44,6 +45,7 @@ export function gameApi({
     releaseOperations({ ...licences, builds }),
     playOperations(licences),
     crashOperations({ ...licences, crashLogs }),
+    badgeOperations({ publicOrigin }),
   ];
   return {
     sql,

@@ -13,6 +13,9 @@ export const disclosureLine = (freeCopy: boolean): string =>
 /** Where a sentence does not fit: right behind the code in a title or a chat message. */
 export const SHORT_DISCLOSURE = '(I earn a commission)';
 
+/** The tag on the in-game badge (plan 9.6, P15; Creator Terms 21.2, Game Licence 10.3). */
+export const BADGE_DISCLOSURE = 'AFFILIATE';
+
 /** Shares of a sale as they are written: "30%". */
 export interface WrittenShares {
   commission: string;

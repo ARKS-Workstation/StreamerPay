@@ -193,7 +193,7 @@ describe('the game API contract (plan 8.1, 8.2)', () => {
     }
   });
 
-  it('gives the badge no field for money, a country or a buyer', () => {
+  it('AT-37 gives the badge no field for money, a country or a buyer', () => {
     expect(Object.keys(BadgeSettings.properties).sort()).toEqual(
       [
         'code',

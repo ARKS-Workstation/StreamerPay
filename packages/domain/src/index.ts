@@ -417,3 +417,4 @@ export {
   type RiskLevel,
   type StripeFeeFacts,
 } from './payments';
+export { BADGE_DISCLOSURE } from './disclosure';

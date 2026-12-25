@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 
 import type { GameErrorCode, LicenceKind } from '@sp/api-contract';
-import { createRateLimiter, giveFirstLicence, migrate } from '@sp/db';
+import { createRateLimiter, createSwitchReader, giveFirstLicence, migrate } from '@sp/db';
 import { Keyring, rateLimitHash, SigningKey, signingKeyId, TrustedKeys } from '@sp/domain';
 import { signLicenceToken, type LicenceKeys } from '@sp/domain/game';
 import { spacesStorage } from '@sp/integrations';
@@ -70,6 +70,8 @@ export function useGameApi() {
       logStream: { write: (line) => void lines.push(line) },
       trustedProxyHeader: 'do-connecting-ip',
       rateLimiter: { check: (route, subject) => limiter.check(route, subject, clock.now) },
+      // Read each time: a test need not wait for the cache.
+      switches: createSwitchReader(sql, { ttlMs: 0 }),
       game: gameApi({
         sql,
         sealing: keyring,
@@ -101,14 +103,19 @@ export function useGameApi() {
     return found;
   };
 
-  /** Somebody new with a copy of the horror game. */
+  /** Somebody new with a copy of the horror game; a creator, where the kind of copy needs one. */
   async function licence(kind: LicenceKind = 'review'): Promise<TestLicence> {
     const email = `${randomUUID()}@player.test`;
     const [user] = await db.sql<{ id: string }[]>`
       INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
     `;
     const userId = user?.id ?? '';
-    if (kind === 'playtest') await makePlaytester(userId);
+    if (kind === 'creator') await makeCreator(userId, 'limited');
+    if (kind === 'playtest') {
+      // Playtest copies go to creators of the full tier while a playtest runs (P14).
+      await makeCreator(userId, 'full');
+      await startPlaytest();
+    }
     const orderId = kind === 'purchase' ? await order(userId) : null;
     const [made] = await db.sql<{ id: string; game_id: string }[]>`
       INSERT INTO entitlements (user_id, game_id, kind, order_id)
@@ -129,16 +136,24 @@ export function useGameApi() {
     `;
     return paid?.id ?? '';
   }
-  /** Playtest copies go to creators of the full tier with a verified channel (P14). */
-  async function makePlaytester(userId: string): Promise<void> {
+  /** Makes somebody a creator whose account works: with a channel, a code and the terms agreed to. */
+  async function makeCreator(userId: string, tier: 'limited' | 'full'): Promise<void> {
+    const handle = `c${userId.replaceAll('-', '').slice(-19)}`;
     await db.sql`
       WITH creator AS (
-        INSERT INTO creators (user_id, handle, tier)
-        VALUES (${userId}, ${`p${userId.replaceAll('-', '').slice(-19)}`}, 'full')
-        RETURNING id)
-      INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
-      SELECT id, 'twitch', ${userId}, 'oauth' FROM creator
+        INSERT INTO creators (user_id, handle, tier) VALUES (${userId}, ${handle}, ${tier})
+        RETURNING id),
+      channel AS (
+        INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+        SELECT id, 'twitch', ${userId}, 'oauth' FROM creator),
+      agreed AS (
+        INSERT INTO terms_acceptances (user_id, document, version)
+        VALUES (${userId}, 'creator', '1.0'))
+      INSERT INTO creator_codes (creator_id, code, is_primary)
+      SELECT id, ${handle}, true FROM creator
     `;
+  }
+  async function startPlaytest(): Promise<void> {
     await db.sql`
       UPDATE games
       SET status = 'playtest', playtest_ends_at = ${new Date(clock.now.getTime() + 30 * 86_400_000)}
@@ -186,7 +201,15 @@ export function useGameApi() {
       },
     });
 
-  return { db, clock, lines, process, licence, device, post };
+  /** A GET under /v1/game. */
+  const get = (from: TestDevice | null, path: string, at: 0 | 1 = 0) =>
+    process(at).app.inject({
+      method: 'GET',
+      url: `/v1/game${path}`,
+      headers: from ? { authorization: `Bearer ${from.token}` } : {},
+    });
+
+  return { db, clock, lines, process, licence, device, post, get };
 }
 
 /** The contract's code for what went wrong, or undefined for a success. */

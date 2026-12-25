@@ -1,9 +1,19 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { bytea, int4multirange } from './columns';
 import { entitlements, games } from './commerce';
-import { users } from './people';
+import { creators, users } from './people';
 
 /** Typed views of the game tables of migrations/0011_payouts_game.sql, 0041, 0042, 0071 and 0074. */
 
@@ -166,3 +176,39 @@ export const crashReports = pgTable('crash_reports', {
   createdAt: at('created_at').notNull().defaultNow(),
   occurredAt: at('occurred_at').notNull().defaultNow(),
 });
+
+/** Corners of the screen, for the badge (0077; design 8.4). */
+export const BADGE_CORNERS = ['top_left', 'top_right', 'bottom_left', 'bottom_right'] as const;
+export const BADGE_SIZES = ['S', 'M', 'L'] as const;
+
+/** What a streamer set about their in-game badge (0077; plan 9.6). No row means the defaults. */
+export const badgeSettings = pgTable('badge_settings', {
+  creatorId: uuid('creator_id')
+    .primaryKey()
+    .references(() => creators.id),
+  enabled: boolean('enabled').notNull().default(true),
+  corner: text('corner', { enum: BADGE_CORNERS }),
+  size: text('size', { enum: BADGE_SIZES }).notNull().default('M'),
+  opacity: smallint('opacity').notNull().default(90),
+  saleFlash: boolean('sale_flash').notNull().default(false),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+/** What a stream may learn of a sale (0077; plan 9.7, AT-37): never a price, country or buyer. */
+export const saleEvents = pgTable(
+  'sale_events',
+  {
+    creatorId: uuid('creator_id')
+      .notNull()
+      .references(() => creators.id),
+    /** Given by a trigger, in the order in which the events are committed. */
+    number: integer('number').notNull(),
+    gameId: uuid('game_id')
+      .notNull()
+      .references(() => games.id),
+    kind: text('kind', { enum: ['sale', 'notify_signup'] }).notNull(),
+    isTest: boolean('is_test').notNull().default(false),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.creatorId, t.number] })],
+);

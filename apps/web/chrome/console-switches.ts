@@ -39,7 +39,8 @@ export function switchCopy(name: string): SwitchCopy {
     overlay_alerts: {
       label: 'Overlay alerts',
       running: 'Sale alerts show in streamers’ OBS overlays.',
-      pausing: 'No overlay shows a sale alert until it resumes. Sales still count.',
+      pausing:
+        'No overlay shows a sale alert and no in-game badge flashes until it resumes. Sales still count.',
     },
     payout_drafting: {
       label: 'Payout drafting',

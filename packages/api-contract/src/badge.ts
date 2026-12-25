@@ -1,4 +1,4 @@
-import { BADGE_OPACITY, BADGE_POLL_SECONDS } from '@sp/config';
+import { BADGE_EVENTS_AT_ONCE, BADGE_OPACITY, BADGE_POLL_SECONDS } from '@sp/config';
 import { Type, type Static } from 'typebox';
 
 import { GameId, nullable, strings, Timestamp } from './schema';
@@ -16,23 +16,30 @@ export type BadgeCorner = Static<typeof BadgeCorner>;
 
 export const BadgeSettings = Type.Object(
   {
-    enabled: Type.Boolean({ description: 'False: do not show the badge.' }),
+    enabled: Type.Boolean({
+      description:
+        'False: do not show the badge. The streamer switched it off, or has no code at the moment.',
+    }),
     text: Type.String({
       minLength: 1,
       maxLength: 200,
       description:
         'The whole line, such as `Code MAYA - streamerpay.example`, for a badge that shows one ' +
-        'piece of text. Never build it in the game: it may change.',
+        'piece of text. Show `tag` behind it. Never build it in the game: it may change.',
     }),
     label: Type.String({ minLength: 1, maxLength: 40, description: 'The word before the code.' }),
-    code: Type.String({ pattern: '^[A-Z0-9_]{3,20}$', description: "The streamer's code." }),
+    code: nullable(Type.String({ pattern: '^[A-Z0-9_]{3,20}$' })),
     site: Type.String({
       minLength: 1,
       maxLength: 100,
       description: 'The site where the code works.',
     }),
-    tag: Type.Literal('AFFILIATE', {
-      description: 'Shown whenever the badge is: it tells viewers that the streamer earns from it.',
+    tag: Type.String({
+      minLength: 1,
+      maxLength: 20,
+      description:
+        'Tells viewers that the streamer earns from it, with a word such as `AFFILIATE`. Show it ' +
+        'as it is whenever the badge is on screen. The word may change.',
     }),
     position: nullable(BadgeCorner),
     size: strings(['S', 'M', 'L'], {
@@ -45,14 +52,15 @@ export const BadgeSettings = Type.Object(
     }),
     sale_flash: Type.Boolean({
       description:
-        'Whether to flash the border once for each sale event. If false, do not ask for events. ' +
-        "The game's own reduce-motion and reduce-flashing settings win.",
+        'Whether to flash the border when a sale comes in. If false, do not ask for events. The ' +
+        "game's own reduce-motion and reduce-flashing settings win.",
     }),
   },
   {
     title: 'BadgeSettings',
     description:
-      "`position` is null until the streamer picks a corner: use the game's own default corner.",
+      "`position` is null until the streamer picks a corner: use the game's own default corner. " +
+      "`code` is the streamer's code, or null while there is none: then `enabled` is false.",
   },
 );
 export type BadgeSettings = Static<typeof BadgeSettings>;
@@ -90,7 +98,10 @@ export const BadgeEventsResponse = Type.Object(
       minimum: 1,
       description: `Seconds to wait before asking again (now ${BADGE_POLL_SECONDS}).`,
     }),
-    events: Type.Array(BadgeEvent, { maxItems: 50, description: 'Oldest first.' }),
+    events: Type.Array(BadgeEvent, {
+      maxItems: BADGE_EVENTS_AT_ONCE,
+      description: 'Oldest first. Flash once for an answer, however many events it holds.',
+    }),
   },
   { title: 'BadgeEventsResponse' },
 );

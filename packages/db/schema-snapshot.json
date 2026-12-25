@@ -175,6 +175,28 @@
         "CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION forbid_update_delete()"
       ]
     },
+    "badge_settings": {
+      "columns": [
+        "creator_id uuid not null",
+        "enabled bool not null default true",
+        "corner text",
+        "size text not null default 'M'::text",
+        "opacity int2 not null default 90",
+        "sale_flash bool not null default false",
+        "updated_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "badge_settings_corner_check: CHECK ((corner = ANY (ARRAY['top_left'::text, 'top_right'::text, 'bottom_left'::text, 'bottom_right'::text])))",
+        "badge_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "badge_settings_opacity_check: CHECK (((opacity >= 80) AND (opacity <= 100)))",
+        "badge_settings_pkey: PRIMARY KEY (creator_id)",
+        "badge_settings_size_check: CHECK ((size = ANY (ARRAY['S'::text, 'M'::text, 'L'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX badge_settings_pkey ON public.badge_settings USING btree (creator_id)"
+      ],
+      "triggers": []
+    },
     "channel_checks": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -2026,6 +2048,28 @@
         "CREATE TRIGGER runtime_switches_by_founder BEFORE UPDATE ON public.runtime_switches FOR EACH ROW EXECUTE FUNCTION runtime_switches_by_founder()"
       ]
     },
+    "sale_events": {
+      "columns": [
+        "creator_id uuid not null",
+        "number int4 not null",
+        "game_id uuid not null",
+        "kind text not null",
+        "is_test bool not null default false",
+        "created_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "sale_events_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "sale_events_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "sale_events_kind_check: CHECK ((kind = ANY (ARRAY['sale'::text, 'notify_signup'::text])))",
+        "sale_events_pkey: PRIMARY KEY (creator_id, number)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX sale_events_pkey ON public.sale_events USING btree (creator_id, number)"
+      ],
+      "triggers": [
+        "CREATE TRIGGER sale_events_number BEFORE INSERT ON public.sale_events FOR EACH ROW EXECUTE FUNCTION sale_events_number()"
+      ]
+    },
     "sessions": {
       "columns": [
         "token_hash text not null",
@@ -2512,6 +2556,7 @@
     "releases_forward() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8f00e2cb7b2a6547f2c87c569c539421",
     "runtime_switches_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d94ae806151cbbda1034bccb359653a",
     "runtime_switches_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1ae11251d868229a208ea94c93179627",
+    "sale_events_number() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f6c71014de7088196b21171646987948",
     "sessions_revoked_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
     "streamer_safe_when_live() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3e528c06f15eb9b963bc7c0efeb44202",
     "suppressions_complaint_remembered() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=996c622c3ec9d087ef64173b29914acf",
@@ -2559,6 +2604,7 @@
     "sp_app INSERT answer_bank(topic)",
     "sp_app INSERT api_idempotency",
     "sp_app INSERT audit_log",
+    "sp_app INSERT badge_settings",
     "sp_app INSERT channel_checks",
     "sp_app INSERT channels",
     "sp_app INSERT command_hits",
@@ -2636,6 +2682,11 @@
     "sp_app INSERT reply_answers",
     "sp_app INSERT reply_drafts(asked_at)",
     "sp_app INSERT reply_drafts(reply_id)",
+    "sp_app INSERT sale_events(created_at)",
+    "sp_app INSERT sale_events(creator_id)",
+    "sp_app INSERT sale_events(game_id)",
+    "sp_app INSERT sale_events(is_test)",
+    "sp_app INSERT sale_events(kind)",
     "sp_app INSERT sessions",
     "sp_app INSERT stream_followups",
     "sp_app INSERT streams",
@@ -2658,6 +2709,7 @@
     "sp_app SELECT answer_bank",
     "sp_app SELECT api_idempotency",
     "sp_app SELECT audit_log",
+    "sp_app SELECT badge_settings",
     "sp_app SELECT channel_checks",
     "sp_app SELECT channels",
     "sp_app SELECT command_hits",
@@ -2717,6 +2769,7 @@
     "sp_app SELECT reply_answers",
     "sp_app SELECT reply_drafts",
     "sp_app SELECT runtime_switches",
+    "sp_app SELECT sale_events",
     "sp_app SELECT sessions",
     "sp_app SELECT stream_followups",
     "sp_app SELECT streams",
@@ -2749,6 +2802,7 @@
     "sp_app UPDATE api_idempotency(key_version)",
     "sp_app UPDATE api_idempotency(response_sealed)",
     "sp_app UPDATE api_idempotency(status_code)",
+    "sp_app UPDATE badge_settings",
     "sp_app UPDATE channel_checks",
     "sp_app UPDATE channels",
     "sp_app UPDATE command_hits(count)",

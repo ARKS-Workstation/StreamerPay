@@ -81,6 +81,9 @@ export const CRASH_UPLOAD_MINUTES = 15;
 /** How often a badge asks for new sale events (plan 8.2: "every 30 seconds (default)"). */
 export const BADGE_POLL_SECONDS = 30;
 
+/** How many sale events one answer to a badge holds; the rest come with the next. */
+export const BADGE_EVENTS_AT_ONCE = 50;
+
 /** The badge panel's opacity in percent (design 8.4, Appendix B 2: below 80% its text fails). */
 export const BADGE_OPACITY = { min: 80, default: 90, max: 100 } as const;
 

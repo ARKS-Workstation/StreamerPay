@@ -479,6 +479,13 @@
       "breakpoints": true
     },
     {
+      "idx": 77,
+      "version": "7",
+      "when": 1797865000000,
+      "tag": "0077_sale_events",
+      "breakpoints": true
+    },
+    {
       "idx": 80,
       "version": "7",
       "when": 1797890000000,

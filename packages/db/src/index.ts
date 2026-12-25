@@ -714,3 +714,12 @@ export {
 } from './email-change';
 export { liftBlock, type LiftedBlock, type UnblockedBy } from './unblock';
 export { STRIPE_EVENT_JOB, STRIPE_EVENT_POLICY, storeStripeEvent } from './stripe-events';
+export {
+  BADGE_DEFAULTS,
+  badgeEvents,
+  creatorBadge,
+  type BadgeEvent,
+  type BadgeEvents,
+  type BadgeSettings,
+  type CreatorBadge,
+} from './badge';

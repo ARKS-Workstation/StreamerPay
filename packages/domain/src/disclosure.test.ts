@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { disclosureLine, disclosureLines, SHORT_DISCLOSURE } from './disclosure';
+import { BADGE_DISCLOSURE, disclosureLine, disclosureLines, SHORT_DISCLOSURE } from './disclosure';
 
 const lines = (code = 'MAYA') =>
   disclosureLines({
@@ -53,5 +56,12 @@ describe('how a streamer says what they earn (plan 9.9, 12.8)', () => {
     expect(disclosureLine(false).toLowerCase()).toContain(
       SHORT_DISCLOSURE.slice(1, -1).toLowerCase(),
     );
+  });
+
+  it('puts the tag on the badge that the terms and the game licence name', () => {
+    const text = (name: string) =>
+      readFileSync(join(import.meta.dirname, '..', '..', '..', 'content/legal', name), 'utf8');
+    expect(text('eula.md')).toContain(`a small "${BADGE_DISCLOSURE}" tag`);
+    expect(text('creator.md')).toContain(`The "${BADGE_DISCLOSURE.toLowerCase()}" tag is part of`);
   });
 });
