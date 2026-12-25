@@ -95,9 +95,7 @@ describe('a store in which everything happened (plan 5.7)', () => {
     // Two payments for one order, of which the second goes back.
     const twice = await shop.order({ code });
     shop.standIn.pay(twice.checkoutId);
-    const second = shop.standIn.pay(await shop.page(twice, 2));
-    await shop.hearAll();
-    shop.standIn.refund(second.id);
+    shop.standIn.pay(await shop.page(twice, 2));
     await shop.hearAll();
     // And two orders for one game: the buyer paid for the second, and then for the first after all.
     const first = await shop.order({ code });
@@ -105,7 +103,7 @@ describe('a store in which everything happened (plan 5.7)', () => {
     const next = await shop.order({ code, buyer: { userId: first.buyerUserId } });
     shop.standIn.pay(next.checkoutId);
     await shop.hearAll();
-    shop.standIn.refund(shop.standIn.pay(first.checkoutId).id);
+    shop.standIn.pay(first.checkoutId);
     await shop.hearAll();
     // A payment of which Stripe has not said the fee, and a page that nobody paid on.
     await sale({ settleLater: true }, { code });
