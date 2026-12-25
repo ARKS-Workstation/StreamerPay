@@ -92,6 +92,17 @@ describe('a streamer’s milestones', () => {
     ]);
   });
 
+  it('count from the first time, and in their usual order when two came at once', async () => {
+    await event('creator.code_issued', day(1));
+    await event('creator.first_sale', day(2));
+    await event('creator.link_live', day(2));
+    expect(await reached()).toEqual([
+      ['first_sale', day(2), true],
+      ['link_live', day(2), true],
+      ['code', NOW, false],
+    ]);
+  });
+
   it('have a card until it was seen, each of them for itself', async () => {
     await event('creator.link_live', day(1));
     await markMilestonesShown(app, creatorId, ['link_live', 'link_live'], day(1));
