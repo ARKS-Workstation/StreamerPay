@@ -134,7 +134,7 @@
  * through, so it is a layer of its own.
  */
 .badge {
-  --px: calc(100cqw / 1920);
+  --px: var(--badge-px, calc(100cqw / 1920));
   --code: 20;
   --tag: 12;
 
@@ -225,4 +225,35 @@
 .tag {
   font-size: calc(var(--tag) * var(--px));
   letter-spacing: 0.08em;
+}
+
+/*
+ * The badge up close, a pixel for a pixel of the stream where there is room: the left half over a dark
+ * game, the right half over a bright one, which shows how much its panel lets through.
+ */
+.closeUp {
+  --badge-px: min(1px, calc(100cqw / 660));
+
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--sp-space-16) 0;
+  overflow: hidden;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+}
+
+.closeUp[data-long] {
+  --badge-px: min(1px, calc(100cqw / 820));
+}
+
+.closeUp::before {
+  position: absolute;
+  inset: 0 0 0 50%;
+  background-color: var(--sp-text-3);
+  content: '';
 }
