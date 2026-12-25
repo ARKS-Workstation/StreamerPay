@@ -185,23 +185,41 @@ export interface OverlayState {
 /** The most events that count as news at once: more than anybody could tell apart. */
 const EVENTS_AT_ONCE = 1000;
 
+const NOBODY: Readonly<OverlayState> = {
+  ...{ tokenId: null, code: null, version: 0, last: 0, events: [], counter: null },
+};
+
+/** The same for one streamer. */
+export async function overlayState(sql: Sql, creatorId: string, now: Date): Promise<OverlayState> {
+  return (await overlayStates(sql, [creatorId], now)).get(creatorId) ?? { ...NOBODY };
+}
+
 /**
- * What the overlays of a streamer may show now: one look at the database, whatever they show.
+ * What the overlays of these streamers may show now, by the streamer: one look at the database,
+ * however many they are and whatever they show. A streamer who is gone has nothing to show.
  *
  * The code is the one that the store takes, as on the badge: none while the streamer is suspended.
  * Test alerts are shown and never counted. "This stream" is since we saw them go live, or since they
  * pressed "Reset" if that was later. While we do not see them live, it is since their last stream
  * ended, so that one we know nothing of counts as well.
  */
-export async function overlayState(sql: Sql, creatorId: string, now: Date): Promise<OverlayState> {
+export async function overlayStates(
+  sql: Sql,
+  creatorIds: readonly string[],
+  now: Date,
+): Promise<Map<string, OverlayState>> {
   const sales = (since: postgres.PendingQuery<postgres.Row[]>) => sql`
     (SELECT count(*) FROM sale_events e
      WHERE e.creator_id = c.id AND e.kind = 'sale' AND NOT e.is_test AND e.created_at >= ${since})
   `;
-  const [row] = await sql<
-    (Omit<OverlayState, 'counter'> & { counting: OverlayCounter | null; value: number | null })[]
+  const rows = await sql<
+    (Omit<OverlayState, 'counter'> & {
+      creatorId: string;
+      counting: OverlayCounter | null;
+      value: number | null;
+    })[]
   >`
-    SELECT t.id AS "tokenId", k.code, coalesce(s.version, ${OVERLAY_DEFAULTS.version}) AS version,
+    SELECT c.id AS "creatorId", t.id AS "tokenId", k.code, coalesce(s.version, ${OVERLAY_DEFAULTS.version}) AS version,
            coalesce((SELECT max(number) FROM sale_events e WHERE e.creator_id = c.id), 0) AS last,
            coalesce(
              (SELECT json_agg(json_build_object(
@@ -255,11 +273,14 @@ export async function overlayState(sql: Sql, creatorId: string, now: Date): Prom
                ELSE coalesce(s.counter, 'stream')
              END AS counting
     ) counts
-    WHERE c.id = ${creatorId}
+    WHERE c.id = ANY(${[...creatorIds]}::uuid[])
   `;
-  if (!row) return { tokenId: null, code: null, version: 0, last: 0, events: [], counter: null };
-  const { counting, value, ...state } = row;
-  return { ...state, counter: counting && { kind: counting, value: value ?? 0 } };
+  return new Map(
+    rows.map(({ creatorId, counting, value, ...state }) => [
+      creatorId,
+      { ...state, counter: counting && { kind: counting, value: value ?? 0 } },
+    ]),
+  );
 }
 
 /** What a streamer can change about their overlay, one thing or several. */

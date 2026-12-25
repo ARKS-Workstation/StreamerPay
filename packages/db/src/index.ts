@@ -1117,6 +1117,7 @@ export {
   overlayOfToken,
   overlaySettings,
   overlayState,
+  overlayStates,
   renewOverlayAddress,
   resetOverlayCount,
   saveOverlaySettings,

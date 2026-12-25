@@ -1,0 +1,19 @@
+{
+  "name": "@sp/load",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Load tests against a production build (plan 15, Launch gate): pnpm load:overlays.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@sp/db": "workspace:*",
+    "@sp/domain": "workspace:*",
+    "@sp/integrations": "workspace:*",
+    "@sp/overlay": "workspace:*",
+    "@sp/testing": "workspace:*",
+    "postgres": "^4.2.0"
+  }
+}

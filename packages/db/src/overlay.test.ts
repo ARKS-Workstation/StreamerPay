@@ -21,6 +21,7 @@ import {
   overlayOfToken,
   overlaySettings,
   overlayState,
+  overlayStates,
   renewOverlayAddress,
   resetOverlayCount,
   saveOverlaySettings,
@@ -385,6 +386,19 @@ describe('the stream overlay', () => {
       expect(events).toEqual([{ number: 1, kind: 'sale', game: horror?.title, isTest: true }]);
       expect(counter?.value).toBe(0);
     });
+  });
+
+  it('looks several streamers up at once, and gives each their own', async () => {
+    const [maya, tom] = [await streamer(), await streamer()];
+    await sendTestAlert(sql, maya, NOW);
+    await saveOverlaySettings(sql, tom, { counter: 'all_time' }, NOW);
+    await address(tom);
+    const nobody = randomUUID();
+    const states = await overlayStates(sql, [maya, tom, nobody], NOW);
+    expect([...states.keys()].sort()).toEqual([maya, tom].sort());
+    for (const id of [maya, tom]) expect(states.get(id)).toEqual(await overlayState(sql, id, NOW));
+    expect(states.get(maya)).toMatchObject({ last: 1, tokenId: null, version: 0 });
+    expect(states.get(tom)).toMatchObject({ last: 0, tokenId: expect.any(String), version: 1 });
   });
 
   describe('what a streamer sets', () => {

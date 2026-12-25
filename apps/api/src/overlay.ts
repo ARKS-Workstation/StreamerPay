@@ -5,7 +5,7 @@ import { OVERLAY_ANSWER_SECONDS, OVERLAY_TICKET_MINUTES } from '@sp/config';
 import {
   overlayOfTicket,
   overlayOfToken,
-  overlayState,
+  overlayStates,
   type OverlayPass,
   type OverlayState,
 } from '@sp/db';
@@ -22,6 +22,7 @@ import type { FastifyReply } from 'fastify';
 import type postgres from 'postgres';
 
 import { ApiError } from './errors';
+import { gather } from './gather';
 import { keepAnswers } from './kept';
 import { rateLimited } from './rate-limit';
 import type { ApiServer } from './server';
@@ -38,6 +39,12 @@ export interface OverlayDeps {
 
 /** How many streamers' answers are kept at once: far more than will ever be live together. */
 const STREAMERS_KEPT = 20_000;
+
+/**
+ * Overlays never have more than two of the api's five database connections, however many ask in one
+ * instant, and one look is for up to 200 streamers.
+ */
+const LOOKS = { atOnce: 2, most: 200 };
 
 /** Headers of everything under `/o`: nobody's search result, and no address given away. */
 const HEADERS = {
@@ -92,10 +99,10 @@ const closed = () => new ApiError(401, 'overlay_closed', 'This overlay address d
  * ticket is good for a while and for a new one later, but only while the token it came from is.
  *
  * `GET /o/events` says what is new, every few seconds and to every overlay there is. So a streamer
- * is looked up once a second at most, however many ask, and nothing else on the way needs the
- * database: the ticket says whose it is, and the look says whether its token is still live. An answer
- * that would say what the overlay knows already is a 304. The overlay tells us what it has by the
- * `ETag` it got, since nothing on the way may keep an answer.
+ * is looked up once a second at most, however many ask, together with all others who are due, and
+ * nothing else on the way needs the database: the ticket says whose it is, and the look says whether
+ * its token is still live. An answer that would say what the overlay knows already is a 304. The
+ * overlay tells us what it has by the `ETag` it got, since nothing on the way may keep an answer.
  */
 export function overlayRoutes({
   sql,
@@ -104,10 +111,11 @@ export function overlayRoutes({
   clock = () => new Date(),
   elapsed,
 }: OverlayDeps) {
-  const kept = keepAnswers<OverlayState>(OVERLAY_ANSWER_SECONDS, {
+  const kept = keepAnswers<OverlayState | null>(OVERLAY_ANSWER_SECONDS, {
     most: STREAMERS_KEPT,
     ...(elapsed ? { clock: elapsed } : {}),
   });
+  const look = gather((creators) => overlayStates(sql, creators, clock()), LOOKS);
   /** Whom a request's token or ticket stands for. */
   const passOf = async ({ token, ticket }: TicketRequest, now: Date): Promise<OverlayPass> => {
     if (token !== undefined) return (await overlayOfToken(sql, token)) ?? refuse();
@@ -117,6 +125,7 @@ export function overlayRoutes({
   const refuse = (): never => {
     throw closed();
   };
+  const html = Buffer.from(page.html);
   return (scope: ApiServer) => {
     scope.get('/', async (_request, reply) =>
       reply
@@ -128,7 +137,7 @@ export function overlayRoutes({
           'cache-control': 'public, max-age=300',
         })
         .type('text/html; charset=utf-8')
-        .send(page.html),
+        .send(html),
     );
 
     scope.post(
@@ -167,8 +176,8 @@ export function overlayRoutes({
         const read = readOverlayTicket(sealing, ticket, now);
         if (!read?.asks) throw closed();
         const { creatorId, tokenId } = read;
-        const state = await kept(creatorId, () => overlayState(sql, creatorId, now));
-        if (state.tokenId !== tokenId) throw closed();
+        const state = await kept(creatorId, async () => (await look(creatorId)) ?? null);
+        if (state?.tokenId !== tokenId) throw closed();
         const { switches } = request.server;
         if (!switches)
           throw new Error('the overlay needs the kill switches: give buildServer them');
