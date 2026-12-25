@@ -121,9 +121,11 @@ describe('nudges and service messages (plan 11.4)', () => {
 
   it('tells the messages that are nudges from the service messages', () => {
     expect(kinds.filter(isNudge)).toEqual(['nudge', 'invite_ask']);
-    // Receipts, payouts, the first sale, bank details, security, what someone asked for, and the
-    // notices of the Creator Terms; an invitation to a playtest does not count (26.3 (d)).
+    // Our answers from support, receipts, payouts, the first sale, bank details, security, what
+    // someone asked for, and the notices of the Creator Terms; an invitation to a playtest does not
+    // count (26.3 (d)).
     expect(kinds.filter((kind) => STORED_MESSAGE_KIND[kind] === 'service')).toEqual([
+      'support',
       'playtest_invite',
       'receipt',
       'payout_notice',

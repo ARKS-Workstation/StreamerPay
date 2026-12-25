@@ -173,10 +173,11 @@ describe('unsubscribe (plan 3.7, 11.2)', () => {
       'payout_notice',
     ];
     expect(sent.filter((kind) => unprompted.includes(kind))).toEqual(['receipt', 'payout_notice']);
-    // What the person asks for at that moment (a sign-in code, a confirmation), notices that
-    // protect their account or are about it, and founder alerts still go (recorded in PROGRESS for
-    // sign-off).
+    // What the person asks for at that moment (an answer from support, a sign-in code, a
+    // confirmation), notices that protect their account or are about it, and founder alerts still go
+    // (recorded in PROGRESS for sign-off).
     expect(sent.filter((kind) => !unprompted.includes(kind))).toEqual([
+      'support',
       'sign_in_code',
       'confirm',
       'security_notice',
