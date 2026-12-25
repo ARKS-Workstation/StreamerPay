@@ -825,6 +825,7 @@ export {
   REFUND_FAILED_TEMPLATE,
   REFUND_TEMPLATE,
   syncPayment,
+  syncWithFacts,
   unpaidPages,
   unsettledPage,
   unsettledPayments,
@@ -906,7 +907,7 @@ export {
   type SignInCodeResult,
 } from './sign-in-codes';
 export { accountEmail } from './accounts';
-export { copyOf, type Copy } from './library';
+export { boughtCopy, copyOf, type BoughtCopy, type Copy, type LibraryBuild } from './library';
 export { unsentRefunds, type AutomaticRefund } from './refunds';
 export { clearSales, releaseRiskySales, type ClearedSales } from './clearing';
 export type { SaleMove } from './reversals';
