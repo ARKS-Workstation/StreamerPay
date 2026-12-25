@@ -3,6 +3,7 @@ import type { BrowserFamily, KeyedHash } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { unlockInvites } from './invites';
+import { recordLinkLive } from './link-live';
 import { linkWorked } from './missing-links';
 
 /** One opening of a streamer's link: what is kept of it, with whether a viewer made it (9.3, 10.6). */
@@ -74,7 +75,8 @@ function byViewer(
  * says whether it wrote. The same browser opening the same link again within the window makes no
  * new visit, and a reload never does, however late. A game nobody knows logs nothing. A viewer
  * who opens the link of somebody live unlocks their invites (12.2), and one who opens it at any time
- * shows that it is not missing (10.4), new visit or not.
+ * shows that it is not missing (10.4), new visit or not. The first one ever is a stage of the
+ * streamer's in the funnel (11.7).
  */
 export async function recordVisit(
   sql: postgres.Sql,
@@ -109,6 +111,7 @@ export async function recordVisit(
     if (fromViewer) {
       await unlockInvites(tx, { creatorId, now: visit.at, by: 'viewer' });
       await linkWorked(tx, { creatorId, at: visit.at });
+      await recordLinkLive(tx, { creatorId, at: visit.at, source: 'visit_logger' });
     }
     const written = await tx`
       INSERT INTO visits (code_id, tracking_tag, game_id, occurred_at, ip_hmac, key_version,

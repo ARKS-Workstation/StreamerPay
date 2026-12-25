@@ -9,3 +9,12 @@ nextjs-portal {
   inline-size: 200px !important;
   white-space: nowrap !important;
 }
+
+/* The weeks and months of the console's metrics follow the calendar, and are masked: as wide as
+   the widest of them, so that the columns beside them stay where they are. */
+[aria-labelledby='engagement'] td [data-when],
+[aria-labelledby='posting'] td [data-when] {
+  display: inline-block;
+  overflow: hidden;
+  inline-size: 10rem;
+}

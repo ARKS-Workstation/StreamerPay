@@ -23,6 +23,7 @@ import { addStream, addVideo } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
+import { withMetrics } from './metrics';
 import { signupLink } from './notify';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
@@ -72,6 +73,8 @@ export interface PageState {
    * a founder alone, `answer` a question with Claude's draft of an answer.
    */
   queue?: 'list' | 'item' | 'reply' | 'answer';
+  /** While there are weeks and months for the console's metrics to count. */
+  metrics?: boolean;
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -241,6 +244,13 @@ export const PAGES: readonly PageState[] = [
     name: 'console-reported',
     path: '/console/creators/pages?page=mayalive',
     founder: true,
+  },
+  {
+    name: 'console-metrics',
+    path: '/console/metrics',
+    founder: true,
+    metrics: true,
+    mask: '[data-when]',
   },
   { name: 'console-settings', path: '/console/settings', founder: true },
   // An empty search: what the log holds depends on what ran before.
@@ -829,14 +839,16 @@ export async function openPage(
   const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
   if (state.after) await page.goto(state.after);
   const address = `${state.path}${variant}${item}`;
-  await page.goto(
-    (state.notifyLink && notifyLinks.get(state.notifyLink)) ??
-      (state.newAddressLink
-        ? newAddressLink
-        : token
-          ? `${state.path}#${token}`
-          : `${address}${query}`),
-  );
+  const open = () =>
+    page.goto(
+      (state.notifyLink && notifyLinks.get(state.notifyLink)) ??
+        (state.newAddressLink
+          ? newAddressLink
+          : token
+            ? `${state.path}#${token}`
+            : `${address}${query}`),
+    );
+  await (state.metrics ? withMetrics(open) : open());
   if (state.signUp) {
     await page.getByRole('textbox', { name: 'Email' }).fill(state.signUp);
     await page.keyboard.press('Enter');

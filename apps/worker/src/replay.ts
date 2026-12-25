@@ -62,8 +62,9 @@ export async function activations(
 ): Promise<{ who: string; since: Date; source: string }[]> {
   const rows = await sql<{ who: string; since: Date; source: string }[]>`
     SELECT c.handle AS who, c.activated_at AS since, f.source
-    FROM creators c FULL JOIN funnel_events f
-      ON f.subject_id = c.id AND f.event = 'creator.activated' AND f.occurred_at = c.activated_at
+    FROM creators c
+    FULL JOIN (SELECT * FROM funnel_events WHERE event = 'creator.activated') f
+      ON f.subject_id = c.id AND f.occurred_at = c.activated_at
     WHERE c.activated_at IS NOT NULL OR f.id IS NOT NULL
     ORDER BY c.handle
   `;

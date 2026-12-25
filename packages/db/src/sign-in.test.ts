@@ -62,8 +62,9 @@ describe('signing a creator in from a platform', () => {
     const leadId = row?.id ?? '';
     const [message] = await db.sql<{ id: string }[]>`
       INSERT INTO messages (recipient, lead_id, kind, sequence_step, template_id, idempotency_key,
-                            sent_at)
-      VALUES (${email}, ${leadId}, 'sequence', 1, 'lead.e1', ${`sequence:${leadId}:1`}, now())
+                            sent_at, variant_id)
+      VALUES (${email}, ${leadId}, 'sequence', 1, 'lead.e1', ${`sequence:${leadId}:1`}, now(),
+              (SELECT id FROM message_variants WHERE step = 'e1' ORDER BY created_at, id LIMIT 1))
       RETURNING id
     `;
     return { leadId, messageId: message?.id ?? '' };
@@ -250,21 +251,26 @@ describe('signing a creator in from a platform', () => {
     `;
     expect(row).toEqual({ status: 'signed_up', creator_id: signedIn.creatorId });
     const events = await db.sql`
-      SELECT event, source FROM funnel_events WHERE subject_id = ${fromButton.leadId}
+      SELECT event, source, variant_id = (
+        SELECT variant_id FROM messages WHERE id = ${fromButton.messageId}
+      ) AS credited
+      FROM funnel_events WHERE subject_id = ${fromButton.leadId}
     `;
-    expect(events).toEqual([{ event: 'lead.engaged', source: 'oauth_callback' }]);
+    expect(events).toEqual([{ event: 'lead.engaged', source: 'oauth_callback', credited: true }]);
   });
 
-  it('moves a lead with the same address to signed up without a token, unengaged', async () => {
+  it('moves a lead with the same address to signed up without a token, credited to no email', async () => {
     const input = twitch();
     const byEmail = await lead(input.email.toLowerCase());
     const signedIn = await signInCreator(app, input);
     const [row] = await db.sql`SELECT status, creator_id FROM leads WHERE id = ${byEmail.leadId}`;
     expect(row).toEqual({ status: 'signed_up', creator_id: signedIn.creatorId });
-    const [events] = await db.sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM funnel_events WHERE subject_id = ${byEmail.leadId}
+    await signInCreator(app, input);
+    const events = await db.sql`
+      SELECT event, source, variant_id FROM funnel_events WHERE subject_id = ${byEmail.leadId}
     `;
-    expect(events?.n).toBe(0);
+    // A completed sign-in is engagement, whichever way they came (11.7).
+    expect(events).toEqual([{ event: 'lead.engaged', source: 'oauth_callback', variant_id: null }]);
   });
 
   it('gives a taken handle the next variant, as codes do', async () => {

@@ -4,6 +4,7 @@ import type postgres from 'postgres';
 
 import { byStoreOrder, isPreLaunch, type StoreGamePage } from './games';
 import { unlockInvites } from './invites';
+import { recordLinkLive } from './link-live';
 import { queueMessage, type TransactionalQueue } from './messages';
 import type { NotifyUncounted } from './schema/monitoring';
 
@@ -195,8 +196,8 @@ export async function notifyLink(
 /**
  * Confirms a sign-up (9.5). The first confirmed sign-up of an address for a game keeps the credit:
  * a later one changes nothing, except that it puts an address back that had unsubscribed. Pressing
- * twice, or two links at once, gives one confirmed sign-up. It may unlock the invites of the
- * streamer it is credited to (12.2).
+ * twice, or two links at once, gives one confirmed sign-up. One that counts for a streamer may
+ * unlock their invites (12.2), and the first one shows that their link is live (11.7).
  */
 export async function confirmNotifySignup(
   sql: postgres.Sql,
@@ -209,11 +210,16 @@ export async function confirmNotifySignup(
     if (found.earlier) {
       await tx`UPDATE notify_signups SET unsubscribed_at = NULL WHERE id = ${found.earlier}`;
     } else {
-      const [credited] = await tx<{ creatorId: string | null }[]>`
+      const [credited] = await tx<{ creatorId: string | null; counts: boolean }[]>`
         UPDATE notify_signups s SET confirmed_at = ${now} WHERE s.id = ${found.row.id}
-        RETURNING (SELECT creator_id FROM creator_codes c WHERE c.id = s.creator_code_id) AS "creatorId"
+        RETURNING s.uncounted IS NULL AS counts,
+                  (SELECT creator_id FROM creator_codes c WHERE c.id = s.creator_code_id) AS "creatorId"
       `;
-      if (credited?.creatorId) await unlockInvites(tx, { creatorId: credited.creatorId, now });
+      if (credited?.creatorId && credited.counts) {
+        const { creatorId } = credited;
+        await unlockInvites(tx, { creatorId, now });
+        await recordLinkLive(tx, { creatorId, at: now, source: 'notify_confirm' });
+      }
     }
     return { ...found.link, state: 'listed' as const };
   });

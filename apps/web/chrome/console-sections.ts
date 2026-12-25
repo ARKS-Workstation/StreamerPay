@@ -42,11 +42,6 @@ export const PLANNED_SECTIONS: Readonly<Record<string, PlannedSection>> = {
     arrives: 'M2.35',
     what: 'Unmatched Stripe and bank items, invariant failures and the ledger export.',
   },
-  metrics: {
-    label: 'Metrics',
-    arrives: 'M1b.35',
-    what: 'Each funnel metric as a tile, above its table by cohort.',
-  },
 };
 
 /** The slug of each sidebar section (`/console/<slug>`). */

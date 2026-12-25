@@ -468,11 +468,17 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
       SELECT c.handle, l.is_live, l.since FROM live_status l
       JOIN creators c ON c.id = l.creator_id ORDER BY c.handle
     `;
+    const opened = await db.sql<{ who: string; at: Date; source: string }[]>`
+      SELECT c.handle AS who, f.occurred_at AS at, f.source
+      FROM funnel_events f LEFT JOIN creators c ON c.id = f.subject_id
+      WHERE f.event = 'creator.link_live' ORDER BY f.occurred_at
+    `;
     const minutes = (at: Date | null) => at && (at.getTime() - EVENING) / MINUTE;
     return {
       streams: streams.map((row) => ({ ...row, ended: minutes(row.ended) })),
       active: (await activations(db.sql)).map((one) => ({ ...one, since: minutes(one.since) })),
       live: live.map((row) => ({ who: row.handle, live: row.is_live, since: minutes(row.since) })),
+      opened: opened.map((row) => ({ ...row, at: minutes(row.at) })),
     };
   };
   /** Within the seconds Twitch takes to say so. */
@@ -490,15 +496,22 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     expect(active[0]?.since).toBeGreaterThanOrEqual(39.9);
     expect(active[0]?.since).toBeLessThan(57);
   };
+  /** Each link a viewer opened, from that visit on (11.7), whatever became of the messages. */
+  const OPENED = [
+    { who: 'mossyrook', at: 20, source: 'visit_logger' },
+    { who: 'creakydoor', at: 30, source: 'visit_logger' },
+    { who: 'riverrat', at: 170, source: 'visit_logger' },
+  ];
 
   it.each(Array.from({ length: 16 }, (_, seed) => seed))(
     'is detected right in any order, late or twice, and AT-38 holds (order %i)',
     async (seed) => {
       const cards = new Map<string, CardTimes>();
       await replay(seed, { afterEach: () => noteCards(sql, cards, { now: clock(), minute }) });
-      const { streams, live, active } = await outcome();
+      const { streams, live, active, opened } = await outcome();
       expect(streams).toEqual(OURS.map((ours) => ({ ...ours, ended: about(ours.ended) })));
       expectActive(active);
+      expect(opened).toEqual(OPENED);
       expect([...cards.keys()].sort()).toEqual(MISSED.map(({ id }) => id));
       for (const { id, until } of MISSED) {
         const [card, ours] = [cards.get(id), OURS.find((one) => one.id === id)];
@@ -537,9 +550,10 @@ describe('an evening of EventSub messages', { timeout: 60_000 }, () => {
     'is put right by the poll when half the messages are lost (order %i)',
     async (seed) => {
       await replay(seed, { lost: 0.5 });
-      const { streams, live, active } = await outcome();
+      const { streams, live, active, opened } = await outcome();
       expect(live.filter((one) => one.live)).toEqual([]);
       expectActive(active);
+      expect(opened).toEqual(OPENED);
       // Known by its category, a stream is found within ten minutes, and its end within twenty. Of
       // two channels, once both are off.
       for (const { id, game, ended } of OURS) {

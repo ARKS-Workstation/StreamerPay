@@ -9,7 +9,7 @@ import type postgres from 'postgres';
 
 import { creatorChannels } from './channels';
 import { issueCreatorCode } from './codes';
-import { recordLeadEngaged } from './engagement';
+import { recordLeadEngaged, recordLeadEngagedWithin } from './engagement';
 import { watchTwitchChannel } from './eventsub';
 import { recordReaction } from './reactions';
 import { recordReferral } from './referrals';
@@ -98,14 +98,14 @@ export class ChannelTakenError extends Error {
  * - for a Twitch channel, its place on the list of channels to watch (10.1), which the worker
  *   takes up with Twitch: a sign-in never waits for that;
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
- *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence; a token's
- *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34);
+ *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence. A completed
+ *   sign-in engages it (`lead.engaged`, 11.7), credited to the email's variant with a token (T34);
  * - the sign-in itself, as a fast signal for the last email they had from us (11.6);
  * - who invited them, when this sign-in makes the creator and only then (12.1): somebody who has an
  *   account already cannot be referred, and a lead can (T17).
  * While sign-ups are closed, only someone who is a creator already can sign in.
- * The account is made in one transaction; the code and the lead's engagement follow in their
- * own, and both are idempotent, so a sign-in that stops between them finishes at the next one.
+ * The account is made in one transaction; the code follows in its own, and making it is
+ * idempotent, so a sign-in that stops between them finishes at the next one.
  */
 export async function signInCreator(
   sql: postgres.Sql,
@@ -121,8 +121,8 @@ export async function signInCreator(
       if (!newCreator) await nameFromChannel(tx, creatorId, input.channel);
       await proveChannel(tx, creatorId, input.channel, 'oauth', input.now);
     }
+    await linkLead(tx, creatorId, input, emailNormalized);
     const leadId = input.lead?.leadId ?? null;
-    await linkLead(tx, creatorId, leadId, emailNormalized);
     await recordReaction(tx, { creatorId, leadId }, 'signed_in', { at: input.now });
     if (input.channel?.platform === 'twitch') {
       const twitchUserId = input.channel.platformChannelId;
@@ -135,6 +135,7 @@ export async function signInCreator(
         : false;
     return { userId, creatorId, newCreator, newIdentity, referred };
   });
+  // Also a lead that is somebody else's by now: its email was passed on, and led to a sign-in.
   if (input.lead) {
     await recordLeadEngaged(sql, {
       leadId: input.lead.leadId,
@@ -363,11 +364,12 @@ export async function proveChannel(
 async function linkLead(
   tx: postgres.TransactionSql,
   creatorId: string,
-  tokenLeadId: string | null,
+  { lead: token, now }: PlatformSignIn,
   emailNormalized: string,
 ): Promise<void> {
   const [linked] = await tx`SELECT 1 FROM leads WHERE creator_id = ${creatorId}`;
   if (linked) return;
+  const tokenLeadId = token?.leadId ?? null;
   const [lead] = await tx<{ id: string }[]>`
     SELECT id FROM leads
     WHERE creator_id IS NULL
@@ -378,4 +380,6 @@ async function linkLead(
   `;
   if (!lead) return;
   await tx`UPDATE leads SET status = 'signed_up', creator_id = ${creatorId} WHERE id = ${lead.id}`;
+  const messageId = lead.id === tokenLeadId ? token?.messageId : null;
+  await recordLeadEngagedWithin(tx, { leadId: lead.id, messageId, now, source: 'oauth_callback' });
 }

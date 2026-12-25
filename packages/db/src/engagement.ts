@@ -61,10 +61,10 @@ export function recordJoinClick(sql: postgres.Sql, click: LeadEvent): Promise<Le
 }
 
 /**
- * A lead engaged (plan 11.7, S1): a completed sign-in (the OAuth callback, M1a.24 and M1a.25,
- * with the lead token carried in its state) or a human reply (the reply classifier, M1b).
- * Recorded once as `lead.engaged`, credited to the email's variant (T34's fast signal); the lead
- * becomes `engaged` and its sequence stops (11.2).
+ * A lead engaged (plan 11.7, S1): a completed sign-in (the OAuth callback, with the lead token
+ * carried in its state, or with the lead's own address) or a human reply (the reply classifier).
+ * Recorded once as `lead.engaged`, credited to the email's variant when we know the email (T34's
+ * fast signal); the lead becomes `engaged` and its sequence stops (11.2).
  */
 export function recordLeadEngaged(
   sql: postgres.Sql,
