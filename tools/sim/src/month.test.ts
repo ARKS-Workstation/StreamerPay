@@ -204,7 +204,8 @@ describe('a simulated month (plan 15, M2 exit)', () => {
         ['a dispute without its row', (tx) => tx`DELETE FROM disputes`, /has no row of ours/],
         [
           'a buyer without their licence',
-          (tx) => tx`UPDATE entitlements SET status = 'revoked' WHERE order_id = ${id}`,
+          (tx) => tx`
+          UPDATE entitlements SET status = 'revoked', revoked_at = now() WHERE order_id = ${id}`,
           /^the licence of order/,
         ],
         [
