@@ -1,4 +1,6 @@
-import type { MonthResult } from './month';
+import { MONTH_DAYS, type MonthResult } from './month';
+import type { QueueWeeks } from './queue-weeks';
+import { QUEUE_ITEMS_A_WEEK } from './rates';
 
 const dollars = (cents: bigint): string => {
   const size = cents < 0n ? -cents : cents;
@@ -17,9 +19,41 @@ function table(rows: readonly (readonly string[])[]): string[] {
   );
 }
 
+function queueLines({ weeks, kinds, total, aWeek, worst, fits }: QueueWeeks): string[] {
+  const seen = kinds.filter((kind) => kind.total > 0);
+  const columns = Array.from({ length: weeks }, (_, week) => week);
+  return [
+    ...table([
+      [
+        'Founder queue',
+        ...columns.map((week) => `week ${week + 1}`),
+        'after',
+        'by rule',
+        'all',
+        'a week',
+      ],
+      ...seen.map((kind) => [
+        kind.label,
+        ...kind.byWeek.map(count),
+        ...[count(kind.after), count(kind.byRule), count(kind.total), kind.aWeek.toFixed(1)],
+      ]),
+      [
+        'All kinds',
+        ...columns.map((week) =>
+          count(seen.reduce((sum, { byWeek }) => sum + (byWeek[week] ?? 0), 0)),
+        ),
+        count(seen.reduce((sum, { after }) => sum + after, 0)),
+        count(seen.reduce((sum, { byRule }) => sum + byRule, 0)),
+        ...[count(total), aWeek.toFixed(1)],
+      ],
+    ]),
+    `  ${fits ? 'Within' : 'OVER'} ${QUEUE_ITEMS_A_WEEK} a week (P36). The most in one week was ${worst}. Week ${weeks} has ${MONTH_DAYS - 7 * (weeks - 1)} days.`,
+  ];
+}
+
 /** What a month came to, for whoever ran it. */
 export function monthReport(result: MonthResult): string {
-  const { tally, world, books, streamers } = result;
+  const { tally, world, books, queue, streamers } = result;
   const { deliveries, jobs, alerts } = world;
   const { compared, cash, unmatched } = books;
   return [
@@ -42,6 +76,8 @@ export function monthReport(result: MonthResult): string {
       ],
       ['alerts to the founders', count(alerts.length)],
     ]),
+    '',
+    ...queueLines(queue),
     '',
     ...table([
       ['Compared with Stripe', ''],

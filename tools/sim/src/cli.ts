@@ -12,7 +12,8 @@ const USAGE = `Usage: pnpm sim:month --fixtures [--volume <sales>] [--seed <numb
 
 Runs a month of sales, refunds, disputes and fraud signals through the real checkout, webhook and
 jobs, on a clock of its own and with a stand-in for Stripe, and compares the books with Stripe's.
-Ends with 1 when anything is unmatched.
+Ends with 1 when anything is unmatched, or when a month of --volume 1000 or more brings the founders
+more than 40 items a week (P36).
 
   --volume  people who pay for a game (300)
   --seed    the same seed gives the same month (a new one each time, and printed)
@@ -119,7 +120,8 @@ try {
   });
   try {
     console.info(monthReport(result));
-    if (result.books.unmatched.length > 0) process.exitCode = 1;
+    const { books, queue } = result;
+    if (books.unmatched.length > 0 || (sales >= LARGE && !queue.fits)) process.exitCode = 1;
   } finally {
     await result.world.close();
   }
