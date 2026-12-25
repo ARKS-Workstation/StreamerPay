@@ -697,7 +697,9 @@ describe('the founder queue (plan 14.2, P36)', () => {
       const run = await applyQueueRules(app, at);
       const [a, b, c] = opened.map((o) => o.id);
       expect(run.failures).toEqual([]);
-      expect(run.decided.filter((d) => [a, b, c].includes(d.id))).toEqual([
+      // By ID: two that were opened in the same millisecond are decided in either order.
+      const decided = new Map(run.decided.map((d) => [d.id, d]));
+      expect([a, b, c].map((id) => decided.get(id ?? ''))).toEqual([
         { id: a, kind: 'review_refund', decision: null },
         { id: b, kind: 'review_refund', decision: null },
         { id: c, kind: 'review_refund', decision: 'approve' },

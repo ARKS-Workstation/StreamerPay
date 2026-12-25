@@ -2,14 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { databaseCaCert, loadEnvironment, serviceEnvironmentSchema } from '@sp/config';
-import { postgresSsl } from '@sp/db';
-import { CsvError, LeadImportError, type DateOrder } from '@sp/domain';
-import { createMailDomainChecker } from '@sp/integrations';
-import postgres from 'postgres';
-import { z } from 'zod';
-
-import { runLeadImport } from './run';
+import type { DateOrder } from '@sp/domain';
 
 const USAGE = `Usage: pnpm leads:import <file.csv> --dry-run | --commit
   [--email-column <header>] [--name-column <header>] [--date-column <header>]
@@ -56,6 +49,25 @@ if (!['iso', 'mdy', 'dmy'].includes(dateOrder)) usage('--date-order is iso, mdy 
 
 const file = positionals[0] ?? '';
 const text = await readFile(file, 'utf8').catch(() => usage(`Cannot read ${file}.`));
+
+// Loaded only now, so that whoever mistypes the command hears of it at once.
+const [
+  { databaseCaCert, loadEnvironment, serviceEnvironmentSchema },
+  { postgresSsl },
+  { CsvError, LeadImportError },
+  { createMailDomainChecker },
+  { default: postgres },
+  { z },
+  { runLeadImport },
+] = await Promise.all([
+  import('@sp/config'),
+  import('@sp/db'),
+  import('@sp/domain'),
+  import('@sp/integrations'),
+  import('postgres'),
+  import('zod'),
+  import('./run'),
+]);
 const env = loadEnvironment(
   serviceEnvironmentSchema.extend({
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
