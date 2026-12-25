@@ -119,12 +119,14 @@ The api reads these (`crashLogsEnvironmentSchema` in `@sp/config`, plan 8.2) to 
 
 The web app reads them too, to show a founder the logs that go with a message to support (plan 14.1). Give it **another key, that can only read** this bucket. Until it is set, the founder sees when a game crashed and not its log.
 
-| Variable                                            | Meaning                                                                                                                          |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `SPACES_ENDPOINT`, `SPACES_REGION`                  | As for backups.                                                                                                                  |
-| `CRASH_LOGS_BUCKET`                                 | The private bucket for the logs (3.1). Its rule deletes each one after 90 days (docs/infra.md).                                  |
-| `CRASH_LOGS_ACCESS_KEY_ID`, `CRASH_LOGS_SECRET_KEY` | A key that opens that bucket and no other: the api's may write to it, the web app's only read. The secret is redacted from logs. |
-| `LOCAL_STORAGE_DIR`                                 | Development and tests only: a directory standing in for the bucket.                                                              |
+The worker deletes the logs of deleted accounts, which the Privacy Policy promises within 30 days (23.1). It needs **a key that may write** to this bucket, since that is what allows deleting. Until it is set, those logs stay until the bucket's rule deletes them, and the worker says so when it starts.
+
+| Variable                                            | Meaning                                                                                                                                           |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SPACES_ENDPOINT`, `SPACES_REGION`                  | As for backups.                                                                                                                                   |
+| `CRASH_LOGS_BUCKET`                                 | The private bucket for the logs (3.1). Its rule deletes each one after 90 days (docs/infra.md).                                                   |
+| `CRASH_LOGS_ACCESS_KEY_ID`, `CRASH_LOGS_SECRET_KEY` | A key that opens that bucket and no other: the api's and the worker's may write to it, the web app's only read. The secret is redacted from logs. |
+| `LOCAL_STORAGE_DIR`                                 | Development and tests only: a directory standing in for the bucket.                                                                               |
 
 ## Keyed hashes and sealing
 

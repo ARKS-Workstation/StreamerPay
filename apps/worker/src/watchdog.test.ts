@@ -143,6 +143,13 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
     await db.sql`DELETE FROM pgboss.job WHERE id = ${again}`;
   });
 
+  it('alerts for a database that fills its disk', async () => {
+    const run = (maxBytes: number) => runWatchdog(app, alerter, { maxConnections: 1000, maxBytes });
+    await run(Infinity);
+    expect((await run(1_000_000)).raised).toEqual(['db_size']);
+    expect((await run(Infinity)).cleared).toEqual(['db_size']);
+  });
+
   it('alerts for a newest release whose file is wrong, or that nobody checks (plan 8.4)', async () => {
     const run = () => runWatchdog(app, alerter, { maxConnections: 1000 });
     await run();

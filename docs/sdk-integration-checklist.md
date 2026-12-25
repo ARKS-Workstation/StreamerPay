@@ -106,6 +106,8 @@ The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `p
   - Check: send `{"do": "break", "kind": "hold"}`, which leaves every request without an answer, and start the game. The menu is there as fast as before, and you can play. Then `{"do": "mend"}`. Scenario `outage`.
 - [ ] **Keep what cannot be sent.**
   - Check: send `{"do": "break", "kind": "unreachable"}`, play for five minutes, then `{"do": "mend"}` and wait for five more. `played_minutes` has them all. Scenario `offline-batch`.
+- [ ] **Do not rely on the player's clock.** The SDK takes the time from our answers. It needs a clock from the engine that only runs forward, also while the device sleeps.
+  - Check: set the computer's clock an hour back, start the game and play for five minutes. `played_minutes` goes up by four or five. Scenario `heartbeats`.
 
 ## 7. Chapters
 
@@ -122,6 +124,8 @@ The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `p
   - Check: read the log of a run from the activation to the end. There is no name in it, and no `eyJ`, which is how a licence token begins.
 - [ ] **Leave the question to the player.** After a crash the SDK asks if it may send the log. It never sends one unasked (Game Licence 9.3), so do not answer for the player.
   - Check: play, end the game with the task manager, start it again and say no. `requests` has no `reportCrash`. Do it again and say yes. Now it has one, and an `uploadFile`. Scenario `crash-log`.
+- [ ] **Start the SDK first of all,** before the game loads anything large. A crash before that leaves no trace, and "the game does not start" is what the log is for.
+  - Check: install the game anew, and end it with the task manager while it asks for the activation. The next start asks for the log. Scenario `crash-early`.
 
 ## 9. Badge
 

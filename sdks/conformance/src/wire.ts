@@ -144,7 +144,8 @@ export class Wire {
     this.exchanges.push(exchange);
     const send = (status: number, headers: Record<string, string>, body: string | Buffer) => {
       exchange.got = status;
-      reply(response, status, headers, body);
+      // As every server does. A game takes the time from here, since its device's may be wrong.
+      reply(response, status, { date: this.#world.now.toUTCString(), ...headers }, body);
     };
 
     switch (fault?.kind) {

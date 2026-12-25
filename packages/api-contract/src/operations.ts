@@ -1,6 +1,7 @@
 import {
   BADGE_OPACITY,
   BADGE_POLL_SECONDS,
+  CHAPTER_EVENTS_PER_LICENCE,
   DEVICE_CODE_POLL_SECONDS,
   DEVICE_CODE_SECONDS,
   HEARTBEAT_SECONDS,
@@ -320,9 +321,11 @@ export const GAME_OPERATIONS = {
     summary: 'Count a minute of play',
     description:
       `Send one every ${HEARTBEAT_SECONDS} seconds while the game runs. The minute counted is the ` +
-      'one in which the server receives it. A heartbeat that could not be sent is not repeated: ' +
-      'add its minute to an offline session. No `Idempotency-Key` is needed here, because `seq` ' +
-      'already makes a repeat harmless.',
+      'one in which the server receives it. A heartbeat that could not be sent, or whose answer ' +
+      "never came, is not repeated: add its minute to an offline session, by the server's clock as " +
+      '`PlayedInterval` says. The server may have counted it, and only at the same time does it ' +
+      'count once. No `Idempotency-Key` is needed here, because `seq` already makes a repeat ' +
+      'harmless.',
     auth: 'licence',
     params: Type.Object({ id: described(Uuid, 'The session ID.') }),
     body: HeartbeatRequest,
@@ -347,7 +350,7 @@ export const GAME_OPERATIONS = {
     summary: 'End a play session',
     description:
       'Call it when the player quits. Ending a session that has already ended changes nothing and ' +
-      'answers the same. A session with no end is how the next launch knows that the game crashed.',
+      'answers the same.',
     auth: 'licence',
     params: Type.Object({ id: described(Uuid, 'The session ID.') }),
     body: SessionEndRequest,
@@ -405,7 +408,8 @@ export const GAME_OPERATIONS = {
     description:
       'Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue ' +
       `events for up to ${OFFLINE_QUEUE_DAYS} days, and send them together. Each event counts ` +
-      'once, by its `event_id`.',
+      `once, by its \`event_id\`. A licence can add ${CHAPTER_EVENTS_PER_LICENCE.limit} in a day: ` +
+      'after that the answer is `rate_limited`, and they wait on the device.',
     auth: 'creator_licence',
     body: EventBatchRequest,
     response: EventBatchResponse,
@@ -431,10 +435,14 @@ export const GAME_OPERATIONS = {
     tag: 'Crashes',
     summary: 'Report a crash',
     description:
-      'At the first launch after a crash, ask the player, and call it only after a yes. If the ' +
-      'answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the ' +
-      'game is activated, or when its licence token does not hold, leave the token out: the ' +
-      'install ID is enough, and a stricter limit applies.',
+      'At the first launch after a crash, ask the player, and call it only after a yes. A crash is ' +
+      'a run that did not end with the player quitting, whether anybody played in it or not: save ' +
+      'a mark when the game starts, and take it away when it quits. If the answer has an ' +
+      '`upload`, send the log there with `PUT`, then forget the crash. Before the game is ' +
+      'activated, or when its licence token does not hold, leave the token out: the install ID is ' +
+      'enough, and a stricter limit applies. After a `licence_*` error that no new token cures, ' +
+      `send it again like that. A log waits for up to ${OFFLINE_QUEUE_DAYS} days, for the player's ` +
+      'answer or for a connection. Then delete it.',
     auth: 'licence_optional',
     body: CrashReportRequest,
     response: CrashReportResponse,

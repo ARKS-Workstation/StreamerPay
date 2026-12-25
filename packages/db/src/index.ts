@@ -685,6 +685,7 @@ export {
   seriesProgress,
   type ChapterEvent,
   type ChapterEventResult,
+  type ChapterResult,
   type ReachedChapter,
 } from './chapters';
 export {
@@ -703,6 +704,8 @@ export { refreshTwitchChannels, type TwitchChannelFacts } from './twitch-channel
 export { chatReply, countCommand, type ChatReply, type CommandHit } from './chat';
 export {
   dropCrashReports,
+  dropForgottenLog,
+  forgottenLogs,
   reportCrash,
   type CrashLogStore,
   type CrashLogUpload,
@@ -1180,9 +1183,4 @@ export {
   type FirstClearedSale,
   type ToTell,
 } from './money-notices';
-export {
-  doubtBuild,
-  liveBuilds,
-  type FileProblem,
-  type LiveBuild,
-} from './release-checks';
+export { doubtBuild, liveBuilds, type FileProblem, type LiveBuild } from './release-checks';

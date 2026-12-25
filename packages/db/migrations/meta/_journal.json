@@ -771,6 +771,27 @@
       "when": 1798306000000,
       "tag": "0236_install_ids_forgotten",
       "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1798307000000,
+      "tag": "0237_refused_play",
+      "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1798308000000,
+      "tag": "0238_events_by_day",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1798309000000,
+      "tag": "0239_crash_logs_gone",
+      "breakpoints": true
     }
   ]
 }

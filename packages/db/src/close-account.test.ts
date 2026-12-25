@@ -154,15 +154,17 @@ describe('closing an account because its owner asks (M1b.44)', () => {
     });
     const [release] = await db.sql<{ id: string }[]>`SELECT id FROM releases LIMIT 1`;
     await insert('downloads', { ...entitlement, release_id: release?.id ?? '' });
+    const log = `horror/${randomUUID()}.log`;
     await insert('crash_reports', {
       ...{ ...install, game_id: gameId, version: '1.0.0', signature_hash: HASH },
+      log_object_key: log,
     });
     // The licence agreement, accepted in the game.
     await insert('terms_acceptances', {
       ...{ ...entitlement, user_id: userId, install_id: install.install_id },
       ...{ document: 'eula', version: '1.0' },
     });
-    return { copy, installId: install.install_id };
+    return { copy, installId: install.install_id, log };
   };
   beforeAll(async () => {
     const by = { founderId: randomUUID(), releaseTokenId: randomUUID(), now: NOW };
@@ -476,7 +478,7 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       const kim = await streamer('kim');
       const { userId, creatorId, email } = kim;
       await giveFreeCopies(app, NOW, userId);
-      const { copy, installId } = await played(userId);
+      const { copy, installId, log } = await played(userId);
       expect(await closingChoice(app, userId, NOW)).toEqual({
         ...{ account: true, creator: true, games: true, waits: false },
       });
@@ -521,6 +523,8 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       expect(await closingChoice(app, userId, NOW)).toMatchObject({ account: true, waits: false });
       expect(await close(userId)).toBe('account');
       expect(await holding([email, installId])).toEqual([]);
+      // Nothing leads to the log of their crash any more, except for the job that deletes it.
+      expect(await holding([log])).toEqual(['forgotten_crash_logs']);
     });
 
     it('is the whole account for somebody who has nothing else here', async () => {
@@ -618,7 +622,9 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       await db.sql`UPDATE orders SET status = 'dispute_lost' WHERE id = ${f.orderId}`;
       expect(await addressAfter(buyer, 2)).toBeNull();
       expect(await holding([installId, 'buys@buyer.test'])).toEqual([]);
-      expect(await holding([buyer])).toEqual(['entitlements', 'orders', 'users']);
+      expect(await holding([buyer])).toEqual([
+        ...['entitlements', 'orders', 'terms_acceptances', 'users'],
+      ]);
       expect(await emptyDeletedAccounts(app, job(3))).toBe(0);
     });
 

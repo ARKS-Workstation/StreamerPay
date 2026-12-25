@@ -397,6 +397,7 @@ const REVIEW_PATH = {
   not_working: "The game doesn't work",
   legal_rights: 'Legal rights',
   no_playtime: 'No playtime data after 48 hours',
+  unclear_playtime: 'Playtime that we could not count',
 } as const;
 
 const REFUND_CAUSE = {
@@ -558,7 +559,7 @@ export const QUEUE_KINDS = {
       game: evidenceLine(80),
       amount_cents: z.int().positive(),
       paid_at: z.iso.datetime({ offset: true }),
-      path: z.enum(['not_working', 'legal_rights', 'no_playtime']),
+      path: z.enum(['not_working', 'legal_rights', 'no_playtime', 'unclear_playtime']),
       minutes_played: z.int().nonnegative().nullable(),
       /** Refunds this buyer has had before. */
       earlier_refunds: z.int().nonnegative(),

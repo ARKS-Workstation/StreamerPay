@@ -17,8 +17,6 @@ export interface StoredSession {
   /** Null while it runs, and for ever if the game crashed. */
   ended_at: string | null;
   running: boolean;
-  /** When it was last known to run. */
-  seen_at: string;
   /** Whether the server has heard of it. */
   known: boolean;
   /** Time that no heartbeat has counted. */
@@ -32,8 +30,16 @@ export interface StoredCrash {
   agreed: boolean;
 }
 
+/** A run of the game, for as long as it goes on. One that is still there at the next start died. */
+export interface StoredRun {
+  version: string;
+  /** When it was last known to run. */
+  seen_at: string;
+}
+
 /** What waits on the device to be sent, and what the game has to remember. */
 export interface Queue {
+  run: StoredRun | null;
   sessions: StoredSession[];
   events: GameEvent[];
   crash: StoredCrash | null;
@@ -52,7 +58,7 @@ export class Store {
     const saved = engine.load('queue');
     this.queue = saved
       ? (JSON.parse(saved) as Queue)
-      : { sessions: [], events: [], crash: null, manifest_seq: {}, badge: null };
+      : { run: null, sessions: [], events: [], crash: null, manifest_seq: {}, badge: null };
   }
 
   save(): void {

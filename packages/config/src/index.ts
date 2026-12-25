@@ -143,7 +143,7 @@ export {
 } from './retention';
 export { SHORT_MAX_SECONDS } from './youtube';
 export { BUILDS_AT_CDN } from './game-api';
-export { DOWNLOADS_PER_LICENCE } from './rate-limits';
+export { CHAPTER_EVENTS_PER_LICENCE, DOWNLOADS_PER_LICENCE } from './rate-limits';
 export { CREATOR_COPIES_FOR, FULL_TIER } from './creator-tiers';
 export { LINK_EVIDENCE } from './link-evidence';
 export { TWITCH_PLAYER_ORIGIN } from './environment';

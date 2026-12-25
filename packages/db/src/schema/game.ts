@@ -154,6 +154,8 @@ export const playSessions = pgTable('play_sessions', {
   covered: int4multirange('covered').notNull().default('{}'),
   /** Minutes that a batch claimed before they had come. They never count for this session. */
   claimedAhead: int4multirange('claimed_ahead').notNull().default('{}'),
+  /** What batches claimed of it besides, in minutes: outside the licence, or twice. */
+  refusedMinutes: integer('refused_minutes').notNull().default(0),
   lastSeq: integer('last_seq').notNull().default(0),
   startedAt: at('started_at').notNull(),
   endedAt: at('ended_at'),
@@ -169,6 +171,12 @@ export const gameEvents = pgTable('game_events', {
   chapterId: text('chapter_id'),
   occurredAt: at('occurred_at').notNull(),
   receivedAt: at('received_at').notNull().defaultNow(),
+});
+
+/** Where the logs of forgotten crash reports are, until the worker has deleted them. */
+export const forgottenCrashLogs = pgTable('forgotten_crash_logs', {
+  objectKey: text('object_key').primaryKey(),
+  forgottenAt: at('forgotten_at').notNull().defaultNow(),
 });
 
 export const crashReports = pgTable('crash_reports', {

@@ -107,3 +107,27 @@ export async function dropCrashReports(
   `;
   return count;
 }
+
+/** Until then a link that a game was given before may still work, and bring the log once more. */
+const LINKS_RUN_OUT_MINUTES = 4 * CRASH_UPLOAD_MINUTES;
+
+/**
+ * Where the logs of deleted accounts are (`forget_player`; Privacy Policy 23.1), the first ones first
+ * and `limit` at most. Their reports are gone, so nothing here says whose they were.
+ */
+export async function forgottenLogs(
+  sql: postgres.Sql,
+  { limit = 1000, now = new Date() }: { limit?: number; now?: Date } = {},
+): Promise<string[]> {
+  const before = new Date(now.getTime() - LINKS_RUN_OUT_MINUTES * 60_000);
+  const rows = await sql<{ key: string }[]>`
+    SELECT object_key AS key FROM forgotten_crash_logs WHERE forgotten_at < ${before}
+    ORDER BY forgotten_at, object_key LIMIT ${limit}
+  `;
+  return rows.map(({ key }) => key);
+}
+
+/** The file is deleted, so nobody has to know any more where it was. */
+export async function dropForgottenLog(sql: postgres.Sql, key: string): Promise<void> {
+  await sql`DELETE FROM forgotten_crash_logs WHERE object_key = ${key}`;
+}

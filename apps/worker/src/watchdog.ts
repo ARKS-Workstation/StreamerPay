@@ -15,7 +15,7 @@ import { defineJob } from './jobs';
  * The founder alerts watchdog (plan 3.8, defaults): every minute it looks for a job that failed in
  * the last 15 minutes, a queue whose oldest due job has waited over 15 minutes, a Stripe or
  * provider webhook event unprocessed for over 15 minutes, database connections above 80% of the
- * limit, a newest release whose stored file is not the one its manifest names, or has not been
+ * limit, a database that fills half of its disk (3.6), a newest release whose stored file is not the one its manifest names, or has not been
  * checked for half an hour (8.4), a release that players have whose file is not the one that was
  * checked any more (6.5), and 80% of the day's YouTube quota used (10.2). Each condition is one
  * incident: raised while it holds, cleared once it is gone.
@@ -23,6 +23,8 @@ import { defineJob } from './jobs';
 
 export const WATCHDOG_WINDOW_MINUTES = 15;
 export const CONNECTION_ALERT_RATIO = 0.8;
+/** Half the disk of the smallest database plan (docs/infra.md). A full one stops the whole shop. */
+export const DATABASE_ALERT_BYTES = 5_000_000_000;
 /** Longer than it takes to read the largest build. */
 export const RELEASE_CHECK_MINUTES = 30;
 
@@ -32,6 +34,7 @@ export const WATCHDOG_PREFIXES = [
   'queue_stalled:',
   'events_unprocessed:',
   'db_connections',
+  'db_size',
   'release_mismatch:',
   'release_unchecked:',
   'release_file:',
@@ -41,6 +44,8 @@ export const WATCHDOG_PREFIXES = [
 export interface WatchdogOptions {
   /** Overrides the server's connection limit (tests). */
   maxConnections?: number;
+  /** Instead of `DATABASE_ALERT_BYTES` (tests). */
+  maxBytes?: number;
   /** For the day of YouTube's quota; every other time is the database's own clock. */
   clock?: () => Date;
 }
@@ -180,6 +185,18 @@ export async function watchdogAlerts(
       key: 'db_connections',
       title: `Database connections at ${Math.round((used / limit) * 100)}% of the limit`,
       detail: { used, limit },
+    });
+  }
+
+  const [size] = await sql<{ bytes: string }[]>`
+    SELECT pg_database_size(current_database())::text AS bytes
+  `;
+  const bytes = Number(size?.bytes ?? 0);
+  if (bytes > (options.maxBytes ?? DATABASE_ALERT_BYTES)) {
+    alerts.push({
+      key: 'db_size',
+      title: `The database holds more than ${Math.floor(bytes / 1e9)} GB`,
+      detail: { bytes },
     });
   }
   return alerts;

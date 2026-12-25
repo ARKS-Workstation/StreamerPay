@@ -88,6 +88,10 @@ const never = (): never => {
   throw new Error('there are no TEST keys');
 };
 
+/** What it remembers, without the mark of the run before. */
+const withoutRun = (saved: string | null): string | null =>
+  saved?.replace(/"run":\{[^}]*\}/, '"run":null') ?? null;
+
 /** What the server said, as another answer. */
 const answers = async (response: Response, change: (text: string) => string) =>
   new Response(change(await response.text()), response);
@@ -95,6 +99,8 @@ const newKey = () => ({ 'idempotency-key': randomUUID() });
 
 /** Whether the last answer of the server was one that a careless SDK takes for the end. */
 let refused = false;
+/** The device of the client below. */
+let device: Engine | null = null;
 class Nervous extends GameClient {
   override get mayPlay(): boolean {
     return super.mayPlay && !refused;
@@ -335,6 +341,21 @@ const MISTAKES: Mistake[] = [
     },
   },
   {
+    scenario: 'heartbeats',
+    sdk: "writes minutes down by the device's clock",
+    broken: 'and the clock of the device is an hour behind.',
+    Client: inside((real) => {
+      device = real;
+      return {};
+    }),
+    sends: async ({ send }) => {
+      const answer = await send();
+      const headers = new Headers(answer.headers);
+      if (device) headers.set('date', device.now.toUTCString());
+      return new Response(await answer.text(), { status: answer.status, headers });
+    },
+  },
+  {
     scenario: 'offline-batch',
     sdk: 'sends each batch once more',
     broken: 'It sends offline play again when it has the answer to it.',
@@ -410,6 +431,37 @@ const MISTAKES: Mistake[] = [
     broken: 'It reports one crash twice, with two IDs.',
     sends: ({ path, send }) =>
       send(path === '/crashes' ? { body: { crash_id: randomUUID() } } : {}),
+  },
+  {
+    scenario: 'crash-early',
+    sdk: 'takes only a session with no end for a crash',
+    broken: 'It does not notice that the game died before anybody played it.',
+    Client: inside((real) => ({
+      load: (name) => {
+        const saved = real.load(name);
+        return saved?.includes('"running":true') ? saved : withoutRun(saved);
+      },
+    })),
+  },
+  {
+    scenario: 'crash-without-licence',
+    sdk: 'gives up when the server refuses its licence token',
+    broken: 'It loses the log of a crash when its device was removed.',
+    sends: ({ path, headers, send }) =>
+      path === '/crashes' && !headers.authorization
+        ? Promise.resolve(Response.json({ error: { code: 'invalid_request' } }, { status: 400 }))
+        : send(),
+  },
+  {
+    scenario: 'crash-old',
+    sdk: 'keeps the log of a crash until somebody says something about it',
+    broken: 'It still asks about a crash that is more than 30 days old.',
+    Client: inside((real) => ({
+      load: (name) =>
+        real
+          .load(name)
+          ?.replace(/"occurred_at":"[^"]*"/, `"occurred_at":"${real.now.toISOString()}"`) ?? null,
+    })),
   },
   {
     scenario: 'chapters',

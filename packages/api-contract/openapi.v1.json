@@ -761,7 +761,7 @@
           "Playtime"
         ],
         "summary": "Count a minute of play",
-        "description": "Send one every 60 seconds while the game runs. The minute counted is the one in which the server receives it. A heartbeat that could not be sent is not repeated: add its minute to an offline session. No `Idempotency-Key` is needed here, because `seq` already makes a repeat harmless.",
+        "description": "Send one every 60 seconds while the game runs. The minute counted is the one in which the server receives it. A heartbeat that could not be sent, or whose answer never came, is not repeated: add its minute to an offline session, by the server's clock as `PlayedInterval` says. The server may have counted it, and only at the same time does it count once. No `Idempotency-Key` is needed here, because `seq` already makes a repeat harmless.",
         "security": [
           {
             "licenceToken": []
@@ -910,7 +910,7 @@
           "Playtime"
         ],
         "summary": "End a play session",
-        "description": "Call it when the player quits. Ending a session that has already ended changes nothing and answers the same. A session with no end is how the next launch knows that the game crashed.",
+        "description": "Call it when the player quits. Ending a session that has already ended changes nothing and answers the same.",
         "security": [
           {
             "licenceToken": []
@@ -1173,7 +1173,7 @@
           "Playtime"
         ],
         "summary": "Record chapters and checkpoints",
-        "description": "Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue events for up to 30 days, and send them together. Each event counts once, by its `event_id`.",
+        "description": "Only a creator copy sends these. In any other copy the SDK drops them on the device. Queue events for up to 30 days, and send them together. Each event counts once, by its `event_id`. A licence can add 5000 in a day: after that the answer is `rate_limited`, and they wait on the device.",
         "security": [
           {
             "licenceToken": [
@@ -1302,7 +1302,7 @@
           "Crashes"
         ],
         "summary": "Report a crash",
-        "description": "At the first launch after a crash, ask the player, and call it only after a yes. If the answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the game is activated, or when its licence token does not hold, leave the token out: the install ID is enough, and a stricter limit applies.",
+        "description": "At the first launch after a crash, ask the player, and call it only after a yes. A crash is a run that did not end with the player quitting, whether anybody played in it or not: save a mark when the game starts, and take it away when it quits. If the answer has an `upload`, send the log there with `PUT`, then forget the crash. Before the game is activated, or when its licence token does not hold, leave the token out: the install ID is enough, and a stricter limit applies. After a `licence_*` error that no new token cures, send it again like that. A log waits for up to 30 days, for the player's answer or for a connection. Then delete it.",
         "security": [
           {
             "licenceToken": []
@@ -2679,7 +2679,7 @@
             "$ref": "#/components/schemas/Timestamp"
           }
         },
-        "description": "Time the game was running without a break, by the device's clock. Each full minute of it counts, as a heartbeat would. Measure its length with a clock that only runs forward: setting the time during play must not make it longer."
+        "description": "Time the game was running without a break. Each full minute of it counts, as a heartbeat would. Measure its length with a clock that only runs forward: setting the time during play must not make it longer. When it was goes by the server's clock: the `Date` header of its last answer, and what that forward clock has counted since. The device's own clock is only for a run of the game that has not reached the server yet. Once it does, move what that run has written down by the difference before you send it."
       },
       "RefreshToken": {
         "type": "string",
@@ -2809,7 +2809,7 @@
         "properties": {
           "client_time": {
             "$ref": "#/components/schemas/Timestamp",
-            "description": "The device's clock when the player stopped."
+            "description": "When the player stopped, as `PlayedInterval` has it."
           }
         }
       },

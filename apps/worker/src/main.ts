@@ -5,6 +5,7 @@ import {
   buildsEnvironmentSchema,
   claudeEnvironmentSchema,
   companyIdentity,
+  crashLogsEnvironmentSchema,
   emailEnvironmentSchema,
   loadEnvironment,
   ourHosts,
@@ -22,6 +23,7 @@ import {
   backupStorage,
   buildsStorage,
   claudeClient,
+  crashLogsStorage,
   createMailer,
   emailTransportFor,
   founderDigestSender,
@@ -33,6 +35,7 @@ import postgres from 'postgres';
 import { activationCheckJob } from './activation';
 import { weeklyDumpJob } from './backup';
 import { clearingJob } from './clearing';
+import { crashLogDeleteJob } from './crash-logs';
 import {
   accountCasesJob,
   founderDigestJob,
@@ -101,6 +104,10 @@ const log = createLogger({ level: env.LOG_LEVEL, base: { service: 'worker' } });
 const builds = buildsStorage(loadEnvironment(buildsEnvironmentSchema));
 if (!builds) {
   log.warn('BUILDS_ACCESS_KEY_ID is not set: no release can be checked, so none can be published');
+}
+const crashLogs = crashLogsStorage(loadEnvironment(crashLogsEnvironmentSchema));
+if (!crashLogs) {
+  log.warn('CRASH_LOGS_ACCESS_KEY_ID is not set: the logs of deleted accounts stay for 90 days');
 }
 const sentry = startSentry({ dsn: env.SENTRY_DSN, environment: env.APP_ENV, service: 'worker' });
 // TLS is verified against the cluster's CA certificate wherever one is bound (3.6).
@@ -234,6 +241,7 @@ await registerJobs(
     variantHarmJob(sql),
     founderDigestJob({ sql, send: founderDigestSender({ mailer, company, origin }) }),
     ...(builds ? [releaseCheckJob(sql, builds)] : []),
+    ...(crashLogs ? [crashLogDeleteJob(sql, crashLogs)] : []),
     ...(backupTarget ? [restoreListsJob(sql, backupTarget)] : []),
     ...(backupEnv.BACKUP_DATABASE_URL && backupTarget
       ? [

@@ -363,7 +363,10 @@ describe('a release in the console (plan 8.4, 14.2)', { timeout: 60_000 }, () =>
 
   it('is changed by a command for the key of the day', () => {
     const row = {
-      ...{ slug: 'horror', platform: 'windows', channel: 'stable', version: '1.0.3' },
+      slug: 'horror',
+      platform: 'windows',
+      channel: 'stable',
+      version: '1.0.3',
     } as const;
     const target = '--game horror --platform windows --channel stable';
     const key = '--key release-1a2b3c4d5e6f.private.pem';

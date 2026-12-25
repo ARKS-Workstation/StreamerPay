@@ -13,7 +13,15 @@ import { verifyLicenceToken } from '@sp/domain/game';
 
 import type { GameConfig } from '../src/control';
 import type { Engine } from './engine';
-import { call, DONE, NOBODY, Task, type Answer, type Background, type Request } from './http';
+import {
+  DONE,
+  NOBODY,
+  Task,
+  type Answer,
+  type Background,
+  type Request,
+  type Server,
+} from './http';
 import { changeLicence, readLicence } from './store';
 
 /** The public keys that a build ships with. */
@@ -53,6 +61,7 @@ interface Activation {
 export class Licence {
   readonly #config: GameConfig;
   readonly #engine: Engine;
+  readonly #server: Server;
   readonly #trusted: TrustedKeys;
   readonly #playing: () => boolean;
   readonly #ask: Task;
@@ -79,11 +88,13 @@ export class Licence {
     config: GameConfig,
     engine: Engine,
     background: Background,
+    server: Server,
     /** Whether a session is running. */
     playing: () => boolean,
   ) {
     this.#config = config;
     this.#engine = engine;
+    this.#server = server;
     this.#playing = playing;
     this.#trusted = trustedKeys(config.licence_keys);
     this.#ask = new Task(engine, background);
@@ -179,7 +190,7 @@ export class Licence {
     request: Request<Id>,
   ): Promise<Answer<OperationResponse<Id>>> {
     const licence = this.holds ? { licence: this.#token ?? '' } : {};
-    const answer = await call(this.#config.api, id, { ...request, ...licence });
+    const answer = await this.#server.call(id, { ...request, ...licence });
     if (answer.ok || answer.code === null || !DOUBTS.includes(answer.code)) return answer;
     this.#doubt = answer.code;
     if (!this.#renewable) this.#judge();
@@ -227,11 +238,11 @@ export class Licence {
       this.#installId = randomUUID();
       changeLicence(this.#engine, { install_id: this.#installId, copied: false });
     }
-    const { api, game, platform } = this.#config;
+    const { game, platform } = this.#config;
     const device_name = this.#engine.deviceName.slice(0, 100);
     const body = { game, install_id: this.installId, platform, device_name };
     this.#ask.attempt(async () => {
-      const answer = await call(api, 'createDeviceCode', { body, key });
+      const answer = await this.#server.call('createDeviceCode', { body, key });
       if (answer.ok) {
         const { interval, expires_in } = answer.body;
         const expiresAt = this.#engine.uptime + expires_in;
@@ -248,7 +259,7 @@ export class Licence {
   #pollFor(activation: Activation): void {
     const { codes, key } = activation;
     this.#poll.attempt(async () => {
-      const answer = await call(this.#config.api, 'exchangeDeviceCode', {
+      const answer = await this.#server.call('exchangeDeviceCode', {
         body: {
           device_code: codes.device_code,
           install_id: this.installId,
@@ -289,7 +300,7 @@ export class Licence {
       if (this.#renewal?.refresh_token !== refresh_token) {
         this.#renewal = { refresh_token, key: randomUUID() };
       }
-      const answer = await call(this.#config.api, 'refreshLicence', {
+      const answer = await this.#server.call('refreshLicence', {
         body: { refresh_token, install_id: this.installId },
         key: this.#renewal.key,
       });

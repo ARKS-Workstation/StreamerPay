@@ -399,6 +399,16 @@ workers:
       - key: BUILDS_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
+      # Deleting the crash logs of deleted accounts (policy 23.1). The key can write to this bucket only.
+      - key: CRASH_LOGS_BUCKET
+        value: streamerpay-staging-crash-logs
+        scope: RUN_TIME
+      - key: CRASH_LOGS_ACCESS_KEY_ID
+        type: SECRET
+        scope: RUN_TIME
+      - key: CRASH_LOGS_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME
       - key: PG_BIN_DIR
         value: /usr/lib/postgresql/16/bin
         scope: RUN_TIME
