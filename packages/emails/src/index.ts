@@ -103,3 +103,4 @@ export {
   type LinkFixPlatform,
 } from './link-fix-drafts';
 export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix';
+export { SupportEmail, type SupportEmailProps } from './templates/support';

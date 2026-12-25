@@ -16,6 +16,7 @@ import {
   forgetReviewAccounts,
   forgetSightings,
   forgetSignupNetworks,
+  forgetSupport,
   forgetUnconfirmedSignups,
 } from '@sp/db';
 import type postgres from 'postgres';
@@ -71,6 +72,7 @@ export const PERIODS: readonly Period[] = [
   },
   { what: 'leads', days: RETENTION_DAYS.leads, remove: forgetLeads },
   { what: 'replies', days: RETENTION_DAYS.replies, remove: forgetReplies },
+  { what: 'support conversations', days: RETENTION_DAYS.support, remove: forgetSupport },
   { what: 'email notices', days: RETENTION_DAYS.notices, remove: forgetEmailNotices },
   { what: 'founder-queue items', days: RETENTION_DAYS.queueItems, remove: forgetQueueItems },
   {
