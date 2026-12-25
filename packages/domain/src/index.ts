@@ -460,8 +460,11 @@ export {
   assistantAnswerProblems,
   HAND_OVER_REASONS,
   QUESTION_FOR_PERSON,
+  URGENT_FOR_PERSON,
+  urgentForPerson,
   type AnswerGrounds,
   type AnswerProblem,
   type AssistantFlow,
   type HandOverReason,
+  type UrgentForPerson,
 } from './assistant';

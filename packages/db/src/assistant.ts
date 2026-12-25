@@ -6,6 +6,7 @@ import {
   type AssistantFlow,
   type HandOverReason,
   type Keyring,
+  type SupportTopic,
 } from '@sp/domain';
 import type postgres from 'postgres';
 
@@ -176,10 +177,10 @@ export async function askAssistant(
   }) as Promise<AskedAssistant>;
 }
 
-/** What came of a question: an answer, or why there is none. */
+/** What came of a question: an answer, or why a person has to, with what the form then knows. */
 export type AssistantEnd =
   | { answer: string; sections: readonly string[]; flow: AssistantFlow | null }
-  | { reason: HandOverReason };
+  | { reason: HandOverReason; topic?: SupportTopic | null; orderId?: string | null };
 
 /** Records how a question ended; false when it had ended already, or its account was closed. */
 async function endQuestion(
@@ -225,6 +226,16 @@ export async function endAssistantQuestion(
     const { threadId } = question;
     if (question.open && 'reason' in end) {
       await endQuestion(tx, questionId, { reason: end.reason, requests, cost, now });
+      const { topic = null, orderId = null } = end;
+      await tx`
+        UPDATE support_threads t
+        SET topic = coalesce(${topic}, topic), order_id = coalesce(o.id, t.order_id),
+            entitlement_id = CASE WHEN o.id IS NULL THEN t.entitlement_id ELSE e.id END
+        FROM (SELECT 1) one
+        LEFT JOIN orders o ON o.id = ${orderId}::uuid
+        LEFT JOIN entitlements e ON e.order_id = o.id
+        WHERE t.id = ${threadId} AND (o.id IS NULL OR o.buyer_user_id = t.buyer_user_id)
+      `;
     } else if (question.open && 'answer' in end) {
       const id = await writeSupportMessage(tx, sealing, {
         ...{ threadId, author: 'assistant', now },

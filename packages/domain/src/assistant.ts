@@ -43,6 +43,10 @@ export const HAND_OVER_REASONS = [
 ] as const;
 export type HandOverReason = (typeof HAND_OVER_REASONS)[number];
 
+/** What founders hear about at once, and not when they next look at the queue. */
+export const URGENT_FOR_PERSON = ['law', 'safety', 'child', 'security'] as const;
+export type UrgentForPerson = (typeof URGENT_FOR_PERSON)[number];
+
 const PERSON =
   '(?:human|person|people|agent|representative|founder|owner|manager|staff|employee|operator)';
 const CHILD =
@@ -104,6 +108,12 @@ export function asksForPerson(question: string): HandOverReason | null {
   const said = plain(question);
   return TO_A_PERSON.find(([, words]) => words.test(said))?.[0] ?? null;
 }
+
+/** Why founders have to hear of a message at once; null for most. */
+export const urgentForPerson = (message: string): UrgentForPerson | null => {
+  const reason = asksForPerson(message);
+  return URGENT_FOR_PERSON.find((urgent) => urgent === reason) ?? null;
+};
 
 /** What is wrong with an answer. */
 export type AnswerProblem =

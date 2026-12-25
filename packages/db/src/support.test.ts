@@ -10,6 +10,7 @@ import {
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { askAssistant, endAssistantQuestion } from './assistant';
 import { closeAccount } from './closing';
 import type { CrashLogReader } from './copy-details';
 import { seedOrder, type OrderToSeed } from './fixtures';
@@ -24,7 +25,7 @@ import {
 import type { TransactionalQueue } from './messages';
 import { personOf } from './people';
 import { personHistory } from './person-history';
-import type { EvidenceSection, LetterToSend } from './queue-kinds';
+import { QUEUE_KINDS, type EvidenceSection, type LetterToSend } from './queue-kinds';
 import { storeReply, type IncomingReply } from './replies';
 import { forgetSupport } from './forgetting';
 import {
@@ -181,7 +182,7 @@ describe('buyer support (M2.28)', () => {
       // The queue has what it is about, and none of what they wrote.
       expect(item).toMatchObject({ kind: 'support', urgent: false, rule: null });
       expect(item.evidence).toEqual({
-        ...{ topic: 'not_working', game: 'Horror game', again: false },
+        ...{ topic: 'not_working', game: 'Horror game', again: false, flag: null },
       });
       const [row] = await db.sql`SELECT * FROM support_messages WHERE thread_id = ${threadId}`;
       expect(row).toMatchObject({ author: 'buyer', with_details: true, sent_by: null });
@@ -208,6 +209,71 @@ describe('buyer support (M2.28)', () => {
       `;
       expect(count).toEqual({ threads: 1 });
       expect(await write(maya)).not.toEqual(results[0]);
+    });
+
+    it('tells the founders at once of what cannot wait', async () => {
+      const text = 'My 12 year old bought this without asking.';
+      const { item } = await waiting(await buyer(), { topic: 'refunds', text });
+      expect(item).toMatchObject({ urgent: true, evidence: { flag: 'child' } });
+      expect(section(await reads(item), 'Why it can’t wait')).toBeUndefined();
+      expect(QUEUE_KINDS.support.show(item.evidence)).toEqual([
+        { heading: 'Why it can’t wait', text: 'It speaks of a child, or may come from one.' },
+      ]);
+      const mailed = await mail((await buyer()).email, 'Hi', {}, 'My lawyer will call you.');
+      if (mailed.status !== 'support') throw new Error(mailed.status);
+      expect(await itemOf(mailed.threadId)).toMatchObject({ urgent: true });
+    });
+
+    it('goes on from the assistant in the same conversation', async () => {
+      const maya = await buyer();
+      const chat = await askAssistant(
+        app,
+        sealing,
+        {
+          ...{ userId: maya.userId, threadId: null, key: randomUUID() },
+          text: 'Do you sell keys?',
+        },
+        NOW,
+      );
+      if (chat.status !== 'ask') throw new Error(chat.status);
+      const { threadId } = chat.talk;
+      await endAssistantQuestion(app, sealing, chat.questionId, {
+        ...{ reason: 'not_covered', topic: 'refunds', orderId: maya.orderId },
+        ...{ requests: 1, cost: 0n, now: NOW },
+      });
+      // The form knows what it is about, and nobody waits before it is sent.
+      expect(await getSupportThread(app, threadId)).toMatchObject({
+        ...{ status: 'open', topic: 'refunds', orderId: maya.orderId, entitlementId: maya.copy },
+      });
+      expect(await itemsOf(threadId)).toEqual([]);
+
+      const bo = await buyer();
+      const others = await waiting(bo, { chat: threadId });
+      expect(others.threadId).not.toBe(threadId);
+      const sentOn = await waiting(maya, { chat: threadId, topic: 'other', about: null });
+      expect(sentOn.threadId).toBe(threadId);
+      expect(sentOn.item.evidence).toMatchObject({ topic: 'other', again: false });
+      expect(await getSupportThread(app, threadId)).toMatchObject({
+        ...{ began: 'assistant', status: 'escalated', topic: 'other', orderId: null },
+      });
+      expect(await said(threadId)).toEqual([
+        ...['buyer: Do you sell keys?', 'buyer: It stops at the menu.'],
+      ]);
+      // Sent from the same page once more, it is another message of that conversation.
+      const more = await waiting(maya, { chat: threadId, text: 'And this.' });
+      expect(more.item.id).toBe(sentOn.item.id);
+      // An order that is somebody else's is not taken from the assistant.
+      const third = await askAssistant(
+        app,
+        sealing,
+        { ...{ userId: maya.userId, threadId: null, key: randomUUID() }, text: 'Hm?' },
+        NOW,
+      );
+      if (third.status !== 'ask') throw new Error(third.status);
+      await endAssistantQuestion(app, sealing, third.questionId, {
+        ...{ reason: 'unsure', orderId: bo.orderId, requests: 1, cost: 0n, now: NOW },
+      });
+      expect(await getSupportThread(app, third.talk.threadId)).toMatchObject({ orderId: null });
     });
 
     it('refuses what is not theirs', async () => {
