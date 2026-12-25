@@ -175,3 +175,11 @@ export { E3_AFTER_E2_DAYS, E3_NEEDS_DAYS_LEFT, E3_PER_HOUR } from './sequence';
 export { REFUND_BANK_DAYS, REFUND_PERSON_DAYS } from './refunds';
 export { BUYER_MIN_AGE, GAME_KEPT, SUPPORT_DAYS } from './support';
 export { CHECKOUT_MINUTES } from './storefront';
+export {
+  OVERLAY_ANSWER_SECONDS,
+  OVERLAY_FRESH_SECONDS,
+  OVERLAY_POLL_SECONDS,
+  OVERLAY_RETRY_SECONDS,
+  OVERLAY_TICKET_MINUTES,
+  OVERLAY_TICKET_RENEW_DAYS,
+} from './overlay';

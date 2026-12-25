@@ -125,13 +125,19 @@ jobs:
             pnpm --filter @sp/web test:ui --project="$project" --no-deps --output="test-results/$project" || failed=1
           done
           exit "$failed"
+      # The stream overlay, which the api serves: a small api of its own, and no dev server.
+      - name: Run the overlay's checks
+        if: ${{ !cancelled() && matrix.part == 'behaviour' }}
+        run: pnpm --filter @sp/api test:ui
       # A failed UI check leaves its screenshots and diffs here (actual, expected and diff).
       - name: Keep the UI check results
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: ui-check-results-${{ matrix.part }}
-          path: apps/web/test-results
+          path: |
+            apps/web/test-results
+            apps/api/test-results
           retention-days: 7
 
   # The pages people see first, on the production build, as a mid-range phone over 4G opens them

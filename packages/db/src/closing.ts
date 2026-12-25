@@ -64,6 +64,7 @@ const WITH_THE_ACCOUNT = [
   'channel_checks',
   'channels',
   'overlay_tokens',
+  'overlay_settings',
   'dashboard_settings',
   'creator_notes',
 ];

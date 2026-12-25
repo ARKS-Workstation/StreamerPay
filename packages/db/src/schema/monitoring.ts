@@ -1,4 +1,5 @@
 import { SENDER_CHECKS, SUPPORT_AUTHORS, SUPPORT_STARTS, SUPPORT_TOPICS } from '@sp/domain';
+import { OVERLAY_COUNTERS, OVERLAY_PLACES } from '@sp/domain/overlay';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -165,8 +166,24 @@ export const overlayTokens = pgTable('overlay_tokens', {
     .notNull()
     .references(() => creators.id),
   tokenHash: text('token_hash').notNull(),
+  /** The key that its secret comes from (0130). */
+  keyVersion: smallint('key_version').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
   revokedAt: at('revoked_at'),
+});
+
+/** What a streamer set about their overlay (0130; design 8.3). No row means the defaults. */
+export const overlaySettings = pgTable('overlay_settings', {
+  creatorId: uuid('creator_id')
+    .primaryKey()
+    .references(() => creators.id),
+  alertAt: text('alert_at', { enum: OVERLAY_PLACES }).notNull().default('top_center'),
+  counterAt: text('counter_at', { enum: OVERLAY_PLACES }).notNull().default('top_right'),
+  counter: text('counter', { enum: [...OVERLAY_COUNTERS, 'off'] }),
+  calm: boolean('calm').notNull().default(false),
+  countedFrom: at('counted_from'),
+  version: integer('version').notNull().default(1),
+  updatedAt: at('updated_at').notNull().defaultNow(),
 });
 
 /** `escalated`: a person has to answer, and nobody has. */

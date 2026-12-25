@@ -532,12 +532,14 @@
         "streamer_safe bool not null default false",
         "streamer_safe_auto bool not null default true",
         "updated_at timestamptz not null default now()",
-        "milestones_shown _text not null default '{}'::text[]"
+        "milestones_shown _text not null default '{}'::text[]",
+        "time_zone text"
       ],
       "constraints": [
         "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "dashboard_settings_milestones_shown_check: CHECK (((array_position(milestones_shown, NULL::text) IS NULL) AND (cardinality(milestones_shown) <= 20)))",
-        "dashboard_settings_pkey: PRIMARY KEY (creator_id)"
+        "dashboard_settings_pkey: PRIMARY KEY (creator_id)",
+        "dashboard_settings_time_zone_check: CHECK (((time_zone IS NULL) OR (timezone(time_zone, '2000-01-01 00:00:00+00'::timestamp with time zone) IS NOT NULL)))"
       ],
       "indexes": [
         "CREATE UNIQUE INDEX dashboard_settings_pkey ON public.dashboard_settings USING btree (creator_id)"
@@ -1649,16 +1651,42 @@
         "CREATE TRIGGER orders_paid_locks BEFORE INSERT OR UPDATE OF paid_at ON public.orders FOR EACH ROW EXECUTE FUNCTION orders_paid_locks()"
       ]
     },
+    "overlay_settings": {
+      "columns": [
+        "creator_id uuid not null",
+        "alert_at text not null default 'top_center'::text",
+        "counter_at text not null default 'top_right'::text",
+        "counter text",
+        "calm bool not null default false",
+        "counted_from timestamptz",
+        "version int4 not null default 1",
+        "updated_at timestamptz not null default now()"
+      ],
+      "constraints": [
+        "overlay_settings_alert_at_check: CHECK ((alert_at = ANY (ARRAY['top_left'::text, 'top_center'::text, 'top_right'::text, 'bottom_left'::text, 'bottom_right'::text])))",
+        "overlay_settings_check: CHECK ((alert_at <> counter_at))",
+        "overlay_settings_counter_at_check: CHECK ((counter_at = ANY (ARRAY['top_left'::text, 'top_center'::text, 'top_right'::text, 'bottom_left'::text, 'bottom_right'::text])))",
+        "overlay_settings_counter_check: CHECK ((counter = ANY (ARRAY['stream'::text, 'today'::text, 'all_time'::text, 'signups'::text, 'off'::text])))",
+        "overlay_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "overlay_settings_pkey: PRIMARY KEY (creator_id)"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX overlay_settings_pkey ON public.overlay_settings USING btree (creator_id)"
+      ],
+      "triggers": []
+    },
     "overlay_tokens": {
       "columns": [
         "id uuid not null default uuidv7()",
         "creator_id uuid not null",
         "token_hash text not null",
         "created_at timestamptz not null default now()",
-        "revoked_at timestamptz"
+        "revoked_at timestamptz",
+        "key_version int2 not null"
       ],
       "constraints": [
         "overlay_tokens_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
+        "overlay_tokens_key_version_check: CHECK ((key_version > 0))",
         "overlay_tokens_pkey: PRIMARY KEY (id)",
         "overlay_tokens_token_hash_check: CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))",
         "overlay_tokens_token_hash_key: UNIQUE (token_hash)"
@@ -2366,7 +2394,8 @@
         "sale_events_pkey: PRIMARY KEY (creator_id, number)"
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX sale_events_pkey ON public.sale_events USING btree (creator_id, number)"
+        "CREATE UNIQUE INDEX sale_events_pkey ON public.sale_events USING btree (creator_id, number)",
+        "CREATE INDEX sale_events_sales ON public.sale_events USING btree (creator_id, created_at) WHERE ((kind = 'sale'::text) AND (NOT is_test))"
       ],
       "triggers": [
         "CREATE TRIGGER sale_events_number BEFORE INSERT ON public.sale_events FOR EACH ROW EXECUTE FUNCTION sale_events_number()"
@@ -3061,6 +3090,7 @@
     "sp_app DELETE live_status",
     "sp_app DELETE message_send_attempts",
     "sp_app DELETE oauth_identities",
+    "sp_app DELETE overlay_settings",
     "sp_app DELETE overlay_tokens",
     "sp_app DELETE payout_files",
     "sp_app DELETE payouts",
@@ -3144,6 +3174,7 @@
     "sp_app INSERT notify_signups(uncounted)",
     "sp_app INSERT oauth_identities",
     "sp_app INSERT orders",
+    "sp_app INSERT overlay_settings",
     "sp_app INSERT overlay_tokens",
     "sp_app INSERT page_takedowns(creator_id)",
     "sp_app INSERT page_takedowns(part)",
@@ -3260,6 +3291,7 @@
     "sp_app SELECT notify_signups",
     "sp_app SELECT oauth_identities",
     "sp_app SELECT orders",
+    "sp_app SELECT overlay_settings",
     "sp_app SELECT overlay_tokens",
     "sp_app SELECT page_takedowns",
     "sp_app SELECT passkey_credentials",
@@ -3439,7 +3471,8 @@
     "sp_app UPDATE orders(total_cents)",
     "sp_app UPDATE orders(unsettled_since)",
     "sp_app UPDATE orders(withdrawal_consent_at)",
-    "sp_app UPDATE overlay_tokens",
+    "sp_app UPDATE overlay_settings",
+    "sp_app UPDATE overlay_tokens(revoked_at)",
     "sp_app UPDATE page_takedowns(put_back_at)",
     "sp_app UPDATE page_takedowns(put_back_by)",
     "sp_app UPDATE passkey_credentials(last_used_at)",

@@ -8,8 +8,9 @@
     "build": "tsup",
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
+    "lint": "eslint .",
+    "test:ui": "playwright test"
   },
   "dependencies": {
     "@fastify/type-provider-typebox": "6.3.1",
@@ -19,6 +20,7 @@
     "@sp/db": "workspace:*",
     "@sp/domain": "workspace:*",
     "@sp/integrations": "workspace:*",
+    "@sp/overlay": "workspace:*",
     "ajv-formats": "^3.0.1",
     "fastify": "^5.12.8",
     "pg-boss": "12.41.0",
@@ -28,8 +30,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.63.0",
     "@sp/conformance": "workspace:*",
     "@sp/testing": "workspace:*",
+    "esbuild": "0.28.2",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15"
   }

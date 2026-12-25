@@ -18,8 +18,10 @@ against the rules below and prints the connection budget; CI runs it through its
 reaches it rather than a pnpm wrapper; `pnpm infra:check` enforces this. Each checks its settings,
 database CA and keys at start-up and exits if one is missing or malformed.
 
-People reach `web` and `api` on one origin: `/v1`, `/webhooks` and `/chat` go to `api` with their
-path kept, everything else to `web`. The session cookie is host-only (`__Host-`), so the api sees a
+People reach `web` and `api` on one origin: `/v1`, `/webhooks`, `/chat` and `/o` (the stream
+overlay) go to `api` with their path kept, everything else to `web`. No page of the web app starts
+with one of those four, since App Platform does not say whether its rule for `/o` takes `/orders` as
+well; `pnpm infra:check` enforces it. The session cookie is host-only (`__Host-`), so the api sees a
 session only this way. Staging deploys every push to `main`; production deploys only by hand (plan
 3.8).
 `PUBLIC_ORIGIN` is App Platform's `${APP_URL}`, which becomes the custom domain once it is added

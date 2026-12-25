@@ -523,3 +523,14 @@ export {
   type SupportStart,
   type SupportTopic,
 } from './support';
+export * from './overlay';
+export {
+  OVERLAY_SECRET_PATTERN,
+  overlayTicket,
+  overlayToken,
+  overlayUrl,
+  readOverlayTicket,
+  readOverlayToken,
+  type OverlayTicket,
+  type OverlayToken,
+} from './overlay-tokens';

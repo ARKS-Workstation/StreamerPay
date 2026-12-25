@@ -50,9 +50,14 @@ describe('Sentry (plan 3.8)', () => {
     expect(redactTokenUrl('https://streamerpay.example/o#abcdef0123456789')).toBe(
       'https://streamerpay.example/o[redacted]',
     );
-    expect(redactTokenUrl('https://streamerpay.example/o/events?since=4')).toBe(
-      'https://streamerpay.example/o[redacted]',
+    // Which of the overlay's addresses it was can be told, and no more than that.
+    expect(redactTokenUrl('https://streamerpay.example/o/events?since=c4')).toBe(
+      'https://streamerpay.example/o/events[redacted]',
     );
+    expect(redactTokenUrl('/o/ticket')).toBe('/o/ticket[redacted]');
+    for (const slip of ['/o/spo_abc', '/o/ticket/spo_abc', '/o/ticketspo_abc', '/o?spo_abc']) {
+      expect(redactTokenUrl(slip)).toBe('/o[redacted]');
+    }
     expect(redactTokenUrl(`https://streamerpay.example/unsubscribe?t=1.${'A'.repeat(60)}`)).toBe(
       'https://streamerpay.example/unsubscribe[redacted]',
     );

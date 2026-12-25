@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SECRET_ENV_NAMES } from '@sp/domain';
@@ -23,6 +23,9 @@ export const CONNECTION_LIMIT = 22;
 
 /** Server connections of the PgBouncer pool `apps` that web and api share (docs/infra.md). */
 export const POOL_SIZE = 10;
+
+/** What the api answers on the one origin that it shares with the web app. */
+export const API_PREFIXES = ['/v1', '/webhooks', '/chat', '/o'] as const;
 
 /** Settings that are not secret and may be written in the spec as plain values. */
 const PLAIN_SETTINGS = new Set([
@@ -270,7 +273,7 @@ export function checkSpec(raw: string, environment: Environment): string[] {
 
   const rules = spec.ingress?.rules ?? [];
   const routed = (prefix: string) => rules.find((rule) => rule.match?.path?.prefix === prefix);
-  for (const prefix of ['/v1', '/webhooks', '/chat']) {
+  for (const prefix of API_PREFIXES) {
     const rule = routed(prefix);
     if (rule?.component?.name !== 'api' || rule.component.preserve_path_prefix !== true) {
       problems.push(`${prefix} goes to api with its path kept (preserve_path_prefix: true)`);
@@ -278,6 +281,22 @@ export function checkSpec(raw: string, environment: Environment): string[] {
   }
   if (routed('/')?.component?.name !== 'web') problems.push('/ goes to web');
   return problems;
+}
+
+/**
+ * Pages of the web app that App Platform may send to the api. It routes by the start of a path, and
+ * its documentation does not say whether `/o` takes `/orders` as well, so the web app has no page
+ * that starts like an address of the api's.
+ */
+export function pagesOfTheApi(root: string): string[] {
+  const segments = (folder: string): string[] =>
+    readdirSync(join(root, folder), { withFileTypes: true }).flatMap(({ name }) =>
+      // A group such as `(public)` is not part of the address.
+      /^\(.*\)$/.test(name) ? segments(join(folder, name)) : [`/${name}`],
+    );
+  return [...segments('apps/web/app'), ...segments('apps/web/public')].filter((page) =>
+    API_PREFIXES.some((prefix) => page.startsWith(prefix)),
+  );
 }
 
 /** The connections the code opens, read from the sources, so the budget follows the code. */
@@ -338,6 +357,9 @@ export function checkRepository(root: string): string[] {
         `${file}: the connection budget is ${budget.total}, over the limit of ${CONNECTION_LIMIT}`,
       );
     }
+  }
+  for (const page of pagesOfTheApi(root)) {
+    problems.push(`apps/web: ${page} starts like an address that goes to the api`);
   }
   // Through the pool, prepared statements are off (plan 3.6).
   for (const file of ['apps/web/lib/db.ts', 'apps/api/src/main.ts']) {

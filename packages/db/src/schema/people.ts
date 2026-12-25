@@ -126,6 +126,8 @@ export const dashboardSettings = pgTable('dashboard_settings', {
   streamerSafeAuto: boolean('streamer_safe_auto').notNull().default(true),
   /** 0106: the milestones whose card they have seen. */
   milestonesShown: text('milestones_shown').array().notNull().default([]),
+  /** The zone their browser named last (0130; design 4.3). */
+  timeZone: text('time_zone'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

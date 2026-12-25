@@ -1,0 +1,23 @@
+{
+  "name": "@sp/overlay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The stream overlay that OBS shows (plan 9.7, design 8.3): one small document without a framework, and what it and the api say to each other.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./page": "./src/page.ts",
+    "./build": "./src/build.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@sp/config": "workspace:*",
+    "@sp/domain": "workspace:*",
+    "@sp/ui": "workspace:*",
+    "esbuild": "0.28.2",
+    "typebox": "1.4.8"
+  }
+}

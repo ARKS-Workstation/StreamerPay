@@ -1059,3 +1059,13 @@ export {
   type MilestoneMoney,
   type MilestoneName,
 } from './milestones';
+export {
+  OVERLAY_DEFAULTS,
+  overlayAddressToken,
+  overlayOfTicket,
+  overlayOfToken,
+  renewOverlayAddress,
+  type OverlayLayout,
+  type OverlayPass,
+  type OverlaySettings,
+} from './overlay';

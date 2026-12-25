@@ -103,6 +103,9 @@ export const ROUTE_LIMITS = {
   // this only stops a flood; and it is per address alone, because a limit per code would let
   // anybody silence a streamer's commands.
   'chat.reply': { ip: { limit: 1200, windowSeconds: 60 } },
+  // An overlay that shows its address, or its last ticket, for a new one (9.7). OBS opens one for each
+  // scene that has it, all at once.
+  'overlay.ticket': { ip: { limit: 120, windowSeconds: 60 } },
   // Console passkey ceremonies (options and verification, sign-in and registration).
   'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
   // What `release-cli` asks the console: a few requests for each build.

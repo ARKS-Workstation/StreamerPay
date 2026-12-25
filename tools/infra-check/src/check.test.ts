@@ -1,10 +1,18 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SECRET_ENV_NAMES } from '@sp/domain';
 import { describe, expect, it } from 'vitest';
 
-import { checkRepository, checkSpec, connectionBudget, CONNECTION_LIMIT } from './check';
+import {
+  API_PREFIXES,
+  checkRepository,
+  checkSpec,
+  connectionBudget,
+  CONNECTION_LIMIT,
+  pagesOfTheApi,
+} from './check';
 
 const root = join(import.meta.dirname, '..', '..', '..');
 const staging = readFileSync(join(root, 'infra/app-spec.staging.yaml'), 'utf8');
@@ -70,11 +78,26 @@ describe('the App Platform specs (plan 3.1, 3.6, 3.8)', () => {
     ).toContain('api: run_command starts the server itself (node, or exec), not through pnpm');
   });
 
-  it('send what games, services and chat bots ask for to the api (plan 3.1, 9.8)', () => {
-    for (const prefix of ['/v1', '/webhooks', '/chat']) {
+  it('send what games, services, chat bots and overlays ask for to the api (plan 3.1, 9.7, 9.8)', () => {
+    expect(API_PREFIXES).toEqual(['/v1', '/webhooks', '/chat', '/o']);
+    for (const prefix of API_PREFIXES) {
       expect(checkSpec(edited(`prefix: ${prefix}\n`, 'prefix: /elsewhere\n'), 'staging')).toContain(
         `${prefix} goes to api with its path kept (preserve_path_prefix: true)`,
       );
+    }
+  });
+
+  it('leave the web app no page where the api might answer', () => {
+    expect(pagesOfTheApi(root)).toEqual([]);
+    const copy = mkdtempSync(join(tmpdir(), 'pages-'));
+    try {
+      for (const page of ['orders', '(public)/offers', 'chatter', 'join', '(public)/games/o']) {
+        mkdirSync(join(copy, 'apps/web/app', page), { recursive: true });
+      }
+      mkdirSync(join(copy, 'apps/web/public/v1'), { recursive: true });
+      expect(pagesOfTheApi(copy).sort()).toEqual(['/chatter', '/offers', '/orders', '/v1']);
+    } finally {
+      rmSync(copy, { recursive: true });
     }
   });
 

@@ -269,7 +269,8 @@ describe('closing an account because its owner asks (M1b.44)', () => {
         ...{ ...creator, platform: 'youtube', platform_video_id: 'v1', title: 'Maya finishes it' },
         ...{ evidence: {}, platform_channel_id: tube },
       });
-      await insert('overlay_tokens', { ...creator, token_hash: 'cd'.repeat(32) });
+      await insert('overlay_tokens', { ...creator, token_hash: 'cd'.repeat(32), key_version: 1 });
+      await insert('overlay_settings', creator);
       await insert('account_sightings', {
         user_id: userId,
         kind: 'device',

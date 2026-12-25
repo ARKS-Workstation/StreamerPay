@@ -1,0 +1,16 @@
+/*
+ * The stream overlay (design 8.3): one browser source as large as the stream, transparent but for
+ * the alert and the counter. Every size is a rem, and the root's font size follows the height of the
+ * source, so that what is 16px on a 1080p stream is as large in the picture on any other. Always the
+ * dark tokens, whatever theme the streamer's dashboard has.
+ */
+html {
+  font-size: calc(100vh / 67.5);
+}
+
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}

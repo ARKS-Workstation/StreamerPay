@@ -39,6 +39,12 @@ ingress:
         path:
           prefix: /chat
     - component:
+        name: api
+        preserve_path_prefix: true
+      match:
+        path:
+          prefix: /o
+    - component:
         name: web
       match:
         path:
