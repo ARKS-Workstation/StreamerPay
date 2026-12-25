@@ -1,0 +1,92 @@
+import { creatorContent, takenOffPage, type ContentItem, type GamePicture } from '@sp/db';
+import {
+  creatorPagePath,
+  gamePath,
+  shownVideoTitle,
+  videoPageUrl,
+  type LinkHealth,
+} from '@sp/domain';
+
+import type { DashboardCreator } from './creator';
+import { dashboardGames } from './dashboard-viewer';
+import { webSql } from './db';
+import { webPublicOrigin } from './env';
+import { ownVideoPicturePath } from './own-videos';
+
+/** A stream or a video as the dashboard shows it (plan 9.4, design 7.2). */
+export interface ContentRow {
+  platform: ContentItem['platform'];
+  id: string;
+  /** Null when it has none that can be read. */
+  title: string | null;
+  /** The name of its game; null when it does not say which one it is about. */
+  game: string | null;
+  at: Date | null;
+  live: boolean;
+  link: LinkHealth;
+  /** Where to watch it. Null for a stream: on its channel it is gone once it is over. */
+  url: string | null;
+  /** Its own picture, at our address; a stream has the game's instead. */
+  picture: string | null;
+  art: GamePicture | null;
+  /**
+   * What to copy: the link that says which stream or video it was opened from (9.3), or the code
+   * where no link can be opened (10.5). Null while there is no page it could lead to.
+   */
+  copy: { what: 'link' | 'code'; value: string } | null;
+}
+
+/** What the rows of one creator have in common. */
+export interface RowsOf {
+  origin: string;
+  code: string;
+  handle: string;
+  /** The games that have a page. */
+  games: readonly { slug: string; title: string; capsule: GamePicture | null }[];
+  /** The creator's own page is there: nobody has taken it down. */
+  hasPage: boolean;
+}
+
+export function contentRow(item: ContentItem, of: RowsOf): ContentRow {
+  const { platform, id, at, live, link } = item;
+  const game = of.games.find(({ slug }) => slug === item.game?.slug);
+  const video = platform === 'youtube';
+  const path = game
+    ? gamePath(game.slug, { code: of.code, tag: id })
+    : of.hasPage
+      ? creatorPagePath(of.handle, id)
+      : null;
+  return {
+    ...{ platform, id, at, live, link },
+    title: shownVideoTitle(item.title),
+    game: item.game?.title ?? null,
+    url: video ? videoPageUrl(id) : null,
+    picture: video ? ownVideoPicturePath(id) : null,
+    art: video ? null : (game?.capsule ?? null),
+    copy:
+      link === 'code_only'
+        ? { what: 'code', value: of.code }
+        : path === null
+          ? null
+          : { what: 'link', value: `${of.origin}${path}` },
+  };
+}
+
+/** `limit` rows of the creator's content after the first `skip`, and whether there are more. */
+export async function contentRows(
+  { creatorId, code, handle }: Pick<DashboardCreator, 'creatorId' | 'code' | 'handle'>,
+  { skip = 0, limit }: { skip?: number; limit: number },
+): Promise<{ rows: ContentRow[]; more: boolean }> {
+  const sql = webSql();
+  const { items, more } = await creatorContent(sql, { creatorId, now: new Date(), skip, limit });
+  if (items.length === 0) return { rows: [], more };
+  const [games, off] = await Promise.all([dashboardGames(), takenOffPage(sql, creatorId)]);
+  const hasPage = !off.some(({ part }) => part === 'page');
+  const of: RowsOf = { origin: webPublicOrigin(), code, handle, games, hasPage };
+  return { rows: items.map((item) => contentRow(item, of)), more };
+}
+
+/** The page of the list that an address asks for, the first one unless it names another. */
+export function pageNumber(raw: string | string[] | undefined): number {
+  return typeof raw === 'string' && /^[1-9]\d{0,3}$/.test(raw) ? Number(raw) : 1;
+}

@@ -125,15 +125,23 @@ export function CopyButton({
   value,
   children,
   variant = 'secondary',
+  describedBy,
 }: {
   value: string;
   children: string;
   variant?: 'primary' | 'secondary';
+  /** The ID of what tells this button from others that say the same, such as a row's title. */
+  describedBy?: string;
 }) {
   const [copied, copy] = useCopied();
   return (
     <>
-      <Button variant={variant} icon={copied ? Check : Copy} onClick={() => void copy(value)}>
+      <Button
+        variant={variant}
+        icon={copied ? Check : Copy}
+        onClick={() => void copy(value)}
+        aria-describedby={describedBy}
+      >
         <span className={styles.swap} data-copied={copied}>
           <span>{children}</span>
           <span>Copied</span>

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CodeChip,
   CopyBlock,
+  CopyButton,
   CopyField,
   DataTable,
   maskSecret,
@@ -298,6 +299,32 @@ describe('CopyField (design 7.2, 8.1)', () => {
     expect(container.innerHTML).not.toContain('k3y5ecr3tt0k3n');
     await user.click(screen.getByRole('button', { name: 'Copy Overlay URL' }));
     expect(await clipboardText()).toBe(secret);
+  });
+});
+
+describe('CopyButton (design 7.2)', () => {
+  it('copies its value, and can say which of several rows it belongs to', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <p id="one">Night one</p>
+        <CopyButton
+          value="https://streamerpay.example/games/horror?code=MAYA&s=1"
+          describedBy="one"
+        >
+          Copy link for this video
+        </CopyButton>
+        <CopyButton value="MAYA">Copy your code</CopyButton>
+      </>,
+    );
+    const copy = screen.getByRole('button', {
+      name: /^Copy link for this video/,
+      description: 'Night one',
+    });
+    await user.click(copy);
+    expect(await clipboardText()).toBe('https://streamerpay.example/games/horror?code=MAYA&s=1');
+    const code = screen.getByRole('button', { name: /^Copy your code/ });
+    expect(code.hasAttribute('aria-describedby')).toBe(false);
   });
 });
 

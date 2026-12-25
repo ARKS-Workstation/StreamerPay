@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   afterLook,
+  linkHealth,
   linksIn,
   mayBeShort,
   type LinkLook,
@@ -166,5 +167,23 @@ describe('one look after another (plan 10.4, 10.5)', () => {
     expect(through(before, ['link'])).toMatchObject([
       { isShort: false, status: 'ok', codeInText: null },
     ]);
+  });
+});
+
+describe('what a streamer hears of a link (design 7.2)', () => {
+  const heard = (isShort: boolean, looking: boolean) =>
+    (['unknown', 'missing', 'ok', 'fixed'] as const).map((status) =>
+      linkHealth({ status, isShort, looking }),
+    );
+
+  it('is Checking until we know, and while a link that is missing is looked for again', () => {
+    expect(heard(false, false)).toEqual(['checking', 'missing', 'working', 'working']);
+    expect(heard(false, true)).toEqual(['checking', 'checking', 'working', 'working']);
+  });
+
+  it('is Code only for a Short, whatever is under it (10.5)', () => {
+    for (const looking of [true, false]) {
+      expect(new Set(heard(true, looking))).toEqual(new Set(['code_only']));
+    }
   });
 });

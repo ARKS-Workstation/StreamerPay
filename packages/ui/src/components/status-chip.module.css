@@ -31,3 +31,8 @@
   background-color: color-mix(in srgb, var(--sp-info) var(--sp-chip-tint), var(--sp-surface-1));
   color: var(--sp-info);
 }
+
+.chip[data-tone='neutral'] {
+  background-color: var(--sp-surface-3);
+  color: var(--sp-text-2);
+}

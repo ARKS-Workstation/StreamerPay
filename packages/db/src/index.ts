@@ -579,9 +579,11 @@ export {
   dropAgedChannels,
   dropAgedVideos,
   refreshChannel,
+  youTubeState,
   type AgedChannel,
   type AgedVideo,
   type ChannelFace,
+  type YouTubeState,
 } from './youtube-storage';
 export { dueLinkChecks, recordLinkLook, type DueLinkCheck } from './video-links';
 export { agreeToGameLicence } from './terms';
@@ -752,3 +754,4 @@ export {
   type EngagementWeek,
   type PostingMonth,
 } from './metrics';
+export { creatorContent, listsVideo, type ContentItem, type ContentPage } from './content';

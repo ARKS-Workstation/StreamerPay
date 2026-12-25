@@ -11,6 +11,7 @@ import {
   dropAgedChannels,
   dropAgedVideos,
   refreshChannel,
+  youTubeState,
 } from './youtube-storage';
 
 const NOW = new Date('2026-12-24T18:00:00Z');
@@ -180,6 +181,55 @@ describe('what YouTube told us', () => {
       SELECT creator_id AS creator, wanted FROM websub_subscriptions WHERE channel_id = ${old}
     `;
     expect(again).toEqual({ creator: next, wanted: true });
+  });
+
+  it('is missed on their dashboard, for thirty days or until they prove a channel again', async () => {
+    const [maya, alex, sam] = [await newCreator(), await newCreator(), await newCreator()];
+    for (const creatorId of [maya, alex]) await prove(creatorId, days(-30));
+    const left = await prove(sam, days(-1));
+    await prove(maya, days(-300), { platform: 'twitch', id: '90212' });
+    const state = (creatorId: string, now = NOW) => youTubeState(sql, { creatorId, now });
+    expect(await state(maya)).toEqual({ connected: true, dropped: false });
+    await dropAgedChannels(sql, { before: days(-29), now: NOW, limit: 10 });
+    // Whoever has us forget it needs no telling.
+    await sql.begin(async (tx) => {
+      await forgetYouTubeChannel(tx, { channelId: left, now: NOW });
+      await tx`DELETE FROM channels WHERE platform_channel_id = ${left}`;
+    });
+    for (const creatorId of [maya, alex]) {
+      expect(await state(creatorId)).toEqual({ connected: false, dropped: true });
+    }
+    expect(await state(sam)).toEqual({ connected: false, dropped: false });
+    await prove(alex, days(2));
+    expect(await state(alex, days(3))).toEqual({ connected: true, dropped: false });
+    expect(await state(maya, days(29))).toEqual({ connected: false, dropped: true });
+    expect(await state(maya, days(30))).toEqual({ connected: false, dropped: false });
+  });
+
+  it('is missed too while another one of theirs stays', async () => {
+    const creatorId = await newCreator();
+    for (const at of [days(-30), days(-3)]) await prove(creatorId, at);
+    await dropAgedChannels(sql, { before: days(-29), now: NOW, limit: 10 });
+    expect(await youTubeState(sql, { creatorId, now: NOW })).toEqual({
+      ...{ connected: true, dropped: true },
+    });
+  });
+
+  it('stays when a sign-in proves it just as it was to go, and neither locks the other up', async () => {
+    const creatorId = await newCreator();
+    const channelId = await prove(creatorId, days(-30));
+    let dropping: Promise<number> | undefined;
+    await sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM creators WHERE id = ${creatorId} FOR UPDATE`;
+      dropping = dropAgedChannels(sql, { before: days(-29), now: NOW, limit: 10 });
+      await someoneWaits(db.sql);
+      const channel = { platform: 'youtube', platformChannelId: channelId } as const;
+      const face = { displayName: 'MossyRook', name: 'mossyrook' };
+      await proveChannel(tx, creatorId, { ...channel, ...face }, 'oauth', NOW);
+    });
+    expect(await dropping).toBe(0);
+    expect(await count('channels')).toBe(1);
+    expect(await youTubeState(sql, { creatorId, now: NOW })).toMatchObject({ dropped: false });
   });
 
   it('goes a few at a time, the oldest first', async () => {

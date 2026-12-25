@@ -77,32 +77,60 @@ export async function agedVideos(sql: postgres.Sql, before: Date): Promise<AgedV
 
 /**
  * Deletes the channels that YouTube last told us of before `before`, with all that watching them
- * had stored: `limit` at most. Their streamers keep their account, code and money, and can prove a
- * channel again. Says how many there were.
+ * had stored: `limit` at most. Their streamers keep their account, code and money, hear of it on
+ * their dashboard (`youTubeState`), and can prove a channel again. Says how many there were.
  */
 export async function dropAgedChannels(
   sql: postgres.Sql,
   { before, now, limit }: { before: Date; now: Date; limit: number },
 ): Promise<number> {
-  const aged = await sql<{ id: string; channelId: string }[]>`
-    SELECT id, platform_channel_id AS "channelId" FROM channels
+  const aged = await sql<{ id: string; creatorId: string; channelId: string }[]>`
+    SELECT id, creator_id AS "creatorId", platform_channel_id AS "channelId" FROM channels
     WHERE platform = 'youtube' AND ${sql.unsafe(TOLD)} < ${before}
     ORDER BY ${sql.unsafe(TOLD)}, id
     LIMIT ${limit}
   `;
   let dropped = 0;
-  for (const { id, channelId } of aged) {
+  for (const { id, creatorId, channelId } of aged) {
     await sql.begin(async (tx) => {
+      // The streamer before their channel, as a sign-in takes them.
+      await tx`SELECT 1 FROM creators WHERE id = ${creatorId} FOR NO KEY UPDATE`;
       // It may have been refreshed, or proved again, since the look.
       const gone = await tx`
         DELETE FROM channels WHERE id = ${id} AND ${tx.unsafe(TOLD)} < ${before}
       `;
       if (gone.count === 0) return;
       await forgetYouTubeChannel(tx, { channelId, now });
+      await tx`UPDATE creators SET youtube_dropped_at = ${now} WHERE id = ${creatorId}`;
       dropped += 1;
     });
   }
   return dropped;
+}
+
+/** How long their dashboard says that it was dropped, unless they prove one again sooner. */
+const DROPPED_NOTE_DAYS = 30;
+
+/** How a streamer stands with YouTube, for their dashboard. */
+export interface YouTubeState {
+  /** They have a channel there that we know is theirs. */
+  connected: boolean;
+  /** We dropped one lately (`dropAgedChannels`), and they have proved none since. */
+  dropped: boolean;
+}
+
+export async function youTubeState(
+  sql: postgres.Sql,
+  { creatorId, now }: { creatorId: string; now: Date },
+): Promise<YouTubeState> {
+  const noted = new Date(now.getTime() - DROPPED_NOTE_DAYS * 86_400_000);
+  const [row] = await sql<YouTubeState[]>`
+    SELECT EXISTS (SELECT 1 FROM channels ch
+                   WHERE ch.creator_id = c.id AND ch.platform = 'youtube') AS connected,
+           coalesce(c.youtube_dropped_at > ${noted}, false) AS dropped
+    FROM creators c WHERE c.id = ${creatorId}
+  `;
+  return row ?? { connected: false, dropped: false };
 }
 
 /** Deletes videos that YouTube last told us of before `before`, `limit` at most; says how many. */

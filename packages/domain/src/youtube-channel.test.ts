@@ -5,6 +5,7 @@ import {
   descriptionHasCode,
   newDescriptionCode,
   readChannelLink,
+  readVideoLink,
 } from './youtube-channel';
 
 const ID = 'UC_x5XG1OV2P6uZZ5FSM9Ttw';
@@ -54,6 +55,50 @@ describe('a pasted YouTube channel link (plan 9.1, design 7.3)', () => {
     `https://www.youtube.com/@${'a'.repeat(600)}`,
   ])('refuses %j', (pasted) => {
     expect(readChannelLink(pasted)).toBeNull();
+  });
+});
+
+describe('a pasted link to a video (plan 10.2)', () => {
+  const VIDEO = 'dQw4w9WgX_-';
+
+  it.each([
+    `https://www.youtube.com/watch?v=${VIDEO}`,
+    `https://www.youtube.com/watch?app=desktop&v=${VIDEO}&t=42s`,
+    `m.youtube.com/watch?v=${VIDEO}#comments`,
+    `https://music.youtube.com/watch?v=${VIDEO}`,
+    `http://youtube.com/watch/?v=${VIDEO}`,
+    `https://youtu.be/${VIDEO}?si=AbCdEf`,
+    `youtu.be/${VIDEO}`,
+    `https://www.youtube.com/shorts/${VIDEO}?feature=share`,
+    `https://youtube.com/live/${VIDEO}`,
+    `https://www.youtube.com/embed/${VIDEO}`,
+    `https://studio.youtube.com/video/${VIDEO}/edit`,
+    `  ${VIDEO}  `,
+  ])('reads %s', (pasted) => {
+    expect(readVideoLink(pasted)).toBe(VIDEO);
+  });
+
+  it.each([
+    '',
+    'my new video',
+    'https://www.youtube.com/@maya',
+    'https://www.youtube.com/watch',
+    'https://www.youtube.com/watch?v=tooshort',
+    `https://www.youtube.com/watch?v=${VIDEO}a`,
+    `https://www.youtube.com/watch?list=${VIDEO}`,
+    `https://www.youtube.com/playlist/${VIDEO}`,
+    `https://studio.youtube.com/channel/${VIDEO}`,
+    `https://youtu.be.evil.example/${VIDEO}`,
+    `https://evil.example/watch?v=${VIDEO}`,
+    `https://youtube.com@evil.example/watch?v=${VIDEO}`,
+    `https://youtube.com.evil.example/watch?v=${VIDEO}`,
+    `https://notyoutube.com/watch?v=${VIDEO}`,
+    `ftp://www.youtube.com/watch?v=${VIDEO}`,
+    `javascript:alert(1)//youtu.be/${VIDEO}`,
+    `see youtu.be/${VIDEO}`,
+    `https://youtu.be/${VIDEO}?x=${'a'.repeat(600)}`,
+  ])('refuses %j', (pasted) => {
+    expect(readVideoLink(pasted)).toBeNull();
   });
 });
 

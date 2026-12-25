@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Gamepad2 } from 'lucide-react';
+import { Gamepad2, Info } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   Avatar,
   Banner,
   Button,
+  ChannelMark,
   EmptyState,
   Keycap,
   LiveIndicator,
   Skeleton,
+  StatusChip,
   Wordmark,
 } from './index';
 
@@ -111,6 +113,29 @@ describe('Skeleton, empty state, keycap and LIVE (design 7.2)', () => {
     render(<LiveIndicator />);
     expect(screen.getByText('LIVE')).toBeTruthy();
     expect(document.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  });
+});
+
+describe('What a content row says beside its title (design 7.2)', () => {
+  it('names the platform of its mark, and draws it in the colour of the text around it', () => {
+    render(
+      <>
+        <ChannelMark platform="twitch" />
+        <ChannelMark platform="youtube" size={20} />
+      </>,
+    );
+    const youtube = screen.getByRole('img', { name: 'YouTube' });
+    expect(youtube.getAttribute('width')).toBe('20');
+    for (const mark of [screen.getByRole('img', { name: 'Twitch' }), youtube]) {
+      expect(mark.querySelector('path')?.getAttribute('fill')).toBe('currentColor');
+    }
+  });
+
+  it('has a chip in quiet colours for what is neither good nor bad, with its word', () => {
+    render(<StatusChip tone="neutral" label="Code only" icon={Info} />);
+    const chip = screen.getByText('Code only').closest('[data-status-chip]');
+    expect(chip?.getAttribute('data-tone')).toBe('neutral');
+    expect(chip?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 });
 

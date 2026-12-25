@@ -151,6 +151,7 @@ export {
   descriptionHasCode,
   newDescriptionCode,
   readChannelLink,
+  readVideoLink,
   type YouTubeChannelRef,
 } from './youtube-channel';
 export { channelAvatarUrl } from './avatars';
@@ -324,8 +325,10 @@ export {
 export { givesCode } from './stream-match';
 export {
   afterLook,
+  linkHealth,
   linksIn,
   mayBeShort,
+  type LinkHealth,
   type LinkLook,
   type LinkStatus,
   type VideoLinks,

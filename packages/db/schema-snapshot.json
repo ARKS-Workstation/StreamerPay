@@ -420,7 +420,8 @@
         "activated_at timestamptz",
         "paused_until timestamptz",
         "first_payout_at timestamptz",
-        "created_at timestamptz not null default now()"
+        "created_at timestamptz not null default now()",
+        "youtube_dropped_at timestamptz"
       ],
       "constraints": [
         "creators_handle_check: CHECK ((handle ~ '^[a-z0-9_]{3,20}$'::text))",
@@ -2879,6 +2880,7 @@
     "sp_app UPDATE creators(paused_until)",
     "sp_app UPDATE creators(status)",
     "sp_app UPDATE creators(tier)",
+    "sp_app UPDATE creators(youtube_dropped_at)",
     "sp_app UPDATE dashboard_settings",
     "sp_app UPDATE device_codes",
     "sp_app UPDATE devices",

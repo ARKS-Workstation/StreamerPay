@@ -77,6 +77,8 @@ export const creators = pgTable('creators', {
   activatedAt: timestamp('activated_at', { withTimezone: true }),
   pausedUntil: timestamp('paused_until', { withTimezone: true }),
   firstPayoutAt: timestamp('first_payout_at', { withTimezone: true }),
+  /** When we deleted their YouTube channel, since YouTube had told us nothing of it (0092). */
+  youtubeDroppedAt: timestamp('youtube_dropped_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 

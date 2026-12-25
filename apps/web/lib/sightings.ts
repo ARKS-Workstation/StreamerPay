@@ -52,6 +52,8 @@ export async function noteSighting(
   const { headers } = request;
   const cookies = headers.get('cookie');
   if (request.method !== 'GET' || !isDashboard(request.nextUrl.pathname)) return null;
+  // The pictures on a page come from the same place, and are no visit of their own.
+  if (headers.get('sec-fetch-dest') === 'image') return null;
   if (isPrefetch(headers) || !readSessionCookie(cookies)) return null;
   const lost = (error: unknown): null => {
     requestLogger(headers, logger).error(

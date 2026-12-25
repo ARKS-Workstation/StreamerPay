@@ -228,6 +228,14 @@ Migration `0091_missing_links` (plan 10.4). `streams.link_status_at` and `videos
 - **An uncertain match has no card** (10.4, step 6). Of a stream it takes its category, or the code with a game by its name; of a video a title that names the game, or its streamer's word (`registerVideo`). `link_status` is `missing` all the same.
 - **A card is up for 14 days** at the most, and not while its streamer is suspended.
 
+### What the dashboard lists
+
+`creatorContent` (`packages/db/src/content.ts`, plan 9.4) reads a streamer's `streams` and `videos` for the Content page and Home: what is on now, then the newest first. It has every row, also one whose match is uncertain, since nobody but the streamer sees it.
+
+- **What it says of a link** (`linkHealth` in `@sp/domain`): "Working" for `ok` and `fixed`; "Missing" for `missing`; "Checking" while nobody can say yet, and while a video whose link was missing is due to be looked at again (`links_due_at`); "Code only" for a Short.
+- **The link to copy** has the stream's or the video's own ID as its tag (`s=`, 9.3), so its visits can be told from any other's.
+- **A video that names none of our games** is added by its streamer on the Content page (`POST /dashboard/content/add`, `registerVideo`), who says which game it is about: YouTube is asked once, for one unit, and it must be public and on a channel of theirs that we watch. A video that is refused leaves no row, and no log line says which it was.
+
 ### When invites unlock
 
 `creators.invite_unlocked_at` (plan 12.2, T49, P27) says since when a streamer can invite others: from the moment a viewer opened their link, or a verified command was used in their chat, while they were live, whatever they were playing. A streamer with a YouTube channel need not be live: their first viewer is enough, or the first confirmed notify-me sign-up that counts for them. Invites stay unlocked from then on, and nothing is kept of why.
@@ -265,7 +273,7 @@ Migration `0059_channel_tiers` (plan 9.2, P14). Everyone signs up as `limited`, 
 - **Crash reports** are deleted 90 days after they came (`dropCrashReports`). Their logs go as fast by the rule of their bucket (docs/infra.md).
 - **What YouTube told us** is refreshed or deleted within 30 days (10.2; policy 15.6). `channels.refreshed_at` (`verified_at` until the first refresh) and `videos.refreshed_at` say when it last told us.
   - **`youtube-refresh`** (worker, hourly) asks again about what is 20 days old: fifty channels or videos cost one unit. A video it does not show loses its row. A channel it does not show stays until its time is over, since one that was taken down by mistake is often back within days.
-  - **At 28 days** the `retention` job deletes what is left, two days early because a run may fail: a channel with its videos, streams and live status, and the hub is asked to stop (`forgetYouTubeChannel`). The account, its code and its money stay, and the streamer can prove a channel again.
+  - **At 28 days** the `retention` job deletes what is left, two days early because a run may fail: a channel with its videos, streams and live status, and the hub is asked to stop (`forgetYouTubeChannel`). The account, its code and its money stay, and the streamer can prove a channel again. `creators.youtube_dropped_at` (migration `0092_youtube_dropped`) says when it was, and nothing about the channel: for 30 days, or until they prove one, their dashboard tells them (`youTubeState`).
   - When YouTube does not answer, nothing fails: each hour is another try. Once something it did not answer about is 25 days old, the founders get the alert `youtube_refresh`, which is over when nothing is.
 - **What the application may not delete** goes through functions of the database (`0101_forgetting`, called by `packages/db/src/forgetting.ts`), which hold to the periods in `retention_days()`. A test compares those with `RETENTION_DAYS`. A function lets one day through, since the worker's clock need not be the database's.
   - A **lead** goes 365 days after our last email to them (`lead_last_written`: sent, waiting, or in a wave that was not cancelled; the import for somebody we never wrote to), with every email they got. One whose reply still waits for something from us stays until they have it. What they did (`funnel_events`) stays under a number that is nobody's any more.

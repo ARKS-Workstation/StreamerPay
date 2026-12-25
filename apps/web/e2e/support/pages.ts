@@ -19,7 +19,7 @@ import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../../lib/creator-terms';
 import { askedLink, stopMail, tellWith } from './account-news';
-import { addStream, addVideo } from './content';
+import { addStream, addVideo, connectYouTube } from './content';
 import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
@@ -182,6 +182,14 @@ export const PAGES: readonly PageState[] = [
   },
   { name: 'dashboard-money', path: '/dashboard/money', creator: 'agreed' },
   { name: 'dashboard-content', path: '/dashboard/content', creator: 'agreed' },
+  // Every kind of row (9.4), and the way to add a video.
+  { name: 'dashboard-content-list', path: '/dashboard/content', creator: 'content' },
+  {
+    name: 'dashboard-youtube-dropped',
+    path: '/dashboard',
+    creator: 'dropped',
+    only: '[data-youtube-dropped]',
+  },
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
   { name: 'dashboard-invite-open', path: '/dashboard/invite', creator: 'invites' },
@@ -306,7 +314,8 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
  * Whether a creator has agreed to the Creator Terms: not yet, to an old version, to this one. The
  * rest have agreed: one is live, something of the next one's page was taken down, one has read what
  * we told them, one has a notice to read and an address that our emails do not reach, the invites
- * of one are unlocked (T49), and the last one's link is missing on two videos and a stream.
+ * of one are unlocked (T49), one's link is missing on two videos and a stream, one has streams and
+ * videos of every kind, and we dropped the YouTube channel of the last one.
  */
 const AGREED = [
   'new',
@@ -318,6 +327,8 @@ const AGREED = [
   'stopped',
   'invites',
   'missing links',
+  'content',
+  'dropped',
 ] as const;
 type Agreed = (typeof AGREED)[number];
 
@@ -333,6 +344,8 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     stopped: { name: 'mayastopped', twitchId: '900000007' },
     invites: { name: 'mayainvites', twitchId: '900000010' },
     'missing links': { name: 'mayaforgets', twitchId: '900000011' },
+    content: { name: 'mayastreams', twitchId: '900000012' },
+    dropped: { name: 'mayareturns', twitchId: '900000013' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -385,6 +398,10 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     await addVideo(sql, { ...content, id: 'n1ghtSh1ftB', title: long, hoursAgo: 2 });
     await addStream(sql, { ...content, id: '41728360552', title: 'Blind run, lights off' });
   }
+  if (agreed === 'content') await everyKind(sql, creator?.id ?? '');
+  if (agreed === 'dropped') {
+    await sql`UPDATE creators SET youtube_dropped_at = ${now} WHERE id = ${creator?.id ?? ''}`;
+  }
   return userId;
 }
 
@@ -413,6 +430,25 @@ async function cameThroughInvite(): Promise<string> {
   });
   await unlockInvites({ creatorId });
   return (await signsIn('leoplays', 'LeoPlays', '900000009', creatorId)).userId;
+}
+
+/** A stream and a video of every kind that the Content page tells apart, on days that stay. */
+async function everyKind(sql: Sql, creatorId: string): Promise<void> {
+  await connectYouTube(sql, creatorId);
+  const on = (day: string) => ({ creatorId, at: new Date(`${day}T18:00:00Z`) });
+  const long = `Night one ${'with the lights off '.repeat(6)}(no commentary)`;
+  const live = { title: 'Blind run, lights off', link: 'unknown', live: true } as const;
+  await addStream(sql, { ...on('2025-09-14'), ...live, id: '41728360561' });
+  const title = 'NIGHT SHIFT: the attic, all endings';
+  await addVideo(sql, { ...on('2025-09-12'), id: 'n1ghtSh1ftC', title, link: 'missing' });
+  await addVideo(sql, { ...on('2025-09-10'), id: 'n1ghtSh1ftD', title: long, link: 'ok' });
+  const short = { title: 'The door at 0:12', link: 'unknown', short: true } as const;
+  await addVideo(sql, { ...on('2025-09-08'), ...short, id: 'n1ghtSh1ftE' });
+  const quiet = { title: null, link: 'missing', game: 'cozy' } as const;
+  await addStream(sql, { ...on('2025-09-05'), ...quiet, id: '41728360562' });
+  // Its picture is gone, and it does not say which of our games it is about.
+  const list = { title: 'Six hours of driving', link: 'unknown', game: null } as const;
+  await addVideo(sql, { ...on('2025-09-01'), ...list, id: 'goneSh1ftFG' });
 }
 
 /**

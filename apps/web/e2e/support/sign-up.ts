@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 
 import { e2eState } from './db';
-import type { MockChannel } from './mock-youtube';
+import type { MockChannel, MockVideo } from './mock-youtube';
 
 /** Signing up in the browser, against the local stand-ins for Twitch, Google and YouTube. */
 
@@ -85,6 +85,15 @@ export async function onYouTube(channel: MockChannel): Promise<void> {
   const response = await fetch(`${e2eState().youtubeOrigin}/__mock/channel`, {
     method: 'POST',
     body: new URLSearchParams({ ...channel }),
+  });
+  expect(response.status).toBe(200);
+}
+
+/** Puts a video there. */
+export async function videoOnYouTube(video: MockVideo): Promise<void> {
+  const response = await fetch(`${e2eState().youtubeOrigin}/__mock/video`, {
+    method: 'POST',
+    body: new URLSearchParams({ ...video }),
   });
   expect(response.status).toBe(200);
 }

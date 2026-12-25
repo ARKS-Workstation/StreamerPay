@@ -10,6 +10,9 @@ import { json, readForm, serve, type MockServer } from './mock-http';
  * the same way, as a creator would in YouTube Studio. The handle `quota` answers that the day's
  * quota is spent.
  *
+ * `videos.list` (M1b.41) answers for the videos a check published with `POST /__mock/video`, as
+ * YouTube does: the ones it does not show are simply not in the list.
+ *
  * It plays `i.ytimg.com` as well (M1b.42): any video has a picture, unless its ID starts with
  * `gone`.
  */
@@ -22,6 +25,13 @@ export interface MockChannel {
   /** Without its `@`; empty for none. */
   handle: string;
   description: string;
+}
+
+export interface MockVideo {
+  id: string;
+  channelId: string;
+  title: string;
+  privacy: 'public' | 'unlisted';
 }
 
 type Colour = readonly [red: number, green: number, blue: number];
@@ -79,15 +89,38 @@ function videoPicture(id: string): Buffer {
 
 export function startMockYouTube(port: number): Promise<MockServer> {
   const channels = new Map<string, MockChannel>();
+  const videos = new Map<string, MockVideo>();
   const origin = `http://localhost:${port}`;
 
   return serve(port, async (request, response, url) => {
+    const query = url.searchParams;
+    const asked = request.method === 'GET' && url.pathname.startsWith('/youtube/v3/');
+    if (asked && (request.headers['x-goog-api-key'] !== MOCK_YOUTUBE_KEY || query.has('key'))) {
+      json(response, 403, { error: { code: 403, errors: [{ reason: 'forbidden' }] } });
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/youtube/v3/videos') {
+      const items = (query.get('id') ?? '').split(',').flatMap((id) => {
+        const video = videos.get(id);
+        if (!video) return [];
+        const { channelId, title, privacy } = video;
+        return [
+          {
+            id,
+            snippet: {
+              ...{ channelId, title, description: '', liveBroadcastContent: 'none' },
+              publishedAt: new Date(Date.now() - 3_600_000).toISOString(),
+            },
+            contentDetails: { duration: 'PT12M4S' },
+            status: { privacyStatus: privacy },
+            player: { embedWidth: '720', embedHeight: '405' },
+          },
+        ];
+      });
+      json(response, 200, { kind: 'youtube#videoListResponse', items });
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/youtube/v3/channels') {
-      const query = url.searchParams;
-      if (request.headers['x-goog-api-key'] !== MOCK_YOUTUBE_KEY || query.has('key')) {
-        json(response, 403, { error: { code: 403, errors: [{ reason: 'forbidden' }] } });
-        return;
-      }
       const handle = query.get('forHandle')?.replace(/^@/, '').toLowerCase();
       if (handle === 'quota') {
         json(response, 403, { error: { code: 403, errors: [{ reason: 'quotaExceeded' }] } });
@@ -138,6 +171,18 @@ export function startMockYouTube(port: number): Promise<MockServer> {
         title: form.get('title') ?? '',
         handle: form.get('handle') ?? '',
         description: form.get('description') ?? '',
+      });
+      json(response, 200, { ok: true });
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/__mock/video') {
+      const form = await readForm(request);
+      const id = form.get('id') ?? '';
+      videos.set(id, {
+        id,
+        channelId: form.get('channelId') ?? '',
+        title: form.get('title') ?? '',
+        privacy: form.get('privacy') === 'unlisted' ? 'unlisted' : 'public',
       });
       json(response, 200, { ok: true });
     }

@@ -71,6 +71,11 @@ export const ROUTE_LIMITS = {
     ip: { limit: 30, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 3600 },
   },
+  // A video a streamer registers (10.2): one unit of YouTube quota each.
+  'video.register': {
+    ip: { limit: 60, windowSeconds: 3600 },
+    account: { limit: 30, windowSeconds: 3600 },
+  },
   'checkout.create': {
     ip: { limit: 20, windowSeconds: 3600 },
     account: { limit: 10, windowSeconds: 3600 },

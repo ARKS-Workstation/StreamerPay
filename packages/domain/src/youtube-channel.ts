@@ -81,6 +81,39 @@ export function readChannelLink(pasted: string): YouTubeChannelRef | null {
   return NOT_CHANNELS.has(head.toLowerCase()) ? null : named(head, 'handle');
 }
 
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
+/** What stands before a video's ID in the path of its address: `/shorts/<id>`. */
+const BEFORE_VIDEO = new Set(['shorts', 'live', 'embed', 'v']);
+
+/**
+ * The ID of the video a pasted link names (plan 10.2): its page, its short link, a Short, a live
+ * stream or its page in YouTube Studio, with or without `https://`; or just the ID. Null for
+ * anything else, a channel's link included. Nothing here is fetched.
+ */
+export function readVideoLink(pasted: string): string | null {
+  const text = pasted.trim();
+  if (text === '' || text.length > 500 || /\s/.test(text)) return null;
+  if (VIDEO_ID.test(text)) return text;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const [head = '', next = ''] = url.pathname.split('/').filter(Boolean);
+  const named = (): string | null => {
+    if (url.hostname === 'youtu.be') return head;
+    if (url.hostname === 'studio.youtube.com') return head === 'video' ? next : null;
+    if (!/^(?:(?:www|m|music)\.)?youtube\.com$/.test(url.hostname)) return null;
+    if (head === 'watch') return url.searchParams.get('v');
+    return BEFORE_VIDEO.has(head) ? next : null;
+  };
+  const id = named();
+  return id !== null && VIDEO_ID.test(id) ? id : null;
+}
+
 /** Letters and digits nobody confuses on a screen: no I, L, O, U, 0 or 1. */
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 

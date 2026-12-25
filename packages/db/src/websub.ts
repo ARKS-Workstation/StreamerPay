@@ -14,7 +14,8 @@ type Sql = postgres.Sql | postgres.TransactionSql;
 /**
  * Puts a streamer's YouTube channel on the list, in the transaction that proves it is theirs.
  * Proving it again changes nothing, and after they had left (`forgetYouTubeChannel`) it starts
- * again. An ID YouTube would not know is passed over, since nothing here may stop a sign-up.
+ * again. An ID YouTube would not know is passed over, since nothing here may stop a sign-up. Their
+ * dashboard no longer says that a channel of theirs was dropped (`youTubeState`).
  */
 export async function watchYouTubeChannel(
   tx: postgres.TransactionSql,
@@ -32,6 +33,10 @@ export async function watchYouTubeChannel(
           waiting_since = EXCLUDED.waiting_since, next_attempt_at = EXCLUDED.next_attempt_at,
           polled_at = NULL, next_poll_at = EXCLUDED.next_poll_at
       WHERE NOT s.wanted OR s.creator_id <> EXCLUDED.creator_id
+  `;
+  await tx`
+    UPDATE creators SET youtube_dropped_at = NULL
+    WHERE id = ${channel.creatorId} AND youtube_dropped_at IS NOT NULL
   `;
 }
 

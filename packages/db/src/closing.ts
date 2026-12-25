@@ -27,7 +27,7 @@ export async function closeCreator(
   { creatorId, cause, now }: { creatorId: string; cause: ClosingCause; now: Date },
 ): Promise<void> {
   const closed = await tx`
-    UPDATE creators SET status = 'closed', paused_until = NULL
+    UPDATE creators SET status = 'closed', paused_until = NULL, youtube_dropped_at = NULL
     WHERE id = ${creatorId} AND status <> 'closed'
   `;
   if (closed.count === 1) {

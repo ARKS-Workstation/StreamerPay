@@ -1,8 +1,12 @@
 /**
- * The brand marks we show: the sign-in buttons' Twitch and Google marks (design 5.5, 7.2) and the
- * Windows and Apple marks that say where a game runs (design 7.2 Game card). Never redrawn,
- * recoloured only as each brand's rules allow. Source in README.md.
+ * The brand marks we show: the sign-in buttons' Twitch and Google marks (design 5.5, 7.2), the
+ * Windows and Apple marks that say where a game runs (design 7.2 Game card), and Twitch's and
+ * YouTube's beside a stream or a video (Content row). Never redrawn, recoloured only as each
+ * brand's rules allow. Source in README.md.
  */
+
+const TWITCH_GLITCH =
+  'M17.458 0L0 46.556v186.201h63.983v34.934h34.931l34.898-34.934h52.36L256 162.954V0zm23.259 23.263H232.73v128.029l-40.739 40.741H128L93.113 226.92v-34.886H40.717zm64.008 116.405H128V69.844h-23.275zm63.997 0h23.27V69.844h-23.27z';
 
 /** Twitch's Glitch, drawn in white (currentColor) as Twitch shows it on its purple. */
 export function TwitchGlyph({ size = 20 }: { size?: number }) {
@@ -14,10 +18,7 @@ export function TwitchGlyph({ size = 20 }: { size?: number }) {
       aria-hidden="true"
       focusable="false"
     >
-      <path
-        fill="currentColor"
-        d="M17.458 0L0 46.556v186.201h63.983v34.934h34.931l34.898-34.934h52.36L256 162.954V0zm23.259 23.263H232.73v128.029l-40.739 40.741H128L93.113 226.92v-34.886H40.717zm64.008 116.405H128V69.844h-23.275zm63.997 0h23.27V69.844h-23.27z"
-      />
+      <path fill="currentColor" d={TWITCH_GLITCH} />
     </svg>
   );
 }
@@ -85,6 +86,42 @@ export function PlatformMark({ platform, size = 16 }: { platform: GamePlatform; 
         fill="currentColor"
         d="M213.803 167.03c.442 47.58 41.74 63.413 42.197 63.615c-.35 1.116-6.599 22.563-21.757 44.716c-13.104 19.153-26.705 38.235-48.13 38.63c-21.05.388-27.82-12.483-51.888-12.483c-24.061 0-31.582 12.088-51.51 12.871c-20.68.783-36.428-20.71-49.64-39.793c-27-39.033-47.633-110.3-19.928-158.406c13.763-23.89 38.36-39.017 65.056-39.405c20.307-.387 39.475 13.662 51.889 13.662c12.406 0 35.699-16.895 60.186-14.414c10.25.427 39.026 4.14 57.503 31.186c-1.49.923-34.335 20.044-33.978 59.822M174.24 50.199c10.98-13.29 18.369-31.79 16.353-50.199c-15.826.636-34.962 10.546-46.314 23.828c-10.173 11.763-19.082 30.589-16.678 48.633c17.64 1.365 35.66-8.964 46.64-22.262"
       />
+    </svg>
+  );
+}
+
+/** The platforms a streamer's channel can be on. */
+export type ChannelPlatform = 'twitch' | 'youtube';
+
+/** YouTube's icon: the screen, and the triangle that is cut out of it. */
+const YOUTUBE_ICON =
+  'M250.346 28.075A32.18 32.18 0 0 0 227.69 5.418C207.824 0 127.87 0 127.87 0S47.912.164 28.046 5.582A32.18 32.18 0 0 0 5.39 28.24c-6.009 35.298-8.34 89.084.165 122.97a32.18 32.18 0 0 0 22.656 22.657c19.866 5.418 99.822 5.418 99.822 5.418s79.955 0 99.82-5.418a32.18 32.18 0 0 0 22.657-22.657c6.338-35.348 8.291-89.1-.164-123.134' +
+  'M102.421 128.06l66.328-38.418l-66.328-38.418z';
+
+/**
+ * Where a stream or a video is (design 7.2 Content row), in one colour (currentColor) like the
+ * marks above. Named for screen readers: "Twitch", "YouTube".
+ */
+export function ChannelMark({ platform, size = 16 }: { platform: ChannelPlatform; size?: number }) {
+  return platform === 'twitch' ? (
+    <svg
+      width={size}
+      height={(size * 268) / 256}
+      viewBox="0 0 256 268"
+      role="img"
+      aria-label="Twitch"
+    >
+      <path fill="currentColor" d={TWITCH_GLITCH} />
+    </svg>
+  ) : (
+    <svg
+      width={size}
+      height={(size * 180) / 256}
+      viewBox="0 0 256 180"
+      role="img"
+      aria-label="YouTube"
+    >
+      <path fill="currentColor" fillRule="evenodd" d={YOUTUBE_ICON} />
     </svg>
   );
 }

@@ -59,6 +59,23 @@ export function mayBeShort(
 /** `videos.link_status`. `fixed` is a link that works after one was missing (plan 10.4). */
 export type LinkStatus = 'unknown' | 'ok' | 'missing' | 'fixed';
 
+/** What a streamer hears of the link on a stream or a video of theirs (design 7.2 Content row). */
+export type LinkHealth = 'working' | 'missing' | 'checking' | 'code_only';
+
+/**
+ * `looking` says that its description is due to be looked at again. A link that has worked works
+ * until a look says otherwise; on a Short none does, so its code has to (10.5).
+ */
+export function linkHealth(link: {
+  status: LinkStatus;
+  isShort: boolean;
+  looking: boolean;
+}): LinkHealth {
+  if (link.isShort) return 'code_only';
+  if (link.status === 'ok' || link.status === 'fixed') return 'working';
+  return link.status === 'missing' && !link.looking ? 'missing' : 'checking';
+}
+
 /** What we know of the links under a video. */
 export interface VideoLinks {
   isShort: boolean;

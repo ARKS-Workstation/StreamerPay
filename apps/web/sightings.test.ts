@@ -182,6 +182,11 @@ describe('dashboard sightings (plan 13)', () => {
       expect(cookies.join(), path).not.toContain(DEVICE_COOKIE_NAME);
     }
     await open('/dashboard', maya, { headers: { 'sec-purpose': 'prefetch' } });
+    // The pictures of the Content page come from under the same address.
+    const picture = await open('/dashboard/content/videos/dQw4w9WgXcQ', maya, {
+      headers: { 'sec-fetch-dest': 'image' },
+    });
+    expect(picture.cookies).toEqual([]);
     await open('/dashboard', maya, { method: 'HEAD' });
     await open('/dashboard', maya, {
       method: 'POST',

@@ -109,6 +109,7 @@ describe('emptying accounts that came to nothing (M1b.47)', () => {
       `;
       await db.sql`INSERT INTO email_harm VALUES ('mail-1', 'complaint', ${ago(1)})`;
       await db.sql`INSERT INTO dashboard_settings (creator_id) VALUES (${creatorId})`;
+      await db.sql`UPDATE creators SET youtube_dropped_at = ${ago(1)} WHERE id = ${creatorId}`;
       await db.sql`
         INSERT INTO overlay_tokens (creator_id, token_hash) VALUES (${creatorId}, ${'ef'.repeat(32)})
       `;
@@ -124,10 +125,11 @@ describe('emptying accounts that came to nothing (M1b.47)', () => {
         expect((await account(other.creatorId))?.gone, other.person.email).toBe(false);
       }
       const [kept] = await db.sql`
-        SELECT c.handle, cc.code FROM creators c JOIN creator_codes cc ON cc.creator_id = c.id
+        SELECT c.handle, c.youtube_dropped_at, cc.code
+        FROM creators c JOIN creator_codes cc ON cc.creator_id = c.id
         WHERE c.id = ${creatorId}
       `;
-      expect(kept).toEqual({ handle: 'stopped', code });
+      expect(kept).toEqual({ handle: 'stopped', youtube_dropped_at: null, code });
       // Twitch is still to be told. The worker ends what nobody wants, and then the rows go.
       expect(await holding([...words.slice(0, 3), words[4] ?? ''])).toEqual([
         'eventsub_subscriptions',
