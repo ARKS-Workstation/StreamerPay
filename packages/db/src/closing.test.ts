@@ -58,7 +58,7 @@ describe('emptying accounts that came to nothing (M1b.47)', () => {
         ...{ platform: 'twitch', platformChannelId: id, displayName: `${name} live`, name },
         avatarUrl: 'https://static-cdn.jtvnw.net/user-default-pictures/face.png',
       },
-      ...{ lead: null, signupsOpen: true, now, ...more },
+      ...{ lead: null, inviterId: null, signupsOpen: true, now, ...more },
     };
   };
   /** Somebody who signed in on that day; the account is as old as that. */

@@ -1,7 +1,7 @@
 import type { StripeEnvironment } from '@sp/config';
 import type { Alerter } from '@sp/db';
 import type { Logger } from '@sp/domain';
-import { stripeClient } from '@sp/integrations';
+import { stripeClient } from '@sp/integrations/stripe';
 
 import type { JobDefinition } from './jobs';
 import { stripeEndpointJob } from './stripe-endpoint';

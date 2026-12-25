@@ -140,7 +140,7 @@ describe('forgetting what was kept long enough', () => {
     const tables = [
       ...['leads', 'messages', 'inbound_replies', 'reply_answers', 'notify_signups', 'users'],
       ...['account_sightings', 'founder_queue_items', 'email_harm', 'funnel_events', 'creators'],
-      ...['visit_totals', 'creator_closures', 'suppressions', 'terms_acceptances', 'audit_log'],
+      ...['visit_totals', 'creator_closures', 'terms_acceptances', 'audit_log', 'account_notices'],
     ];
     for (const table of tables) {
       await expect(app`DELETE FROM ${app(table)}`, table).rejects.toThrow('permission denied');

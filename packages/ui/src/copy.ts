@@ -21,6 +21,8 @@ export const SALES_QUALIFIER = 'after sales tax and card fees';
 /** A percentage: a number or a template slot followed by %, or the word "percent". */
 const PERCENTAGE = /(\d|\}\})\s?%|\bper ?cent\b/i;
 const SALE_WORD = /\bsales?\b/i;
+/** The one percentage of sales that is no share of them: how many were disputed (Creator Terms 27). */
+const DISPUTE_RATE = /% of your sales in the last \S+ days were disputed/i;
 
 /** Text as a reader sees it: one line, with typographic spaces made plain. */
 const normalize = (text: string): string => text.replace(/[\s\u00a0\u202f]+/g, ' ').trim();
@@ -44,6 +46,7 @@ export function copyProblems(text: string): string[] {
     if (
       PERCENTAGE.test(sentence) &&
       SALE_WORD.test(sentence) &&
+      !DISPUTE_RATE.test(sentence) &&
       !sentence.toLowerCase().includes(SALES_QUALIFIER)
     ) {
       problems.push(`gives a share of sales without "${SALES_QUALIFIER}": "${sentence}"`);

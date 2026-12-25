@@ -1,5 +1,5 @@
 import { STRIPE_EVENT_JOB, storeStripeEvent } from '@sp/db';
-import { isHandledStripeEvent, readStripeWebhook } from '@sp/integrations';
+import { isHandledStripeEvent, readStripeWebhook } from '@sp/integrations/stripe';
 import type postgres from 'postgres';
 
 import { ApiError } from './errors';

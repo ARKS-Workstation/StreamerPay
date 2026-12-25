@@ -297,6 +297,9 @@ importers:
       typebox:
         specifier: 1.4.8
         version: 1.4.8
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/emails:
     dependencies:

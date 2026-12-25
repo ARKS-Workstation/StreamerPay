@@ -4,7 +4,7 @@
  */
 
 /** `games.slug`, as the database checks it: permanent, whatever the game's display name becomes. */
-const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
+export const GAME_SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 
 /** What a streamer's link carries: their code, and the tag of the video or place it stands in. */
 export interface CodeLink {
@@ -38,7 +38,7 @@ export function gamePreviewPath(slug: string): string {
  */
 export function readGameSlug(raw: string): string | null {
   const slug = raw.toLowerCase();
-  return SLUG.test(slug) ? slug : null;
+  return GAME_SLUG.test(slug) ? slug : null;
 }
 
 /** The slug of the game whose page `pathname` is; null for every other path, its picture's too. */

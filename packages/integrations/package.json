@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./fixtures": "./src/fixtures/index.ts",
     "./fixtures/claude": "./src/fixtures/claude.ts",
-    "./storage": "./src/storage.ts"
+    "./storage": "./src/storage.ts",
+    "./stripe": "./src/stripe.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

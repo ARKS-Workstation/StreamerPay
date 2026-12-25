@@ -48,6 +48,12 @@ describe('the copy guardrail (design 9.4, 12.7)', () => {
     }
   });
 
+  it('knows a dispute rate from a share', () => {
+    const rate = 'More than 1% of your sales in the last 90 days were disputed';
+    expect(copyProblems(`${rate}, and at least 3 of them.`)).toEqual([]);
+    expect(copyProblems('You keep 30% of your sales, even if they were disputed.')).toHaveLength(1);
+  });
+
   it('passes every pitch line in design 9.4, the milestones and the chat replies', () => {
     const pitch = section('### 9.4 The money pitch');
     const lines = [

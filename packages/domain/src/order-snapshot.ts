@@ -1,10 +1,9 @@
-import { GameId, nullable, strings, Timestamp, Uuid } from '@sp/api-contract';
 import type { TermsSnapshot } from '@sp/config';
 import { BPS_DENOMINATOR, checkSplitRates, discountedPrice, type SplitRates } from '@sp/ledger';
-import { Type, type Static } from 'typebox';
-import { Value } from 'typebox/value';
+import { z } from 'zod';
 
 import { CODE_PATTERN } from './codes';
+import { GAME_SLUG } from './game-links';
 
 /**
  * What an order keeps of the moment it was placed (plan 6.3), in `orders.snapshot`: the price and
@@ -62,30 +61,30 @@ export class OrderSnapshotError extends Error {
 const FORM_VERSION = 1;
 
 /** Whole cents as a text, because a JSON number loses digits that a `bigint` has. */
-const Cents = Type.String({ pattern: '^(0|[1-9][0-9]{0,17})$' });
-const BasisPoints = Type.Integer({ minimum: 0, maximum: Number(BPS_DENOMINATOR) });
-const Count = Type.Integer({ minimum: 1 });
-const TextVersion = Type.String({ minLength: 1, maxLength: 60 });
+const Cents = z.string().regex(/^(0|[1-9][0-9]{0,17})$/);
+const BasisPoints = z.int().min(0).max(Number(BPS_DENOMINATOR));
+const Count = z.int().min(1);
+const TextVersion = z.string().min(1).max(60);
 
-const StoredSnapshot = Type.Object({
-  version: Type.Literal(FORM_VERSION),
+const StoredSnapshot = z.object({
+  version: z.literal(FORM_VERSION),
   terms_version: TextVersion,
-  game: GameId,
+  game: z.string().regex(GAME_SLUG),
   list_price_cents: Cents,
   code_discount_bps: BasisPoints,
   discount_cents: Cents,
   price_cents: Cents,
-  code: nullable(
-    Type.Object({
-      id: Uuid,
-      code: Type.String({ pattern: CODE_PATTERN.source }),
-      creator_id: Uuid,
-      source: strings(['link', 'typed']),
+  code: z.nullable(
+    z.object({
+      id: z.guid(),
+      code: z.string().regex(CODE_PATTERN),
+      creator_id: z.guid(),
+      source: z.enum(['link', 'typed']),
     }),
   ),
   // As `orders.tracking_tag` holds it.
-  tracking_tag: nullable(Type.String({ pattern: '^[A-Za-z0-9_-]{1,64}$' })),
-  referrer_creator_id: nullable(Uuid),
+  tracking_tag: z.nullable(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)),
+  referrer_creator_id: z.nullable(z.guid()),
   creator_bps: BasisPoints,
   platform_bps: BasisPoints,
   referral_bps: BasisPoints,
@@ -93,15 +92,15 @@ const StoredSnapshot = Type.Object({
   boost_sales: Count,
   refund_window_days: Count,
   refund_max_play_minutes: Count,
-  legal: Type.Object({
+  legal: z.object({
     buyer_terms: TextVersion,
     refund_policy: TextVersion,
     game_licence: TextVersion,
   }),
-  withdrawal: nullable(Type.Object({ consented_at: Timestamp, version: TextVersion })),
+  withdrawal: z.nullable(z.object({ consented_at: z.iso.datetime(), version: TextVersion })),
 });
 /** `OrderSnapshot` as JSON holds it, in `orders.snapshot`. */
-export type StoredOrderSnapshot = Static<typeof StoredSnapshot>;
+export type StoredOrderSnapshot = z.infer<typeof StoredSnapshot>;
 
 export interface NewOrder {
   /** `snapshot(slug)` of `@sp/config`, taken when the order is placed. */
@@ -190,10 +189,10 @@ export function orderSnapshotJson(snapshot: OrderSnapshot): StoredOrderSnapshot 
  * wrong one must stop the sale from being posted rather than post a wrong split. The error names
  * the field and never the value.
  */
-export function readOrderSnapshot(value: unknown): OrderSnapshot {
-  if (!Value.Check(StoredSnapshot, value)) {
-    const [problem] = Value.Errors(StoredSnapshot, value);
-    const field = problem?.instancePath.slice(1).replaceAll('/', '.');
+export function readOrderSnapshot(stored: unknown): OrderSnapshot {
+  const { data: value, error } = StoredSnapshot.safeParse(stored);
+  if (error) {
+    const field = error.issues[0]?.path.join('.');
     throw new OrderSnapshotError(
       `the order's snapshot: ${field || 'the whole'} is not as it should be`,
     );

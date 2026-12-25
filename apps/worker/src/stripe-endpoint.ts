@@ -1,5 +1,9 @@
 import type { Alerter } from '@sp/db';
-import { STRIPE_EVENTS, type StripeClient, type WebhookEndpointFacts } from '@sp/integrations';
+import {
+  STRIPE_EVENTS,
+  type StripeClient,
+  type WebhookEndpointFacts,
+} from '@sp/integrations/stripe';
 
 import { defineJob } from './jobs';
 

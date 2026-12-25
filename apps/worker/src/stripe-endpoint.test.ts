@@ -1,7 +1,7 @@
 import { stripeEnvironmentSchema, loadEnvironment } from '@sp/config';
 import { createAlerter, migrate, type Alerter, type Incident } from '@sp/db';
 import { createLogger } from '@sp/domain';
-import { STRIPE_EVENTS, StripeApiError, stripeClient } from '@sp/integrations';
+import { STRIPE_EVENTS, StripeApiError, stripeClient } from '@sp/integrations/stripe';
 import { StripeStandIn } from '@sp/integrations/fixtures';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { migrate, pgBossPolicy, STRIPE_EVENT_JOB, STRIPE_EVENT_POLICY } from '@sp/db';
-import { checkoutExpiry, STRIPE_EVENTS, stripeClient } from '@sp/integrations';
+import { checkoutExpiry, STRIPE_EVENTS, stripeClient } from '@sp/integrations/stripe';
 import { StripeStandIn } from '@sp/integrations/fixtures';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

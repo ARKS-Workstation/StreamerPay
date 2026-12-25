@@ -14,7 +14,7 @@ import {
   stripeClient,
   type NewCheckout,
   type StripeClient,
-} from './index';
+} from './stripe';
 
 const NOW = new Date('2027-10-01T09:00:00.500Z');
 const later = (milliseconds: number) => new Date(NOW.getTime() + milliseconds);

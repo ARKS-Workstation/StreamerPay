@@ -14,9 +14,10 @@ import {
 import Stripe from 'stripe';
 
 /**
- * Stripe (plan 6.1, 6.4, 6.8): the only place that knows its SDK. Everything else asks through
- * these few functions, and gets facts of our own (`@sp/domain` payments): whole cents as `bigint`,
- * dates, and no field that nothing here reads.
+ * @sp/integrations/stripe: Stripe (plan 6.1, 6.4, 6.8), and the only place that knows its SDK. That
+ * takes a while to load, so this is an entry of its own. Everything else asks through these few
+ * functions, and gets facts of our own (`@sp/domain` payments): whole cents as `bigint`, dates, and
+ * no field that nothing here reads.
  */
 
 export const STRIPE_API_ORIGIN = 'https://api.stripe.com';

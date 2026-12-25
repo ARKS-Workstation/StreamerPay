@@ -192,7 +192,7 @@ describe('the retention job', () => {
     // They signed in and stopped before "I agree".
     const channel = { platform: 'twitch' as const, platformChannelId: twitchId, name: 'wanderv' };
     const { creatorId: stopped } = await signInCreator(sql, {
-      ...{ provider: 'twitch', subject: twitchId, email, scopes: [], lead: null },
+      ...{ provider: 'twitch', subject: twitchId, email, scopes: [], lead: null, inviterId: null },
       ...{ channel: { ...channel, displayName: 'WanderV' }, signupsOpen: true, now: days(-100) },
     });
     await db.sql`UPDATE creators SET created_at = ${days(-100)} WHERE id = ${stopped}`;

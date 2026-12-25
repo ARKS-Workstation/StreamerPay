@@ -110,7 +110,7 @@ describe("an order's snapshot (plan 6.3)", () => {
     const json = orderSnapshotJson(newOrderSnapshot(order()));
     const broken: [string, unknown, string][] = [
       ['nothing', null, 'the whole'],
-      ['the empty one', {}, 'the whole'],
+      ['the empty one', {}, 'version'],
       ['another version', { ...json, version: 2 }, 'version'],
       ['a number of cents', { ...json, price_cents: 2699 }, 'price_cents'],
       ['cents with a point', { ...json, price_cents: '26.99' }, 'price_cents'],
