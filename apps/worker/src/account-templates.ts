@@ -1,4 +1,4 @@
-import { noticeMail } from '@sp/db';
+import { newsMail, noticeMail } from '@sp/db';
 import { emailChangeToken, emailChangeUrl, NOTICES_PATH } from '@sp/domain';
 import { ConfirmEmail, newAddressConfirmation, NoticeEmail, renderEmail } from '@sp/emails';
 import { createElement } from 'react';
@@ -23,6 +23,18 @@ export const noticeTemplate: MessageTemplate = {
       ourHosts,
     });
     return { subject: notice.subject, ...(await renderEmail(email)) };
+  },
+};
+
+/** What everybody with an account hears, for whoever is no creator (`account-news.ts` in @sp/db). */
+export const newsTemplate: MessageTemplate = {
+  kind: 'account_notice',
+  render: async (message, { sql, company, origin, ourHosts }) => {
+    const news = message.newsId ? await newsMail(sql, message.newsId) : null;
+    if (!news) throw new RenderRefused('it carries no news');
+    const props = { ...news, company, origin, ourHosts, dashboardUrl: null };
+    const email = createElement(NoticeEmail, props);
+    return { subject: news.subject, ...(await renderEmail(email)) };
   },
 };
 

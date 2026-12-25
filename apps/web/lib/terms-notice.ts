@@ -140,13 +140,22 @@ const REFUSED: Readonly<Record<TermsAnnouncementProblem, { status: number; messa
 const words = z.string().max(TERMS_WORDS_MAX).transform(letterText);
 const typedNotice = { rule: z.enum(TERMS_RULES), whatIsNew: words, why: words };
 
-/** The founder's words, with what keeps them out of a notice and what to look at once more. */
-function readWords(typed: Record<'whatIsNew' | 'why', string>, ourHosts: readonly string[]) {
-  const problems: TermsProblem[] = [];
+/**
+ * A founder's words, with what keeps them out of a notice and what to look at once more. Those in
+ * `optional` may be empty.
+ */
+export function readWords<Field extends string>(
+  typed: Readonly<Record<Field, string>>,
+  ourHosts: readonly string[],
+  optional: readonly Field[] = [],
+): { problems: { field: Field; says: string }[]; doubts: string[] } {
+  const problems: { field: Field; says: string }[] = [];
   const doubts: string[] = [];
-  for (const field of ['whatIsNew', 'why'] as const) {
+  for (const field of Object.keys(typed) as Field[]) {
     const text = typed[field];
-    if (!text) problems.push({ field, says: 'Write something here first' });
+    if (!text && !optional.includes(field)) {
+      problems.push({ field, says: 'Write something here first' });
+    }
     if (SLOT.test(text)) {
       problems.push({ field, says: 'Nothing fills a slot here. Write the figure itself' });
     }
@@ -195,7 +204,10 @@ export function termsNoticeRoutes(
     if (announcements.some((one) => one.version === version)) {
       return { ok: false, response: refused(request, 'announced') };
     }
-    const { problems, doubts } = readWords(typed, webOurHosts());
+    const { problems, doubts }: { problems: TermsProblem[]; doubts: string[] } = readWords(
+      typed,
+      webOurHosts(),
+    );
     if (effective < earliestTermsStart(rule, now)) {
       problems.unshift({ field: 'rule', says: tooSoon(rule, now) });
     }

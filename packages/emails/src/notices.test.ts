@@ -9,7 +9,9 @@ import {
   payoutFailedNotice,
   referralQuestion,
   suspensionNotice,
+  policyNotice,
   termsNotice,
+  transferNotice,
   warningNotice,
   type AnnouncedClosing,
   type HoldReason,
@@ -87,6 +89,36 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
       expect(early.body).toContain(`It starts this soon because`);
       expect(early.body).toContain(says);
     }
+  });
+
+  it('a new Privacy Policy: the day, what is new and why, and what they can do (policy 25.2)', () => {
+    const { kind, subject, body } = policyNotice({
+      ...{ startsOn: march(31), whatIsNew: 'a new company sends our email.', why: 'it is nearer.' },
+      origin,
+    });
+    expect([kind, subject]).toEqual(['terms', 'Our Privacy Policy changes on Mar 31, 2027']);
+    expect(body).toContain('What’s new: a new company sends our email.\n\nWhy: it is nearer.');
+    expect(body).toContain(`the new version at ${origin}/privacy`);
+    expect(body).toContain('you can delete your account before Mar 31, 2027');
+    // Players read it too: nothing about codes or a dashboard.
+    expect(body).not.toMatch(/\bcode\b|dashboard|commission/i);
+  });
+
+  it('a game that moves: to whom, from when, and that their rights stay (Buyer Terms 24.4)', () => {
+    const move = (words: string) =>
+      transferNotice({
+        ...{ game: 'Hollow Hour', company: 'Night Shift Games AB', startsOn: march(31) },
+        ...{ words, origin },
+      });
+    const { subject, body } = move('');
+    expect(subject).toBe('Hollow Hour moves to another company on Mar 31, 2027');
+    expect(body).toContain('Night Shift Games AB takes over Hollow Hour from us on Mar 31, 2027');
+    expect(body).toContain('Your game, its licence and your rights stay the same');
+    expect(body).toContain('We stay responsible for anything that went wrong before that day.');
+    expect(body).not.toMatch(/\n{3}/);
+    expect(move('Updates come from their site.').body).toContain(
+      '\n\nUpdates come from their site.\n\n',
+    );
   });
 
   it('a hold: what waits since when and why, what we need, when it ends, and that it is no penalty', () => {

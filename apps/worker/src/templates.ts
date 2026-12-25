@@ -6,6 +6,7 @@ import {
   LAUNCH_TEMPLATE_ID,
   LINK_FIX_TEMPLATE_ID,
   NO_SALE_TEMPLATE_ID,
+  NEWS_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
@@ -21,7 +22,7 @@ import {
 } from '@sp/db';
 import { STORED_MESSAGE_KIND } from '@sp/domain';
 
-import { emailChangeTemplate, noticeTemplate } from './account-templates';
+import { emailChangeTemplate, newsTemplate, noticeTemplate } from './account-templates';
 import { answerTemplate } from './answer-template';
 import { launchTemplate } from './launch-mail';
 import { e3NewsTemplate, sequenceTemplate, signInReplyTemplate } from './lead-templates';
@@ -52,8 +53,9 @@ import { supportTemplate } from './support-template';
  * email (M2.1), "Paid $X" with the payout batches (M2b.8), an answer to a buyer with the support
  * inbox (M2.28), the first sale that cleared and the bank details we need (M2.23), E3 and what
  * creators hear of a playtest with telling people of one (M3a.25), the launch email with putting a
- * game on sale (LG.4), recaps and service messages with theirs. A queued message whose template is
- * not here is cancelled as refused, and the founders are alerted.
+ * game on sale (LG.4), what everybody with an account hears of a new Privacy Policy or a game that
+ * moves (M2.42), recaps and service messages with theirs. A queued message whose template is not
+ * here is cancelled as refused, and the founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
@@ -63,6 +65,7 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [REPLY_SIGN_IN_TEMPLATE_ID]: signInReplyTemplate,
   [ANSWER_TEMPLATE_ID]: answerTemplate,
   [NOTICE_TEMPLATE_ID]: noticeTemplate,
+  [NEWS_TEMPLATE_ID]: newsTemplate,
   [EMAIL_CHANGE_TEMPLATE_ID]: emailChangeTemplate,
   [LINK_FIX_TEMPLATE_ID]: linkFixTemplate,
   [STALL_TEMPLATE_ID]: stallTemplate,

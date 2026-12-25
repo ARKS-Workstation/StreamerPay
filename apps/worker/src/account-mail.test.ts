@@ -1,4 +1,5 @@
 import {
+  announceNews,
   askEmailChange,
   confirmEmailChange,
   creatorNotices,
@@ -7,6 +8,7 @@ import {
   pauseCreatorMail,
   queueMessage,
   recipientState,
+  tellAboutNews,
   tellCreator,
   unsubscribeAddress,
   type Alert,
@@ -175,6 +177,31 @@ describe('emails about an account (Creator Terms 26.1 (d), 26.6, 34.6)', () => {
       await db.sql`DELETE FROM suppressions`;
     }
     expect(transport.sent).toEqual([]);
+  });
+
+  it('sends news to somebody who is no creator, without a way to a dashboard (M2.42)', async () => {
+    const jon = `jon_${n}@example.test`;
+    await db.sql`
+      INSERT INTO users (email, email_normalized, created_at) VALUES (${jon}, ${jon}, ${new Date(NOW.getTime() - 3_600_000)})
+    `;
+    await db.sql`INSERT INTO founders (user_id) VALUES (${userId})`;
+    const words = {
+      subject: `A new policy ${n}`,
+      body: `What’s new.\n\nRead it: ${ORIGIN}/privacy`,
+    };
+    const news = { about: 'privacy', version: `9.${n}`, startsOn: '2099-01-01', words } as const;
+    const by = { founderId: userId, reason: 'For the test', now: NOW };
+    await announceNews(app, news, by);
+    await tellAboutNews(app, queue, { limit: 100, requestId: 'req_news', now: NOW });
+    const [message] = await db.sql<
+      { id: string }[]
+    >`SELECT id FROM messages WHERE recipient = ${jon}`;
+    expect(await sendQueuedMessage(deps(NOW), message?.id ?? '')).toMatchObject({ status: 'sent' });
+    const sent = transport.sent.at(-1);
+    expect(sent).toMatchObject({ to: jon, subject: words.subject, headers: {} });
+    expect(sent?.html).toContain(`href="${ORIGIN}/privacy"`);
+    expect(sent?.html).not.toContain('/dashboard');
+    expect(sent?.text).toContain('reach you even if you’ve unsubscribed');
   });
 
   it('refuses a message that carries no notice, and tells the founders', async () => {

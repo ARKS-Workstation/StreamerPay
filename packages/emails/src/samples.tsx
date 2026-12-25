@@ -6,7 +6,7 @@ import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lea
 import { LINK_FIX_DRAFTS, type LinkFixPlatform } from './link-fix-drafts';
 import { newAddressConfirmation } from './new-address';
 import { plannedEndNotice } from './licence-notices';
-import { suspensionNotice, termsNotice, type Notice } from './notices';
+import { policyNotice, suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
 import { NO_SALE_DRAFTS, STALL_NEXT_DRAFT, STALL_SOLD_DRAFT } from './nudge-drafts';
 import {
@@ -440,6 +440,25 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
         ),
         origin,
         true,
+      ),
+    },
+    {
+      name: 'notice-privacy',
+      description:
+        'Notice of a new Privacy Policy, for somebody who has an account and is no creator.',
+      element: (
+        <NoticeEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          dashboardUrl={null}
+          {...policyNotice({
+            startsOn: new Date('2027-03-01T00:00:00Z'),
+            whatIsNew: 'Another company sends our emails, so it gets your email address.',
+            why: 'It is in the EU, and the one we have now is not.',
+            origin: SAMPLE_ORIGIN,
+          })}
+          ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
+        />
       ),
     },
     {
