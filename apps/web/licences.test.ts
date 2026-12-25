@@ -26,6 +26,8 @@ import {
 import { BREACH_IS, noticeDay } from '@sp/emails';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -36,6 +38,7 @@ import {
   MAIL_STOPPED,
 } from './chrome/licence-copy';
 import { filledNotice, WORDS_MAX } from './chrome/notice-words';
+import { PersonLicences } from './console-ui/person-licences';
 import { licenceActions, licenceChangeRoute, type LicenceAction } from './lib/licences';
 
 const ORIGIN = 'https://streamerpay.example';
@@ -376,8 +379,17 @@ describe('a licence in the console', () => {
     };
     expect(await change(id, 'end', body)).toEqual([409, 'waits_elsewhere']);
     // The page leads to it. Once it is dealt with, they get our reasons.
+    const drawn = async () =>
+      renderToStaticMarkup(
+        createElement(PersonLicences, {
+          ...{ licences: [await licenceOf(who)], signature: 'Ada', origin: ORIGIN, now },
+          day: noticeDay,
+        }),
+      );
+    expect(await drawn()).toContain(`href="/console/queue/${itemId}"`);
     const founder = (await db.sql<{ id: string }[]>`SELECT user_id AS id FROM founders`)[0]?.id;
     await decideQueueItem(app, itemId, { founderId: founder ?? '', decision: 'close', now });
+    expect(await drawn()).not.toContain('/console/queue/');
     const end = (await offered(who)).find(({ change: name }) => name === 'end');
     expect(end?.words).toMatchObject({
       ...{ optional: false, help: expect.stringContaining('Answer') as string },
