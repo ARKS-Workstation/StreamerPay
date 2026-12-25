@@ -1,9 +1,12 @@
-import { MAX_ACTIVE_DEVICES } from '@sp/config';
+import { E3_PER_HOUR, MAX_ACTIVE_DEVICES } from '@sp/config';
 import {
   countPlaytesters,
+  e3Outlook,
   listGameCopies,
   listReviewCopies,
   PLAYTEST_MAX_DAYS,
+  playtestReach,
+  playtestReadiness,
   type GameCopies,
   type ReviewCopy,
 } from '@sp/db';
@@ -17,6 +20,7 @@ import {
   PlaytestList,
   ReviewCopyTable,
   type GameCopiesRow,
+  type PlaytestNews,
   type ReviewCopyRow,
 } from '../../../../../console-ui/free-copies';
 import copies from '../../../../../console-ui/free-copies.module.css';
@@ -29,9 +33,34 @@ export const metadata: Metadata = { title: 'Free copies · Console · StreamerPa
 /** Review copies on the page, the newest. */
 const SHOWN = 200;
 
+/** What people have heard of each game's playtest that runs, or what telling them would do. */
+async function newsOfPlaytests(
+  games: readonly GameCopies[],
+): Promise<ReadonlyMap<string, PlaytestNews>> {
+  const sql = webSql();
+  const now = new Date();
+  const running = games.filter(({ status }) => status === 'playtest');
+  const reach = await playtestReach(sql, now);
+  const news = new Map<string, PlaytestNews>();
+  for (const { slug, playtestToldAt, playtestEndsAt } of running) {
+    if (playtestToldAt) {
+      const { creators = 0, leads = 0 } = reach.find((one) => one.slug === slug) ?? {};
+      news.set(slug, { told: true, creators, leads });
+      continue;
+    }
+    const { build, wording } = await playtestReadiness(sql, slug);
+    news.set(slug, {
+      told: false,
+      missing: build ? (wording ? null : 'wording') : 'build',
+      leads: await e3Outlook(sql, { endsAt: playtestEndsAt ?? now, now }),
+    });
+  }
+  return news;
+}
+
 /**
- * Free copies of the games (plan 4.1, 9.2, T36, 14.2): each game's playtest, and the review copies.
- * Creators have theirs without anyone giving them.
+ * Free copies of the games (plan 4.1, 9.2, T36, 14.2): each game's playtest, whom we tell of it, and
+ * the review copies. Creators have theirs without anyone giving them.
  */
 export default async function FreeCopiesPage() {
   await requireConsoleViewer();
@@ -43,17 +72,19 @@ export default async function FreeCopiesPage() {
     listReviewCopies(sql, SHOWN + 1),
     readerDateContext(),
   ]);
+  const news = await newsOfPlaytests(games);
   const moment = new Intl.DateTimeFormat(dates.locale, {
     dateStyle: 'medium',
     timeStyle: 'short',
     timeZone: dates.timeZone,
   });
-  const gameRow = ({ playtestEndsAt, ...game }: GameCopies): GameCopiesRow => ({
+  const gameRow = ({ playtestEndsAt, playtestToldAt: _, ...game }: GameCopies): GameCopiesRow => ({
     ...game,
     end: playtestEndsAt && {
       label: moment.format(playtestEndsAt),
       at: playtestEndsAt.toISOString(),
     },
+    news: news.get(game.slug) ?? null,
   });
   const copyRow = ({ id, email, game, ...copy }: ReviewCopy): ReviewCopyRow => ({
     id,
@@ -87,12 +118,14 @@ export default async function FreeCopiesPage() {
         </h2>
         <p className={`t-body-sm ${styles.muted}`}>
           While a playtest is open, creators at full tier with a verified channel have a playtest
-          copy, which gets the builds of the playtest channel.
+          copy, which gets the builds of the playtest channel. Nobody hears of a playtest before you
+          send the invitations.
         </p>
         <PlaytestList
           games={games.map(gameRow)}
           playtesters={playtesters}
           maxDays={PLAYTEST_MAX_DAYS}
+          leadsAnHour={E3_PER_HOUR}
         />
       </section>
       <section className={styles.section} aria-labelledby="review-copies">

@@ -2,12 +2,16 @@ import { expect, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
 import { newCreator } from './support/creator';
-import { withAdmin } from './support/db';
+import { e2eState, withAdmin } from './support/db';
 import { founderTest as test } from './support/fixtures';
+import { press } from './support/press';
+import { addReleases, removeReleases } from './support/releases';
+import { CHANGES_GAMES } from './support/tags';
 
 /**
  * The console's free copies (plan 4.1, 9.2, T36, 14.2): a founder opens a game's playtest until a
- * date, moves that date and ends it, and gives review copies, each with a reason.
+ * date, has us tell people of it, moves that date and ends it, and gives review copies, each with a
+ * reason.
  */
 
 // One after another: they share the horror game. Other checks change the other two.
@@ -22,7 +26,10 @@ test.beforeEach(async ({ page }) => {
       UPDATE entitlements SET status = 'revoked', revoked_at = now()
       WHERE kind = 'playtest' AND status <> 'revoked'
     `;
-    await sql`UPDATE games SET status = 'announced', playtest_ends_at = NULL WHERE slug = 'horror'`;
+    await sql`
+      UPDATE games SET status = 'announced', playtest_ends_at = NULL, playtest_told_at = NULL
+      WHERE slug = 'horror'
+    `;
   });
   await page.setViewportSize(DESKTOP);
 });
@@ -114,6 +121,119 @@ test('opens a playtest, moves its end and ends it, each with a reason', async ({
     );
   }
 });
+
+// On its own: it publishes a build, and the releases page lists every one there is.
+test(
+  'sends the invitations once there is a build and approved words, and says who was told',
+  { tag: CHANGES_GAMES },
+  async ({ page }) => {
+    const { creatorId } = await newCreator();
+    await withAdmin(async (sql) => {
+      await sql`UPDATE creators SET tier = 'full' WHERE id = ${creatorId}`;
+      await sql`
+        UPDATE games SET status = 'playtest', playtest_ends_at = now() + interval '20 days'
+        WHERE slug = 'horror'
+      `;
+      await sql`
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT c.user_id, g.id, 'playtest' FROM creators c, games g
+        WHERE c.id = ${creatorId} AND g.slug = 'horror'
+      `;
+    });
+    const card = cardOf(page);
+    const send = card.getByRole('button', { name: 'Send the invitations: Horror game' });
+    await page.goto('/console/games/copies');
+    await expect(send).toHaveAttribute('aria-disabled', 'true');
+    await expect(send).toHaveAccessibleDescription(
+      'Publish a build to its playtest channel first, under Releases.',
+    );
+    await expectNoAxeViolations(page);
+    await addReleases([
+      {
+        ...{ game: 'horror', channel: 'playtest', version: '0.9.0', manifestSeq: 1 },
+        published: '2025-09-02',
+      },
+    ]);
+    await page.reload();
+    await expect(send).toHaveAccessibleDescription(
+      'Approve the wording of the invitation first, under Messages.',
+    );
+    const [wording] = await withAdmin(
+      (sql) => sql<{ id: string }[]>`
+        INSERT INTO message_variants (step, slot, subject_template, preheader_template,
+                                      body_template, signature, status, approved_by, approved_at)
+        SELECT step, 3, subject_template, preheader_template, body_template, 'Ada', 'approved',
+               ${e2eState().founderUserId}, now()
+        FROM message_variants WHERE step = 'playtest_invite' LIMIT 1 RETURNING id
+      `,
+    );
+    try {
+      await page.reload();
+      await press(send);
+      const dialog = page.getByRole('dialog', {
+        name: 'Tell people of the playtest of Horror game?',
+      });
+      await expect(dialog).toContainText(
+        '1 creator with a playtest copy gets an invitation, which names its end:',
+      );
+      await expect(dialog).toContainText('Leads hear nothing until you approve a wording of E3.');
+      await expectNoAxeViolations(page);
+      await dialog.getByRole('button', { name: 'Send the invitations' }).click();
+      await expect(dialog.getByText('Say why, for the audit log.')).toBeVisible();
+      await dialog.getByLabel('Reason').fill('The build is out');
+      await dialog.getByRole('button', { name: 'Send the invitations' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(send).toHaveCount(0);
+      await expect(card).toContainText('0 of 1');
+      await expect(card.getByRole('status').last()).toHaveText(
+        'The invitations to the playtest of Horror game are going out.',
+      );
+      // The button that was pressed is gone, so the keyboard is on the next one.
+      const move = card.getByRole('button', { name: 'Move the end: Horror game' });
+      await expect(move).toBeFocused();
+      await move.click();
+      const moving = page.getByRole('dialog', { name: 'Move the end of the playtest?' });
+      await expect(moving).toContainText('Nobody has been told that day yet.');
+      await page.keyboard.press('Escape');
+
+      // As the worker leaves it once the invitation went.
+      await withAdmin(async (sql) => {
+        const [message] = await sql<{ id: string }[]>`
+          INSERT INTO messages (recipient, creator_id, kind, template_id, idempotency_key, sent_at)
+          SELECT u.email, c.id, 'service', 'playtest.invite', 'e2e:' || c.id, now()
+          FROM creators c JOIN users u ON u.id = c.user_id WHERE c.id = ${creatorId}
+          RETURNING id
+        `;
+        await sql`
+          INSERT INTO playtest_mails (message_id, game_id, entitlement_id, ends_at)
+          SELECT ${message?.id ?? ''}, g.id, e.id, g.playtest_ends_at
+          FROM games g JOIN entitlements e ON e.game_id = g.id AND e.kind = 'playtest'
+          JOIN creators c ON c.user_id = e.user_id
+          WHERE g.slug = 'horror' AND c.id = ${creatorId}
+        `;
+      });
+      await page.reload();
+      await expect(card).toContainText('1 of 1');
+      await press(move);
+      await expect(moving).toContainText(
+        '1 creator who was told that day gets an email with the new one.',
+      );
+      await page.keyboard.press('Escape');
+      await card.getByRole('button', { name: 'End now: Horror game' }).click();
+      await expect(page.getByRole('dialog')).toContainText(
+        '1 creator who was told that day gets an email about it.',
+      );
+
+      await page.goto('/console/audit-log?q=tell_playtest');
+      await expect(page.getByRole('row').filter({ hasText: 'The build is out' })).toContainText(
+        'game:horror',
+      );
+    } finally {
+      await removeReleases();
+      await withAdmin((sql) => sql`DELETE FROM message_variants WHERE id = ${wording?.id ?? ''}`);
+    }
+  },
+);
 
 test('gives a review copy, and takes it back unless someone uses it', async ({ page }) => {
   const [first, second] = [`critic.${Date.now()}@news.test`, `desk.${Date.now()}@news.test`];

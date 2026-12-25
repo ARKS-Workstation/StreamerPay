@@ -290,29 +290,19 @@ ALTER TABLE messages
 --> statement-breakpoint
 CREATE INDEX messages_payout ON messages (payout_id) WHERE payout_id IS NOT NULL;
 --> statement-breakpoint
--- Two rules that others add to as well, so each is taken as it stands and added to:
--- 'overtaken' is an email that did not go because what it would have said was no longer so when its
--- turn came, as when the bank sent the money back first; and a payout that did not arrive is told by
--- email and on the dashboard, as a notice of its own kind (Creator Terms 17.1).
+-- A payout that did not arrive is told by email and on the dashboard, as a notice of its own kind
+-- (Creator Terms 17.1). Others add to that rule as well, so it is taken as it stands and added to.
 DO $$
 DECLARE
   rule text;
-  added record;
 BEGIN
-  FOR added IN
-    SELECT * FROM (VALUES
-      ('messages', 'messages_cancel_reason_check', 'cancel_reason', 'overtaken'),
-      ('account_notices', 'account_notices_kind_check', 'kind', 'payout')
-    ) AS v (of_table, of_rule, of_column, new_value)
-  LOOP
-    SELECT pg_get_expr(conbin, conrelid) INTO STRICT rule FROM pg_constraint
-    WHERE conname = added.of_rule AND conrelid = added.of_table::regclass;
-    EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', added.of_table, added.of_rule);
-    EXECUTE format(
-      'ALTER TABLE %I ADD CONSTRAINT %I CHECK ((%s) OR %I = %L)',
-      added.of_table, added.of_rule, rule, added.of_column, added.new_value
-    );
-  END LOOP;
+  SELECT pg_get_expr(conbin, conrelid) INTO STRICT rule FROM pg_constraint
+  WHERE conname = 'account_notices_kind_check' AND conrelid = 'account_notices'::regclass;
+  ALTER TABLE account_notices DROP CONSTRAINT account_notices_kind_check;
+  EXECUTE format(
+    'ALTER TABLE account_notices ADD CONSTRAINT account_notices_kind_check CHECK ((%s) OR kind = %L)',
+    rule, 'payout'
+  );
 END
 $$;
 --> statement-breakpoint

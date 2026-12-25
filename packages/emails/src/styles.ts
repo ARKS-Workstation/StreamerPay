@@ -44,6 +44,8 @@ export const cls = {
   rule: 'sp-rule',
   wordmark: 'sp-wordmark',
   button: 'sp-button',
+  framed: 'sp-framed',
+  beneath: 'sp-beneath',
 } as const;
 
 /**
@@ -76,3 +78,12 @@ ${mono}
 }
 `;
 }
+
+/** On a phone, a card with a picture at its top (`above` in the base layout) has no padding of its own. */
+export const FRAMED_CSS = `
+@media only screen and (max-width: 600px) {
+  .${cls.framed} { padding: 0 !important; }
+  .${cls.framed} img { border-radius: 0 !important; }
+  .${cls.beneath} { padding: 24px !important; }
+}
+`;

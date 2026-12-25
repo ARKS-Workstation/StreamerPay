@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { E2_AFTER_E1_DAYS } from '@sp/config';
+import { E2_AFTER_E1_DAYS, E3_AFTER_E2_DAYS, E3_NEEDS_DAYS_LEFT } from '@sp/config';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { playtestForLeads } from './playtest-mail';
 import type { MessageCancelReason } from './schema/messages';
 import {
   createLeadWave,
@@ -52,6 +53,7 @@ describe('what a lead gets next', () => {
       VALUES (${email}, ${email}, ${randomUUID()}, true) RETURNING id
     `;
     leadId = row?.id ?? '';
+    await db.sql`UPDATE games SET status = 'announced', playtest_told_at = NULL`;
   });
 
   const wave = (startsAt: Date) =>
@@ -74,9 +76,11 @@ describe('what a lead gets next', () => {
   const next = async (): Promise<[LeadNext | null, number[]]> => {
     const queued = await app.begin(async (tx) => {
       const steps: number[] = [];
-      for (const step of [1, 2] as const) {
+      const news = await playtestForLeads(tx, { now: NOW, daysLeft: E3_NEEDS_DAYS_LEFT });
+      for (const step of news ? ([1, 2, 3] as const) : ([1, 2] as const)) {
         const due = await dueSequenceLeads(tx, step, {
-          ...{ now: NOW, e2AfterE1Days: E2_AFTER_E1_DAYS, maxAttempts: SEQUENCE_STEP_ATTEMPTS },
+          ...{ now: NOW, maxAttempts: SEQUENCE_STEP_ATTEMPTS },
+          ...{ e2AfterE1Days: E2_AFTER_E1_DAYS, e3AfterE2Days: E3_AFTER_E2_DAYS },
           ...{ limit: 100, withFormDate: false },
         });
         if (due.some((one) => one.leadId === leadId)) steps.push(step);
@@ -108,6 +112,43 @@ describe('what a lead gets next', () => {
     expect(await next()).toEqual([{ state: 'queued', step: 3, held: null }, []]);
     await db.sql`UPDATE messages SET sent_at = ${NOW} WHERE lead_id = ${leadId} AND sent_at IS NULL`;
     expect(await next()).toEqual([{ state: 'finished' }, []]);
+  });
+
+  /** A playtest that runs until `endsAt`, and since when we tell people of it. */
+  const playtest = (toldAt: Date | null, endsAt = days(20)) => db.sql`
+    UPDATE games SET status = 'playtest', playtest_ends_at = ${endsAt}, playtest_told_at = ${toldAt}
+    WHERE slug = 'cozy'
+  `;
+
+  it('is E3 once we tell people of a playtest, unless that is nearly over', async () => {
+    await wave(days(-20));
+    await tried(1, days(-20));
+    await tried(2, days(-9));
+    await playtest(null);
+    expect(await next()).toEqual([{ state: 'waits_for_e3' }, []]);
+    await playtest(days(-1));
+    expect(await next()).toEqual([{ state: 'due', step: 3, at: days(-1), held: null }, [3]]);
+    // Theirs waits for better news.
+    await playtest(days(-1), days(3));
+    expect(await next()).toEqual([{ state: 'waits_for_e3' }, []]);
+    await playtest(days(-1));
+    await tried(3, null);
+    await db.sql`
+      INSERT INTO playtest_mails (message_id, game_id)
+      SELECT m.id, g.id FROM messages m, games g
+      WHERE m.lead_id = ${leadId} AND m.sequence_step = 3 AND g.slug = 'cozy'
+    `;
+    expect(await next()).toEqual([{ state: 'queued', step: 3, held: null }, []]);
+    await playtest(days(-1), NOW);
+    expect(await next()).toEqual([{ state: 'queued', step: 3, held: 'news' }, []]);
+  });
+
+  it('is E3 four days after E2 at the earliest', async () => {
+    await wave(days(-20));
+    await tried(1, days(-20));
+    await tried(2, days(-3));
+    await playtest(days(-1));
+    expect(await next()).toEqual([{ state: 'due', step: 3, at: days(1), held: null }, []]);
   });
 
   it('is the same step again after a refusal or a pause, up to the third refusal', async () => {

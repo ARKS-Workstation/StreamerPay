@@ -14,7 +14,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
-import { orders } from './commerce';
+import { entitlements, games, orders } from './commerce';
 import { founderQueueItems, notifySignups } from './monitoring';
 import { payouts } from './payouts';
 import { creators, signInCodes, users } from './people';
@@ -196,6 +196,19 @@ export const messageReactions = pgTable(
   },
   (table) => [primaryKey({ columns: [table.messageId, table.reaction] })],
 );
+
+/** 0078: the playtest that an email was about, and the end that it named to a creator. */
+export const playtestMails = pgTable('playtest_mails', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+  /** The creator's playtest copy; null in E3, which goes to a lead. */
+  entitlementId: uuid('entitlement_id').references(() => entitlements.id),
+  endsAt: at('ends_at'),
+});
 
 export const inboundReplies = pgTable('inbound_replies', {
   id: id(),

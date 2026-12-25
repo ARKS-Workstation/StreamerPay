@@ -6,6 +6,7 @@ import {
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
+  PLAYTEST_TEMPLATE_IDS,
   RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
@@ -25,6 +26,7 @@ import {
 const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [SEQUENCE_TEMPLATE_IDS[1]]: 'E1',
   [SEQUENCE_TEMPLATE_IDS[2]]: 'E2',
+  [SEQUENCE_TEMPLATE_IDS[3]]: 'E3',
   [REPLY_SIGN_IN_TEMPLATE_ID]: 'Sign-in email',
   [NOTIFY_CONFIRM_TEMPLATE_ID]: 'Link to confirm the launch email',
   [ANSWER_TEMPLATE_ID]: 'Our answer',
@@ -34,6 +36,9 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [RECEIPT_TEMPLATE]: 'Receipt',
   [SIGN_IN_CODE_TEMPLATE_ID]: 'Sign-in code',
   [PAYOUT_PAID_TEMPLATE_ID]: 'Payout sent',
+  [PLAYTEST_TEMPLATE_IDS.invite]: 'Playtest invitation',
+  [PLAYTEST_TEMPLATE_IDS.moved]: 'New end of a playtest',
+  [PLAYTEST_TEMPLATE_IDS.over]: 'Playtest over sooner than told',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

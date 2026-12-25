@@ -1,0 +1,19 @@
+StreamerPay
+
+Hi,
+
+Horror is in playtest. That’s an early build that streamers get before anyone can buy it.
+
+Sign in with the Twitch or YouTube account you stream from. If your channel is at least a month old and active, the build will be in your library. It’s free, and you can stream it.
+
+You get your own code too. Once the game is out, you get 30% of each sale after sales tax and card fees made with your code.
+
+This is our last email unless you sign in or write back.
+
+Sign in with Twitch or YouTube https://streamerpay.example/join?t=sample-lead-token
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

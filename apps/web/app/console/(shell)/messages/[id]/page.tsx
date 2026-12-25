@@ -1,6 +1,6 @@
 import { terms } from '@sp/config';
 import { getVariant, listVariants } from '@sp/db';
-import { slotsIn } from '@sp/emails';
+import { isLaunchStep, slotsIn } from '@sp/emails';
 import { StatusChip, Tabs } from '@sp/ui/components';
 import { formatDate } from '@sp/ui/format';
 import { CircleAlert, CircleCheck, CircleDashed, CircleSlash } from 'lucide-react';
@@ -70,6 +70,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
     </div>
   );
   const describe = `${stepName(variant.step)}: “${variant.subject}”.`;
+  const signed = !isLaunchStep(variant.step);
   const wording = {
     subject: variant.subject,
     preheader: variant.preheader ?? '',
@@ -94,7 +95,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
           />
           <span data-when="">
             {variant.approvedAt
-              ? `Approved ${formatDate(variant.approvedAt, dates)}, slot ${variant.slot}, signed ${variant.signature ?? ''}`
+              ? `Approved ${formatDate(variant.approvedAt, dates)}, slot ${variant.slot}, ${signed ? 'signed' : 'by'} ${variant.signature ?? ''}`
               : `Written ${formatDate(variant.createdAt, dates)}`}
           </span>
           {variant.sends > 0 ? <span className="t-mono-sm">{variantResults(variant)}</span> : null}
@@ -177,6 +178,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
         wording={wording}
         approveBlockedBy={approveBlockedBy}
         signature={variant.signature}
+        signed={signed}
         describe={describe}
       />
     </div>

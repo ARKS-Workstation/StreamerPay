@@ -383,6 +383,7 @@ describe('a stored reply', () => {
           await dueSequenceLeads(tx, 2, {
             now: NOW,
             e2AfterE1Days: 4,
+            e3AfterE2Days: 4,
             maxAttempts: 3,
             limit: 100,
             withFormDate: false,

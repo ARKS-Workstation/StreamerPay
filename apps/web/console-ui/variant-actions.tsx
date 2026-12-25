@@ -14,10 +14,13 @@ interface Wording {
   body: string;
 }
 
+const NO_NAME = 'Give your first name.';
+
 /**
  * The review page's fixed footer (design 7.2 Variant review): Approve (primary) and Retire
  * (secondary). Approve asks for the first name that signs the email and a reason; it is off, with
- * the reason shown, while the check finds a problem or the step already has three approved.
+ * the reason shown, while the check finds a problem or the step already has three approved. A Launch
+ * shows no signature (design 10.2), so there the name only says who approved it.
  */
 export function VariantFooter({
   id,
@@ -25,6 +28,7 @@ export function VariantFooter({
   wording,
   approveBlockedBy,
   signature,
+  signed,
   describe,
 }: {
   id: string;
@@ -34,6 +38,8 @@ export function VariantFooter({
   /** Why Approve is off, if it is. */
   approveBlockedBy: string | null;
   signature: string | null;
+  /** Whether the email shows the name. */
+  signed: boolean;
   /** What approving and retiring do, for the dialogs. */
   describe: string;
 }) {
@@ -49,14 +55,14 @@ export function VariantFooter({
   const approve = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const signed = String(data.get('signature') ?? '').trim();
+    const by = String(data.get('signature') ?? '').trim();
     const why = String(data.get('reason') ?? '').trim();
-    if (!signed) return setError('Give the first name that signs this email.');
+    if (!by) return setError(signed ? 'Give the first name that signs this email.' : NO_NAME);
     if (!why) return setError('Say why, for the audit log.');
     setBusy(true);
     setError(null);
     const problem = await consolePost(`/console/api/variants/${id}/approve`, {
-      signature: signed,
+      signature: by,
       reason: why,
       read,
     });
@@ -90,13 +96,17 @@ export function VariantFooter({
           setError(null);
         }}
         title="Approve this variant?"
-        description={`${describe} It starts going out with the next send of its step, signed with the name below.`}
+        description={`${describe} It starts going out with the next send of its step${signed ? ', signed with the name below' : ''}.`}
       >
         <form className={styles.editor} onSubmit={approve} noValidate>
           <TextField
-            label="Signed by"
+            label={signed ? 'Signed by' : 'Approved by'}
             name="signature"
-            help="Your first name, as the lead will see it."
+            help={
+              signed
+                ? 'Your first name, as the lead will see it.'
+                : 'Your first name. This email has no signature.'
+            }
             value={name}
             onChange={(event) => setName(event.target.value)}
             autoComplete="given-name"

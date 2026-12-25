@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { emailPictureUrl } from '@sp/emails';
 import { emailColors } from '@sp/ui/tokens.email';
 
 import { expectNoAxeViolations } from './support/axe';
+import { e2eState, withAdmin } from './support/db';
 
 /**
  * UI checks 1, 3 and 6 on the rendered email previews (design 10, docs/PROGRESS.md): each sample
@@ -13,11 +15,15 @@ import { expectNoAxeViolations } from './support/axe';
 const SAMPLES = [
   'lead-e1',
   'lead-e2',
+  'lead-e3',
   'lead-reply',
   'answer',
   'note-lead',
   'link-fix-video',
   'link-fix-stream',
+  'playtest-invite',
+  'playtest-moved',
+  'playtest-over',
   'code',
   'confirm-opt-in',
   'confirm-on-the-list',
@@ -40,10 +46,14 @@ const SAMPLES = [
 const WITH_BUTTON = new Set([
   'lead-e1',
   'lead-e2',
+  'lead-e3',
   'lead-reply',
   'note-lead',
   'link-fix-video',
   'link-fix-stream',
+  'playtest-invite',
+  'playtest-moved',
+  'playtest-over',
   'confirm-opt-in',
   'confirm-bank-change',
   'confirm-new-address',
@@ -59,8 +69,12 @@ const WITH_BUTTON = new Set([
   'refund-failed',
   'founder-digest',
 ]);
-/** What is about an order shows the game's picture; nothing else has any. */
-const WITH_PICTURE = new Set(['receipt', 'refund']);
+/** A receipt shows the game's store picture, news about a game its key art; nothing else has any. */
+const PICTURES: Readonly<Record<string, 'capsule' | 'key art'>> = {
+  receipt: 'capsule',
+  refund: 'capsule',
+  'playtest-moved': 'key art',
+};
 
 const rgb = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -104,10 +118,16 @@ for (const name of SAMPLES) {
 
         // Nothing needs an image: the one there is says in words what it shows.
         const picture = page.locator('img');
-        await expect(picture).toHaveCount(WITH_PICTURE.has(name) ? 1 : 0);
-        if (WITH_PICTURE.has(name)) {
-          await expect(picture).toHaveAttribute('alt', 'Horror');
-          expect(await picture.boundingBox()).toMatchObject({ width: 96, height: 128 });
+        const shows = PICTURES[name];
+        await expect(picture).toHaveCount(shows ? 1 : 0);
+        if (shows) await expect(picture).toHaveAttribute('alt', /^Horror/);
+        const size = shows && (await picture.boundingBox());
+        if (shows === 'capsule') expect(size).toMatchObject({ width: 96, height: 128 });
+        // From edge to edge of the card, inside its border.
+        if (shows === 'key art') {
+          const card = await page.locator('.sp-card').first().boundingBox();
+          expect(size?.width).toBe((card?.width ?? 0) - (width === 375 ? 0 : 2));
+          expect(size?.x).toBe((card?.x ?? 0) + (width === 375 ? 0 : 1));
         }
         // Our own fonts, served to any origin.
         expect(await page.evaluate(() => document.fonts.check('16px "Familjen Grotesk"'))).toBe(
@@ -149,4 +169,23 @@ test('serves each sample’s plain-text part, and lists every sample', async ({ 
     );
     await expect(page.getByTitle(`${name} at 600px`)).toBeVisible();
   }
+});
+
+test('finds a game’s key art where an email looks for it, small enough for one', async ({
+  request,
+  baseURL,
+}) => {
+  const [art] = await withAdmin(
+    (sql) => sql<{ file: string }[]>`
+      SELECT file FROM game_media m JOIN games g ON g.id = m.game_id
+      WHERE g.slug = 'horror' AND m.kind = 'key_art'
+    `,
+  );
+  const asset = `${e2eState().assetsOrigin}/${art?.file ?? ''}`;
+  // An email client asks for no newer format than this.
+  const answer = await request.get(emailPictureUrl(baseURL ?? '', asset), {
+    headers: { accept: 'image/png,image/jpeg,*/*' },
+  });
+  expect(answer.status()).toBe(200);
+  expect(answer.headers()['content-type']).toBe('image/jpeg');
 });

@@ -293,3 +293,19 @@ export function Capsule({ src, game }: { src: string; game: string }) {
     />
   );
 }
+
+/**
+ * A game's key art (16:9), as wide as the email (design 10.2 Launch), at the top of its card, whose
+ * corners it follows. The words below say what there is to know, and `alt` what it shows.
+ */
+export function KeyArt({ src, alt }: { src: string; alt: string }) {
+  return (
+    <Img
+      src={src}
+      alt={alt}
+      width={600}
+      height={338}
+      style={{ width: '100%', height: 'auto', borderRadius: '11px 11px 0 0' }}
+    />
+  );
+}

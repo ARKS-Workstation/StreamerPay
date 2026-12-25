@@ -23,6 +23,13 @@ const TOKEN_COLOURS = new Set(
   ),
 );
 
+/** The samples that show a picture, and how large it is. */
+const PICTURES: Readonly<Record<string, readonly [number, number]>> = {
+  receipt: [96, 128],
+  refund: [96, 128],
+  'playtest-moved': [600, 338],
+};
+
 const rendered = Promise.all(
   emailSamples().map(async (sample) => ({ ...sample, ...(await renderEmail(sample.element)) })),
 );
@@ -76,17 +83,16 @@ describe('email templates (design 10)', () => {
 
   it('needs no image and carries no tracking pixel, script or outside resource', async () => {
     for (const { name, html, text } of await rendered) {
-      // A game's picture over its order is the only one: ours, large enough to see, and said in words.
+      // A game's picture, in its receipt or above news about it, is the only one: ours, large
+      // enough to see, and said in words.
+      const size = PICTURES[name];
       const pictures = html.match(/<img\b[^>]*>/gi) ?? [];
-      expect({ name, pictures: pictures.length }).toEqual({
-        name,
-        pictures: ['receipt', 'refund'].includes(name) ? 1 : 0,
-      });
+      expect({ name, pictures: pictures.length }).toEqual({ name, pictures: size ? 1 : 0 });
       for (const picture of pictures) {
         expect(picture).toMatch(new RegExp(`src="${SAMPLE_ORIGIN}/`));
         expect(picture).toMatch(/alt="[^"]+"/);
-        expect(picture).toMatch(/width="96"/);
-        expect(picture).toMatch(/height="128"/);
+        expect(picture).toContain(`width="${size?.[0]}"`);
+        expect(picture).toContain(`height="${size?.[1]}"`);
       }
       expect({ name, script: /<script\b/i.test(html) }).toEqual({ name, script: false });
       // The only things a client fetches are our own font files.
