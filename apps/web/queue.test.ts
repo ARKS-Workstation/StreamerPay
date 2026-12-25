@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   applyQueueRules,
+  clearQueueItem,
   createSessionStore,
   decideQueueItem,
   getQueueItem,
@@ -260,6 +261,26 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     });
   });
 
+  it('says when what a ledger check had found was right again', async () => {
+    const { id } = await openQueueItem(app, {
+      ...{ kind: 'invariant', subject: `invariant:net:${randomUUID()}`, now: now() },
+      evidence: { summary: 'N does not follow from the amounts', facts: [] },
+    });
+    const by = { actor: 'system:ledger-checks', reason: 'Right again', now: now() };
+    expect(await clearQueueItem(app, id, by)).toBe(true);
+    expect(queueRow(await item(id), format).note).toBe('Right again by itself');
+    expect(queueItemView(await item(id), format).outcome).toEqual({
+      text: expect.stringMatching(/^Right again by itself on /),
+      reason: null,
+    });
+    expect(await answer(await decide(id, { decision: 'resolve', reason: 'Fixed' }))).toMatchObject({
+      status: 409,
+      error: {
+        message: 'This is right again, so there is nothing left to decide. Close this to see it.',
+      },
+    });
+  });
+
   it('refuses a decision that lacks something, or that the item does not offer', async () => {
     const { id } = await openRefund();
     expect(await answer(await decide(id, { decision: 'decline' }))).toMatchObject({
@@ -435,8 +456,9 @@ describe('the console’s queue (plan 14.2, P36)', () => {
     expect(view.sections).toEqual([
       { heading: 'As it was stored', text: '{\n  "from_before": "<script>"\n}' },
     ]);
-    expect(view.decisions.map((d) => d.says)).toEqual([
-      'This records your decision and closes the item.',
+    expect(view.decisions.map((d) => [d.label, d.says])).toEqual([
+      ['Mark as fixed', 'This records your decision and closes the item.'],
+      ['Leave it as it is', 'This records your decision and closes the item.'],
     ]);
     // A decision that would change something from evidence it cannot read is not offered.
     const kinds: QueueKinds = {

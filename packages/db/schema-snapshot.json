@@ -874,7 +874,7 @@
         "founder_queue_items_pkey: PRIMARY KEY (id)",
         "founder_queue_items_resolution_check: CHECK ((resolution <> ''::text))",
         "founder_queue_items_resolved_by_fkey: FOREIGN KEY (resolved_by) REFERENCES users(id)",
-        "founder_queue_items_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text, 'defaulted'::text])))",
+        "founder_queue_items_status_check: CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text, 'defaulted'::text, 'cleared'::text])))",
         "founder_queue_items_subject_check: CHECK ((subject ~ '^[a-z_]+:.+$'::text))"
       ],
       "indexes": [
@@ -1249,6 +1249,26 @@
         "CREATE TRIGGER leads_wave_fixed BEFORE UPDATE OF wave_id ON public.leads FOR EACH ROW EXECUTE FUNCTION leads_wave_fixed()"
       ]
     },
+    "ledger_check_runs": {
+      "columns": [
+        "run text not null",
+        "began_at timestamptz not null",
+        "finished_at timestamptz not null",
+        "orders int4 not null",
+        "faults int4 not null"
+      ],
+      "constraints": [
+        "ledger_check_runs_check: CHECK ((finished_at >= began_at))",
+        "ledger_check_runs_faults_check: CHECK ((faults >= 0))",
+        "ledger_check_runs_orders_check: CHECK ((orders >= 0))",
+        "ledger_check_runs_pkey: PRIMARY KEY (run)",
+        "ledger_check_runs_run_check: CHECK ((run = ANY (ARRAY['changed'::text, 'all'::text])))"
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX ledger_check_runs_pkey ON public.ledger_check_runs USING btree (run)"
+      ],
+      "triggers": []
+    },
     "ledger_entries": {
       "columns": [
         "id uuid not null default uuidv7()",
@@ -1288,6 +1308,7 @@
       ],
       "indexes": [
         "CREATE INDEX ledger_entries_account ON public.ledger_entries USING btree (account_type, account_id, available_at)",
+        "CREATE INDEX ledger_entries_boosts ON public.ledger_entries USING btree (account_id) WHERE (line = 'boost'::text)",
         "CREATE UNIQUE INDEX ledger_entries_entry_group_id_position_key ON public.ledger_entries USING btree (entry_group_id, \"position\")",
         "CREATE INDEX ledger_entries_order ON public.ledger_entries USING btree (order_id) WHERE (order_id IS NOT NULL)",
         "CREATE UNIQUE INDEX ledger_entries_pkey ON public.ledger_entries USING btree (id)",
@@ -1328,7 +1349,8 @@
         "CREATE UNIQUE INDEX ledger_entry_groups_one_reattribution ON public.ledger_entry_groups USING btree (order_id) WHERE (kind = 'reattribution'::text)",
         "CREATE UNIQUE INDEX ledger_entry_groups_one_sale ON public.ledger_entry_groups USING btree (order_id) WHERE (kind = 'sale'::text)",
         "CREATE INDEX ledger_entry_groups_order ON public.ledger_entry_groups USING btree (order_id) WHERE (order_id IS NOT NULL)",
-        "CREATE UNIQUE INDEX ledger_entry_groups_pkey ON public.ledger_entry_groups USING btree (id)"
+        "CREATE UNIQUE INDEX ledger_entry_groups_pkey ON public.ledger_entry_groups USING btree (id)",
+        "CREATE INDEX ledger_entry_groups_posted ON public.ledger_entry_groups USING btree (created_at)"
       ],
       "triggers": [
         "CREATE TRIGGER ledger_entry_groups_append_only BEFORE DELETE OR UPDATE ON public.ledger_entry_groups FOR EACH ROW EXECUTE FUNCTION forbid_update_delete()",
@@ -1759,6 +1781,7 @@
       ],
       "indexes": [
         "CREATE INDEX orders_card_fingerprint ON public.orders USING btree (card_fingerprint) WHERE (card_fingerprint IS NOT NULL)",
+        "CREATE INDEX orders_changed ON public.orders USING btree (updated_at)",
         "CREATE INDEX orders_code_paid ON public.orders USING btree (creator_code_id, paid_at) WHERE ((creator_code_id IS NOT NULL) AND (paid_at IS NOT NULL))",
         "CREATE INDEX orders_creator_code ON public.orders USING btree (creator_code_id) WHERE (creator_code_id IS NOT NULL)",
         "CREATE INDEX orders_live_marks ON public.orders USING btree (paid_at) WHERE (streamer_live IS NOT NULL)",
@@ -2717,7 +2740,8 @@
       "indexes": [
         "CREATE INDEX stripe_balance_transactions_created ON public.stripe_balance_transactions USING btree (created_at)",
         "CREATE UNIQUE INDEX stripe_balance_transactions_pkey ON public.stripe_balance_transactions USING btree (id)",
-        "CREATE INDEX stripe_balance_transactions_source ON public.stripe_balance_transactions USING btree (source_id) WHERE (source_id IS NOT NULL)"
+        "CREATE INDEX stripe_balance_transactions_source ON public.stripe_balance_transactions USING btree (source_id) WHERE (source_id IS NOT NULL)",
+        "CREATE INDEX stripe_balance_transactions_stored ON public.stripe_balance_transactions USING btree (stored_at)"
       ],
       "triggers": []
     },
@@ -3188,8 +3212,8 @@
     "forget_signup_networks(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=f62b6d4f739a6d5d88e734c02531a74e",
     "forget_support(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=a48cb2db9c08d3e2f322574cf49b8a90",
     "forget_unconfirmed_signups(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=b4664a7d60dab8f395dbf38f435427a0",
-    "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=adb1025f564e3fb1b9ff4b81ab582415",
-    "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a75d71af148b29d99bdbf32234228845",
+    "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=edb2d37ba4188501ed2b383f8e5dc03f",
+    "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7f61abe45f64affc49f5730ea337e9fd",
     "funnel_events_append_only() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=42e3b2a5da28ba6ba41f68af8fd3abf2",
     "games_launch_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b6b6ac7ec108fae85d2d40a29b5ddd10",
     "games_notify_closed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2d2fbc80f7ff18a48f9ee20297114d94",
@@ -3342,6 +3366,7 @@
     "sp_app INSERT launch_mails",
     "sp_app INSERT lead_waves",
     "sp_app INSERT leads",
+    "sp_app INSERT ledger_check_runs",
     "sp_app INSERT ledger_entries",
     "sp_app INSERT ledger_entry_groups",
     "sp_app INSERT licence_cases",
@@ -3474,6 +3499,7 @@
     "sp_app SELECT launch_mails",
     "sp_app SELECT lead_waves",
     "sp_app SELECT leads",
+    "sp_app SELECT ledger_check_runs",
     "sp_app SELECT ledger_entries",
     "sp_app SELECT ledger_entry_groups",
     "sp_app SELECT licence_cases",
@@ -3638,6 +3664,7 @@
     "sp_app UPDATE leads(name)",
     "sp_app UPDATE leads(status)",
     "sp_app UPDATE leads(wave_id)",
+    "sp_app UPDATE ledger_check_runs",
     "sp_app UPDATE licence_cases(ended_at)",
     "sp_app UPDATE licence_cases(looked_at)",
     "sp_app UPDATE licence_cases(outcome)",
