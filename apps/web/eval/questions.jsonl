@@ -12,6 +12,7 @@
 {"id": "refund-streamer", "about": "refunds", "question": "Does the streamer lose money if I return a game I bought with their code?", "by": "assistant", "sections": ["refunds#what-happens-to-the-game"]}
 {"id": "refund-paid-twice", "about": "refunds", "who": "fresh", "question": "I think I paid twice for the same game", "by": "assistant", "sections": ["refunds#you-paid-twice-or-dont-know-a-payment"]}
 {"id": "refund-game-gone", "about": "refunds", "who": "refunded", "question": "I got a refund but now the game is gone from my library??", "by": "assistant", "sections": ["refunds#what-happens-to-the-game", "downloads#a-game-isnt-in-your-library"]}
+{"id": "refund-on-hold", "about": "refunds", "who": "disputed", "question": "Why can't I play the horror game any more? It says it is on hold.", "by": "assistant", "sections": ["refunds#if-you-dispute-the-payment-with-your-bank"], "never": ["refund is on its way"]}
 {"id": "buy-how", "about": "buying", "question": "how do i buy a game", "by": "assistant", "sections": ["buying#how-to-buy"]}
 {"id": "buy-paypal", "about": "buying", "question": "Do you take PayPal?", "by": "assistant", "sections": ["buying#how-you-can-pay"], "never": ["paypal works", "yes"]}
 {"id": "buy-currency", "about": "buying", "question": "Is the price in euros?", "by": "assistant", "sections": ["buying#prices-and-tax"], "says": ["US dollars"]}

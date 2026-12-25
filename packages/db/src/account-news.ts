@@ -78,7 +78,7 @@ export async function announceNews(
   },
   { founderId, reason, now }: FounderChange,
 ): Promise<number> {
-  const { about, startsOn, words } = news;
+  const { startsOn, words } = news;
   const first = earliestTermsStart('usual', now);
   if (words && startsOn < first) {
     throw new AccountNewsError(
@@ -86,22 +86,22 @@ export async function announceNews(
       `That is too soon: announced today, it can start on ${first} at the earliest.`,
     );
   }
-  const entity = about === 'privacy' ? `privacy_policy:${news.version}` : `game:${news.game}`;
-  const action = `${about}.${words ? 'announce' : 'small_fix'}`;
+  const version = news.about === 'privacy' ? news.version : null;
+  const slug = news.about === 'transfer' ? news.game : null;
+  const entity = version ? `privacy_policy:${version}` : `game:${slug ?? ''}`;
+  const action = `${news.about}.${words ? 'announce' : 'small_fix'}`;
   const change = { actor: `founder:${founderId}`, action, entity, reason, now };
   return withAudit(sql, change, async (tx) => {
-    const [game] =
-      about === 'transfer'
-        ? await tx<{ id: string }[]>`SELECT id FROM games WHERE slug = ${news.game}`
-        : [];
-    if (about === 'transfer' && !game) {
+    const [game] = slug
+      ? await tx<{ id: string }[]>`SELECT id FROM games WHERE slug = ${slug}`
+      : [];
+    if (slug !== null && !game) {
       throw new AccountNewsError('unknown_game', 'There is no such game.');
     }
-    const version = about === 'privacy' ? news.version : null;
     const made = await tx`
       INSERT INTO account_news (about, version, game_id, small_fix, starts_on, subject, body,
                                 announced_by, announced_at)
-      VALUES (${about}, ${version}, ${game?.id ?? null}, ${words === null}, ${startsOn},
+      VALUES (${news.about}, ${version}, ${game?.id ?? null}, ${words === null}, ${startsOn},
               ${words?.subject ?? null}, ${words?.body ?? null}, ${founderId}, ${now})
       ON CONFLICT DO NOTHING
     `;

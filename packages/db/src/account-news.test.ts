@@ -199,7 +199,7 @@ describe('what people with an account hear before it starts', () => {
       (tx) => tx`SELECT FROM users WHERE id IN (${maya.userId}, ${founderId}) FOR UPDATE`,
       [() => tell(), () => tell()],
     );
-    expect(told[0]! + told[1]!).toBe(2);
+    expect(told.reduce((sum, heard) => sum + heard, 0)).toBe(2);
     expect(await emails()).toHaveLength(1);
   });
 
