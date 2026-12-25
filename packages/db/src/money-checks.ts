@@ -60,21 +60,36 @@ const rate = (sql: Sql, name: string) => sql`(o.snapshot ->> ${name}::text)::big
 const boostRate = (sql: Sql) =>
   sql`greatest(${rate(sql, 'boost_creator_bps')}, ${BOOST_PROMISED_BPS.toString()}::bigint)`;
 
+/** A bank can take less or more than was paid, by its own rate: from this part on it is all of it. */
+const WHOLE_PERCENT = 80;
+
+/**
+ * Of `orders o`: whether these refunds, and what the bank took (`gone.taken`), are all of the sale's
+ * money. A dispute is about all that was left if it takes most of that.
+ */
+const isAll = (sql: Sql, refunds: 'arrived' | 'decided') => sql`(
+  gone.${sql(refunds)} + gone.taken >= o.total_cents OR (gone.taken > 0
+    AND gone.taken * 100 >= (o.total_cents - gone.${sql(refunds)}) * ${WHOLE_PERCENT})
+)`;
+
 /**
  * Of `orders o`: whether its buyer has all of the sale's money again (`back`), by refunds that arrived
  * and by what the bank took, or whether only a part of it goes there (`part`). As `saleMoney` has it.
  */
 const whereItsMoneyIs = (sql: Sql) => sql`
   CROSS JOIN LATERAL (
-    SELECT o.total_cents > 0 AND coalesce(sum(cents) FILTER (WHERE arrived), 0) >= o.total_cents AS back,
-      coalesce(sum(cents) > 0 AND sum(cents) < o.total_cents, false) AS part
+    SELECT o.total_cents > 0 AND ${isAll(sql, 'arrived')} AS back,
+      gone.decided + gone.taken > 0 AND NOT ${isAll(sql, 'decided')} AS part
     FROM (
-      SELECT r.amount_cents AS cents, r.status = 'succeeded' AS arrived FROM refunds r
+      SELECT (
+          SELECT coalesce(sum(d.taken_cents), 0) FROM disputes d
+          WHERE d.order_id = o.id AND d.second_payment_id IS NULL
+        ) AS taken,
+        coalesce(sum(r.amount_cents) FILTER (WHERE r.status = 'succeeded'), 0) AS arrived,
+        coalesce(sum(r.amount_cents), 0) AS decided
+      FROM refunds r
       WHERE r.order_id = o.id AND r.second_payment_id IS NULL
         AND r.status IN ('pending', 'succeeded')
-      UNION ALL
-      SELECT d.taken_cents, true FROM disputes d
-      WHERE d.order_id = o.id AND d.second_payment_id IS NULL AND d.taken_cents > 0
     ) gone
   ) money
 `;

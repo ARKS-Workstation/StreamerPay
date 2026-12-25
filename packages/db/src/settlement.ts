@@ -108,6 +108,7 @@ export function settleOrder(
       else settlement.moved = await followMoneyBack(tx, orderId, now);
       const money = await saleMoney(tx, orderId);
       settlement.held = await followPart(tx, orderId, money, now);
+      if (order.warned) await followWarning(tx, orderId, money.state, now);
       // What a part does to a sale is not worked out yet, and what Stripe took for it waits too (P4).
       posted = settlement.sale !== 'waits_for_fee' && money.state !== 'part';
     }
@@ -163,6 +164,76 @@ async function followPart(
     if (await change(tx, { orderId }, hold)) changed = true;
   }
   return changed ? state === 'part' : null;
+}
+
+/**
+ * Of `orders o`: a card network said that its card was probably stolen, and nobody has said since that
+ * it was not. That is the bank, when it decides a dispute for us, or a founder, who let the sale go or
+ * decided whose it is.
+ */
+export const probablyStolen = (sql: postgres.Sql | postgres.TransactionSql) => sql`(
+  o.fraud_warned_at IS NOT NULL
+  AND NOT EXISTS (
+    SELECT FROM disputes d
+    WHERE d.order_id = o.id AND d.second_payment_id IS NULL AND d.status = 'won'
+  )
+  AND NOT EXISTS (
+    SELECT FROM hold_events h
+    WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
+      AND h.action = 'release' AND starts_with(h.actor, 'founder:')
+      AND h.created_at >= o.fraud_warned_at
+  )
+  AND NOT EXISTS (SELECT FROM order_corrections c WHERE c.order_id = o.id)
+)`;
+
+/** Who holds what a sale earns that was probably paid with a stolen card. */
+const SETTLEMENT = 'system:settlement';
+
+/**
+ * The money of a sale that was probably paid with a stolen card goes back at once (`refundByItself`).
+ * While it does not, since the bank sent the refund back, nobody is paid for the sale either: what it
+ * earns is held, and a flag in the queue has the founders take the sale back or let it go (Creator Terms
+ * 8.6, 27.2). It ends by itself once the money goes back after all, or the bank decides a dispute about
+ * it for us.
+ */
+async function followWarning(
+  tx: postgres.TransactionSql,
+  orderId: string,
+  state: SaleMoney['state'],
+  now: Date,
+): Promise<void> {
+  const [sale] = await tx<{ stolen: boolean; heldBy: string | null }[]>`
+    SELECT ${probablyStolen(tx)} AS stolen, (
+      SELECT CASE action WHEN 'place' THEN actor END FROM hold_events h
+      WHERE h.order_id = o.id AND h.creator_id IS NULL AND h.reason = 'fraud_review'
+      ORDER BY h.created_at DESC, h.id DESC LIMIT 1
+    ) AS "heldBy"
+    FROM orders o WHERE o.id = ${orderId} AND o.attribution = 'credited'
+  `;
+  if (!sale) return;
+  const hold = { reason: 'fraud_review', actor: SETTLEMENT, now } as const;
+  if (sale.stolen && state === 'here' && sale.heldBy === null) {
+    // The flag before the hold, as whoever decides about it takes them.
+    await openQueueItem(tx, {
+      ...{ kind: 'fraud_flag', subject: `order:${orderId}`, now },
+      evidence: {
+        summary: 'Paid with a card that was probably stolen, and we still have the money',
+        facts: [
+          { label: 'Order', value: { code: orderId } },
+          {
+            label: 'What it earns',
+            value: {
+              text: 'Is on hold. Take the sale back on the page of the streamer’s sales, or release it if the card was the buyer’s own.',
+            },
+          },
+        ],
+      },
+    });
+    await placeHold(tx, { orderId }, hold);
+  }
+  if (sale.heldBy === SETTLEMENT && (state === 'back' || !sale.stolen)) {
+    await releaseHold(tx, { orderId }, hold);
+  }
 }
 
 /**

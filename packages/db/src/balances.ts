@@ -220,7 +220,10 @@ function linesAt(
         WHERE holds.ledger_entry_id = root.id OR holds.order_id = root.order_id
         UNION ALL
         SELECT 'referral_check', root.available_at
-        WHERE root.line = 'referral' AND checks.result IS DISTINCT FROM 'passed'
+        WHERE root.line = 'referral' AND (checks.result IS DISTINCT FROM 'passed'
+          -- One that a founder voided goes to the platform within the hour, and to nobody meanwhile.
+          OR EXISTS (SELECT FROM referral_voids v WHERE v.referred_creator_id = recruit.account_id
+                       ${asOf ? sql`AND v.at <= ${asOf}` : sql``}))
         ORDER BY since, reason LIMIT 1
       ) AS hold ON true
     ),
@@ -332,7 +335,8 @@ export interface PayableLines {
  *
  * - The first one takes only sales that are 30 days old at the cutoff, from 3 different buyers (T25).
  *   A referral share counts with the sale that it comes from (Creator Terms 14.4).
- * - A closed account gets one last payout, however small, once nothing is left to wait for (30.5).
+ * - A closed account gets one last payout, however small, once its last sale has cleared and is 30 days
+ *   old (30.5). What a hold keeps by then does not keep the rest back: it follows once it is let go.
  * - Nothing goes to an account whose suspension is under review, since that is a hold on all of it.
  *   Once the review is over it is paid like any other, whether it works again or not (27.10).
  *
@@ -380,12 +384,12 @@ export async function payableLines(
   };
 }
 
-/** Whether a closed account's last payout has to wait: for a sale to clear, a hold, or 30 days. */
+/** Whether a closed account's last payout has to wait: for a sale to clear, or to be 30 days old. */
 async function waitsForSales(sql: Sql, states: Fragment, cutoff: Date): Promise<boolean> {
   const oldEnough = new Date(cutoff.getTime() - terms.first_payout_min_age_days * DAY_MS);
   const waiting = await sql`
     WITH ${states} SELECT FROM line_states s JOIN orders o ON o.id = s.order_id
-    WHERE s.state IN ('pending', 'held', 'reserved')
+    WHERE s.state IN ('pending', 'reserved')
       OR (s.state = 'cleared' AND s.amount_cents > 0 AND o.paid_at > ${oldEnough})
     LIMIT 1
   `;

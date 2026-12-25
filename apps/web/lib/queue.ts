@@ -362,7 +362,7 @@ export function queueRoutes(
       case 'letter_needed':
         return 'Write the email first.';
       case 'more_to_read':
-        return 'They’ve written again since you opened this. Close this and read it first.';
+        return 'There is something new since you opened this. Close this and read it first.';
       default:
         return 'This item does not offer that decision.';
     }

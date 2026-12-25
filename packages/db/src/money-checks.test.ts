@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type postgres from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { payableLines } from './balances';
 import { closeAccount } from './closing';
 import { payOut, type SeededOrder, type SeededStreamer } from './fixtures';
 import { findFaults, MONEY_CHECKS, moneyCheck, type Fault, type MoneyCheck } from './money-checks';
@@ -234,12 +235,23 @@ describe('the checks of the money (plan 5.7)', () => {
     const [leaver, stayed] = [await sales.streamer(), await sales.streamer()];
     const invitedByLeaver = await sales.streamer(leaver);
     await sales.sale({ code: invitedByLeaver.code });
+    await sales.sale({ code: leaver.code });
     await sales.sale({ code: stayed.code });
     const hours = (count: number) => new Date(sales.now.getTime() + count * 3_600_000);
     for (const { userId } of [leaver, stayed]) {
       await closeAccount(sales.app, { userId, scope: 'account', now: hours(1) });
     }
     await sales.sale({ code: invitedByLeaver.code, at: hours(2) });
+    // One of them gets their final payout, without the share, which still waits for a check.
+    const last = await payableLines(sales.app, leaver.creatorId, hours(40 * 24), {
+      asIfByHand: true,
+    });
+    expect(last.amountCents).toBe(762n);
+    await payOut(
+      sales.sql,
+      leaver.creatorId,
+      last.lines.map(({ id }) => id),
+    );
   }, 120_000);
 
   it('find nothing wrong with everything that is right, as the application’s own role', async () => {
@@ -466,6 +478,18 @@ describe('the checks of the money (plan 5.7)', () => {
       ...{ 'The money': 'Is with the buyer again', 'Should stand': 0, Stands: 2240 },
       ...{ 'Lines not at zero': '2' },
     });
+    // A bank takes what it makes of the amount by its own rate. Most of the payment is all of it, and less
+    // is a part, for which nothing is posted yet (P4).
+    const lost = (cents: number) =>
+      afterBreaking(
+        sales,
+        (tx) => tx`
+          INSERT INTO disputes (order_id, stripe_dispute_id, status, amount_cents, taken_cents)
+          VALUES (${orderId}, 'du_unposted', 'lost', ${cents}, ${cents})
+        `,
+      );
+    expect(about(await lost(2400))).toEqual({ standing: [orderId], card_cost: [orderId] });
+    expect(about(await lost(2399))).toEqual({});
     // The bank sent it back, and nothing was put back in the ledger.
     const id = shop.refunded.orderId;
     const failed = await afterBreaking(

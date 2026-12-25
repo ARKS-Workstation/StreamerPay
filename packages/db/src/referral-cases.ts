@@ -101,6 +101,15 @@ export async function referralCase(sql: Sql, recruitId: string): Promise<Referra
   return found ?? null;
 }
 
+/** How far a founder can read about a case (`QueueKind.readUpTo`): up to the newest check of the two. */
+export async function caseReadUpTo(sql: Sql, recruitId: string): Promise<string> {
+  const [newest] = await sql<{ id: string }[]>`
+    SELECT id FROM referral_checks WHERE referred_creator_id = ${recruitId}
+    ORDER BY created_at DESC, id DESC LIMIT 1
+  `;
+  return newest?.id ?? '';
+}
+
 /** The key of the notice in which an inviter was asked: by which decision in the queue. */
 export const askedKey = (recruitId: string, itemId: string) =>
   `referral_ask:${recruitId}:${itemId}`;
@@ -223,15 +232,16 @@ export async function unpaidShares(
 
 /**
  * The shares in somebody else's sales that are neither paid nor on their way to the bank: `share`, and
- * `commission`, what the invited streamer has from the same sale.
+ * `commission`, what the invited streamer has from the same sale. Those `inFile` are in a bank file that
+ * no founder has taken along yet, so they can still be kept back (`standingHolds`).
  */
-export const sharesOf = (sql: Sql) => sql`
+export const sharesOf = (sql: Sql, { inFile = false } = {}) => sql`
   ledger_entries share
   JOIN ledger_entries commission ON commission.id = share.source_entry_id
     AND share.account_type = 'creator' AND commission.account_type = 'creator' AND NOT EXISTS (
     SELECT 1 FROM payout_items i JOIN payouts p ON p.id = i.payout_id
     WHERE i.ledger_entry_id = share.id AND i.released_at IS NULL
-      AND p.status IN ('exported', 'paid')
+      AND p.status IN ('exported', 'paid') AND (p.left_at IS NOT NULL OR NOT ${inFile})
   )
 `;
 
