@@ -52,20 +52,20 @@ export const POLICIES: readonly LegalName[] = [
   'cookies',
 ];
 
-/** `content/legal`, from the app's folder (the server, the build) or the repository's (tests). */
-function legalDirectory(): string {
+/** `content/<name>`, from the app's folder (the server, the build) or the repository's (tests). */
+export function contentDirectory(name: 'legal' | 'help'): string {
   let folder = process.cwd();
   for (;;) {
-    const found = join(folder, 'content', 'legal');
+    const found = join(folder, 'content', name);
     if (existsSync(found)) return found;
     const parent = dirname(folder);
-    if (parent === folder) throw new Error('content/legal is not with the web app');
+    if (parent === folder) throw new Error(`content/${name} is not with the web app`);
     folder = parent;
   }
 }
 
 function readAll(): Record<LegalName, LegalDocument> {
-  const folder = legalDirectory();
+  const folder = contentDirectory('legal');
   const documents = Object.fromEntries(
     LEGAL_NAMES.map((name) => {
       const file = `${name}.md`;

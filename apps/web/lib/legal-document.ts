@@ -1,7 +1,9 @@
 /**
  * Reads the texts in `content/legal/` (plan 9.1, §17.2): Markdown with a few lines of settings on
  * top, written so a lawyer can edit it. It allows only what these texts need, and refuses the
- * rest by file and line, so an edit that would show wrongly fails a test instead:
+ * rest by file and line, so an edit that would show wrongly fails a test instead. The help pages
+ * (`help.ts`) are read the same way, with two kinds of line more: steps ("1. Open your library"),
+ * and the words that people look for a section by (`> [SEARCH] crash, freeze`).
  *
  * - `## 7. Title` and `### Title` headings
  * - `**7.2** Text` numbered clauses, which must sit in their own section and be in order
@@ -25,6 +27,8 @@ export type Block =
   | { kind: 'paragraph'; text: Inline[] }
   | { kind: 'heading'; title: Inline[] }
   | { kind: 'list'; items: { mark: string | null; text: Inline[] }[] }
+  /** Things to do one after the other. In the help pages only. */
+  | { kind: 'steps'; items: Inline[][] }
   | { kind: 'table'; head: Inline[][]; rows: Inline[][][] };
 
 export interface Section {
@@ -33,6 +37,8 @@ export interface Section {
   number: string | null;
   title: string;
   blocks: Block[];
+  /** The other words that people look for it by. In the help pages only. */
+  search?: string;
 }
 
 export interface ReviewNote {
@@ -43,7 +49,17 @@ export interface ReviewNote {
   line: number;
 }
 
-export interface LegalDocument {
+/** What stands in a file under its settings. */
+export interface TextBody {
+  /** What stands before the first section. */
+  intro: Block[];
+  sections: Section[];
+  notes: ReviewNote[];
+  /** Every slot the public text uses, once each. */
+  slots: string[];
+}
+
+export interface LegalDocument extends TextBody {
   document: string;
   title: string;
   version: string;
@@ -53,12 +69,6 @@ export interface LegalDocument {
   /** The day it starts to apply; a final text needs one. */
   effective: string | null;
   summary: string;
-  /** What stands before the first section. */
-  intro: Block[];
-  sections: Section[];
-  notes: ReviewNote[];
-  /** Every slot the public text uses, once each. */
-  slots: string[];
 }
 
 export class LegalDocumentError extends Error {
@@ -148,10 +158,14 @@ const slug = (title: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+/** The lines of a file, wherever it was written. */
+export const linesOf = (source: string): string[] => source.replace(/\r\n/g, '\n').split('\n');
+
 /** The settings at the top, `key: value` a line, with or without quotes around the value. */
-function readSettings(
+export function readSettings(
   file: string,
-  lines: string[],
+  lines: readonly string[],
+  needed: readonly string[],
 ): { settings: Map<string, string>; end: number } {
   if (lines[0] !== '---') throw new LegalDocumentError(file, 1, 'starts with --- and its settings');
   const end = lines.indexOf('---', 1);
@@ -163,15 +177,15 @@ function readSettings(
     const value = (match[2] ?? '').trim();
     settings.set(match[1] ?? '', /^(['"]).*\1$/.test(value) ? value.slice(1, -1) : value);
   }
-  for (const name of SETTINGS) {
+  for (const name of needed) {
     if (!settings.get(name)) throw new LegalDocumentError(file, 1, `needs the setting ${name}`);
   }
   return { settings, end };
 }
 
 export function parseLegalDocument(file: string, source: string): LegalDocument {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
-  const { settings, end } = readSettings(file, lines);
+  const lines = linesOf(source);
+  const { settings, end } = readSettings(file, lines, SETTINGS);
   const status = settings.get('status') ?? '';
   const updated = settings.get('updated') ?? '';
   const effective = settings.get('effective') ?? null;
@@ -187,7 +201,28 @@ export function parseLegalDocument(file: string, source: string): LegalDocument 
   if (status === 'final' && effective === null) {
     throw new LegalDocumentError(file, 1, 'a final text needs the setting effective');
   }
+  return {
+    document: settings.get('document') ?? '',
+    title: settings.get('title') ?? '',
+    version: settings.get('version') ?? '',
+    status,
+    updated,
+    effective,
+    summary: curly(settings.get('summary') ?? ''),
+    ...readText(file, lines, end + 1),
+  };
+}
 
+/**
+ * The text of a file from the line `from` on, counted from 0. The text of a `help` page may have
+ * steps and search words, and has no questions for a reviewer.
+ */
+export function readText(
+  file: string,
+  lines: readonly string[],
+  from: number,
+  { help = false } = {},
+): TextBody {
   const intro: Block[] = [];
   const sections: Section[] = [];
   const notes: ReviewNote[] = [];
@@ -195,15 +230,18 @@ export function parseLegalDocument(file: string, source: string): LegalDocument 
   let clause: string | null = null;
 
   const blocks = () => sections.at(-1)?.blocks ?? intro;
-  let i = end + 1;
+  let i = from;
   const fail = (message: string): never => {
     throw new LegalDocumentError(file, i + 1, message);
   };
   const inline = (raw: string) => parseInline(raw, fail);
+  const isStep = (line: string) => help && /^\d+\. /.test(line);
+  const carriesOn = (line: string) =>
+    /^\s*[^\s>#|-]/.test(line) && !/^\*\*\d/.test(line) && !isStep(line);
   /** A line and the ones that carry it on, down to a blank line or another kind of line. */
   const paragraph = (first: string): string => {
     let text = first;
-    while (/^\s*[^\s>#|-]/.test(lines[i + 1] ?? '') && !/^\*\*\d/.test(lines[i + 1] ?? '')) {
+    while (carriesOn(lines[i + 1] ?? '')) {
       i += 1;
       text += ` ${(lines[i] ?? '').trim()}`;
     }
@@ -230,11 +268,21 @@ export function parseLegalDocument(file: string, source: string): LegalDocument 
       if (number !== null && Number(number) !== previous + 1) {
         fail(`section ${number} comes after section ${previous}`);
       }
-      const id = number === null ? slug(name) : `s${number}`;
+      // A help page's titles are as people speak: "The link doesn't work" is `the-link-doesnt-work`.
+      const id = number === null ? slug(help ? name.replaceAll("'", '') : name) : `s${number}`;
       if (ids.has(id)) fail(`two sections are called ${id}`);
       ids.add(id);
       sections.push({ id, number, title: curly(name), blocks: [] });
       clause = number;
+      continue;
+    }
+
+    if (help && line.startsWith('>')) {
+      const section = sections.at(-1);
+      const words = /^> \[SEARCH\] (.+)$/.exec(line)?.[1];
+      if (!words) return fail('the words to find a section by start with > [SEARCH]');
+      if (!section || section.search) return fail('search words stand once, inside a section');
+      section.search = words;
       continue;
     }
 
@@ -260,6 +308,18 @@ export function parseLegalDocument(file: string, source: string): LegalDocument 
       }
       i -= 1;
       blocks().push({ kind: 'list', items });
+      continue;
+    }
+
+    if (isStep(line)) {
+      const items: Inline[][] = [];
+      for (; isStep(lines[i] ?? ''); i += 1) {
+        const [, number = '', text = ''] = /^(\d+)\. (.+)$/.exec(lines[i] ?? '') ?? [];
+        if (Number(number) !== items.length + 1) fail(`step ${number} is not in its place`);
+        items.push(inline(paragraph(text)));
+      }
+      i -= 1;
+      blocks().push({ kind: 'steps', items });
       continue;
     }
 
@@ -309,23 +369,12 @@ export function parseLegalDocument(file: string, source: string): LegalDocument 
   for (const block of [...intro, ...sections.flatMap((s) => s.blocks)]) {
     if (block.kind === 'heading') collect(block.title);
     else if (block.kind === 'list') block.items.forEach((item) => collect(item.text));
+    else if (block.kind === 'steps') block.items.forEach(collect);
     else if (block.kind === 'table') [block.head, ...block.rows].flat().forEach(collect);
     else collect(block.text);
   }
 
-  return {
-    document: settings.get('document') ?? '',
-    title: settings.get('title') ?? '',
-    version: settings.get('version') ?? '',
-    status,
-    updated,
-    effective,
-    summary: curly(settings.get('summary') ?? ''),
-    intro,
-    sections,
-    notes,
-    slots: [...slots],
-  };
+  return { intro, sections, notes, slots: [...slots] };
 }
 
 /** Where each text is on the site, and the name the others call it by. */
@@ -406,6 +455,8 @@ export function linkReferences<Name extends string>(
             return b;
           case 'list':
             return { ...b, items: b.items.map((item) => ({ ...item, text: inline(item.text) })) };
+          case 'steps':
+            return { ...b, items: b.items.map(inline) };
           case 'table':
             return { ...b, rows: b.rows.map((row) => row.map(inline)) };
           default:

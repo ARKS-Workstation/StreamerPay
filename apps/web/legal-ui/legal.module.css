@@ -34,6 +34,7 @@
 .page > h1,
 .text p,
 .text ul,
+.text ol,
 .text h1,
 .text h2,
 .text h3 {
@@ -111,8 +112,21 @@
   padding-left: var(--sp-space-48);
 }
 
-.list:not([data-marked]) li {
+.list:not([data-marked]) li,
+.steps li {
   padding-left: var(--sp-space-4);
+}
+
+/* What to do, in order (the help pages): the number hangs where a list has its mark. */
+.steps {
+  display: grid;
+  gap: var(--sp-space-8);
+  padding-left: var(--sp-space-32);
+}
+
+.steps li::marker {
+  color: var(--sp-text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .list[data-marked] {

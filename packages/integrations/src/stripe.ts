@@ -1,3 +1,4 @@
+import { CHECKOUT_MINUTES } from '@sp/config';
 import {
   isUuid,
   PAYMENT_CURRENCY,
@@ -45,8 +46,7 @@ export type StripeEventType = (typeof STRIPE_EVENTS)[number];
  */
 export const DOWNLOADED_GAME_TAX_CODE = 'txcd_10201000';
 
-/** How long a buyer has on Stripe's page (plan 6.1 step 5), which is also the shortest it allows. */
-export const CHECKOUT_MINUTES = 30;
+export { CHECKOUT_MINUTES };
 
 /**
  * When a checkout that is made now ends. A minute more than `CHECKOUT_MINUTES`: Stripe counts from
