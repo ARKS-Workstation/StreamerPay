@@ -280,6 +280,27 @@ describe('the balance summary', () => {
     ]);
   });
 
+  it('keeps every amount back in streamer-safe mode, and says of what it is', () => {
+    const { balances: all } = with_({
+      ...{ clearedCents: 1n, pendingCents: 2n, heldCents: 3n, reservedCents: 4n },
+      ...{ inPayoutCents: 5n, paidCents: 6n },
+      holds: [{ reason: 'suspension', since: NOW, cents: 3n }],
+    });
+    const view = balanceView(all, SAFE);
+    expect(view.waiting.map(({ state, cents }) => [state, cents])).toEqual([
+      ['pending', null],
+      ['held', null],
+      ['reserved', null],
+    ]);
+    expect(view).toMatchObject({
+      ...{ clearedCents: null, holds: null },
+      sent: [
+        { state: 'in_payout', cents: null },
+        { state: 'paid', cents: null },
+      ],
+    });
+  });
+
   it('explains a balance below zero, and calls nothing ready then', () => {
     const [figure, why, next] = said(page(with_({ clearedCents: -762n })));
     expect([figure, why, next]).toEqual([
