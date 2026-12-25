@@ -397,7 +397,10 @@ describe('a refund (plan 5.5, P4)', () => {
   it('gives all of it back once, however often it is asked for', async () => {
     const { charge, orderId, paymentIntentId } = await paid();
     const refundId = randomUUID();
-    const wanted = { refundId, orderId, paymentIntentId, reason: 'requested_by_customer' } as const;
+    const wanted = {
+      ...{ refundId, tries: 0, orderId, paymentIntentId },
+      reason: 'requested_by_customer',
+    } as const;
     standIn.loseAnswer(/POST .*refunds$/);
     const refund = await stripe.refund(wanted);
     expect(refund).toMatchObject({
@@ -415,10 +418,27 @@ describe('a refund (plan 5.5, P4)', () => {
     expect(again).toMatchObject({ status: 400, code: 'charge_already_refunded' });
   });
 
+  it('is a request of its own once Stripe has said no, which it repeats to the same one', async () => {
+    const { charge, orderId, paymentIntentId } = await paid();
+    const wanted = { refundId: randomUUID(), tries: 0, orderId, paymentIntentId, reason: null };
+    standIn.fail(500, /POST .*refunds$/, { retry: false });
+    for (const _again of [1, 2]) {
+      expect(await refusal(stripe.refund(wanted))).toMatchObject({ status: 500 });
+    }
+    expect(charge.amount_refunded).toBe(0);
+    expect(await stripe.refund({ ...wanted, tries: 1 })).toMatchObject({
+      ...{ status: 'succeeded', amountCents: 2699n, refundId: wanted.refundId },
+    });
+    // All that was left is gone, so not even another request gives it back twice.
+    expect(await refusal(stripe.refund({ ...wanted, tries: 2 }))).toMatchObject({
+      code: 'charge_already_refunded',
+    });
+  });
+
   it('can wait at the bank, and can come back', async () => {
     const { charge, orderId, paymentIntentId } = await paid();
     standIn.refundsPend = true;
-    const wanted = { orderId, paymentIntentId, reason: 'duplicate' } as const;
+    const wanted = { tries: 0, orderId, paymentIntentId, reason: 'duplicate' } as const;
     const refund = await stripe.refund({ ...wanted, refundId: randomUUID() });
     expect(refund.status).toBe('pending');
     standIn.failRefund(refund.id);

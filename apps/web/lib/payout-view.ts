@@ -131,6 +131,7 @@ const HELD_FOR: Readonly<Record<NonNullable<BatchPayout['heldFor']>, string>> = 
   radar_elevated: 'a risky card',
   partial_refund: 'a partial refund',
   partial_dispute: 'a partial dispute',
+  refund_pending: 'a refund on its way',
   fraud_review: 'a fraud review',
   dispute_rate: 'too many disputes',
   bank_change: 'new bank details',

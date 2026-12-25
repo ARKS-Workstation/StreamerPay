@@ -1,9 +1,10 @@
-import type { PaymentFacts, RefundFacts } from '@sp/domain';
+import type { DisputeFacts, PaymentFacts, RefundFacts } from '@sp/domain';
 import fc from 'fast-check';
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
 import { seedOrder, type SeededOrder } from './fixtures';
+import { openQueueItem } from './founder-queue';
 import { followRefunds, refundByItself, refundToSend, saleMoney, unsentRefunds } from './refunds';
 import { recordSecondPayment } from './second-payments';
 import { asApp, useMigratedDatabase } from './test-helpers';
@@ -162,24 +163,104 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
     });
   });
 
-  it('say which of them came back, and why, once', async () => {
-    const order = await seedOrder(db.sql);
-    await asApp(db.sql, async (tx) => {
-      const [one, other] = [refund(1000n), refund(500n, { status: 'pending' })];
-      const came = async (...refunds: RefundFacts[]) =>
-        (await followRefunds(tx, own(order), facts(2999n, 0n, refunds), NOW)).failed;
-      expect(await came(one, other)).toEqual([]);
-      const back = { ...one, status: 'failed', failure: 'lost_or_stolen_card' };
-      const [row] = await tx<{ id: string }[]>`
-        SELECT id FROM refunds WHERE stripe_refund_id = ${one.id}
-      `;
-      expect(await came(back, other)).toEqual([{ id: row?.id, why: 'lost_or_stolen_card' }]);
-      expect(await came(back, other)).toEqual([]);
-      // One that somebody took back before it was sent did not fail.
-      expect(await came(back, { ...other, status: 'canceled' })).toEqual([]);
-      // And one that had failed before we heard of it.
-      const third = refund(1n, { status: 'failed', failure: 'declined' });
-      expect(await came(back, other, third)).toEqual([{ id: expect.any(String), why: 'declined' }]);
+  describe('say which of them came back, and why', () => {
+    const back = (cents: bigint, failure = 'lost_or_stolen_card') =>
+      refund(cents, { status: 'failed', failure });
+    /** What came back of a payment, by Stripe's IDs, and a way to tell the founders of one. */
+    const watched = async (tx: postgres.TransactionSql) => {
+      const order = await seedOrder(db.sql);
+      const idOf = async (stripeId: string) => {
+        const [row] = await tx<{ id: string }[]>`
+          SELECT id FROM refunds WHERE stripe_refund_id = ${stripeId}
+        `;
+        return row?.id ?? '';
+      };
+      const came = async (refunds: RefundFacts[], disputes: DisputeFacts[] = [], now = NOW) => {
+        const seen = { ...facts(2999n, 0n, refunds), disputes };
+        const { failed } = await followRefunds(tx, own(order), seen, now);
+        const known = await Promise.all(refunds.map(async ({ id }) => [await idOf(id), id]));
+        const names = Object.fromEntries(known) as Record<string, string>;
+        return failed.map(({ id, why, at }) => [names[id], why, at]);
+      };
+      const tell = async ({ id, failure, amountCents }: RefundFacts) =>
+        openQueueItem(tx, {
+          ...{ kind: 'failed_refund', subject: `refund:${await idOf(id)}`, now: NOW },
+          evidence: {
+            ...{ order_id: order.orderId, game: 'Horror', cause: 'other', why: failure },
+            ...{ amount_cents: Number(amountCents), total_cents: 2999 },
+            failed_at: NOW.toISOString(),
+          },
+        });
+      return { order, came, tell };
+    };
+    /** The bank has all of the payment for a dispute, or gave it back when it found for us. */
+    const dispute = (won: boolean): DisputeFacts => ({
+      ...{ id: 'du_1', paymentIntentId: 'pi_1', chargeId: 'ch_1', amountCents: 2999n },
+      ...{ currency: 'usd', status: won ? 'won' : 'under_review', reason: 'general' },
+      ...{ createdAt: NOW, answerBy: null },
+      transactions: (won ? [-2999n, 2999n] : [-2999n]).map((amount, i) => ({
+        ...{ id: `txn_${i}`, type: 'adjustment', reportingCategory: 'dispute', amount, fee: 0n },
+        ...{ net: amount, currency: 'usd', exchangeRate: null, fees: [], sourceId: 'du_1' },
+        createdAt: NOW,
+      })),
+    });
+
+    it('until a founder has heard of it, and with the day on which it came back', async () => {
+      await asApp(db.sql, async (tx) => {
+        const { came, tell } = await watched(tx);
+        const [one, other] = [refund(1000n), refund(500n, { status: 'pending' })];
+        expect(await came([one, other])).toEqual([]);
+        const failed = { ...one, status: 'failed', failure: 'lost_or_stolen_card' };
+        const word = [one.id, 'lost_or_stolen_card', NOW];
+        expect(await came([failed, other])).toEqual([word]);
+        expect(await came([failed, other], [], LATER)).toEqual([word]);
+        await tell(failed);
+        expect(await came([failed, other])).toEqual([]);
+        // One that somebody took back before it was sent did not fail.
+        expect(await came([failed, { ...other, status: 'canceled' }])).toEqual([]);
+        // And one that had failed before we heard of it.
+        const third = back(1n, 'declined');
+        expect(await came([failed, other, third])).toEqual([[third.id, 'declined', NOW]]);
+      });
+    });
+
+    it('not while the bank has the money, and once it is with us again', async () => {
+      await asApp(db.sql, async (tx) => {
+        const { came } = await watched(tx);
+        const whole = back(2999n);
+        expect(await came([whole], [dispute(false)])).toEqual([]);
+        expect(await came([whole], [dispute(true)], LATER)).toEqual([
+          [whole.id, 'lost_or_stolen_card', NOW],
+        ]);
+      });
+    });
+
+    it('and none whose money has gone back since, to the cent', async () => {
+      await asApp(db.sql, async (tx) => {
+        const { came } = await watched(tx);
+        const first = back(500n);
+        // What went before it says nothing about it.
+        const before = refund(500n, { createdAt: new Date(NOW.getTime() - 1000) });
+        expect(await came([before, first])).toHaveLength(1);
+        expect(await came([before, first, refund(499n)])).toHaveLength(1);
+        expect(await came([before, first, refund(500n, { status: 'pending' })])).toEqual([]);
+      });
+    });
+
+    it('and of one that was tried again, only the last try', async () => {
+      await asApp(db.sql, async (tx) => {
+        const { order, came } = await watched(tx);
+        const theirs = back(2999n);
+        expect(await came([theirs])).toHaveLength(1);
+        const [ours] = await tx<{ id: string }[]>`
+          INSERT INTO refunds (order_id, amount_cents, path, reason, status, created_at)
+          VALUES (${order.orderId}, 2999, 'review', 'not_working', 'pending', ${LATER}) RETURNING id
+        `;
+        const again = back(2999n, 'declined');
+        expect(await came([theirs, { ...again, refundId: ours?.id ?? '' }], [], LATER)).toEqual([
+          [again.id, 'declined', LATER],
+        ]);
+      });
     });
   });
 
@@ -229,7 +310,7 @@ describe('the refunds of a payment (plan 5.5, P4)', () => {
       ];
       expect(mine).toEqual({
         ...{ refundId: expect.any(String), orderId: order.orderId, paymentIntentId: 'pi_1' },
-        reason: null,
+        ...{ reason: null, tries: 0 },
       });
       const refunds = [
         // Notes that somebody typed in, and another order's row.

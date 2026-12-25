@@ -35,6 +35,9 @@ const money = (cents: bigint) => {
   return `${cents < 0n ? '-' : ''}$${amount / 100n}.${(amount % 100n).toString().padStart(2, '0')}`;
 };
 
+/** How a refund went that the card's bank had sent back to us (Refund Policy 9.6). */
+const OTHER_WAY = 'another way, since the card’s bank had sent our refund back to us';
+
 /** Everything that happened, by the clock. */
 function log({ paidAt, second, downloads, activations, sessions, ...records }: DisputeRecords) {
   const { playedMinutes, refunds } = records;
@@ -57,7 +60,10 @@ function log({ paidAt, second, downloads, activations, sessions, ...records }: D
       at,
       says: `Played for ${length(minutes)} (version ${version}, ${PLATFORM[platform]}).`,
     })),
-    ...refunds.map(({ at, cents }) => ({ at, says: `Refunded ${money(cents)} to the card.` })),
+    ...refunds.map(({ at, cents, stripeRefundId }) => ({
+      at,
+      says: `Refunded ${money(cents)} ${stripeRefundId ? 'to the card' : OTHER_WAY}.`,
+    })),
   ]
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .map(({ at, says }) => `${minute(at)}  ${says}`);
@@ -104,7 +110,7 @@ function receipt(records: DisputeRecords): string {
           `We have refunded ${given === totalCents ? 'this payment in full' : `${money(given)} of this payment`}:`,
           ...refunds.map(
             ({ at, cents, stripeRefundId }) =>
-              `${money(cents)} on ${minute(at)} UTC${stripeRefundId ? ` (Stripe refund ${stripeRefundId})` : ''}`,
+              `${money(cents)} on ${minute(at)} UTC${stripeRefundId ? ` (Stripe refund ${stripeRefundId})` : `, ${OTHER_WAY}`}`,
           ),
           '',
         ]

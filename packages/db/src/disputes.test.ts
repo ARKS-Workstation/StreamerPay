@@ -258,6 +258,40 @@ describe('a sale whose payment is disputed (plan 5.5, P4)', () => {
     });
   });
 
+  describe('for all of it, by a bank that reckons at another rate (P4)', () => {
+    it.each([
+      { cents: 2676n, why: 'some cents less' },
+      { cents: 2731n, why: 'some cents more' },
+      { cents: 2160n, why: 'a fifth less, and no more' },
+    ])('takes the sale back like any other: $why', async ({ cents }) => {
+      const maya = await sales.streamer(await sales.streamer());
+      const order = await sales.sale({ code: maya.code });
+      const id = await sales.dispute(order, { cents });
+      expect(await sales.settle(order)).toMatchObject({ moved: 'taken_back', held: null });
+      expect((await lastGroup(order))?.key).toBe(`dispute:${id}:withdrawn`);
+      expect(await allGone(order)).toBe(true);
+      expect((await sales.sums(order)).company_cost).toBe(-159 - 1500);
+      const items = await sales.sql`
+        SELECT 1 FROM founder_queue_items WHERE evidence ->> 'order_id' = ${order.orderId}
+      `;
+      expect(items).toHaveLength(0);
+
+      await sales.dispute(order, { id, cents, status: 'won', taken: false });
+      expect(await sales.settle(order)).toMatchObject({ moved: 'put_back', held: null });
+      expect((await sales.sums(order))[maya.creatorId]).toBe(762);
+    });
+
+    it('also of what a refund has left', async () => {
+      const { code } = await sales.streamer();
+      const order = await sales.sale({ code });
+      await sales.refund(order, { cents: 1000n });
+      expect(await sales.settle(order)).toMatchObject({ held: true });
+      await sales.dispute(order, { cents: 1690n });
+      expect(await sales.settle(order)).toMatchObject({ moved: 'taken_back', held: false });
+      expect(await allGone(order)).toBe(true);
+    });
+  });
+
   describe('for a part of it (P4)', () => {
     const holds = async ({ orderId }: SeededOrder) =>
       (
