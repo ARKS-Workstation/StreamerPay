@@ -75,7 +75,9 @@ describe('device codes, refresh tokens and release tokens (plan 8.2 to 8.4)', ()
     const refresh = newOpaqueToken('refresh_token').token;
     log.warn({ body: { grant: device }, list: [refresh] }, `refused ${device}`);
     log.error({ err: new Error(`no row for ${refresh}`) }, 'failed');
-    expect(lines).toHaveLength(2);
+    // Right behind the letters of `%3D`, as a game that writes its address wrong sends it.
+    log.info({ url: `/v1/devices?code%3D${device}` }, 'asked');
+    expect(lines).toHaveLength(3);
     expect(lines.join('')).toContain('refused [redacted]');
     for (const token of [device, refresh]) expect(lines.join('')).not.toContain(token.slice(4));
     expect(secretScrubber({})(`{"msg":"x ${refresh}"}`)).toBe('{"msg":"x [redacted]"}');

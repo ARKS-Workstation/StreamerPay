@@ -301,7 +301,7 @@ async function giveAway(tx: postgres.TransactionSql, orderId: string, now: Date)
     INSERT INTO entitlements (user_id, game_id, kind, order_id)
     SELECT buyer_user_id, game_id, 'purchase', id FROM orders WHERE id = ${orderId}
   `;
-  await attributeOrder(tx, orderId);
+  await attributeOrder(tx, orderId, now);
 }
 
 /**

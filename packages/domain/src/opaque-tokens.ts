@@ -18,8 +18,8 @@ const PREFIX: Record<OpaqueTokenKind, string> = {
   release_token: 'sprt_',
 };
 
-/** Any of these tokens, wherever it stands in a text. */
-export const OPAQUE_TOKEN_PATTERN = /\bsp(?:d|r|rt)_[A-Za-z0-9_-]{64}/g;
+/** Any of these tokens, wherever it stands in a text, also right behind other letters (`%3Dspr_…`). */
+export const OPAQUE_TOKEN_PATTERN = /sp(?:d|r|rt)_[A-Za-z0-9_-]{64}/g;
 
 const ID_BYTES = 16;
 const SECRET_BYTES = 32;

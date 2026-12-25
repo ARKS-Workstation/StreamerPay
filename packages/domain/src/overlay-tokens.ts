@@ -103,5 +103,8 @@ export function readOverlayTicket(
   }
 }
 
-/** An overlay's token or ticket, wherever it stands in a text. */
-export const OVERLAY_SECRET_PATTERN = /\bspot?_[A-Za-z0-9._-]{20,}/g;
+/**
+ * An overlay's token or ticket, wherever it stands in a text: also right behind other letters, as in an
+ * address whose `#` some tool has written as `%23`.
+ */
+export const OVERLAY_SECRET_PATTERN = /spot?_[A-Za-z0-9._-]{20,}/g;
