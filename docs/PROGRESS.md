@@ -1996,16 +1996,43 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
     - **A changed address** closes its overlays with the next question, since each look says which token is live.
     - **AT-37, the schema:** every object is closed, and a test lists the fields word for word.
     - **Tests:** db `overlay` (9 more), `notify` (1), `dashboard-settings` (1), api `overlay` (10 more), web `sightings` (1).
-- [ ] **M4.3a** Overlay page: bundle, polling and layout (§9.7, design 8.3, 12.6)
+- [x] **M4.3a** Overlay page: bundle, polling and layout (§9.7, design 8.3, 12.6)
   - Done when: `/o` is a separate framework-free TypeScript bundle under 15 KB of gzipped JavaScript with inlined CSS and two subset fonts, always on the dark tokens, transparent for OBS at 1920x1080, polling every 5-10 seconds with back-off, idle when nothing happens, with the design 8.3 alert and counter anatomy at the safe placements from the ticket's settings; a bundle-size test fails over 15 KB; Playwright screenshots at 1920x1080 and 1280x720 show the layout scaling; UI checks pass.
   - From M1b.43: the disclosure's words come from `packages/domain/src/disclosure.ts`.
-- [ ] **M4.3b** Overlay page: alert queue and motion (§9.7, §15 M4 exit, design 6.2, 8.3)
+  - Verified:
+    - **`/o` is one small document of its own** (`packages/overlay`, served by the api): 3 KB of gzipped script (the test fails over 15), its styles and two Latin font files inside it, no framework, nothing from anybody else. Its policy names the one script and the one style by their hashes.
+    - **It asks every 5 seconds after news and every 10 when nothing is new.** Without an answer it tries again after 5 seconds, then later each time, up to a minute, spread out so that not all overlays come at once. It never shows an error. Tests with a clock of their own cover a restart, a night offline, a computer that slept, a wrong clock, a proxy's page in place of ours, and an answer that never ends.
+    - **"Refresh" in OBS changes nothing.** The page keeps its ticket and how far it has read in its place in the browser's history. The token is gone from the address after the first request.
+    - **It looks right on any game.** 12 pictures: a usual alert, the longest names, codes and numbers there can be, and a launch sign-up, each over a bright and a dark game, at 1920x1080 and 1280x720. The same test measures that the alert stays within 600x140 and the counter within 280x112, 48 px from the edges and off the middle 60%, that no word is cut, and that axe finds nothing. I looked at the pictures.
+    - **Transparent** wherever it has nothing to say.
+    - **Tests:** `packages/overlay` (26, with those of M4.3b), and in a browser `apps/api/e2e` (18, with M4.1's and M4.3b's).
+- [x] **M4.3b** Overlay page: alert queue and motion (§9.7, §15 M4 exit, design 6.2, 8.3)
   - Done when: alerts enter, merge, queue and exit per design 6.2 and the design 8.3 alert queue, the counter digits roll, and Calm alerts switches both to their fade-only forms; e2e: a test sale reaches the overlay within 60 seconds and a self-purchase produces no alert (M4 exit); a test with a fake clock covers merging, the 3-alert queue and the maximum on-screen time; UI checks pass.
-- [ ] **M4.4** Overlay tools in the dashboard (§9.4, §9.7, design 7.2 tool cards)
+  - Verified:
+    - **M4's exit test:** somebody buys with a streamer's code, the sale is settled as the worker does it, and the alert is on the page within 11 seconds of the page's time. The streamer's own purchase shows nothing and counts nowhere.
+    - **One alert at a time** (`queue.ts`): 6 seconds, then the next one 0.6 seconds after it has gone. More sales of the same game raise its number and give it its 6 seconds once more, but only once, so it never stays longer than 12. Another game waits, three wait at most, and more of one that waits makes it bigger. Tested with a clock of its own (8 tests), and in a browser.
+    - **The motion of design 6.2:** the panel comes up 24 px with a snap, then its yellow rule grows. It leaves in 240 ms. Of the number only the digits that change roll. "Calm alerts" fades only. Nothing on the page is touched while nothing is new.
+    - **When the api is away** for two minutes and comes back, the page goes on by itself: it shows what was sold meanwhile once, nothing from before, and no word about the failure.
+    - **AT-37:** after all of this, no line of the api's log at its most talkative has any address in it.
+- [x] **M4.4** Overlay tools in the dashboard (§9.4, §9.7, design 7.2 tool cards)
   - Done when: the Tools page overlay card shows the masked URL with Copy, "Send test alert", "Regenerate URL" (confirm dialog), alert and counter positions with the position picker, counter choice and the Calm alerts switch, with a 16:9 preview; UI checks pass.
   - From M3a.20: a test alert is a row in `sale_events` with the test flag set, written last in the transaction.
-- [ ] **M4.5** Overlay load test, local (§15 Launch gate)
+  - Verified:
+    - **The address is a secret that the page does not have.** The Tools page shows `streamerpay.example/o#••••••••`. "Copy" asks the server for it and copies it without showing it; "Reveal" shows it until "Hide". In streamer-safe mode it cannot be shown, and one that was on show goes away. "Copy" works all the same.
+    - **"Regenerate URL"** asks first ("The old URL stops working right away. Paste the new one into OBS."). The old overlay goes blank within seconds.
+    - **"Send test alert"** shows one marked TEST, which counts nowhere: 30 in ten minutes. While a founder has alerts paused, the button says so.
+    - **Where things stand** is picked in a 16:9 picture with five places, by a click or with the arrow keys, which go the way they point. The counter's place cannot be taken by the alert, nor the other way round: the database holds that too. What stands there is drawn as large as on the stream, on the dark colours in both themes.
+    - **The counter** counts this stream, today, all time, launch sign-ups while a launch is to come, or nothing. "Reset to 0" starts this stream again.
+    - **The data export** has these settings (policy 22.2).
+    - **Tests:** db `overlay` (3 more), `account-export`, web `overlay` (4 more), `product.test.tsx` in `packages/ui` (7 more).
+- [x] **M4.5** Overlay load test, local (§15 Launch gate)
   - Done when: 2,000 overlays polling at once against a production build meet the latency targets in the LG.2 harness with zero errors.
+  - Verified:
+    - **`pnpm load:overlays`** opens 2,000 overlays within ten seconds on the api's production build, on a throwaway PostgreSQL. Each has a streamer and a connection of its own and runs the very loop that its page runs (`packages/overlay/src/page/watch.ts`). Meanwhile there are two sales a second, and a chat bot asks for codes four times a second.
+    - **It checks more than speed:** every sale must be on its streamer's overlay, once, the counter must have it, every overlay must show its own code, and the api may not log one error.
+    - **Passed with zero errors,** all targets met: see the numbers under "The run".
+    - **In the same instant** (`--within 0`), as nobody's overlays ever open: nothing is lost, and the slowest answers take some seconds.
+    - **Tests** (`tools/load/src/overlays.test.ts`): against a stand-in that is right, and one that loses sales, says them twice, or fails now and then, which the load test must notice.
 - [x] **M4.6** After-stream recap: content (§9.10, T42, P31)
   - Done when: 60 minutes after a Twitch stream ends, or when a YouTube video is detected, a recap computes credited sales and money pending from the stream window against the streamer's average over their last 5 tracked streams, the payout-bar line and any link-fix text, all through ledger slots; tests.
   - From M1b.33 and M1b.41: `missingLinks` has the streams and videos without a working link, and the rows of the Content page (`creatorContent`, `content-rows.tsx`) are the place for the recap's card.
@@ -2087,12 +2114,25 @@ Exit criteria (§15 M2b): AT-13, AT-14 and AT-16 to AT-19 with no negative bank-
     - **On the new base** (`13b08c8`): @@CHECKS411@@
 
     **Please run the whole suite before you take it.** It changes `streams.ts`, `videos.ts`, `video-links.ts`, `creator-activation.ts` and the shared `fixtures.ts`.
-- [ ] **M4.12** Badge settings in the dashboard (§9.6, P15, design 7.2 tool cards, 8.4)
+- [x] **M4.12** Badge settings in the dashboard (§9.6, P15, design 7.2 tool cards, 8.4)
   - Done when: position (position picker), size S, M or L, opacity 80-100%, on/off and sale flash (off by default) are edited on the Tools page with a live preview, and the badge API serves them; UI checks pass.
   - From M1b.43: the badge's disclosure comes from `packages/domain/src/disclosure.ts`; whether the small "affiliate" tag is enough is with the lawyer.
   - From M3a.20: writes `badge_settings`; the app may insert and update rows.
-- [ ] **M4.13** Panel art and the Shorts code card (§9.9, T41, T44, design 7.3 kit assets)
+  - Verified:
+    - **The badge's card** on the Tools page: on or off, one of four corners in a 16:9 picture, small, medium or large, a panel of 80 to 100%, and the flash, which is off by default. Everything is saved as it is changed, and drawn at once as it will look, with the word AFFILIATE from `disclosure.ts`.
+    - **The badge API serves it:** the api's test saves through the dashboard's own function and then asks as the game does.
+    - **Until they pick a corner** each game uses its own; the badge then stands in the middle of the picture, and the card says so. "Let each game pick" goes back to that.
+    - **Switched on, the flash shows once** what it does (600 ms), and not for somebody who wants less motion.
+    - **Tests:** db `badge` (changed), api `game/badge` (changed), web `badge` (3).
+- [x] **M4.13** Panel art and the Shorts code card (§9.9, T41, T44, design 7.3 kit assets)
   - Done when: the kit generates, per streamer and game, the 320 px Twitch panel image (game capsule crop plus the code in `mono-xl`) and the transparent 900x240 Shorts code card, both downloadable; UI checks pass.
+  - Verified:
+    - **Two pictures for each game,** drawn on the server with our own fonts and downloadable on the Tools page: a Twitch panel (320x400: a part of the game's capsule, its name, the code, who earns), and a card for a Short (900x240, transparent around a panel of 92%).
+    - **A code of 20 letters fits and can be read:** a test reads the drawn pixels. The code is at least 15 px high in the panel and 38 px in the card, and nothing touches the margins.
+    - **Both say who earns,** in letters that people can read (Creator Terms 19.3, 19.6, 23.2): "I earn a commission when you buy with my code", and "I got this game for free" when they did.
+    - **No price and no discount** is in them, nor in the text that goes under the panel, which stays true before and after a launch.
+    - **The panel's link** has a tag of its own (`s=panel`), so sales through it can be told apart.
+    - **Tests:** web `kit-pictures` (15), `text-kit` in `packages/domain` (1 more).
 - [x] **M4.14** Proven sellers and perks (§9.11, P16, T45)
   - Done when: a proven seller has at least $100 of cleared commission from distinct buyers (recorded as a milestone); the design 7.2 perks card on Tools lets proven sellers opt in to early builds (the `early` channel, M3a.13) and to the "Live now" strip on game pages, which links to the channel and never applies the code; tests; UI checks pass.
   - Verified:
@@ -3078,3 +3118,26 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - **The 14 days of Buyer Terms 18.5 are not checked by the console** for an account: the dialog says that they come first, and the reason goes to the audit log. For licences M2.28 checks them.
   - **Buyer Terms 21.2 has one more point:** "(e) an Order that you have not paid ends, and if a payment for it still reaches us, we refund it at once." Before it, (d) ended with a full stop and now ends with a semicolon.
   - **Launch lists stay.** Whoever asked for a launch email with the same address did that without an account; the unsubscribe link ends it (policy 22.2).
+- Overlay page: bundle, polling and layout (M4.3a):
+  - **The api serves the page,** not the web app: every request of an overlay then goes to one service, and an overlay survives a deploy of the web app without noticing.
+  - **The commit is M4.3b's too.** Both are one page, and neither half was ever tested alone.
+  - **The web app's `test:ui` does not have these tests.** They need no dev server, so they are the api's (`pnpm --filter @sp/api test:ui`, a step of the behaviour job in CI since M4.1).
+- Overlay page: alert queue and motion (M4.3b):
+  - **An alert that has waited for two minutes is not shown,** for example on a computer that slept: it says "just got".
+  - **The overlay's motion moved** to `packages/ui/src/motion/overlay.ts`, so that the page has it without the rest of `@sp/ui/motion`. Its travel is in rem: it grows with the source, as everything on the overlay does.
+- Overlay tools in the dashboard (M4.4):
+  - **"Calm alerts" says what it does:** "Alerts fade in and out. Nothing slides or rolls."
+  - **The counter shows its real number in the picture,** and the alert names the first game of the store, as the test alert does.
+  - **The position picker is made of radio buttons** in a group, which is what a choice of one among five is to a screen reader. Design 7.2 calls each target a button.
+- Overlay load test, local (M4.5):
+  - **The api looks streamers up together now** (`apps/api/src/gather.ts`, `overlayStates`). The first runs showed that each overlay cost a large query of its own, and that they took all five of the api's connections: a chat command then waited up to 4 seconds. Now one look is for up to 200 streamers, and two run at a time at most.
+  - **The latency targets are ours** (`tools/load/src/targets.ts`): the plan asks for them and names none.
+  - **autocannon is not used here.** It sends as fast as it can, and an overlay asks at its own pace. LG.2 brings it.
+  - **It ran on the shared build machine** next to other work, at a load of 12 to 18 on four cores.
+- Badge settings in the dashboard (M4.12):
+  - **The opacity goes in steps of 5%** (80, 85, 90, 95, 100). The route takes every whole number from 80 to 100.
+  - **Design 8.4 names no size for the words "Code" and the site.** The picture has them at seven eighths of the code: 14, 17.5 and 22.75 px at 1080p. The SDKs should take the same.
+- Panel art and the Shorts code card (M4.13):
+  - **The panel has the disclosure in it,** which design 7.3 does not mention. The Creator Terms ask for it wherever the code stands.
+  - **No channel name is in either picture,** so none in another script has to be drawn. A game's title that our letters lack is drawn by the game's ID.
+  - **Until there is a capsule** (M1a.40) the panel has a wash in the game's colour.
