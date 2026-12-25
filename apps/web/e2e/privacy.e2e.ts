@@ -85,6 +85,11 @@ const ASKS: Readonly<Record<string, (who: E2eCreator) => Ask>> = {
     at: '/dashboard/content/add',
     send: { json: { link: 'https://youtu.be/dQw4w9WgXcQ', game: 'horror' } },
   }),
+  '/dashboard/money/seen': () => ({
+    at: '/dashboard/money/seen',
+    send: { json: { pendingCents: '0' } },
+    status: 204,
+  }),
   '/dashboard/notices/seen': () => ({
     at: '/dashboard/notices/seen',
     send: { json: { newest: randomUUID(), read: true } },

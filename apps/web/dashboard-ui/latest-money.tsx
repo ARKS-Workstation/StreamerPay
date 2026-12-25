@@ -1,3 +1,4 @@
+import type { SeenMoney } from '@sp/db';
 import Link from 'next/link';
 
 import type { BalanceView, PayoutBarView, SaleRowView } from '../lib/money';
@@ -16,19 +17,21 @@ export function LatestMoney({
   bar,
   rows,
   handle,
+  seen,
 }: {
   balance: BalanceView;
   bar: PayoutBarView;
   rows: readonly SaleRowView[];
   handle: string;
+  seen: SeenMoney;
 }) {
   return (
     <section className={money.latest} aria-labelledby="your-money">
       <h2 id="your-money" className="t-h4">
         Your money
       </h2>
-      <BalanceSummary balance={balance} handle={handle} />
-      <PayoutBar bar={bar} handle={handle} />
+      <BalanceSummary balance={balance} handle={handle} seen={seen} />
+      <PayoutBar bar={bar} handle={handle} seen={seen} />
       {rows.length > 0 ? (
         <>
           <SaleList rows={rows} label="Your latest sales" />

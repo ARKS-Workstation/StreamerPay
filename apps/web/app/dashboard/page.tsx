@@ -37,6 +37,7 @@ import {
   invitedView,
   payoutBarView,
   saleRowView,
+  seenView,
 } from '../../lib/money';
 import { takenDownWords } from '../../lib/page-takedowns';
 import { readerDateContext } from '../../lib/reader';
@@ -187,6 +188,7 @@ export default async function DashboardHome() {
           bar={bar}
           rows={sales}
           handle={handle}
+          seen={seenView(money.seen, reader)}
         />
       ) : null}
       <LatestContent rows={latest.rows} dates={dates} />

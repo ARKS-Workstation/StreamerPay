@@ -629,12 +629,23 @@
         "time_zone text",
         "call_offer bool not null default true",
         "early_builds bool not null default false",
-        "live_now bool not null default false"
+        "live_now bool not null default false",
+        "seen_cleared_cents int8",
+        "seen_pending_cents int8",
+        "seen_reserved_cents int8",
+        "seen_bar_cleared int4",
+        "seen_bar_total int4"
       ],
       "constraints": [
         "dashboard_settings_creator_id_fkey: FOREIGN KEY (creator_id) REFERENCES creators(id)",
         "dashboard_settings_milestones_shown_check: CHECK (((array_position(milestones_shown, NULL::text) IS NULL) AND (cardinality(milestones_shown) <= 20)))",
         "dashboard_settings_pkey: PRIMARY KEY (creator_id)",
+        "dashboard_settings_seen_bar: CHECK (((seen_bar_cleared IS NULL) = (seen_bar_total IS NULL)))",
+        "dashboard_settings_seen_bar_cleared_check: CHECK ((seen_bar_cleared >= 0))",
+        "dashboard_settings_seen_bar_total_check: CHECK ((seen_bar_total >= 0))",
+        "dashboard_settings_seen_cleared_cents_check: CHECK ((seen_cleared_cents >= 0))",
+        "dashboard_settings_seen_pending_cents_check: CHECK ((seen_pending_cents >= 0))",
+        "dashboard_settings_seen_reserved_cents_check: CHECK ((seen_reserved_cents >= 0))",
         "dashboard_settings_time_zone_check: CHECK (((time_zone IS NULL) OR (timezone(time_zone, '2000-01-01 00:00:00+00'::timestamp with time zone) IS NOT NULL)))"
       ],
       "indexes": [

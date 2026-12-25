@@ -21,19 +21,23 @@ import { Tooltip } from './tooltip';
 
 /**
  * A money figure (design 4.3, 7.2, 8.1): always `$` and two decimals from integer cents, in one of
- * four mono sizes, or small in the line under the payout bar. In streamer-safe mode it is masked before render: the mask is the same width
- * whatever the value, and the amount is in neither the markup nor the accessible name. `null` is
- * an amount the server kept back because the mode is on: it shows as the same mask. Zero shows
- * in text-3; a negative amount in danger with an icon and the sentence that explains it; a figure
- * with a `countUp` key counts up to a value that rose (6.2), never while masked.
+ * four mono sizes, or small in the line under the payout bar. In streamer-safe mode it is masked
+ * before render: the mask is the same width whatever the value, and the amount is in neither the
+ * markup nor the accessible name. `null` is an amount the server kept back because the mode is on: it
+ * shows as the same mask. Zero shows in text-3; a negative amount in danger with an icon and the
+ * sentence that explains it; a figure that is told what its reader last saw of it counts up to a
+ * value that rose (6.2), never while masked.
  */
 export type MoneySize = 'mono-sm' | 'mono' | 'mono-lg' | 'mono-xl' | 'mono-display';
 
 export interface MoneyProps {
   cents: bigint | null;
   size?: MoneySize;
-  /** localStorage key for the last-seen value, to count up (6.2). */
-  countUp?: string;
+  /**
+   * What its reader last saw of it, to count up from (6.2): null when nothing yet. Left out, the
+   * figure never counts.
+   */
+  seen?: bigint | null;
   /** For a negative amount: the sentence under it (9.4 "Negative balance"). */
   negativeNote?: string;
   /** Mask regardless of the mode (a payout detail always hidden until revealed). */
@@ -41,14 +45,7 @@ export interface MoneyProps {
   className?: string;
 }
 
-export function Money({
-  cents,
-  size = 'mono',
-  countUp,
-  negativeNote,
-  masked,
-  className,
-}: MoneyProps) {
+export function Money({ cents, size = 'mono', seen, negativeNote, masked, className }: MoneyProps) {
   const safe = useStreamerSafe();
   const classes = (...extra: (string | undefined)[]) =>
     [`t-${size}`, styles.money, ...extra, className ?? ''].filter(Boolean).join(' ');
@@ -79,22 +76,22 @@ export function Money({
     className: classes(cents === 0n ? styles.zero : ''),
     'data-money': cents === 0n ? 'zero' : 'amount',
   };
-  // Zero counts too: that this device saw it is what the first sale counts up from.
-  if (countUp) return <CountingMoney cents={cents} storageKey={countUp} {...shown} />;
+  // Zero counts too: the first sale counts up from it.
+  if (seen !== undefined) return <CountingMoney cents={cents} seen={seen} {...shown} />;
   return <span {...shown}>{formatMoney(cents)}</span>;
 }
 
 function CountingMoney({
   cents,
-  storageKey,
+  seen,
   ...shown
 }: {
   cents: bigint;
-  storageKey: string;
+  seen: bigint | null;
   className: string;
   'data-money': string;
 }) {
-  const { value, delta } = useCountUp(cents, storageKey);
+  const { value, delta } = useCountUp(cents, seen);
   return (
     <span {...shown}>
       <span aria-hidden="true">{formatMoney(value)}</span>

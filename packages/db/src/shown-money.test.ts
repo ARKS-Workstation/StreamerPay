@@ -139,7 +139,7 @@ describe('the sale list (plan 9.4)', () => {
     const held = await sale(maya, 30);
     await hold({ orderId: held.orderId }, 'partial_refund', daysAgo(4));
     const [first, second, ...rest] = await rows(maya);
-    const sold = { kind: 'sale', about: 'sale', takenBackBy: null } as const;
+    const sold = { kind: 'sale', about: 'sale', takenBackBy: null, givenBackBy: null } as const;
     const common = { ...sold, game: horror, cents: SHARE };
     expect(first).toEqual({
       ...{ ...common, at: pending.at, state: 'pending' },
@@ -215,8 +215,43 @@ describe('the sale list (plan 9.4)', () => {
     // All three clear with the sale, whenever they were written.
     expect(list.map(({ clears }) => clears?.at)).toEqual(list.map(() => daysAgo(-4)));
     expect(list.map(({ takenBackBy }) => takenBackBy)).toEqual([null, null, null]);
+    // What it brings has cleared nowhere yet, so this is not what became of a payout.
+    expect(list.map(({ givenBackBy }) => givenBackBy)).toEqual([null, null, null]);
     expect(await shown(maya)).toMatchObject(money({ pendingCents: SHARE }));
   });
+
+  it.each([
+    ['refund', 'refund_failed', '2027-07-01'],
+    ['dispute_withdrawn', 'dispute_reinstated', '2027-08-01'],
+  ] as const)(
+    '%s of a sale that was paid out, then %s: the two rows come to nothing, and the sale stands',
+    async (why, after, period) => {
+      const maya = await streamer();
+      const [sold] = await paid(maya, period, daysAgo(30));
+      if (!sold) throw new Error('no sale');
+      const taken = await seedTakenBack(db.sql, sold, why, daysAgo(9));
+      await seedGivenBack(db.sql, sold, after, taken, daysAgo(6));
+      const ends = async () =>
+        (await rows(maya)).map(({ kind, state, cents, takenBackBy, givenBackBy }) => [
+          ...[kind, state, Number(cents), takenBackBy, givenBackBy],
+        ]);
+      const stands = [
+        [after, 'reversed', 762, null, after],
+        [why, 'reversed', -762, null, after],
+      ];
+      const paidOut = ['sale', 'paid', 762, null, null];
+      expect(await ends()).toEqual([...stands, ...Array(4).fill(paidOut)]);
+      // No sale was reversed.
+      expect(await shown(maya)).toMatchObject(money({ paidCents: 4n * SHARE }));
+      // Taken back once more after that, it does come off a payout. The pair says what it said.
+      await seedTakenBack(db.sql, sold, 'refund', daysAgo(2));
+      expect(await ends()).toEqual([
+        ['refund', 'cleared', -762, null, null],
+        ...stands,
+        ...Array(4).fill(paidOut),
+      ]);
+    },
+  );
 
   it('keeps a sale that was paid out as paid, and takes its refund off what comes next', async () => {
     const maya = await streamer();
@@ -269,7 +304,7 @@ describe('the sale list (plan 9.4)', () => {
     expect(Object.keys(row ?? {}).sort()).toEqual(
       [
         ...['about', 'at', 'cents', 'clears', 'game', 'held', 'kind', 'payout', 'state'],
-        'takenBackBy',
+        ...['givenBackBy', 'takenBackBy'],
       ].sort(),
     );
     const said = JSON.stringify(row, (_, value: unknown) =>

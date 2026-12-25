@@ -160,13 +160,9 @@ test('a count-up shows the final value to assistive tech, and at once when reduc
   browser,
 }) => {
   const page = await open(browser, { os: 'reduce' });
-  // The first visit stores what it showed; only then can an older value be put back.
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('dev-design:count-up')))
-    .toBe('1262');
-  await page.evaluate(() => localStorage.setItem('dev-design:count-up', '500'));
-  await page.reload();
   const figure = page.locator('[data-demo-card="count"]');
+  await expect(figure.locator('[data-count-up="delta"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Play all' }).click();
   await expect(figure.locator('[data-count-up="value"]')).toHaveText('$12.62');
   await expect(figure.locator('[data-count-up="delta"]')).toHaveText('+$7.62');
   await expect(figure.locator('[data-count-up="value"]')).toHaveAttribute('aria-hidden', 'true');
