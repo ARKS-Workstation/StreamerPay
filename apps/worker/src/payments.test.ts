@@ -228,7 +228,7 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
     expect(await standing(order)).toEqual(PAID);
   });
 
-  it('writes also to somebody who deleted their account while paying, as long as it can', async () => {
+  it('sends the money back to who deleted their account while paying, and tells them if it can', async () => {
     const [deleted, emptied] = [await shop.order(), await shop.order()];
     await shop.sql`UPDATE users SET deleted_at = now() WHERE id = ${deleted.buyerUserId}`;
     await shop.sql`
@@ -237,9 +237,11 @@ describe('a payment becomes a game (plan 6.1 steps 6 and 7, 6.4, 6.5)', () => {
     `;
     for (const { checkoutId } of [deleted, emptied]) shop.standIn.pay(checkoutId);
     await shop.hearAll();
-    const paid = { status: 'paid', licences: ['active'] };
-    expect(await standing(deleted)).toEqual({ ...paid, mails: ['receipt'] });
-    expect(await standing(emptied)).toEqual({ ...paid, mails: [] });
+    // And what Stripe says of the refunds (the rest is in deleted-accounts.test.ts).
+    await shop.hearAll();
+    const back = { status: 'refunded', licences: ['revoked'] };
+    expect(await standing(deleted)).toEqual({ ...back, mails: ['refund'] });
+    expect(await standing(emptied)).toEqual({ ...back, mails: [] });
   });
 
   it('knows its own payments: a page made by hand, whoever it names, changes no order', async () => {
