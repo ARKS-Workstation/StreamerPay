@@ -1,5 +1,5 @@
 import { googleEnvironmentSchema, twitchEnvironmentSchema } from '@sp/config';
-import { agreeToTerms, createSessionStore, migrate } from '@sp/db';
+import { agreeToTerms, createSessionStore, issueCreatorCode, migrate } from '@sp/db';
 import {
   generateKeyEntry,
   leadToken,
@@ -31,6 +31,7 @@ import {
 const ORIGIN = 'https://streamerpay.example';
 const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
 const NOW = new Date('2027-01-10T12:00:00Z');
+const SOME_ID = '01890a5d-ac96-774b-bcce-b302099a8057';
 
 /** A Twitch that answers as told and keeps what it was asked. */
 function fakeTwitch(answers: {
@@ -114,6 +115,7 @@ describe('sign-in routes (plan 9.1)', () => {
     () => ({
       sql: app,
       sealing,
+      origin: ORIGIN,
       platform,
       signupsOpen: async () => open,
       sessions: createSessionStore(app),
@@ -136,7 +138,7 @@ describe('sign-in routes (plan 9.1)', () => {
   }
 
   function started(
-    carried: Partial<Pick<SignInState, 'leadToken' | 'ref' | 'returnTo'>> = {},
+    carried: Partial<Pick<SignInState, 'leadToken' | 'ref' | 'inviterId' | 'returnTo'>> = {},
     provider: SignInProvider = 'twitch',
     expiresAt = new Date(NOW.getTime() + 600_000),
   ) {
@@ -146,6 +148,7 @@ describe('sign-in routes (plan 9.1)', () => {
       nonce,
       leadToken: carried.leadToken ?? null,
       ref: carried.ref ?? null,
+      inviterId: carried.inviterId ?? null,
       returnTo: carried.returnTo ?? null,
       expiresAt,
     });
@@ -177,24 +180,28 @@ describe('sign-in routes (plan 9.1)', () => {
       RETURNING id
     `;
     const token = leadToken(sealing, { leadId: lead?.id ?? '', messageId: message?.id ?? '' });
-    const response = twitchRoutes(fakeTwitch({})).start(
-      new Request(`${ORIGIN}/auth/twitch?t=${encodeURIComponent(token)}&ref=maya`),
+    const response = await twitchRoutes(fakeTwitch({})).start(
+      new Request(`${ORIGIN}/auth/twitch?t=${encodeURIComponent(token)}`),
     );
     expect(response.status).toBe(303);
     const location = new URL(response.headers.get('location') ?? '');
     expect(location.origin).toBe('https://id.twitch.tv');
     const state = location.searchParams.get('state') ?? '';
-    // Sealed: neither the token nor the code can be read from it.
-    expect(state).not.toContain('MAYA');
+    // Sealed: the token cannot be read from it.
     expect(state).not.toContain(token);
+    expect(openSignInState(sealing, state, { provider: 'twitch', now: NOW })).toMatchObject({
+      leadToken: token,
+      ref: null,
+      inviterId: null,
+    });
     const cookie = response.headers.get('set-cookie') ?? '';
     expect(cookie).toMatch(new RegExp(`^${SIGN_IN_COOKIE_NAME}=[A-Za-z0-9_-]{43}; `));
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
-  it('without Twitch credentials, says so on /join instead of failing', () => {
-    const response = twitchRoutes(null).start(new Request(`${ORIGIN}/auth/twitch?ref=maya`));
-    expect(response.headers.get('location')).toBe('/join?signin=unavailable&with=twitch&ref=MAYA');
+  it('without Twitch credentials, says so on /join instead of failing', async () => {
+    const response = await twitchRoutes(null).start(new Request(`${ORIGIN}/auth/twitch`));
+    expect(response.headers.get('location')).toBe('/join?signin=unavailable&with=twitch');
   });
 
   it('signs the browser in, revokes the token, and clears the sign-in cookie', async () => {
@@ -331,18 +338,15 @@ describe('sign-in routes (plan 9.1)', () => {
   });
 
   it('gives the page that asked for the sign-in its person back, and signs nobody up for it', async () => {
-    const start = twitchRoutes(fakeTwitch({})).start(
+    const start = await twitchRoutes(fakeTwitch({})).start(
       new Request(`${ORIGIN}/auth/twitch?back=activate`),
     );
     const sealed = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
     expect(openSignInState(sealing, sealed, { provider: 'twitch', now: NOW })?.returnTo).toBe(
       'activate',
     );
-    expect(
-      twitchRoutes(null)
-        .start(new Request(`${ORIGIN}/auth/twitch?back=activate`))
-        .headers.get('location'),
-    ).toBe('/activate?signin=unavailable&with=twitch');
+    const off = await twitchRoutes(null).start(new Request(`${ORIGIN}/auth/twitch?back=activate`));
+    expect(off.headers.get('location')).toBe('/activate?signin=unavailable&with=twitch');
 
     const back = async (who: TwitchUser, query: Record<string, string> = { code: 'b1' }) => {
       const begun = started({ returnTo: 'activate' });
@@ -400,7 +404,7 @@ describe('sign-in routes (plan 9.1)', () => {
       email: 'tuber@example.com',
       scopes: ['openid', 'https://www.googleapis.com/auth/userinfo.email'],
     });
-    const start = googleRoutes(google).start(new Request(`${ORIGIN}/auth/google?ref=maya`));
+    const start = await googleRoutes(google).start(new Request(`${ORIGIN}/auth/google`));
     const nonce = /=([^;]+);/.exec(start.headers.get('set-cookie') ?? '')?.[1] ?? '';
     const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
     const response = await googleRoutes(google).callback(
@@ -512,6 +516,142 @@ describe('sign-in routes (plan 9.1)', () => {
       if (problem !== 'unavailable')
         expect(signInProblemText(problem, 'google')).toContain('Google');
     }
+  });
+
+  describe('with an invite (plan 12.1, T49)', () => {
+    /** A creator who can invite, and their code. */
+    async function inviter(name: string) {
+      const email = `${name}@example.com`;
+      const [made] = await db.sql<{ id: string; user_id: string }[]>`
+        WITH made AS (
+          INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+        )
+        INSERT INTO creators (user_id, handle, invite_unlocked_at)
+        SELECT id, ${name}, now() FROM made RETURNING id, user_id
+      `;
+      const creatorId = made?.id ?? '';
+      const channel = { channelName: name, platform: 'twitch' } as const;
+      const { code } = await issueCreatorCode(app, { creatorId, ...channel, now: NOW });
+      const agreed = { document: 'creator', version: '1.0', now: NOW } as const;
+      await agreeToTerms(app, { userId: made?.user_id ?? '', ...agreed });
+      return { creatorId, code };
+    }
+
+    const PRESSED = { 'sec-fetch-site': 'same-origin' };
+    const startAt = (query: string, says: Record<string, string>, platform = fakeTwitch({})) =>
+      twitchRoutes(platform).start(
+        new Request(`${ORIGIN}/auth/twitch?${query}`, { headers: says }),
+      );
+    /** What the platform was sent to give back, and the nonce the browser keeps. */
+    function begun(start: Response) {
+      const location = new URL(start.headers.get('location') ?? '', ORIGIN);
+      const state = location.searchParams.get('state') ?? '';
+      const nonce = /=([^;]+);/.exec(start.headers.get('set-cookie') ?? '')?.[1] ?? '';
+      return { state, nonce, ...openSignInState(sealing, state, { provider: 'twitch', now: NOW }) };
+    }
+    const referrerOf = async (twitchId: string) => {
+      const [row] = await app<{ id: string }[]>`
+        SELECT r.referrer_creator_id AS id FROM referrals r
+        JOIN channels ch ON ch.creator_id = r.referred_creator_id
+        WHERE ch.platform = 'twitch' AND ch.platform_channel_id = ${twitchId}
+      `;
+      return row?.id ?? null;
+    };
+
+    it('takes who invited them to the platform in the sealed state, and in no cookie', async () => {
+      const { creatorId, code } = await inviter('inviting_maya');
+      const start = await startAt(`ref=${code.toLowerCase()}`, PRESSED);
+      const { state, nonce, ref, inviterId } = begun(start);
+      expect({ ref, inviterId }).toEqual({ ref: code, inviterId: creatorId });
+      expect(start.headers.get('location')).not.toContain(code);
+      expect(Buffer.from(state, 'base64url').toString('latin1')).not.toContain(code);
+      // The one cookie is the one of every sign-in, with the nonce alone in it.
+      const plain = await startAt('', PRESSED);
+      const [cookie, ...more] = start.headers.getSetCookie();
+      expect(more).toEqual([]);
+      expect(cookie?.replace(nonce, begun(plain).nonce)).toBe(plain.headers.get('set-cookie'));
+    });
+
+    it('goes back to /join from anywhere but our own page, for either platform, with no cookie', async () => {
+      const { code } = await inviter('inviting_alex');
+      const token = leadToken(sealing, { leadId: SOME_ID, messageId: SOME_ID });
+      const elsewhere: Record<string, string>[] = [
+        { 'sec-fetch-site': 'cross-site', referer: 'https://evil.example/' },
+        { 'sec-fetch-site': 'same-site' },
+        // Typed, from a bookmark or from an app.
+        { 'sec-fetch-site': 'none' },
+        // A browser that says neither, or names another page, one that looks like ours too.
+        {},
+        { referer: 'https://evil.example/auth' },
+        { referer: `${ORIGIN}.evil.example/join?ref=${code}` },
+        { referer: `https://evil.example/${ORIGIN}/join` },
+      ];
+      for (const says of elsewhere) {
+        const query = `t=${encodeURIComponent(token)}&ref=${code}`;
+        for (const [provider, routes] of [
+          ['twitch', twitchRoutes(fakeTwitch({}))],
+          ['google', googleRoutes(fakeGoogle(new Error('not asked')))],
+        ] as const) {
+          const address = `${ORIGIN}/auth/${provider}?${query}`;
+          const response = await routes.start(new Request(address, { headers: says }));
+          expect(response.headers.get('location'), JSON.stringify(says)).toBe(`/join?${query}`);
+          expect(response.headers.getSetCookie()).toEqual([]);
+        }
+        // Without an invite a sign-in starts from anywhere, as ever.
+        expect(begun(await startAt('', says)).nonce).not.toBe('');
+      }
+      // A browser from before `Sec-Fetch-Site` names the page of ours that led here.
+      const old = await startAt(`ref=${code}`, { referer: `${ORIGIN}/join/go?ref=${code}` });
+      expect(begun(old).ref).toBe(code);
+    });
+
+    it('goes on without one that invites nobody, saying nothing', async () => {
+      const { creatorId, code } = await inviter('inviting_sam');
+      await app`UPDATE creators SET status = 'suspended' WHERE id = ${creatorId}`;
+      for (const ref of [code, 'NOBODY_HAS_IT']) {
+        const { ref: carried, inviterId } = begun(await startAt(`ref=${ref}`, PRESSED));
+        expect({ carried, inviterId }).toEqual({ carried: null, inviterId: null });
+      }
+      // Nor does another page's sign-in, which makes nobody an account, take any.
+      const { returnTo, ref } = begun(await startAt(`ref=${code}&back=activate`, {}));
+      expect({ returnTo, ref }).toEqual({ returnTo: 'activate', ref: null });
+    });
+
+    it('records it with the new account, for who invited them and not for who has the code by then', async () => {
+      const { creatorId, code } = await inviter('inviting_kim');
+      const who = account();
+      const twitch = fakeTwitch({ user: who });
+      const { state, nonce } = begun(await startAt(`ref=${code}`, PRESSED, twitch));
+      // While they are at Twitch, a founder gives the code to somebody else, who can invite too.
+      const other = await inviter('inviting_other');
+      const [founder] = await db.sql<{ id: string }[]>`
+        INSERT INTO founders (user_id) SELECT user_id FROM creators WHERE id = ${other.creatorId}
+        RETURNING user_id AS id
+      `;
+      await app`
+        SELECT reassign_code(id, ${other.creatorId}, 'the real channel', ${founder?.id ?? ''})
+        FROM creator_codes WHERE code = ${code}
+      `;
+      const back = await twitchRoutes(twitch).callback(callback({ code: 'i1', state }, nonce));
+      expect(back.headers.get('location')).toBe('/join/terms');
+      expect(await referrerOf(who.id)).toBe(creatorId);
+    });
+
+    it('records nothing for a creator who has an account, and signs them in', async () => {
+      const { creatorId, code } = await inviter('inviting_lee');
+      const who = account();
+      const first = started();
+      await twitchRoutes(fakeTwitch({ user: who })).callback(
+        callback({ code: 'i2', state: first.state }, first.nonce),
+      );
+      const again = started({ ref: code, inviterId: creatorId });
+      const back = await twitchRoutes(fakeTwitch({ user: who })).callback(
+        callback({ code: 'i3', state: again.state }, again.nonce),
+      );
+      expect(back.headers.get('location')).toBe('/join/terms');
+      expect(back.headers.getSetCookie().join()).toContain('__Host-sp_session=');
+      expect(await referrerOf(who.id)).toBeNull();
+    });
   });
 });
 

@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
+import { newInviter } from './support/creator';
 import { E2E_PORT, e2eState, tablesHolding, withAdmin } from './support/db';
 import type { MockTwitchRecord } from './support/mock-twitch';
 
@@ -165,13 +166,14 @@ test('cancelling at Twitch comes back to /join with the lead token kept, and not
   page,
 }) => {
   const { token } = e2eState().joinLinks.canceller;
-  await toConsent(page, `?t=${encodeURIComponent(token)}&ref=maya`);
+  const { code } = await newInviter();
+  await toConsent(page, `?t=${encodeURIComponent(token)}&ref=${code}`);
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.waitForURL((url) => url.pathname === '/join');
   const back = new URL(page.url());
   expect(back.searchParams.get('signin')).toBe('cancelled');
   expect(back.searchParams.get('t')).toBe(token);
-  expect(back.searchParams.get('ref')).toBe('MAYA');
+  expect(back.searchParams.get('ref')).toBe(code);
   await expect(page.getByRole('status')).toContainText('Twitch sign-in was cancelled');
   // The buttons carry the token on, so trying again keeps the lead's credit.
   await expect(page.locator('main form input[name="t"]')).toHaveValue(token);

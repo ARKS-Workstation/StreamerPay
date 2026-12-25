@@ -1,6 +1,7 @@
 import { LINK_EVIDENCE } from '@sp/config';
 import type postgres from 'postgres';
 
+import { referralCounts } from './referrals';
 import { dueFollowups, putOffFollowup, takeFollowup } from './streams';
 
 /**
@@ -40,7 +41,7 @@ export function nextStreamLook(endedAt: Date, now: Date): Date | null {
 /**
  * Puts down that a streamer is active since `at`, unless they were already, or are suspended or
  * have closed their account; `source` is what found it out. The first of somebody's recruits to
- * become active is a stage of their referrer's as well (11.7), unless the referral is void. In the
+ * become active is a stage of their referrer's as well (11.7), if the referral counts. In the
  * caller's transaction, which holds the streamer before anything of theirs, as a sign-in does.
  * Says whether they became active just now.
  */
@@ -57,11 +58,9 @@ export async function recordActivation(
     INSERT INTO funnel_events (subject_id, event, occurred_at, source)
     SELECT ${creatorId}::uuid, 'creator.activated', ${at}::timestamptz, ${source}
     UNION ALL
-    SELECT r.referrer_creator_id, 'referral.first_recruit_activated', ${at}, ${source}
-    FROM referrals r
-    WHERE r.referred_creator_id = ${creatorId} AND NOT EXISTS (
-      SELECT 1 FROM referral_voids v WHERE v.referred_creator_id = r.referred_creator_id
-    )
+    SELECT referrer_creator_id, 'referral.first_recruit_activated', ${at}, ${source}
+    FROM referrals
+    WHERE referred_creator_id = ${creatorId} AND ${referralCounts(tx)}
     ON CONFLICT DO NOTHING
   `;
   return true;

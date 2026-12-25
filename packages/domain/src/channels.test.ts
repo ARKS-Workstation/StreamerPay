@@ -6,6 +6,7 @@ import {
   readTwitchLogin,
   shownChannelName,
   shownVideoTitle,
+  streamerName,
   videoPageUrl,
 } from './channels';
 
@@ -90,6 +91,24 @@ describe('a channel’s name as we write it', () => {
       }),
       { numRuns: 2000, seed: 32 },
     );
+  });
+});
+
+describe('what we call a streamer', () => {
+  const named = (...names: (string | null)[]) =>
+    streamerName(
+      names.map((displayName) => ({ displayName })),
+      'maya_plays',
+    );
+
+  it('is their first channel’s name, or the next one that can be read', () => {
+    expect(named('Maya', 'Maya on YouTube')).toBe('Maya');
+    expect(named(null, '\u200B', ' Maya  on YouTube ')).toBe('Maya on YouTube');
+  });
+
+  it('is their handle when no channel has a name', () => {
+    expect(named()).toBe('maya_plays');
+    expect(named(null, '\u202E')).toBe('maya_plays');
   });
 });
 

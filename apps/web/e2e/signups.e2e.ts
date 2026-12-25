@@ -37,6 +37,7 @@ test.beforeAll(async () => {
         name: creator.login,
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: new Date(),
     }),

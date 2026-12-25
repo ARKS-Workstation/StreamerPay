@@ -1,4 +1,4 @@
-import { creatorMail } from '@sp/db';
+import { creatorMail, invitedBy } from '@sp/db';
 import { JOIN_PATH, switchIsOn } from '@sp/domain';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -29,12 +29,16 @@ export default async function TermsPage() {
   const terms = legalText('creator');
   const step = nextStep(creator, terms.version);
   if (creator.code === null || step !== TERMS_PATH) redirect(step);
-  const mail = await creatorMail(webSql(), creator.creatorId, new Date());
+  const [mail, inviter] = await Promise.all([
+    creatorMail(webSql(), creator.creatorId, new Date()),
+    invitedBy(webSql(), creator.creatorId),
+  ]);
   return (
     <div className={styles.column}>
       <TermsStep
         code={creator.code}
         terms={terms}
+        inviter={inviter}
         again={creator.agreedTerms.length > 0}
         tips={switchIsOn('nudges', mail)}
       />

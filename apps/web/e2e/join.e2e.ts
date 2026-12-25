@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { moneyPitch } from '../storefront/pitch';
 import { expectNoAxeViolations } from './support/axe';
+import { newInviter } from './support/creator';
 import { e2eState, withAdmin } from './support/db';
 
 /**
@@ -9,8 +10,9 @@ import { e2eState, withAdmin } from './support/db';
  * three short lines and the two platform buttons; a link scanner that opens the link, follows
  * every link on the page, or GETs the start URL records nothing; a person's press is recorded
  * once and goes on, by way of our own `/join/go` page, to the platform's sign-in start with the
- * token and the referral code, from a direct visit or after the header's link alike. Engagement
- * itself waits for the completed sign-in (`twitch-sign-in.e2e.ts`).
+ * token and the invite's code, from a direct visit or after the header's link alike. Engagement
+ * itself waits for the completed sign-in (`twitch-sign-in.e2e.ts`), and so does the referral
+ * (`referral.e2e.ts`).
  */
 
 const DESKTOP = { width: 1440, height: 1000 };
@@ -60,7 +62,8 @@ test('a link scanner that opens the link and follows its links records nothing',
   request,
 }) => {
   const { leadId, token } = link('scanner');
-  const url = `/join?t=${encodeURIComponent(token)}&ref=maya`;
+  const { code } = await newInviter();
+  const url = `/join?t=${encodeURIComponent(token)}&ref=${code}`;
   // As a mail provider's scanner: fetch the link, and every link on the page.
   const response = await request.get(url);
   expect(response.status()).toBe(200);
@@ -82,11 +85,12 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
   page,
 }) => {
   const { leadId, token } = link('clicker');
+  const { code } = await newInviter();
   await page.setViewportSize(DESKTOP);
-  await page.goto(`/join?t=${encodeURIComponent(token)}&ref=maya`);
+  await page.goto(`/join?t=${encodeURIComponent(token)}&ref=${code}`);
   const form = page.locator('main form');
   await expect(form.locator('input[name="t"]')).toHaveValue(token);
-  await expect(form.locator('input[name="ref"]')).toHaveValue('MAYA');
+  await expect(form.locator('input[name="ref"]')).toHaveValue(code);
   const start = page.waitForRequest(/\/auth\/twitch\?/);
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
   // Through /join/go, whose refresh starts the sign-in, on to Twitch's consent page: no form
@@ -94,7 +98,7 @@ test('a press is recorded once and goes on to the platform’s sign-in with its 
   const started = new URL((await start).url());
   await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`);
   expect(started.searchParams.get('t')).toBe(token);
-  expect(started.searchParams.get('ref')).toBe('MAYA');
+  expect(started.searchParams.get('ref')).toBe(code);
   // The press, not yet engagement (a completed sign-in, 11.7): the sequence goes on.
   expect(await engagement(leadId)).toEqual({
     events: ['lead.join_clicked'],
@@ -146,8 +150,10 @@ test('the hand-over page names the platform, links on, and sends a bad one back'
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
-  // It would leave at once: read the page as served.
-  const served = await page.request.get('/join/go?provider=twitch&ref=maya');
+  // It would leave at once: read the page as served to somebody who pressed the button.
+  const served = await page.request.get('/join/go?provider=twitch&ref=maya', {
+    headers: { 'sec-fetch-site': 'same-origin' },
+  });
   const html = await served.text();
   // The hand-over script carries this response's nonce, so the CSP lets it run.
   const nonce = /'nonce-([^']+)'/.exec(served.headers()['content-security-policy'] ?? '')?.[1];

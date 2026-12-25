@@ -95,7 +95,7 @@ describe('the tier of new streamers', () => {
           ...{ platform: 'twitch', platformChannelId: id },
           ...{ displayName: `New${id}`, name: `new${id}` },
         },
-        ...{ lead: null, signupsOpen: true, now: new Date() },
+        ...{ lead: null, inviterId: null, signupsOpen: true, now: new Date() },
       });
     const { creatorId: signedUp, code } = await signIn();
     expect(code).toBe(`NEW${id}`);

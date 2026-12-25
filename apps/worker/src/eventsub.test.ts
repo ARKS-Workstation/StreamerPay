@@ -444,6 +444,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
           name: `streamer${n}`,
         },
         lead: null,
+        inviterId: null,
         signupsOpen: true,
         now: at,
       });

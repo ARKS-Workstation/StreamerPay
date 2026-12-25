@@ -10,6 +10,7 @@ import {
   issueCreatorCode,
   openQueueItem,
   saveBankDraft,
+  signInCreator,
   takeBackReviewCopy,
   takeDownPagePart,
 } from '@sp/db';
@@ -18,7 +19,7 @@ import type { Sql } from 'postgres';
 
 import { creatorTermsVersion } from '../../lib/creator-terms';
 import { askedLink, stopMail, tellWith } from './account-news';
-import { publish, streams } from './creator';
+import { publish, streams, unlockInvites } from './creator';
 import { asFounder, e2eState, signedIn, withAdmin } from './db';
 import { codeField, giveCopy, startGame, typeCode } from './game';
 import { signupLink } from './notify';
@@ -40,10 +41,10 @@ export interface PageState {
   /** Signed in as a creator who is at this step of the YouTube channel check. */
   channelCheck?: ChannelCheckStep;
   /**
-   * Signed in as a creator with a code, who has or has not agreed to the terms (T52), is live, or
-   * had something taken off their page.
+   * Signed in as a creator with a code, who has or has not agreed to the terms (T52), is live, had
+   * something taken off their page, or came through an invite link.
    */
-  creator?: Agreed;
+  creator?: Agreed | 'referred';
   /** Arrives through a fresh invite link (registration). */
   invite?: boolean;
   /** Screenshots: what changes from day to day or with a text's version, hidden from them. */
@@ -124,6 +125,8 @@ export const PAGES: readonly PageState[] = [
   { name: 'notify-confirm-listed', path: '/notify/confirm', notifyLink: 'listed' },
   { name: 'notify-confirm-expired', path: '/notify/confirm', notifyLink: 'expired' },
   { name: 'join', path: '/join' },
+  // Through a streamer's invite link (12.1).
+  { name: 'join-referred', path: '/join?ref=mayainvitesyou' },
   { name: 'join-channel-link', path: '/join/channel', channelCheck: 'link' },
   { name: 'join-channel-code', path: '/join/channel', channelCheck: 'code' },
   // The same check for a creator who has a code from Twitch: it can wait.
@@ -134,6 +137,12 @@ export const PAGES: readonly PageState[] = [
     only: '[data-step-foot]',
   },
   { name: 'join-terms', path: '/join/terms', creator: 'new', mask: '[data-version]' },
+  {
+    name: 'join-terms-referred',
+    path: '/join/terms',
+    creator: 'referred',
+    only: '[data-referred]',
+  },
   {
     name: 'join-terms-changed',
     path: '/join/terms',
@@ -335,6 +344,33 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   }
   if (agreed === 'told' || agreed === 'stopped') await tellThem(sql, agreed, creator?.id ?? '');
   return userId;
+}
+
+/** Somebody who came through Maya's invite link (plan 12.1), and has not agreed to the terms. */
+async function cameThroughInvite(): Promise<string> {
+  const now = new Date();
+  /** As a sign-in with Twitch leaves them: found again on a server kept between local runs. */
+  const signsIn = (login: string, displayName: string, subject: string, inviterId: string | null) =>
+    withAdmin((sql) =>
+      signInCreator(sql, {
+        provider: 'twitch',
+        subject,
+        email: `visual.${login}@example.test`,
+        scopes: [],
+        channel: { platform: 'twitch', platformChannelId: subject, displayName, name: login },
+        lead: null,
+        inviterId,
+        signupsOpen: true,
+        now,
+      }),
+    );
+  const { userId, creatorId } = await signsIn('mayainvitesyou', 'Maya Plays', '900000008', null);
+  await withAdmin(async (sql) => {
+    const version = creatorTermsVersion();
+    await agreeToTerms(sql, { userId, document: 'creator', version, now });
+  });
+  await unlockInvites({ creatorId });
+  return (await signsIn('leoplays', 'LeoPlays', '900000009', creatorId)).userId;
 }
 
 /**
@@ -598,7 +634,7 @@ const replies = { legal: '', question: '' };
 const variantIds = new Map<string, string>();
 const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
-const creators = new Map<Agreed, string>();
+const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
 let newAddressLink = '';
 
@@ -663,6 +699,7 @@ export async function preparePages(): Promise<void> {
     `,
   );
   newAddressLink = await askedLink(stopped?.id ?? '', 'visual.maya.new@example.test');
+  creators.set('referred', await cameThroughInvite());
   players.free = await player('player', []);
   players.full = await player('player.full', ['Living room', 'DESKTOP-7Q2M4XK', 'Old laptop']);
   await creatorPages(creators.get('live') ?? '');

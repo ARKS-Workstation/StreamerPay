@@ -122,7 +122,7 @@ describe('the tier of new streamers (plan 9.2, P14)', () => {
         ...{ platform, platformChannelId: id },
         ...{ displayName: `Newcomer${made}`, name: `newcomer${made}` },
       },
-      ...{ lead: null, signupsOpen: true, now: new Date() },
+      ...{ lead: null, inviterId: null, signupsOpen: true, now: new Date() },
     });
     return { id, creatorId, code };
   };

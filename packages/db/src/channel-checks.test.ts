@@ -45,6 +45,7 @@ describe('the YouTube channel check', () => {
       scopes: ['openid'],
       channel: null,
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: NOW,
     });
@@ -180,6 +181,7 @@ describe('the YouTube channel check', () => {
         name: 'both_ways',
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: NOW,
     });

@@ -26,10 +26,15 @@ export async function signInWithTwitch(page: Page, who: TwitchPerson): Promise<v
   await throughTwitch(page, who);
 }
 
-/** From any page with the button, through Twitch's consent. */
-export async function throughTwitch(page: Page, who: TwitchPerson): Promise<void> {
+/** From any page with the button, through Twitch's consent; `there` looks around at Twitch. */
+export async function throughTwitch(
+  page: Page,
+  who: TwitchPerson,
+  there?: () => Promise<void>,
+): Promise<void> {
   await page.getByRole('button', { name: 'Sign in with Twitch' }).click();
   await page.waitForURL(`${e2eState().twitchOrigin}/oauth2/authorize?**`);
+  await there?.();
   await page.getByLabel('Twitch ID').fill(who.id);
   await page.getByLabel('Login').fill(who.login);
   await page.getByLabel('Display name').fill(who.login);

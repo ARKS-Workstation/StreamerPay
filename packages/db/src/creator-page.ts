@@ -1,5 +1,5 @@
 import { CREATOR_PAGE_VIDEOS } from '@sp/config';
-import { channelPageUrl, shownChannelName, shownVideoTitle, videoPageUrl } from '@sp/domain';
+import { channelPageUrl, shownVideoTitle, streamerName, videoPageUrl } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { creatorChannels } from './channels';
@@ -52,9 +52,8 @@ async function channelsOf(
       SELECT ${pagePartDown(sql, 'picture')} AS down FROM creators WHERE id = ${creatorId}
     `,
   ]);
-  const names = proved.map((channel) => shownChannelName(channel.displayName));
   return {
-    name: names.find((name) => name !== null) ?? handle,
+    name: streamerName(proved, handle),
     channels: proved.flatMap((channel) => {
       const url = channelPageUrl(channel);
       return url ? [{ platform: channel.platform, login: channel.login, url }] : [];

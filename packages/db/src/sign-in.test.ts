@@ -47,6 +47,7 @@ describe('signing a creator in from a platform', () => {
         name: `streamer${n}`,
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: NOW,
       ...overrides,

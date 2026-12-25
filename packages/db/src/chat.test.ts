@@ -35,6 +35,7 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
         ...over,
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: NOW,
     });
@@ -245,6 +246,7 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
         avatarUrl: null,
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: NOW,
     });

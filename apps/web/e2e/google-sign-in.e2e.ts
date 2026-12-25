@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './support/axe';
+import { newInviter } from './support/creator';
 import { e2eState, tablesHolding, withAdmin } from './support/db';
 import type { MockGoogleRecord } from './support/mock-google';
 
@@ -145,20 +146,21 @@ test('signing in again finds the same account, and E1’s button moves its lead 
   await other.close();
 });
 
-test('cancelling at Google comes back to /join, naming Google, with the referral code kept', async ({
+test('cancelling at Google comes back to /join, naming Google, with the invite kept', async ({
   page,
 }) => {
-  await toConsent(page, '?ref=maya');
+  const { code } = await newInviter();
+  await toConsent(page, `?ref=${code}`);
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.waitForURL((url) => url.pathname === '/join');
   const back = new URL(page.url());
   expect(Object.fromEntries(back.searchParams)).toEqual({
     signin: 'cancelled',
     with: 'google',
-    ref: 'MAYA',
+    ref: code,
   });
   await expect(page.getByRole('status')).toContainText('Google sign-in was cancelled');
-  await expect(page.locator('main form input[name="ref"]')).toHaveValue('MAYA');
+  await expect(page.locator('main form input[name="ref"]')).toHaveValue(code);
   await expectNoAxeViolations(page);
 });
 

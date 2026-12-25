@@ -11,6 +11,7 @@ import { creatorChannels } from './channels';
 import { issueCreatorCode } from './codes';
 import { recordLeadEngaged } from './engagement';
 import { watchTwitchChannel } from './eventsub';
+import { recordReferral } from './referrals';
 import { watchYouTubeChannel } from './websub';
 
 /** A platform channel proved by its OAuth sign-in (plan 9.1: Twitch's account is its channel). */
@@ -38,6 +39,8 @@ export interface PlatformSignIn {
   channel: ProvedChannel | null;
   /** The lead a `/join?t=` token named, carried through the sign-in's state (T31, T34). */
   lead: { leadId: string; messageId: string } | null;
+  /** The creator whose invite link they came through and confirmed (plan 12.1), from the state. */
+  inviterId: string | null;
   /** Whether a new creator may be made (the `signups_open` setting, M1a.28). */
   signupsOpen: boolean;
   now: Date;
@@ -52,6 +55,8 @@ export interface SignedInCreator {
   newCreator: boolean;
   /** Their first sign-in with this Twitch or Google account. */
   newIdentity: boolean;
+  /** This sign-in recorded who invited them. */
+  referred: boolean;
 }
 
 /** Sign-ups are closed, and this sign-in would have made a new creator. */
@@ -93,7 +98,9 @@ export class ChannelTakenError extends Error {
  *   takes up with Twitch: a sign-in never waits for that;
  * - the lead: one the `/join` token named, else one with the same address, moves to `signed_up`
  *   and is linked to the creator (9.1 "behind the scenes"), which ends its sequence; a token's
- *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34).
+ *   lead also records `lead.engaged`, credited to the email's variant (11.7, T34);
+ * - who invited them, when this sign-in makes the creator and only then (12.1): somebody who has an
+ *   account already cannot be referred, and a lead can (T17).
  * While sign-ups are closed, only someone who is a creator already can sign in.
  * The account is made in one transaction; the code and the lead's engagement follow in their
  * own, and both are idempotent, so a sign-in that stops between them finishes at the next one.
@@ -117,7 +124,12 @@ export async function signInCreator(
       const twitchUserId = input.channel.platformChannelId;
       await watchTwitchChannel(tx, { creatorId, twitchUserId, now: input.now });
     }
-    return { userId, creatorId, newCreator, newIdentity };
+    // Last: it holds the inviter's own row, for as short as can be.
+    const referred =
+      newCreator && input.inviterId !== null
+        ? await recordReferral(tx, { creatorId, inviterId: input.inviterId })
+        : false;
+    return { userId, creatorId, newCreator, newIdentity, referred };
   });
   if (input.lead) {
     await recordLeadEngaged(sql, {
@@ -149,9 +161,9 @@ export async function signInCreator(
  */
 export async function signInKnown(
   sql: postgres.Sql,
-  input: Omit<PlatformSignIn, 'lead' | 'signupsOpen'>,
+  input: Omit<PlatformSignIn, 'lead' | 'inviterId' | 'signupsOpen'>,
 ): Promise<{ userId: string } | null> {
-  const person = { ...input, lead: null, signupsOpen: false };
+  const person = { ...input, lead: null, inviterId: null, signupsOpen: false };
   try {
     const { userId } = await signInCreator(sql, person);
     return { userId };

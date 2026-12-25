@@ -45,6 +45,7 @@ describe('a streamer’s own page (plan 9.9)', () => {
         ...over,
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now: NOW,
     };

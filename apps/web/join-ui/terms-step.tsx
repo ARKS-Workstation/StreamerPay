@@ -5,6 +5,7 @@ import { EMAIL_SWITCHES } from '../lib/email-switches';
 import { DASHBOARD_PATH } from '../lib/join';
 import { LEGAL_PLACES, writtenDay } from '../lib/legal';
 import type { LegalDocument } from '../lib/legal-document';
+import { ReferredBy } from './referred-by';
 import styles from './terms-step.module.css';
 import { termsSummary } from './terms-summary';
 
@@ -13,7 +14,8 @@ export const AGREE_PATH = '/join/terms/agree';
 
 /**
  * The last step of signing up (plan 9.1, design 7.3): the creator's new code, the terms in five
- * lines, whether we may send tips (Creator Terms 26.3), "I agree". A creator who agreed to an
+ * lines, who invited them if somebody did (their referral counts from here on, 36.6), whether we
+ * may send tips (Creator Terms 26.3), "I agree". A creator who agreed to an
  * earlier version is told the terms changed instead; their code is nothing new, so it is not
  * revealed again, and what they chose about tips stands. They can also carry on without agreeing
  * (29.9), and are asked again at the next sign-in.
@@ -21,11 +23,14 @@ export const AGREE_PATH = '/join/terms/agree';
 export function TermsStep({
   code,
   terms,
+  inviter,
   again,
   tips,
 }: {
   code: string;
   terms: LegalDocument;
+  /** What we call who invited them. */
+  inviter: string | null;
   /** They agreed to an earlier version. */
   again: boolean;
   /** Whether tips are on for their address now. */
@@ -76,6 +81,7 @@ export function TermsStep({
           </Link>
         </p>
       </section>
+      {inviter && !again ? <ReferredBy name={inviter} /> : null}
       <form method="post" action={AGREE_PATH} className={styles.agree}>
         <input type="hidden" name="version" value={terms.version} />
         {again ? null : (

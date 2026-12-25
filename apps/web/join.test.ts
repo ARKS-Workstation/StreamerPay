@@ -4,7 +4,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { joinRoutes, referralCode, signInStart } from './lib/join';
+import { joinPage, joinRoutes, signInStart } from './lib/join';
 
 const ORIGIN = 'https://streamerpay.example';
 const sealing = parseKeyring(generateKeyEntry(1), { min: 32, max: 32 }, 'SEALING_KEYS');
@@ -20,12 +20,16 @@ describe('/join/start (plan 11.2)', () => {
   const db = useTestDatabase();
   let app: postgres.Sql;
   const NOW = new Date('2027-01-10T12:00:00Z');
-  const routes = () => joinRoutes(() => ({ sql: app, sealing, clock: () => NOW }));
-  const press = (fields: Record<string, string>) =>
+  const routes = () => joinRoutes(() => ({ sql: app, sealing, origin: ORIGIN, clock: () => NOW }));
+  /** A press on `/join`, which every browser of today says it is. */
+  const press = (
+    fields: Record<string, string>,
+    says: Record<string, string> = { 'sec-fetch-site': 'same-origin' },
+  ) =>
     routes().start(
       new Request(`${ORIGIN}/join/start`, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        headers: { 'content-type': 'application/x-www-form-urlencoded', ...says },
         body: new URLSearchParams(fields).toString(),
       }),
     );
@@ -122,12 +126,32 @@ describe('/join/start (plan 11.2)', () => {
     expect(json.status).toBe(415);
   });
 
-  it('keeps a referral code only when it is one, in capitals', () => {
-    expect(referralCode(' maya_2 ')).toBe('MAYA_2');
-    expect(referralCode('ab')).toBeNull();
-    expect(referralCode('a'.repeat(21))).toBeNull();
-    expect(referralCode('MAYA-PLAYS')).toBeNull();
-    expect(referralCode(null)).toBeNull();
-    expect(signInStart('google', { token: null, ref: 'MAYA' })).toBe('/auth/google?ref=MAYA');
+  it('carries an invite’s code in capitals, and nothing that cannot be a code', async () => {
+    const carried = async (ref: string) =>
+      (await press({ provider: 'google', ref })).headers.get('location');
+    expect(await carried(' maya_2 ')).toBe('/join/go?provider=google&ref=MAYA_2');
+    for (const junk of ['ab', 'a'.repeat(21), 'MAYA-PLAYS', 'maß', '', 'x&back=activate']) {
+      expect(await carried(junk), junk).toBe('/join/go?provider=google');
+    }
+    const invite = { token: null, ref: 'MAYA' };
+    expect(signInStart('google', invite)).toBe('/auth/google?ref=MAYA');
+    expect(joinPage(invite)).toBe('/join?ref=MAYA');
+    expect(joinPage({ token: null, ref: null })).toBe('/join');
+  });
+
+  it('leaves the invite behind rather than go in a circle, in a browser that never says where it comes from', async () => {
+    const invite = { provider: 'twitch', ref: 'MAYA' };
+    const goes = async (says: Record<string, string>) =>
+      (await press(invite, says)).headers.get('location');
+    // The next two steps ask the same of it, and would send it back to `/join` again and again.
+    expect(await goes({ origin: ORIGIN })).toBe('/join/go?provider=twitch');
+    // An address that only begins as ours does is not a page of ours.
+    expect(await goes({ origin: ORIGIN, referer: `${ORIGIN}.evil.example/join` })).toBe(
+      '/join/go?provider=twitch',
+    );
+    // Safari before 2023 names the page alone, which is enough for all of them.
+    expect(await goes({ origin: ORIGIN, referer: `${ORIGIN}/join?ref=MAYA` })).toBe(
+      '/join/go?provider=twitch&ref=MAYA',
+    );
   });
 });

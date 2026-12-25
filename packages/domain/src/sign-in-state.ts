@@ -4,7 +4,7 @@ import { open, seal, type Keyring } from './keys';
 
 /**
  * The OAuth `state` of a creator's platform sign-in (plan 9.1, P26). It carries what `/join` was
- * given, the lead token (T31) and the referral code (T49), through the platform and back, with
+ * given, the lead token (T31) and who invited them (T49), through the platform and back, with
  * no cookie of their own: sealed with the sealing key, so it can be neither read nor made up. It
  * also holds a random nonce that a short-lived cookie holds too; the callback accepts the state
  * only from the browser that started the sign-in, so nobody can sign someone else into their
@@ -36,8 +36,13 @@ export interface SignInState {
   nonce: string;
   /** The `/join?t=` lead token, passed on unread: the callback reads it. */
   leadToken: string | null;
-  /** The `/join?ref=` referral code (M1b.12). */
+  /** The `/join?ref=` code of who invited them (plan 12.1), for the way back to `/join`. */
   ref: string | null;
+  /**
+   * The creator whose code that was when they pressed. The referral is theirs, whoever has the code
+   * by the time the platform sends the person back.
+   */
+  inviterId: string | null;
   /** The page that asked for the sign-in, or null for a sign-up's next step. */
   returnTo: SignInReturn | null;
   expiresAt: Date;
@@ -76,6 +81,7 @@ export function sealSignInState(keyring: Keyring, state: SignInState): string {
       n: state.nonce,
       t: state.leadToken,
       r: state.ref,
+      i: state.inviterId,
       b: state.returnTo,
       x: state.expiresAt.getTime(),
     }),
@@ -101,7 +107,7 @@ export function openSignInState(
       { keyVersion: Number(match[1]), ciphertext: Buffer.from(match[2] ?? '', 'base64url') },
       CONTEXT,
     );
-    const { p, n, t, r, b, x } = JSON.parse(plain.toString('utf8')) as Record<string, unknown>;
+    const { p, n, t, r, i, b, x } = JSON.parse(plain.toString('utf8')) as Record<string, unknown>;
     const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
     if (p !== expected.provider || !isNonce(n) || typeof x !== 'number') return null;
     return {
@@ -109,6 +115,7 @@ export function openSignInState(
       nonce: n,
       leadToken: text(t),
       ref: text(r),
+      inviterId: text(i),
       returnTo: signInReturn(b),
       expiresAt: new Date(x),
       expired: x <= expected.now.getTime(),

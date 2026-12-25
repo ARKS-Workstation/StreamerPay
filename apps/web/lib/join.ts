@@ -1,10 +1,13 @@
 import { recordJoinClick } from '@sp/db';
 import {
   ACTIVATE_PATH,
+  fromOwnPage,
   JOIN_PATH,
   loadKeyrings,
   NEW_ADDRESS_PATH,
+  readCreatorCode,
   readLeadToken,
+  REF_PARAM,
   signInReturn,
   type Keyring,
   type SignInReturn,
@@ -12,16 +15,18 @@ import {
 import type postgres from 'postgres';
 
 import { webSql } from './db';
+import { webPublicOrigin } from './env';
 import { errorResponse, readFormBody } from './http';
 import { requestLogger } from './log';
+import type { HeaderSource } from './session';
 
 /**
  * `/join` (plan 11.2, T31, design 7.3): the page every lead email's button leads to, and the
  * header's "For streamers". Opening it records nothing, because link scanners open links; a
  * press of one of its sign-in buttons posts to `/join/start`, which records the press
- * (`lead.join_clicked`) and goes on to that platform's sign-in, carrying the lead token and any
- * referral code. The lead is engaged when that sign-in completes (11.7: `recordLeadEngaged`, from
- * the OAuth callback).
+ * (`lead.join_clicked`) and goes on to that platform's sign-in, carrying the lead token and the
+ * code of who invited them. The lead is engaged when that sign-in completes (11.7:
+ * `recordLeadEngaged`, from the OAuth callback).
  */
 export const JOIN_START_PATH = `${JOIN_PATH}/start`;
 
@@ -51,6 +56,7 @@ export const RETURN_PATH: Record<SignInReturn, string> = {
 /** What a press of a sign-in button carries to the platform and back. */
 export interface Carried {
   token: string | null;
+  /** The code of who invited them (plan 12.1), as `/join?ref=` had it. */
   ref: string | null;
   /** The page that gets the person back, when it was not `/join` that asked. */
   returnTo?: SignInReturn | null;
@@ -58,10 +64,16 @@ export interface Carried {
 
 function carry(query: URLSearchParams, { token, ref, returnTo }: Carried): string {
   if (token) query.set('t', token);
-  if (ref) query.set('ref', ref);
+  if (ref) query.set(REF_PARAM, ref);
   if (returnTo) query.set('back', returnTo);
   return query.toString();
 }
+
+const withQuery = (path: string, query: string): string => (query ? `${path}?${query}` : path);
+
+/** `/join`, as a link with this token and code opens it. */
+export const joinPage = (carried: Carried): string =>
+  withQuery(JOIN_PATH, carry(new URLSearchParams(), carried));
 
 /** The hand-over page for a press: the platform, and the token and code to carry on. */
 export function joinGo(provider: JoinProvider, carried: Carried): string {
@@ -86,28 +98,27 @@ export const SIGN_IN_START_PATH: Record<JoinProvider, string> = {
 };
 
 /**
- * A referral code as `/join?ref=` carries it (T49, P26): a creator code (3 to 20 capitals,
- * digits or underscores, P13), in capitals; anything else is dropped. Who it belongs to is read
- * at sign-up (M1b.12).
+ * Whether this request comes from a press on a page of ours. Who invited somebody is written on
+ * `/join`, with what it costs them, and pressing on from there confirms it (Creator Terms 36.6). So
+ * nothing after that page takes the code of an invite from anywhere else: an address that skips the
+ * page leads back to it.
  */
-export function referralCode(value: string | null | undefined): string | null {
-  const code = (value ?? '').trim().toUpperCase();
-  return /^[A-Z0-9_]{3,20}$/.test(code) ? code : null;
-}
+export const pressedHere = (headers: HeaderSource, origin: string = webPublicOrigin()): boolean =>
+  fromOwnPage((name) => headers.get(name), [origin]);
 
 /** The page's `t` or `ref`, when it is given exactly once. */
 export const oneParam = (value: string | string[] | undefined): string | null =>
   typeof value === 'string' ? value : null;
 
 /** The sign-in start for a platform, with what it carries on. */
-export function signInStart(provider: JoinProvider, carried: Carried): string {
-  const search = carry(new URLSearchParams(), carried);
-  return `${SIGN_IN_START_PATH[provider]}${search ? `?${search}` : ''}`;
-}
+export const signInStart = (provider: JoinProvider, carried: Carried): string =>
+  withQuery(SIGN_IN_START_PATH[provider], carry(new URLSearchParams(), carried));
 
 export interface JoinDeps {
   sql: postgres.Sql;
   sealing: Keyring;
+  /** PUBLIC_ORIGIN: whose pages are ours. */
+  origin: string;
   clock?: () => Date;
 }
 
@@ -115,7 +126,7 @@ let sealing: Keyring | undefined;
 
 const webJoinDeps = (): JoinDeps => {
   sealing ??= loadKeyrings().sealing;
-  return { sql: webSql(), sealing };
+  return { sql: webSql(), sealing, origin: webPublicOrigin() };
 };
 
 /** The lead and email a `/join` link names, or null for a plain or unreadable link. */
@@ -131,6 +142,10 @@ export function joinRoutes(getDeps: () => JoinDeps = webJoinDeps) {
      * ignored, so a forwarded or mangled link still signs in. Another page than `/join` names
      * itself in `back`, to get the person back. The proxy has already refused a post from another
      * origin (CSRF). Answers a 303 to `/join/go`, which starts the platform's sign-in.
+     *
+     * A browser that does not say which page it comes from could not say it on the next two steps
+     * either, and they would send it back here: its sign-up goes on without the invite, rather than
+     * in a circle.
      */
     start: async (request: Request): Promise<Response> => {
       const form = await readFormBody(request, 2048);
@@ -157,7 +172,9 @@ export function joinRoutes(getDeps: () => JoinDeps = webJoinDeps) {
         headers: {
           Location: joinGo(provider, {
             token: lead ? token : null,
-            ref: referralCode(form.value.get('ref')),
+            ref: pressedHere(request.headers, deps.origin)
+              ? readCreatorCode(form.value.get(REF_PARAM))
+              : null,
             returnTo: signInReturn(form.value.get('back')),
           }),
           'Cache-Control': 'no-store',

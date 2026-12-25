@@ -30,23 +30,26 @@ describe('the sealed OAuth state of a creator sign-in (plan 9.1, P26)', () => {
     nonce,
     leadToken: '1.abc',
     ref: 'MAYA',
+    inviterId: '01890a5d-ac96-774b-bcce-b302099a8057',
     returnTo: null,
     expiresAt: later(SIGN_IN_STATE_SECONDS),
   };
 
-  it('carries the lead token and referral code through the platform, unreadable on the way', () => {
+  it('carries the lead token and who invited them through the platform, unreadable on the way', () => {
     const sealed = sealSignInState(ring, state);
     expect(sealed).toMatch(/^1\.[A-Za-z0-9_-]+$/);
-    expect(sealed).not.toContain('MAYA');
+    const readable = Buffer.from(sealed.slice(2), 'base64url').toString('latin1');
+    for (const carried of ['MAYA', '01890a5d', '1.abc']) expect(readable).not.toContain(carried);
     expect(openSignInState(ring, sealed, { provider: 'twitch', now: NOW })).toEqual({
       ...state,
       expired: false,
     });
-    // Without a token or code, both come back as null.
-    const bare = sealSignInState(ring, { ...state, leadToken: null, ref: null });
+    // Without a token or an inviter, each comes back as null.
+    const bare = sealSignInState(ring, { ...state, leadToken: null, ref: null, inviterId: null });
     expect(openSignInState(ring, bare, { provider: 'twitch', now: NOW })).toMatchObject({
       leadToken: null,
       ref: null,
+      inviterId: null,
     });
   });
 

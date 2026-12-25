@@ -100,6 +100,7 @@ export { acceptRequestId, clientIp, REQUEST_ID_HEADER } from './requests';
 export {
   checkCsrf,
   CSRF_REFUSAL_MESSAGE,
+  fromOwnPage,
   normalizeOrigin,
   SAFE_METHODS,
   type CsrfRefusal,
@@ -291,6 +292,7 @@ export {
   readTwitchLogin,
   shownChannelName,
   shownVideoTitle,
+  streamerName,
   videoPageUrl,
   type ChannelAddress,
 } from './channels';

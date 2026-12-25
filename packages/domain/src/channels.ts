@@ -57,6 +57,17 @@ export function shownChannelName(raw: string | null): string | null {
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) ? name : null;
 }
 
+/**
+ * What we call a streamer: the name of the first channel they proved, or of the next one whose name
+ * can be read, or their handle.
+ */
+export const streamerName = (
+  channels: readonly { displayName: string | null }[],
+  handle: string,
+): string =>
+  channels.map(({ displayName }) => shownChannelName(displayName)).find((name) => name !== null) ??
+  handle;
+
 /** A video's title, which its platform checks no more than a channel's name. */
 export const shownVideoTitle = shownChannelName;
 

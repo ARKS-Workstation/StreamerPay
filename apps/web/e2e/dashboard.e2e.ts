@@ -2,7 +2,14 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { DEVICE_COOKIE_NAME, deviceHash } from '@sp/domain';
 
 import { expectNoAxeViolations } from './support/axe';
-import { dashboardOf, goLive, maybeGoLive, newCreator, type E2eCreator } from './support/creator';
+import {
+  dashboardOf,
+  goLive,
+  maybeGoLive,
+  newCreator,
+  unlockInvites,
+  type E2eCreator,
+} from './support/creator';
 import { E2E_PORT, withAdmin } from './support/db';
 import { signupLink } from './support/notify';
 
@@ -204,9 +211,7 @@ test('the chat-bot lines have each bot ask us, and show what it will answer (pla
   }
 
   // Once their invites are unlocked, `!earn` has their link, and says what they earn by it.
-  await withAdmin(
-    (sql) => sql`UPDATE creators SET invite_unlocked_at = now() WHERE id = ${creatorId}`,
-  );
+  await unlockInvites({ creatorId });
   await page.reload();
   await expect(answer('earn')).toContainText(`/join?ref=${code} `);
   await expect(answer('earn')).toContainText('earns a referral share, paid by us');

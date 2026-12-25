@@ -56,6 +56,7 @@ describe('keeping up with the names of Twitch channels (plan 9.9)', () => {
         avatarUrl: picture(login),
       },
       lead: null,
+      inviterId: null,
       signupsOpen: true,
       now,
     });

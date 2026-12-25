@@ -9,6 +9,7 @@ import {
   ChannelTakenError,
   ClosedAccountError,
   creatorChannels,
+  inviterWith,
   signInCreator,
   signInKnown,
   SignupsClosedError,
@@ -23,8 +24,10 @@ import {
   loadKeyrings,
   newSignInNonce,
   openSignInState,
+  readCreatorCode,
   readLeadToken,
   readSignInCookie,
+  REF_PARAM,
   sameBrowser,
   sealSignInState,
   serializeSignInCookie,
@@ -41,11 +44,12 @@ import type postgres from 'postgres';
 import { currentCreator } from './creator';
 import { nextStep } from './creator-terms';
 import { webSessionStore, webSql } from './db';
-import { webEnvironment } from './env';
+import { webEnvironment, webPublicOrigin } from './env';
 import {
   CHANNEL_CHECK_PATH,
+  joinPage,
+  pressedHere,
   PROVIDER_NAME,
-  referralCode,
   RETURN_PATH,
   SIGN_IN_START_PATH,
   type JoinProvider,
@@ -56,13 +60,14 @@ import { signupsOpen } from './signups';
 
 /**
  * Creator sign-in with Twitch, or with Google for YouTube creators (plan 9.1, 10.6, P26).
- * `/auth/<platform>` seals the lead token and referral code that `/join` carried into the OAuth
- * state, sets a short-lived cookie holding the state's nonce, and sends the browser to the
- * platform. The platform sends it back to `/auth/<platform>/callback`, which accepts the state
- * only from that browser, for that platform and before it expires, exchanges the code, reads the
- * account once and lets the token go, then makes or finds the account (`signInCreator`) and starts
- * the session. Every way it can fail returns to `/join` with what happened and the token and code
- * kept, so "try again" is one press; someone who is signed in already goes on to their own step.
+ * `/auth/<platform>` seals the lead token that `/join` carried, and who invited the person, into
+ * the OAuth state, sets a short-lived cookie holding the state's nonce and nothing else, and sends
+ * the browser to the platform. The platform sends it back to `/auth/<platform>/callback`, which
+ * accepts the state only from that browser, for that platform and before it expires, exchanges the
+ * code, reads the account once and lets the token go, then makes or finds the account
+ * (`signInCreator`) and starts the session. Every way it can fail returns to `/join` with what
+ * happened and the token and code kept, so "try again" is one press; someone who is signed in
+ * already goes on to their own step.
  *
  * Another page can ask for a sign-in too (`RETURN_PATH`: `/activate`). It gets the person back
  * either way, and it gives nobody a new account: someone who picks the wrong platform there should
@@ -175,6 +180,8 @@ export const googlePlatform = (google: GoogleSignIn): SignInPlatform => ({
 export interface SignInDeps {
   sql: postgres.Sql;
   sealing: Keyring;
+  /** PUBLIC_ORIGIN: whose pages are ours. */
+  origin: string;
   /** Null when the platform's credentials are not set (development without the owners' app). */
   platform: SignInPlatform | null;
   /** Whether someone new can join, or only sign in to an account they have. */
@@ -220,12 +227,19 @@ const webSignInDeps = (provider: JoinProvider) => (): SignInDeps => {
   sealing ??= loadKeyrings().sealing;
   let platform = platforms[provider];
   if (platform === undefined) platform = platforms[provider] = makePlatform[provider]();
-  return { sql: webSql(), sealing, platform, signupsOpen, sessions: webSessionStore() };
+  return {
+    sql: webSql(),
+    sealing,
+    origin: webPublicOrigin(),
+    platform,
+    signupsOpen,
+    sessions: webSessionStore(),
+  };
 };
 
 /**
- * `/join`, or the page that asked for the sign-in, with a platform's problem to show and the token
- * and referral code to carry on.
+ * `/join`, or the page that asked for the sign-in, with a platform's problem to show, and the token
+ * and the code of who invited them to carry on.
  */
 export function joinWith(
   provider: JoinProvider,
@@ -234,7 +248,7 @@ export function joinWith(
 ): string {
   const query = new URLSearchParams({ signin: problem, with: provider });
   if (carried.leadToken) query.set('t', carried.leadToken);
-  if (carried.ref) query.set('ref', carried.ref);
+  if (carried.ref) query.set(REF_PARAM, carried.ref);
   const page = carried.returnTo ? RETURN_PATH[carried.returnTo] : JOIN_PATH;
   return `${page}?${query.toString()}`;
 }
@@ -248,6 +262,8 @@ const redirect = (location: string, cookies: string[] = []): Response => {
 interface SignedInPerson {
   userId: string;
   newCreator: boolean;
+  /** Who invited them was recorded with their new account. */
+  referred: boolean;
   /** Where they go now. */
   next: string;
 }
@@ -274,24 +290,25 @@ async function offerChannelCheck(
  */
 async function signIn(
   { sql, sealing: keys, signupsOpen: open }: SignInDeps,
-  { returnTo, leadToken }: SignInState,
-  person: Omit<PlatformSignIn, 'lead' | 'signupsOpen'>,
+  { returnTo, leadToken, inviterId }: SignInState,
+  person: Omit<PlatformSignIn, 'lead' | 'inviterId' | 'signupsOpen'>,
 ): Promise<SignedInPerson | null> {
   if (returnTo) {
     const known = await signInKnown(sql, person);
-    return known && { ...known, newCreator: false, next: RETURN_PATH[returnTo] };
+    return known && { ...known, newCreator: false, referred: false, next: RETURN_PATH[returnTo] };
   }
   const signedIn = await signInCreator(sql, {
     ...person,
     lead: readLeadToken(keys, leadToken),
+    inviterId,
     signupsOpen: await open(),
   });
-  const { userId, newCreator, code } = signedIn;
+  const { userId, newCreator, referred, code } = signedIn;
   const agreedTerms = await agreedVersions(sql, userId, 'creator');
   const next = (await offerChannelCheck(sql, person.provider, signedIn))
     ? CHANNEL_CHECK_PATH
     : nextStep({ code, agreedTerms });
-  return { userId, newCreator, next };
+  return { userId, newCreator, referred, next };
 }
 
 export function signInRoutes(
@@ -304,16 +321,25 @@ export function signInRoutes(
      * GET, with `t` and `ref` when `/join` had them, and `back` from another page: off to the
      * platform. A token that does not read is dropped, as on `/join`, so the state never carries
      * anything but our own token.
+     *
+     * With `ref` it goes on only from a press on our own page (`pressedHere`). A link to this
+     * address from anywhere else leads to `/join` first, where the person reads who invited them:
+     * it can neither sign them up nor make them somebody's referral behind their back. The code is
+     * read here, once: the state names the creator it stood for, and nobody when their invite link
+     * does not work.
      */
-    start: (request: Request): Response => {
+    start: async (request: Request): Promise<Response> => {
       const deps = getDeps();
       const url = new URL(request.url);
       const token = url.searchParams.get('t');
-      const carried = {
-        leadToken: token && readLeadToken(deps.sealing, token) ? token : null,
-        ref: referralCode(url.searchParams.get('ref')),
-        returnTo: signInReturn(url.searchParams.get('back')),
-      };
+      const leadToken = token && readLeadToken(deps.sealing, token) ? token : null;
+      const returnTo = signInReturn(url.searchParams.get('back'));
+      const code = returnTo ? null : readCreatorCode(url.searchParams.get(REF_PARAM));
+      if (code && !pressedHere(request.headers, deps.origin)) {
+        return redirect(joinPage({ token: leadToken, ref: code }));
+      }
+      const inviter = code && (await inviterWith(deps.sql, code));
+      const carried = { leadToken, ref: inviter ? code : null, returnTo };
       if (!deps.platform) return redirect(joinWith(provider, 'unavailable', carried));
       const now = (deps.clock ?? (() => new Date()))();
       const nonce = newSignInNonce();
@@ -321,6 +347,7 @@ export function signInRoutes(
         provider,
         nonce,
         ...carried,
+        inviterId: inviter ? inviter.creatorId : null,
         expiresAt: new Date(now.getTime() + SIGN_IN_STATE_SECONDS * 1000),
       });
       return redirect(deps.platform.authorizationUrl(state, nonce).toString(), [
@@ -387,13 +414,15 @@ export function signInRoutes(
         throw error;
       }
       if (!signedIn) return back('no_account');
-      const { userId, newCreator, next } = signedIn;
+      const { userId, newCreator, referred, next } = signedIn;
       const { setCookie } = await startSession(
         request,
         { userId, method: provider },
         deps.sessions,
       );
-      log.info({ event, outcome: 'signed_in', newCreator }, 'signed in');
+      // An invite that was carried here and not recorded shows, for when somebody asks after it.
+      const invite = state.inviterId ? { invite: referred ? 'recorded' : 'refused' } : {};
+      log.info({ event, outcome: 'signed_in', newCreator, ...invite }, 'signed in');
       return redirect(next, [setCookie, clear]);
     },
   };

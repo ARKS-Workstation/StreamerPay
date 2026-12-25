@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkCsrf, normalizeOrigin } from './csrf';
+import { checkCsrf, fromOwnPage, normalizeOrigin } from './csrf';
 
 const ORIGINS = ['https://streamerpay.example'];
 const headers =
@@ -81,5 +81,41 @@ describe('CSRF check (plan 3.4 Auth)', () => {
     expect(() => normalizeOrigin('https://streamerpay.example/path')).toThrow(/not an origin/);
     expect(() => normalizeOrigin('https://user:pw@streamerpay.example')).toThrow(/not an origin/);
     expect(() => checkCsrf('POST', headers({}), ['https://streamerpay.example/x'])).toThrow();
+  });
+});
+
+describe('coming from a page of ours (plan 12.1)', () => {
+  const fromOurs = (values: Record<string, string>) => fromOwnPage(headers(values), ORIGINS);
+
+  it('is what the browser says, whatever page it names', () => {
+    expect(fromOurs({ 'sec-fetch-site': 'same-origin' })).toBe(true);
+    expect(fromOurs({ 'sec-fetch-site': 'Same-Origin' })).toBe(true);
+    // Another site, a sibling of ours, and what the person opened themself: a link in an app, a
+    // bookmark, the address bar.
+    for (const site of ['cross-site', 'same-site', 'none', 'anything']) {
+      const values = { 'sec-fetch-site': site, referer: 'https://streamerpay.example/join' };
+      expect(fromOurs(values), site).toBe(false);
+    }
+  });
+
+  it('is read from the page that led here when the browser does not say', () => {
+    expect(fromOurs({ referer: 'https://streamerpay.example/join?ref=MAYA' })).toBe(true);
+    for (const referer of [
+      'https://evil.example/https://streamerpay.example/join',
+      'https://streamerpay.example.evil.example/join',
+      'https://streamerpay.example@evil.example/join',
+      'http://streamerpay.example/join',
+      'https://shop.streamerpay.example/join',
+      'about:blank',
+      '/join',
+      '',
+    ]) {
+      expect(fromOurs({ referer }), referer).toBe(false);
+    }
+  });
+
+  it('is never assumed: an origin alone does not say it', () => {
+    expect(fromOurs({})).toBe(false);
+    expect(fromOurs({ origin: 'https://streamerpay.example' })).toBe(false);
   });
 });

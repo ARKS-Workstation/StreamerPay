@@ -61,6 +61,23 @@ export function checkCsrf(
   return fromAllowedOrigin() ? { ok: true } : { ok: false, reason: 'foreign_origin' };
 }
 
+/**
+ * Whether the browser says it opened this address from a page of ours, by a link, a form or a
+ * script there: not from another site, an app, a bookmark or the address bar. For an address that
+ * only takes somebody on from a page they must have seen first.
+ *
+ * `Sec-Fetch-Site` decides, and speaks for every redirect on the way. Safari sends it only since
+ * 2023 (16.4): where it is missing, the `Referer` must be a page of ours, which no other site can
+ * make a browser say. With neither, the answer is no.
+ */
+export function fromOwnPage(header: HeaderReader, ownOrigins: readonly string[]): boolean {
+  const site = header('sec-fetch-site')?.trim().toLowerCase();
+  if (site) return site === 'same-origin';
+  const referrer = header('referer')?.trim();
+  if (!referrer || !URL.canParse(referrer)) return false;
+  return ownOrigins.map(normalizeOrigin).includes(new URL(referrer).origin);
+}
+
 /** The message both apps answer a refused request with (403). */
 export const CSRF_REFUSAL_MESSAGE =
   'This request did not come from StreamerPay, so it was refused.';

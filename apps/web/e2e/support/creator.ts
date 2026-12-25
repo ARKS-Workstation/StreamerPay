@@ -51,6 +51,20 @@ export async function newCreator(name?: string): Promise<E2eCreator> {
   });
 }
 
+/** Unlocks their invite link, as reaching the goal does (plan 12.2). */
+export async function unlockInvites({ creatorId }: Pick<E2eCreator, 'creatorId'>): Promise<void> {
+  await withAdmin(
+    (sql) => sql`UPDATE creators SET invite_unlocked_at = now() WHERE id = ${creatorId}`,
+  );
+}
+
+/** Makes a creator who can invite others. */
+export async function newInviter(name?: string): Promise<E2eCreator> {
+  const creator = await newCreator(name);
+  await unlockInvites(creator);
+  return creator;
+}
+
 /** A page signed in as `creator`, allowed to read what it copies. */
 export async function dashboardOf(
   browser: Browser,
