@@ -190,7 +190,7 @@
   .sales td {
     padding: var(--sp-space-12) 0;
     border-top: 1px solid var(--sp-border);
-    vertical-align: top;
+    vertical-align: baseline;
   }
 
   .sales th:first-child {
