@@ -10,6 +10,7 @@ import { notFound } from 'next/navigation';
 
 import {
   describeProblem,
+  exampleNote,
   FULL_REASON,
   STATUS_LABEL,
   stepName,
@@ -30,7 +31,7 @@ const STATUS_ICON = { draft: CircleDashed, approved: CircleCheck, retired: Circl
 const STATUS_TONE = { draft: 'info', approved: 'success', retired: 'warning' } as const;
 
 /**
- * Variant review (design 7.2, plan 11.6): the email as a lead gets it, in a 600px and a 375px
+ * Variant review (design 7.2, plan 11.6): the email as it goes out, in a 600px and a 375px
  * frame, light and dark; its slots with the values they fill with; the draft validator's result;
  * Approve and Retire in the fixed footer.
  */
@@ -43,7 +44,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
   const [all, dates] = await Promise.all([listVariants(sql), readerDateContext()]);
   const problems = variantProblems(variant);
   const approvedInStep = all.filter((v) => v.step === variant.step && v.status === 'approved');
-  const values = previewValues();
+  const values = previewValues(variant.step);
   const slots = slotsIn(`${variant.subject}\n${variant.preheader ?? ''}\n${variant.body}`);
   const firstProblem = problems[0];
   const approveBlockedBy =
@@ -168,8 +169,7 @@ export default async function VariantReviewPage({ params }: { params: Promise<{ 
               </table>
             )}
             <p className={`t-body-sm ${styles.muted}`}>
-              Figures come from the terms in force. The form date is an example; each lead gets
-              their own.
+              Figures come from the terms in force. {exampleNote(slots)}
             </p>
           </section>
         </div>

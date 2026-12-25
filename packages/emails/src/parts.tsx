@@ -105,7 +105,8 @@ export function MonoBlock({ children, code = false }: { children: ReactNode; cod
         fontFamily: MONO,
         ...(code
           ? { fontSize: '32px', lineHeight: '40px', fontWeight: 500, letterSpacing: '0.3em' }
-          : { ...type.small, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }),
+          : // A link is broken where it has to be, and words between them.
+            { ...type.small, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }),
       }}
     >
       {children}

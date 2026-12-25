@@ -62,11 +62,16 @@ const ended = async (id: string, evidence: object) => {
   `;
 };
 const CATEGORY = { seen: [{ by: 'category', game: 'horror', at: minutes(-90).toISOString() }] };
-const run = (minute: number) => activationCheckJob(sql, () => minutes(minute)).handler({}, context);
+const mail = {
+  queue: { send: () => Promise.resolve('job') },
+  origin: 'https://streamerpay.example',
+};
+const run = (minute: number) =>
+  activationCheckJob({ sql, ...mail, clock: () => minutes(minute) }).handler({}, context);
 const logged = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
 
 it('runs every minute and says how many streams it looked at, and nothing when none is due', async () => {
-  expect(activationCheckJob(sql)).toMatchObject({
+  expect(activationCheckJob({ sql, ...mail })).toMatchObject({
     ...{ name: 'activation-check', cron: '* * * * *', retryLimit: 0 },
   });
   await ended('9173518261', CATEGORY);

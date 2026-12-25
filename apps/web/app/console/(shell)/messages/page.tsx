@@ -40,8 +40,8 @@ export default async function MessagesPage() {
     <div className={styles.page}>
       <h1 className="t-h2">Messages</h1>
       <p className={`t-body ${styles.muted}`}>
-        Each step sends its approved variants in turn, at most three. Open one to see it as a lead
-        does, check it, and approve or retire it.
+        Each step sends its approved variants in turn, at most three. Open one to see the email it
+        sends, check it, and approve or retire it.
       </p>
       <p className="t-body">
         <Link href="/console/messages/answers">Answer bank</Link>

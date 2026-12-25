@@ -2,6 +2,8 @@ import { LINK_EVIDENCE } from '@sp/config';
 import type { LinkStatus } from '@sp/domain';
 import type postgres from 'postgres';
 
+import type { OnMissing } from './missing-links';
+import { cancelQueuedNudge } from './nudges';
 import { referralCounts } from './referrals';
 import { dueFollowups, putOffFollowup, takeFollowup } from './streams';
 
@@ -92,12 +94,13 @@ export interface StreamLook {
  * visit with one of their codes, during the stream or up to two hours after, or a verified `!game`
  * or `!code` during it (9.8). Then `streams.link_status` is `ok`, and if one of our games was
  * played, they are active since both were so. While either is not proved, the stream is looked at
- * again until the two hours are over; without any proof of the link it is soon `missing`. Null when
- * it is not due.
+ * again until the two hours are over; without any proof of the link it is soon `missing`, and
+ * `onMissing` hears of it once. Null when it is not due.
  */
 export function checkStreamLink(
   sql: postgres.Sql,
   { streamId, now }: { streamId: string; now: Date },
+  onMissing?: OnMissing,
 ): Promise<StreamLook | null> {
   return sql.begin(async (tx) => {
     const kind = 'activation_check';
@@ -131,6 +134,9 @@ export function checkStreamLink(
       await tx`
         UPDATE streams SET link_status = ${link}, link_status_at = ${now} WHERE id = ${streamId}
       `;
+      if (link === 'missing') {
+        await onMissing?.(tx, { creatorId, contentId: streamId, since: now, now });
+      } else if (link === 'fixed') await cancelQueuedNudge(tx, creatorId, now);
     }
     if (cameAt && playedAt) {
       const at = cameAt > playedAt ? cameAt : playedAt;
@@ -153,11 +159,15 @@ export interface StreamLooks {
 }
 
 /** Looks at every stream of ours that is due by now (`checkStreamLink`), the longest due first. */
-export async function checkEndedStreams(sql: postgres.Sql, now: Date): Promise<StreamLooks> {
+export async function checkEndedStreams(
+  sql: postgres.Sql,
+  now: Date,
+  onMissing?: OnMissing,
+): Promise<StreamLooks> {
   const looks: StreamLooks = { looked: 0, working: 0, activated: 0, failures: [] };
   for (const streamId of await dueFollowups(sql, { kind: 'activation_check', now, limit: LOT })) {
     try {
-      const look = await checkStreamLink(sql, { streamId, now });
+      const look = await checkStreamLink(sql, { streamId, now }, onMissing);
       if (!look) continue;
       looks.looked += 1;
       if (look.working) looks.working += 1;

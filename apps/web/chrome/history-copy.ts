@@ -2,6 +2,7 @@ import { terms } from '@sp/config';
 import {
   ANSWER_TEMPLATE_ID,
   EMAIL_CHANGE_TEMPLATE_ID,
+  LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
   REPLY_SIGN_IN_TEMPLATE_ID,
@@ -26,6 +27,7 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [ANSWER_TEMPLATE_ID]: 'Our answer',
   [NOTICE_TEMPLATE_ID]: 'Notice about their account',
   [EMAIL_CHANGE_TEMPLATE_ID]: 'Link to confirm a new address',
+  [LINK_FIX_TEMPLATE_ID]: 'Link missing on a stream or a video',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

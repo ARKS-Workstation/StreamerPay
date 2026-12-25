@@ -236,12 +236,15 @@ Migration `0090_link_evidence` (plan 10.3, T37, P18). `creators.activated_at` sa
 
 ### Missing links
 
-Migration `0091_missing_links` (plan 10.4). `streams.link_status_at` and `videos.link_status_at` say since when `link_status` is what it is. The cards at the top of Home ask `missingLinks` (`packages/db/src/missing-links.ts`); nothing else is written down for them.
+Migration `0091_missing_links` (plan 10.4). `streams.link_status_at` and `videos.link_status_at` say since when `link_status` is what it is. The cards at the top of Home ask `missingLinks` (`packages/db/src/missing-links.ts`), and no row says that one is up.
 
 - **A stream's link is missing** when nobody has come through it by the first look that is 15 minutes or more after the end. As a rule that is half an hour after it, and at most 45 minutes, unless we heard of the end later than that. The next viewer to open the link, or the next verified `!game` or `!code`, puts it right on all of the streamer's streams (`linkWorked`). So only the last stream has a card, and it has none when the link worked in a later one.
 - **A video's link is missing** as "Links under our videos" says, until a look at its description finds one.
 - **An uncertain match has no card** (10.4, step 6). Of a stream it takes its category, or the code with a game by its name; of a video a title that names the game, or its streamer's word (`registerVideo`). `link_status` is `missing` all the same.
 - **A card is up for 14 days** at the most, and not while its streamer is suspended.
+- **An email with the same text** (steps 3 to 5, `apps/worker/src/link-fix.ts`) is a nudge, offered in the transaction that finds the link missing: for a stream with the look that does, and for a video with the first look after the quick ones, 35 minutes after the first. Only what has a card gets one, and once at most: its key is `missing_link:` and the ID of our row. A video that is older than its streamer's account has the card and no email, since it never had their link. Its wording is an approved variant of `missing_link_video` or `missing_link_stream`, whose first drafts migration `0093_link_fix_drafts` adds. `{{title}}` is a slot that these two steps have and no other message.
+- **It does not go** when the message gate (below) is against it, or while no wording is approved. It is read again as it is sent, and dropped when the link is there, the video is gone or a later stream speaks for this one. The look or the viewer that finds the link there again cancels the nudge that waits for the streamer, whatever that is about.
+- **The next recap** has the text of every link that is still missing and that no email told them of, or will (`linksForRecap`, for M4.6).
 
 ### What the dashboard lists
 
@@ -434,7 +437,7 @@ Migration `0065_message_gate` (plan 11.4, T32, T33). A nudge is a message that w
 - **`canSendNudge`** (`@sp/domain`) checks every row of the plan's table, from facts the caller reads (`nudgeFacts`): none in the last 14 days, not live and not maybe live, not paused or stopped, nothing done by them since it was queued, their money, a fix or an opportunity in its first lines, and no figure or link that the draft validator refuses. Before these come the `agent_nudges` switch and an account that is suspended or closed.
 - **Asked twice.** `offerNudge` asks as a nudge is queued. `blocked` says why one can never go, so its text can wait for the next recap (10.4). The send job asks again, with the words, in the transaction that sends it. A nudge's template gives its `words` and nothing else (`NudgeTemplate`, worker); the job checks them (`checkNudge` in `@sp/emails`) and lays them out as the Note of design 10.2.
 - **Live.** A nudge to somebody who is live, or maybe live, waits, and the job looks again every 15 minutes. One that has waited 24 hours (`NUDGE_WAIT_HOURS`) goes all the same: a channel that is live day and night would otherwise never hear from us.
-- **Anything they do cancels it** (`streamer_action`): a funnel event about them, a sign-in or a visit to the dashboard, a stream, a video, or an email of theirs that no program sent. The job looks for these itself; `cancelQueuedNudge` is for what leaves no such trace.
+- **Anything they do cancels it** (`streamer_action`): a funnel event about them, a sign-in or a visit to the dashboard, a stream, a video, or an email of theirs that no program sent. The job looks for these itself; `cancelQueuedNudge` is for what leaves no such trace, such as a link that was missing and is there again. A nudge about something that came up earlier says so (`since`), so that what they did in between counts too.
 - **One that may have arrived counts.** A nudge that is stopped after a try which Resend may have accepted ends as `maybe_sent` and holds the 14 days like one that went.
 
 ### Notices to creators

@@ -100,18 +100,19 @@ export function usableVariants(variants: readonly SequenceVariant[]): UsableVari
 
 /**
  * Approved variants rotate equally (P25): of those that fit, the least used, then the lowest slot.
- * A lead without a form date gets one that does not quote it, or none.
+ * Null when none does.
  */
-export function pickVariant(
+export const leastUsed = (fitting: readonly SequenceVariant[]): SequenceVariant | null =>
+  [...fitting].sort((a, b) => a.uses - b.uses || a.slot - b.slot)[0] ?? null;
+
+/** A lead without a form date gets a variant that does not quote it, or none. */
+export const pickVariant = (
   usable: readonly UsableVariant[],
   lead: { formDate: string | null },
-): SequenceVariant | null {
-  const [pick] = usable
-    .filter((c) => c.needs === 'nothing' || lead.formDate !== null)
-    .map((c) => c.variant)
-    .sort((a, b) => a.uses - b.uses || a.slot - b.slot);
-  return pick ?? null;
-}
+): SequenceVariant | null =>
+  leastUsed(
+    usable.filter((c) => c.needs === 'nothing' || lead.formDate !== null).map((c) => c.variant),
+  );
 
 /** Queues the sequence emails due at the job's clock; see the module comment. */
 export async function runSequenceTick(deps: SequenceDeps, requestId: string): Promise<TickResult> {

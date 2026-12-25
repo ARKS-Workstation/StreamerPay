@@ -7,12 +7,22 @@ const STEP_NAMES: Readonly<Record<string, string>> = {
   e2: 'E2, day 4',
   e3: 'E3, the first playtest or the launch',
   reply_sign_in: 'Sign-in reply, when they want in',
+  missing_link_video: 'Missing link, on a video',
+  missing_link_stream: 'Missing link, after a stream',
 };
 export const stepName = (step: string): string => STEP_NAMES[step] ?? step.replaceAll('_', ' ');
 export const stepOrder = (step: string): number => {
   const at = Object.keys(STEP_NAMES).indexOf(step);
   return at === -1 ? Object.keys(STEP_NAMES).length : at;
 };
+
+/** Which of the values in a preview are examples, by what its slots are filled with. */
+export const exampleNote = (slots: readonly string[]): string | null =>
+  slots.includes('form_date')
+    ? 'The form date is an example; each lead gets their own.'
+    : slots.includes('title')
+      ? 'The title is an example; each email has its own.'
+      : null;
 
 export const STATUS_LABEL: Readonly<Record<VariantStatus, string>> = {
   draft: 'Draft',

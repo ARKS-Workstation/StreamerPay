@@ -1,4 +1,5 @@
 import { terms } from '@sp/config';
+import type { TextKitFor } from '@sp/domain';
 import type postgres from 'postgres';
 
 /**
@@ -101,7 +102,10 @@ export async function listStoreGames(
  * we took back counts as well, since what they made with it is still about a free game (Creator
  * Terms 19.4).
  */
-export async function freeCopies(sql: postgres.Sql, creatorId: string): Promise<Set<string>> {
+export async function freeCopies(
+  sql: postgres.Sql | postgres.TransactionSql,
+  creatorId: string,
+): Promise<Set<string>> {
   const rows = await sql<{ slug: string }[]>`
     SELECT DISTINCT g.slug
     FROM entitlements e
@@ -111,6 +115,22 @@ export async function freeCopies(sql: postgres.Sql, creatorId: string): Promise<
   `;
   return new Set(rows.map((row) => row.slug));
 }
+
+/**
+ * What the texts to paste with a game are written for (9.9); `free` is what `freeCopies` gives, and
+ * `origin` our own address.
+ */
+export const textKitFor = (
+  game: Pick<StoreGame, 'slug' | 'title' | 'status'>,
+  { code, free, origin }: { code: string; free: ReadonlySet<string>; origin: string },
+): TextKitFor => ({
+  game,
+  code,
+  origin,
+  preLaunch: isPreLaunch(game),
+  cheaper: terms.code_discount_bps > 0,
+  freeCopy: free.has(game.slug),
+});
 
 type MediaRow = GameTrailer & { kind: 'key_art' | 'capsule' | 'screenshot' | 'trailer' };
 

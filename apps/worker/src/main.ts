@@ -163,6 +163,8 @@ const replyDeps = {
   alerter,
 };
 
+const mailQueue = transactionalQueue(boss, [sendJob]);
+
 await boss.start();
 await registerJobs(
   boss,
@@ -181,10 +183,10 @@ await registerJobs(
     watchdogJob(sql, alerter),
     sendJob,
     // After the send job, whose queue its messages go to.
-    sequenceTickJob({ sql, queue: transactionalQueue(boss, [sendJob]), alerter }),
+    sequenceTickJob({ sql, queue: mailQueue, alerter }),
     ...twitchJobs({ env: twitchEnv, origin, sql, boss, alerter, log }),
     ...youTubeJobs({
-      ...{ env: youTubeEnv, origin, sql, boss, alerter, log },
+      ...{ env: youTubeEnv, origin, sql, boss, queue: mailQueue, alerter, log },
       ourHosts: ourHosts(backupEnv),
     }),
     ...stripeJobs({
@@ -195,7 +197,7 @@ await registerJobs(
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
-    activationCheckJob(sql),
+    activationCheckJob({ sql, queue: mailQueue, origin }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),

@@ -327,9 +327,11 @@ export {
 export { givesCode } from './stream-match';
 export {
   afterLook,
+  isStillMissing,
   linkHealth,
   linksIn,
   mayBeShort,
+  QUICK_LOOKS,
   type LinkHealth,
   type LinkLook,
   type LinkStatus,

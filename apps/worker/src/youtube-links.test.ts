@@ -90,7 +90,9 @@ describe('the links under our videos (plan 10.2, 10.4, 10.5)', () => {
     return end instanceof Error ? Promise.reject(end) : Promise.resolve(end);
   };
   const deps = (): LinkCheckDeps => ({
-    ...{ sql, youTube: youTubeApi(youTube.settings), follow, ourHosts: OUR_HOSTS },
+    ...{ sql, youTube: youTubeApi(youTube.settings), follow, ourHosts: OUR_HOSTS, origin: SITE },
+    // An email about a missing link is tested in `link-fix.test.ts`.
+    queue: { send: () => Promise.reject(new Error('no wording is approved')) },
     opensAsShort: (id) => Promise.resolve(shortsPages.get(id) ?? null),
     clock: () => now,
   });
@@ -114,7 +116,7 @@ describe('the links under our videos (plan 10.2, 10.4, 10.5)', () => {
   /** Runs the check at this minute. */
   const check = (minute = 0, given: Partial<LinkCheckDeps> = {}) => {
     now = minutes(minute);
-    return checkVideoLinks({ ...deps(), ...given });
+    return checkVideoLinks({ ...deps(), ...given }, 'req_links');
   };
   /** Runs the job at this minute, as it does at every other one. */
   const run = async (minute = 0, given: Partial<LinkCheckDeps> = {}) => {
@@ -429,7 +431,7 @@ describe('the links under our videos (plan 10.2, 10.4, 10.5)', () => {
       stop.abort(new Error('the worker shuts down'));
       return Promise.reject(stop.signal.reason as Error);
     };
-    await checkVideoLinks({ ...deps(), follow: stopping }, stop.signal);
+    await checkVideoLinks({ ...deps(), follow: stopping }, 'req_links', stop.signal);
     // Nothing is held against the videos that were not looked at to the end.
     const [left] = await db.sql`
       SELECT count(*)::int AS n FROM videos WHERE links_looks = 0 AND links_due_at = ${NOW}

@@ -7,7 +7,7 @@ import { founderTest as test } from './support/fixtures';
 
 /**
  * The console's variant review (plan 11.6, design 7.2 Variant review): a founder opens a draft,
- * sees it as a lead does in four frames, reads the check and the slots, approves it signed, edits
+ * sees it as it goes out in four frames, reads the check and the slots, approves it signed, edits
  * a failing draft until it passes, meets the three-per-step cap and retires one. Each step uses its
  * own step name, so a server kept between local runs changes nothing.
  */
@@ -91,6 +91,34 @@ test('shows a draft as a lead gets it and approves it, signed', async ({ page })
   `,
   );
   expect(audit.map((row) => row.reason)).toEqual(['First draft reads well']);
+});
+
+test('shows the email about a missing link as a streamer gets it (plan 10.4)', async ({ page }) => {
+  const id = await withAdmin(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      SELECT id FROM message_variants WHERE step = 'missing_link_video' ORDER BY created_at LIMIT 1
+    `;
+    return row?.id ?? '';
+  });
+  await page.setViewportSize(DESKTOP);
+  await page.goto('/console/messages');
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Missing link, after a stream' }),
+  ).toBeVisible();
+  const own = page.getByRole('region', { name: 'Missing link, on a video' });
+  await own.getByRole('link', { name: 'Your link is missing on {{title}}' }).click();
+  await expect(page).toHaveURL(`/console/messages/${id}`);
+
+  for (const width of [600, 375]) {
+    const email = page.frameLocator(`iframe[title="The email at ${width}px, light"]`);
+    await expect(email.getByText('the description of “Horror, part 1: the first')).toBeVisible();
+    await expect(email.getByText('Get Horror for less with code MAYA.')).toBeVisible();
+    await expect(email.getByRole('link', { name: 'Open your dashboard' })).toBeVisible();
+  }
+  await expect(page.getByRole('rowheader', { name: '{{title}}' })).toBeVisible();
+  await expect(page.getByText('The title is an example; each email has its own.')).toBeVisible();
+  await expect(page.getByText('Every figure is a slot and every link is ours.')).toBeVisible();
+  await expectNoAxeViolations(page);
 });
 
 test('blocks a draft the check fails, naming the text, until an edit fixes it', async ({

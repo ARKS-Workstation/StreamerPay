@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 
 import { ANSWER_DRAFTS } from './answer-drafts';
 import { E1_DRAFT, E2_DRAFT, REPLY_SIGN_IN_DRAFT, type VariantText } from './lead-drafts';
+import { LINK_FIX_DRAFTS, type LinkFixPlatform } from './link-fix-drafts';
 import { newAddressConfirmation } from './new-address';
 import { suspensionNotice, termsNotice, type Notice } from './notices';
 import { notifyConfirmation } from './notify';
@@ -12,8 +13,10 @@ import { CodeEmail } from './templates/code';
 import { ConfirmEmail } from './templates/confirm';
 import { FounderDigestEmail } from './templates/digest';
 import { LeadNote } from './templates/lead-note';
+import { linkFixWords } from './templates/link-fix';
 import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
+import { nudgeNote } from './templates/nudge';
 import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 
 /**
@@ -33,6 +36,8 @@ export interface EmailSample {
   /** Which use of the template it shows. */
   description: string;
   element: ReactElement;
+  /** A first draft that a founder approves or rewrites: docs/emails has a copy for them to read. */
+  draft?: true;
 }
 
 /**
@@ -79,6 +84,29 @@ function answerSample(origin: string): ReactElement {
       signature="Alex"
       ourHosts={ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN })}
       unsubscribeUrl={`${origin}/unsubscribe?t=sample-unsubscribe-token`}
+    />
+  );
+}
+
+/** The email about a missing link (draft), with the text to paste as code writes it. */
+function linkFixSample(platform: LinkFixPlatform, title: string, origin: string): ReactElement {
+  const id = platform === 'youtube' ? 'sample-video' : 'sample-stream';
+  const words = linkFixWords(
+    { ...LINK_FIX_DRAFTS[platform], signature: 'Alex' },
+    {
+      platform,
+      title,
+      text: `Get Horror for less with code MAYA. I earn a commission when you buy with my code.\n${origin}/games/horror?code=MAYA&s=${id}`,
+    },
+    { origin, ourHosts: ourHosts({ PUBLIC_ORIGIN: SAMPLE_ORIGIN }) },
+  );
+  return (
+    <NoteEmail
+      {...nudgeNote(words, {
+        company: SAMPLE_COMPANY,
+        origin,
+        unsubscribeUrl: `${origin}/unsubscribe?t=sample-unsubscribe-token`,
+      })}
     />
   );
 }
@@ -158,16 +186,19 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       name: 'lead-e1',
       description: 'E1, the first lead email (draft), as a Note.',
       element: leadSample(E1_DRAFT, origin),
+      draft: true,
     },
     {
       name: 'lead-e2',
       description: 'E2, the second lead email (draft), as a Note.',
       element: leadSample(E2_DRAFT, origin),
+      draft: true,
     },
     {
       name: 'lead-reply',
       description: 'The answer to a lead who wants in (draft), as a Note.',
       element: leadSample(REPLY_SIGN_IN_DRAFT, origin),
+      draft: true,
     },
     {
       name: 'answer',
@@ -198,25 +229,16 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       ),
     },
     {
-      name: 'note-link-fix',
-      description: 'Note: a nudge with text to paste (the missing-link fix).',
-      element: (
-        <NoteEmail
-          company={SAMPLE_COMPANY}
-          origin={origin}
-          subject="Your last video is missing your link"
-          preheader="One line in your description and the next sale counts."
-          paragraphs={[
-            'Hi Maya,',
-            "Your last video doesn't have your link in the description, so sales from it can't be credited to you.",
-            'Paste this line into the description:',
-          ]}
-          paste={`Get the game: ${origin}/games/horror?code=MAYA`}
-          button={{ label: 'Open your dashboard', href: `${origin}/dashboard` }}
-          signature="Alex"
-          unsubscribeUrl={`${origin}/unsubscribe?t=sample-unsubscribe-token`}
-        />
-      ),
+      name: 'link-fix-video',
+      description: 'A video without its streamer’s link (draft), as a Note with the text to paste.',
+      element: linkFixSample('youtube', 'Horror, part 1: the first night', origin),
+      draft: true,
+    },
+    {
+      name: 'link-fix-stream',
+      description: 'A stream whose link nobody used (draft), as a Note with the text to paste.',
+      element: linkFixSample('twitch', 'First night in the Horror game', origin),
+      draft: true,
     },
     {
       name: 'code',

@@ -1,5 +1,6 @@
 import {
   createSessionStore,
+  getVariant,
   issueConsoleInvite,
   migrate,
   type RateLimiter,
@@ -12,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { variantResults } from './chrome/variant-copy';
 import { FRAMEABLE_PREFIX } from './lib/security-headers';
-import { PREVIEW_POLICY, variantRoutes } from './lib/variants';
+import { PREVIEW_POLICY, previewValues, variantRoutes } from './lib/variants';
 import nextConfig from './next.config';
 import { proxy } from './proxy';
 
@@ -239,6 +240,57 @@ describe('variant review routes (plan 11.6)', () => {
     }
     const missing = await routes().preview(get('/console/preview/variants/x'), 'x');
     expect(missing.status).toBe(404);
+  });
+
+  it('shows the emails about a missing link as a streamer gets them, text to paste and all', async () => {
+    for (const [step, subject] of [
+      ['missing_link_video', 'Your link is missing on “Horror, part 1: the first night”'],
+      ['missing_link_stream', 'Nobody has used your link since “Horror, part 1: the first night”'],
+    ] as const) {
+      const [row] = await db.sql<{ id: string }[]>`
+        SELECT id FROM message_variants WHERE step = ${step} AND status = 'draft'
+      `;
+      const id = row?.id ?? '';
+      const html = await (
+        await routes().preview(get(`/console/preview/variants/${id}`), id)
+      ).text();
+      expect(html).toContain('“Horror, part 1: the first night”');
+      expect(html).toContain('Get Horror for less with code MAYA. I earn a commission');
+      expect(html).toContain('/games/horror?code=MAYA&amp;s=preview');
+      expect(html).toContain(`href="${ORIGIN}/dashboard"`);
+      expect(html).not.toContain('/join');
+      expect(html).not.toContain('{{');
+      const variant = await getVariant(db.sql, id);
+      expect(previewValues(step).title).toBe('“Horror, part 1: the first night”');
+      expect(variant?.subject.replace('{{title}}', previewValues(step).title ?? '')).toBe(subject);
+      const approved = await routes().approve(
+        post(`/console/api/variants/${id}/approve`, { signature: 'Alex', reason: 'Clear' }),
+        id,
+      );
+      expect(approved.status).toBe(200);
+    }
+  });
+
+  it('refuses a slot that emails of its step cannot fill, since it would never be sent', async () => {
+    const refusal = async (step: string, slot: string) => {
+      const id = await draft(step, `About {{${slot}}} first.\n\nSecond paragraph.`);
+      const body = { signature: 'Alex', reason: 'Go' };
+      const response = await routes().approve(
+        post(`/console/api/variants/${id}/approve`, body),
+        id,
+      );
+      return response.status === 200 ? null : await response.json();
+    };
+    const unknown = (slot: string) => ({
+      error: {
+        code: 'draft_refused',
+        problems: [{ field: 'body', kind: 'unknown_slot', found: `{{${slot}}}` }],
+      },
+    });
+    expect(await refusal('missing_link_video', 'title')).toBeNull();
+    expect(await refusal('missing_link_video', 'form_date')).toMatchObject(unknown('form_date'));
+    expect(await refusal('e2', 'form_date')).toBeNull();
+    expect(await refusal('e2', 'title')).toMatchObject(unknown('title'));
   });
 
   it('lets only the preview be framed: the proxy leaves its policy alone, and no other page frames', async () => {

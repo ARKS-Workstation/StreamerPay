@@ -1,7 +1,7 @@
 /**
- * Writes the founders' previews of the lead emails (M1a.15) to docs/emails: each draft rendered as
- * the email a lead gets, as a picture at 600px in the light and the dark theme and at 375px on a
- * phone. The HTML and plain-text parts beside them are kept current by the email tests. Run after
+ * Writes the founders' previews of the first drafts (M1a.15, M1b.34) to docs/emails: each rendered
+ * as the email that goes out, as a picture at 600px in the light and the dark theme and at 375px on
+ * a phone. The HTML and plain-text parts beside them are kept current by the email tests. Run after
  * changing a draft: pnpm --filter @sp/web email-previews
  */
 import { readFile } from 'node:fs/promises';
@@ -16,7 +16,7 @@ const fonts = join(import.meta.dirname, '..', 'public', 'email-fonts');
 
 const browser = await chromium.launch();
 try {
-  for (const sample of emailSamples().filter((s) => s.name.startsWith('lead-'))) {
+  for (const sample of emailSamples().filter(({ draft }) => draft)) {
     const { html } = await renderEmail(sample.element);
     for (const [width, scheme] of [
       [600, 'light'],

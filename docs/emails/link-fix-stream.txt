@@ -1,0 +1,18 @@
+StreamerPay
+
+Hi,
+
+Nobody has come through your link since “First night in the Horror game” started. A viewer who buys without your link or your code doesn’t count for you.
+
+Paste this in your chat and your About section before your next stream:
+
+Get Horror for less with code MAYA. I earn a commission when you buy with my code.
+https://streamerpay.example/games/horror?code=MAYA&s=sample-stream
+
+Open your dashboard https://streamerpay.example/dashboard
+
+Alex
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden
+
+Unsubscribe https://streamerpay.example/unsubscribe?t=sample-unsubscribe-token from these emails.

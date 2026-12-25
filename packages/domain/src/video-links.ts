@@ -109,6 +109,9 @@ const DAY = 86_400_000;
  */
 const SOON_MINUTES = [5, 10, 20];
 
+/** How many looks that is. Until they are over, its streamer may be putting it right (10.4). */
+export const QUICK_LOOKS = SOON_MINUTES.length;
+
 /** Then one a day (10.4), for as long as a nudge about it would last. */
 const DAILY_LOOKS = 14;
 
@@ -123,8 +126,12 @@ const SILENT_LOOKS_ONCE_WORKED = 5;
 function wait(looks: number): number {
   const soon = SOON_MINUTES[looks - 1];
   if (soon !== undefined) return soon * MINUTE;
-  return (looks <= SOON_MINUTES.length + DAILY_LOOKS ? 1 : YOUTUBE_REFRESH_DAYS) * DAY;
+  return (looks <= QUICK_LOOKS + DAILY_LOOKS ? 1 : YOUTUBE_REFRESH_DAYS) * DAY;
 }
+
+/** Whether a link is still missing after the quick looks, so that an email about it is due (10.4). */
+export const isStillMissing = ({ status, looks }: Pick<VideoLinks, 'status' | 'looks'>): boolean =>
+  status === 'missing' && looks > QUICK_LOOKS;
 
 /** What we know after a look at `at`, and when the next one is due. An edit makes one due at once. */
 export function afterLook(

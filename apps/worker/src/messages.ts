@@ -65,6 +65,8 @@ export interface RenderContext {
   unsubscribeUrl: string | null;
   /** The sealing keyring, for tokens in links (the lead token on the sequence button). */
   sealing: Keyring;
+  /** The send job's clock. */
+  now: Date;
 }
 
 /**
@@ -99,11 +101,12 @@ export interface MessageTemplate {
 
 /**
  * A nudge's template says the words and nothing else. The job checks them (plan 11.4, 11.5) and
- * lays them out itself, so a nudge that was not checked cannot go out.
+ * lays them out itself, so a nudge that was not checked cannot go out. Null says that there is
+ * nothing left to say, because what it is about was put right: then it does not go.
  */
 export interface NudgeTemplate {
   kind: NudgeKind;
-  words(message: QueuedMessage, context: RenderContext): Promise<NudgeWords>;
+  words(message: QueuedMessage, context: RenderContext): Promise<NudgeWords | null>;
 }
 
 export type MessageTemplates = Readonly<Record<string, MessageTemplate | NudgeTemplate>>;
@@ -306,6 +309,7 @@ export async function sendQueuedMessage(
         ourHosts: deps.ourHosts,
         unsubscribeUrl: links?.page ?? null,
         sealing: deps.sealing,
+        now,
       };
       let askedAt: Date | null = null;
       let rendered: RenderedMessage;
@@ -325,6 +329,7 @@ export async function sendQueuedMessage(
           const may = mayNudge(facts);
           if (!may.send && !may.wait) return await cancel(may.reason);
           const words = await template.words(message, context);
+          if (!words) return await cancel('streamer_action');
           const { leadFilled, problems } = checkNudge(words, deps);
           const gate = canSendNudge({ ...facts, leadFilled, draftProblems: problems.length });
           if (!gate.send) {

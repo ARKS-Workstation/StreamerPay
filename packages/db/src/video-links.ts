@@ -1,7 +1,15 @@
-import { afterLook, type LinkedStreamer, type LinkLook, type VideoLinks } from '@sp/domain';
+import {
+  afterLook,
+  isStillMissing,
+  type LinkedStreamer,
+  type LinkLook,
+  type VideoLinks,
+} from '@sp/domain';
 import type postgres from 'postgres';
 
 import { recordActivation } from './creator-activation';
+import type { OnMissing } from './missing-links';
+import { cancelQueuedNudge } from './nudges';
 
 /**
  * Whether the links under our videos sell for their streamers (plan 10.2, 10.4, 10.5, migration
@@ -45,32 +53,47 @@ export async function dueLinkChecks(
 /**
  * Puts down what a look at a video's description found, as YouTube gave it at `at`, and gives what
  * is known of its links now. A video of ours with a link that sells for its streamer makes them
- * active (10.3). Null, with nothing written, when a later edit made it due again, when another look
- * was quicker, or when the video is gone.
+ * active (10.3), and one that is there again ends the nudge that waits for them; `onMissing` hears
+ * of one that is still missing after the quick looks (10.4), unless the video is older than the
+ * streamer's account, and so than their link. Null, with nothing written, when a later edit made it
+ * due again, when another look was quicker, or when the video is gone.
  */
 export function recordLinkLook(
   sql: postgres.Sql,
   { videoId, look, at }: { videoId: string; look: LinkLook; at: Date },
+  onMissing?: OnMissing,
 ): Promise<VideoLinks | null> {
   return sql.begin(async (tx) => {
-    const [video] = await tx<(VideoLinks & { creatorId: string })[]>`
-      SELECT v.creator_id AS "creatorId", v.is_short AS "isShort", v.link_status AS status,
-             v.code_in_text AS "codeInText", v.links_looks AS looks
+    const [video] = await tx<
+      (VideoLinks & { creatorId: string; contentId: string; older: boolean })[]
+    >`
+      SELECT v.creator_id AS "creatorId", v.id AS "contentId", v.is_short AS "isShort",
+             v.link_status AS status, v.code_in_text AS "codeInText", v.links_looks AS looks,
+             COALESCE(v.published_at < c.created_at, false) AS older
       FROM videos v JOIN creators c ON c.id = v.creator_id
       WHERE v.platform_video_id = ${videoId} AND v.links_due_at <= ${at}
       FOR NO KEY UPDATE OF c FOR UPDATE OF v
     `;
     if (!video) return null;
-    const { creatorId, ...before } = video;
-    const { dueAt, ...after } = afterLook(before, look, at);
-    await tx`
+    const { creatorId, contentId, older, ...known } = video;
+    const { dueAt, ...after } = afterLook(known, look, at);
+    const [written] = await tx<{ since: Date | null }[]>`
       UPDATE videos
       SET is_short = ${after.isShort}, link_status = ${after.status},
           link_status_at = CASE WHEN link_status = ${after.status} THEN link_status_at ELSE ${at} END,
           code_in_text = ${after.codeInText}, links_looks = ${after.looks}, links_due_at = ${dueAt}
-      WHERE platform_video_id = ${videoId}
+      WHERE id = ${contentId}
+      RETURNING link_status_at AS since
     `;
     if (look.found === 'link') await recordActivation(tx, { creatorId, at, source: 'link_check' });
+    if (after.status === 'fixed' && known.status !== 'fixed') {
+      await cancelQueuedNudge(tx, creatorId, at);
+    }
+    // Not of a video that YouTube did not show: it may be gone.
+    const settled = isStillMissing(after) && !isStillMissing(known);
+    if (settled && look.found !== 'nothing' && !older) {
+      await onMissing?.(tx, { creatorId, contentId, since: written?.since ?? at, now: at });
+    }
     return after;
   });
 }

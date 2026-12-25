@@ -145,6 +145,23 @@ describe('nudges (plan 11.4; T32, T33)', () => {
     expect(await offer({ now: minutes(14 * 24 * 60) })).toMatchObject({ status: 'queued' });
   });
 
+  it('is out of date when they did something since what it is about came up', async () => {
+    const seen = (at: Date) => db.sql`
+      INSERT INTO funnel_events (subject_id, event, source, occurred_at)
+      VALUES (${creatorId}, 'creator.link_live', 'test', ${at})
+    `;
+    await seen(minutes(-30));
+    // It came up half an hour ago, and they did nothing after that.
+    expect(await offer({ since: minutes(-30) })).toMatchObject({ status: 'queued' });
+    await cancel();
+    expect(await offer({ since: minutes(-31) })).toEqual({
+      status: 'blocked',
+      reason: 'streamer_action',
+    });
+    // Without a time of its own it came up now.
+    expect(await offer()).toMatchObject({ status: 'queued' });
+  });
+
   it('queues one for somebody who is live, which waits for their stream to end', async () => {
     await setLive('twitch', true);
     expect((await facts()).live).toBe(true);

@@ -1,5 +1,5 @@
 import { YOUTUBE_MONITORING_UNITS, type YouTubeMonitoringEnvironment } from '@sp/config';
-import { youTubeMeter, type Alerter } from '@sp/db';
+import { youTubeMeter, type Alerter, type TransactionalQueue } from '@sp/db';
 import type { Logger } from '@sp/domain';
 import { linkChecker, shortsPage, webSubCallbacks, webSubHub, youTubeApi } from '@sp/integrations';
 import type { PgBoss } from 'pg-boss';
@@ -22,6 +22,8 @@ export interface YouTubeMonitoringDeps {
   ourHosts: readonly string[];
   sql: postgres.Sql;
   boss: PgBoss;
+  /** Takes the send job, for the email about a missing link (10.4). */
+  queue: TransactionalQueue;
   alerter: Alerter;
   log: Logger;
 }
@@ -37,6 +39,7 @@ export function youTubeJobs({
   ourHosts,
   sql,
   boss,
+  queue,
   alerter,
   log,
 }: YouTubeMonitoringDeps): JobDefinition<never>[] {
@@ -68,7 +71,7 @@ export function youTubeJobs({
     youTubeLiveJob({ sql, youTube }),
     uploadPollJob({ sql, youTube }),
     linkCheckJob({
-      ...{ sql, youTube, ourHosts },
+      ...{ sql, queue, origin, youTube, ourHosts },
       opensAsShort: shortsPage(),
       follow: linkChecker({ ourHosts }),
     }),

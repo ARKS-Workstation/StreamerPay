@@ -1,13 +1,16 @@
-# Lead email drafts, for the founders
+# Email drafts, for the founders
 
-E1, E2 (plan 11.2) and the sign-in reply (11.3) as a lead gets them. All are drafts: nothing is sent
-until a founder approves them in the console (M1a.16, M1a.17), and a founder can rewrite them there.
+E1, E2 (plan 11.2) and the sign-in reply (11.3) as a lead gets them, and the two emails about a
+missing link (10.4) as a streamer gets them. All are drafts: nothing is sent until a founder approves
+them in the console (M1a.16, M1a.17), and a founder can rewrite them there.
 
-| Email                                        | When                                 | Previews                                                                                                                                                                     |
-| -------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1, "About the revenue from your streams"    | Day 0                                | [600px light](lead-e1-600-light.png) · [600px dark](lead-e1-600-dark.png) · [phone](lead-e1-375-light.png) · [HTML](lead-e1.html) · [plain text](lead-e1.txt)                |
-| E2, "Start your launch list now"             | Day 4                                | [600px light](lead-e2-600-light.png) · [600px dark](lead-e2-600-dark.png) · [phone](lead-e2-375-light.png) · [HTML](lead-e2.html) · [plain text](lead-e2.txt)                |
-| Sign-in reply, "Here’s how to get your code" | When a lead writes that they want in | [600px light](lead-reply-600-light.png) · [600px dark](lead-reply-600-dark.png) · [phone](lead-reply-375-light.png) · [HTML](lead-reply.html) · [plain text](lead-reply.txt) |
+| Email                                                   | When                                             | Previews                                                                                                                                                                                              |
+| ------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1, "About the revenue from your streams"               | Day 0                                            | [600px light](lead-e1-600-light.png) · [600px dark](lead-e1-600-dark.png) · [phone](lead-e1-375-light.png) · [HTML](lead-e1.html) · [plain text](lead-e1.txt)                                         |
+| E2, "Start your launch list now"                        | Day 4                                            | [600px light](lead-e2-600-light.png) · [600px dark](lead-e2-600-dark.png) · [phone](lead-e2-375-light.png) · [HTML](lead-e2.html) · [plain text](lead-e2.txt)                                         |
+| Sign-in reply, "Here’s how to get your code"            | When a lead writes that they want in             | [600px light](lead-reply-600-light.png) · [600px dark](lead-reply-600-dark.png) · [phone](lead-reply-375-light.png) · [HTML](lead-reply.html) · [plain text](lead-reply.txt)                          |
+| Missing link, "Your link is missing on (title)"         | Half an hour after we find no link under a video | [600px light](link-fix-video-600-light.png) · [600px dark](link-fix-video-600-dark.png) · [phone](link-fix-video-375-light.png) · [HTML](link-fix-video.html) · [plain text](link-fix-video.txt)      |
+| Missing link, "Nobody has used your link since (title)" | Half an hour after a stream without a viewer     | [600px light](link-fix-stream-600-light.png) · [600px dark](link-fix-stream-600-dark.png) · [phone](link-fix-stream-375-light.png) · [HTML](link-fix-stream.html) · [plain text](link-fix-stream.txt) |
 
 What to check before approving:
 
@@ -18,6 +21,10 @@ What to check before approving:
   lead's own; the previews show Nov 12 as an example.
 - **The sign-in reply.** It goes by itself, once per lead, to whoever answers that they want in or
   sends their channel. Until one is approved, those leads wait and an alert says so.
+- **The missing-link emails.** A streamer gets one at most in 14 days, whatever it is about, and none
+  if they have done anything since. The title is their own, and the text to paste is written by code,
+  the same as on their dashboard. Until a wording is approved for videos, and another for streams, no
+  such email goes: the text stays on the dashboard, and the recap after a stream will have it (M4.6).
 - **The signature.** "Alex" is an example. The approving founder's first name signs the email; a
   variant cannot be approved without one.
 - **The wording.** Rewrites pass the same check as these drafts: no figure outside a slot such as

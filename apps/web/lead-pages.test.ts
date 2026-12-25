@@ -5,6 +5,7 @@ import {
   EMAIL_CHANGE_TEMPLATE_ID,
   issueConsoleInvite,
   LEAD_STATUSES,
+  LINK_FIX_TEMPLATE_ID,
   MESSAGE_CANCEL_REASONS,
   migrate,
   NOTICE_TEMPLATE_ID,
@@ -257,6 +258,7 @@ describe('a history in words', () => {
       ANSWER_TEMPLATE_ID,
       NOTICE_TEMPLATE_ID,
       EMAIL_CHANGE_TEMPLATE_ID,
+      LINK_FIX_TEMPLATE_ID,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);
     expect(emailName({ templateId: 'lead.e1' })).toBe('E1');

@@ -94,3 +94,12 @@ export {
   type ReceiptOrder,
   type ReceiptWithdrawal,
 } from './templates/receipt';
+export {
+  LINK_FIX_DRAFTS,
+  LINK_FIX_SLOTS,
+  linkFixPlatform,
+  MISSING_LINK_STREAM_DRAFT,
+  MISSING_LINK_VIDEO_DRAFT,
+  type LinkFixPlatform,
+} from './link-fix-drafts';
+export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix';

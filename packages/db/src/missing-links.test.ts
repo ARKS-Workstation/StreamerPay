@@ -1,12 +1,23 @@
 import type { ChatCommand, LinkLook, StreamSignal } from '@sp/domain';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { countCommand } from './chat';
 import { issueCreatorCode } from './codes';
 import { checkEndedStreams } from './creator-activation';
 import { watchTwitchChannel } from './eventsub';
-import { linkWorked, missingLinks, type MissingLink } from './missing-links';
+import type { TransactionalQueue } from './messages';
+import {
+  contentOfLinkEmail,
+  linkEmailKey,
+  linksForRecap,
+  linkWorked,
+  missingLink,
+  missingLinks,
+  type FoundMissing,
+  type MissingLink,
+} from './missing-links';
+import { offerNudge } from './nudges';
 import { streamEnded, streamListed, twitchLiveStatus } from './streams';
 import { atOnce, seedCreator, someoneWaits, useMigratedDatabase } from './test-helpers';
 import { recordLinkLook } from './video-links';
@@ -40,6 +51,7 @@ describe('missing links', () => {
   const streamer = async () => {
     made += 1;
     const { creatorId } = await seedCreator(db.sql, `missing_${made}`);
+    await db.sql`UPDATE creators SET created_at = ${at(-DAY)} WHERE id = ${creatorId}`;
     const [code] = await db.sql<{ id: string }[]>`
       INSERT INTO creator_codes (code, creator_id, is_primary)
       VALUES (${`MISSING${made}`}, ${creatorId}, true) RETURNING id
@@ -52,7 +64,7 @@ describe('missing links', () => {
       await watchTwitchChannel(tx, { creatorId, twitchUserId, now: EVENING });
       await watchYouTubeChannel(tx, { creatorId, channelId, now: EVENING });
     });
-    return { creatorId, codeId: code?.id ?? '', twitchUserId, channelId };
+    return { creatorId, code: `MISSING${made}`, codeId: code?.id ?? '', twitchUserId, channelId };
   };
   type Streamer = Awaited<ReturnType<typeof streamer>>;
 
@@ -82,8 +94,17 @@ describe('missing links', () => {
     await streamEnded(sql, { twitchUserId, streamId: id, at: at(to), known, others: [] });
     return id;
   };
+  /** What was said to be missing, for an email about it, and by which look. */
+  const told: FoundMissing[] = [];
+  const onMissing = (_tx: postgres.TransactionSql, found: FoundMissing) => {
+    told.push(found);
+    return Promise.resolve();
+  };
+  beforeEach(() => {
+    told.length = 0;
+  });
   /** What the job does every minute. */
-  const looked = (minute: number) => checkEndedStreams(sql, at(minute));
+  const looked = (minute: number) => checkEndedStreams(sql, at(minute), onMissing);
 
   /** A video of theirs that came out at this minute. */
   const published = async (
@@ -103,7 +124,7 @@ describe('missing links', () => {
     return video;
   };
   const read = (videoId: string, look: LinkLook, minute: number) =>
-    recordLinkLook(sql, { videoId, look, at: at(minute) });
+    recordLinkLook(sql, { videoId, look, at: at(minute) }, onMissing);
 
   /** Somebody opens their link: each time another browser, unless it is said to be the same. */
   const opened = (
@@ -132,8 +153,23 @@ describe('missing links', () => {
     verified = true,
   ) => countCommand(sql, { creatorId, codeId, command, verified, now: at(minute) });
 
-  const linksOf = ({ creatorId }: Streamer, minute: number, limit = 10) =>
-    missingLinks(sql, { creatorId, now: at(minute), limit });
+  const of = ({ creatorId }: Streamer, minute: number, limit = 10) => ({
+    ...{ creatorId, now: at(minute), limit, origin: 'https://streamerpay.example' },
+  });
+  const linksOf = (one: Streamer, minute: number, limit?: number) =>
+    missingLinks(sql, of(one, minute, limit));
+  /** Our own ID of the stream or the video, which the platform knows as `id`. */
+  const contentId = async (id: string) => {
+    const [row] = await db.sql<{ id: string }[]>`
+      SELECT id FROM streams WHERE platform_stream_id = ${id}
+      UNION ALL SELECT id FROM videos WHERE platform_video_id = ${id}
+    `;
+    return row?.id ?? '';
+  };
+  /** The text to paste while the game is not out. */
+  const textFor = ({ code }: Streamer, id: string) =>
+    `Get an email when Horror game is out, and use code ${code}. I earn a commission when you buy with my code.\n` +
+    `https://streamerpay.example/games/horror?code=${code}&s=${id}`;
   const missing = async (one: Streamer, minute: number, limit?: number) =>
     (await linksOf(one, minute, limit)).missing.map(({ id }) => id);
   const statusOf = async (id: string) => {
@@ -157,8 +193,9 @@ describe('missing links', () => {
       await looked(90);
       expect(await statusOf(id)).toEqual({ status: 'missing', since: at(90) });
       const found: MissingLink = {
-        ...{ platform: 'twitch', id, title: 'Night 5', game: 'horror' },
-        ...{ at: at(5), checking: false },
+        ...{ contentId: await contentId(id), platform: 'twitch', id, title: 'Night 5' },
+        ...{ game: 'horror', at: at(5), checking: false },
+        text: textFor(one, id),
       };
       expect(await linksOf(one, 90)).toEqual({ missing: [found], fixed: [] });
       // Nothing about it changes while nobody comes.
@@ -339,8 +376,9 @@ describe('missing links', () => {
       expect(await linksOf(one, 0)).toEqual({ missing: [], fixed: [] });
       await read(id, NONE, 1);
       const found: MissingLink = {
-        ...{ platform: 'youtube', id, title: 'NightShift, part 1', game: 'horror' },
-        ...{ at: at(0), checking: false },
+        ...{ contentId: await contentId(id), platform: 'youtube', id, title: 'NightShift, part 1' },
+        ...{ game: 'horror', at: at(0), checking: false },
+        text: textFor(one, id),
       };
       expect(await linksOf(one, 1)).toEqual({ missing: [found], fixed: [] });
       // It is looked at again five minutes later.
@@ -397,6 +435,289 @@ describe('missing links', () => {
       await read(id, NONE, 1);
       await opened(one, 2);
       expect(await missing(one, 2)).toEqual([id]);
+    });
+  });
+
+  it('have the text that puts them right: their own code, and what is true of the game', async () => {
+    const one = await streamer();
+    const { id } = await published(one);
+    await read(id, { found: 'none' }, 1);
+    const text = async () => (await linksOf(one, 1)).missing[0]?.text;
+    expect(await text()).toBe(textFor(one, id));
+    // The code that they go by now, and not the one before it.
+    await db.sql.begin(async (tx) => {
+      await tx`UPDATE creator_codes SET is_primary = false WHERE creator_id = ${one.creatorId}`;
+      await tx`
+        INSERT INTO creator_codes (code, creator_id, is_primary)
+        VALUES (${`${one.code}B`}, ${one.creatorId}, true)
+      `;
+    });
+    const other = { ...one, code: `${one.code}B` };
+    expect(await text()).toBe(textFor(other, id));
+
+    await db.sql`UPDATE games SET status = 'on_sale' WHERE slug = 'horror'`;
+    try {
+      expect(await text()).toBe(
+        `Get Horror game for less with code ${other.code}. I earn a commission when you buy with my code.\n` +
+          `https://streamerpay.example/games/horror?code=${other.code}&s=${id}`,
+      );
+      // With a copy of ours the disclosure says so.
+      await db.sql`
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT c.user_id, g.id, 'creator' FROM creators c, games g
+        WHERE c.id = ${one.creatorId} AND g.slug = 'horror'
+      `;
+      expect(await text()).toContain('with my code, and I got this game for free.\n');
+    } finally {
+      await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+    }
+  });
+
+  it('are none once their game has left the store: there is nothing to sell', async () => {
+    const one = await streamer();
+    const [stream, video] = [await streamed(one), await published(one)];
+    await read(video.id, { found: 'none' }, 1);
+    await looked(90);
+    expect((await missing(one, 90)).sort()).toEqual([stream, video.id].sort());
+    await db.sql`UPDATE games SET status = 'retired' WHERE slug = 'horror'`;
+    try {
+      expect(await linksOf(one, 90)).toEqual({ missing: [], fixed: [] });
+    } finally {
+      await db.sql`UPDATE games SET status = 'announced' WHERE slug = 'horror'`;
+    }
+  });
+
+  it('are found one by one as well, and only those that have a card', async () => {
+    const [one, stranger] = [await streamer(), await streamer()];
+    const [first, video] = [await streamed(one), await published(one)];
+    const unsure = await published(one, { title: 'Scary night', tags: ['NightShift'] });
+    for (const { id } of [video, unsure]) await read(id, { found: 'none' }, 1);
+    await looked(90);
+    const find = async (id: string, { creatorId } = one, minute = 90) => {
+      const link = await missingLink(sql, {
+        ...{ creatorId, contentId: await contentId(id), now: at(minute) },
+        origin: 'https://streamerpay.example',
+      });
+      return link?.id ?? null;
+    };
+    const { missing: cards } = await linksOf(one, 90);
+    expect(cards.map(({ id }) => id).sort()).toEqual([first, video.id].sort());
+    expect(await find(first)).toBe(first);
+    expect(await find(video.id)).toBe(video.id);
+    expect(await find(unsure.id)).toBeNull();
+    expect(await find(first, stranger)).toBeNull();
+    // The next stream speaks for the first one, whatever became of it.
+    const second = await streamed(one, { from: 100, to: 160 });
+    await looked(190);
+    expect([await find(first), await find(second)]).toEqual([null, second]);
+    await opened(one, 200);
+    expect(await find(second)).toBeNull();
+    // As the card, for two weeks.
+    expect(await find(video.id, one, 14 * DAY)).toBe(video.id);
+    expect(await find(video.id, one, 14 * DAY + 1)).toBeNull();
+  });
+
+  describe('and the email about one (10.4, steps 3 to 5)', () => {
+    const NONE: LinkLook = { found: 'none' };
+    const queue: TransactionalQueue = { send: async () => 'job' };
+
+    /** An email about this stream or video, or another nudge when it is about none. */
+    const offered = async ({ creatorId }: Streamer, id: string | null, minute: number) => {
+      made += 1;
+      const about = id === null ? null : await contentId(id);
+      const offer = await sql.begin((tx) =>
+        offerNudge(tx, queue, {
+          ...{ kind: 'nudge', creatorId, templateId: 'nudge.test', requestId: 'req_test' },
+          ...{ idempotencyKey: about ? linkEmailKey(about) : `nudge:${made}`, now: at(minute) },
+        }),
+      );
+      if (offer.status !== 'queued') throw new Error(`not queued: ${JSON.stringify(offer)}`);
+      return offer.id;
+    };
+    const why = async (messageId: string) => {
+      const [row] = await db.sql<{ reason: string | null; when: Date | null }[]>`
+        SELECT cancel_reason AS reason, cancelled_at AS "when" FROM messages WHERE id = ${messageId}
+      `;
+      return row;
+    };
+    const WAITS = { reason: null, when: null };
+    const forRecap = async (one: Streamer, minute: number) =>
+      (await linksForRecap(sql, of(one, minute))).map(({ id }) => id);
+    /** The next looks at a video, each when it is due. */
+    const looks = async (videoId: string, all: readonly [LinkLook, number][]) => {
+      for (const [look, minute] of all) expect(await read(videoId, look, minute)).not.toBeNull();
+    };
+    const QUICK: [LinkLook, number][] = [
+      [NONE, 1],
+      [NONE, 6],
+      [NONE, 16],
+    ];
+
+    it('is due once for a stream, with the look that finds its link missing', async () => {
+      const one = await streamer();
+      const id = await streamed(one);
+      for (const minute of [60, 89]) await looked(minute);
+      expect(told).toEqual([]);
+      await looked(90);
+      const found = { creatorId: one.creatorId, contentId: await contentId(id) };
+      expect(told).toEqual([{ ...found, since: at(90), now: at(90) }]);
+      for (const minute of [120, 150, 180, 200]) await looked(minute);
+      expect(told).toHaveLength(1);
+    });
+
+    it('is due for a video once the quick looks are over, and counts from the first', async () => {
+      const one = await streamer();
+      const video = await published(one);
+      await looks(video.id, QUICK);
+      expect(told).toEqual([]);
+      await looks(video.id, [[NONE, 36]]);
+      const found = { creatorId: one.creatorId, contentId: await contentId(video.id) };
+      expect(told).toEqual([{ ...found, since: at(1), now: at(36) }]);
+      const daily = [1, 2, 3].map((day): [LinkLook, number] => [NONE, 36 + day * DAY]);
+      await looks(video.id, daily);
+      expect(told).toHaveLength(1);
+      // An edit that leaves it out makes us look again, and half an hour later it is due once more.
+      const start = 4 * DAY;
+      await recordVideo(sql, video, at(start), { edited: true });
+      await looks(
+        video.id,
+        QUICK.map(([look, minute]) => [look, start + minute]),
+      );
+      expect(told).toHaveLength(1);
+      await looks(video.id, [[NONE, start + 36]]);
+      expect(told[1]).toEqual({ ...found, since: at(1), now: at(start + 36) });
+      expect(told).toHaveLength(2);
+    });
+
+    it('is not due for a link that is there, a Short, or a video that YouTube does not show', async () => {
+      const one = await streamer();
+      for (const [name, last] of [
+        ['a link', { found: 'link' }],
+        ['a Short', { found: 'short', codeInText: false }],
+        ['nothing', { found: 'nothing' }],
+      ] as [string, LinkLook][]) {
+        const { id } = await published(one);
+        await looks(id, [...QUICK, [last, 36]]);
+        expect(told, name).toEqual([]);
+      }
+    });
+
+    it('is not due for a video from before they joined, which has its card all the same', async () => {
+      const one = await streamer();
+      const { id } = await published(one, { publishedAt: at(-DAY - 1) });
+      await looks(id, [...QUICK, [NONE, 36]]);
+      expect(told).toEqual([]);
+      expect(await missing(one, 36)).toEqual([id]);
+      // The first one that could have had their link.
+      const first = await published(one, { publishedAt: at(-DAY) });
+      await looks(first.id, [...QUICK, [NONE, 36]]);
+      expect(told.map((each) => each.contentId)).toEqual([await contentId(first.id)]);
+    });
+
+    it('is cancelled when the link is there: under the video, or used by a viewer', async () => {
+      const one = await streamer();
+      const video = await published(one);
+      await looks(video.id, [[NONE, 1]]);
+      const first = await offered(one, video.id, 2);
+      // Still missing, and then a link that gave no answer.
+      await looks(video.id, [
+        [NONE, 6],
+        [{ found: 'silence' }, 16],
+      ]);
+      expect(await why(first)).toEqual(WAITS);
+      await looks(video.id, [[{ found: 'link' }, 36]]);
+      expect(await why(first)).toEqual({ reason: 'streamer_action', when: at(36) });
+
+      const id = await streamed(one, { from: 100, to: 160 });
+      await looked(190);
+      // Whatever waits for them has no point any more: they were here (11.4).
+      const second = await offered(one, null, 200);
+      await opened(one, 201, { byStreamer: true });
+      expect(await why(second)).toEqual(WAITS);
+      await opened(one, 202);
+      expect(await why(second)).toEqual({ reason: 'streamer_action', when: at(202) });
+      expect(await missing(one, 202)).toEqual([]);
+      // Later viewers put nothing right, nor does a link that is still there after an edit.
+      const third = await offered(one, null, 203);
+      await opened(one, 204);
+      await recordVideo(sql, video, at(204), { edited: true });
+      await looks(video.id, [[{ found: 'link' }, 205]]);
+      expect(await why(third)).toEqual(WAITS);
+      expect((await linksOf(one, 205)).fixed).toEqual(expect.arrayContaining([id, video.id]));
+    });
+
+    it('is cancelled by the check that finds out later that a viewer had come', async () => {
+      const one = await streamer();
+      const id = await streamed(one);
+      await looked(90);
+      const waiting = await offered(one, id, 90);
+      await db.sql`
+        INSERT INTO visits (code_id, occurred_at, from_viewer) VALUES (${one.codeId}, ${at(59)}, true)
+      `;
+      await looked(120);
+      expect(await why(waiting)).toEqual({ reason: 'streamer_action', when: at(120) });
+    });
+
+    it('is let go when it is just being sent, and holds nobody up', async () => {
+      const one = await streamer();
+      const id = await streamed(one);
+      await looked(90);
+      const sending = await offered(one, id, 90);
+      await db.sql.begin(async (tx) => {
+        // As the send job holds it.
+        await tx`SELECT 1 FROM messages WHERE id = ${sending} FOR UPDATE`;
+        await opened(one, 91);
+      });
+      expect(await why(sending)).toEqual(WAITS);
+      expect(await missing(one, 91)).toEqual([]);
+    });
+
+    it('leaves its text to the recap when there is none, or it did not go', async () => {
+      const one = await streamer();
+      const video = await published(one);
+      await looks(video.id, QUICK);
+      // An email may still be offered with the next look.
+      expect(await missing(one, 20)).toEqual([video.id]);
+      expect(await forRecap(one, 20)).toEqual([]);
+      await looks(video.id, [[NONE, 36]]);
+      const id = await streamed(one, { from: 40, to: 100 });
+      await looked(130);
+      expect(await forRecap(one, 130)).toEqual([id, video.id]);
+      expect((await linksForRecap(sql, of(one, 130)))[0]?.text).toBe(textFor(one, id));
+      expect((await linksForRecap(sql, of(one, 130, 1))).map((link) => link.id)).toEqual([id]);
+
+      const email = await offered(one, video.id, 131);
+      expect(await forRecap(one, 131)).toEqual([id]);
+      for (const [reason, goes] of [
+        ['streamer_action', true],
+        ['nudge_gap', true],
+        ['paused', true],
+        // It may have arrived.
+        ['maybe_sent', false],
+        ['send_failed', false],
+        ['refused_maybe_sent', false],
+      ] as const) {
+        await db.sql.begin(async (tx) => {
+          // What became of a message does not change otherwise.
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE messages SET cancelled_at = ${at(132)}, cancel_reason = ${reason}
+            WHERE id = ${email}
+          `;
+        });
+        expect(await forRecap(one, 132), reason).toEqual(goes ? [id, video.id] : [id]);
+      }
+      // What was put right is in no recap.
+      await opened(one, 133);
+      await looks(video.id, [[{ found: 'link' }, 36 + DAY]]);
+      expect(await forRecap(one, 36 + DAY)).toEqual([]);
+    });
+
+    it('is known by its key', () => {
+      const id = '0197f2c1-7b6e-7c11-9f55-3a1d6a2b9c10';
+      expect(linkEmailKey(id)).toBe(`missing_link:${id}`);
+      expect(contentOfLinkEmail(linkEmailKey(id))).toBe(id);
+      expect(contentOfLinkEmail(`lead:${id}`)).toBeNull();
     });
   });
 

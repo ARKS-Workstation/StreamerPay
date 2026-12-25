@@ -283,6 +283,7 @@ export { creatorChannels, type CreatorChannel } from './channels';
 export {
   freeCopies,
   getStoreGame,
+  textKitFor,
   type GamePicture,
   type GameRequirements,
   type GameTrailer,
@@ -753,7 +754,20 @@ export {
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';
 export { inviteWorks } from './invites';
-export { linkWorked, missingLinks, type MissingLink, type MissingLinks } from './missing-links';
+export {
+  contentOfLinkEmail,
+  LINK_FIX_TEMPLATE_ID,
+  linkEmailKey,
+  linksForRecap,
+  linkWorked,
+  missingLink,
+  missingLinks,
+  type FoundMissing,
+  type MissingLink,
+  type MissingLinks,
+  type MissingLinksOf,
+  type OnMissing,
+} from './missing-links';
 export {
   engagementByWeek,
   postingByMonth,
