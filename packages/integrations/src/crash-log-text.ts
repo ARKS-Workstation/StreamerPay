@@ -34,17 +34,16 @@ export const crashLogReader = (logs: Pick<ObjectStorage, 'read' | 'sizeOf'>) => 
         if (unpacked >= UNPACKED_BYTES) return;
       }
     };
-    let whole = true;
+    let broken = false;
     try {
       if (key.endsWith('.gz')) await pipeline(file, createGunzip(), read);
       else await pipeline(file, read);
-      whole = unpacked < UNPACKED_BYTES;
     } catch (error) {
       // What could be read says more than nothing: a log may end where the game did.
       if (end.length === 0) throw error;
-      whole = false;
+      broken = true;
     }
-    return shown(decoded(head, end), whole);
+    return shown(decoded(head, end), !broken && unpacked < UNPACKED_BYTES);
   },
 });
 
