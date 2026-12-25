@@ -7,6 +7,7 @@ import { PLANNED_SECTIONS } from '../chrome/console-sections';
 import { CONSOLE_NAV } from '../chrome/nav';
 import { expectNoAxeViolations } from './support/axe';
 import { asFounder, E2E_PORT, e2eState, signedIn, withAdmin } from './support/db';
+import { press } from './support/press';
 
 /**
  * The console's sign-in and shell (plan 3.4 Auth, 3.9, 14.2; design 7.2, 7.3), driven with
@@ -70,7 +71,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   // The token is read once and taken out of the address bar.
   await expect(page).toHaveURL(/\/console\/register$/);
   await page.getByLabel('Passkey name').fill('Laptop');
-  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await press(page.getByRole('button', { name: 'Create passkey' }));
 
   // Signed in, with one passkey: the account page asks for another.
   await expect(page).toHaveURL(/\/console\/account\?add$/);
@@ -84,7 +85,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   await page.goto('/console/queue');
   await expect(page).toHaveURL(/\/console\/sign-in$/);
 
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await press(page.getByRole('button', { name: 'Sign in with a passkey' }));
   await expect(page).toHaveURL(/\/console\/account\?add$/);
 
   // A second passkey, on another device.
@@ -99,7 +100,7 @@ test('registers through an invite, asks for a second passkey, signs out and back
   // With two passkeys, sign-in goes straight to the queue.
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/console\/sign-in$/);
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await press(page.getByRole('button', { name: 'Sign in with a passkey' }));
   await expect(page).toHaveURL(/\/console\/queue$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Queue');
 
@@ -117,11 +118,11 @@ test('refuses a link that was already used', async ({ browser }) => {
   const page = await newPage(browser);
   await addAuthenticator(page);
   await page.goto(`/console/register#${owner.token}`);
-  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await press(page.getByRole('button', { name: 'Create passkey' }));
   await expect(page).toHaveURL(/\/console\/account\?add$/);
 
   await page.goto(`/console/register#${owner.token}`);
-  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await press(page.getByRole('button', { name: 'Create passkey' }));
   await expect(page.locator('main').getByRole('alert')).toHaveText(
     'This link has expired or was already used. Ask another owner for a new one.',
   );
@@ -132,7 +133,7 @@ test('says so when this device holds no passkey for the console', async ({ brows
   const page = await newPage(browser);
   await addAuthenticator(page);
   await page.goto('/console/sign-in');
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await press(page.getByRole('button', { name: 'Sign in with a passkey' }));
   await expect(page.locator('main').getByRole('alert')).toHaveText(
     'Sign-in didn’t finish. Try again.',
     {
@@ -230,7 +231,7 @@ test('gives another owner a recovery link that registers their new passkey', asy
   const theirs = await newPage(browser);
   await addAuthenticator(theirs);
   await theirs.goto(url);
-  await theirs.getByRole('button', { name: 'Create passkey' }).click();
+  await press(theirs.getByRole('button', { name: 'Create passkey' }));
   await expect(theirs).toHaveURL(/\/console\/account\?add$/);
   await expect(theirs.getByRole('link', { name: other.email })).toBeVisible();
   await theirs.context().close();

@@ -4,6 +4,7 @@ import { issueConsoleInvite } from '@sp/db';
 
 import { expectNoAxeViolations } from './support/axe';
 import { asFounder, withAdmin } from './support/db';
+import { press } from './support/press';
 
 /**
  * The console's kill switches, settings and audit log (plan 3.8, 14.2; design 7.2): a founder
@@ -30,7 +31,7 @@ async function signIn(page: Page): Promise<string> {
     },
   });
   await page.goto(`/console/register#${link.token}`);
-  await page.getByRole('button', { name: 'Create passkey' }).click();
+  await press(page.getByRole('button', { name: 'Create passkey' }));
   await expect(page).toHaveURL(/\/console\/account\?add$/);
   return email;
 }
