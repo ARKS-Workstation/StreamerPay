@@ -61,6 +61,8 @@ export interface QueueMessageInput {
   payoutId?: string | null;
   /** The founder's answer to a buyer that it carries (14.1); the recipient is then the buyer. */
   supportMessageId?: string | null;
+  /** What it tells somebody with an account, and whom (`account-news.ts`). */
+  news?: { id: string; userId: string } | null;
   /** E1 to E3 (T31). */
   sequenceStep?: 1 | 2 | 3 | null;
   variantId?: string | null;
@@ -85,7 +87,7 @@ export class MessageKeyConflictError extends Error {
  * everything else in the queue. The database enforces the rest: at most three sequence
  * emails per lead (T31), the recipient of a sequence email being the lead, of one about a
  * notify-me sign-up or with a sign-in code being the address of that and of one about an order or
- * a support conversation being its buyer, and a creator on nudges, recaps and every other service
+ * a support conversation being its buyer, of news for an account being that account, and a creator on nudges, recaps and every other service
  * message.
  */
 export async function queueMessage(
@@ -105,6 +107,8 @@ export async function queueMessage(
     sign_in_code_id: input.signInCodeId ?? null,
     payout_id: input.payoutId ?? null,
     support_message_id: input.supportMessageId ?? null,
+    news_id: input.news?.id ?? null,
+    news_user_id: input.news?.userId ?? null,
     kind,
     sequence_step: input.sequenceStep ?? null,
     template_id: input.templateId,
@@ -112,11 +116,11 @@ export async function queueMessage(
   };
   const [inserted] = await tx<{ id: string }[]>`
     INSERT INTO messages (recipient, creator_id, lead_id, notify_signup_id, order_id, payout_id,
-                          sign_in_code_id, support_message_id, kind, sequence_step, template_id,
-                          variant_id, idempotency_key, created_at)
+                          sign_in_code_id, support_message_id, news_id, news_user_id, kind,
+                          sequence_step, template_id, variant_id, idempotency_key, created_at)
     VALUES (${row.recipient}, ${row.creator_id}, ${row.lead_id}, ${row.notify_signup_id},
             ${row.order_id}, ${row.payout_id}, ${row.sign_in_code_id}, ${row.support_message_id},
-            ${row.kind}, ${row.sequence_step}, ${row.template_id}, ${row.variant_id},
+            ${row.news_id}, ${row.news_user_id}, ${row.kind}, ${row.sequence_step}, ${row.template_id}, ${row.variant_id},
             ${input.idempotencyKey},
             coalesce(${input.now ?? null}::timestamptz, now()))
     ON CONFLICT (idempotency_key) DO NOTHING
@@ -133,7 +137,7 @@ export async function queueMessage(
   }
   const [existing] = await tx<(typeof row & { id: string })[]>`
     SELECT id, recipient, creator_id, lead_id, notify_signup_id, order_id, payout_id, sign_in_code_id,
-           support_message_id, kind, sequence_step, template_id, variant_id
+           support_message_id, news_id, news_user_id, kind, sequence_step, template_id, variant_id
     FROM messages WHERE idempotency_key = ${input.idempotencyKey}
   `;
   const same =
@@ -155,6 +159,7 @@ export interface QueuedMessage {
   signInCodeId: string | null;
   payoutId: string | null;
   supportMessageId: string | null;
+  newsId: string | null;
   sequenceStep: number | null;
   templateId: string;
   variantId: string | null;
@@ -192,7 +197,7 @@ export async function lockMessage(
     SELECT id, recipient, kind, creator_id AS "creatorId", lead_id AS "leadId",
            notify_signup_id AS "notifySignupId", order_id AS "orderId", payout_id AS "payoutId",
            sign_in_code_id AS "signInCodeId", support_message_id AS "supportMessageId",
-           sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
+           news_id AS "newsId", sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
            idempotency_key AS "idempotencyKey", sent_at AS "sentAt",
            cancelled_at AS "cancelledAt", cancel_reason AS "cancelReason",
            (SELECT min(a.started_at) FROM message_send_attempts a

@@ -104,6 +104,7 @@ export async function personHistory(
               SELECT m.id FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
               WHERE t.buyer_user_id = ANY (${userIds}::uuid[])
             )
+         OR news_user_id = ANY (${userIds}::uuid[])
       UNION ALL
       SELECT 'support', m.id, m.created_at
       FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
@@ -158,12 +159,13 @@ async function emailsOf(
                  ORDER BY h.at, h.reason) AS harm,
            ARRAY(SELECT r.reaction FROM message_reactions r WHERE r.message_id = m.id
                  ORDER BY r.at, r.reaction) AS reactions,
-           n.subject AS "noticeSubject", n.body AS "noticeBody",
+           coalesce(n.subject, w.subject) AS "noticeSubject", coalesce(n.body, w.body) AS "noticeBody",
            EXISTS (SELECT 1 FROM reply_answers a WHERE a.message_id = m.id) AS answered,
            m.support_message_id AS "supportMessageId"
     FROM messages m
     LEFT JOIN message_variants v ON v.id = m.variant_id
     LEFT JOIN account_notices n ON n.message_id = m.id
+    LEFT JOIN account_news w ON w.id = m.news_id
     WHERE m.id = ANY (${[...ids]}::uuid[])
   `;
   return Promise.all(

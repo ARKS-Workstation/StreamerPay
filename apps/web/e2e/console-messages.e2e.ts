@@ -398,3 +398,69 @@ test('announces new terms only once the notice has been read, exactly as it was'
     },
   ]);
 });
+
+test('tells everybody who has a game that it moves, once the email has been read', async ({
+  page,
+}) => {
+  const asked: Record<string, unknown>[] = [];
+  await page.route('**/console/api/terms/transfer/*', async (route) => {
+    const typed = route.request().postDataJSON() as Record<string, unknown>;
+    asked.push(typed);
+    if (typed['startsOn'] === '2026-12-02') {
+      const problems = [
+        { field: 'startsOn', says: 'Too soon: announced today, it can start later' },
+      ];
+      const error = { code: 'refused', message: 'It can’t go out like this.', problems };
+      return route.fulfill({ status: 422, json: { error } });
+    }
+    const shown = {
+      ...{ subject: 'Horror game moves to another company on Mar 1, 2099', people: 41, doubts: [] },
+      ...{ body: 'Night Shift Games AB takes over <i>Horror game</i>.', seen: 'just this one' },
+    };
+    return route.fulfill({ json: shown });
+  });
+  await page.goto('/console/messages');
+  await page.getByRole('link', { name: 'A game moves to another company' }).click();
+  await expect(page).toHaveURL('/console/messages/terms/transfer', OPENS);
+  const look = page.getByRole('button', { name: 'Look at the email' });
+  const game = page.getByLabel('Game', { exact: true });
+  await expect(async () => {
+    await look.click();
+    await expect(game).toBeFocused({ timeout: 500 });
+  }).toPass();
+  await expect(page.getByText('Say which company.')).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  await game.selectOption({ label: 'Horror game' });
+  await page.getByLabel('The company that takes it over').fill('Night Shift Games AB');
+  const day = page.getByLabel('From this day');
+  await day.fill('2026-12-02');
+  await look.click();
+  await expect(day).toBeFocused();
+  await expect(day).toHaveAccessibleDescription(/Too soon/);
+  await day.fill('2099-03-01');
+  await look.click();
+  const dialog = page.getByRole('dialog', { name: 'Tell everybody who has this game?' });
+  await expect(dialog).toContainText('41 people get this by email');
+  await expect(dialog.getByRole('region', { name: 'The email' })).toContainText(
+    'takes over <i>Horror game</i>.',
+  );
+  await expectNoAxeViolations(page);
+  await dialog.getByLabel('Reason').fill('Signed on Monday');
+  await dialog.getByRole('button', { name: 'Announce' }).click();
+  await expect(dialog).toHaveCount(0);
+  const typed = { game: 'horror', company: 'Night Shift Games AB', words: '' };
+  expect(asked).toEqual([
+    { ...typed, startsOn: '2026-12-02' },
+    { ...typed, startsOn: '2099-03-01' },
+    { ...typed, startsOn: '2099-03-01', seen: 'just this one', reason: 'Signed on Monday' },
+  ]);
+});
+
+test('says where the Privacy Policy on the site stands', async ({ page }) => {
+  await page.goto('/console/messages');
+  await page.getByRole('link', { name: 'New Privacy Policy' }).click();
+  await expect(page).toHaveURL('/console/messages/terms/privacy', OPENS);
+  await expect(page.locator('[data-stand="draft"]')).toContainText('is a draft');
+  await expectNoAxeViolations(page);
+});

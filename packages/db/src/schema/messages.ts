@@ -170,6 +170,9 @@ export const messages = pgTable('messages', {
   supportMessageId: uuid('support_message_id').references(() => supportMessages.id, {
     onDelete: 'cascade',
   }),
+  /** 0203: what it tells somebody with an account, and whom (`account_news_told`). */
+  newsId: uuid('news_id'),
+  newsUserId: uuid('news_user_id'),
   kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
   sequenceStep: smallint('sequence_step'),
   templateId: text('template_id').notNull(),

@@ -7,6 +7,7 @@ import Link from 'next/link';
 
 import { topicName } from '../../../../chrome/answer-copy';
 import { DRAFT_STATE } from '../../../../chrome/person-copy';
+import { policyLine } from '../../../../chrome/news-copy';
 import { standLine } from '../../../../chrome/terms-copy';
 import { STATUS_LABEL, stepName, stepOrder, variantResults } from '../../../../chrome/variant-copy';
 import styles from '../../../../console-ui/console.module.css';
@@ -16,6 +17,7 @@ import { requireConsoleViewer } from '../../../../lib/console-viewer';
 import { webSql } from '../../../../lib/db';
 import { consoleMoment } from '../../../../lib/leads';
 import { readerDateContext } from '../../../../lib/reader';
+import { policyNews } from '../../../../lib/account-news';
 import { termsNews } from '../../../../lib/terms-notice';
 
 export const metadata: Metadata = { title: 'Messages · Console · StreamerPay' };
@@ -80,11 +82,12 @@ function Questions({
 export default async function MessagesPage() {
   await requireConsoleViewer();
   const sql = webSql();
-  const [all, bank, waiting, terms, dates] = await Promise.all([
+  const [all, bank, waiting, terms, policy, dates] = await Promise.all([
     listVariants(sql),
     bankAnswers(sql),
     waitingAnswers(sql, QUESTIONS),
     termsNews(sql, new Date()),
+    policyNews(sql, new Date()),
     readerDateContext(),
   ]);
   const drafts = bank.filter(({ status }) => status === 'draft').length;
@@ -117,6 +120,13 @@ export default async function MessagesPage() {
         </p>
         <p className="t-body" data-terms={terms.stand.state}>
           <Link href="/console/messages/terms">New Creator Terms</Link>: {standLine(terms.stand)}
+        </p>
+        <p className="t-body" data-terms={policy.stand.state}>
+          <Link href="/console/messages/terms/privacy">New Privacy Policy</Link>:{' '}
+          {policyLine(policy.stand)}
+        </p>
+        <p className="t-body">
+          <Link href="/console/messages/terms/transfer">A game moves to another company</Link>
         </p>
         <p className={`t-body ${styles.muted}`}>
           Each email below sends its approved variants in turn, at most three. Open one to see it as
