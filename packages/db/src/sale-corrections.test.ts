@@ -11,6 +11,7 @@ import type { SeededOrder, SeededStreamer } from './fixtures';
 import { followReferrals } from './follow-referrals';
 import { openQueueItems } from './founder-queue';
 import type { TransactionalQueue } from './messages';
+import { findFaults, MONEY_CHECKS, moneyCheck } from './money-checks';
 import { creatorNotices } from './notices';
 import { findOwnPurchases, foundOwnPurchase } from './own-purchases';
 import {
@@ -388,6 +389,15 @@ describe('corrections of whose sale an order is', () => {
         expect((await sales.standing(order)).reduce((sum, cents) => sum + cents, 0)).toBe(
           has ? 2540 : 0,
         );
+        // And the checks that run every hour and every night find nothing in it (M2.34).
+        for (const check of MONEY_CHECKS) {
+          if (moneyCheck(check).of !== 'order') continue;
+          const wrong = await findFaults(sales.app, check, {
+            ids: [order.orderId],
+            now: sales.now,
+          });
+          expect(wrong, `${check} after ${steps.join(', ')}`).toEqual([]);
+        }
       }
     }
   });
