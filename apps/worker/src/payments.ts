@@ -1,0 +1,146 @@
+import {
+  expireAbandonedOrders,
+  finishStripeEvent,
+  overdueStripeEvents,
+  pendingStripeEvent,
+  STRIPE_EVENT_JOB,
+  STRIPE_EVENT_POLICY,
+  syncPayment,
+  unpaidPages,
+  type PaymentDeps,
+  type PaymentOutcome,
+} from '@sp/db';
+import type { Logger } from '@sp/domain';
+import { paymentOfEvent, StripeApiError } from '@sp/integrations/stripe';
+
+import { defineJob } from './jobs';
+
+/**
+ * Payments, from Stripe's word to the order (plan 6.1 steps 6 and 7, 6.4). An event says which
+ * payment something happened to; `syncPayment` asks Stripe how it stands and brings its order there.
+ */
+
+/** Payments looked at together: at a big streamer's launch a buyer should still wait seconds. */
+const AT_ONCE = 4;
+
+/** What a log may say of an outcome: our own IDs, and never what Stripe wrote. */
+const logged = (outcome: PaymentOutcome) =>
+  outcome.result === 'synced' ? { ...outcome, leftOpen: outcome.leftOpen.length } : outcome;
+
+/** Does what one stored event asks for. A repeat, or an event that somebody else handled, is left. */
+export async function handleStripeEvent(
+  deps: PaymentDeps,
+  eventId: string,
+  { requestId, log }: { requestId: string; log: Logger },
+): Promise<PaymentOutcome | null> {
+  const { sql, clock = () => new Date() } = deps;
+  const event = await pendingStripeEvent(sql, eventId);
+  if (!event) {
+    log.info({ eventId }, 'this Stripe event was handled before');
+    return null;
+  }
+  const ref = paymentOfEvent(event.payload);
+  const outcome = ref ? await syncPayment(deps, ref, requestId) : null;
+  const about = { eventId, type: event.type, ...(outcome ? logged(outcome) : {}) };
+  if (!outcome) log.warn(about, 'a Stripe event names no payment');
+  else if (outcome.result === 'unknown_order') log.warn(about, 'a payment for an order we lack');
+  else log.info(about, 'handled a Stripe event');
+  // After the order: dying in between only means that the same facts are looked at once more.
+  await finishStripeEvent(sql, eventId, clock());
+  return outcome;
+}
+
+/**
+ * Handles a stored event. When Stripe gives no answer, or one that cannot be, the job fails and
+ * tries again for a day; the founders hear of an event that is 15 minutes late (plan 3.8).
+ */
+export const stripeEventJob = (deps: PaymentDeps) =>
+  defineJob<{ eventId: string }>({
+    name: STRIPE_EVENT_JOB,
+    ...STRIPE_EVENT_POLICY,
+    concurrency: AT_ONCE,
+    handler: async ({ eventId }, { requestId, log }) => {
+      await handleStripeEvent(deps, eventId, { requestId, log });
+    },
+  });
+
+/** A payment page is open for 31 minutes; Stripe's word that it closed comes within seconds. */
+const LATE_AFTER_MINUTES = 35;
+/** When the job of an event has used up its own tries, which take a day. */
+const GIVEN_UP_AFTER_HOURS = 26;
+/** The most of either in one run; the next run takes the rest. */
+const MOST = 100;
+
+export interface PaymentSweep {
+  /** Orders whose payment page was asked about. */
+  asked: number;
+  /** Those that had been paid, or had come to nothing, without our hearing of it. */
+  changed: number;
+  /** Orders given up: they never had a payment page, or one that Stripe does not know. */
+  abandoned: number;
+  /** Events handled after their own job had given up on them. */
+  events: number;
+  /** What Stripe gave no answer about; the next run asks again. */
+  failed: number;
+}
+
+/**
+ * What no webhook told us. A buyer who paid while Stripe could not reach us still gets their game,
+ * and an order that nobody paid for stops standing in the way of their next one.
+ */
+export async function sweepPayments(
+  deps: PaymentDeps,
+  context: { requestId: string; log: Logger; signal?: AbortSignal },
+): Promise<PaymentSweep> {
+  const { sql, clock = () => new Date() } = deps;
+  const { requestId, log, signal } = context;
+  const now = clock();
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+  const sweep: PaymentSweep = { asked: 0, changed: 0, abandoned: 0, events: 0, failed: 0 };
+  /** One that fails must not keep the others waiting. */
+  const each = async <T>(items: readonly T[], work: (item: T) => Promise<void>) => {
+    for (const item of items) {
+      if (signal?.aborted) return;
+      try {
+        await work(item);
+      } catch (error) {
+        sweep.failed += 1;
+        log.error({ err: error }, 'a payment could not be looked at');
+      }
+    }
+  };
+
+  /** Made with a key that is not ours any more: nobody can pay there. */
+  const unknown: string[] = [];
+  await each(await unpaidPages(sql, ago(LATE_AFTER_MINUTES), MOST), async ({ checkoutId }) => {
+    sweep.asked += 1;
+    try {
+      const outcome = await syncPayment(deps, { checkoutId }, requestId);
+      if (outcome.result === 'synced' && outcome.changes.length > 0) sweep.changed += 1;
+    } catch (error) {
+      if (!(error instanceof StripeApiError && error.status === 404)) throw error;
+      unknown.push(checkoutId);
+    }
+  });
+  sweep.abandoned = await expireAbandonedOrders(sql, now, unknown);
+  await each(await overdueStripeEvents(sql, ago(GIVEN_UP_AFTER_HOURS * 60), MOST), async (id) => {
+    await handleStripeEvent(deps, id, context);
+    sweep.events += 1;
+  });
+  return sweep;
+}
+
+/** Every ten minutes: a buyer whose payment we never heard of is waiting for their game. */
+export const paymentSweepJob = (deps: PaymentDeps) =>
+  defineJob({
+    name: 'payment-sweep',
+    cron: '*/10 * * * *',
+    retryLimit: 0,
+    retryDelaySeconds: 60,
+    expireInSeconds: 540,
+    handler: async (_payload, { requestId, log, signal }) => {
+      const sweep = await sweepPayments(deps, { requestId, log, signal });
+      log.info(sweep, 'looked for payments we were not told about');
+      if (sweep.failed > 0) throw new Error(`${sweep.failed} payments could not be looked at`);
+    },
+  });

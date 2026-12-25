@@ -1,0 +1,46 @@
+StreamerPay
+
+
+IT'S YOURS.
+
+Horror is in your library. Download it there and play. This email is your receipt.
+
+Game         Horror
+List price   $29.99
+Code MAYA    −$3.00
+Tax          $6.75
+Total        $33.74
+
+Paid on Mar 4, 2027, 09:12 UTC
+
+Order ID
+0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35
+
+Go to your library https://streamerpay.example/library
+
+----------------------------------------
+
+
+WHAT YOU AGREED TO AT CHECKOUT
+
+4.1 When you placed this Order, you ticked a box at checkout.
+
+
+5. INFORMATION ABOUT YOUR RIGHT TO WITHDRAW
+
+5.3 You can do this in any of these ways:
+
+(a) open your library, find the Game and press "Request refund";
+
+(b) send an email to hello@streamerpay.example.
+
+
+7. THE WITHDRAWAL FORM
+
+7.2 I give notice that I withdraw from my contract:
+
+(a) Name of the Game: ....................
+
+These words are from version 1.0 of our Withdrawal Wording https://streamerpay.example/terms/withdrawal.
+
+StreamerPay Games AB, Exempelgatan 1, 111 22 Stockholm, Sweden

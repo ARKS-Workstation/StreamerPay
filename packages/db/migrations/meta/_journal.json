@@ -561,6 +561,13 @@
       "when": 1798010000000,
       "tag": "0110_order_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798011000000,
+      "tag": "0111_confirmed_payments",
+      "breakpoints": true
     }
   ]
 }

@@ -25,6 +25,9 @@ const SAMPLES = [
   'confirm-new-address',
   'notice-terms',
   'notice-suspension',
+  'receipt',
+  'receipt-tax-included',
+  'receipt-withdrawal',
   'founder-digest',
   'founder-digest-clear',
 ] as const;
@@ -39,8 +42,13 @@ const WITH_BUTTON = new Set([
   'confirm-new-address',
   'notice-terms',
   'notice-suspension',
+  'receipt',
+  'receipt-tax-included',
+  'receipt-withdrawal',
   'founder-digest',
 ]);
+/** A receipt shows the game's picture; nothing else has any. */
+const WITH_PICTURE = new Set(['receipt']);
 
 const rgb = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -82,8 +90,13 @@ for (const name of SAMPLES) {
         await expect(page.locator('.sp-text').first()).toHaveCSS('color', rgb(tokens.text));
         await expect(page.locator('.sp-footer').first()).toHaveCSS('color', rgb(tokens['text-3']));
 
-        // Nothing needs an image: there are none.
-        await expect(page.locator('img')).toHaveCount(0);
+        // Nothing needs an image: the one there is says in words what it shows.
+        const picture = page.locator('img');
+        await expect(picture).toHaveCount(WITH_PICTURE.has(name) ? 1 : 0);
+        if (WITH_PICTURE.has(name)) {
+          await expect(picture).toHaveAttribute('alt', 'Horror');
+          expect(await picture.boundingBox()).toMatchObject({ width: 96, height: 128 });
+        }
         // Our own fonts, served to any origin.
         expect(await page.evaluate(() => document.fonts.check('16px "Familjen Grotesk"'))).toBe(
           true,

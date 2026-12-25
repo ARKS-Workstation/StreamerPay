@@ -53,6 +53,8 @@ export interface QueueMessageInput {
   leadId?: string | null;
   /** The notify-me sign-up it is about (9.5); the recipient is then the sign-up's own address. */
   notifySignupId?: string | null;
+  /** The order it is about; the recipient is then its buyer's own address. */
+  orderId?: string | null;
   /** E1 to E3 (T31). */
   sequenceStep?: 1 | 2 | 3 | null;
   variantId?: string | null;
@@ -75,9 +77,9 @@ export class MessageKeyConflictError extends Error {
  * or neither does. Queuing the same key again changes nothing and queues no second job; the same
  * key for a different message is refused. Mail somebody waits for (`isAwaited`) goes ahead of
  * everything else in the queue. The database enforces the rest: at most three sequence
- * emails per lead (T31), the recipient of a sequence email being the lead and of one about a
- * notify-me sign-up being the sign-up's address, a creator on nudges, recaps and every other
- * service message.
+ * emails per lead (T31), the recipient of a sequence email being the lead, of one about a
+ * notify-me sign-up being the sign-up's address and of one about an order being its buyer, and a
+ * creator on nudges, recaps and every other service message.
  */
 export async function queueMessage(
   tx: postgres.TransactionSql,
@@ -92,17 +94,18 @@ export async function queueMessage(
     creator_id: input.creatorId ?? null,
     lead_id: input.leadId ?? null,
     notify_signup_id: input.notifySignupId ?? null,
+    order_id: input.orderId ?? null,
     kind,
     sequence_step: input.sequenceStep ?? null,
     template_id: input.templateId,
     variant_id: input.variantId ?? null,
   };
   const [inserted] = await tx<{ id: string }[]>`
-    INSERT INTO messages (recipient, creator_id, lead_id, notify_signup_id, kind, sequence_step,
-                          template_id, variant_id, idempotency_key, created_at)
+    INSERT INTO messages (recipient, creator_id, lead_id, notify_signup_id, order_id, kind,
+                          sequence_step, template_id, variant_id, idempotency_key, created_at)
     VALUES (${row.recipient}, ${row.creator_id}, ${row.lead_id}, ${row.notify_signup_id},
-            ${row.kind}, ${row.sequence_step}, ${row.template_id}, ${row.variant_id},
-            ${input.idempotencyKey}, coalesce(${input.now ?? null}::timestamptz, now()))
+            ${row.order_id}, ${row.kind}, ${row.sequence_step}, ${row.template_id},
+            ${row.variant_id}, ${input.idempotencyKey}, coalesce(${input.now ?? null}::timestamptz, now()))
     ON CONFLICT (idempotency_key) DO NOTHING
     RETURNING id
   `;
@@ -116,8 +119,8 @@ export async function queueMessage(
     return { id: inserted.id, queued: true };
   }
   const [existing] = await tx<(typeof row & { id: string })[]>`
-    SELECT id, recipient, creator_id, lead_id, notify_signup_id, kind, sequence_step, template_id,
-           variant_id
+    SELECT id, recipient, creator_id, lead_id, notify_signup_id, order_id, kind, sequence_step,
+           template_id, variant_id
     FROM messages WHERE idempotency_key = ${input.idempotencyKey}
   `;
   const same =
@@ -135,6 +138,7 @@ export interface QueuedMessage {
   creatorId: string | null;
   leadId: string | null;
   notifySignupId: string | null;
+  orderId: string | null;
   sequenceStep: number | null;
   templateId: string;
   variantId: string | null;
@@ -170,7 +174,7 @@ export async function lockMessage(
 ): Promise<QueuedMessage | null> {
   const [row] = await tx<QueuedMessage[]>`
     SELECT id, recipient, kind, creator_id AS "creatorId", lead_id AS "leadId",
-           notify_signup_id AS "notifySignupId",
+           notify_signup_id AS "notifySignupId", order_id AS "orderId",
            sequence_step AS "sequenceStep", template_id AS "templateId", variant_id AS "variantId",
            idempotency_key AS "idempotencyKey", sent_at AS "sentAt",
            cancelled_at AS "cancelledAt", cancel_reason AS "cancelReason",

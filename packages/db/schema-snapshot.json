@@ -1296,7 +1296,8 @@
         "cancelled_at timestamptz",
         "created_at timestamptz not null default now()",
         "cancel_reason text",
-        "notify_signup_id uuid"
+        "notify_signup_id uuid",
+        "order_id uuid"
       ],
       "constraints": [
         "messages_answer_by_founder: TRIGGER DEFERRABLE INITIALLY DEFERRED",
@@ -1304,7 +1305,7 @@
         "messages_cancel_reason_check: CHECK ((cancel_reason = ANY (ARRAY['streamer_action'::text, 'unsubscribed'::text, 'opted_out'::text, 'bounce'::text, 'complaint'::text, 'manual'::text, 'nudge_gap'::text, 'refused'::text, 'not_a_streamer'::text, 'refused_maybe_sent'::text, 'send_failed'::text, 'paused'::text, 'switched_off'::text, 'account_not_open'::text, 'maybe_sent'::text])))",
         "messages_check: CHECK (((kind = 'sequence'::text) = (sequence_step IS NOT NULL)))",
         "messages_check1: CHECK (((kind <> 'sequence'::text) OR (lead_id IS NOT NULL)))",
-        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND (notify_signup_id IS NOT NULL))))",
+        "messages_check2: CHECK (((kind = ANY (ARRAY['sequence'::text, 'launch'::text, 'reply'::text])) OR (creator_id IS NOT NULL) OR ((kind = 'service'::text) AND ((notify_signup_id IS NOT NULL) OR (order_id IS NOT NULL)))))",
         "messages_check3: CHECK (((kind <> 'launch'::text) OR (creator_id IS NULL)))",
         "messages_check4: CHECK (((provider_id IS NULL) OR (sent_at IS NOT NULL)))",
         "messages_check5: CHECK (((cancelled_at IS NULL) OR (sent_at IS NULL)))",
@@ -1318,6 +1319,8 @@
         "messages_notify_recipient: FOREIGN KEY (notify_signup_id, recipient) REFERENCES notify_signups(id, email) ON DELETE CASCADE",
         "messages_notify_signup: CHECK (((notify_signup_id IS NULL) OR ((kind = ANY (ARRAY['service'::text, 'launch'::text])) AND (creator_id IS NULL) AND (lead_id IS NULL))))",
         "messages_one_nudge_per_gap: EXCLUDE USING gist (creator_id WITH =, tstzrange(sent_at, gate_until) WITH &&) WHERE (((kind = 'nudge'::text) AND (sent_at IS NOT NULL)))",
+        "messages_order: CHECK (((order_id IS NULL) OR ((kind = 'service'::text) AND (creator_id IS NULL) AND (lead_id IS NULL) AND (notify_signup_id IS NULL))))",
+        "messages_order_id_fkey: FOREIGN KEY (order_id) REFERENCES orders(id)",
         "messages_pkey: PRIMARY KEY (id)",
         "messages_provider_id_key: UNIQUE (provider_id)",
         "messages_recipient_check: CHECK (((recipient = lower(recipient)) AND (recipient ~~ '%_@_%'::text)))",
@@ -1335,6 +1338,7 @@
         "CREATE INDEX messages_notify ON public.messages USING btree (notify_signup_id) WHERE (notify_signup_id IS NOT NULL)",
         "CREATE INDEX messages_one_nudge_per_gap ON public.messages USING gist (creator_id, tstzrange(sent_at, gate_until)) WHERE ((kind = 'nudge'::text) AND (sent_at IS NOT NULL))",
         "CREATE UNIQUE INDEX messages_one_waiting_nudge ON public.messages USING btree (creator_id) WHERE ((kind = 'nudge'::text) AND (sent_at IS NULL) AND (cancelled_at IS NULL))",
+        "CREATE INDEX messages_order_id ON public.messages USING btree (order_id) WHERE (order_id IS NOT NULL)",
         "CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (id)",
         "CREATE UNIQUE INDEX messages_provider_id_key ON public.messages USING btree (provider_id)",
         "CREATE INDEX messages_template ON public.messages USING btree (template_id)",
@@ -1345,6 +1349,7 @@
         "CREATE CONSTRAINT TRIGGER messages_answer_by_founder AFTER INSERT OR UPDATE OF kind, recipient, lead_id, creator_id, variant_id ON public.messages DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((new.kind = 'reply'::text) AND (new.variant_id IS NULL))) EXECUTE FUNCTION messages_answer_by_founder()",
         "CREATE TRIGGER messages_gone AFTER DELETE ON public.messages REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION messages_gone()",
         "CREATE TRIGGER messages_nudge_gate BEFORE INSERT OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_nudge_gate()",
+        "CREATE TRIGGER messages_order_recipient BEFORE INSERT OR UPDATE OF order_id, recipient ON public.messages FOR EACH ROW WHEN ((new.order_id IS NOT NULL)) EXECUTE FUNCTION messages_order_recipient()",
         "CREATE TRIGGER messages_sent_fixed BEFORE UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION messages_sent_fixed()"
       ]
     },
@@ -1453,7 +1458,8 @@
         "ip_country text",
         "tax_country text",
         "tax_state text",
-        "sync_seq int4 not null default 0"
+        "sync_seq int4 not null default 0",
+        "duplicate_of uuid"
       ],
       "constraints": [
         "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'no_code'::text, 'free_copy'::text])))",
@@ -1469,6 +1475,8 @@
         "orders_creator_code_id_fkey: FOREIGN KEY (creator_code_id) REFERENCES creator_codes(id)",
         "orders_device_hash: CHECK ((device_id ~ '^[0-9a-f]{64}$'::text))",
         "orders_discount_cents_check: CHECK ((discount_cents >= 0))",
+        "orders_duplicate: CHECK (((duplicate_of IS NULL) OR ((duplicate_of <> id) AND (status = ANY (ARRAY['expired'::text, 'failed'::text])) AND (paid_at IS NULL) AND (n_cents IS NULL) AND (total_cents IS NOT NULL) AND (stripe_payment_intent_id IS NOT NULL))))",
+        "orders_duplicate_of_fkey: FOREIGN KEY (duplicate_of) REFERENCES orders(id)",
         "orders_fee_cents_check: CHECK ((fee_cents >= 0))",
         "orders_fee_exchange_rate_check: CHECK ((fee_exchange_rate > (0)::numeric))",
         "orders_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
@@ -2210,7 +2218,8 @@
         "stripe_events_type_check: CHECK ((type <> ''::text))"
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX stripe_events_pkey ON public.stripe_events USING btree (event_id)"
+        "CREATE UNIQUE INDEX stripe_events_pkey ON public.stripe_events USING btree (event_id)",
+        "CREATE INDEX stripe_events_unprocessed ON public.stripe_events USING btree (received_at) WHERE (processed_at IS NULL)"
       ],
       "triggers": []
     },
@@ -2589,10 +2598,11 @@
     "messages_answer_by_founder() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=466c60641af489db8e76f54b4d2c9c27",
     "messages_gone() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=dcc3e5bb1f1a0c878d4f379bdda6e2c7",
     "messages_nudge_gate() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=bbf0699cb3725a04d5c851d3902cde8d",
-    "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8b61151fe200e4284b857647bc6867ed",
+    "messages_order_recipient() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=0a00370dd722f36fc091a561e6a15c45",
+    "messages_sent_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b9b21af2a355ae3ea9b07bb344eade8b",
     "notify_signups_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=eb8fdb370b7740ce4b13a1a7f9693153",
     "nudge_min_gap_days() owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=b8450bc7f70ee96d01d1cd3d32c02aa5",
-    "orders_amounts_written_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=c98e028f6437b19a7b9130174406a375",
+    "orders_amounts_written_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=daf315b837428c77e65453f8c9781364",
     "orders_attribution_fixed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a3b9ea9605e50f720461a594ea43d79c",
     "orders_attribution_settled() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e5cc1498167aba6ffc2b708c9d7fc1a9",
     "orders_paid_locks() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f87b5cac3e10e997e7b0d46460358eea",
@@ -2941,6 +2951,7 @@
     "sp_app UPDATE orders(card_fingerprint)",
     "sp_app UPDATE orders(checkout_attempt)",
     "sp_app UPDATE orders(device_id)",
+    "sp_app UPDATE orders(duplicate_of)",
     "sp_app UPDATE orders(fee_cents)",
     "sp_app UPDATE orders(fee_exchange_rate)",
     "sp_app UPDATE orders(ip_country)",

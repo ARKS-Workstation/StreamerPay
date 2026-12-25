@@ -329,6 +329,7 @@ describe('email settings (plan 3.7)', () => {
   const valid = {
     COMPANY_LEGAL_NAME: 'StreamerPay Games AB',
     COMPANY_POSTAL_ADDRESS: 'Storgatan 1, 111 22 Stockholm, Sweden',
+    COMPANY_CONTACT_EMAIL: 'hello@streamerpay.example',
     EMAIL_FROM_TRANSACTIONAL: 'StreamerPay <hello@mail.streamerpay.example>',
     EMAIL_FROM_LEAD: 'StreamerPay <hello@news.streamerpay.example>',
   };
@@ -387,6 +388,12 @@ describe('email settings (plan 3.7)', () => {
     ).toBe('Storgatan 1, 111 22 Stockholm, Sweden');
     const { COMPANY_LEGAL_NAME: _omit, ...missing } = valid;
     expect(problems(missing)).toEqual(['COMPANY_LEGAL_NAME is missing']);
+    // A receipt tells buyers where to write.
+    const { COMPANY_CONTACT_EMAIL: _none, ...unreachable } = valid;
+    expect(problems(unreachable)).toEqual(['COMPANY_CONTACT_EMAIL is missing']);
+    expect(
+      problems({ ...valid, COMPANY_CONTACT_EMAIL: 'StreamerPay <hello@x.example>' })[0],
+    ).toMatch(/COMPANY_CONTACT_EMAIL is malformed/);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   creatorPagePath,
   disclosureLines,
   GAME_LICENCE_PATH,
+  WITHDRAWAL_PATH,
   type DisclosureLines,
 } from '@sp/domain';
 import { formatShare } from '@sp/emails';
@@ -28,7 +29,7 @@ export const LEGAL_PLACES = {
   buyer: { path: '/terms/buyer', title: 'Buyer Terms' },
   eula: { path: GAME_LICENCE_PATH, title: 'Game Licence' },
   'refund-policy': { path: '/refund-policy', title: 'Refund Policy' },
-  withdrawal: { path: '/terms/withdrawal', title: 'Withdrawal Wording' },
+  withdrawal: { path: WITHDRAWAL_PATH, title: 'Withdrawal Wording' },
   privacy: { path: '/privacy', title: 'Privacy Policy' },
   cookies: { path: '/cookies', title: 'Cookie and Device Notice' },
   disclosure: { path: '/disclosure', title: 'Disclosure guidelines' },

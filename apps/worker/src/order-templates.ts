@@ -1,0 +1,51 @@
+import { WITHDRAWAL_COUNTRIES } from '@sp/config';
+import { orderMail } from '@sp/db';
+import { LIBRARY_PATH } from '@sp/domain';
+import { ReceiptEmail, receiptSubject, renderEmail } from '@sp/emails';
+import { createElement } from 'react';
+
+import { RenderRefused, type MessageTemplate } from './messages';
+import { receiptWithdrawal, type WithdrawalText } from './withdrawal-text';
+
+/** What the emails about an order need besides the order itself. */
+export interface OrderMailSettings {
+  /** Where the games' pictures are (`ASSETS_ORIGIN`); null shows none. */
+  assetsOrigin: string | null;
+  withdrawal: WithdrawalText;
+}
+
+/**
+ * The receipt (plan 6.5, design 10.2): what the buyer paid, line by line as the order keeps it, and
+ * for a buyer in the EU or the UK what the law wants them to have in writing.
+ */
+export const receiptTemplate = ({
+  assetsOrigin,
+  withdrawal,
+}: OrderMailSettings): MessageTemplate => ({
+  kind: 'receipt',
+  render: async (message, { sql, company, origin }) => {
+    const order = await orderMail(sql, message.id);
+    if (!order) throw new RenderRefused('it is about no paid order');
+    const { priceCents, taxCents, totalCents } = order;
+    // Tax is added to the price or is inside it (O6). Lines that do not add up help nobody.
+    const taxIncluded = totalCents === priceCents && taxCents > 0n;
+    if (!taxIncluded && totalCents !== priceCents + taxCents) {
+      throw new RenderRefused(`order ${order.id} was not paid at its price with its tax`);
+    }
+    const email = createElement(ReceiptEmail, {
+      company,
+      origin,
+      order: {
+        ...order,
+        taxIncluded,
+        capsuleUrl: assetsOrigin && order.capsule ? `${assetsOrigin}/${order.capsule.file}` : null,
+      },
+      libraryUrl: `${origin}${LIBRARY_PATH}`,
+      withdrawal: receiptWithdrawal(withdrawal, origin, {
+        mayWithdraw: order.taxCountry !== null && WITHDRAWAL_COUNTRIES.has(order.taxCountry),
+        agreed: order.withdrawalConsentAt !== null,
+      }),
+    });
+    return { subject: receiptSubject(order), ...(await renderEmail(email)) };
+  },
+});

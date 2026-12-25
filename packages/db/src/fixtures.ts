@@ -160,3 +160,44 @@ export async function seedOrder(sql: postgres.Sql, wanted: OrderToSeed = {}): Pr
     };
   });
 }
+
+export interface SeededStreamer {
+  userId: string;
+  creatorId: string;
+  /** Their code, which is their handle in capitals. */
+  code: string;
+}
+
+/** A streamer who has agreed to the terms and has a code, come through `invitedBy`'s link if said. */
+export async function seedStreamer(
+  sql: postgres.Sql,
+  handle: string,
+  { invitedBy }: { invitedBy?: Pick<SeededStreamer, 'creatorId'> } = {},
+): Promise<SeededStreamer> {
+  const email = `${handle}@streamer.test`;
+  const code = handle.toUpperCase();
+  // The referral is only taken along with the account (plan 12.1).
+  return sql.begin(async (tx) => {
+    const [user] = await tx<{ id: string }[]>`
+      INSERT INTO users (email, email_normalized) VALUES (${email}, ${email}) RETURNING id
+    `;
+    const userId = user?.id ?? '';
+    const [creator] = await tx<{ id: string }[]>`
+      INSERT INTO creators (user_id, handle) VALUES (${userId}, ${handle}) RETURNING id
+    `;
+    const creatorId = creator?.id ?? '';
+    if (invitedBy) {
+      await tx`
+        INSERT INTO referrals (referred_creator_id, referrer_creator_id, captured_via)
+        VALUES (${creatorId}, ${invitedBy.creatorId}, 'invite_link')
+      `;
+    }
+    await tx`
+      INSERT INTO terms_acceptances (user_id, document, version) VALUES (${userId}, 'creator', '1.0')
+    `;
+    await tx`
+      INSERT INTO creator_codes (creator_id, code, is_primary) VALUES (${creatorId}, ${code}, true)
+    `;
+    return { userId, creatorId, code };
+  });
+}

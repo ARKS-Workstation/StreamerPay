@@ -318,10 +318,18 @@ workers:
       - key: STRIPE_SECRET_KEY
         type: SECRET
         scope: RUN_TIME
+      # The game's picture in a receipt: the web app's value, set with the bucket.
+      - key: ASSETS_ORIGIN
+        type: SECRET
+        scope: RUN_TIME
       - key: COMPANY_LEGAL_NAME
         type: SECRET
         scope: RUN_TIME
       - key: COMPANY_POSTAL_ADDRESS
+        type: SECRET
+        scope: RUN_TIME
+      # Receipts say where a buyer can write (plan 6.1): the same address as the web app's.
+      - key: COMPANY_CONTACT_EMAIL
         type: SECRET
         scope: RUN_TIME
       - key: EMAIL_FROM_TRANSACTIONAL

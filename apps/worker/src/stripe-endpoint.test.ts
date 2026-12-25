@@ -93,6 +93,8 @@ describe('our webhook endpoint at Stripe (plan 3.8)', () => {
       stripeJobs({
         env: loadEnvironment(stripeEnvironmentSchema, { APP_ENV: 'test', ...env }),
         origin,
+        sql: db.sql,
+        queue: { send: () => Promise.resolve(null) },
         alerter,
         log: createLogger({ level: 'silent' }),
       }).map(({ name, cron }) => [name, cron]);

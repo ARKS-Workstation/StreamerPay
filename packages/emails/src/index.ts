@@ -85,3 +85,12 @@ export {
 } from './notices';
 export { NoticeEmail, type NoticeEmailProps } from './templates/notice';
 export { newAddressConfirmation } from './new-address';
+export {
+  ReceiptEmail,
+  receiptSubject,
+  type PrintedLine,
+  type PrintedSection,
+  type ReceiptEmailProps,
+  type ReceiptOrder,
+  type ReceiptWithdrawal,
+} from './templates/receipt';

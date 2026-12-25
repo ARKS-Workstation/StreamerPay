@@ -3,6 +3,7 @@ import {
   EMAIL_CHANGE_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
+  RECEIPT_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
 } from '@sp/db';
@@ -13,9 +14,10 @@ import { answerTemplate } from './answer-template';
 import { sequenceTemplate, signInReplyTemplate } from './lead-templates';
 import type { MessageTemplates } from './messages';
 import { notifyConfirmTemplate } from './notify-templates';
+import { receiptTemplate, type OrderMailSettings } from './order-templates';
 
 /**
- * Every template the send job renders, by `messages.template_id` (plan 4.1). Each message joins
+ * The templates the send job renders, by `messages.template_id` (plan 4.1). Each message joins
  * with the task that sends it: E1 and E2 with the sequence (M1a.18), the sign-in reply with the
  * reply job (M1b.6), a founder's answers with the answer bank (M1b.7), notices about our terms and
  * a creator's account, and the link to a new address of theirs, with the message gate (M1b.32), the
@@ -32,6 +34,12 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
   [NOTICE_TEMPLATE_ID]: noticeTemplate,
   [EMAIL_CHANGE_TEMPLATE_ID]: emailChangeTemplate,
 };
+
+/** All of them: the ones above, and those that also need a setting of the worker's. */
+export const messageTemplates = (orders: OrderMailSettings): MessageTemplates => ({
+  ...MESSAGE_TEMPLATES,
+  [RECEIPT_TEMPLATE]: receiptTemplate(orders),
+});
 
 /**
  * Checks a template set at start-up: every ID in the form `messages.template_id` allows, and every

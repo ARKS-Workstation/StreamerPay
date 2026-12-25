@@ -174,6 +174,8 @@ export type SiteCompanyEnvironment = z.infer<typeof siteCompanyEnvironmentSchema
 export const emailEnvironmentSchema = companyEnvironmentSchemaShape()
   .extend({
     APP_ENV: z.enum(['development', 'test', 'staging', 'production']).optional(),
+    /** Receipts print it: a buyer who may withdraw can do so by writing there (plan 6.1). */
+    COMPANY_CONTACT_EMAIL: z.email(),
     EMAIL_FROM_TRANSACTIONAL: mailbox,
     EMAIL_FROM_LEAD: mailbox,
     /** Unset only where mail goes to the in-memory transport (development and tests). */

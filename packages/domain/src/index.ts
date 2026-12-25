@@ -166,11 +166,13 @@ export {
   gameSlugOf,
   invitePath,
   JOIN_PATH,
+  LIBRARY_PATH,
   readCreatorHandle,
   readGameSlug,
   REF_PARAM,
   storeLinks,
   TAG_PARAM,
+  WITHDRAWAL_PATH,
   type CodeLink,
   type StoreLinks,
 } from './game-links';

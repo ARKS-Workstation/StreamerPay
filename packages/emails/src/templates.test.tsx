@@ -2,7 +2,15 @@ import { CONFIRM_LINK_SECONDS, SIGN_IN_CODE_SECONDS } from '@sp/config';
 import { emailColors } from '@sp/ui/tokens.email';
 import { describe, expect, it } from 'vitest';
 
-import { AnswerEmail, CodeEmail, ConfirmEmail, NoteEmail, renderEmail } from './index';
+import {
+  AnswerEmail,
+  CodeEmail,
+  ConfirmEmail,
+  NoteEmail,
+  ReceiptEmail,
+  renderEmail,
+  type ReceiptOrder,
+} from './index';
 import { emailSamples, SAMPLE_COMPANY, SAMPLE_ORIGIN } from './samples';
 
 /** Every colour the tokens allow in email, either theme (design 10.1, 12.1). */
@@ -65,7 +73,18 @@ describe('email templates (design 10)', () => {
 
   it('needs no image and carries no tracking pixel, script or outside resource', async () => {
     for (const { name, html, text } of await rendered) {
-      expect({ name, img: /<img\b/i.test(html) }).toEqual({ name, img: false });
+      // A game's picture in its receipt is the only one: ours, large enough to see, and said in words.
+      const pictures = html.match(/<img\b[^>]*>/gi) ?? [];
+      expect({ name, pictures: pictures.length }).toEqual({
+        name,
+        pictures: name === 'receipt' ? 1 : 0,
+      });
+      for (const picture of pictures) {
+        expect(picture).toMatch(new RegExp(`src="${SAMPLE_ORIGIN}/`));
+        expect(picture).toMatch(/alt="[^"]+"/);
+        expect(picture).toMatch(/width="96"/);
+        expect(picture).toMatch(/height="128"/);
+      }
       expect({ name, script: /<script\b/i.test(html) }).toEqual({ name, script: false });
       // The only things a client fetches are our own font files.
       const fetched = [...html.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1] ?? '');
@@ -264,5 +283,85 @@ describe('Confirm (design 10.2)', () => {
     );
     expect(html).toMatch(/JetBrains Mono[^"]*">•••• 4821</);
     expect(text).toContain('New account: •••• 4821');
+  });
+});
+
+describe('Receipt (design 10.2, Buyer Terms 7.5)', () => {
+  const order: ReceiptOrder = {
+    id: '0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35',
+    game: 'Horror',
+    capsuleUrl: null,
+    paidAt: new Date('2027-12-31T23:59:30Z'),
+    listPriceCents: 2999n,
+    code: { code: 'MAYA', discountCents: 300n },
+    taxCents: 0n,
+    taxIncluded: false,
+    totalCents: 2699n,
+  };
+  const receipt = (over: Partial<ReceiptOrder> = {}) =>
+    renderEmail(
+      <ReceiptEmail
+        company={SAMPLE_COMPANY}
+        order={{ ...order, ...over }}
+        libraryUrl={`${SAMPLE_ORIGIN}/library`}
+        withdrawal={null}
+      />,
+    );
+
+  it('says what was bought, what it cost line by line, when, and the order it is about', async () => {
+    const { html, text } = await receipt();
+    expect(text).toContain(
+      [
+        'Game         Horror',
+        'List price   $29.99',
+        'Code MAYA    −$3.00',
+        'Tax          $0.00',
+        'Total        $26.99',
+      ].join('\n'),
+    );
+    expect(text).toContain('Paid on Dec 31, 2027, 23:59 UTC');
+    expect(text).toContain(`Order ID\n${order.id}\n`);
+    expect(text).toContain(`Go to your library ${SAMPLE_ORIGIN}/library`);
+    expect(text).not.toMatch(/unsubscribe|withdraw/i);
+    expect(html.match(/class="sp-button"/g)).toHaveLength(1);
+    // Each figure in mono, on the right.
+    for (const figure of ['Horror', '$29.99', '−$3.00', '$0.00', '$26.99']) {
+      const cells = html.match(/<td[^>]*>[^<]*<\/td>/g) ?? [];
+      const cell = cells.find((one) => one.endsWith(`>${figure}</td>`)) ?? '';
+      expect({ figure, mono: cell.includes('JetBrains Mono') }).toEqual({ figure, mono: true });
+      expect({ figure, right: cell.includes('text-align:right') }).toEqual({ figure, right: true });
+    }
+  });
+
+  it('shows tax that is in the price below the total, so that the lines above still add up', async () => {
+    const { text } = await receipt({
+      code: null,
+      taxIncluded: true,
+      taxCents: 600n,
+      totalCents: 2999n,
+    });
+    expect(text).toContain(
+      [
+        'Game            Horror',
+        'List price      $29.99',
+        'Total           $29.99',
+        'Tax, included   $6.00',
+      ].join('\n'),
+    );
+  });
+
+  it('prints what the law wants a buyer who may withdraw to have, number by number', async () => {
+    const { html, text } = (await rendered).find((e) => e.name === 'receipt-withdrawal') ?? {
+      html: '',
+      text: '',
+    };
+    expect(text).toContain('4.1 When you placed this Order, you ticked a box at checkout.');
+    expect(text).toMatch(/5\. INFORMATION ABOUT YOUR RIGHT TO WITHDRAW\s+5\.3 You can/);
+    expect(text).toContain('(a) open your library, find the Game and press "Request refund";');
+    expect(text).toContain(
+      `version 1.0 of our Withdrawal Wording ${SAMPLE_ORIGIN}/terms/withdrawal`,
+    );
+    // After the button: a receipt is about the purchase first.
+    expect(html.indexOf('ticked a box')).toBeGreaterThan(html.indexOf('class="sp-button"'));
   });
 });

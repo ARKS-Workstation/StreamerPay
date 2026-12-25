@@ -25,6 +25,12 @@ export const REF_PARAM = 'ref';
 /** `creators.handle`, as the database checks it. */
 const HANDLE = /^[a-z0-9_]{3,20}$/;
 
+/** Where a buyer finds the games they have (plan 6.5): their receipt leads there. */
+export const LIBRARY_PATH = '/library';
+
+/** What we tell buyers in the EU and the UK about their right to withdraw: receipts link to it. */
+export const WITHDRAWAL_PATH = '/terms/withdrawal';
+
 /** A game's page; with a streamer's code, the link that applies it (T10). */
 export function gamePath(slug: string, link?: CodeLink): string {
   const path = `/games/${slug}`;

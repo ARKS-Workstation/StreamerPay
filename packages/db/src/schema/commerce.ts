@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
@@ -175,6 +176,8 @@ export const orders = pgTable('orders', {
   snapshot: jsonb('snapshot').notNull(),
   /** How often Stripe's news were applied to it (0110). */
   syncSeq: integer('sync_seq').notNull().default(0),
+  /** The order that was paid first, on one that was paid beside it: its money goes back (0111). */
+  duplicateOf: uuid('duplicate_of').references((): AnyPgColumn => orders.id),
   createdAt: at('created_at').notNull().defaultNow(),
   paidAt: at('paid_at'),
   updatedAt: at('updated_at').notNull().defaultNow(),

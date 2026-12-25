@@ -1,4 +1,5 @@
 import {
+  assetsEnvironmentSchema,
   backupEnvironmentSchema,
   baseEnvironmentSchema,
   buildsEnvironmentSchema,
@@ -53,10 +54,11 @@ import { resendEventJob } from './resend';
 import { retentionJob } from './retention';
 import { sequenceTickJob } from './sequence';
 import { stripeJobs } from './stripe';
-import { checkTemplates, MESSAGE_TEMPLATES } from './templates';
+import { checkTemplates, messageTemplates } from './templates';
 import { twitchJobs } from './twitch';
 import { variantHarmJob } from './variants';
 import { watchdogJob } from './watchdog';
+import { withdrawalText } from './withdrawal-text';
 import { youTubeJobs } from './youtube';
 
 /**
@@ -112,7 +114,11 @@ const alerter = createAlerter(
 
 // Unsubscribe links in commercial mail are sealed with the sealing key (plan 3.7).
 const keyrings = loadKeyrings();
-checkTemplates(MESSAGE_TEMPLATES);
+const templates = messageTemplates({
+  assetsOrigin: loadEnvironment(assetsEnvironmentSchema).ASSETS_ORIGIN ?? null,
+  withdrawal: withdrawalText({ ...company, contactEmail: emailEnv.COMPANY_CONTACT_EMAIL }),
+});
+checkTemplates(templates);
 
 boss.on('error', (error) => {
   log.error({ err: error }, 'queue error');
@@ -125,7 +131,7 @@ const origin = publicOrigin(backupEnv);
 const sendJob = messageSendJob({
   sql,
   mailer,
-  templates: MESSAGE_TEMPLATES,
+  templates,
   company,
   origin,
   ourHosts: ourHosts(backupEnv),
@@ -181,7 +187,10 @@ await registerJobs(
       ...{ env: youTubeEnv, origin, sql, boss, alerter, log },
       ourHosts: ourHosts(backupEnv),
     }),
-    ...stripeJobs({ env: stripeEnv, origin, alerter, log }),
+    ...stripeJobs({
+      ...{ env: stripeEnv, origin, sql, alerter, log },
+      queue: transactionalQueue(boss, [sendJob]),
+    }),
     // Before the jobs that queue it.
     draftJob,
     replyClassifyJob({ ...replyDeps, claude }),

@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { bytea } from './columns';
+import { orders } from './commerce';
 import { founderQueueItems, notifySignups } from './monitoring';
 import { creators, users } from './people';
 
@@ -158,6 +159,8 @@ export const messages = pgTable('messages', {
   notifySignupId: uuid('notify_signup_id').references(() => notifySignups.id, {
     onDelete: 'cascade',
   }),
+  /** 0111: the order it is about; it goes to its buyer. */
+  orderId: uuid('order_id').references(() => orders.id),
   kind: text('kind', { enum: MESSAGE_KINDS }).notNull(),
   sequenceStep: smallint('sequence_step'),
   templateId: text('template_id').notNull(),

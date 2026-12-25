@@ -14,6 +14,7 @@ import { FounderDigestEmail } from './templates/digest';
 import { LeadNote } from './templates/lead-note';
 import { NoteEmail } from './templates/note';
 import { NoticeEmail } from './templates/notice';
+import { ReceiptEmail, type ReceiptOrder, type ReceiptWithdrawal } from './templates/receipt';
 
 /**
  * One example of each template use, for the snapshot tests and the development previews
@@ -95,6 +96,60 @@ function noticeSample(notice: Notice<string>, origin: string): ReactElement {
     />
   );
 }
+
+/** An order with a streamer's code, as the game's price and the terms make it (plan 5.4). */
+const sampleOrder = (origin: string): ReceiptOrder => ({
+  id: '0193f1c2-7a41-7c3e-9d52-4b8e6f0a1c35',
+  game: 'Horror',
+  // Any picture of ours: a game's own is in the `assets` bucket.
+  capsuleUrl: `${origin}/apple-icon.png`,
+  paidAt: new Date('2027-03-04T09:12:00Z'),
+  listPriceCents: 2999n,
+  code: { code: 'MAYA', discountCents: 300n },
+  taxCents: 216n,
+  taxIncluded: false,
+  totalCents: 2915n,
+});
+
+/** The words of `content/legal/withdrawal.md`, cut short; the worker prints the real ones. */
+const sampleWithdrawal = (origin: string): ReceiptWithdrawal => ({
+  version: '1.0',
+  url: `${origin}/terms/withdrawal`,
+  confirmation: [
+    {
+      mark: '4.1',
+      text: 'When you placed this Order, you ticked a box at checkout.',
+      point: false,
+    },
+  ],
+  sections: [
+    {
+      number: '5',
+      title: 'Information about your right to withdraw',
+      lines: [
+        {
+          mark: '5.3',
+          text: 'You can do this in any of these ways:',
+          point: false,
+        },
+        {
+          mark: '(a)',
+          text: 'open your library, find the Game and press "Request refund";',
+          point: true,
+        },
+        { mark: '(b)', text: 'send an email to hello@streamerpay.example.', point: true },
+      ],
+    },
+    {
+      number: '7',
+      title: 'The withdrawal form',
+      lines: [
+        { mark: '7.2', text: 'I give notice that I withdraw from my contract:', point: false },
+        { mark: '(a)', text: 'Name of the Game: ....................', point: true },
+      ],
+    },
+  ],
+});
 
 /** The samples, with links and font files on `origin` (the previews pass the dev server's). */
 export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
@@ -281,6 +336,52 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
           origin: SAMPLE_ORIGIN,
         }),
         origin,
+      ),
+    },
+    {
+      name: 'receipt',
+      description: 'Receipt: a purchase with a streamer’s code, with the game’s picture.',
+      element: (
+        <ReceiptEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          order={sampleOrder(origin)}
+          libraryUrl={`${origin}/library`}
+          withdrawal={null}
+        />
+      ),
+    },
+    {
+      name: 'receipt-tax-included',
+      description: 'Receipt: without a code, where the price has the tax in it.',
+      element: (
+        <ReceiptEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          order={{
+            ...sampleOrder(origin),
+            capsuleUrl: null,
+            code: null,
+            taxCents: 600n,
+            taxIncluded: true,
+            totalCents: 2999n,
+          }}
+          libraryUrl={`${origin}/library`}
+          withdrawal={null}
+        />
+      ),
+    },
+    {
+      name: 'receipt-withdrawal',
+      description: 'Receipt: for a buyer in the EU or the UK, who may withdraw.',
+      element: (
+        <ReceiptEmail
+          company={SAMPLE_COMPANY}
+          origin={origin}
+          order={{ ...sampleOrder(origin), capsuleUrl: null, taxCents: 675n, totalCents: 3374n }}
+          libraryUrl={`${origin}/library`}
+          withdrawal={sampleWithdrawal(origin)}
+        />
       ),
     },
     {

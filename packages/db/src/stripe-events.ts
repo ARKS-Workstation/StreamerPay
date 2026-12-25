@@ -35,3 +35,47 @@ export async function storeStripeEvent(
   `;
   return stored.count === 1;
 }
+
+export interface PendingStripeEvent {
+  eventId: string;
+  type: string;
+  payload: unknown;
+}
+
+/** A stored event nobody has handled yet; null when it has been, or is not there. */
+export async function pendingStripeEvent(
+  sql: postgres.Sql,
+  eventId: string,
+): Promise<PendingStripeEvent | null> {
+  const [event] = await sql<PendingStripeEvent[]>`
+    SELECT event_id AS "eventId", type, payload FROM stripe_events
+    WHERE event_id = ${eventId} AND processed_at IS NULL
+  `;
+  return event ?? null;
+}
+
+/** The oldest events that came before `before` and that nobody has handled. */
+export async function overdueStripeEvents(
+  sql: postgres.Sql,
+  before: Date,
+  limit: number,
+): Promise<string[]> {
+  const events = await sql<{ eventId: string }[]>`
+    SELECT event_id AS "eventId" FROM stripe_events
+    WHERE processed_at IS NULL AND received_at < ${before}
+    ORDER BY received_at LIMIT ${limit}
+  `;
+  return events.map(({ eventId }) => eventId);
+}
+
+/** Marks an event handled. What it said stays: it is evidence, for as long as it is kept. */
+export async function finishStripeEvent(
+  sql: postgres.Sql,
+  eventId: string,
+  now: Date,
+): Promise<void> {
+  await sql`
+    UPDATE stripe_events SET processed_at = ${now}
+    WHERE event_id = ${eventId} AND processed_at IS NULL
+  `;
+}

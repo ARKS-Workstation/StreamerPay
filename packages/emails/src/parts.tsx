@@ -1,4 +1,4 @@
-import { Button, Heading, Link, Section, Text } from '@react-email/components';
+import { Button, Heading, Hr, Img, Link, Section, Text } from '@react-email/components';
 import type { ReactNode } from 'react';
 
 import { cls, light, MONO, SANS, type } from './styles';
@@ -130,5 +130,135 @@ export function Details({ rows }: { rows: readonly { label: string; value: strin
         </Text>
       ))}
     </Section>
+  );
+}
+
+/** A smaller heading inside an email, over a part that not everybody reads. */
+export function Subtitle({ children }: { children: ReactNode }) {
+  return (
+    <Heading
+      as="h2"
+      className={cls.text}
+      style={{
+        ...type.body,
+        margin: '24px 0 8px',
+        color: light.text,
+        fontFamily: SANS,
+        fontWeight: 600,
+      }}
+    >
+      {children}
+    </Heading>
+  );
+}
+
+/** Small print, 14/20 in text-2; `indent` sets it in, as the points of a list. */
+export function SmallPrint({
+  children,
+  indent = false,
+}: {
+  children: ReactNode;
+  indent?: boolean;
+}) {
+  return (
+    <Text
+      className={cls.text2}
+      style={{
+        ...type.small,
+        margin: '0 0 8px',
+        ...(indent ? { paddingLeft: '16px' } : {}),
+        color: light['text-2'],
+        fontFamily: SANS,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** A line across the card, between what an email is about and what else belongs to it. */
+export function Rule() {
+  return (
+    <Hr
+      className={cls.rule}
+      style={{ margin: '24px 0', border: 'none', borderTop: `1px solid ${light.border}` }}
+    />
+  );
+}
+
+export interface FigureRow {
+  label: string;
+  value: string;
+  /** The line that the others add up to. */
+  total?: boolean;
+}
+
+/**
+ * What something cost, line by line (design 10.2 Receipt): labels on the left, figures in mono on
+ * the right. The plain-text part shows it as a table too.
+ */
+export function Figures({ rows }: { rows: readonly FigureRow[] }) {
+  return (
+    <table
+      role="presentation"
+      width="100%"
+      cellPadding={0}
+      cellSpacing={0}
+      border={0}
+      data-text-format="dataTable"
+      style={{ width: '100%', margin: '0 0 16px', borderCollapse: 'collapse' }}
+    >
+      <tbody>
+        {rows.map(({ label, value, total = false }) => {
+          const cell = {
+            ...type.body,
+            padding: '8px 0',
+            borderTop: `1px solid ${light.border}`,
+            verticalAlign: 'top',
+          } as const;
+          return (
+            <tr key={label}>
+              <td
+                className={`${total ? cls.text : cls.text2} ${cls.rule}`}
+                style={{
+                  ...cell,
+                  paddingRight: '16px',
+                  color: total ? light.text : light['text-2'],
+                  fontFamily: SANS,
+                  fontWeight: total ? 600 : 400,
+                }}
+              >
+                {label}
+              </td>
+              <td
+                className={`${cls.text} ${cls.rule}`}
+                style={{
+                  ...cell,
+                  color: light.text,
+                  fontFamily: MONO,
+                  fontWeight: 500,
+                  textAlign: 'right',
+                }}
+              >
+                {value}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** A game's store picture (3:4), small. The words around it say what it shows (design 10.1). */
+export function Capsule({ src, game }: { src: string; game: string }) {
+  return (
+    <Img
+      src={src}
+      alt={game}
+      width={96}
+      height={128}
+      style={{ margin: '0 0 16px', borderRadius: '8px', objectFit: 'cover' }}
+    />
   );
 }
