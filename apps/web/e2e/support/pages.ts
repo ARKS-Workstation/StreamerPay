@@ -41,6 +41,7 @@ import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
 import { REPLIES_READ } from './replies-read';
 import { OUR_SITE } from './server-env';
 import type { UnsubscribeAddress } from './state';
+import { supportBuyer, writeToSupport } from './support';
 
 /**
  * Every page built so far, in each state that looks different, and how to open it. Both the
@@ -91,9 +92,10 @@ export interface PageState {
   only?: string;
   /**
    * With items in the founder queue; `item` opens the refund review among them, `reply` a reply for
-   * a founder alone, `answer` a question with Claude's draft of an answer.
+   * a founder alone, `answer` a question with Claude's draft of an answer, `support` a buyer whose
+   * game does not work.
    */
-  queue?: 'list' | 'item' | 'reply' | 'answer';
+  queue?: 'list' | 'item' | 'reply' | 'answer' | 'support';
   /** While there are weeks and months for the console's metrics to count. */
   metrics?: boolean;
   /** Shown by a script, from this width: there before the image is taken. */
@@ -114,6 +116,8 @@ export interface PageState {
   until?: string;
   /** Signed in as somebody who has an account and nothing else. */
   buyer?: boolean;
+  /** Signed in as somebody who bought the horror game and may write to support. */
+  asks?: boolean;
   /** Signing in with a code from an email, taken as far as this step. */
   emailSignIn?: EmailSignInStep;
 }
@@ -334,6 +338,9 @@ export const PAGES: readonly PageState[] = [
   { name: 'help-nothing-found', path: '/help?q=xyzzy', firstScreen: true },
   { name: 'help-refunds', path: '/help/refunds', ready: SECTION_LIST },
   { name: 'help-requirements', path: '/help/system-requirements', ready: SECTION_LIST },
+  { name: 'contact-sign-in', path: '/help/contact/not-working' },
+  { name: 'contact-form', path: '/help/contact/not-working', asks: true },
+  { name: 'contact-sent', path: '/help/contact?sent=K7Q2MD', asks: true },
   { name: 'about', path: '/about' },
   { name: 'contact', path: '/contact' },
   { name: 'public', path: '/dev/public' },
@@ -348,6 +355,7 @@ export const PAGES: readonly PageState[] = [
   { name: 'console-queue-item', path: '/console/queue/', founder: true, queue: 'item' },
   { name: 'console-queue-reply', path: '/console/queue/', founder: true, queue: 'reply' },
   { name: 'console-queue-answer', path: '/console/queue/', founder: true, queue: 'answer' },
+  { name: 'console-queue-support', path: '/console/queue/', founder: true, queue: 'support' },
   { name: 'console-account', path: '/console/account', founder: true, mask: 'td' },
   { name: 'console-switches', path: '/console/switches', founder: true, mask: '[data-changed]' },
   { name: 'console-games', path: '/console/games', founder: true },
@@ -764,6 +772,16 @@ async function readOldReplies(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: /^Import 2 links/ })).toBeVisible();
 }
 
+/** The support message of the pictures: the day a founder looks is the day it was written. */
+async function supportItem(): Promise<string> {
+  const text =
+    'It stops at the loading screen, every time I start it. The sound goes on.\n\nWindows 11, GeForce GTX 1060, 16 GB. I tried it on two computers.';
+  const { itemId } = await writeToSupport(await supportBuyer(ASKER), text, {
+    ...{ withDetails: true, reference: 'K7Q2MD', now: new Date('2025-09-06T09:00:00Z') },
+  });
+  return itemId;
+}
+
 /** Puts four items in the founder queue, opened on a fixed day; returns the three that are opened. */
 async function fillQueue(): Promise<Record<'item' | 'reply' | 'answer', string>> {
   const now = new Date('2026-11-02T09:00:00Z');
@@ -865,6 +883,8 @@ const checkers = new Map<ChannelCheckStep, string>();
 const players = { free: '', full: '' };
 /** Who buys something in the pictures. */
 const BUYER = 'maya.buys@example.com';
+/** Who writes to support in them. */
+const ASKER = 'maya.asks@example.com';
 let buyerId = '';
 const creators = new Map<Agreed | 'referred', string>();
 const notifyLinks = new Map<NotifyLinkState, string>();
@@ -1014,8 +1034,11 @@ async function openInState(
           userId: players[state.activate === 'devices' ? 'full' : 'free'],
           method: 'google' as const,
         }
-      : state.buyer
-        ? { userId: buyerId, method: 'email_code' as const }
+      : state.buyer || state.asks
+        ? {
+            userId: state.asks ? (await supportBuyer(ASKER)).userId : buyerId,
+            method: 'email_code' as const,
+          }
         : { userId: state.creator && creators.get(state.creator), method: 'twitch' as const };
   const context = state.founder
     ? await asFounder(browser, { ...options, cookies })
@@ -1044,8 +1067,13 @@ async function openInState(
   const token = state.invite ? inviteToken : null;
   const query = state.unsubscribe ? `?t=${e2eState().unsubscribeTokens[state.unsubscribe]}` : '';
   const variant = state.variantStep ? (variantIds.get(state.variantStep) ?? '') : '';
-  const items = state.queue ? await fillQueue() : null;
-  const item = items && state.queue && state.queue !== 'list' ? items[state.queue] : '';
+  const items = state.queue && state.queue !== 'support' ? await fillQueue() : null;
+  const item =
+    state.queue === 'support'
+      ? await supportItem()
+      : items && state.queue && state.queue !== 'list'
+        ? items[state.queue]
+        : '';
   if (state.after) await page.goto(state.after);
   const address = `${state.path}${variant}${item}${state.lead ? leadId : ''}${state.person ? personId : ''}`;
   const open = () =>
