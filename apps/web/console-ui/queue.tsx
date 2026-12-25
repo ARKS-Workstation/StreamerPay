@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, EmptyState, SelectField, StatusChip } from '@sp/ui/components';
+import { Button, EmptyState, SelectField, StatusChip, useShortcutKey } from '@sp/ui/components';
 import { CircleCheck, Inbox, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -151,6 +151,7 @@ export function QueueList({
               className={styles.row}
               aria-current={row.id === picked ? 'page' : undefined}
               data-shown={row.id === shown || undefined}
+              data-list-row=""
               // What strangers wrote is loaded when a founder opens it, not before.
               prefetch={false}
               onClick={() => {
@@ -175,6 +176,15 @@ export function QueueList({
         ))}
       </ul>
     </nav>
+  );
+}
+
+/** Back to the list, whose place an open item takes on a small screen. Esc does it too (8.2). */
+export function BackToList() {
+  return (
+    <Link href="/console/queue" className="sp-tap" aria-keyshortcuts={useShortcutKey('Escape')}>
+      All items
+    </Link>
   );
 }
 

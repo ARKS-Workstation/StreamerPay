@@ -29,7 +29,7 @@ import { usePathname } from 'next/navigation';
 import styles from './chrome.module.css';
 import { isCurrent, type NavIcon, type NavItem } from './nav';
 
-const ICONS: Record<NavIcon, LucideIcon> = {
+export const NAV_ICONS: Record<NavIcon, LucideIcon> = {
   home: House,
   money: Banknote,
   content: MonitorPlay,
@@ -85,7 +85,7 @@ export function NavList({
         const content = (
           <>
             {item.icon ? (
-              <Icon icon={ICONS[item.icon]} size={variant === 'tabs' ? 20 : 16} />
+              <Icon icon={NAV_ICONS[item.icon]} size={variant === 'tabs' ? 20 : 16} />
             ) : null}
             <span className={TEXT[variant]}>{item.label}</span>
             {variant === 'sidebar' && item.goKey ? (
