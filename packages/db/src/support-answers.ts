@@ -96,9 +96,8 @@ function messageSection({ author, words, at: when, senderCheck, signature }: Sup
 
 /** What a founder reads about a conversation, as they open it: it is never copied into the queue. */
 export async function supportEvidence(
-  { sql, sealing, crashLogs = null }: DetailSources,
+  { sql, sealing, crashLogs = null, now = new Date() }: DetailSources,
   threadId: string,
-  now: Date = new Date(),
 ): Promise<EvidenceSection[]> {
   const thread = await getSupportThread(sql, threadId);
   if (!thread) return [GONE];

@@ -339,7 +339,9 @@ describe('closing an account because its owner asks (M1b.44)', () => {
         ...{ provider: 'resend', event_id: 'ev-1', type: 'email.delivered', processed_at: NOW },
         payload: { data: { to: [email] } },
       });
-      await insert('support_threads', { buyer_user_id: userId });
+      await insert('support_threads', {
+        ...{ buyer_user_id: userId, reference: 'K7Q2MD', topic: 'other', began: 'form' },
+      });
       // They turned our emails off once: that is a promise of its own, and it outlives them.
       await unsubscribeAddress(app, email, { source: 'one_click', now: NOW });
 
@@ -583,8 +585,8 @@ describe('closing an account because its owner asks (M1b.44)', () => {
       });
       const { installId } = await played(buyer, bought);
       await insert('support_threads', {
-        buyer_user_id: buyer,
-        order_id: f.orderId,
+        ...{ buyer_user_id: buyer, order_id: f.orderId, reference: 'K7Q2MF' },
+        ...{ topic: 'refunds', began: 'form' },
       });
       await db.sql`UPDATE orders SET status = 'disputed' WHERE id = ${f.orderId}`;
       expect(await closingChoice(app, buyer, NOW)).toEqual({

@@ -78,6 +78,8 @@ export interface DetailSources {
   sealing: Keyring;
   /** Reads the logs that games send after a crash; null where there is no key for them. */
   crashLogs?: CrashLogReader | null;
+  /** When the founder looks; now unless said. */
+  now?: Date;
 }
 
 /** An email that a founder writes to the person an item is about, as it goes out. */

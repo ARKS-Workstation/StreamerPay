@@ -32,6 +32,8 @@ export const forgetSignupNetworks = forget('forget_signup_networks');
 export const forgetLeads = forget('forget_leads');
 /** What people wrote to us, with our drafts and answers. */
 export const forgetReplies = forget('forget_replies');
+/** Conversations with buyers whose last message is long ago, with the emails of our answers. */
+export const forgetSupport = forget('forget_support');
 /** Bounces and complaints about emails that we have no other record of. */
 export const forgetEmailNotices = forget('forget_email_notices');
 /** What the founders decided about the cases in their queue. */

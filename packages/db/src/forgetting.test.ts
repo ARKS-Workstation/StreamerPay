@@ -102,10 +102,10 @@ describe('forgetting what was kept long enough', () => {
     const held = Object.entries(RETENTION_DAYS).filter(([name]) =>
       [
         ...['sightings', 'unconfirmedSignups', 'launchSignups', 'signupNetworks', 'leads'],
-        ...['replies', 'notices', 'queueItems', 'closedCounts'],
+        ...['replies', 'notices', 'queueItems', 'closedCounts', 'support'],
       ].includes(name),
     );
-    expect(held).toHaveLength(9);
+    expect(held).toHaveLength(10);
     for (const [name, days] of held) {
       const [row] = await db.sql`SELECT retention_days(${name}) AS days`;
       expect([name, row?.days]).toEqual([name, days]);

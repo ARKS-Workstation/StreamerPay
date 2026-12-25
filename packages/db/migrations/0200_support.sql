@@ -128,3 +128,91 @@ CREATE CONSTRAINT TRIGGER messages_support_by_founder
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.support_message_id IS NOT NULL)
   EXECUTE FUNCTION messages_support_by_founder();
+--> statement-breakpoint
+
+-- An email from the address itself lets our mail through to it again (0067), and one that went into a
+-- conversation is as good as any other.
+CREATE OR REPLACE FUNCTION suppressions_lifted_on_record() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF current_setting('is_superuser') = 'on' THEN
+    RETURN OLD;
+  END IF;
+  IF OLD.reason = 'unsubscribe' OR NOT EXISTS (
+      SELECT 1 FROM audit_log a
+      WHERE a.entity = 'suppression:' || OLD.id::text AND a.action = 'email.unblock'
+        AND CASE WHEN a.actor LIKE 'founder:%' THEN a.reason IS NOT NULL
+          ELSE OLD.reason <> 'manual' AND (EXISTS (
+            SELECT 1 FROM inbound_replies r
+            WHERE r.id::text = a.after ->> 'reply' AND r.sender_check = 'pass'
+              AND translate(split_part(split_part(r.sender, '@', 1), '+', 1), '.', '')
+                = translate(split_part(OLD.email_normalized, '@', 1), '.', '')
+              AND CASE split_part(r.sender, '@', 2) WHEN 'googlemail.com' THEN 'gmail.com'
+                  ELSE split_part(r.sender, '@', 2) END
+                = split_part(OLD.email_normalized, '@', 2)
+          ) OR EXISTS (
+            -- Only the account's own address gets an email into its conversation.
+            SELECT 1 FROM support_messages s
+            JOIN support_threads t ON t.id = s.thread_id JOIN users u ON u.id = t.buyer_user_id
+            WHERE s.id::text = a.after ->> 'support_message' AND s.sender_check = 'pass'
+              AND u.email_normalized = OLD.email_normalized
+          )) END
+  ) THEN
+    RAISE EXCEPTION 'a block is lifted only on record, and an unsubscribe never' USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN OLD;
+END
+$$;
+--> statement-breakpoint
+
+-- A conversation goes 24 months after its last message (Privacy Policy 8.6), with the emails our
+-- answers went out in. As in 0101: by a function that refuses what is younger, whoever asks.
+CREATE OR REPLACE FUNCTION retention_days(p_what text) RETURNS integer
+LANGUAGE sql IMMUTABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT CASE p_what
+    WHEN 'sightings' THEN 90
+    WHEN 'unconfirmedSignups' THEN 30
+    WHEN 'launchSignups' THEN 90
+    WHEN 'signupNetworks' THEN 90
+    WHEN 'leads' THEN 365
+    WHEN 'replies' THEN 365
+    WHEN 'notices' THEN 90
+    WHEN 'queueItems' THEN 730
+    WHEN 'closedCounts' THEN 730
+    WHEN 'support' THEN 730
+  END
+$$;
+--> statement-breakpoint
+CREATE INDEX support_threads_updated ON support_threads (updated_at);
+--> statement-breakpoint
+REVOKE DELETE ON support_threads FROM sp_app;
+--> statement-breakpoint
+GRANT CREATE ON SCHEMA public TO sp_definer;
+--> statement-breakpoint
+SET LOCAL ROLE sp_definer;
+--> statement-breakpoint
+CREATE FUNCTION forget_support(p_before timestamptz, p_limit integer) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  gone integer;
+BEGIN
+  PERFORM check_period_over('support', p_before);
+  DELETE FROM support_threads WHERE id IN (
+    SELECT id FROM support_threads WHERE updated_at < p_before ORDER BY updated_at, id LIMIT p_limit
+  );
+  GET DIAGNOSTICS gone = ROW_COUNT;
+  RETURN gone;
+END
+$$;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION forget_support(timestamptz, integer) TO sp_app;
+--> statement-breakpoint
+SET LOCAL ROLE sp_migrator;
+--> statement-breakpoint
+REVOKE CREATE ON SCHEMA public FROM sp_definer;

@@ -503,19 +503,3 @@ export async function supportWaiting(sql: Sql): Promise<{ since: Date; waiting: 
   `;
   return row?.since ? { since: row.since, waiting: row.waiting } : null;
 }
-
-/**
- * Deletes the conversations whose last message came before `before`, the oldest first and `limit`
- * at most, and says how many. Their messages and the emails with our answers go along.
- */
-export async function forgetSupport(
-  sql: postgres.Sql,
-  { before, limit }: { before: Date; limit: number },
-): Promise<number> {
-  const { count } = await sql`
-    DELETE FROM support_threads WHERE id IN (
-      SELECT id FROM support_threads WHERE updated_at < ${before} ORDER BY updated_at LIMIT ${limit}
-    )
-  `;
-  return count;
-}

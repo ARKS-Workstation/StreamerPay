@@ -71,6 +71,7 @@ const PROMISED: Record<keyof typeof RETENTION_DAYS, readonly Promise[]> = {
     [6, 'Your replies', '{} after we get the reply'],
     [7, 'Your replies and messages to us', '{} after we get them'],
   ],
+  support: [[8, 'Your messages to support', '{} after the last message']],
   unfinishedSignups: [
     ['privacy', '7.11', 'and your Twitch or Google account ID after {}.'],
     [

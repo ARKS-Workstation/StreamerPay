@@ -867,7 +867,6 @@ export { copyOf, type Copy } from './library';
 export { listGameNeeds, type GameNeeds } from './games';
 export {
   countSupportMessages,
-  forgetSupport,
   getSupportThread,
   sendSupportRequest,
   supportGames,
@@ -889,3 +888,4 @@ export {
 } from './copy-details';
 export { refundOrder } from './refund-order';
 export { readUpTo } from './founder-queue';
+export { forgetSupport } from './forgetting';

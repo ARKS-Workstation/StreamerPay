@@ -39,6 +39,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
   it('after an unsubscribe, sends no kind with a switch: receipts and payout notices still go', () => {
     const after = sent({ suppression: 'unsubscribe', preferences: {} });
     expect(after).toEqual([
+      'support',
       'receipt',
       'payout_notice',
       'sign_in_code',
@@ -141,6 +142,7 @@ describe('who gets which email (plan 3.7, 11.2)', () => {
     expect(KINDS.filter(isAwaited)).toEqual([
       'lead_reply',
       'answer',
+      'support',
       'receipt',
       'sign_in_code',
       'confirm',
