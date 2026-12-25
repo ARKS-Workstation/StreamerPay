@@ -873,6 +873,7 @@ export { accountEmail } from './accounts';
 export { copyOf, type Copy } from './library';
 export { payoutProgress } from './payout-progress';
 export { contentSales } from './content-sales';
+export { playedOnStream, type PlayedGame } from './played-on-stream';
 export {
   ownPurchases,
   saleRows,

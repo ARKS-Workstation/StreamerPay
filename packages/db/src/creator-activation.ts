@@ -4,8 +4,9 @@ import type postgres from 'postgres';
 
 import type { OnMissing } from './missing-links';
 import { cancelQueuedNudge } from './nudges';
+import { playedOnStream } from './played-on-stream';
 import { referralCounts } from './referrals';
-import { dueFollowups, putOffFollowup, takeFollowup } from './streams';
+import { dueFollowups, putOffFollowup, recordPlayed, takeFollowup } from './streams';
 
 /**
  * When a streamer counts as active (plan 10.3, T37, P18): one of our games was played on their
@@ -17,10 +18,11 @@ import { dueFollowups, putOffFollowup, takeFollowup } from './streams';
 const MINUTE = 60_000;
 
 /**
- * What proves that one of our games was played: its category, or the streamer's code in the title.
- * A title that names a game makes the stream one of ours to look at, and proves nothing.
+ * What proves that one of our games was played: its category, the streamer's code in the title, or
+ * the game itself, on their creator copy. A title that names a game makes the stream one of ours to
+ * look at, and proves nothing.
  */
-export const PLAYED = ['category', 'code'];
+export const PLAYED = ['category', 'code', 'played'];
 
 /** While something is not proved, a stream is looked at again after this long. */
 const LOOK_AGAIN_MINUTES = 30;
@@ -95,7 +97,8 @@ export interface StreamLook {
  * or `!code` during it (9.8). Then `streams.link_status` is `ok`, and if one of our games was
  * played, they are active since both were so. While either is not proved, the stream is looked at
  * again until the two hours are over; without any proof of the link it is soon `missing`, and
- * `onMissing` hears of it once. Null when it is not due.
+ * `onMissing` hears of it once. A game that was played without a connection may say so only by one
+ * of the later looks. Null when it is not due.
  */
 export function checkStreamLink(
   sql: postgres.Sql,
@@ -127,16 +130,27 @@ export function checkStreamLink(
       ) AS "playedAt"
       FROM streams s WHERE s.id = ${streamId}
     `;
-    const { link: before = 'unknown', cameAt = null, playedAt = null } = found ?? {};
+    const { link: before = 'unknown', cameAt = null } = found ?? {};
+    let playedAt = found?.playedAt ?? null;
+    let news = false;
+    if (!playedAt) {
+      const played = await playedOnStream(tx, { creatorId, from: stream.startedAt, to: endedAt });
+      await recordPlayed(tx, streamId, played);
+      playedAt =
+        played.length > 0 ? new Date(Math.min(...played.map(({ since }) => +since))) : null;
+      news = playedAt !== null;
+    }
     const timeIsUp = now >= plus(endedAt, MISSING_AFTER_MINUTES);
     const link = linkAfter(before, cameAt !== null, timeIsUp);
     if (link !== before) {
       await tx`
         UPDATE streams SET link_status = ${link}, link_status_at = ${now} WHERE id = ${streamId}
       `;
-      if (link === 'missing') {
-        await onMissing?.(tx, { creatorId, contentId: streamId, since: now, now });
-      } else if (link === 'fixed') await cancelQueuedNudge(tx, creatorId, now);
+      if (link === 'fixed') await cancelQueuedNudge(tx, creatorId, now);
+    }
+    // While nothing proved that a game of ours was played, there was nothing to say of its link.
+    if (link === 'missing' && (link !== before || news)) {
+      await onMissing?.(tx, { creatorId, contentId: streamId, since: now, now });
     }
     if (cameAt && playedAt) {
       const at = cameAt > playedAt ? cameAt : playedAt;

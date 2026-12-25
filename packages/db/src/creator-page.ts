@@ -7,6 +7,7 @@ import { creatorPageCode, hasPage } from './codes';
 import { inviteWorks } from './invites';
 import { pagePartDown, takenOffPage, type PageTakedown } from './page-takedowns';
 import { showsItsGame } from './streams';
+import { isDoubtful } from './videos';
 
 /** A streamer's channel, as their page links to it. */
 export interface CreatorPageChannel {
@@ -130,7 +131,7 @@ export async function creatorPageVideos(
            videos.published_at AS "publishedAt"
     FROM creators JOIN videos ON videos.creator_id = creators.id
     LEFT JOIN games g ON g.id = videos.game_id
-    WHERE creators.id = ${creatorId} AND NOT ${pagePartDown(sql, 'video')}
+    WHERE creators.id = ${creatorId} AND NOT ${isDoubtful(sql)} AND NOT ${pagePartDown(sql, 'video')}
     ORDER BY videos.published_at DESC NULLS LAST, videos.id DESC
     LIMIT ${CREATOR_PAGE_VIDEOS}
   `;
