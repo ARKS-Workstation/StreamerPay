@@ -25,6 +25,32 @@ export const OVERLAY_TARGETS = {
   'a chat command meanwhile': { p95: 250, p99: 500 },
 } as const satisfies Record<string, Target>;
 
+/**
+ * A buyer's way from a streamer's link to the payment page and back. Nobody who buys a game waits for
+ * a second, 19 times out of 20, and Stripe hears from our webhook long before it would send an event
+ * again. Stripe's own time is in none of these: its stand-in answers at once.
+ */
+export const CHECKOUT_TARGETS = {
+  /** The game's page, behind a streamer's link. */
+  'the game’s page': { p95: 500, p99: 1_000 },
+  /** The summary: "Check your order". */
+  'the summary': { p95: 500, p99: 1_000 },
+  /** "Continue to payment": opens the order and has Stripe make its page. */
+  'continue to payment': { p95: 800, p99: 1_500 },
+  /** Our page that leads on to Stripe's. */
+  'on to Stripe': { p95: 500, p99: 1_000 },
+  /** Back from Stripe: "It's yours", which asks Stripe itself about the payment. */
+  'back from Stripe': { p95: 500, p99: 1_000 },
+  /** Our answer to Stripe's message that somebody paid. */
+  'the webhook': { p95: 500, p99: 1_000 },
+  /** From the payment to the game in the buyer's library. The worker looks every two seconds. */
+  'until the game is theirs': { p95: 5_000, p99: 10_000 },
+  /** And to the streamer's share in the ledger. */
+  'until the ledger has it': { p95: 5_000, p99: 10_000 },
+} as const satisfies Record<string, Target>;
+
+export type CheckoutMeasure = keyof typeof CHECKOUT_TARGETS;
+
 /** What was measured of one thing. */
 export interface Measured extends Target {
   count: number;

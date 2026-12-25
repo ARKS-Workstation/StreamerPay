@@ -30,6 +30,7 @@
     "eval:replies": "tsx tools/eval-replies/src/cli.ts",
     "eval:assistant": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json tsx apps/web/scripts/eval-assistant.ts",
     "sim:month": "NODE_ENV=production TSX_TSCONFIG_PATH=packages/emails/tsconfig.json tsx tools/sim/src/cli.ts",
+    "load:checkouts": "tsx tools/load/src/checkouts-cli.ts",
     "load:overlays": "tsx tools/load/src/overlays-cli.ts",
     "release-cli": "tsx tools/release-cli/src/cli.ts",
     "conformance": "tsx sdks/conformance/src/main.ts",
