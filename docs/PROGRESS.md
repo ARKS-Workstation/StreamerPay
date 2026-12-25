@@ -1152,11 +1152,19 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
 - [ ] **M2.19** Clearing job and launch boost (§5.3, T18, T24, P3, P14, P30, AT-04, AT-05)
   - Done when: an hourly job clears lines that reach `available_at` unless held; a credited sale gets the boost when it has no refund or open dispute, no hold, a buyer distinct (P30) from the buyers of earlier boosted sales, and a free slot; the boost group (`boost:<order_id>`) and its `creator_boosts` slot are written in one transaction and clear at once; P3 applies; the first cleared sale records `creator.first_sale_cleared`; a limited creator with activation and one cleared sale from a distinct buyer moves to full; AT-04 and AT-05 pass.
   - From M1b.28: raising `creators.tier` to `full` ends the daily question about the channel's age by itself.
-- [ ] **M2.20** Balance states (§5.6, T25)
+- [x] **M2.20** Balance states (§5.6, T25)
   - Done when: `balances(creatorId)` returns Pending, Cleared, Held, Reserved (by the first-payout rule), In payout, Paid, Reversed and a negative balance from the ledger lines, holds and payout items; tests seed each state.
+  - Verified:
+    `balances(sql, creatorId, now)` in `packages/db/src/balances.ts` gives every line on a streamer's account one state, from the ledger, the holds and the payouts at that moment (migration `0190_balance_states`; "What a streamer's money is doing" in `docs/db.md`).
+
+    - **The states** are those of plan 5.6 and Creator Terms 13.2. A reversal stands with the line it takes back until that line is in an approved batch, so a sale refunded before then comes to nothing on both sides; after that the reversal stands alone, clears at once and makes the balance below zero. A refund that failed puts the sale back where it would have been.
+    - **Held** has the reason and the day it began. `placeHold` and `releaseHold` (`holds.ts`) are the one way in and out, for a fixed list of reasons that the database checks as well. A referral share is held until the newest `referral_checks` row of the two streamers says `passed`: the table is here, and M2.22 fills it.
+    - **Reserved** ends by a trigger with the first payout that the bank confirmed.
+    - **Tests:** `balances.test.ts` seeds every state, each kind of hold, refunds before, during and after a payout, failed refunds, a paid share that is refunded later, a voided one, and each step of a batch. Twelve random histories of 26 steps are compared line by line with a second, slow reading of the plan's table, and the states always add up to the account's balance. An account with 20,000 sales takes 0.3 seconds.
 - [ ] **M2.21a** Dashboard money: balance summary and sale list (§9.4, §5.6, AT-36, design 7.2)
   - Done when: the Money page and Home show the balance summary (cleared total in `mono-display`, Pending, Held and Reserved tiles, the negative-balance sentence) and the sale list (no buyer data; reversals as their own rows with the reason), all from `balances()` and the ledger, masked in streamer-safe mode, with the count-up only on rises; AT-36 passes for these views; UI checks pass.
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
+  - From M2.20: the sale list reads `lineStates` (`WITH ${lines} SELECT … FROM line_states`), the same query as the tiles. Every reason in `HOLD_REASONS`, and `referral_check`, needs words for the streamer (Creator Terms 27.2, 27.3).
 - [ ] **M2.21b** Dashboard money: payout bar and per-content sales (§9.10, §9.4, design 7.2 payout bar)
   - Done when: the payout bar shows every design 7.2 state (before the first payout the larger of sales still needed to reach $25 and distinct buyers still needed to reach 3, "N more <game> sales" from the streamer's own average credited amount per sale, plus the date the oldest sale turns 30 days old; afterwards cleared plus pending against $50 and the next batch date), with the fill animation and masking; credited sales per content item are added to the Content rows of M1b.41; unit tests for the bar's numbers at each state; UI checks pass.
   - From M1b.41: the rows of the Content page (`apps/web/dashboard-ui/content-rows.tsx`) are the place for the count of credited sales.
@@ -1164,6 +1172,7 @@ Exit criteria (§15 M3a): the SDK passes conformance, M3a.35 (M3a.23 proves the 
   - Done when: referral lines stay Held after clearing until the identity check passes; a bank-account-hash or card-fingerprint match is hard (held, both accounts flagged) and a payout-name, device or IP (within 30 days) match is soft (held, in the weekly digest); a confirmed void stops new referral lines and moves held ones to the platform line in a zero-sum group; the check runs when payout details change and before each batch; the invite card shows the combined referral total by state and recruit counts only; AT-24 passes.
   - From M1b.32: tell the creator with `tellCreator` and `warningNotice`, `suspensionNotice`, `closingNotice` or `holdNotice`, in the transaction of the decision; count a deadline from `noticeStart`.
   - From M1b.12: `referralCounts(sql)` already leaves out a referral that a founder has voided.
+  - From M2.20: write what the check found to `referral_checks` (0190). The newest row of a pair counts, and without a `passed` one the shares stay Held. Only a founder passes a match.
 - [ ] **M2.23** Service messages for money events (§11.4, §12.7, design 10.2 Numbers)
   - Done when: the first-sale-cleared notice (with the invite ask once unlocked, and its milestone card) and "bank details needed" once money is pending (a dashboard link, never a form in the email) go out as Numbers emails through the send pipeline with ledger slots; tests; UI checks pass.
 - [ ] **M2.24** Fraud rules: refund rate, dispute rate, coupon pattern (§13, P28, T54, T55, T56)
@@ -1264,11 +1273,19 @@ May ship after the first sale; its tests must pass before launch plus 30 days.
 - [ ] **M2b.4** Bank-detail change protection (§7.4, P10, §13)
   - Done when: changing bank details needs a fresh OAuth sign-in and an email confirmation (Confirm template), sends a security notice to the old email (Confirm template) and puts a 7-day hold on the next payout; tests; UI checks pass.
   - From M1b.32: a new email address shortly before new bank details is the pattern of a stolen account. The audit log has it (`user.email_change`).
-- [ ] **M2b.5** Payout eligibility and netting (§7.1, T25, T26, P30, AT-13, AT-16 to AT-19)
+- [x] **M2b.5** Payout eligibility and netting (§7.1, T25, T26, P30, AT-13, AT-16 to AT-19)
   - Done when: `payableLines(creator, cutoff)` applies the first-payout rule (sales at least 30 days old at cutoff, at least 3 distinct buyers under P30, at least $25; failing lines show Reserved) and later netting (all cleared lines, at least $50, otherwise roll over); negative lines clear at once; no payout is negative and no debit instruction exists; AT-13, AT-16, AT-17, AT-18 and AT-19 pass.
+  - Verified:
+    `payableLines(sql, creatorId, cutoff)` gives the lines that a payout takes, from the same query as the dashboard's figures, so the two cannot disagree.
+
+    - **The first payout** (T25): sales that are 30 days old at the cutoff, from 3 different buyers, for $25 or more. A referral share counts by the sale and the buyer that it comes from (Creator Terms 14.4). Buyers are different when they share no account, card, simplified address or device (P30): `differentBuyers` in `@sp/domain` counts the most who all differ, compared with trying every group, and `sameBuyer` in `@sp/db` is the same rule in SQL.
+    - **After it** (T26): everything that has cleared, pluses and minuses, for $50 or more. Otherwise nothing, and it rolls over. The amount is never below zero, and the database refuses a payout of nothing or less.
+    - **From the Creator Terms:** 90 days after the first sale cleared, a founder can let a first payout go without 3 buyers (`acceptFewBuyers`, 14.7). A closed account is paid once, however little, when nothing is left to wait for (30.5). Whoever had reached a minimum when it was raised is still paid by it (29.6; `EARLIER_PAYOUT_MINIMUMS`, empty until a minimum changes, and a test fails if one is raised without an entry).
+    - **Tests:** AT-13, AT-16, AT-17, AT-18 and AT-19 by name, to the cent and to the day.
 - [ ] **M2b.6** Batch drafting and approval (§7.2 steps 1-2, P8, §3.8, design 7.2 batch stepper, Appendix B 7)
   - Done when: on the first working day of the month the worker drafts a batch from creators with a verified profile and no payout hold, after running the referral identity check (M2.22); the `payout_drafting` switch stops it; the console batch page (stepper) shows totals, new payees, flags and the largest amounts; a founder approves through a confirm dialog that restates the batch, after a passkey re-check (audited); tests; UI checks pass.
   - Note from the M0 review: a line reversed while its payout is only `included` is reversed on the creator's own account (0011), yet a draft's payout keeps its amount and the application cannot drop its items, so the draft would still pay it. Before approval, the draft must be rebuilt or re-checked so that every included line still stands; test a reversal between drafting and approval.
+  - From M2b.5: `payableLines` says what each payout takes; compare a draft with it once more before approval. The page needs a button for a founder who checked the sales of a streamer with fewer than 3 different buyers by hand (`acceptFewBuyers`, Creator Terms 14.7 and 30.5).
 - [ ] **M2b.7** Bank-file export (§7.2 step 3)
   - Done when: the export job alone decrypts bank details, writes the file, stores only its SHA-256, writes an audit row and moves the lines to In payout; a property test proves no row is ever negative; tests.
 - [ ] **M2b.8** Mark paid and failed transfers (§7.2 step 5, §7.3, P9, §5.7, §12.7, design Appendix B 7)
@@ -1423,7 +1440,6 @@ The drafts in `content/legal/` say these things about the product, and no task's
 | M2.32            | A founder who closes a buyer's account leaves the other games playable or refunds them. The email address stays until a refund or dispute is settled                                                                                                                                  | Buyer Terms 18.9; Privacy Policy 23.1                               |
 | M2.41            | Card fingerprints, the country behind the IP address and download records have an end date, and the single minutes of a play session go after 13 months                                                                                                                                  | Privacy Policy 8.2, 8.5, 9.1                                        |
 | M2b.2            | Someone found to be under 18 is paid through a parent or guardian who agrees                                                                                                                                                                                                          | Creator Terms 3.7                                                   |
-| M2b.5            | Referral shares count toward the first payout by the sale they come from. 90 days after the first cleared sale, a founder can release the 3-buyer rule by hand. A balance over an old, lower minimum is still paid                                                                       | Creator Terms 14.4, 14.7, 29.6                                      |
 | M2b.6, M2b.8     | Founders are alerted before a batch has been waiting 10 working days. A closed account gets one final payout, under the minimum if need be                                                                                                                                             | Creator Terms 15.9, 30.5                                            |
 | Game stores plan | Codes also work in a shop that a sister company runs                                                                                                                                                                                                                                  | Creator Terms 7.9                                                   |
 
@@ -1966,3 +1982,9 @@ Implementation choices this tracker makes that the plan does not spell out. None
   - To add a video a streamer needs a connected YouTube channel. Without one the page offers to connect it.
   - The notice about a dropped channel is on the dashboard only. There is no email about it.
   - `noteSighting` no longer takes a request for a picture for a visit to the dashboard, since the rows load their pictures through our own address.
+- Balance states and payout eligibility (M2.20, M2b.5):
+  - A payout counts as "In payout" from the founder's approval. While the batch is a draft, its lines are where they were.
+  - A hold on a streamer's payouts holds what the next payout would come to. It never makes a balance below zero look held.
+  - A sale that is held or was refunded does not count toward the 3 different buyers.
+  - When a payout minimum is raised, what was held or reserved on that day counts as reached, in the streamer's favour.
+  - The first payout ends "Reserved" once the bank confirmed it, not when the batch is approved.
