@@ -87,6 +87,9 @@ export async function call<Id extends GameOperationId>(
 /** What a try that got no answer comes to. */
 export const NOBODY = { ok: false, code: null, again: true, retryAfterSeconds: 0 } as const;
 
+/** For a task that knows by itself when it is due again. */
+export const DONE: Answer<null> = { ok: true, body: null };
+
 /** What happens in the background. The game never waits for it, except when it quits. */
 export class Background {
   readonly #running = new Set<Promise<void>>();

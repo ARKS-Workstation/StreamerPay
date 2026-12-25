@@ -1002,6 +1002,8 @@ export {
   liveReleases,
   registeredReleases,
   type ConsoleRelease,
+  type EarlierRelease,
+  type KnownBuild,
   type LiveRelease,
 } from './releases';
 export {
@@ -1178,3 +1180,9 @@ export {
   type FirstClearedSale,
   type ToTell,
 } from './money-notices';
+export {
+  doubtBuild,
+  liveBuilds,
+  type FileProblem,
+  type LiveBuild,
+} from './release-checks';

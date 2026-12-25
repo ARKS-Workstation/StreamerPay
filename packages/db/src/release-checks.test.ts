@@ -8,13 +8,15 @@ import { issueConsoleInvite } from './console';
 import {
   CHECK_CLAIM_MINUTES,
   claimBuildCheck,
+  doubtBuild,
   dropBuildCheck,
   keepBuildCheck,
+  liveBuilds,
   MISSING_AGAIN_MINUTES,
   recordBuildCheck,
   type BuildCheck,
 } from './release-checks';
-import { publishRelease, registerRelease, type NewRelease } from './releases';
+import { currentRelease, publishRelease, registerRelease, type NewRelease } from './releases';
 import { atOnce, unsignedRelease, useMigratedDatabase } from './test-helpers';
 
 const NOW = new Date('2027-05-03T09:00:00Z');
@@ -226,6 +228,126 @@ describe('checking stored builds, and publishing (plan 8.4)', () => {
     const last = await claim();
     expect(last.releaseIds).toEqual([odd.id]);
     expect(await recordBuildCheck(sql, last, right(wrong), minutes(2))).toBe('different');
+  });
+
+  describe('the file of a build that players have', () => {
+    const file = async (id: string) => {
+      const [found] = await db.sql`
+        SELECT file_tag AS tag, file_version AS version, file_problem AS problem,
+               hash_verified_at IS NOT NULL AS verified
+        FROM releases WHERE id = ${id}
+      `;
+      return found;
+    };
+    const watched = async (objectKey: string) => {
+      const build = (await liveBuilds(sql)).find((one) => one.objectKey === objectKey);
+      if (!build) throw new Error('nobody has this build');
+      return build;
+    };
+    /** Players of a channel have a build, whose file had this mark when it was read. */
+    const out = async (seen: { tag: string; version?: string }) => {
+      const target = place();
+      const release = await add(target);
+      const check = await claim();
+      expect(await recordBuildCheck(sql, check, { ...right(check), ...seen }, NOW)).toBe(
+        'verified',
+      );
+      expect(await publish(release.id)).toMatchObject({ status: 'published' });
+      return { ...release, target };
+    };
+    const given = ({ target }: { target: Parameters<typeof currentRelease>[1] }) =>
+      currentRelease(sql, target);
+
+    it('is watched, and not given while it is in doubt or found to be another one', async () => {
+      const release = await out({ tag: 'a' });
+      const { id, objectKey, sha256 } = release;
+      expect(await watched(objectKey)).toEqual({
+        ...{ objectKey, tag: 'a', version: null, problem: null },
+      });
+      expect(await given(release)).toMatchObject({ id, fileVersion: null });
+
+      // Somebody writes there. Nobody gets that before it was read.
+      const before = await watched(objectKey);
+      await doubtBuild(sql, before, { problem: 'changed', lost: false }, minutes(1));
+      expect(await given(release)).toBeNull();
+      const check = await claim(minutes(1));
+      expect(check).toMatchObject({ releaseIds: [id], objectKey });
+      const other = { sizeBytes: 1000, sha256: 'cd'.repeat(32), tag: 'b' };
+      expect(await recordBuildCheck(sql, check, other, minutes(1))).toBe('different');
+      expect(await file(id)).toEqual({
+        ...{ tag: 'b', version: null, problem: 'different', verified: true },
+      });
+      expect(await given(release)).toBeNull();
+      // It is not read again while it stays the same, and nothing is due for it.
+      expect(await claimBuildCheck(sql, minutes(60 * 24))).toBeNull();
+
+      // Sent again, it is read again, and players have it back without another release.
+      await doubtBuild(
+        sql,
+        await watched(objectKey),
+        { problem: 'changed', lost: false },
+        minutes(2),
+      );
+      const again = await claim(minutes(2));
+      const mended = { sizeBytes: 1000, sha256, tag: 'c' };
+      expect(await recordBuildCheck(sql, again, mended, minutes(2))).toBe('verified');
+      expect(await file(id)).toMatchObject({ tag: 'c', problem: null });
+      expect(await given(release)).toMatchObject({ id });
+      // Whoever looked before that has nothing to say any more.
+      await doubtBuild(sql, before, { problem: 'missing', lost: false }, minutes(3));
+      expect(await file(id)).toMatchObject({ problem: null });
+    });
+
+    it('is not given as soon as anybody has found another one there', async () => {
+      const release = await out({ tag: 'a' });
+      const { sha256, objectKey, version, target } = release;
+      // It is signed for another year, and its file is read for that.
+      const renewed = await add({ ...target, version, sha256, objectKey, manifestSeq: 2 });
+      const check = await claim();
+      expect(check.releaseIds).toEqual([renewed.id]);
+      const other = { sizeBytes: 1000, sha256: 'cd'.repeat(32), tag: 'b' };
+      expect(await recordBuildCheck(sql, check, other, minutes(1))).toBe('different');
+      expect(await given(release)).toBeNull();
+      // The same for one that is gone.
+      const third = await add({ ...target, version, sha256, objectKey, manifestSeq: 3 });
+      const next = await claim(minutes(2));
+      expect(next.releaseIds).toContain(third.id);
+      expect(await recordBuildCheck(sql, next, null, minutes(2))).toBe('missing');
+      expect(await file(release.id)).toMatchObject({ tag: null, problem: 'missing' });
+      // And the right one helps them all.
+      const last = await claim(minutes(2 + MISSING_AGAIN_MINUTES));
+      await recordBuildCheck(sql, last, { ...right(last), tag: 'c' }, minutes(20));
+      expect(await given(release)).toMatchObject({ id: release.id });
+    });
+
+    it('goes on being given in the version that was checked, where the bucket keeps them', async () => {
+      const release = await out({ tag: 'a', version: 'v1' });
+      const { id, objectKey } = release;
+      const kept = { id, fileVersion: 'v1' };
+      expect(await given(release)).toMatchObject(kept);
+      await doubtBuild(
+        sql,
+        await watched(objectKey),
+        { problem: 'changed', lost: false },
+        minutes(1),
+      );
+      expect(await given(release)).toMatchObject(kept);
+      const other = { sizeBytes: 1000, sha256: 'cd'.repeat(32), tag: 'b', version: 'v2' };
+      expect(await recordBuildCheck(sql, await claim(minutes(1)), other, minutes(1))).toBe(
+        'different',
+      );
+      expect(await file(id)).toMatchObject({ tag: 'b', version: 'v1', problem: 'different' });
+      expect(await given(release)).toMatchObject(kept);
+      // Until that version is gone as well.
+      await doubtBuild(
+        sql,
+        await watched(objectKey),
+        { problem: 'changed', lost: true },
+        minutes(2),
+      );
+      expect(await given(release)).toBeNull();
+      await recordBuildCheck(sql, await claim(minutes(2)), other, minutes(2));
+    });
   });
 
   describe('publishing', () => {

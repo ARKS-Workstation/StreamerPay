@@ -225,6 +225,8 @@ describe('releases and who registers them (plan 8.4)', () => {
           keyId: new_.keyId,
           verifiedAt: null,
           failure: null,
+          fileProblem: null,
+          fileVersion: null,
           publishedAt: null,
         },
       ]);
@@ -375,7 +377,7 @@ describe('what the players of a channel get (plan 8.2)', () => {
     await publish(first);
     const { sha256, objectKey, version, manifest, signature, keyId } = first;
     expect(await now()).toEqual({
-      ...{ id: first.id, version, sha256, sizeBytes: 1000 },
+      ...{ id: first.id, version, sha256, sizeBytes: 1000, fileVersion: null },
       ...{ objectKey, manifest, signature, keyId },
     });
 
@@ -460,10 +462,13 @@ describe('the releases on the console’s page (plan 14.2)', () => {
       ...{ required: true, sha256: first.sha256, objectKey: first.objectKey },
       ...{ manifest: first.manifest, signature: first.signature, keyId: first.keyId },
       ...{ registeredAt: NOW, verifiedAt: NOW, failure: null, publishedAt: null },
-      ...{ live: null, versionTaken: false },
+      ...{ fileProblem: null, fileVersion: null },
+      ...{ live: null, versionTaken: false, mendedBy: null, sameFile: null },
     });
     await publish(first.id);
-    const live = { id: first.id, version: '1.0.0', manifestSeq: 1, required: true };
+    const live = {
+      ...{ id: first.id, version: '1.0.0', manifestSeq: 1, required: true, minSupported: '1.0.0' },
+    };
     expect(await findRelease(sql, first.id)).toMatchObject({ publishedAt: minutes(5), live });
     const second = await add({ version: '1.1.0', manifestSeq: 2 });
     expect(await findRelease(sql, second.id)).toMatchObject({ publishedAt: null, live });
@@ -510,14 +515,16 @@ describe('the releases on the console’s page (plan 14.2)', () => {
     const mac = await put({ game: 'szr', platform: 'macos', version: '0.3.0' });
     const cozy = await put({ game: 'cozy', platform: 'macos', manifestSeq: 9, version: '1.0.0' });
 
+    const had = (...versions: string[]) =>
+      versions.map((version) => ({ version, keyIds: ['release-1'] }));
     const live = await liveReleases(sql);
     expect(
       live.map((one) => [one.game, one.platform, one.channel, one.version, one.earlier]),
     ).toEqual([
-      ['horror', 'windows', 'stable', '1.1.0', ['1.0.0']],
+      ['horror', 'windows', 'stable', '1.1.0', had('1.0.0')],
       ['cozy', 'macos', 'stable', '1.0.0', []],
       ['szr', 'windows', 'stable', '0.6.0', []],
-      ['szr', 'windows', 'playtest', '0.3.0', ['0.2.0', '0.1.0']],
+      ['szr', 'windows', 'playtest', '0.3.0', had('0.2.0', '0.1.0')],
       ['szr', 'windows', 'early', '0.5.0', []],
       ['szr', 'macos', 'stable', '0.3.0', []],
     ]);
@@ -525,16 +532,74 @@ describe('the releases on the console’s page (plan 14.2)', () => {
     expect(live.every((one) => one.live?.id === one.id)).toBe(true);
 
     // Back to the first: then the ones after it are what they had before.
-    await put({ ...target, version: '0.1.0', manifestSeq: 6, sha256: first.sha256 });
+    const again = { ...target, version: '0.1.0', sha256: first.sha256 };
+    await put({ ...again, manifestSeq: 6, keyId: 'release-2' });
     const back = (await liveReleases(sql)).find(({ channel }) => channel === 'playtest');
-    expect([back?.version, back?.earlier]).toEqual(['0.1.0', ['0.3.0', '0.2.0']]);
+    expect([back?.version, back?.earlier]).toEqual(['0.1.0', had('0.3.0', '0.2.0')]);
+    // Whoever goes on from there hears of every key that has signed this build.
+    await put({ ...target, version: '0.7.0', manifestSeq: 7 });
+    const [last] = (await liveReleases(sql)).filter(({ version }) => version === '0.7.0');
+    expect(last?.earlier[0]).toEqual({
+      ...{ version: '0.1.0', keyIds: ['release-1', 'release-2'] },
+    });
 
     // After a long life, the last twenty.
     for (let minor = 0; minor <= 21; minor += 1) {
       await put({ game: 'cozy', version: `2.${minor}.0`, manifestSeq: minor + 2 });
     }
     const long = (await liveReleases(sql)).find(({ version }) => version === '2.21.0');
-    expect(long?.earlier).toEqual(Array.from({ length: 20 }, (_, i) => `2.${20 - i}.0`));
+    expect(long?.earlier).toEqual(had(...Array.from({ length: 20 }, (_, i) => `2.${20 - i}.0`)));
+  });
+
+  it('know a build that was mended before anybody had it, and never put it out', async () => {
+    const target = { game: 'szr', platform: 'macos', channel: 'early' } as const;
+    const faulty = await add({ ...target, version: '8.0.0', manifestSeq: 1 });
+    const mended = await add({ ...target, version: '8.0.0+2', manifestSeq: 2 });
+    expect(await findRelease(sql, faulty.id)).toMatchObject({ mendedBy: 2 });
+    expect(await findRelease(sql, mended.id)).toMatchObject({ mendedBy: null });
+    expect(await publish(faulty.id)).toEqual({ status: 'mended', mendedBy: 2 });
+    // It was the right one after all: signed again, it is the latest.
+    const { sha256, objectKey, version } = faulty;
+    const after = await add({ ...target, version, sha256, objectKey, manifestSeq: 3 });
+    expect(await publish(mended.id)).toEqual({ status: 'mended', mendedBy: 3 });
+
+    // Whoever registers a mended build at the same moment is seen.
+    const [refused] = await atOnce(
+      db.sql,
+      async (tx) => {
+        await tx`
+          SELECT pg_advisory_xact_lock(hashtextextended(
+            'release:' || id::text || ':macos:early', 0)) FROM games WHERE slug = 'szr'
+        `;
+        await tx`
+          INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                                min_supported, size_bytes, sha256, object_key, manifest, signature,
+                                key_id)
+          SELECT id, 'macos', 'early', '8.0.0', 4, false, '1.0.0', 1, ${'ef'.repeat(32)},
+                 'builds/x.zip', '{}', 's', 'release-1' FROM games WHERE slug = 'szr'
+        `;
+      },
+      [() => publish(after.id)],
+    );
+    expect(refused).toEqual({ status: 'mended', mendedBy: 4 });
+  });
+
+  it('know what else their file is to players', async () => {
+    const file = randomBytes(32).toString('hex');
+    const horror = { platform: 'macos', sha256: file, objectKey: 'builds/horror.dmg' } as const;
+    const first = await add({ ...horror, version: '9.0.0' });
+    const other = await add({ ...horror, game: 'cozy', channel: 'early', version: '9.0.0' });
+    // Nobody has it yet.
+    expect(await findRelease(sql, other.id)).toMatchObject({ sameFile: null });
+    await publish(first.id);
+    const title = (await findRelease(sql, first.id))?.title;
+    const sameFile = { title, platform: 'macos', version: '9.0.0' };
+    expect(await findRelease(sql, other.id)).toMatchObject({ sameFile });
+    const wrong = await add({ ...horror, version: '9.0.1', manifestSeq: 2 });
+    expect(await findRelease(sql, wrong.id)).toMatchObject({ sameFile });
+    // The same build of the same version once more, on any channel, is no other one.
+    const again = await add({ ...horror, channel: 'playtest', version: '9.0.0+4' });
+    expect(await findRelease(sql, again.id)).toMatchObject({ sameFile: null });
   });
 
   it('are published only in place of the one that the founder saw', async () => {

@@ -91,7 +91,7 @@ export const GAME_ERRORS = {
     meaning:
       'The licence is of the wrong kind: the badge and the chapters need a `creator` licence, the ' +
       '`playtest` channel a `playtest` one, and the `early` channel a proven seller who asked for ' +
-      'it.',
+      'it. After a channel, ask for `stable`.',
   },
   eula_required: {
     status: 403,
@@ -117,7 +117,8 @@ export const GAME_ERRORS = {
     message: 'No such release.',
     meaning:
       'Nothing is published for this platform and channel, or another version has taken the place ' +
-      'of the one asked for. Keep the version that is running, and ask for the manifest again.',
+      'of the one asked for, or its file is being checked again. Keep the version that is running, ' +
+      'and ask for the manifest again.',
   },
   session_not_found: {
     status: 404,

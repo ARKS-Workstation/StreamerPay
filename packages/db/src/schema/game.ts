@@ -27,6 +27,8 @@ export const GAME_PLATFORMS = ['windows', 'macos'] as const;
 export const RELEASE_CHANNELS = ['stable', 'playtest', 'early'] as const;
 /** What a check of a stored build can find wrong: no file at all, or another one (plan 8.4). */
 export const BUILD_FAILURES = ['missing', 'different'] as const;
+/** What can be wrong later with a build that was the right one when it was checked. */
+export const FILE_PROBLEMS = ['changed', ...BUILD_FAILURES] as const;
 
 export const deviceCodes = pgTable('device_codes', {
   id: id(),
@@ -120,6 +122,13 @@ export const releases = pgTable('releases', {
   hashCheckingAt: at('hash_checking_at'),
   hashFailure: text('hash_failure', { enum: BUILD_FAILURES }),
   hashFailedAt: at('hash_failed_at'),
+  /** The bucket's mark for the file that was read last. */
+  fileTag: text('file_tag'),
+  fileWrittenAt: at('file_written_at'),
+  /** The version that was found to be the right file, in a bucket that keeps versions. */
+  fileVersion: text('file_version'),
+  fileProblem: text('file_problem', { enum: FILE_PROBLEMS }),
+  fileProblemAt: at('file_problem_at'),
 });
 
 export const downloads = pgTable('downloads', {

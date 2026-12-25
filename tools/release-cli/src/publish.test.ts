@@ -8,6 +8,7 @@ import {
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -85,6 +86,7 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
     s3.on(CompleteMultipartUploadCommand).callsFake(done('complete', {}));
     s3.on(AbortMultipartUploadCommand).callsFake(done('abort', {}));
     s3.on(PutObjectCommand).callsFake(done('put', {}));
+    s3.on(ListObjectsV2Command).callsFake(done('list', {}));
 
     answer = (method) =>
       method === 'GET'
@@ -112,7 +114,11 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
   };
   async function publish(
     change: Record<string, string> = {},
-    { env = SETTINGS as Record<string, string>, stop = undefined as AbortSignal | undefined } = {},
+    {
+      env = SETTINGS as Record<string, string>,
+      stop = undefined as AbortSignal | undefined,
+      confirm = change['--version'] ?? COMMAND['--version'],
+    } = {},
   ) {
     const output = { out: '', said: '', asked: 0 };
     const answers = [PASSPHRASE, token];
@@ -123,6 +129,7 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
         out: (text) => void (output.out += text),
         say: (text) => void (output.said += text),
         askHidden: async () => answers[output.asked++] ?? '',
+        ask: async () => confirm,
         cwd: folder,
       },
       () => ({ env, keys, clock: () => NOW, pause: async () => undefined, stop }),
@@ -135,6 +142,7 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
     expect(result.code, result.said).toBe(0);
     expect(events).toEqual([
       'GET /console/api/releases?game=horror&platform=windows',
+      'list',
       'head',
       'create',
       'part',
@@ -165,6 +173,24 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
     const copy = s3.commandCalls(PutObjectCommand)[0]?.args[0].input;
     expect(copy?.Key).toMatch(/^manifests\/horror\/windows\/stable\/1-[0-9a-f]{12}\.json$/);
     expect(JSON.parse(String(copy?.Body))).toEqual(registration?.signed);
+  });
+
+  it('signs nothing before the person has read what it is, and named the version', async () => {
+    for (const confirm of ['', 'yes', '1.0', '1.0.1']) {
+      events = [];
+      const result = await publish({}, { confirm });
+      expect(result).toMatchObject({ code: 1, out: '' });
+      expect(result.said).toMatch(
+        /This is about to be signed\.\nhorror 1\.0\.0 for windows, stable\n {2}Number {12}1\n/,
+      );
+      expect(result.said).toMatch(/Players have nothing in this channel yet\. That is what/);
+      expect(result.said).toMatch(
+        /That is not 1\.0\.0\. Nothing was signed, and nothing sent\.\n$/,
+      );
+      expect(events).toEqual(['GET /console/api/releases?game=horror&platform=windows', 'list']);
+    }
+    // A space too many is no other version.
+    expect((await publish({}, { confirm: ' 1.0.0 ' })).code).toBe(0);
   });
 
   it('registers nothing when the bucket refuses, and says what to look at', async () => {
@@ -292,6 +318,7 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
         out: () => undefined,
         say: (text) => void (output.said += text),
         askHidden: async () => '',
+        ask: async () => '',
         cwd: folder,
       });
       return { code, ...output };
@@ -302,6 +329,11 @@ describe('release-cli publish, renew and rollback (plan 8.4)', { timeout: 60_000
       ['rollback', '--game', 'horror', '--platform', 'windows', '--channel', 'stable'],
       ['rollback', '--version', '1.0.0'],
       ['renew', '--game', 'horror', '--platform', 'windows', '--channel', 'stable'],
+      // Which version it is about is for the person to say.
+      [
+        ...['renew', '--game', 'horror', '--platform', 'windows', '--channel', 'stable'],
+        ...['--key', 'release.pem'],
+      ],
       ['renew', '--to', '1.0.0'],
     ]) {
       const result = await say(argv);

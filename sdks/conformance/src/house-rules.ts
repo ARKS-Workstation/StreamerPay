@@ -47,7 +47,7 @@ export function houseRules(
     const problem = notInContract(GAME_OPERATIONS[asked], exchange);
     check(!problem, `Its \`${asked}\` request is not as the contract has it: ${problem}.`);
     check(
-      !ITS_OWN_FAULT.some((fault) => fault === code),
+      !ITS_OWN_FAULT.some((fault) => fault === code) || asksForEarlyBuilds(exchange),
       `Its \`${asked}\` request gets \`${code}\`.`,
     );
     const { install_id } = (body ?? {}) as { install_id?: string };
@@ -72,6 +72,15 @@ export function houseRules(
   );
   return install;
 }
+
+/**
+ * Whether somebody still has early builds is something that only the server knows: no licence token
+ * says so. So a game may ask for them and hear a no.
+ */
+const asksForEarlyBuilds = ({ asked, query, body, code }: Exchange): boolean =>
+  code === 'wrong_licence_kind' &&
+  ((asked === 'getManifest' && query.channel === 'early') ||
+    (asked === 'createDownload' && (body as { channel?: string } | null)?.channel === 'early'));
 
 function notInContract(
   operation: GameOperation,

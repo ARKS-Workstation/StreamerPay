@@ -94,6 +94,24 @@ describe('what holds for every request', () => {
     );
   });
 
+  it('lets a game hear from the server that nobody follows its channel any more', () => {
+    const refused = (query: Record<string, string>) =>
+      verdict([{ ...manifest(query), code: 'wrong_licence_kind' }]);
+    expect(refused({ channel: 'early' })).toBeNull();
+    // Its licence token says as much of a playtest.
+    expect(refused({ channel: 'playtest' })).toMatch(/gets `wrong_licence_kind`/);
+    const download = (channel: string) =>
+      verdict([
+        request({
+          ...{ asked: 'createDownload', path: '/v1/game/horror/downloads' },
+          body: { platform: 'windows', channel, version: '1.4.0' },
+          code: 'wrong_licence_kind',
+        }),
+      ]);
+    expect(download('early')).toBeNull();
+    expect(download('playtest')).toMatch(/gets `wrong_licence_kind`/);
+  });
+
   it('allows no request over and over', () => {
     const every = (seconds: number, times: number, change: Partial<Exchange> = {}) =>
       verdict(

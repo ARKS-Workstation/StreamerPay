@@ -101,13 +101,13 @@ The worker and the backup commands read these (`backupEnvironmentSchema` in `@sp
 
 `release-cli publish`, `renew` and `rollback` read these on the computer that uploads a build (`releaseToolEnvironmentSchema` in `@sp/config`, plan 8.4; docs/key-ceremony.md, "Publishing a build"). Keep them in a password manager and set them only for the command.
 
-| Variable                                    | Meaning                                                                                                                                                   |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_ORIGIN`                             | The site whose console registers the release. https, unless it runs on this computer.                                                                     |
-| `SPACES_ENDPOINT`, `SPACES_REGION`          | As for backups. Uploads go straight to Spaces, never through its CDN.                                                                                     |
-| `BUILDS_BUCKET`                             | The private bucket with the builds and their signed manifests (3.1).                                                                                      |
-| `BUILDS_ACCESS_KEY_ID`, `BUILDS_SECRET_KEY` | A key that may write to that bucket. It is on this computer only, so nobody who gets into a server can replace a build. The secret is redacted from logs. |
-| `LOCAL_STORAGE_DIR`                         | Development and tests only, with a site on this computer: a directory standing in for the bucket.                                                         |
+| Variable                                    | Meaning                                                                                                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_ORIGIN`                             | The site whose console registers the release. https, unless it runs on this computer.                                                                                 |
+| `SPACES_ENDPOINT`, `SPACES_REGION`          | As for backups. Uploads go straight to Spaces, never through its CDN.                                                                                                 |
+| `BUILDS_BUCKET`                             | The private bucket with the builds and their signed manifests (3.1).                                                                                                  |
+| `BUILDS_ACCESS_KEY_ID`, `BUILDS_SECRET_KEY` | A key that may read, list and write that bucket. It is on this computer only, so nobody who gets into a server can replace a build. The secret is redacted from logs. |
+| `LOCAL_STORAGE_DIR`                         | Development and tests only, with a site on this computer: a directory standing in for the bucket.                                                                     |
 
 The worker reads the same bucket to check each stored build, and web and api sign download links for it (`buildsEnvironmentSchema`, plan 6.5, 8.4). They take `SPACES_ENDPOINT`, `BUILDS_BUCKET` and another key **that can only read**, the same one for all three. Until it is set, no release can be published or downloaded; the worker and the api say so when they start. Never give a server the key above.
 

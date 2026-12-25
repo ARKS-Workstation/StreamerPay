@@ -38,6 +38,8 @@ Every answer says what the server has seen so far: `played_minutes`, `chapters`,
 | Channel     | `stable`                                                      | `stable`, or `playtest` for a playtest build        |
 | Version     | The version of this build, such as `1.3.0`                    | The same one that goes to `release-cli`             |
 
+A playtest build goes on with `stable` by itself once its playtest is over. So the first release on `stable` has to have a higher version than every playtest build. Scenario `left-channel`.
+
 The TEST keys are in `sdks/conformance/vectors/TEST-keys.json`. Take only the `public_pem`, or the `n` and `e` of the `jwk`, of `TEST-licence-current`, `TEST-licence-next`, `TEST-release-current` and `TEST-release-next`.
 
 ## 1. Install

@@ -1,6 +1,6 @@
 import { releaseTools } from './publish';
 import { run } from './run';
-import { askHidden, type Terminal } from './terminal';
+import { askHidden, askShown, type Terminal } from './terminal';
 
 /** `pnpm release-cli ...`. pnpm runs it from the repository, so INIT_CWD says where it was typed. */
 const terminal: Terminal = {
@@ -8,6 +8,7 @@ const terminal: Terminal = {
   say: (text) => void process.stderr.write(text),
   askHidden: (question) =>
     askHidden(question, process.stdin, (text) => void process.stderr.write(text)),
+  ask: (question) => askShown(question, process.stdin, (text) => void process.stderr.write(text)),
   cwd: process.env.INIT_CWD ?? process.cwd(),
 };
 

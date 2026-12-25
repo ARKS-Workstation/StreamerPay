@@ -16,7 +16,13 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { BUILDS_AT_CDN } from '@sp/config/game-api';
 
-import { FileChangedError, objectSize, uploadInParts, type LargeFileOptions } from './multipart';
+import {
+  FileChangedError,
+  storedFile,
+  uploadInParts,
+  type LargeFileOptions,
+  type StoredFile,
+} from './multipart';
 
 /**
  * Object storage (plan 3.1 buckets): DigitalOcean Spaces through its S3 API, and a local
@@ -36,6 +42,8 @@ export interface PresignOptions {
   from?: Date;
   /** Sets Content-Disposition so the browser saves the file under this name. */
   downloadName?: string;
+  /** This version of the object and no later one, in a bucket that keeps them (`fileAt`). */
+  version?: string;
 }
 
 export interface PresignPutOptions {
@@ -67,10 +75,12 @@ export interface ObjectStorage {
   get(key: string): Promise<Buffer>;
   /** Downloads to a file on disk without holding it in memory. */
   getToFile(key: string, path: string): Promise<void>;
-  /** The object as a stream, to be read once. Rejects if there is none. */
-  read(key: string, options?: { signal?: AbortSignal }): Promise<Readable>;
+  /** The object, or this version of it, as a stream to be read once. Rejects if there is none. */
+  read(key: string, options?: { signal?: AbortSignal; version?: string }): Promise<Readable>;
   /** Bytes, or null if there is no such object. */
   sizeOf(key: string): Promise<number | null>;
+  /** What is stored under the key now, or what this version of it is; null for nothing. */
+  fileAt(key: string, version?: string): Promise<StoredFile | null>;
   /** Every object whose key starts with `prefix`, in key order. */
   list(prefix: string): Promise<StoredObject[]>;
   delete(key: string): Promise<void>;
@@ -119,7 +129,7 @@ function assertExpiry(seconds: number): void {
 const attachment = (name: string): string =>
   `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
-export type { LargeFileOptions } from './multipart';
+export type { LargeFileOptions, StoredFile } from './multipart';
 export { FileChangedError } from './multipart';
 
 export interface SpacesConfig {
@@ -201,7 +211,11 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
     async read(key, options = {}) {
       assertKey(key);
       const response = await client.send(
-        new GetObjectCommand({ Bucket, Key: key }),
+        new GetObjectCommand({
+          Bucket,
+          Key: key,
+          ...(options.version ? { VersionId: options.version } : {}),
+        }),
         options.signal ? { abortSignal: options.signal } : {},
       );
       if (!(response.Body instanceof Readable)) throw new Error(`no body for ${key}`);
@@ -209,7 +223,14 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
     },
     async sizeOf(key) {
       assertKey(key);
-      return objectSize(client, { Bucket, Key: key });
+      return (await storedFile(client, { Bucket, Key: key }))?.size ?? null;
+    },
+    async fileAt(key, version) {
+      assertKey(key);
+      return storedFile(client, {
+        ...{ Bucket, Key: key },
+        ...(version === undefined ? {} : { VersionId: version }),
+      });
     },
     async getToFile(key, path) {
       assertKey(key);
@@ -250,6 +271,7 @@ export function spacesStorage(config: SpacesConfig): ObjectStorage {
         new GetObjectCommand({
           Bucket,
           Key: key,
+          ...(options.version ? { VersionId: options.version } : {}),
           ResponseCacheControl: 'private, no-store',
           ...(options.downloadName
             ? { ResponseContentDisposition: attachment(options.downloadName) }
@@ -342,6 +364,16 @@ export function localDirectoryStorage(
     return url.toString();
   };
 
+  const fileAt = async (key: string): Promise<StoredFile | null> => {
+    try {
+      const { size, mtime, mtimeMs } = await stat(pathOf(key));
+      return { size, tag: String(mtimeMs), version: null, writtenAt: mtime };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  };
+
   return {
     bucket: root,
     async put(key, body) {
@@ -389,13 +421,9 @@ export function localDirectoryStorage(
       return file.createReadStream();
     },
     async sizeOf(key) {
-      try {
-        return (await stat(pathOf(key))).size;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-        throw error;
-      }
+      return (await fileAt(key))?.size ?? null;
     },
+    fileAt,
     async getToFile(key, destination) {
       await mkdir(dirname(destination), { recursive: true });
       await pipeline(createReadStream(pathOf(key)), createWriteStream(destination));

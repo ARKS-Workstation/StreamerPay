@@ -1,9 +1,17 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 
 import {
@@ -23,11 +31,15 @@ import {
   acceptManifest,
   buildManifest,
   buildObjectKey,
+  compareVersions,
   loadReleaseKeys,
+  manifestObjectKey,
+  oldestPlaying,
   signManifest,
   verifyManifest,
   type NewManifest,
   type ReleaseKeys,
+  type ReleaseListing,
 } from '@sp/domain/game';
 import { publicSigningKey, SigningKey } from '@sp/domain';
 import { generateKeys, openKeyFile, run, type ReleaseTools } from '@sp/release-cli';
@@ -83,6 +95,8 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
   let requests: { method: string; path: string; all: string }[] = [];
   let before: (request: NextRequest) => Promise<void> = async () => undefined;
   let lose: (request: NextRequest) => boolean = () => false;
+  /** What a site that somebody has taken over answers when it is asked for the releases. */
+  let answers: ((request: NextRequest) => Promise<Response>) | null = null;
 
   async function serve(incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> {
     const body = await buffer(incoming);
@@ -108,7 +122,10 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
       if (publishing) response = await routes().publish(request, publishing[1] ?? '');
       else if (pathname !== '/console/api/releases')
         response = new Response('Not found', { status: 404 });
-      else response = await (method === 'GET' ? routes().list : routes().register)(request);
+      else
+        response = await (method === 'GET' ? (answers ?? routes().list) : routes().register)(
+          request,
+        );
     }
     if (lose(request)) return void outgoing.destroy();
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
@@ -175,6 +192,7 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
     requests = [];
     before = async () => undefined;
     lose = () => false;
+    answers = null;
     limiter = { check: async () => ({ allowed: true }) };
     now = NOW;
   });
@@ -190,8 +208,15 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
   const makeToken = async () =>
     (await issueReleaseToken(app, { founderId: ada, reason: 'A release', now })).token;
 
-  /** Runs a command with someone at the keyboard who gives these answers. */
-  async function type(argv: string[], answers: (string | (() => Promise<string>))[]) {
+  /**
+   * Runs a command with someone at the keyboard who gives these answers. `confirm` is the version
+   * they type before it is signed: the one they asked for, unless they are asked about another.
+   */
+  async function type(
+    argv: string[],
+    answers: (string | (() => Promise<string>))[],
+    confirm = argv.find((_, i) => /^--(?:version|to)$/.test(argv[i - 1] ?? '')) ?? '',
+  ) {
     const output = { out: '', said: '', asked: [] as string[] };
     const tools: ReleaseTools = {
       env: { PUBLIC_ORIGIN: origin, LOCAL_STORAGE_DIR: join(folder, 'bucket') },
@@ -206,6 +231,10 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
         const answer = answers[output.asked.length] ?? '';
         output.asked.push(question.trim());
         return typeof answer === 'string' ? answer : await answer();
+      },
+      ask: async (question: string) => {
+        output.said += question;
+        return confirm;
       },
       cwd: folder,
     };
@@ -364,14 +393,16 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
       more: ['--min-supported', '1.0.0', '--required'],
     });
     expect(second.code, second.said).toBe(0);
-    expect(second.out).toMatch(/Oldest supported {2}1\.0\.0\n {2}Update now {8}yes/);
+    // Whoever has another version cannot play until they have this one.
+    expect(second.out).toMatch(/Oldest supported {2}1\.1\.0\n {2}Update now {8}yes/);
     await goLive((await releases()).at(-1)?.id ?? '');
     const third = await publish('1.2.0', build('horror-120.dmg').name);
     expect(third).toMatchObject({ code: 1, asked: [] });
     expect(third.said).toMatch(/one file: \.zip, \.exe, \.msi/);
     const fourth = await publish('1.2.0', build('horror-120.exe').name, { key: nextKeyFile });
     expect(fourth.code, fourth.said).toBe(0);
-    expect(fourth.out).toMatch(/Oldest supported {2}1\.0\.0\n {2}Update now {8}no/);
+    // Nobody had to be told that 1.0.0 is over: it was, and it stays so.
+    expect(fourth.out).toMatch(/Oldest supported {2}1\.1\.0\n {2}Update now {8}no/);
     const all = await releases();
     expect(all.map((row) => row.manifest_seq)).toEqual(all.map((_, i) => i + 1));
     // The next key signs too: the games have it already.
@@ -441,7 +472,7 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
     });
     expect(verdict).toMatchObject({
       ok: true,
-      manifest: { required: true, min_supported: '1.0.0', notes: 'What is new in 1.1.0' },
+      manifest: { required: true, min_supported: '1.1.0', notes: 'What is new in 1.1.0' },
     });
 
     await goLive(rolled?.id ?? '');
@@ -908,14 +939,11 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
 
     it('refuses what the page would have refused, in the same words', async () => {
       const target = { game: 'szr', platform: 'macos', channel: 'playtest' } as const;
+      const other = { version: '1.1.0+2', sha256: 'cd'.repeat(32) };
+      const faulty = await registered({ ...target, ...other, manifestSeq: 2 });
       const live = await registered({ ...target, version: '1.1.0', manifestSeq: 3 });
       // Nobody has 1.1.0 yet, so another build may still have its name.
-      const taken = await registered({
-        ...target,
-        version: '1.1.0+2',
-        sha256: 'cd'.repeat(32),
-        manifestSeq: 4,
-      });
+      const taken = await registered({ ...target, ...other, channel: 'early', manifestSeq: 4 });
       const refused = async (id: string, replaces: string | null = live) => {
         const response = await publishing(id, { reason: 'Ready', replaces });
         expect(await isPublished(id)).toBe(false);
@@ -939,6 +967,12 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
         });
       }
       const waiting = await registered({ ...target, version: '1.2.0', manifestSeq: 8 });
+      // The one that was mended keeps no button, whoever was told to publish 1.1.0.
+      expect(await refused(faulty, null)).toMatchObject({
+        code: 'mended',
+        message: 'A later build of 1.1.0+2 is registered, number 3. That one takes its place.',
+        row: ['waiting', 'mended'],
+      });
 
       // Another founder publishes while the page is open.
       expect((await publishing(live)).status).toBe(200);
@@ -947,7 +981,7 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
       expect(stale.message).toMatch(/^Players got another release while this page was open/);
       expect((await shown(waiting)).offer?.replaces).toBe(live);
 
-      expect(await refused(taken)).toMatchObject({
+      expect(await refused(taken, null)).toMatchObject({
         code: 'version_taken',
         row: ['waiting', 'version_taken'],
       });
@@ -1046,7 +1080,8 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
       };
 
       it('makes a build required, renews it, goes back, and forward again', async () => {
-        const nothing = await type(['renew', ...target, '--key', keyFile], [PASSPHRASE, makeToken]);
+        const renewing = ['renew', ...target, '--version', '1.0.0', '--key', keyFile];
+        const nothing = await type(renewing, [PASSPHRASE, makeToken]);
         expect(nothing).toMatchObject({ code: 1 });
         expect(nothing.said).toMatch(/Players have nothing in playtest yet/);
 
@@ -1057,7 +1092,10 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
           expect(await publishNewest()).toBe(`Publish Horror game ${version}?`);
         }
         now = new Date('2028-04-20T09:00:00Z');
-        expect(await liveNow()).toMatchObject({ ends: { state: 'soon' }, earlier: ['1.0.0'] });
+        expect(await liveNow()).toMatchObject({
+          ends: { state: 'soon' },
+          earlier: [{ version: '1.0.0', formerKey: false }],
+        });
         expect(await change({ kind: 'require' })).toEqual([
           'Make Horror game 1.1.0 required?',
           '1.1.0',
@@ -1108,7 +1146,7 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
             licence: [],
           });
           const stopped = await type(
-            ['renew', ...target, '--key', nextKeyFile],
+            ['renew', ...target, '--version', '1.1.0', '--key', nextKeyFile],
             [PASSPHRASE, makeToken],
           );
           expect(stopped).toMatchObject({ code: 1 });
@@ -1119,10 +1157,297 @@ describe('release-cli and the console (plan 8.4)', { timeout: 60_000 }, () => {
       });
 
       it('gives nobody a build again that is gone from the bucket', async () => {
-        rmSync(inBucket((await ofChannel()).at(-1)?.object_key ?? ''));
-        const gone = await type(['renew', ...target, '--key', keyFile], [PASSPHRASE, makeToken]);
+        const [last] = (await ofChannel()).slice(-1);
+        rmSync(inBucket(last?.object_key ?? ''));
+        const again = ['renew', ...target, '--version', '1.1.0', '--key', keyFile];
+        const gone = await type(again, [PASSPHRASE, makeToken]);
         expect(gone).toMatchObject({ code: 1 });
-        expect(gone.said).toMatch(/no longer has the build of 1\.1\.0/);
+        expect(gone.said).toMatch(/no longer has the build of 1\.1\.0\. Send your own copy/);
+        // It takes the person's own copy, and no other file.
+        const wrong = await type(
+          [...again, '--build', build('mac-other.dmg').name],
+          [PASSPHRASE, makeToken],
+        );
+        expect(wrong).toMatchObject({ code: 1 });
+        expect(wrong.said).toMatch(/is not the build of 1\.1\.0 that players had/);
+        const sent = await type([...again, '--build', 'mac-1.1.0.dmg'], [PASSPHRASE, makeToken]);
+        expect(sent.code, sent.said).toBe(0);
+        const stored = readFileSync(inBucket(last?.object_key ?? ''));
+        expect(createHash('sha256').update(stored).digest('hex')).toBe(last?.sha256);
+      });
+    });
+
+    describe('what the key signs, whatever the console says', () => {
+      const [game, platform] = ['szr', 'macos'];
+      /** What players of a channel have: these versions, each with a file of its own. */
+      const channel = (name: string) => {
+        const target = ['--game', game, '--platform', platform, '--channel', name];
+        const all = () => releases(game, platform, name);
+        const newest = async () => {
+          const row = (await all()).at(-1);
+          if (!row) throw new Error('nothing is registered');
+          return row;
+        };
+        const signedLast = async () => {
+          const verdict = verifyManifest(signedOf(await newest()), keys.signing);
+          if (!verdict.ok) throw new Error(verdict.reason);
+          return verdict.manifest;
+        };
+        return {
+          all,
+          newest,
+          signedLast,
+          /** Builds, publishes and puts out a version. */
+          async out(version: string, more: string[] = [], file = `${name}-${version}.dmg`) {
+            if (!existsSync(join(folder, file))) build(file);
+            const made = await publish(version, file, { target, more });
+            expect(made.code, made.said).toBe(0);
+            await goLive((await newest()).id);
+            return signedLast();
+          },
+          publish: (version: string, file: string, more: string[] = []) =>
+            publish(version, file, { target, more }),
+          back: (to: string, more: string[] = [], confirm?: string) =>
+            type(
+              ['rollback', ...target, '--to', to, '--key', keyFile, ...more],
+              [PASSPHRASE, makeToken],
+              confirm,
+            ),
+          renew: (version: string, more: string[] = [], confirm?: string) =>
+            type(
+              ['renew', ...target, '--version', version, '--key', keyFile, ...more],
+              [PASSPHRASE, makeToken],
+              confirm,
+            ),
+          /** Whether a game of this version may go on under what players have now. */
+          plays: async (version: string) => {
+            const live = await currentRelease(app, {
+              ...{ game: 'szr', platform: 'macos' },
+              channel: name as 'stable',
+            });
+            const verdict = verifyManifest(
+              signedOf({ ...(live as NonNullable<typeof live>), key_id: live?.keyId ?? '' }),
+              keys.signing,
+            );
+            if (!verdict.ok) throw new Error(verdict.reason);
+            return compareVersions(version, oldestPlaying(verdict.manifest)) >= 0;
+          },
+        };
+      };
+
+      it('a version that had to be replaced stays out after the next release', async () => {
+        const stable = channel('stable');
+        await stable.out('1.0.0');
+        await stable.out('1.1.0', ['--min-supported', '1.0.0']);
+        const required = await stable.renew('1.1.0', ['--required']);
+        expect(required.code, required.said).toBe(0);
+        expect(required.said).toMatch(/Update now {8}yes, everyone \(now no, when they like\)/);
+        await goLive((await stable.newest()).id);
+        expect(await stable.plays('1.0.0')).toBe(false);
+        // The next one is like any other, and nobody thinks of the hole that 1.1.0 closed.
+        expect(await stable.out('1.2.0')).toMatchObject({
+          required: false,
+          min_supported: '1.1.0',
+        });
+        expect([await stable.plays('1.0.0'), await stable.plays('1.1.0')]).toEqual([false, true]);
+
+        // A release raises the limit, and is taken back: whoever could not play still cannot.
+        await stable.out('1.3.0', ['--min-supported', '1.2.0']);
+        expect((await stable.back('1.2.0')).code).toBe(0);
+        expect((await stable.signedLast()).min_supported).toBe('1.2.0');
+        await goLive((await stable.newest()).id);
+        expect(await stable.plays('1.1.0')).toBe(false);
+        // Unless somebody says so, and then the console repeats it.
+        expect((await stable.back('1.3.0', ['--min-supported', '1.0.0'])).code).toBe(0);
+        const waiting = (await stable.newest()).id;
+        await checked(waiting);
+        expect((await shown(waiting)).offer?.says.join(' ')).toMatch(
+          /It lets versions from 1\.0\.0 on play again\. Now the oldest is 1\.2\.0\./,
+        );
+      });
+
+      it('after a required way back it asks which versions may play', async () => {
+        const stable = channel('stable');
+        await goLive((await stable.newest()).id);
+        // 1.3.0 turns out to be the bad one.
+        expect((await stable.back('1.2.0', ['--required'])).code).toBe(0);
+        await goLive((await stable.newest()).id);
+        const stopped = await stable.publish('1.4.0', build('szr-140.dmg').name);
+        expect(stopped).toMatchObject({ code: 1, out: '' });
+        expect(stopped.said).toMatch(/had to go back to 1\.2\.0 from 1\.3\.0[\s\S]*--required/);
+        await stable.out('1.4.0', ['--required'], 'szr-140.dmg');
+        expect(await stable.plays('1.3.0')).toBe(false);
+      });
+
+      it('one file has one version, and a wrong label can be put right', async () => {
+        const early = channel('early');
+        await early.out('2.0.0');
+        const again = await early.publish('2.0.1', 'early-2.0.0.dmg', ['--required']);
+        expect(again).toMatchObject({ code: 1, out: '' });
+        expect(again.said).toMatch(/this very file already, as 2\.0\.0\.[\s\S]*--same-file/);
+        expect(await early.all()).toHaveLength(1);
+        // It was 2.0.1 from the start, and went out under the wrong name.
+        await early.publish('2.0.1', 'early-2.0.0.dmg', ['--same-file', '--required']);
+        const { id } = await early.newest();
+        await checked(id);
+        expect((await shown(id)).offer?.says.join(' ')).toMatch(
+          /this very file already, as 2\.0\.0\. If the build still calls itself that, nobody/,
+        );
+        await goLive(id);
+        const [live] = (await liveReleases(app)).filter((one) => one.id === id);
+        expect(live?.earlier).toEqual([{ version: '2.0.0', keyIds: [signer.kid] }]);
+        // And back, if that was the mistake.
+        const back = await early.back('2.0.0');
+        expect(back.code, back.said).toBe(0);
+        expect(await early.signedLast()).toMatchObject({ version: '2.0.0' });
+      });
+
+      it('the console alone cannot have an older build signed', async () => {
+        const playtest = channel('playtest');
+        const old = await playtest.out('0.1.0');
+        await playtest.out('0.2.0');
+        await playtest.out('0.3.0');
+        const stored = () => readdirSync(inBucket('manifests/szr/macos/playtest')).length;
+        const files = stored();
+        // It lists every release as it is, except that only the oldest one is said to be out. The
+        // command on its page goes with that.
+        const list = routes().list;
+        answers = async (request) => {
+          const listing = (await (await list(request)).json()) as ReleaseListing;
+          for (const release of listing.releases) {
+            if (release.version !== old.version) release.publishedAt = null;
+          }
+          return Response.json(listing);
+        };
+        const typed = await playtest.renew('0.1.0', ['--required'], '0.3.0');
+        expect(typed).toMatchObject({ code: 1, out: '' });
+        expect(typed.said).toMatch(/Players have 0\.1\.0, number 1, .* what the console says/);
+        expect(typed.said).toMatch(
+          /It is an OLDER version than 0\.3\.0, number 3, .* cannot play until they have gone back/,
+        );
+        expect(typed.said).toMatch(/That is not 0\.1\.0\. Nothing was signed/);
+        expect(requests.map(({ method }) => method)).toEqual(['GET']);
+        expect(stored()).toBe(files);
+        answers = null;
+
+        // Another founder has published something else than the command is about.
+        const stale = await playtest.renew('0.2.0', ['--required']);
+        expect(stale).toMatchObject({ code: 1, out: '' });
+        expect(stale.said).toMatch(/Players have 0\.3\.0 in playtest now, and not 0\.2\.0/);
+      });
+
+      it('counts on from the bucket when the console has lost its last releases', async () => {
+        const playtest = channel('playtest');
+        const last = (await playtest.newest()).manifest_seq;
+        // The database is as it was before the last one, as after a restore.
+        await db.sql`DELETE FROM releases WHERE id = ${(await playtest.newest()).id}`;
+        // Whoever writes to the bucket cannot use the numbers up.
+        const place = inBucket('manifests/szr/macos/playtest');
+        writeFileSync(join(place, `900-${'a'.repeat(12)}.json`), '{"payload_b64":"AAAA"}');
+        const genuine = readdirSync(place).find((name) => name.startsWith(`${last}-`)) ?? '';
+        writeFileSync(join(place, `901-${genuine.slice(-17)}`), readFileSync(join(place, genuine)));
+
+        build('szr-040.dmg');
+        const made = await playtest.publish('0.4.0', 'szr-040.dmg');
+        expect(made.code, made.said).toBe(0);
+        expect(made.said).toMatch(/2 manifests for this channel that none of our release keys/);
+        expect(made.said).toMatch(
+          new RegExp(
+            `signed is 0\\.3\\.0, number ${last}, .*\\nThe console does not know that one`,
+          ),
+        );
+        expect((await playtest.newest()).manifest_seq).toBe(last + 1);
+      });
+
+      it('stops at a number that none of ours can have, though a former key signed it', async () => {
+        const known = keys;
+        const target = ['--game', 'cozy', '--platform', 'macos', '--channel', 'early'];
+        try {
+          keys = rotatedKeys;
+          // With this number accepted, no game would ever take another update.
+          const forged = manifest({
+            ...{ game: 'cozy', platform: 'macos', channel: 'early' },
+            manifestSeq: Number.MAX_SAFE_INTEGER - 1,
+          });
+          const signed = signManifest(buildManifest(forged), signer);
+          const key = manifestObjectKey(
+            JSON.parse(buildManifest(forged).toString()) as Parameters<typeof manifestObjectKey>[0],
+            signed,
+          );
+          mkdirSync(dirname(inBucket(key)), { recursive: true });
+          writeFileSync(inBucket(key), JSON.stringify(signed));
+          const stopped = await publish('1.0.0', build('cozy-100.dmg').name, {
+            target,
+            key: nextKeyFile,
+          });
+          expect(stopped).toMatchObject({ code: 1, out: '' });
+          expect(stopped.said).toMatch(/number 9007199254740990, and the one before it number 0/);
+        } finally {
+          keys = known;
+        }
+      });
+
+      it('goes back behind a change of keys only when it is told to', async () => {
+        const known = keys;
+        const early = channel('early');
+        try {
+          keys = rotatedKeys;
+          const target = ['--game', game, '--platform', platform, '--channel', 'early'];
+          const newer = await publish('3.0.0', build('szr-300.dmg').name, {
+            target,
+            key: nextKeyFile,
+          });
+          expect(newer.code, newer.said).toBe(0);
+          await goLive((await early.newest()).id);
+          const live = (await liveReleases(app)).find(({ version }) => version === '3.0.0');
+          if (!live) throw new Error('nothing is live');
+          expect(liveRow(live, reader()).earlier).toEqual([
+            { version: '2.0.0', formerKey: true },
+            { version: '2.0.1', formerKey: true },
+          ]);
+          const back = (more: string[] = []) =>
+            type(
+              ['rollback', ...target, '--to', '2.0.0', '--key', nextKeyFile, ...more],
+              [PASSPHRASE, makeToken],
+            );
+          const stopped = await back();
+          expect(stopped).toMatchObject({ code: 1, out: '' });
+          expect(stopped.said).toContain(`it still takes updates that ${signer.kid} signed`);
+          const told = await back(['--trust-former-key']);
+          expect(told.code, told.said).toBe(0);
+        } finally {
+          keys = known;
+        }
+      });
+
+      it('a stored build that somebody has replaced is sent again from the founder’s own copy', async () => {
+        const target = ['--game', 'cozy', '--platform', 'macos', '--channel', 'playtest'];
+        for (const version of ['1.0.0', '1.1.0']) {
+          const made = await publish(version, build(`cozy-${version}.dmg`).name, { target });
+          expect(made.code, made.said).toBe(0);
+          await goLive((await releases('cozy', 'macos', 'playtest')).at(-1)?.id ?? '');
+        }
+        const [first] = await releases('cozy', 'macos', 'playtest');
+        const place = inBucket(first?.object_key ?? '');
+        const whole = readFileSync(place);
+        writeFileSync(place, Buffer.alloc(whole.length));
+        const back = (more: string[] = []) =>
+          type(
+            ['rollback', ...target, '--to', '1.0.0', '--key', keyFile, ...more],
+            [PASSPHRASE, makeToken],
+          );
+        // Its size alone does not show it, so the check of the file has to.
+        expect((await back()).code).toBe(0);
+        await db.sql`
+          UPDATE releases SET hash_failure = 'different', hash_failed_at = now()
+          WHERE id = ${(await releases('cozy', 'macos', 'playtest')).at(-1)?.id ?? ''}
+        `;
+        const stopped = await back();
+        expect(stopped).toMatchObject({ code: 1, out: '' });
+        expect(stopped.said).toMatch(/another file in place of the build of 1\.0\.0[\s\S]*--build/);
+        const sent = await back(['--build', 'cozy-1.0.0.dmg']);
+        expect(sent.code, sent.said).toBe(0);
+        expect(readFileSync(place)).toEqual(whole);
       });
     });
 

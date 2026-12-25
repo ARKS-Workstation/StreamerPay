@@ -26,10 +26,11 @@ interface Mistake {
 interface Sent {
   /** The path, without `/v1/game`. */
   path: string;
+  query: Record<string, string>;
   body: Record<string, unknown>;
   headers: Record<string, string>;
   /** Sends it, with this changed in it. */
-  send: (change?: { body?: object; headers?: object }) => Promise<Response>;
+  send: (change?: { query?: object; body?: object; headers?: object }) => Promise<Response>;
 }
 
 /** A client in another surrounding: with this changed in its engine or in its configuration. */
@@ -274,6 +275,22 @@ const MISTAKES: Mistake[] = [
     })),
   },
   {
+    scenario: 'left-channel',
+    sdk: 'follows the channel of its build for ever',
+    broken: 'It offers no update to a build of the `playtest` channel under a `creator` licence.',
+    sends: ({ path, query, send }) =>
+      path.endsWith('/manifest') && query.version === '0.9.0'
+        ? send({ query: { channel: 'playtest' } })
+        : send(),
+  },
+  {
+    scenario: 'left-channel',
+    sdk: 'does not hear that somebody has switched early builds off',
+    broken: 'It gives up when it hears `wrong_licence_kind` for the `early` channel.',
+    sends: async ({ send }) =>
+      answers(await send(), (text) => text.replace('wrong_licence_kind', 'a_later_code')),
+  },
+  {
     scenario: 'heartbeats',
     sdk: 'does not send the minutes whose heartbeats got lost',
     broken: 'of 20 minutes of play.',
@@ -417,18 +434,24 @@ describe('the scenarios', () => {
     async ({ scenario: id, broken, Client = GameClient, sends = ({ send }) => send() }) => {
       const real = globalThis.fetch;
       vi.stubGlobal('fetch', (input: string | URL, init: RequestInit = {}) => {
-        const { pathname } = new URL(input);
-        if (!pathname.startsWith('/v1/game')) return real(input, init);
+        const url = new URL(input);
+        if (!url.pathname.startsWith('/v1/game')) return real(input, init);
         const headers = init.headers as Record<string, string>;
         const body = JSON.parse(typeof init.body === 'string' ? init.body : '{}') as Sent['body'];
         return sends({
-          ...{ path: pathname.slice('/v1/game'.length), body, headers },
-          send: (change = {}) =>
-            real(input, {
+          ...{ path: url.pathname.slice('/v1/game'.length), body, headers },
+          query: Object.fromEntries(url.searchParams),
+          send: (change = {}) => {
+            const to = new URL(url);
+            for (const [name, value] of Object.entries(change.query ?? {})) {
+              to.searchParams.set(name, String(value));
+            }
+            return real(to, {
               ...init,
               headers: { ...headers, ...change.headers },
               ...(init.body ? { body: JSON.stringify({ ...body, ...change.body }) } : {}),
-            }),
+            });
+          },
         });
       });
       const world = new MockWorld(keys);

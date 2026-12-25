@@ -13,7 +13,7 @@ import { verifyLicenceToken } from '@sp/domain/game';
 
 import type { GameConfig } from '../src/control';
 import type { Engine } from './engine';
-import { call, NOBODY, Task, type Answer, type Background, type Request } from './http';
+import { call, DONE, NOBODY, Task, type Answer, type Background, type Request } from './http';
 import { changeLicence, readLicence } from './store';
 
 /** The public keys that a build ships with. */
@@ -273,6 +273,3 @@ export class Licence {
 
 /** After these the licence token is renewed, once (`GAME_ERRORS`). */
 const DOUBTS: readonly string[] = ['licence_invalid', 'licence_expired', 'licence_revoked'];
-
-/** For a task that knows by itself when it is due again. */
-const DONE: Answer<null> = { ok: true, body: null };

@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { decryptPrivateKey } from './encrypted-key';
 import { run } from './run';
-import { askHidden, type HiddenInput } from './terminal';
+import { askHidden, askShown, type HiddenInput } from './terminal';
 
 const REPOSITORY = join(import.meta.dirname, '..', '..', '..');
 const PASSPHRASE = 'otter lamp granite violin nine';
@@ -41,6 +41,7 @@ async function type(argv: string[], answers: string[] = [], cwd = folder) {
     out: (text) => void (output.out += text),
     say: (text) => void (output.said += text),
     askHidden: async () => answers[output.asked++] ?? '',
+    ask: async () => '',
     cwd,
   });
   return { code, ...output };
@@ -289,6 +290,19 @@ describe('release-cli', () => {
 
     const pipe = { ...input, isTTY: false } as unknown as HiddenInput;
     await expect(askHidden('Passphrase: ', pipe, () => undefined)).rejects.toThrow(/in a terminal/);
+    await expect(askShown('Version: ', pipe, () => undefined)).rejects.toThrow(/in a terminal/);
+  });
+
+  it('shows what is typed where it is no secret, and what is taken back', async () => {
+    const input = Object.assign(new EventEmitter(), {
+      ...{ isTTY: true, setRawMode: () => undefined, setEncoding: () => undefined },
+      ...{ resume: () => undefined, pause: () => undefined },
+    });
+    let screen = '';
+    const answer = askShown('Version: ', input as HiddenInput, (text) => (screen += text));
+    for (const typed of ['1.2.4', '\u007f', '\u001b[A', '3\r']) input.emit('data', typed);
+    expect(await answer).toBe('1.2.3');
+    expect(screen).toBe('Version: 1.2.4\b \b3\n');
   });
 });
 

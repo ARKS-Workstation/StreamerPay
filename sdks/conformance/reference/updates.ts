@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ReleaseManifest } from '@sp/api-contract';
+import type { Channel, ReleaseManifest } from '@sp/api-contract';
 import type { TrustedKeys } from '@sp/domain';
 import { acceptManifest, compareVersions } from '@sp/domain/game';
 
 import type { GameConfig } from '../src/control';
 import type { Engine } from './engine';
-import { Task, type Background } from './http';
+import { DONE, Task, type Background } from './http';
 import { trustedKeys, type Licence } from './licence';
 import type { Store } from './store';
 
@@ -22,6 +22,8 @@ export class Updates {
   readonly #trusted: TrustedKeys;
   readonly #check: Task;
   #latest: ReleaseManifest | null = null;
+  /** The licence token under which the server did not let this build follow its own channel. */
+  #turnedAway: string | null = null;
 
   constructor(
     config: GameConfig,
@@ -39,18 +41,34 @@ export class Updates {
     this.#check = new Task(engine, background);
   }
 
+  /**
+   * The channel to ask for: the build's own, for as long as its licence may follow that. The build of
+   * a playtest that is over, or of an early release that somebody no longer wants, goes on with
+   * `stable`. Otherwise no update would reach it any more.
+   */
+  get #channel(): Channel {
+    const { channel } = this.#config;
+    const { claims } = this.#licence;
+    const over = channel === 'playtest' && claims?.kind !== 'playtest';
+    return over || (claims && this.#turnedAway === claims.jti) ? 'stable' : channel;
+  }
+
   /** The version to offer, if it is not the running one. It can be older: that is a rollback. */
   get offer(): { version: string; required: boolean; notes: string } | null {
     if (!this.#latest || this.#latest.version === this.#config.version) return null;
-    const { version, required, min_supported, notes } = this.#latest;
+    const { channel, version, required, min_supported, notes } = this.#latest;
+    // Another channel has not come as far as this build yet. That is no reason to go back.
+    const newer = compareVersions(version, this.#config.version) > 0;
+    if (channel !== this.#config.channel && !newer) return null;
     const unsupported = compareVersions(this.#config.version, min_supported) < 0;
     return { version, required: required || unsupported, notes };
   }
 
   update(): void {
     if (!this.#licence.holds) return;
-    const { game, platform, channel, version } = this.#config;
+    const { game, platform, version } = this.#config;
     this.#check.attempt(async () => {
+      const channel = this.#channel;
       const answer = await this.#licence.send('getManifest', {
         params: { game },
         query: { platform, channel, version },
@@ -69,6 +87,9 @@ export class Updates {
           this.#store.save();
         }
         this.#check.rest(CHECK_EVERY);
+      } else if (answer.code === 'wrong_licence_kind' && channel !== 'stable') {
+        this.#turnedAway = this.#licence.claims?.jti ?? null;
+        return DONE;
       }
       return answer;
     });
@@ -77,8 +98,9 @@ export class Updates {
   /** The player chose "Download". The browser gets the file, and the system checks it there. */
   download(): void {
     const { offer } = this;
-    if (!offer) return;
-    const { api, game, platform, channel } = this.#config;
+    if (!offer || !this.#latest) return;
+    const { channel } = this.#latest;
+    const { api, game, platform } = this.#config;
     this.#background.run(async () => {
       const answer = await this.#licence.send('createDownload', {
         params: { game },

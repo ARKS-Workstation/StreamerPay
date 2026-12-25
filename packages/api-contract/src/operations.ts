@@ -219,6 +219,12 @@ export const GAME_OPERATIONS = {
       '',
       'Every licence gets `stable`. A `playtest` licence gets `playtest` too, and a proven seller ' +
         'who asked for early builds gets `early`. Any other channel is `wrong_licence_kind`.',
+      '',
+      'A build of another channel than `stable` may be played for longer than its channel can be ' +
+        'followed: a playtest ends, and somebody switches early builds off. Such a build goes on ' +
+        'with `stable`, for the manifest and for the download, or no update would ever reach it. ' +
+        'So ask for `playtest` only under a `playtest` licence, and after `wrong_licence_kind` ask ' +
+        'for `stable`. Then offer only a version that is newer than the one that is running.',
     ].join('\n'),
     auth: 'licence',
     params: Type.Object({ game: GameId }),

@@ -14,7 +14,7 @@ export type LiveChange =
 
 /** The command, to run where the release key may be opened. `key` is the current key's ID. */
 export function releaseCommand(
-  { slug, platform, channel }: Pick<LiveRow, 'slug' | 'platform' | 'channel'>,
+  { slug, platform, channel, version }: Pick<LiveRow, 'slug' | 'platform' | 'channel' | 'version'>,
   change: LiveChange,
   key: string | null,
 ): string {
@@ -22,7 +22,8 @@ export function releaseCommand(
   return [
     `pnpm release-cli ${change.kind === 'back' ? 'rollback' : 'renew'}`,
     `--game ${slug} --platform ${platform} --channel ${channel}`,
-    ...(change.kind === 'back' ? [`--to ${change.to}`] : []),
+    // Named, so that nothing else is signed if players have something else by then.
+    change.kind === 'back' ? `--to ${change.to}` : `--version ${version}`,
     ...(required ? ['--required'] : []),
     // The name that `release-cli keys generate` gave the file.
     `--key ${key ?? 'release'}.private.pem`,

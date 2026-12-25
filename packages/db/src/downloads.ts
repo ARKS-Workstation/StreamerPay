@@ -16,7 +16,7 @@ export interface BuildStore {
   /** Signs a URL that gives one file from `from` on. No network. */
   presignGet(
     key: string,
-    options: { from: Date; expiresInSeconds: number; downloadName: string },
+    options: { from: Date; expiresInSeconds: number; downloadName: string; version?: string },
   ): Promise<string>;
 }
 
@@ -51,7 +51,10 @@ export type DownloadResult =
   | { status: 'suspended' }
   /** A licence of this kind does not get this channel. */
   | { status: 'wrong_kind' }
-  /** Nothing is published there, or another version has taken the place of the one asked for. */
+  /**
+   * Nothing is published there, or its file is not the one that was checked, or another version has
+   * taken the place of the one asked for.
+   */
   | { status: 'no_release' }
   | { status: 'rate_limited'; retryAfterSeconds: number };
 
@@ -98,6 +101,8 @@ export async function giveDownload(
     from,
     expiresInSeconds,
     downloadName: fileName,
+    // The very file that was checked, whatever is put in its place later.
+    ...(release.fileVersion ? { version: release.fileVersion } : {}),
   });
   await tx`
     INSERT INTO downloads (entitlement_id, release_id, created_at)

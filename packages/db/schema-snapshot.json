@@ -2335,12 +2335,20 @@
         "created_at timestamptz not null default now()",
         "hash_checking_at timestamptz",
         "hash_failure text",
-        "hash_failed_at timestamptz"
+        "hash_failed_at timestamptz",
+        "file_tag text",
+        "file_written_at timestamptz",
+        "file_version text",
+        "file_problem text",
+        "file_problem_at timestamptz"
       ],
       "constraints": [
         "releases_channel_check: CHECK ((channel = ANY (ARRAY['stable'::text, 'playtest'::text, 'early'::text])))",
         "releases_check: CHECK (((published_at IS NULL) OR (hash_verified_at IS NOT NULL)))",
         "releases_check1: CHECK (((published_at IS NULL) OR (published_at >= hash_verified_at)))",
+        "releases_file_problem: CHECK (((file_problem IS NULL) = (file_problem_at IS NULL)))",
+        "releases_file_problem_check: CHECK ((file_problem = ANY (ARRAY['changed'::text, 'missing'::text, 'different'::text])))",
+        "releases_file_verified: CHECK (((hash_verified_at IS NOT NULL) OR ((file_problem IS NULL) AND (file_version IS NULL))))",
         "releases_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
         "releases_game_id_platform_channel_manifest_seq_key: UNIQUE (game_id, platform, channel, manifest_seq)",
         "releases_hash_failure: CHECK (((hash_failure IS NULL) = (hash_failed_at IS NULL)))",

@@ -188,6 +188,69 @@ describe('the founder alerts watchdog (plan 3.8)', () => {
     expect(subjects()).toContain('Alert: Release horror 1.4.0 (windows, stable) has no file');
   });
 
+  it('alerts for a release that players have once its file is another one (plan 6.5)', async () => {
+    const run = () => runWatchdog(app, alerter, { maxConnections: 1000 });
+    await run();
+    const [release] = await db.sql<{ id: string }[]>`
+      INSERT INTO releases (game_id, platform, channel, version, manifest_seq, required,
+                            min_supported, size_bytes, sha256, object_key, manifest, signature,
+                            key_id)
+      SELECT id, 'macos', 'stable', '1.0.0', 1, false, '1.0.0', 1, ${'ab'.repeat(32)},
+             'builds/mac.zip', '{}', 's', 'release-1'
+      FROM games WHERE slug = 'horror' RETURNING id
+    `;
+    const id = release?.id ?? '';
+    await db.sql`UPDATE releases SET hash_verified_at = now() WHERE id = ${id}`;
+    await db.sql`UPDATE releases SET published_at = now() WHERE id = ${id}`;
+    const problem = async (what: string, minutesAgo = 0) => db.sql`
+      UPDATE releases SET file_problem = ${what},
+                          file_problem_at = now() - ${`${minutesAgo} minutes`}::interval,
+                          file_written_at = now() - interval '1 hour'
+      WHERE id = ${id}
+    `;
+    // It is being read again, which takes a few minutes.
+    await problem('changed', 29);
+    expect((await run()).raised).toEqual([]);
+    await problem('changed', 31);
+    expect((await run()).raised).toEqual([`release_file:${id}`]);
+    await db.sql`UPDATE releases SET file_problem = NULL, file_problem_at = NULL WHERE id = ${id}`;
+    expect((await run()).cleared).toEqual([`release_file:${id}`]);
+
+    // Two links that may have led to the other file, and one from long before it was there.
+    await db.sql`
+      WITH person AS (
+        INSERT INTO users (email, email_normalized) VALUES ('d@player.test', 'd@player.test')
+        RETURNING id),
+      copy AS (
+        INSERT INTO entitlements (user_id, game_id, kind)
+        SELECT person.id, games.id, 'review' FROM person, games WHERE slug = 'horror' RETURNING id)
+      INSERT INTO downloads (entitlement_id, release_id, created_at)
+      SELECT copy.id, ${id}, now() - ago FROM copy,
+             unnest(ARRAY[interval '5 minutes', interval '70 minutes', interval '2 hours']) AS ago
+    `;
+    await problem('different');
+    const sent = transport.sent.length;
+    expect((await run()).raised).toEqual([`release_file:${id}`]);
+    expect(transport.sent[sent]?.subject).toBe(
+      'Alert: Nobody can download release horror 1.0.0 (macos, stable): the bucket has another file in its place',
+    );
+    const [incident] = await db.sql<{ detail: { links: number } }[]>`
+      SELECT detail FROM alert_incidents WHERE key = ${`release_file:${id}`} AND cleared_at IS NULL
+    `;
+    expect(incident?.detail).toMatchObject({ number: '1', links: 2 });
+    await db.sql`UPDATE releases SET file_version = 'v1' WHERE id = ${id}`;
+    await db.sql`DELETE FROM alert_incidents WHERE key = ${`release_file:${id}`}`;
+    await run();
+    expect(transport.sent.at(-1)?.subject).toBe(
+      'Alert: Players still get release horror 1.0.0 (macos, stable) as it was checked, but the bucket has another file in its place',
+    );
+    await db.sql`
+      UPDATE releases SET file_version = NULL, file_problem = NULL, file_problem_at = NULL
+      WHERE id = ${id}
+    `;
+    await run();
+  });
+
   it('tells of YouTube’s quota once a day, and not of the notices that wait for it', async () => {
     // Ten in the morning in California.
     const NOW = new Date('2026-12-24T18:00:00Z');

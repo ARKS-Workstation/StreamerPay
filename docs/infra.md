@@ -86,6 +86,15 @@ Private Spaces, each with access keys of its own, so that a key opens one bucket
 | builds     | Game builds and their signed manifests, under their hash                    | `release-cli`, on a founder's computer (`BUILDS_*`), nobody else | the worker, and players through links that web and api sign; all three have a key that can only read (`BUILDS_*`) |
 
 - The builds bucket has two keys. No service ever gets the one that may write (docs/secrets.md, "Game builds"). The crash-logs bucket has two as well: the api's may write, the web app's may only read.
+- **Turn versioning on for the builds bucket** (plan 6.5). Then a download link gives the very file that was checked, whatever somebody puts in its place later. Without it, the worker finds a file that was replaced within a minute or two, and nobody gets a link until the right one is back. Spaces has it through the API only, and it cannot be turned off again:
+
+  ```sh
+  aws s3api put-bucket-versioning --endpoint-url https://ams3.digitaloceanspaces.com \
+    --bucket streamerpay-production-builds --versioning-configuration Status=Enabled
+  ```
+
+  Try it on staging first: a link has to work with its `versionId`, at the CDN hostname too, and the key that can only read has to be allowed to ask for a version.
+
 - Give the builds bucket a lifecycle rule that aborts multipart uploads left unfinished for 7 days. `release-cli` clears away an upload that fails or is stopped, but not one whose computer lost power, and its parts cost money until they go.
 - Put the rule in `infra/crash-logs-lifecycle.json` on the crash-logs bucket. It deletes each log 90 days after it came, as the Privacy Policy promises (16.6), and nothing else does. Then read it back, and look again after 90 days that the oldest logs are gone:
 
