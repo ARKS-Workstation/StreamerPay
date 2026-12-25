@@ -14,7 +14,8 @@ const PAGE = 50;
 
 /**
  * The audit log (plan 3.8, 14.2): every console action with its actor, the values before and
- * after, and the reason; newest first, 50 at a time, searchable by action, entity or reason.
+ * after, and the reason; newest first, 50 at a time, searchable by action, entity or reason, and by
+ * the ID of whatever a row names.
  */
 export default async function AuditLogPage({
   searchParams,

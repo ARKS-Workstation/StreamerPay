@@ -27,7 +27,14 @@ import {
   referralWords,
 } from './chrome/creator-copy';
 import { filledNotice, WORDS_MAX, WORDS_MISSING, WORDS_SLOT } from './chrome/notice-words';
-import { accountActions, signInNotices, type ActionView } from './lib/creator-actions';
+import {
+  accountActions,
+  closeSecond,
+  corrections,
+  signInNotices,
+  type ActionView,
+  type PageActionView,
+} from './lib/creator-actions';
 import { creatorChangeRoute } from './lib/creator-changes';
 import { findCreatorsRoute } from './lib/creators';
 
@@ -216,7 +223,12 @@ describe('the console’s creators', () => {
       ['pause-emails', { reason: ' ' }],
       ['sign-out', { reason: 'a'.repeat(501) }],
       ['change-sign-in', { email: null, forget: 'yes', reason: 'Asked.' }],
-      ['close-second', { second: 7, reason: 'Asked.' }],
+      ['close-second', { page: 7, reason: 'Asked.' }],
+      ['correct-referral', { from: null, page: 'kim', reason: ' ' }],
+      ['correct-referral', { from: 'nobody', page: 'kim', reason: 'Asked.' }],
+      ['void-referral', { from: null, shows: 'told', reason: 'Asked.' }],
+      ['void-referral', { from: id, shows: 'a feeling', reason: 'Asked.' }],
+      ['move-code', { code: '', page: 'kim', reason: 'Asked.' }],
       ['add-note', { body: '' }],
       ['delete-note', { noteId: 'first' }],
     ];
@@ -363,7 +375,7 @@ describe('the console’s creators', () => {
     };
 
     it('change the address, or take the old accounts off, with the notice that it showed', async () => {
-      const notices = signInNotices(await profile(), { now, origin: ORIGIN });
+      const notices = signInNotices({ now, origin: ORIGIN });
       const email = `new_${n}@example.com`;
       expect(await change('change-sign-in', { email: ` ${email} `, forget: false, ...asked })).toBe(
         200,
@@ -388,19 +400,187 @@ describe('the console’s creators', () => {
 
     it('close their second account by its page, with both notices', async () => {
       const second = await seed(`second_${n}`);
-      const notices = signInNotices(await profile(), { now, origin: ORIGIN }).second;
-      const close = (page: string) => change('close-second', { second: page, ...asked });
+      const { change: name, body, notices } = closeSecond(await profile(), { now, origin: ORIGIN });
+      const close = (page: string) => change(name, { ...body, page, ...asked });
       expect(await close(`nobody_${n}`)).toEqual([404, 'no_page']);
       expect(await close(`maya_${n}`)).toEqual([409, 'no_change']);
       expect(await close(`${ORIGIN}/c/Second_${n}?s=panel`)).toBe(200);
       const [closed] = await creatorNotices(app, second.creatorId, now);
-      for (const [told, shown] of [
-        [await read(), notices.stays],
-        [closed, notices.closes],
-      ] as const) {
-        expect(told?.subject).toBe(shown.subject);
-        expect(told?.body).toBe(filledNotice(shown.body, `second_${n}`, null));
+      expect(notices).toHaveLength(2);
+      for (const [index, told] of [await read(), closed].entries()) {
+        const shown = notices[index]?.notice;
+        expect(told?.subject).toBe(shown?.subject);
+        expect(told?.body).toBe(filledNotice(shown?.body ?? '', `second_${n}`, null));
       }
+    });
+  });
+
+  describe('for an inviter or a code that is not right (T48, P13, P33)', () => {
+    // The 30 days for a correction are measured with the database's own clock.
+    beforeEach(() => {
+      now = new Date();
+    });
+    /** What the page offers, opened a second after whatever was done last. */
+    const offers = async () => {
+      now = new Date(now.getTime() + 1000);
+      return corrections(await profile(), { now, origin: ORIGIN });
+    };
+    const last = async (id: string) => {
+      const [notice] = await creatorNotices(app, id, now);
+      return notice && { subject: notice.subject, body: notice.body };
+    };
+    /** Names somebody's page in the dialog, and expects each of them to read what it showed. */
+    const name = async (
+      action: PageActionView | null | undefined,
+      page: string,
+      readers: readonly string[],
+      { newCode }: { newCode?: () => Promise<string> } = {},
+    ) => {
+      if (!action) throw new Error('it is not offered');
+      const why = { reason: 'They showed us the channel' };
+      expect(await change(action.change, { ...action.body, page, ...why })).toBe(200);
+      expect(action.notices).toHaveLength(readers.length);
+      const code = (await newCode?.()) ?? WORDS_MISSING;
+      for (const [index, id] of readers.entries()) {
+        const { subject = '', body = '' } = action.notices[index]?.notice ?? {};
+        expect(await last(id)).toEqual({
+          subject: subject.replaceAll(WORDS_MISSING, code),
+          body: body.replaceAll(WORDS_MISSING, code),
+        });
+      }
+    };
+    /** Somebody who joined before the others, so that they can have invited them. */
+    const earlier = async (handle: string) => {
+      const one = await seed(handle);
+      await db.sql`UPDATE creators SET created_at = now() - interval '1 day' WHERE id = ${one.creatorId}`;
+      return one.creatorId;
+    };
+
+    it('name who invited them, instead of somebody else or of nobody', async () => {
+      const [kim, lea] = [await earlier(`kim_${n}`), await earlier(`lea_${n}`)];
+      const first = (await offers()).inviter;
+      expect(first?.says).toMatch(/^We have nobody down\./);
+      expect(first?.says).toContain(
+        '5% of each sale with their code after sales tax and card fees',
+      );
+      expect(filledNotice(first?.restates ?? '', `kim_${n}`, null)).toBe(
+        `@maya_${n} was invited by @kim_${n}.`,
+      );
+      expect(
+        await change('correct-referral', { ...first?.body, page: 'nobody', reason: 'x' }),
+      ).toEqual([404, 'no_page']);
+      await name(first, `${ORIGIN}/c/kim_${n}`, [kim]);
+      const second = (await offers()).inviter;
+      expect(second?.restates).toContain(`, and not by @kim_${n}.`);
+      await name(second, `lea_${n}`, [lea, kim]);
+      expect((await profile()).referral).toMatchObject({ by: { id: lea }, corrected: true });
+      // The page that somebody opened before says what is no longer so.
+      expect(
+        await change('correct-referral', { ...second?.body, page: `lea_${n}`, reason: 'x' }),
+      ).toEqual([409, 'changed']);
+    });
+
+    it('say in the words of the database why a correction cannot be made', async () => {
+      const kim = await earlier(`kim_${n}`);
+      const say = async (body: object) => {
+        const route = creatorChangeRoute(() => ({ ...deps(), queue: async () => queue }));
+        const response = await route(request(body, founderCookie), creatorId, 'correct-referral');
+        return [response.status, await response.json()];
+      };
+      const refused = (message: string) => [
+        409,
+        { error: expect.objectContaining({ code: 'refused', message }) },
+      ];
+      const why = { from: null, reason: 'They told us' };
+      expect(await say({ ...why, page: `maya_${n}` })).toEqual(
+        refused('A streamer cannot refer themself.'),
+      );
+      await seed(`later_${n}`);
+      expect(await say({ ...why, page: `later_${n}` })).toEqual(
+        refused('A referrer signs up before the streamer they refer.'),
+      );
+      expect(await last(kim)).toBeUndefined();
+    });
+
+    it('void a referral for good, with what showed that they are one person', async () => {
+      const kim = await earlier(`kim_${n}`);
+      expect((await offers()).onePerson).toBeNull();
+      await name((await offers()).inviter, `kim_${n}`, [kim]);
+      const { onePerson } = await offers();
+      expect(onePerson?.title).toBe(`Are @kim_${n} and @maya_${n} one person?`);
+      expect(onePerson?.choice?.options.map(({ value }) => value)).toEqual([
+        ...['told', 'bank_account', 'card', 'payout_name', 'device', 'ip'],
+      ]);
+      const body = { ...onePerson?.body, shows: 'card', reason: 'One card on both' };
+      expect(await change('void-referral', body)).toBe(200);
+      const shown = onePerson?.choice?.options.find(({ value }) => value === 'card')?.notice;
+      expect(await last(kim)).toEqual({ subject: shown?.subject, body: shown?.body });
+      expect(await offers()).toMatchObject({
+        ...{ inviter: null, onePerson: null },
+        stays: ['The referral is void for good, so nobody else can count as their inviter.'],
+      });
+      const [row] =
+        await db.sql`SELECT confirmed_by, reason FROM referral_voids WHERE referred_creator_id = ${creatorId}`;
+      expect(row).toMatchObject({ reason: 'One card on both' });
+    });
+
+    it('move a code to who has the channel, and give a new one instead', async () => {
+      const known = await seed(`known_${n}`);
+      const code = `MAYA_${n}`;
+      const action = (await offers()).codes[0];
+      expect(action?.label).toBe(`Move ${code} to another creator`);
+      expect(action?.says).toContain(`@maya_${n} gets a new code right away`);
+      const about = { ...action?.body, page: `known_${n}`, reason: 'x' };
+      expect(await change('move-code', about)).toEqual([409, 'refused']);
+      await db.sql`
+        INSERT INTO channels (creator_id, platform, platform_channel_id, verified_via)
+        VALUES (${known.creatorId}, 'twitch', ${`known_${n}`}, 'oauth')
+      `;
+      await db.sql`
+        INSERT INTO funnel_events (subject_id, event, occurred_at, source)
+        VALUES (${creatorId}, 'creator.code_issued', ${now}, 'sign_up')
+      `;
+      await name(action, `known_${n}`, [creatorId, known.creatorId], {
+        newCode: async () => (await profile()).code ?? '',
+      });
+      expect((await profile()).code).toMatch(/^T\d{5}$/);
+      const other = await getCreator(app, known.creatorId, now);
+      if (!other) throw new Error('nobody');
+      expect(other.codes.map((one) => one.code)).toEqual([code, `KNOWN_${n}`]);
+      expect(await change('move-code', about)).toEqual([409, 'changed']);
+      // The other one has two now, and shares the first.
+      const theirs = corrections(other, { now, origin: ORIGIN });
+      expect(theirs.codes.map(({ says }) => says)).toEqual([
+        expect.stringContaining(`@known_${n} shares KNOWN_${n} from then on.`),
+        expect.stringContaining(`@known_${n} goes on with ${code}.`),
+      ]);
+    });
+
+    it('leave out what cannot be done, and say why', async () => {
+      const seen = await profile();
+      const at = (more: Partial<typeof seen>, days = 0) =>
+        corrections(
+          { ...seen, ...more },
+          { now: new Date(seen.joinedAt.getTime() + days * 86_400_000), origin: ORIGIN },
+        );
+      expect(at({}, 30).inviter).not.toBeNull();
+      expect(at({}, 30.1)).toMatchObject({
+        inviter: null,
+        stays: [
+          'They joined more than 30 days ago, so who invited them stays as it is (Creator Terms 36.10).',
+        ],
+      });
+      const sold = at({ codes: seen.codes.map((one) => ({ ...one, sold: true })) });
+      expect(sold).toMatchObject({ inviter: null, codes: [] });
+      expect(sold.stays).toEqual([
+        'They have had a sale, so who invited them stays as it is (Creator Terms 36.10).',
+        `MAYA_${n} has had a sale, so it stays theirs (Creator Terms 6.9).`,
+      ]);
+      const closed = at({ standing: 'closed' }, 90);
+      expect(closed).toMatchObject({ inviter: null, onePerson: null, stays: [] });
+      // The code of a closed account goes without a word to anybody but who gets it.
+      expect(closed.codes[0]?.notices).toHaveLength(1);
+      expect(closed.codes[0]?.says).toContain('who came back with a new account');
     });
   });
 

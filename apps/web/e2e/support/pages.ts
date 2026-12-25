@@ -81,13 +81,15 @@ export interface PageState {
    */
   person?: boolean;
   /** The page of a creator whose account stands like this (`/console/creators/<id>`). */
-  account?: 'works' | 'suspended';
+  account?: 'works' | 'suspended' | 'fresh';
   /** Screenshots: only what shows without scrolling. */
   firstScreen?: boolean;
   /** A key that opens a dialog. */
   press?: string;
   /** A button that opens a dialog, by its name. */
   opens?: string;
+  /** What is typed into that dialog, by the names of its fields. */
+  fills?: Readonly<Record<string, string>>;
   /** Opened first, by the same visitor. */
   after?: string;
   /** Screenshots: only this part of the page, one state of it, when the rest is in another. */
@@ -413,6 +415,25 @@ export const PAGES: readonly PageState[] = [
     founder: true,
     account: 'suspended',
     opens: 'Finish the review',
+    firstScreen: true,
+  },
+  // The dialog alone: whoever joined lately has days on their page that move.
+  {
+    name: 'console-creator-inviter',
+    path: '/console/creators/',
+    founder: true,
+    account: 'fresh',
+    opens: 'Correct who invited them',
+    fills: { 'Page of who invited them': 'kimplaysgames' },
+    only: '[role="dialog"]',
+  },
+  {
+    name: 'console-creator-code',
+    path: '/console/creators/',
+    founder: true,
+    account: 'works',
+    opens: 'Move KIMPLAYSGAMES to another creator',
+    fills: { 'Page of who gets it': 'leaatnight' },
     firstScreen: true,
   },
   {
@@ -1108,6 +1129,8 @@ async function openInState(
       }
       await expect(dialog).toBeVisible({ timeout: 500 });
     }).toPass();
+    for (const [label, text] of Object.entries(state.fills ?? {}))
+      await dialog.getByLabel(label).fill(text);
   }
   if (state.ready && width >= state.ready.from)
     await expect(page.locator(state.ready.selector)).toBeVisible();

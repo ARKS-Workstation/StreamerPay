@@ -7,6 +7,8 @@ import {
   closeByFounder,
   closeSecondAccount,
   confirmSuspension,
+  CorrectionRefused,
+  correctReferral,
   creatorByHandle,
   creatorCases,
   deleteCreatorNote,
@@ -14,9 +16,11 @@ import {
   endWarning,
   extendReview,
   letCreatorReturn,
+  moveCode,
   pauseForCreator,
   signOutCreator,
   suspendCreator,
+  voidReferral,
   warnCreator,
   type AccountChange,
   type CreatorCase,
@@ -32,10 +36,11 @@ import {
   REVIEW_WAITS,
   SUSPENSION_REASONS,
 } from '@sp/domain';
+import type { OnePerson } from '@sp/emails';
 import type postgres from 'postgres';
 import { z } from 'zod';
 
-import { ACCOUNT_PROBLEMS } from '../chrome/creator-copy';
+import { ACCOUNT_PROBLEMS, SHOWS_ONE_PERSON } from '../chrome/creator-copy';
 import { WORDS_MAX } from '../chrome/notice-words';
 import { parse, plainText, webConsoleDeps, withConsole, type ConsoleDeps } from './console';
 import { accountNotices, type AccountNotices } from './creator-notices';
@@ -44,10 +49,10 @@ import { webMessageQueue } from './message-queue';
 import { reportedHandle } from './reported-handle';
 
 /**
- * What a founder changes about a creator's account (plan 14.2; Creator Terms 3.7, 4.8, 4.10, 27, 28
- * and 30), each a POST to `/console/api/creators/<id>/<name>`. The rules, the audit row and the
- * creator's row that each one holds are in `@sp/db`; here is what each takes, and what the creator
- * reads. Nothing that a founder typed goes into a log line.
+ * What a founder changes about a creator's account (plan 12.1, 14.2; Creator Terms 3.7, 4.8, 4.10,
+ * 6.7, 27, 28, 30 and 36), each a POST to `/console/api/creators/<id>/<name>`. The rules, the audit
+ * row and the creator's row that each one holds are in `@sp/db`; here is what each takes, and what
+ * the creator reads. Nothing that a founder typed goes into a log line.
  */
 
 /** What a change works with: the request it came with, who makes it, and how it writes to them. */
@@ -83,6 +88,7 @@ const caseId = z.uuid();
 const because = z.strictObject({ reason });
 
 const REINSTATE_REASONS = [...new Set(Object.values(REINSTATED_FOR).flat())];
+const ONE_PERSON = Object.keys(SHOWS_ONE_PERSON) as OnePerson[];
 
 /** The open case that a step is about, for the words of its notice; `@sp/db` holds it and looks again. */
 async function openCase({ sql, by }: Making, id: string): Promise<CreatorCase> {
@@ -90,6 +96,15 @@ async function openCase({ sql, by }: Making, id: string): Promise<CreatorCase> {
   if (!one || one.ended) throw new AccountChangeError('changed');
   return one;
 }
+
+/** Another creator, named by the address of their page or the name at its end. */
+const page = z.string().max(200);
+const byPage = async ({ sql }: Making, typed: string): Promise<string | null> => {
+  const handle = reportedHandle(typed);
+  return handle && creatorByHandle(sql, handle);
+};
+const noPage = ({ request }: Making) =>
+  errorResponse(request, 404, 'no_page', 'No creator has this page.');
 
 async function suspendedCase(making: Making, id: string) {
   const { suspension } = await openCase(making, id);
@@ -231,15 +246,45 @@ const CHANGES = {
     },
   ),
   /** Closes somebody's second account, named by its page, so that they go on with this one (4.10). */
-  'close-second': change(
-    z.strictObject({ second: z.string().max(200), reason }),
-    async ({ request, sql, queue, by, notices }, input) => {
-      const handle = reportedHandle(input.second);
-      const secondId = handle && (await creatorByHandle(sql, handle));
-      if (!secondId) return errorResponse(request, 404, 'no_page', 'No creator has this page.');
-      return closeSecondAccount(sql, await queue(), {
-        ...{ ...by, reason: input.reason, secondId },
-        notices: notices.oneAccount,
+  'close-second': change(z.strictObject({ page, reason }), async (making, input) => {
+    const { sql, queue, by, notices } = making;
+    const secondId = await byPage(making, input.page);
+    if (!secondId) return noPage(making);
+    return closeSecondAccount(sql, await queue(), {
+      ...{ ...by, reason: input.reason, secondId },
+      notices: notices.oneAccount,
+    });
+  }),
+  /** Puts right who invited them; `from` is whom the founder saw there (T48, 36.10). */
+  'correct-referral': change(
+    z.strictObject({ from: z.uuid().nullable(), page, reason }),
+    async (making, { page: typed, ...input }) => {
+      const { sql, queue, by, notices } = making;
+      const to = await byPage(making, typed);
+      if (!to) return noPage(making);
+      const reading = { to, notices: notices.referral };
+      return correctReferral(sql, await queue(), { ...by, ...input, ...reading });
+    },
+  ),
+  /** Records that they and whoever invited them are one person, for good (P33, 36.24). */
+  'void-referral': change(
+    z.strictObject({ from: z.uuid(), shows: z.enum(ONE_PERSON), reason }),
+    async ({ sql, queue, by, notices }, { shows, ...input }) =>
+      voidReferral(sql, await queue(), { ...by, ...input, notice: notices.onePerson(shows) }),
+  ),
+  /** Hands a code of theirs to the creator whose channel has that name (P13, 6.7, 6.8). */
+  'move-code': change(
+    z.strictObject({ code: z.string().min(1).max(20), page, reason }),
+    async (making, { page: typed, ...input }) => {
+      const { sql, queue, by, notices } = making;
+      const to = await byPage(making, typed);
+      if (!to) return noPage(making);
+      return moveCode(sql, await queue(), {
+        ...{ ...by, ...input, to },
+        notices: {
+          moved: (left) => notices.codeMoved(input.code, left),
+          received: notices.codeReceived(input.code),
+        },
       });
     },
   ),
@@ -280,6 +325,10 @@ export function creatorChangeRoute(
         });
         return refused ?? Response.json({}, { headers: { 'Cache-Control': 'no-store' } });
       } catch (error) {
+        // The plan does not allow it, for the reason that the database gave.
+        if (error instanceof CorrectionRefused) {
+          return errorResponse(request, 409, 'refused', error.message);
+        }
         if (!(error instanceof AccountChangeError)) throw error;
         const { status, message } = ACCOUNT_PROBLEMS[error.code];
         return errorResponse(request, status, error.code, message);

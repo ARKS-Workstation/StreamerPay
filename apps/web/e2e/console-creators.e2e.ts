@@ -242,12 +242,12 @@ test('helps somebody who lost their sign-in, or has two accounts', async ({ page
   await expect(preview(page)).toHaveCount(2);
   await expect(preview(page).first()).toContainText(`@${second.handle}`);
   await dialog.getByLabel('Reason').fill('Both wrote to us');
-  await dialog.getByRole('button', { name: 'Close the second one' }).click();
+  await dialog.getByRole('button', { name: 'Close their second account' }).click();
   await expect(page.getByText('The second account is closed.')).toBeVisible();
   await page.goto(`/console/creators/${second.creatorId}`);
   await expect(status(page)).toHaveText('Closed');
   await expect(page.getByText('They closed it, or asked us to')).toBeVisible();
-  await expect(page.getByText('nothing is left to change about it')).toBeVisible();
+  await expect(page.getByText('nothing is left to change here')).toBeVisible();
   await expect(button(page, 'Change how they sign in')).toHaveCount(0);
   await expectNoAxeViolations(page);
 });

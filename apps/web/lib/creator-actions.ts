@@ -1,4 +1,4 @@
-import { NOTICE_DAYS } from '@sp/config';
+import { NOTICE_DAYS, terms } from '@sp/config';
 import type { AccountState, CreatorCase, CreatorProfile } from '@sp/db';
 import {
   ANNOUNCED_CLOSINGS,
@@ -11,17 +11,24 @@ import {
   type AnnouncedClosing,
   type SuspensionReason,
 } from '@sp/domain';
-import { WITHHELD } from '@sp/emails';
+import { formatShare, WITHHELD, type OnePerson } from '@sp/emails';
 
-import { CLOSING_FOR, REINSTATED, SUSPENDED_FOR, WAITS_FOR } from '../chrome/creator-copy';
-import { WORDS_SLOT, type NoticeView } from '../chrome/notice-words';
+import {
+  CLOSING_FOR,
+  REINSTATED,
+  SHOWS_ONE_PERSON,
+  SUSPENDED_FOR,
+  WAITS_FOR,
+} from '../chrome/creator-copy';
+import { WORDS_MISSING, WORDS_SLOT, type NoticeView } from '../chrome/notice-words';
 import type { CreatorChange } from './creator-changes';
 import { accountNotices } from './creator-notices';
 
 /**
- * What a founder can do about a creator's account at this moment (plan 14.2; Creator Terms 3.7, 27
- * and 30), for the page to show: a button, the dialog behind it, and what the creator will read.
- * `@sp/db` decides whether it may happen; this only leaves out what it would refuse.
+ * What a founder can do about a creator's account at this moment (plan 12.1, 14.2; Creator Terms
+ * 3.7, 6.7, 27, 30 and 36), for the page to show: a button, the dialog behind it, and what the
+ * creator will read. `@sp/db` decides whether it may happen; this only leaves out what it would
+ * refuse.
  */
 
 export interface ActionOption {
@@ -483,19 +490,182 @@ export interface SignInNotices {
   address: NoticeView;
   accounts: NoticeView;
   both: NoticeView;
-  /** For a second account that closes: what each of the two hears, with a slot for its page (4.10). */
-  second: { stays: NoticeView; closes: NoticeView };
 }
 
-export function signInNotices(
-  { handle }: Pick<Profile, 'handle'>,
-  { now, origin }: { now: Date; origin: string },
-): SignInNotices {
-  const { signIn, oneAccount } = accountNotices({ origin, now });
+/** When a notice goes out, and the address of our site in it. */
+type Reading = Parameters<typeof accountNotices>[0];
+
+export function signInNotices(reading: Reading): SignInNotices {
+  const { signIn } = accountNotices(reading);
   return {
     address: signIn({ address: true, forgotten: false }),
     accounts: signIn({ address: false, forgotten: true }),
     both: signIn({ address: true, forgotten: true }),
-    second: oneAccount({ stays: handle, closes: WORDS_SLOT }),
+  };
+}
+
+/** A change that names another creator, by the page that a founder types. It always asks why. */
+export interface PageActionView extends Pick<
+  ActionView,
+  'change' | 'body' | 'label' | 'title' | 'says' | 'done'
+> {
+  /** Asks for the page. */
+  asks: string;
+  /** Refusals that are about that page, by their codes. */
+  about: readonly string[];
+  /** The change in a sentence, with a slot for the page. */
+  restates: string;
+  reason: string;
+  /** What each of them reads, with a slot for the page where it is named. */
+  notices: readonly { title: string; notice: NoticeView }[];
+}
+
+/** One person with two accounts goes on with this one (4.10). */
+export function closeSecond({ handle }: Pick<Profile, 'handle'>, reading: Reading): PageActionView {
+  const { stays, closes } = accountNotices(reading).oneAccount({
+    stays: handle,
+    closes: WORDS_SLOT,
+  });
+  return {
+    change: 'close-second',
+    body: {},
+    label: 'Close their second account',
+    title: 'Close their second account',
+    says: 'Only for one person who told us about both (Creator Terms 4.10). They go on with this account, and sign in to it with the Twitch and Google accounts of both. What each has earned stays theirs.',
+    done: 'The second account is closed.',
+    asks: 'Page of the account that closes',
+    about: ['no_page', 'no_change', 'closed'],
+    restates: `They go on with @${handle}, and @${WORDS_SLOT} closes.`,
+    reason: `How you know that both are theirs. ${LOGGED}`,
+    notices: [
+      { title: 'What this account reads', notice: stays },
+      { title: 'What the second account reads', notice: closes },
+    ],
+  };
+}
+
+export interface Corrections {
+  /** Who invited them; null when it cannot be corrected any more. */
+  inviter: PageActionView | null;
+  /** They and their inviter are one person; null without a referral that counts. */
+  onePerson: ActionView | null;
+  /** The codes of theirs that can go to somebody else. */
+  codes: PageActionView[];
+  /** What stays as it is, and why. */
+  stays: string[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What can be put right about who invited them, and about their codes (T48, P13, P33). */
+export function corrections(
+  creator: Pick<CreatorProfile, 'handle' | 'standing' | 'joinedAt' | 'codes' | 'referral'>,
+  reading: Reading,
+): Corrections {
+  const { handle, standing, joinedAt, codes, referral } = creator;
+  const page = `@${handle}`;
+  const inviter = referral && `@${referral.by.handle}`;
+  const notices = accountNotices(reading);
+  const closed = standing === 'closed';
+  const days = terms.referral_correction_days;
+  const late = reading.now.getTime() > joinedAt.getTime() + days * DAY_MS;
+  const sold = codes.some((one) => one.sold);
+  const stays = closed
+    ? null
+    : referral?.voided
+      ? 'The referral is void for good, so nobody else can count as their inviter.'
+      : sold
+        ? 'They have had a sale, so who invited them stays as it is (Creator Terms 36.10).'
+        : late
+          ? `They joined more than ${days} days ago, so who invited them stays as it is (Creator Terms 36.10).`
+          : null;
+
+  const correct = (): PageActionView => ({
+    change: 'correct-referral',
+    body: { from: referral?.by.id ?? null },
+    label: 'Correct who invited them',
+    title: `Correct who invited ${page}`,
+    says: `We have ${inviter ?? 'nobody'} down. Correct it only where that is a mistake, within ${days} days of their sign-up and before their first sale (Creator Terms 36.10). Whoever you name gets ${formatShare(terms.referral_bps)} of each sale with their code after sales tax and card fees.`,
+    done: 'Who invited them is corrected.',
+    asks: 'Page of who invited them',
+    about: ['no_page'],
+    restates: `${page} was invited by @${WORDS_SLOT}${inviter ? `, and not by ${inviter}` : ''}.`,
+    reason: `What was wrong, and how you know. ${LOGGED}`,
+    notices: [
+      { title: 'What the new inviter reads', notice: notices.referral.given },
+      ...(inviter ? [{ title: `What ${inviter} reads`, notice: notices.referral.taken }] : []),
+    ],
+  });
+
+  const move = ({ code, primary }: CreatorProfile['codes'][number]): PageActionView => {
+    // As `issueCodeIn` gives them one: another that they have, or a new one.
+    const left = codes.find((one) => one.code !== code)?.code ?? null;
+    const theirs = closed
+      ? ' The account is closed, so nobody gets a new code instead.'
+      : left === null
+        ? ` ${page} gets a new code right away: a T or a Y and five digits.`
+        : ` ${page} ${primary ? `shares ${left} from then on` : `goes on with ${left}`}.`;
+    return {
+      change: 'move-code',
+      body: { code },
+      label: `Move ${code} to another creator`,
+      title: `Move ${code} to another creator`,
+      says: `Only when ${code} is the name of a well-known channel that belongs to somebody else, and never had a credited sale (Creator Terms 6.7).${
+        closed ? ' Or for its owner, who came back with a new account.' : ''
+      }${theirs} The other one shares it from now on, and the code that they had keeps working.`,
+      done: `${code} has moved.`,
+      asks: 'Page of who gets it',
+      about: ['no_page'],
+      restates: `${code} goes from ${page} to @${WORDS_SLOT}.`,
+      reason: `Whose name it is, and how you know. ${LOGGED}`,
+      notices: [
+        ...(closed
+          ? []
+          : [
+              {
+                title: `What ${page} reads`,
+                notice: notices.codeMoved(code, {
+                  code: left ?? WORDS_MISSING,
+                  isNew: left === null,
+                  works: standing === 'open',
+                }),
+              },
+            ]),
+        { title: 'What the other one reads', notice: notices.codeReceived(code) },
+      ],
+    };
+  };
+
+  return {
+    inviter: closed || stays ? null : correct(),
+    onePerson:
+      referral && inviter && !referral.voided
+        ? action({
+            change: 'void-referral',
+            body: { from: referral.by.id },
+            label: 'Void the referral',
+            title: `Are ${inviter} and ${page} one person?`,
+            says: `Then no sale with a code of ${page} pays ${inviter} a referral share any more. This is for good. Tell ${inviter} first what you found, and give them ${NOTICE_DAYS.explain} days to explain (Creator Terms 36.24), unless they told us themselves.`,
+            done: 'The referral is void.',
+            destructive: true,
+            choice: {
+              field: 'shows',
+              label: 'What shows it',
+              options: (Object.keys(SHOWS_ONE_PERSON) as OnePerson[]).map((shows) => ({
+                value: shows,
+                ...SHOWS_ONE_PERSON[shows],
+                notice: notices.onePerson(shows),
+              })),
+            },
+            reason: `What you found, and what they said to it. ${LOGGED}`,
+          })
+        : null,
+    codes: codes.filter((one) => !one.sold).map(move),
+    stays: [
+      ...(stays ? [stays] : []),
+      ...codes
+        .filter((one) => one.sold)
+        .map(({ code }) => `${code} has had a sale, so it stays theirs (Creator Terms 6.9).`),
+    ],
   };
 }
