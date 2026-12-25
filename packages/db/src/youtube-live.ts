@@ -3,6 +3,7 @@ import {
   MAYBE_LIVE_HOURS,
   maybeLiveUntil,
   nextBroadcastCheck,
+  QUICK_LOOKS,
   type BroadcastFacts,
 } from '@sp/domain';
 import type postgres from 'postgres';
@@ -97,13 +98,14 @@ export async function followBroadcast(
 
 /**
  * A stream that was announced has begun. While nobody could see it yet, a link under it said nothing
- * (`recordLinkLook`), so the looks at it begin anew, as after an edit.
+ * (`recordLinkLook`), so it is looked at again. During the quick looks the next one is near anyway.
  */
 const looksAgain = (
   tx: postgres.TransactionSql,
   { videoId, at }: { videoId: string; at: Date },
 ) => tx`
-  UPDATE videos SET links_due_at = ${at}, links_looks = 0 WHERE platform_video_id = ${videoId}
+  UPDATE videos SET links_due_at = least(links_due_at, ${at})
+  WHERE platform_video_id = ${videoId} AND links_looks NOT BETWEEN 1 AND ${QUICK_LOOKS}
 `;
 
 /** A video is not, or no longer, on: nothing more is kept of it here. */

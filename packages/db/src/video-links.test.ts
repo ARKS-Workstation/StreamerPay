@@ -136,13 +136,21 @@ describe('the links under our videos', () => {
   it('are looked at again under a stream that was over before we saw it on', async () => {
     const room = video({ broadcast: 'upcoming', scheduledStartAt: minutes(60), publishedAt: NOW });
     await recordVideo(sql, room, NOW);
-    await look(room.id, 'none', NOW);
-    expect(await look(room.id, 'none', minutes(5))).toMatchObject({ looks: 2 });
+    await look(room.id, 'link', NOW);
     const over = { broadcast: 'none', startedAt: minutes(60), endedAt: minutes(90) } as const;
     await recordVideo(sql, { ...room, ...over }, minutes(95));
     expect(await due(minutes(95))).toEqual([room.id]);
-    // From the first quick look on, as after an edit.
-    expect(await look(room.id, 'none', minutes(95))).toMatchObject({ looks: 1 });
+  });
+
+  it('go on as they were when a stream begins in the middle of the quick looks', async () => {
+    const room = video({ broadcast: 'upcoming', scheduledStartAt: minutes(8), publishedAt: NOW });
+    await recordVideo(sql, room, NOW);
+    await look(room.id, 'none', NOW);
+    await look(room.id, 'none', minutes(5));
+    const next = { looks: 2, due: minutes(15) };
+    expect(await rowOf(room.id)).toMatchObject(next);
+    await recordVideo(sql, { ...room, broadcast: 'live', startedAt: minutes(8) }, minutes(9));
+    expect(await rowOf(room.id)).toMatchObject(next);
   });
 
   it('are looked at the longest due first, and only on channels we watch', async () => {
