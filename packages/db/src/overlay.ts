@@ -262,6 +262,58 @@ export async function overlayState(sql: Sql, creatorId: string, now: Date): Prom
   return { ...state, counter: counting && { kind: counting, value: value ?? 0 } };
 }
 
+/** What a streamer can change about their overlay, one thing or several. */
+export type OverlayChange = {
+  [K in Exclude<keyof OverlaySettings, 'version'>]?: OverlaySettings[K] | undefined;
+};
+
+/** What a streamer set, or the defaults. */
+export async function overlaySettings(sql: Sql, creatorId: string): Promise<OverlaySettings> {
+  const [row] = await sql<OverlaySettings[]>`
+    SELECT alert_at AS "alertAt", counter_at AS "counterAt", counter, calm, version
+    FROM overlay_settings WHERE creator_id = ${creatorId}
+  `;
+  return row ? { ...row } : { ...OVERLAY_DEFAULTS };
+}
+
+/**
+ * Changes what a streamer names and leaves the rest. An overlay that is open follows within seconds.
+ * False, and nothing is changed, when the alert and the counter would stand in one place: the
+ * database holds that, so it is true of two changes at once as well.
+ */
+export async function saveOverlaySettings(
+  sql: postgres.Sql,
+  creatorId: string,
+  change: OverlayChange,
+  now: Date,
+): Promise<boolean> {
+  const { alertAt, counterAt, counter, calm } = change;
+  const row = {
+    ...(alertAt === undefined ? {} : { alert_at: alertAt }),
+    ...(counterAt === undefined ? {} : { counter_at: counterAt }),
+    ...(counter === undefined ? {} : { counter }),
+    ...(calm === undefined ? {} : { calm }),
+    updated_at: now,
+  };
+  try {
+    await sql`
+      INSERT INTO overlay_settings ${sql({ ...row, creator_id: creatorId })}
+      ON CONFLICT (creator_id) DO UPDATE
+      SET ${sql(row)}, version = overlay_settings.version + 1
+    `;
+    return true;
+  } catch (error) {
+    if (isSamePlace(error)) return false;
+    throw error;
+  }
+}
+
+/** The alert and the counter cannot have one place (0130). */
+const isSamePlace = (error: unknown): boolean =>
+  error instanceof Error &&
+  'constraint_name' in error &&
+  error.constraint_name === 'overlay_settings_check';
+
 /** "This stream" counts from now on (plan 9.7). */
 export async function resetOverlayCount(sql: Sql, creatorId: string, now: Date): Promise<void> {
   await sql`

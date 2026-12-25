@@ -124,6 +124,10 @@ export const ROUTE_LIMITS = {
   // An overlay that shows its address, or its last ticket, for a new one (9.7). OBS opens one for each
   // scene that has it, all at once.
   'overlay.ticket': { ip: { limit: 120, windowSeconds: 60 } },
+  // The pictures in a streamer's kit (9.9), two a game. Each is drawn when it is asked for.
+  'kit.picture': { account: { limit: 120, windowSeconds: 600 } },
+  // Test alerts of one streamer (9.7), who presses a few times while they set up OBS.
+  'overlay.test': { account: { limit: 30, windowSeconds: 600 } },
   // Console passkey ceremonies (options and verification, sign-in and registration).
   'console.passkey': { ip: { limit: 30, windowSeconds: 900 } },
   // What `release-cli` asks the console: a few requests for each build.

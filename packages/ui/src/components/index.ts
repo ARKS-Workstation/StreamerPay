@@ -23,7 +23,15 @@ export {
   type BannerLevel,
 } from './display';
 export { copyText } from './clipboard';
-export { CodeChip, CopyBlock, CopyButton, CopyField, maskSecret, splitForTruncation } from './copy';
+export {
+  CodeChip,
+  CopyBlock,
+  CopyButton,
+  CopyField,
+  maskSecret,
+  SecretField,
+  splitForTruncation,
+} from './copy';
 export { DataTable, type Column, type SortDirection } from './data-table';
 export {
   Money,
@@ -33,6 +41,7 @@ export {
   type MoneySize,
   type MoneyState,
 } from './money';
+export { PositionPicker, type PositionTarget } from './position-picker';
 export { PrivateText } from './private-text';
 export { ShortcutHint, ShortcutsProvider, useShortcutKey, useShortcuts } from './shortcuts';
 export { MONEY_MASK, PRIVATE_MASK, StreamerSafeProvider, useStreamerSafe } from './streamer-safe';

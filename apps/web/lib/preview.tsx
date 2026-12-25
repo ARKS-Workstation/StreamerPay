@@ -22,6 +22,13 @@ const FACES = [
   { name: fonts.mono.family, file: 'JetBrainsMono-500.ttf', weight: 500 },
 ] as const;
 
+/** How wide a letter of the mono family is in its size, with a creator code's tracking (4.3). */
+const CODE_LETTER = 0.64;
+
+/** The size at which a code fills `width` pixels, and no more than `most`. */
+export const codeSize = (code: string, width: number, most: number): number =>
+  Math.min(most, Math.floor(width / (code.length * CODE_LETTER)));
+
 let faces: Promise<{ name: string; data: Buffer; weight: 400 | 500 | 700 }[]> | undefined;
 
 function loadFaces() {
@@ -56,7 +63,7 @@ export function drawableText(text: string): string | null {
 }
 
 /** `color` at `alpha`, as an eight-digit hex: the drawing knows no `color-mix`. */
-const translucent = (color: Hex, alpha: number): string =>
+export const translucent = (color: Hex, alpha: number): string =>
   `${color}${Math.round(alpha * 255)
     .toString(16)
     .padStart(2, '0')}`;
@@ -64,6 +71,10 @@ const translucent = (color: Hex, alpha: number): string =>
 /** A game's own colour on the dark theme, or none for a game without one. */
 export const previewAccent = (slug: string): Hex | null =>
   slug in games ? games[slug as GameSlug].dark : null;
+
+/** The wash in a game's colour that comes from the top of whatever it is on (design 3.3). */
+export const previewWash = (accent: Hex): string =>
+  `radial-gradient(ellipse 80% 100% at 50% 0%, ${translucent(accent, gameWashPeak * 2)}, ${translucent(accent, 0)})`;
 
 /**
  * The frame every preview shares: Natt, a wash in the game's colour, our wordmark at the foot, and
@@ -88,11 +99,7 @@ export function PreviewFrame({
         padding: 72,
         color: PREVIEW_COLORS.text,
         backgroundColor: PREVIEW_COLORS.bg,
-        ...(accent
-          ? {
-              backgroundImage: `radial-gradient(ellipse 80% 100% at 50% 0%, ${translucent(accent, gameWashPeak * 2)}, ${translucent(accent, 0)})`,
-            }
-          : {}),
+        ...(accent ? { backgroundImage: previewWash(accent) } : {}),
         fontFamily: fonts.sans.family,
       }}
     >
@@ -132,6 +139,15 @@ export function PreviewFrame({
   );
 }
 
+/** Draws a picture as a PNG, transparent where nothing is drawn. */
+export async function drawPicture(
+  element: ReactElement,
+  size: { width: number; height: number },
+): Promise<ArrayBuffer> {
+  const response = new ImageResponse(element, { ...size, fonts: await loadFaces() });
+  return response.arrayBuffer();
+}
+
 /** How many drawn pictures are kept: a link shared widely is asked for many times over. */
 const MOST_KEPT = 100;
 const drawn = new Map<string, Promise<Drawn>>();
@@ -155,8 +171,7 @@ export async function previewResponse(
   if (!picture) {
     picture = (async () => {
       const { element, whole } = await draw();
-      const response = new ImageResponse(element, { ...PREVIEW_SIZE, fonts: await loadFaces() });
-      return { png: await response.arrayBuffer(), whole };
+      return { png: await drawPicture(element, PREVIEW_SIZE), whole };
     })();
     const [oldest] = drawn.keys();
     if (drawn.size >= MOST_KEPT && oldest !== undefined) drawn.delete(oldest);

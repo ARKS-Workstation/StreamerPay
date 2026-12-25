@@ -1,6 +1,6 @@
-import { OVERLAY_TICKET_PATH } from '@sp/domain/overlay';
+import { OVERLAY_EVENTS_PATH, OVERLAY_TICKET_PATH } from '@sp/domain/overlay';
 
-import type { Layout, TicketAnswer, TicketRequest } from '../contract';
+import type { EventsAnswer, Layout, TicketAnswer, TicketRequest } from '../contract';
 
 /** What the page needs from the browser. A test brings its own. */
 export interface Around {
@@ -10,6 +10,8 @@ export interface Around {
   later(milliseconds: number, run: () => void): () => void;
   /** Milliseconds on a clock that nobody sets, unlike the computer's own. */
   elapsed(): number;
+  /** Milliseconds on the computer's own clock, which goes on while it sleeps. */
+  today(): number;
   /** 0 to 1. */
   random(): number;
 }
@@ -77,5 +79,38 @@ export async function getPass(around: Around, shown: TicketRequest): Promise<Hea
       const { ticket, renew_after, layout } = (await response.json()) as TicketAnswer;
       return { ticket, until: around.elapsed() + renew_after * 1000, layout };
     },
+  );
+}
+
+/** How far the page has read, and the answer it has. */
+export interface Read {
+  /** Null until the first answer. */
+  cursor: string | null;
+  /** The `ETag` of the last answer. */
+  tag: string | null;
+}
+
+/** Asks what is new. The answer is null when that is nothing. */
+export async function getNews(
+  around: Around,
+  ticket: string,
+  { cursor, tag }: Read,
+): Promise<Heard<{ news: EventsAnswer; tag: string | null } | null>> {
+  return hear(
+    around,
+    cursor === null ? OVERLAY_EVENTS_PATH : `${OVERLAY_EVENTS_PATH}?since=${cursor}`,
+    {
+      headers: {
+        authorization: `Bearer ${ticket}`,
+        ...(tag === null ? {} : { 'if-none-match': tag }),
+      },
+    },
+    async (response) =>
+      response.status === 304
+        ? null
+        : {
+            news: (await response.json()) as EventsAnswer,
+            tag: response.headers.get('etag'),
+          },
   );
 }

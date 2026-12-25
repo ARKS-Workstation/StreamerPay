@@ -1,25 +1,45 @@
 import { terms } from '@sp/config';
-import { chatReply, creatorPerks, freeCopies, textKitFor } from '@sp/db';
-import { chatReplies, textKit, type ChatCommand } from '@sp/domain';
+import {
+  badgeSettings,
+  chatReply,
+  creatorPerks,
+  freeCopies,
+  isPreLaunch,
+  overlaySettings,
+  overlayState,
+  textKitFor,
+} from '@sp/db';
+import {
+  BADGE_DISCLOSURE,
+  BADGE_LABEL,
+  chatReplies,
+  overlayUrl,
+  textKit,
+  type ChatCommand,
+} from '@sp/domain';
 import { Tabs } from '@sp/ui/components';
 import Link from 'next/link';
 
+import { BadgeCard } from '../../../dashboard-ui/badge-card';
 import { ChatLines } from '../../../dashboard-ui/chat-lines';
 import styles from '../../../dashboard-ui/dashboard.module.css';
+import { OverlayCard } from '../../../dashboard-ui/overlay-card';
 import { Perks } from '../../../dashboard-ui/perks';
 import { TextKitParts } from '../../../dashboard-ui/text-kit';
 import { dashboardCreator, dashboardGames } from '../../../lib/dashboard-viewer';
-import { webSql } from '../../../lib/db';
+import { webSql, webSwitches } from '../../../lib/db';
 import { webPublicOrigin } from '../../../lib/env';
+import { kitPictureFile } from '../../../lib/kit-files';
 import { LEGAL_PLACES } from '../../../lib/legal';
 import { privatePageMetadata } from '../../../lib/metadata';
+import { ALERTS_PAUSED } from '../../../lib/overlay';
 
 export const metadata = privatePageMetadata('Tools');
 
 /**
- * Dashboard Tools (plan 9.4, 9.8, 9.9, 9.11): the texts to paste with each game, code and link
- * included, the lines that have the creator's own chat bot answer with them, and the perks of a
- * proven seller.
+ * Dashboard Tools (plan 9.4, 9.6 to 9.9, 9.11): the texts and pictures to use with each game, code
+ * and link included, the lines that have the creator's own chat bot answer with them, their stream
+ * overlay, the badge in their games, and the perks of a proven seller.
  */
 export default async function ToolsPage() {
   const { creatorId, code } = await dashboardCreator();
@@ -36,17 +56,23 @@ export default async function ToolsPage() {
     answer('game'),
     answer('earn'),
   ]);
+  const [overlay, { counter }, paused, badge] = await Promise.all([
+    overlaySettings(sql, creatorId),
+    overlayState(sql, creatorId, new Date()),
+    webSwitches().isPaused('overlay_alerts'),
+    badgeSettings(sql, creatorId),
+  ]);
   return (
     <div className={styles.page}>
       <h1 className="t-h2">Tools</h1>
       <section className={styles.section} aria-labelledby="text-kit">
         <div className={styles.heading}>
           <h2 id="text-kit" className="t-h4">
-            Text to paste
+            Text and pictures
           </h2>
           <p className={`t-body ${styles.quiet}`}>
-            Your code and links are already in it. Make it sound like you, and keep the line about
-            your commission. The{' '}
+            Your code and links are already in them. Make the texts sound like you, and keep the line
+            about your commission. The{' '}
             <Link href={LEGAL_PLACES.disclosure.path}>disclosure guidelines</Link> say where it
             goes.
           </p>
@@ -59,7 +85,12 @@ export default async function ToolsPage() {
             content: (
               <TextKitParts
                 game={game.title}
+                code={code}
                 kit={textKit(textKitFor(game, { code, free, origin }))}
+                pictures={{
+                  panel: kitPictureFile('panel', game.slug, code),
+                  card: kitPictureFile('card', game.slug, code),
+                }}
               />
             ),
           }))}
@@ -79,6 +110,45 @@ export default async function ToolsPage() {
           code={code}
           origin={origin}
           replies={{ code: codeAnswer, game: gameAnswer, earn: earnAnswer }}
+        />
+      </section>
+      <section className={styles.section} aria-labelledby="overlay">
+        <div className={styles.heading}>
+          <h2 id="overlay" className="t-h4">
+            Stream overlay
+          </h2>
+          <p className={`t-body ${styles.quiet}`}>
+            An alert when someone buys with your code, and a counter. Your viewers never see a price,
+            a buyer or what you earn. In OBS, add a Browser source, paste this URL, and make it 1920
+            wide and 1080 high. Keep the URL to yourself.
+          </p>
+        </div>
+        <OverlayCard
+          start={overlayUrl(origin, '')}
+          code={code}
+          game={games[0]?.title ?? ''}
+          places={{ alertAt: overlay.alertAt, counterAt: overlay.counterAt }}
+          counter={counter?.kind ?? 'off'}
+          count={counter?.value ?? 0}
+          calm={overlay.calm}
+          launch={games.some(isPreLaunch)}
+          paused={paused ? ALERTS_PAUSED : null}
+        />
+      </section>
+      <section className={styles.section} aria-labelledby="badge">
+        <div className={styles.heading}>
+          <h2 id="badge" className="t-h4">
+            In-game badge
+          </h2>
+          <p className={`t-body ${styles.quiet}`}>
+            Play one of our games with your free copy, and your code stands in a corner of it, on
+            stream and in every clip. In most games F8 hides it and brings it back.
+          </p>
+        </div>
+        <BadgeCard
+          code={code}
+          words={{ label: BADGE_LABEL, site: new URL(origin).host, tag: BADGE_DISCLOSURE }}
+          settings={badge}
         />
       </section>
       <Perks perks={perks} />

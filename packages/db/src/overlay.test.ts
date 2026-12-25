@@ -15,13 +15,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { saveTimeZone } from './dashboard-settings';
 import { migrate } from './migrate';
 import {
+  OVERLAY_DEFAULTS,
   overlayAddressToken,
   overlayOfTicket,
   overlayOfToken,
+  overlaySettings,
   overlayState,
   renewOverlayAddress,
   resetOverlayCount,
+  saveOverlaySettings,
   sendTestAlert,
+  type OverlayChange,
 } from './overlay';
 import { atOnce, seedCreator } from './test-helpers';
 
@@ -380,6 +384,52 @@ describe('the stream overlay', () => {
       const [horror] = await db.sql`SELECT title FROM games WHERE slug = 'horror'`;
       expect(events).toEqual([{ number: 1, kind: 'sale', game: horror?.title, isTest: true }]);
       expect(counter?.value).toBe(0);
+    });
+  });
+
+  describe('what a streamer sets', () => {
+    it('is the defaults, until they change one thing, which leaves the rest', async () => {
+      const maya = await streamer();
+      expect(await overlaySettings(sql, maya)).toEqual(OVERLAY_DEFAULTS);
+      expect(await saveOverlaySettings(sql, maya, { calm: true }, NOW)).toBe(true);
+      expect(await overlaySettings(sql, maya)).toEqual({
+        ...OVERLAY_DEFAULTS,
+        ...{ calm: true, version: 1 },
+      });
+      await saveOverlaySettings(sql, maya, { alertAt: 'top_left', counter: 'today' }, NOW);
+      expect(await overlaySettings(sql, maya)).toEqual({
+        ...{
+          alertAt: 'top_left',
+          counterAt: 'top_right',
+          counter: 'today',
+          calm: true,
+          version: 2,
+        },
+      });
+      // Nobody else's is touched.
+      expect(await overlaySettings(sql, await streamer())).toEqual(OVERLAY_DEFAULTS);
+    });
+
+    it('never puts both in one place, whatever was there before', async () => {
+      const maya = await streamer();
+      const save = (change: OverlayChange) => saveOverlaySettings(sql, maya, change, NOW);
+      // The counter stands at the top right until they move it.
+      expect(await save({ alertAt: 'top_right' })).toBe(false);
+      expect(await overlaySettings(sql, maya)).toEqual(OVERLAY_DEFAULTS);
+      expect(await save({ alertAt: 'top_right', counterAt: 'top_center' })).toBe(true);
+      expect(await save({ counterAt: 'top_right' })).toBe(false);
+      expect(await overlaySettings(sql, maya)).toMatchObject({
+        ...{ alertAt: 'top_right', counterAt: 'top_center', version: 1 },
+      });
+    });
+
+    it('keeps "Reset" when it changes something else', async () => {
+      const maya = await streamer();
+      await resetOverlayCount(sql, maya, NOW);
+      await saveOverlaySettings(sql, maya, { calm: true }, NOW);
+      expect(
+        await db.sql`SELECT counted_from FROM overlay_settings WHERE creator_id = ${maya}`,
+      ).toEqual([{ counted_from: NOW }]);
     });
   });
 

@@ -1,0 +1,129 @@
+/* The position picker (design 7.2): a 16:9 frame with a target at each place. Tokens only (2.5). */
+.picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0 0 var(--sp-space-8);
+}
+
+/* A picture of the dark tokens, in either theme. */
+.frame {
+  position: relative;
+  container-type: size;
+  box-sizing: border-box;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius-md);
+  background-color: var(--sp-surface-3);
+}
+
+/* As wide as what may stand in it, and taller, so that a finger finds it. */
+.target {
+  position: absolute;
+  box-sizing: border-box;
+  width: 31.25%;
+  height: 30%;
+  border: 1px dashed var(--sp-border-strong);
+  border-radius: var(--sp-radius-sm);
+  cursor: pointer;
+}
+
+.frame[data-columns='2'] .target {
+  width: 46%;
+}
+
+/* 48 of 1080 and 1920 pixels from the edges (design 8.3, 8.4). */
+.target[data-row='top'] {
+  top: 4.44%;
+}
+
+.target[data-row='bottom'] {
+  bottom: 4.44%;
+}
+
+.target[data-column='left'] {
+  left: 2.5%;
+}
+
+.target[data-column='center'] {
+  left: 34.375%;
+}
+
+.target[data-column='right'] {
+  right: 2.5%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .target:not([data-taken]):hover {
+    background-color: var(--sp-surface-2);
+  }
+}
+
+.target[data-taken] {
+  border-style: solid;
+  border-color: var(--sp-border);
+  cursor: not-allowed;
+}
+
+.target:has(input:checked) {
+  border: 2px solid var(--sp-accent-edge);
+}
+
+/* The radio itself: there for the keyboard and for assistive tech, over the whole target. */
+.target input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+/* The ring in the frame's own colours: `--sp-ring` has those of the page. */
+.target:has(input:focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--sp-bg),
+    0 0 0 4px var(--sp-focus);
+}
+
+.part {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+}
+
+.rest {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.target[data-row='bottom'] .part {
+  align-items: flex-end;
+}
+
+.target[data-row='top'] .part {
+  align-items: flex-start;
+}
+
+.target[data-column='center'] .part {
+  justify-content: center;
+}
+
+.target[data-column='right'] .part {
+  justify-content: flex-end;
+}
+
+@media (forced-colors: active) {
+  .target:has(input:checked) {
+    border-color: Highlight;
+  }
+}

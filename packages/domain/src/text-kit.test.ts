@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { readCreatorCode, readTrackingTag } from './applied-code';
 import { isLinkTag } from './link-tags';
 import { matchStream } from './stream-match';
-import { COMMENT_TAG, DESCRIPTION_TAG, inviteMessage, offerText, textKit } from './text-kit';
+import {
+  COMMENT_TAG,
+  DESCRIPTION_TAG,
+  inviteMessage,
+  offerText,
+  PANEL_TAG,
+  textKit,
+} from './text-kit';
 
 const maya = {
   game: { slug: 'horror', title: 'Horror game' },
@@ -25,6 +32,10 @@ describe('the text kit (plan 9.9, Creator Terms 19)', () => {
         'Want to play it too? Get Horror game for less with code MAYA. I earn a commission when you buy with my code.\n' +
         'https://streamerpay.example/games/horror?code=MAYA&s=pinned',
       disclosure: 'I earn a commission when you buy with my code.',
+      panel:
+        'Use code MAYA for Horror game. I earn a commission when you buy with my code.\n' +
+        'https://streamerpay.example/games/horror?code=MAYA&s=panel',
+      panelLink: 'https://streamerpay.example/games/horror?code=MAYA&s=panel',
     });
   });
 
@@ -36,6 +47,17 @@ describe('the text kit (plan 9.9, Creator Terms 19)', () => {
     }
   });
 
+  it('has a panel that stays true through a launch, and that Twitch takes', () => {
+    const { panel } = textKit(maya);
+    expect(textKit({ ...maya, preLaunch: true, cheaper: false }).panel).toBe(panel);
+    const longest = textKit({
+      ...{ ...maya, code: 'LONGEST_CHANNEL_1234', freeCopy: true },
+      game: { slug: 'horror', title: 'G'.repeat(30) },
+    });
+    // The most characters that Twitch takes under a panel's picture.
+    expect(longest.panel.length).toBeLessThanOrEqual(300);
+  });
+
   it('promises a lower price only while a code gives one, and never says how much', () => {
     expect(textKit({ ...maya, cheaper: false }).description).toMatch(
       /^Get Horror game with code MAYA\./,
@@ -44,17 +66,17 @@ describe('the text kit (plan 9.9, Creator Terms 19)', () => {
   });
 
   it('says that a copy was free, in every text people read next to the code', () => {
-    const { description, comment, disclosure } = textKit({ ...maya, freeCopy: true });
+    const { description, comment, panel, disclosure } = textKit({ ...maya, freeCopy: true });
     expect(disclosure).toBe(
       'I earn a commission when you buy with my code, and I got this game for free.',
     );
-    for (const text of [description, comment]) expect(text).toContain(disclosure);
+    for (const text of [description, comment, panel]) expect(text).toContain(disclosure);
   });
 
   it('puts the disclosure before the link, on the first line', () => {
     for (const preLaunch of [true, false]) {
-      const { description, comment, disclosure } = textKit({ ...maya, preLaunch });
-      for (const text of [description, comment]) {
+      const { description, comment, panel, disclosure } = textKit({ ...maya, preLaunch });
+      for (const text of [description, comment, panel]) {
         const [first, second, ...rest] = text.split('\n');
         expect(first?.endsWith(disclosure)).toBe(true);
         expect(second).toMatch(/^https:\/\/\S+$/);
@@ -64,8 +86,9 @@ describe('the text kit (plan 9.9, Creator Terms 19)', () => {
   });
 
   it('gives each place a tag the link maker would take', () => {
-    expect(DESCRIPTION_TAG).not.toBe(COMMENT_TAG);
-    for (const tag of [DESCRIPTION_TAG, COMMENT_TAG]) expect(isLinkTag(tag)).toBe(true);
+    const tags = [DESCRIPTION_TAG, COMMENT_TAG, PANEL_TAG];
+    expect(new Set(tags).size).toBe(tags.length);
+    for (const tag of tags) expect(isLinkTag(tag)).toBe(true);
   });
 
   it('writes the same for one stream or video, with its ID in the link', () => {

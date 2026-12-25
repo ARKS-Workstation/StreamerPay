@@ -455,6 +455,8 @@ export {
   type RefundEligibility,
   type RefundOrder,
 } from './refund-eligibility';
+export { BADGE_DISCLOSURE, BADGE_LABEL } from './disclosure';
+export { refundEligibility, type RefundEligibility, type RefundOrder } from './refund-eligibility';
 export { VARIANT_HARMS, variantHarms, type VariantHarm, type VariantResults } from './variant-harm';
 export { differentBuyers, salesToDifferentBuyers, sameBuyer, type BuyerTraits } from './buyers';
 export { isSignInCode, newSignInCodeHash, readSignInCode, signInCode } from './sign-in-code';

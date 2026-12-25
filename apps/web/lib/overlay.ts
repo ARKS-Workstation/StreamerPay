@@ -1,13 +1,30 @@
-import { overlayAddressToken, renewOverlayAddress, type SessionStore } from '@sp/db';
-import { overlayUrl, type Keyring, type Logger } from '@sp/domain';
+import {
+  overlayAddressToken,
+  renewOverlayAddress,
+  resetOverlayCount,
+  saveOverlaySettings,
+  sendTestAlert,
+  type RateLimiter,
+  type SessionStore,
+  type SwitchReader,
+} from '@sp/db';
+import {
+  OVERLAY_COUNTERS,
+  OVERLAY_PLACES,
+  overlayUrl,
+  type Keyring,
+  type Logger,
+} from '@sp/domain';
 import type postgres from 'postgres';
+import { z } from 'zod';
 
 import { currentCreator, hasDashboard, type DashboardCreator } from './creator';
-import { webSessionStore, webSql } from './db';
+import { webRateLimiter, webSessionStore, webSql, webSwitches } from './db';
 import { webPublicOrigin } from './env';
-import { errorResponse } from './http';
+import { errorResponse, readJsonBody } from './http';
 import { requestLogger } from './log';
 import { webSealing } from './sealing';
+import { tooManyTries } from './too-many';
 
 /**
  * A creator's stream overlay, as their dashboard handles it (plan 9.7; design 7.2, 8.1). Its address
@@ -17,6 +34,8 @@ import { webSealing } from './sealing';
 export interface OverlayDeps {
   sql: postgres.Sql;
   sessions: SessionStore;
+  limiter: RateLimiter;
+  switches: Pick<SwitchReader, 'isPaused'>;
   /** The keys that the addresses come from. */
   sealing: Keyring;
   /** PUBLIC_ORIGIN, where the overlay is. */
@@ -28,6 +47,8 @@ export interface OverlayDeps {
 const webDeps = (): OverlayDeps => ({
   sql: webSql(),
   sessions: webSessionStore(),
+  limiter: webRateLimiter(),
+  switches: webSwitches(),
   sealing: webSealing(),
   origin: webPublicOrigin(),
 });
@@ -36,6 +57,25 @@ const webDeps = (): OverlayDeps => ({
 export interface OverlayUrl {
   url: string;
 }
+
+/** Why nobody's overlay shows an alert now, while a founder has the switch off (plan 14.2). */
+export const ALERTS_PAUSED =
+  'Alerts are paused for everyone right now. They come back by themselves.';
+
+const change = z
+  .strictObject({
+    alertAt: z.enum(OVERLAY_PLACES),
+    counterAt: z.enum(OVERLAY_PLACES),
+    counter: z.enum([...OVERLAY_COUNTERS, 'off']),
+    calm: z.boolean(),
+  })
+  .partial()
+  .refine((wanted) => Object.keys(wanted).length > 0);
+
+/** What the save route takes: one thing or several. */
+export type OverlaySave = z.input<typeof change>;
+
+const done = () => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 
 export function overlayRoutes(getDeps: () => OverlayDeps = webDeps) {
   /** Runs `act` for the signed-in creator. */
@@ -75,7 +115,46 @@ export function overlayRoutes(getDeps: () => OverlayDeps = webDeps) {
         { event: 'overlay.address_renewed', creatorId },
         'overlay address renewed',
       );
-      return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+      return done();
+    }),
+
+    /** POST: changes what it names. An overlay that is open follows within seconds. */
+    save: forCreator(async ({ creatorId }, { sql, clock = () => new Date() }, request) => {
+      const body = await readJsonBody(request, 1024);
+      if (!body.ok) return body.response;
+      const wanted = change.safeParse(body.value);
+      if (!wanted.success) {
+        return errorResponse(request, 400, 'invalid_request', 'The request is malformed.');
+      }
+      if (await saveOverlaySettings(sql, creatorId, wanted.data, clock())) return done();
+      return errorResponse(
+        request,
+        409,
+        'same_place',
+        'The alert and the counter can’t stand in the same place.',
+      );
+    }),
+
+    /** POST: "This stream" counts from 0 again. */
+    reset: forCreator(async ({ creatorId }, { sql, clock = () => new Date() }) => {
+      await resetOverlayCount(sql, creatorId, clock());
+      return done();
+    }),
+
+    /** POST: an alert marked TEST on their overlay, which counts nowhere. */
+    test: forCreator(async ({ creatorId }, deps, request) => {
+      const { sql, limiter, switches, clock = () => new Date() } = deps;
+      const now = clock();
+      const limit = await limiter.check('overlay.test', { account: creatorId }, now);
+      if (!limit.allowed) {
+        return errorResponse(request, 429, 'rate_limited', tooManyTries(limit.retryAfterSeconds));
+      }
+      // Nobody sees it, and what comes in meanwhile is not shown afterwards either.
+      if (await switches.isPaused('overlay_alerts')) {
+        return errorResponse(request, 409, 'alerts_paused', ALERTS_PAUSED);
+      }
+      await sendTestAlert(sql, creatorId, now);
+      return done();
     }),
   };
 }

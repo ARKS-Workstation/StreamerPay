@@ -23,7 +23,7 @@ test('AT-37 shows its token once, and then has it nowhere', async ({ api, page }
   ]);
   for (const request of asked) {
     expect(new URL(request.url()).origin).toBe(api.origin);
-    expect(new URL(request.url()).pathname).toMatch(/^\/o(\/ticket)?$/);
+    expect(new URL(request.url()).pathname).toMatch(/^\/o(\/ticket|\/events)?$/);
     const headers = await request.allHeaders();
     expect(JSON.stringify(headers)).not.toContain(maya.token);
     expect(headers.referer).toBeUndefined();
@@ -85,7 +85,7 @@ test('stays empty with an address that was changed, and says nothing about it', 
   await page.goto(maya.url);
   expect((await refused).status()).toBe(401);
   await expect(page).toHaveURL(`${api.origin}/o`);
-  await expect(page.locator('body')).toBeEmpty();
+  await expect(page.locator('body > :not(script)')).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

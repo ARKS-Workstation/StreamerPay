@@ -1,5 +1,5 @@
 import { BadgeEventsResponse, BadgeSettings } from '@sp/api-contract';
-import { setSwitch, settleOrder } from '@sp/db';
+import { saveBadgeSettings, setSwitch, settleOrder, type BadgeChange } from '@sp/db';
 import { seedOrder, type OrderToSeed } from '@sp/db/fixtures';
 import { Value } from 'typebox/value';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -68,15 +68,15 @@ describe('the badge of a creator copy (plan 8.2, 9.6)', () => {
       opacity: 90,
       sale_flash: false,
     });
-    await game.process().sql`
-      INSERT INTO badge_settings (creator_id, corner, size, opacity, sale_flash)
-      VALUES (${creatorId}, 'top_right', 'S', 100, true)
-    `;
+    // As the dashboard saves what the streamer changes there.
+    const set = (change: BadgeChange) =>
+      saveBadgeSettings(game.process().sql, creatorId, change, game.clock.now);
+    await set({ corner: 'top_right', size: 'S', opacity: 100, saleFlash: true });
     expect(await settings()).toMatchObject({
       ...{ enabled: true, position: 'top_right', size: 'S', opacity: 100, sale_flash: true },
     });
-    await game.process().sql`UPDATE badge_settings SET enabled = false`;
-    expect(await settings()).toMatchObject({ enabled: false, code });
+    await set({ enabled: false, corner: null });
+    expect(await settings()).toMatchObject({ enabled: false, code, position: null, size: 'S' });
     await game.db.sql`DELETE FROM badge_settings`;
   });
 
