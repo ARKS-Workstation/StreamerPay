@@ -5,6 +5,7 @@ import {
   open,
   seal,
   supportReferenceIn,
+  urgentForPerson,
   uuidv7,
   type Keyring,
   type SenderCheck,
@@ -227,8 +228,7 @@ export async function lockAccount(tx: postgres.TransactionSql, userId: string): 
 async function waitForFounder(
   tx: postgres.TransactionSql,
   thread: SupportThread,
-  again: boolean,
-  now: Date,
+  { again, text, now }: { again: boolean; text: string; now: Date },
 ): Promise<void> {
   await tx`
     UPDATE support_threads
@@ -238,7 +238,7 @@ async function waitForFounder(
   await openQueueItem(tx, {
     kind: 'support',
     subject: `support_thread:${thread.id}`,
-    evidence: { topic: thread.topic, game: thread.game, again },
+    evidence: { topic: thread.topic, game: thread.game, again, flag: urgentForPerson(text) },
     now,
   });
 }
@@ -305,6 +305,8 @@ export interface SupportRequest {
   withDetails: boolean;
   /** Made by the form for this message: sent twice, it is one. */
   key: string;
+  /** The conversation with the assistant that led to the form. It goes on, with a person. */
+  chat?: string | null;
 }
 
 export type SupportSent =
@@ -319,7 +321,7 @@ export async function sendSupportRequest(
   request: SupportRequest,
   now: Date,
 ): Promise<SupportSent> {
-  const { userId, topic, about, key } = request;
+  const { userId, topic, about, key, chat = null } = request;
   const games = about === null ? [] : await supportGames(sql, userId);
   const game = games.find((one) => one.about === about) ?? null;
   if (about !== null && !game) return { status: 'refused' };
@@ -336,7 +338,8 @@ export async function sendSupportRequest(
       const { userId: writer, ...sent } = before;
       return writer === userId ? { status: 'sent', ...sent } : { status: 'refused' };
     }
-    const thread = await beginThread(tx, { userId, topic, began: 'form', game, now });
+    const talk = chat ? await afterAssistant(tx, chat, { userId, topic, game }) : null;
+    const thread = talk ?? (await beginThread(tx, { userId, topic, began: 'form', game, now }));
     await writeSupportMessage(tx, sealing, {
       threadId: thread.id,
       author: 'buyer',
@@ -345,9 +348,37 @@ export async function sendSupportRequest(
       formKey: key,
       now,
     });
-    await waitForFounder(tx, thread, false, now);
+    const again = talk !== null && talk.status !== 'open';
+    await waitForFounder(tx, thread, { again, text: request.text, now });
     return { status: 'sent', threadId: thread.id, reference: thread.reference };
   }) as Promise<SupportSent>;
+}
+
+/**
+ * A conversation with the assistant that a person takes over now, about what the form says. Null for
+ * one that is not theirs: what they wrote then begins one of its own.
+ */
+async function afterAssistant(
+  tx: postgres.TransactionSql,
+  chat: string,
+  form: {
+    userId: string;
+    topic: SupportTopic;
+    game: Pick<SupportGame, 'orderId' | 'entitlementId'> | null;
+  },
+): Promise<SupportThread | null> {
+  if (!isUuid(chat)) return null;
+  await lockOpenItem(tx, chat);
+  const before = await lockSupportThread(tx, chat);
+  if (before?.userId !== form.userId || before.began !== 'assistant') return null;
+  await tx`
+    UPDATE support_threads
+    SET topic = ${form.topic}, order_id = ${form.game?.orderId ?? null},
+        entitlement_id = ${form.game?.entitlementId ?? null}
+    WHERE id = ${chat}
+  `;
+  const thread = await getSupportThread(tx, chat);
+  return thread && { ...thread, status: before.status };
 }
 
 /** A new conversation, under a reference that no other has. */
@@ -489,7 +520,7 @@ export async function takeSupportEmail(
       now: email.receivedAt,
     });
     if (!messageId) return null;
-    await waitForFounder(tx, thread, found !== null, now);
+    await waitForFounder(tx, thread, { again: found !== null, text, now });
     await also(tx, messageId);
     return { messageId, threadId: thread.id };
   }) as Promise<{ messageId: string; threadId: string } | null>;

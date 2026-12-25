@@ -325,6 +325,20 @@ describe('the Claude API key (plan 11.3, T30)', () => {
   });
 });
 
+describe('where the Claude API is (plan 11.3, 14.1)', () => {
+  it('is its own address, but for the UI checks’ stand-in', () => {
+    const env = { ANTHROPIC_API_ORIGIN: 'http://localhost:3156' };
+    for (const APP_ENV of ['development', 'test']) {
+      expect(loadEnvironment(claudeEnvironmentSchema, { APP_ENV, ...env })).toMatchObject(env);
+    }
+    for (const at of [{ APP_ENV: 'staging' }, { APP_ENV: 'production' }, {}]) {
+      expect(() => loadEnvironment(claudeEnvironmentSchema, { ...at, ...env })).toThrow(
+        /ANTHROPIC_API_ORIGIN .*allowed only in development and tests/,
+      );
+    }
+  });
+});
+
 describe('email settings (plan 3.7)', () => {
   const valid = {
     COMPANY_LEGAL_NAME: 'StreamerPay Games AB',

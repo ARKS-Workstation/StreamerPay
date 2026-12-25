@@ -1178,3 +1178,21 @@ export {
   type FirstClearedSale,
   type ToTell,
 } from './money-notices';
+export {
+  askAssistant,
+  ASSISTANT_ORDER,
+  ASSISTANT_REFUND,
+  assistantCost,
+  assistantGames,
+  assistantOrders,
+  assistantRefund,
+  assistantSpent,
+  assistantTalk,
+  endAssistantQuestion,
+  type AskedAssistant,
+  type AssistantEnd,
+  type AssistantGame,
+  type AssistantOrder,
+  type AssistantTalk,
+  type AssistantTurn,
+} from './assistant';

@@ -47,6 +47,11 @@ export function switchCopy(name: string): SwitchCopy {
       running: 'The worker drafts the monthly payout batch.',
       pausing: 'No payout batch is drafted until it resumes. Balances keep adding up.',
     },
+    assistant: {
+      label: 'AI assistant',
+      running: 'An AI assistant answers questions on the help pages.',
+      pausing: 'The help pages offer the support form in its place until it resumes.',
+    },
   };
   return (
     known[name] ?? { label: name, running: 'Runs while on.', pausing: 'Paused until it resumes.' }

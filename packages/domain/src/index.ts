@@ -561,3 +561,18 @@ export {
   type LicenceOutcome,
 } from './licence-cases';
 export { payoutBar, salesToPayout, type PayoutBar, type PayoutProgress } from './payout-bar';
+export {
+  asksForPerson,
+  ASSISTANT_ANSWER_MAX,
+  ASSISTANT_FLOWS,
+  assistantAnswerProblems,
+  HAND_OVER_REASONS,
+  QUESTION_FOR_PERSON,
+  URGENT_FOR_PERSON,
+  urgentForPerson,
+  type AnswerGrounds,
+  type AnswerProblem,
+  type AssistantFlow,
+  type HandOverReason,
+  type UrgentForPerson,
+} from './assistant';

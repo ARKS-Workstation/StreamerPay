@@ -46,6 +46,28 @@
   }
 }
 
+/* A side sheet (7.3): what is in it scrolls, and not the sheet. */
+.content[data-side] {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 90dvh;
+  overflow: hidden;
+}
+
+@media (min-width: 768px) {
+  .content[data-side] {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: 480px;
+    height: auto;
+    max-height: none;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    translate: none;
+  }
+}
+
 .title {
   margin: 0;
   padding-right: var(--sp-space-32);

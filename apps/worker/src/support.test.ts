@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import { ASSISTANT } from '@sp/config';
 import {
+  askAssistant,
   decideQueueItem,
+  endAssistantQuestion,
   getSupportThread,
   openQueueItems,
   sendSupportRequest,
@@ -13,7 +16,12 @@ import { fixtureInbox } from '@sp/integrations';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { takeReplies } from './replies';
-import { remindOfSupport, SUPPORT_WAITING_ALERT } from './support';
+import {
+  ASSISTANT_LIMIT_ALERT,
+  remindOfAssistant,
+  remindOfSupport,
+  SUPPORT_WAITING_ALERT,
+} from './support';
 import { useShop } from './test-shop';
 
 const SERVER = 'mx.streamerpay.example';
@@ -196,5 +204,30 @@ describe('support in the worker (M2.28)', () => {
     await answer(thread, 'Please update the driver.');
     expect(await look()).toBe(false);
     expect(await shop.alerter.open([SUPPORT_WAITING_ALERT])).toEqual([]);
+  });
+
+  it('tells the founders once when the assistant has cost enough for a day', async () => {
+    const look = () =>
+      remindOfAssistant({
+        ...{ sql: shop.app, alerter: shop.alerter, origin: 'https://streamerpay.example' },
+        clock: () => shop.now,
+      });
+    const { buyerUserId: userId } = await buyer();
+    const question = { userId, threadId: null, key: randomUUID(), text: 'How many devices?' };
+    const { sealing } = shop.mail;
+    const asked = await askAssistant(shop.app, sealing, question, shop.now);
+    if (asked.status !== 'ask') throw new Error(asked.status);
+    expect(await look()).toBe(false);
+    await endAssistantQuestion(shop.app, sealing, asked.questionId, {
+      ...{ reason: 'no_answer', requests: 4, now: shop.now },
+      cost: BigInt(ASSISTANT.centsADay.everybody) * 1_000_000n,
+    });
+    expect(await look()).toBe(true);
+    expect(await look()).toBe(true);
+    const told = shop.alerts.filter(({ key }) => key === ASSISTANT_LIMIT_ALERT);
+    expect(told).toHaveLength(1);
+    shop.later(1, 1);
+    expect(await look()).toBe(false);
+    expect(await shop.alerter.open([ASSISTANT_LIMIT_ALERT])).toEqual([]);
   });
 });

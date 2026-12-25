@@ -190,3 +190,4 @@ export {
   USUAL_LAUNCH_MAIL_HOURS,
   type LaunchMailHours,
 } from './launch';
+export { AI_PRICES, ASSISTANT } from './assistant';

@@ -223,3 +223,10 @@ export {
 } from './reply-import';
 export { crashLogsStorage, type PresignedPut, type PresignPutOptions } from './storage';
 export { crashLogReader } from './crash-log-text';
+export {
+  helpAssistant,
+  type AssistantLookups,
+  type AssistantReply,
+  type HelpAssistant,
+  type HelpSection,
+} from './assistant';
