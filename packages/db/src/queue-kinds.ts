@@ -1,4 +1,4 @@
-import { REFUND_REVIEW_DAYS } from '@sp/config';
+import { NOTICE_DAYS, REFUND_REVIEW_DAYS } from '@sp/config';
 import {
   REPLY_CATEGORIES,
   stepDay,
@@ -17,6 +17,7 @@ import { DecisionRefused } from './decision-refused';
 import type { CreatorLedgerFigures } from './ledger';
 import type { TransactionalQueue } from './messages';
 import { followOrder } from './order-state';
+import { acceptMatches, caseEvidence, mayBeAsked, voidInvitation } from './referral-cases';
 import { partEvidence, refundByHand, refundEvidence } from './refunds';
 import {
   closeReply,
@@ -949,25 +950,35 @@ export const QUEUE_KINDS = {
   }),
 
   /**
-   * A streamer and the streamer who invited them look like one person (12.3, P33). The referral
-   * share stays held whatever the match, and nothing releases it by itself.
+   * A streamer and the streamer who invited them look like one person (12.3, P33). The inviter's
+   * shares stay held whatever the match, and nothing releases them by itself. Those with a bank account
+   * or a card in common are brought to the founders at once, the others with the weekly review, since
+   * people who live or work together share the rest (Creator Terms 36.20). After "Ask the inviter" the
+   * case comes back here, and waits for their answer.
    */
   identity_check: queueKind({
     label: 'Identity check',
     subjects: ['referral'],
-    once: true,
+    once: false,
     evidence: z.strictObject({
+      /** The strongest sign that they are one person. */
       match: z.enum(['bank_account', 'card', 'payout_name', 'device', 'ip']),
       held_cents: z.int().nonnegative(),
       facts,
+      /** When we asked the inviter, for a case that waits for their answer. */
+      asked_at: z.iso.datetime({ offset: true }).optional(),
     }),
-    title: ({ match }) => IDENTITY_MATCH[match],
+    title: ({ match, asked_at: asked }) =>
+      `${IDENTITY_MATCH[match]}${asked ? ', inviter asked' : ''}`,
+    urgent: ({ match, asked_at: asked }) =>
+      !asked && (match === 'bank_account' || match === 'card'),
+    detail: ({ sql }, recruitId) => caseEvidence(sql, recruitId),
     show: (e) => [
       {
         heading: 'What matches',
         rows: [
           { label: 'Match', value: { text: IDENTITY_MATCH[e.match] } },
-          { label: 'Held', value: { cents: e.held_cents } },
+          { label: 'Held then', value: { cents: e.held_cents } },
           ...e.facts,
         ],
       },
@@ -976,20 +987,39 @@ export const QUEUE_KINDS = {
       release: {
         label: 'Release the share',
         done: 'Share released',
-        says: (e, format) =>
-          `They are two people: the ${format.money(e.held_cents)} held so far clears, and later shares are no longer held for this match.`,
+        says: () =>
+          'They are two people: what is held so far clears, and no share is held for this match again. We tell the inviter if we had asked them.',
         reason: 'optional',
+        apply: async ({ tx, subjectId, founderId, now }) => {
+          if (!founderId) throw new Error('a founder releases a share');
+          return acceptMatches(tx, subjectId, { founderId, now });
+        },
+      },
+      ask: {
+        label: 'Ask the inviter',
+        done: 'Inviter asked',
+        says: () =>
+          `We email the inviter what matches, but not with whom, and they have ${NOTICE_DAYS.explain} days to explain it. The case comes back here within the hour and waits for their answer.`,
+        reason: 'optional',
+        apply: async ({ tx, subjectId, now }) => {
+          await mayBeAsked(tx, subjectId, now);
+          return undefined;
+        },
       },
       void: {
         label: 'Confirm self-referral',
         done: 'Self-referral confirmed',
-        says: (e, format) =>
-          `They are one person: the ${format.money(e.held_cents)} held so far goes to the platform, and so does the referral share from now on. This cannot be undone.`,
+        says: () =>
+          `They are one person: what is held so far goes to the platform within the hour, and so does the referral share of every later sale. We tell the inviter why. This cannot be undone.`,
         destructive: true,
         reason: 'required',
+        apply: async ({ tx, subjectId, itemId, founderId, now }) => {
+          if (!founderId) throw new Error('a founder voids an invitation');
+          await voidInvitation(tx, subjectId, { founderId, itemId, now });
+          return undefined;
+        },
       },
     },
-    effectIn: 'M2.22',
   }),
 
   /** A ledger check failed (5.7); it alerts the founders too (3.8). */

@@ -152,6 +152,29 @@ export function holdNotice(hold: Hold): Notice<'hold'> {
   ]);
 }
 
+/** What two accounts have in common, one of which invited the other (36.20), in words. */
+export const inCommon = (what: readonly string[]): string =>
+  what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1) ?? ''}` : (what[0] ?? '');
+
+export interface ReferralQuestion {
+  /** What matches: "bank account", "payout name". */
+  common: readonly string[];
+  /** Since when their shares are held for it, and until when they can explain it. */
+  since: Date;
+  until: Date;
+  origin: string;
+}
+
+/**
+ * Asks an inviter to explain what they have in common with a streamer they invited (36.24). It says
+ * what matches and not with whom: that streamer's account is no business of theirs.
+ */
+export const referralQuestion = ({ common, since, until, origin }: ReferralQuestion) =>
+  holdNotice({
+    ...{ reason: 'referral', since, origin },
+    ask: `an explanation by ${noticeDay(until)}. Your account and that of a streamer you invited have the same ${inCommon(common)}. That can happen, for example when you share a home. Reply to our email and tell us how it comes about.`,
+  });
+
 export interface Warning {
   /** What is wrong and how to fix it, in a founder's own words. */
   problem: string;

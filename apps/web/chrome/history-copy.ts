@@ -7,6 +7,8 @@ import {
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
+  REFUND_FAILED_TEMPLATE,
+  REFUND_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   SIGN_IN_CODE_TEMPLATE_ID,
@@ -34,6 +36,8 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [RECEIPT_TEMPLATE]: 'Receipt',
   [SIGN_IN_CODE_TEMPLATE_ID]: 'Sign-in code',
   [PAYOUT_PAID_TEMPLATE_ID]: 'Payout sent',
+  [REFUND_TEMPLATE]: 'Refund confirmation',
+  [REFUND_FAILED_TEMPLATE]: 'Refund that did not reach them',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {
@@ -63,6 +67,8 @@ const SOURCES: Readonly<Record<string, string>> = {
   activation_check: 'Activation check',
   link_check: 'Link check',
   mark_paid: 'Payout batch',
+  settlement: 'A payment',
+  clearing: 'End of the refund window',
 };
 
 /** The name we have for something, or its own. */

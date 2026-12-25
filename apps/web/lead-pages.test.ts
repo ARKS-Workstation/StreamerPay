@@ -12,6 +12,8 @@ import {
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   RECEIPT_TEMPLATE,
+  REFUND_FAILED_TEMPLATE,
+  REFUND_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
   SIGN_IN_CODE_TEMPLATE_ID,
@@ -270,6 +272,8 @@ describe('a history in words', () => {
       RECEIPT_TEMPLATE,
       SIGN_IN_CODE_TEMPLATE_ID,
       PAYOUT_PAID_TEMPLATE_ID,
+      REFUND_TEMPLATE,
+      REFUND_FAILED_TEMPLATE,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);
     expect(emailName({ templateId: 'lead.e1' })).toBe('E1');
@@ -277,6 +281,8 @@ describe('a history in words', () => {
     expect(eventName({ event: 'lead.engaged' })).toBe('Engaged: wrote to us or signed in');
     expect(eventName({ event: 'creator.something_new' })).toBe('creator.something_new');
     expect(eventSource({ source: 'reply_classifier' })).toBe('Their email');
+    expect(eventSource({ source: 'settlement' })).toBe('A payment');
+    expect(eventSource({ source: 'clearing' })).toBe('End of the refund window');
     expect(eventSource({ source: 'something_new' })).toBe('something_new');
   });
 

@@ -4,8 +4,10 @@ import type postgres from 'postgres';
 import { AccountChangeError, type AccountChange, type AccountStatus } from './account-change';
 import { creatorChannels } from './channels';
 import { issueCodeIn } from './codes';
+import { settleQueueItems } from './founder-queue';
 import type { TransactionalQueue } from './messages';
 import { tellCreator } from './notices';
+import { caseSubject, holdInvitation, VOIDED_KEY } from './referral-cases';
 import { referralCounts } from './referrals';
 import { creatorHasAgreed } from './terms';
 
@@ -137,7 +139,8 @@ export function correctReferral(
  * Records that a streamer and whoever invited them are one person (P33, 36.24), for good: from then
  * on no sale of the one pays the other a referral share. `from` is the inviter, as the founder saw
  * them. They read the result and the reason, also once their account is closed. The shares that are
- * held already are moved by the job of the identity check (M2.22).
+ * held already are moved within the hour (`followReferrals`), and a case about the two that waits in
+ * the queue is decided with this.
  */
 export function voidReferral(
   sql: postgres.Sql,
@@ -147,9 +150,14 @@ export function voidReferral(
   const { creatorId, founderId, reason, from, notice, requestId, now } = finding;
   return sql.begin(async (tx) => {
     await holdAll(tx, [creatorId, from]);
+    await holdInvitation(tx, creatorId);
     if ((await inviterOf(tx, creatorId)) !== from) throw new AccountChangeError('changed');
     await change(tx`SELECT record_referral_void(${creatorId}, ${reason}, ${founderId})`);
-    const key = `referral:${creatorId}:${now.getTime()}`;
+    await settleQueueItems(tx, {
+      ...{ kind: 'identity_check', subjects: [caseSubject(creatorId)], decision: 'void' },
+      ...{ founderId, now },
+    });
+    const key = `${VOIDED_KEY}${creatorId}`;
     await tellCreator(tx, queue, { creatorId: from, notice, key, requestId, now });
   });
 }

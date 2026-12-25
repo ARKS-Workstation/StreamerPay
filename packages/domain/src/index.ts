@@ -507,3 +507,4 @@ export {
   payoutPeriod,
   workingDaysSince,
 } from './payout-days';
+export { samePersonName } from './person-names';

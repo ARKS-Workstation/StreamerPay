@@ -62,7 +62,7 @@ describe('the payout jobs (plan 7.2)', () => {
     company,
     recipient: async () => ({ suppression: null, preferences: {} }),
   });
-  const { streamer, enoughSales } = books(() => db.sql, MONDAY);
+  const { streamer, enoughSales, checked } = books(() => db.sql, MONDAY);
   const deps = () => ({
     ...{ sql: app, queue, sealing, accounts, origin: ORIGIN, clock },
     alerter: createAlerter(app, async (incident) => void told.push(incident), { clock }),
@@ -153,6 +153,60 @@ describe('the payout jobs (plan 7.2)', () => {
     const batches = await payoutBatches(app);
     expect(batches).toMatchObject([{ period: '2027-03-01', status: 'draft', payouts: 1 }]);
     expect(batches[0]?.totalCents).toBe(3000n);
+  });
+
+  describe('before it drafts, it compares inviters with whom they invited (AT-24, Terms 36.21)', () => {
+    /** Somebody who sold as much as who invited them, and what a check said of the two long ago. */
+    const invites = async (inviter: Streamer) => {
+      const recruit = await streamer(inviter);
+      await enoughSales(recruit, 1000n);
+      await checked(recruit, 'passed', { at: new Date(MONDAY.getTime() - 30 * 24 * HOUR) });
+      return recruit;
+    };
+    const paid = async (by: Streamer) =>
+      (await latest()).payouts.find(({ creatorId }) => creatorId === by.creatorId)?.amountCents;
+
+    it('so that no share is paid on an old answer', async () => {
+      const [leo, sam] = [await payee(), await payee()];
+      const [maya, kim] = [await invites(leo), await invites(sam)];
+      // One account with who invited them, as everybody here has it, and one of their own.
+      await seedPayee(db.sql, { sealing, accounts }, maya.creatorId);
+      await seedPayee(db.sql, { sealing, accounts }, kim.creatorId, {
+        ...{ bank: { kind: 'iban', iban: 'DE89370400440532013000' }, name: 'Kim Berg' },
+      });
+      await draft();
+      expect([await paid(leo), await paid(maya)]).toEqual([3000n, 3000n]);
+      expect([await paid(sam), await paid(kim)]).toEqual([3015n, 3000n]);
+    });
+
+    it('and drafts nothing while one of the answers is not to be had', async () => {
+      const maya = await invites(await payee());
+      await seedPayee(db.sql, { sealing, accounts }, maya.creatorId);
+      await db.sql.unsafe(`
+        CREATE FUNCTION fails() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+        CREATE TRIGGER fails BEFORE INSERT ON referral_checks
+          FOR EACH ROW EXECUTE FUNCTION fails();
+      `);
+      await expect(draft()).rejects.toThrow('no batch without every referral check');
+      expect(await payoutBatches(app)).toEqual([]);
+      await db.sql.unsafe('DROP TRIGGER fails ON referral_checks; DROP FUNCTION fails();');
+      now = new Date(MONDAY.getTime() + HOUR);
+      await draft();
+      expect(await payoutBatches(app)).toMatchObject([{ payouts: 2 }]);
+    });
+
+    it('but not again once the month has its batch', async () => {
+      const maya = await invites(await payee());
+      await draft();
+      await seedPayee(db.sql, { sealing, accounts }, maya.creatorId);
+      now = new Date(MONDAY.getTime() + HOUR);
+      await draft();
+      const checks = await db.sql`
+        SELECT 1 FROM referral_checks WHERE referred_creator_id = ${maya.creatorId}
+      `;
+      expect(checks).toHaveLength(1);
+    });
   });
 
   it('hands an approved batch over, and says on the batch why it could not', async () => {

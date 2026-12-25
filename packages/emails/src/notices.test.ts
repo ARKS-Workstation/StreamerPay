@@ -7,6 +7,7 @@ import {
   closingNotice,
   holdNotice,
   payoutFailedNotice,
+  referralQuestion,
   suspensionNotice,
   termsNotice,
   warningNotice,
@@ -56,6 +57,7 @@ const everyNotice: Notice<string>[] = [
       ),
     ),
   ),
+  referralQuestion({ common: ['card'], since: march(3), until: march(17), origin }),
 ];
 
 describe('notices about our terms and somebody’s account (Creator Terms 26 to 30)', () => {
@@ -252,6 +254,17 @@ describe('notices about our terms and somebody’s account (Creator Terms 26 to 
     expect(closed).not.toContain('dashboard');
     expect(closed).toContain('Reply to this email, without any bank details in it');
     expect(about({ closed: true })).toContain('There’s nothing you need to do.');
+  });
+
+  it('an inviter: what matches but not with whom, and until when they can explain it (36.24)', () => {
+    const common = ['payout name', 'device', 'internet address'];
+    const asked = referralQuestion({ common, since: march(3), until: march(17), origin });
+    expect(asked.subject).toBe('Your referral shares are on hold');
+    expect(asked.body).toContain('What we need from you: an explanation by Mar 17, 2027.');
+    expect(asked.body).toContain('have the same payout name, device and internet address.');
+    expect(asked.body).toContain('Your own commission isn’t part of it.');
+    const one = referralQuestion({ common: ['card'], since: march(3), until: march(17), origin });
+    expect(one.body).toContain('have the same card. That can happen');
   });
 
   it('every decision says how to object, free of charge, and when we answer (28)', () => {

@@ -2491,6 +2491,7 @@
         "stripe_events_type_check: CHECK ((type <> ''::text))"
       ],
       "indexes": [
+        "CREATE INDEX stripe_events_payment ON public.stripe_events USING btree (((payload #>> '{data,object,payment_intent}'::text[]))) WHERE (type = 'checkout.session.completed'::text)",
         "CREATE UNIQUE INDEX stripe_events_pkey ON public.stripe_events USING btree (event_id)",
         "CREATE INDEX stripe_events_processed ON public.stripe_events USING btree (processed_at) WHERE (processed_at IS NOT NULL)",
         "CREATE INDEX stripe_events_unprocessed ON public.stripe_events USING btree (received_at) WHERE (processed_at IS NULL)"
