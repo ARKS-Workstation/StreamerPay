@@ -263,6 +263,7 @@ const NOTHING: CreatorMoney = {
   sales: { rows: [], more: false },
   invited: { signedUp: 0, active: 0 },
   own: [],
+  recap: null,
 };
 const with_ = (some: Partial<CreatorMoney['balances']>, more: Partial<CreatorMoney> = {}) => ({
   ...NOTHING,

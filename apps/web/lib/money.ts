@@ -8,6 +8,7 @@ import {
   type HeldReason,
   type InvitedStreamers,
   type LineState,
+  type Recap,
   type SaleRow,
   type SaleRowKind,
   type ShownBalances,
@@ -16,6 +17,7 @@ import { payoutBar, payoutDay, type PayoutBar, type PayoutProgress } from '@sp/d
 import { formatDate, formatMoney, type DateContext } from '@sp/ui/format';
 
 import { webSql } from './db';
+import { latestRecap } from './recap';
 
 /**
  * A streamer's money on their dashboard (plan 5.6, 9.4; design 7.2, 9.4; Creator Terms 13): what is
@@ -30,6 +32,8 @@ import { webSql } from './db';
 export interface MoneyPart {
   skip?: number;
   limit: number;
+  /** The recap of their last stream or video as well, for Home. */
+  recap?: boolean;
 }
 
 export interface CreatorMoney {
@@ -39,6 +43,8 @@ export interface CreatorMoney {
   sales: { rows: SaleRow[]; more: boolean };
   invited: InvitedStreamers;
   own: Awaited<ReturnType<typeof ownPurchases>>;
+  /** Null when there is none, or none was asked for. */
+  recap: Recap | null;
 }
 
 interface Books {
@@ -54,7 +60,7 @@ const ONE_LOOK = 'isolation level repeatable read read only';
 /** One look at the books for all of it, so that the figures and the list cannot disagree. */
 export function creatorMoney(
   creatorId: string,
-  { skip = 0, limit }: MoneyPart,
+  { skip = 0, limit, recap = false }: MoneyPart,
   { sql, now }: Books = books(),
 ): Promise<CreatorMoney> {
   return sql.begin(ONE_LOOK, async (tx) => {
@@ -65,6 +71,7 @@ export function creatorMoney(
       sales: await saleRows(tx, { creatorId, now, skip, limit }),
       invited: await invitedStreamers(tx, creatorId),
       own: await ownPurchases(tx, creatorId),
+      recap: recap ? await latestRecap(tx, { creatorId, now }) : null,
     };
   });
 }

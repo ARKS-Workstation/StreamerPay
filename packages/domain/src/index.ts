@@ -449,3 +449,4 @@ export {
 } from './payout-days';
 export { payoutBar, salesToPayout, type PayoutBar, type PayoutProgress } from './payout-bar';
 export { seriesStall, type SeriesStall, type TrackedContent } from './series';
+export { recapText, type RecapFacts, type RecapText } from './recap';

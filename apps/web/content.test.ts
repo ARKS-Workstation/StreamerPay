@@ -42,6 +42,7 @@ describe('a row of the content list', () => {
         what: 'link',
         value: 'https://streamerpay.example/games/horror?code=MAYA&s=dQw4w9WgXcQ',
       },
+      recap: null,
     });
     // A stream has the game's picture, and nowhere to watch it once it is over.
     expect(contentRow(STREAM, OF)).toMatchObject({

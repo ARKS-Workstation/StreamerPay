@@ -34,7 +34,7 @@ import {
   whilePaused,
 } from './game';
 import { leadWithHistory } from './leads';
-import { enoughSales, firstSales, paidSales } from './money';
+import { enoughSales, firstSales, paidSales, recapped } from './money';
 import { signupLink } from './notify';
 import { personWithHistory } from './people';
 import { askDraft, endDraft, openReplyItem, storeLeadReply } from './replies';
@@ -300,6 +300,15 @@ export const PAGES: readonly PageState[] = [
   { name: 'dashboard-tools', path: '/dashboard/tools', creator: 'agreed' },
   { name: 'dashboard-invite', path: '/dashboard/invite', creator: 'agreed' },
   { name: 'dashboard-invite-open', path: '/dashboard/invite', creator: 'invites' },
+  // The recap of the last stream, on Home and on its row (plan 9.10).
+  { name: 'dashboard-recap', path: '/dashboard', creator: 'recaps', only: '[data-recap]' },
+  {
+    name: 'dashboard-content-recap',
+    path: '/dashboard/content',
+    creator: 'recaps',
+    only: '[data-content]:first-child',
+    mask: 'time',
+  },
   // The offer of a call with a founder, for a creator whom many follow (plan 9.1, P35).
   {
     name: 'dashboard-call-offer',
@@ -464,7 +473,7 @@ type NotifyLinkState = 'waiting' | 'listed' | 'expired';
  * we told them, one has a notice to read and an address that our emails do not reach, the invites
  * of one are unlocked (T49) and many follow them, one's link is missing on two videos and a stream, one has streams and
  * videos of every kind, we dropped the YouTube channel of one, one has their first sales, one was
- * paid, and the last one has enough for a payout.
+ * paid, one has enough for a payout, and the last one has recaps of their streams.
  */
 const AGREED = [
   'new',
@@ -481,6 +490,7 @@ const AGREED = [
   'first sales',
   'paid',
   'enough',
+  'recaps',
 ] as const;
 type Agreed = (typeof AGREED)[number];
 
@@ -501,6 +511,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
     'first sales': { name: 'mayasells', twitchId: '900000014' },
     paid: { name: 'mayaearns', twitchId: '900000015' },
     enough: { name: 'mayareaches', twitchId: '900000016' },
+    recaps: { name: 'mayarecaps', twitchId: '900000017' },
   }[agreed];
   const email = `visual.${name}@example.test`;
   const [user] = await sql<{ id: string }[]>`
@@ -554,6 +565,7 @@ async function creatorWho(sql: Sql, agreed: Agreed): Promise<string> {
   const seller = { creatorId: creator?.id ?? '', code };
   if (agreed === 'first sales' || agreed === 'live') await firstSales(sql, seller);
   if (agreed === 'enough') await enoughSales(sql, seller);
+  if (agreed === 'recaps') await recapped(sql, seller);
   if (agreed === 'paid') await paidSales(sql, seller, ['2025-09-01', '2025-10-01']);
   if (agreed === 'missing links') {
     const content = { creatorId: creator?.id ?? '', link: 'missing' } as const;

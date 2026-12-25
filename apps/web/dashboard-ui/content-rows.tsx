@@ -14,6 +14,7 @@ import {
 import type { ContentRow } from '../lib/content';
 import { Picture } from '../storefront/picture';
 import styles from './content.module.css';
+import { RecapFigures } from './recap-card';
 import { StillPicture } from './still-picture';
 
 /** What we know of a link (design 7.2). */
@@ -82,6 +83,7 @@ function Row({ row, dates, id }: { row: ContentRow; dates: DateContext; id: stri
             </span>
           )}
         </p>
+        {row.recap ? <RecapFigures recap={row.recap} small /> : null}
         {advice ? <p className={`t-body-sm ${styles.advice}`}>{advice}</p> : null}
       </div>
       <div className={styles.link}>

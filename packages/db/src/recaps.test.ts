@@ -181,9 +181,10 @@ describe('the recap', () => {
       const recaps = await of(maya, ...ids);
       expect(recaps.map(({ id }) => id)).toEqual([...ids].reverse());
       expect(recaps.map(({ sales }) => sales)).toEqual([1, 0, 0, 1, 0, 3, 2]);
-      expect(recaps[1]?.average).toEqual({ streams: 5, sales: 6, cents: 6n * 762n });
-      expect(recaps[0]?.average).toEqual({ streams: 5, sales: 4, cents: 4n * 762n });
-      expect(recaps[5]?.average).toEqual({ streams: 1, sales: 2, cents: 2n * 762n });
+      // Six sales of $7.62 over five streams, then four of them, and two over the only one.
+      expect(recaps[1]?.average).toEqual({ streams: 5, sales: 1.2, cents: 914n });
+      expect(recaps[0]?.average).toEqual({ streams: 5, sales: 0.8, cents: 610n });
+      expect(recaps[5]?.average).toEqual({ streams: 1, sales: 2, cents: 1524n });
       expect(recaps[6]?.average).toBeNull();
     });
 

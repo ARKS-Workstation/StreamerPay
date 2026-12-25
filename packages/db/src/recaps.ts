@@ -71,10 +71,11 @@ export async function makeVideoRecaps(sql: Sql, now: Date): Promise<number> {
   return made.count;
 }
 
-/** What the streams before one have brought in the same time: as many as there are, five at most. */
+/** What one of the streams before it has brought in the same time, on average. */
 export interface RecapAverage {
+  /** Over how many: as many as there are, five at most. */
   streams: number;
-  /** Sales of all of them together, and what those bring. */
+  /** Sales, to a tenth, and what those bring, to the cent. */
   sales: number;
   cents: bigint;
 }
@@ -123,7 +124,7 @@ export async function streamerRecaps(
           SELECT FROM streams next WHERE next.creator_id = ${creatorId} AND next.started_at > w.at
         )`
       : 'messageId' in which
-        ? sql`r.message_id = ${which.messageId}`
+        ? sql`w.message_id = ${which.messageId}`
         : sql`w.id = ANY (${which.ids as string[]})`;
   const rows = await sql<
     (Omit<Recap, 'cents' | 'pendingCents' | 'heldCents' | 'average'> & {
@@ -136,19 +137,20 @@ export async function streamerRecaps(
     })[]
   >`
     WITH ${contentSales(sql, creatorId)}, ${lines},
+    -- What has a recap could sell a game. The others say nothing of how their streams do.
     own AS (
-      SELECT s.id AS content_id, 'twitch' AS platform, s.platform_stream_id AS id, s.title,
-             s.started_at AS at,
+      SELECT r.id AS recap_id, r.message_id, 'twitch' AS platform, s.platform_stream_id AS id,
+             s.title, s.started_at AS at,
              s.ended_at + make_interval(mins => ${RECAP_DELAY_MINUTES}) AS until
-      FROM streams s
-      WHERE s.creator_id = ${creatorId} AND s.ended_at IS NOT NULL
-        AND ${couldSell(sql, { gameId: 's.game_id', at: 's.started_at' })}
+      FROM recaps r JOIN streams s ON s.id = r.stream_id
+      WHERE r.creator_id = ${creatorId} AND r.made_at <= ${now}
       UNION ALL
-      SELECT v.id, 'youtube', v.platform_video_id, v.title, v.published_at, 'infinity'
-      FROM videos v WHERE v.creator_id = ${creatorId} AND v.published_at IS NOT NULL
+      SELECT r.id, r.message_id, 'youtube', v.platform_video_id, v.title, v.published_at, 'infinity'
+      FROM recaps r JOIN videos v ON v.id = r.video_id
+      WHERE r.creator_id = ${creatorId} AND r.made_at <= ${now}
     ),
     counted AS (
-      SELECT own.content_id,
+      SELECT own.recap_id,
         count(*) FILTER (WHERE o.paid_at < own.until)::int AS sales,
         coalesce(sum(cs.amount_cents) FILTER (WHERE o.paid_at < own.until), 0) AS cents,
         coalesce(sum(cs.amount_cents) FILTER (
@@ -159,13 +161,13 @@ export async function streamerRecaps(
       FROM own LEFT JOIN content_sales cs ON cs.content_id = own.id
       LEFT JOIN orders o ON o.id = cs.order_id
       LEFT JOIN line_states l ON l.order_id = cs.order_id AND l.line = 'commission'
-      GROUP BY own.content_id
+      GROUP BY own.recap_id
     ),
     w AS (
       SELECT own.*, counted.sales, counted.cents, counted.pending, counted.held, counted.later,
         count(*) OVER before AS streams, sum(counted.sales) OVER before AS sales_before,
         sum(counted.cents) OVER before AS cents_before
-      FROM own JOIN counted USING (content_id)
+      FROM own JOIN counted USING (recap_id)
       WINDOW before AS (
         PARTITION BY own.platform ORDER BY own.at, own.id
         ROWS BETWEEN ${RECAP.averageOver} PRECEDING AND 1 PRECEDING
@@ -175,8 +177,7 @@ export async function streamerRecaps(
            w.held::text AS "heldCents", w.later, w.streams::int,
            coalesce(w.sales_before, 0)::int AS "salesBefore",
            coalesce(w.cents_before, 0)::text AS "centsBefore"
-    FROM recaps r JOIN w ON w.content_id = coalesce(r.stream_id, r.video_id)
-    WHERE r.creator_id = ${creatorId} AND r.made_at <= ${now} AND ${wanted}
+    FROM w WHERE ${wanted}
     ORDER BY w.at DESC, w.id DESC LIMIT ${'latest' in which ? 1 : null}
   `;
   return rows.map(
@@ -187,7 +188,12 @@ export async function streamerRecaps(
       heldCents: BigInt(heldCents),
       average:
         recap.platform === 'twitch' && streams > 0
-          ? { streams, sales: salesBefore, cents: BigInt(centsBefore) }
+          ? {
+              streams,
+              sales: Math.round((10 * salesBefore) / streams) / 10,
+              // Half a cent goes up, as everywhere.
+              cents: (2n * BigInt(centsBefore) + BigInt(streams)) / BigInt(2 * streams),
+            }
           : null,
     }),
   );
