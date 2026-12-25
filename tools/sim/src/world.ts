@@ -59,6 +59,10 @@ const NEWS_FOR = 50 * MINUTE;
 
 type StandInEvent = StripeStandIn['events'][number];
 
+/** The payment that a message is about, for those about a payment page or a charge. */
+const paymentOf = ({ data }: StandInEvent): unknown =>
+  (data.object as { payment_intent?: unknown }).payment_intent;
+
 /** How Stripe's messages reached us. */
 export interface Deliveries {
   events: number;
@@ -111,6 +115,9 @@ export class World {
   readonly alerter: Alerter;
   private readonly chance: Chance;
   private readonly api: ApiServer;
+  /** Stripe's messages that never reached us, and the payments whose messages will not. */
+  private readonly lost: StandInEvent[] = [];
+  private readonly unheard = new Set<unknown>();
   private busyUntil = 0;
 
   private constructor(
@@ -273,15 +280,17 @@ export class World {
 
   /**
    * Stripe tells us of an event: within seconds, mostly. Some come after others that happened later,
-   * and some twice, half of these as two copies at the same moment. A few that our own sweep would
-   * find never come at all; about the rest Stripe goes on asking for days.
+   * and some twice, half of these as two copies at the same moment. A few about a payment page never
+   * come at all; about the rest Stripe goes on asking for days.
    */
   private send(event: StandInEvent): void {
     const { chance, deliveries, time } = this;
     deliveries.events += 1;
     this.stir();
-    if (event.type.startsWith('checkout.') && chance.happens(STRIPE.lost)) {
+    const lost = event.type.startsWith('checkout.') && chance.happens(STRIPE.lost);
+    if (lost || this.unheard.has(paymentOf(event))) {
       deliveries.lost += 1;
+      this.lost.push(event);
       return;
     }
     const late = chance.happens(STRIPE.late);
@@ -297,6 +306,22 @@ export class World {
       await time.wait(again);
       await this.arrive(event);
     });
+  }
+
+  /**
+   * Somebody opens a payment on Stripe's dashboard, and has it send again what never reached us. Our
+   * sweep finds what it can by itself, but a page whose order had ended is not among that.
+   */
+  async sendAgain(paymentIntentId: string): Promise<void> {
+    this.unheard.delete(paymentIntentId);
+    for (const event of this.lost) {
+      if (paymentOf(event) === paymentIntentId) await this.arrive(event);
+    }
+  }
+
+  /** Stripe's message about this payment gets lost on its way, for good. */
+  neverHearOf(paymentIntentId: string): void {
+    this.unheard.add(paymentIntentId);
   }
 
   /** One request to our webhook, signed as Stripe signs it. */

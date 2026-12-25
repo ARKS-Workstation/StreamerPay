@@ -1,4 +1,4 @@
-import { balances } from '@sp/db';
+import { balances, QUEUE_KINDS } from '@sp/db';
 import type postgres from 'postgres';
 
 import { readStripeBalance } from '../../../apps/worker/src/stripe-balance';
@@ -32,16 +32,24 @@ export interface Reconciliation {
  */
 const OWN_CHECKS: readonly ((world: World) => Promise<string[]>)[] = [balanceAsWeRead];
 
-/** The daily reading of Stripe's balance (M2.33): it has found nothing that belongs to nobody. */
+/** The daily reading of Stripe's balance (M2.33): what it found on one side has its other side by now. */
 async function balanceAsWeRead(world: World): Promise<string[]> {
+  const { sql, keys } = world;
   await readStripeBalance(world.payments);
   // The item about a second payment is not one of these: it names the payment, and says what to do.
-  const items = await world.sql<{ subject: string; summary: string }[]>`
+  const items = await sql<{ subject: string; summary: string }[]>`
     SELECT subject, evidence->>'summary' AS summary FROM founder_queue_items
     WHERE kind = 'reconciliation' AND NOT starts_with(subject, 'stripe:pi_')
     ORDER BY created_at, id
   `;
-  return items.map(({ subject, summary }) => `our own look at the balance, ${subject}: ${summary}`);
+  const alone: string[] = [];
+  for (const { subject, summary } of items) {
+    // What a founder reads who opens it: a part of its own once both sides have it.
+    const id = subject.slice(subject.indexOf(':') + 1);
+    const byNow = await QUEUE_KINDS.reconciliation.detail?.({ sql, sealing: keys.sealing }, id);
+    if (!byNow?.length) alone.push(`our own look at the balance, ${subject}: ${summary}`);
+  }
+  return alone;
 }
 
 /** Rounded half up, on the size of the amount (T19). */

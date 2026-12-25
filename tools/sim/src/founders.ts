@@ -99,7 +99,7 @@ export class Founders {
       case 'partial_refund':
         return { decision: 'keep_held' };
       case 'reconciliation':
-        await this.payBack(item);
+        await this.putRight(item);
         return { decision: 'explain' };
       case 'invariant':
         return { decision: 'resolve' };
@@ -123,10 +123,19 @@ export class Founders {
     }
   }
 
-  /** Somebody paid twice, and the item asks for the second payment to be refunded at Stripe. */
-  private async payBack({ subject }: QueueItem): Promise<void> {
+  /**
+   * Somebody paid twice, and the item asks for the second payment to be refunded at Stripe. Or a
+   * payment of a day ago is at Stripe and not here, for its message never came: Stripe sends it again.
+   */
+  private async putRight({ subject }: QueueItem): Promise<void> {
     const { standIn } = this.world;
-    const intent = standIn.intents.get(subject.slice(subject.indexOf(':') + 1));
+    const id = subject.slice(subject.indexOf(':') + 1);
+    const movement = standIn.transactions.get(id);
+    if (movement?.type === 'charge') {
+      const missed = standIn.charges.get(String(movement.source));
+      return this.world.sendAgain(String(missed?.payment_intent));
+    }
+    const intent = standIn.intents.get(id);
     const charge = standIn.charges.get(String(intent?.latest_charge ?? ''));
     if (charge && !charge.refunded) standIn.refund(charge.id, { reason: 'duplicate' });
   }

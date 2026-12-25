@@ -1,6 +1,6 @@
 import { useTestDatabase } from '@sp/testing';
 import type postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runMonth, type MonthResult } from './month';
 import { reconcile } from './reconcile';
@@ -17,15 +17,12 @@ describe('a simulated month (plan 15, M2 exit)', () => {
   let month: MonthResult;
 
   beforeAll(async () => {
-    // As it is on the servers: the legal texts are read once, and not for each buyer.
-    vi.stubEnv('NODE_ENV', 'production');
     month = await runMonth({
       ...{ databaseUrl: db.url, sales: EACH_ONCE.length + 6, seed: 2027, from: FROM },
       eachOnce: true,
     });
   }, MONTH_MS);
   afterAll(async () => {
-    vi.unstubAllEnvs();
     await month?.world.close();
   }, MONTH_MS);
 
@@ -65,6 +62,25 @@ describe('a simulated month (plan 15, M2 exit)', () => {
       SELECT DISTINCT reason, action FROM hold_events WHERE reason = 'radar_elevated'
     `;
     expect(holds).toHaveLength(2);
+  });
+
+  it('finds the payment that Stripe never told us of, and a founder puts it right (M2.33)', async () => {
+    const found = await db.sql<{ subject: string; status: string }[]>`
+      SELECT subject, status FROM founder_queue_items
+      WHERE kind = 'reconciliation' AND starts_with(subject, 'stripe:txn_')
+    `;
+    expect(month.world.deliveries.lost).toBeGreaterThanOrEqual(1);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(found.every(({ status }) => status === 'resolved')).toBe(true);
+    // Its buyer has that money again, like whoever else paid twice.
+    const [twice] = await db.sql<{ payments: number; returned: number }[]>`
+      SELECT count(*)::int AS payments,
+        count(*) FILTER (WHERE EXISTS (
+          SELECT FROM refunds r WHERE r.second_payment_id = s.payment_intent_id AND r.status = 'succeeded'
+        ))::int AS returned FROM second_payments s
+    `;
+    expect(twice?.payments).toBeGreaterThanOrEqual(3);
+    expect(twice?.returned).toBe(twice?.payments);
   });
 
   it('writes to every buyer, and brings to the founders what needs a person', async () => {
@@ -121,7 +137,8 @@ describe('a simulated month (plan 15, M2 exit)', () => {
         ],
         [
           'another card fee than Stripe took',
-          (tx) => tx`UPDATE orders SET fee_cents = fee_cents + 1 WHERE id = ${id}`,
+          (tx) => tx`
+          UPDATE orders SET fee_cents = fee_cents + 1, n_cents = n_cents - 1 WHERE id = ${id}`,
           /card fee/,
         ],
         [

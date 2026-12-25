@@ -45,6 +45,7 @@ interface Choices {
   won: boolean;
   feeBack: boolean;
   rest: boolean;
+  unheard: boolean;
   sign: 'device' | 'address' | 'card';
   risk: (typeof RISK)[number][0];
 }
@@ -92,6 +93,7 @@ export const EACH_ONCE: readonly Story[] = [
   { kind: 'own purchase', as: { sign: 'card' } },
   { kind: 'paid twice' },
   { kind: 'paid for two orders' },
+  { kind: 'paid for two orders', as: { unheard: true } },
   { kind: 'has it already' },
 ];
 
@@ -134,12 +136,12 @@ export class Stories {
     const buyer = await this.whoBuys(chance);
     const basket = this.basket(buyer, chance);
     if (kind === 'leaves') return this.leaves(buyer, basket, chance);
-    if (kind === 'paid twice') return this.paysTwice(buyer, [basket, basket], chance);
+    if (kind === 'paid twice') return this.paysTwice(buyer, [basket, basket], chance, as);
     if (kind === 'paid for two orders') {
       // They take the code off, or put one on, which makes it another order (M2.3).
       const { code } = chance.one(this.streamers);
       const other: Basket = { ...basket, code: basket.code ? null : { code, source: 'link' } };
-      return this.paysTwice(buyer, [basket, other], chance);
+      return this.paysTwice(buyer, [basket, other], chance, as);
     }
 
     const paid = await this.buys(buyer, basket, chance, as);
@@ -273,6 +275,17 @@ export class Stories {
     });
   }
 
+  /** Nobody plays a game, or wants to be rid of it, before it is theirs: word of a payment can be late. */
+  private async untilTheirs({ orderId }: Bought): Promise<void> {
+    const { sql, time } = this.world;
+    for (let looks = 0; looks < 3 * 24 * 4; looks += 1) {
+      const licences = await sql`SELECT 1 FROM entitlements WHERE order_id = ${orderId}`;
+      if (licences.length > 0) return;
+      await time.wait(15 * MINUTE);
+    }
+    throw new Error(`the buyer of order ${orderId} paid three days ago, and has no game`);
+  }
+
   private async leaves(buyer: Buyer, basket: Basket, chance: Chance): Promise<void> {
     const { time, standIn } = this.world;
     const page = await this.page(buyer, basket);
@@ -285,6 +298,7 @@ export class Stories {
     buyer: Buyer,
     [before, after]: [Basket, Basket],
     chance: Chance,
+    { unheard = false }: Partial<Choices>,
   ): Promise<void> {
     const { time, standIn } = this.world;
     const first = await this.page(buyer, before);
@@ -294,11 +308,15 @@ export class Stories {
     const second = await this.page(buyer, after);
     standIn.recover();
     if (!first || !second) return;
+    let last: string | undefined;
     for (const [page, basket] of [[second, after] as const, [first, before] as const]) {
       await time.wait(chance.whole(40, 240) * SECOND);
-      standIn.pay(page, { ...this.payment(buyer, basket, chance, {}), settleLater: false });
+      const payment = { ...this.payment(buyer, basket, chance, {}), settleLater: false };
+      last = String(standIn.pay(page, payment).payment_intent);
       this.count('payments');
     }
+    // The page of an order that has ended is not one that our own sweep looks at.
+    if (unheard && last) this.world.neverHearOf(last);
   }
 
   private async ownPurchase(chance: Chance, as: Partial<Choices>): Promise<void> {
@@ -333,6 +351,7 @@ export class Stories {
       as.asked ?? (chance.happens(REFUNDS.doesNotWork) ? 'does not work' : chance.weighted(ASKED));
     this.count(`asks: ${does}`);
     await time.wait(chance.whole(1, 72) * HOUR);
+    await this.untilTheirs(paid);
     if (does === 'does not work') return this.review(paid, 'not_working');
     if (does === 'little played') await play(world, paid, chance.whole(5, 110));
     if (does === 'played long') await play(world, paid, chance.whole(120, 900));
@@ -439,7 +458,11 @@ export class Stories {
     const { chargeId } = paid;
     const { time, standIn } = this.world;
     const played = as.played ?? as.won ?? chance.happens(DISPUTES.played);
-    if (played) await play(this.world, paid, chance.whole(20, 600));
+    if (played) {
+      await time.wait(chance.whole(5, 600) * MINUTE);
+      await this.untilTheirs(paid);
+      await play(this.world, paid, chance.whole(20, 600));
+    }
     await time.wait(chance.whole(2, 14) * DAY);
     const charge = standIn.charges.get(chargeId);
     if (!charge) return;
