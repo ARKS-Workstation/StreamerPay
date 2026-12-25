@@ -3,7 +3,7 @@ document: cookies
 title: Cookie and Device Notice
 version: '0.1.0-draft'
 status: draft
-updated: '2026-12-24'
+updated: '2026-12-25'
 summary: Every cookie and game file that StreamerPay stores on your device, what each one is for, how long it lasts, and how to say no to it.
 ---
 
@@ -16,7 +16,7 @@ summary: Every cookie and game file that StreamerPay stores on your device, what
 **1.3** This notice speaks of three kinds of storage:
 
 - (a) A cookie is a small text that a website asks your browser to keep and send back with each request.
-- (b) Browser storage is a small record that a page keeps in your browser. Our own pages do not use it (section 4).
+- (b) Browser storage is a small record that a page keeps in your browser. Our own pages use it for one thing (section 4).
 - (c) A game file is a file that a Game keeps on your computer.
 
 **1.4** We say "necessary" when something you asked for would not work without the storage. We say "setting" when it only remembers a choice or makes a page nicer to use.
@@ -57,7 +57,7 @@ summary: Every cookie and game file that StreamerPay stores on your device, what
 
 ## 4. Browser storage
 
-**4.1** Our own site keeps no records in your browser's storage.
+**4.1** Our own site keeps one thing in your browser's storage. If our assistant cannot take your question, for example because you have to sign in first, your browser keeps what you typed, so that you do not have to type it again. It stays in that tab. It is gone once your question or your message to us is sent, or when you close the tab.
 
 **4.2** A Creator's dashboard can let a number count up from the amount you last saw. We remember that amount on our servers, not in your browser.
 
@@ -111,7 +111,7 @@ summary: Every cookie and game file that StreamerPay stores on your device, what
 
 **7.3** The buttons in our invitation emails and the unsubscribe links carry a sealed code that names the email or your address. Section 17 of the Privacy Policy explains this.
 
-**7.4** Our stream overlay runs in a Creator's streaming software. It sets no cookies. Its secret address stays inside that software and never appears in our logs.
+**7.4** Our stream overlay runs in a Creator's streaming software. It sets no cookies and uses no browser storage. Its secret address stays inside that software and never appears in our logs. So that the overlay goes on after a refresh, its page remembers a key of its own, which is gone when the page is closed.
 
 **7.5** Chat commands are fetched by a chat bot, not by your browser. They store nothing on your device.
 
@@ -137,17 +137,17 @@ summary: Every cookie and game file that StreamerPay stores on your device, what
 
 **10.2** This is what changes:
 
-| If you block or delete | What happens                                                                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| __Host-sp_session      | You are signed out. You cannot sign in, buy, open your library or open your dashboard while it is blocked                                 |
-| __Host-sp_sign_in      | You cannot sign in with Twitch or Google                                                                                                  |
-| Code cookie            | The discount from a link is lost when you go to another page. Open the link again, or type the Code on the Game's page                    |
-| Device ID cookie       | Nothing changes for you. We make a new number the next time you open your dashboard as a Creator or start a checkout, unless you block it |
-| sp_theme and sp_motion | The site goes back to the dark theme and your system's movement setting                                                                   |
-| tz                     | Dates show in the UTC time zone until the cookie is set again                                                                             |
-| Cloudflare's check     | You cannot send the two forms in clause 5.1. Write to us and we will help you                                                             |
-| Twitch's cookies       | The player may not work. The rest of the page does                                                                                        |
-| A Game's files         | You need to activate the Game again. Play sessions that were not sent are lost                                                            |
+| If you block or delete | What happens                                                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| __Host-sp_session      | You are signed out. You cannot sign in, buy, open your library or open your dashboard while it is blocked                                                                                                       |
+| __Host-sp_sign_in      | You cannot sign in with Twitch or Google                                                                                                                                                                        |
+| Code cookie            | The discount is lost when you go to another page. If you deleted the cookie, open the link again or type the Code on the Game's page. If you block it, we cannot keep a Code for you and you pay the full price |
+| Device ID cookie       | Nothing changes for you. We make a new number the next time you open your dashboard as a Creator or start a checkout, unless you block it                                                                       |
+| sp_theme and sp_motion | The site goes back to the dark theme and your system's movement setting                                                                                                                                         |
+| tz                     | Dates show in the UTC time zone until the cookie is set again                                                                                                                                                   |
+| Cloudflare's check     | You cannot send the two forms in clause 5.1. Write to us and we will help you                                                                                                                                   |
+| Twitch's cookies       | The player may not work. The rest of the page does                                                                                                                                                              |
+| A Game's files         | You need to activate the Game again. Play sessions that were not sent are lost                                                                                                                                  |
 
 **10.3** Sign out to delete the sign-in cookie at once. Press "Remove code" to delete the Code cookie at once.
 

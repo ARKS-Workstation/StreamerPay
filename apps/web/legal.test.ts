@@ -1,19 +1,33 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
+  CODE_COOKIE_SECONDS,
+  DEVICE_COOKIE_SECONDS,
   DISPUTE_HOLD,
   NOTICE_DAYS,
+  SESSION_POLICIES,
   siteCompany,
   siteCompanyEnvironmentSchema,
   terms,
 } from '@sp/config';
 import {
   EMAIL_PAUSE_DAYS,
+  newDeviceId,
+  newSessionToken,
   NUDGE_WAIT_HOURS,
   readCreatorCode,
   readCreatorHandle,
+  serializeCodeCookie,
+  serializeDeviceCookie,
+  serializeSessionCookie,
+  serializeSignInCookie,
   textKit,
 } from '@sp/domain';
 import { BREACH_IS } from '@sp/emails';
-import { formatMoney } from '@sp/ui/format';
+import { formatMoney, TIME_ZONE_COOKIE } from '@sp/ui/format';
+import { motionCookie } from '@sp/ui/motion-setting';
+import { themeCookie } from '@sp/ui/theme';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { FOOTER_NAV } from './chrome/nav';
@@ -558,5 +572,89 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
         href: '/',
       });
     });
+  });
+});
+
+describe('the Cookie and Device Notice, beside the code (3.1, 4.1, 7.4)', () => {
+  const ROOT = join(import.meta.dirname, '..', '..');
+  /** Every source file that runs in a browser or answers one, without tests and what they use. */
+  const sources = [
+    ...['apps/web', 'apps/api/src', 'packages/ui', 'packages/overlay/src', 'packages/emails/src'],
+    ...['packages/domain/src', 'packages/config/src', 'packages/api-contract/src'],
+  ].flatMap(function files(folder): { file: string; text: string }[] {
+    return readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
+      const file = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) {
+        return /^(node_modules|\.next|\.turbo|dist|e2e|scripts|test-fixtures|test-results)$/.test(
+          entry.name,
+        )
+          ? []
+          : files(file);
+      }
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+        ? [{ file, text: readFileSync(join(ROOT, file), 'utf8') }]
+        : [];
+    });
+  });
+  const having = (what: RegExp) =>
+    sources.filter(({ text }) => what.test(text)).map(({ file }) => file);
+
+  /** Each cookie of the table in 3.1, with how long it lasts. */
+  const listed = new Map(
+    legalText('cookies')
+      .sections.find(({ number }) => number === '3')
+      ?.blocks.flatMap((b) => (b.kind === 'table' ? b.rows : []))
+      .map((row) => [plain(row[0] ?? []), plain(row[4] ?? [])]),
+  );
+
+  it('lists every cookie that a page or an answer of ours sets, and no other', () => {
+    const named = sources.flatMap(({ text }) => [
+      ...[...text.matchAll(/COOKIE(?:_NAME)?\s*=\s*'([^']+)'/g)].map(([, name]) => name),
+      // One that is written out where it is set.
+      ...[...text.matchAll(/['"`]([\w-]+)=[^'"`\n]*;\s*(?:Path|Max-Age|SameSite)=/g)].map(
+        ([, name]) => name,
+      ),
+    ]);
+    expect([...new Set(named)].sort()).toEqual([...listed.keys()].sort());
+    // Next.js can set them as well, and then none of these would name it.
+    expect(having(/\bcookies(?:\(\)\))?\.set\(/)).toEqual([]);
+    expect(having(/\bdocument\.cookie\s*=/)).toEqual(['apps/web/chrome/time-zone-cookie.tsx']);
+  });
+
+  it('says how long each of them lasts', () => {
+    const [DAY, YEAR] = [86_400, 365 * 86_400];
+    const words = (seconds: number) => {
+      if (seconds === YEAR) return '1 year';
+      return seconds < DAY ? `${seconds / 60} minutes` : `${seconds / DAY} days`;
+    };
+    const { idleSeconds, absoluteSeconds } = SESSION_POLICIES.twitch;
+    const zone = sources.find(({ file }) => file.endsWith('/time-zone-cookie.tsx'))?.text ?? '';
+    for (const cookie of [
+      serializeSessionCookie(newSessionToken(), absoluteSeconds),
+      serializeSignInCookie('n'.repeat(22)),
+      serializeCodeCookie({ code: 'MAYA', source: 'typed', tag: null }, CODE_COOKIE_SECONDS),
+      serializeDeviceCookie(newDeviceId(), DEVICE_COOKIE_SECONDS),
+      ...[themeCookie('dark', true), motionCookie('reduce', true)],
+      `${TIME_ZONE_COOKIE}=; ${/Max-Age=\d+/.exec(zone)?.[0]}`,
+    ]) {
+      const [name = ''] = cookie.split('=');
+      const seconds = /Max-Age=(\d+)/.exec(cookie)?.[1];
+      expect(listed.get(name), name).toContain(
+        seconds ? words(Number(seconds)) : 'close your browser',
+      );
+    }
+    expect(listed.get('__Host-sp_session')).toContain(`After ${words(idleSeconds)} without`);
+    expect(SESSION_POLICIES.google).toEqual(SESSION_POLICIES.twitch);
+    expect(SESSION_POLICIES.email_code).toEqual(SESSION_POLICIES.twitch);
+  });
+
+  it('names all that our pages keep in the browser’s storage: one question', () => {
+    expect(
+      having(/\b(?:localStorage|sessionStorage|indexedDB|serviceWorker|caches\.\w)|\.storage\b/),
+    ).toEqual(['apps/web/help-ui/kept-text.ts']);
+    // Nor in their place in its history, but for the overlay's key (7.4).
+    expect(having(/history\.(?:push|replace)State\((?!null\b)/)).toEqual([
+      'packages/overlay/src/page/main.ts',
+    ]);
   });
 });
