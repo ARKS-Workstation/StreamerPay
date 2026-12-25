@@ -783,22 +783,12 @@ For later tasks: M1b.38b gives the previous holder their new code at the moment 
     - **Deletion** (`closeAccount`, `packages/db/src/closing.ts`), behind a dialog that says what stops, what stays and what is still owed. It is one transaction, so a crash half-way leaves everything as it was, and a repeat changes nothing. At once: signed out everywhere, code and page off, queued mail and everything we kept for an open account gone (table in `docs/db.md`), free copies ended, Twitch and YouTube subscriptions marked for the worker, which ends them. The ledger, orders, payouts, terms, notices, code and page name stay.
     - **What has to wait** goes within 25 days (`CLOSED_ACCOUNT_DAYS`; we promise 30), by the `retention` job. The address stays while money is on its way (policy 20.6, 23.1).
     - **Whoever has a game of their own, or is a founder,** can close the creator side alone and keeps the rest. A founder can close only that.
-    - **Coming back** (clauses 23.3 and 30.7 together, as agreed): a sign-in at `/join` with the same Twitch or Google account gives the same code, page name, money, boosts and invited streamers. Nothing works before "I agree". A suspension goes on.
+    - **Coming back** (Privacy Policy 23.3, Creator Terms 30.7): a sign-in at `/join` with the same Twitch or Google account gives the same code, page name, money, boosts and invited streamers. Nothing works before "I agree". A suspension goes on.
     - **One rule for the inviter's 5%:** `sale_referrer(streamer, at)` (migration `0102_deleting_accounts`). The ledger's own check and `referralCounts` stand on it.
     - **Tests**, as `sp_app` with a fake clock: `close-account` 23 (among them closing at the very moment of a sign-in, a gift of games, an activation and a second closing), `account-export` 2, `closing` 9, `forgetting` 17; the whole `@sp/db` suite 1037; web `own-data` 5, `sign-in` 26 and `creator-terms`, `join`, `notices`, `legal`, `copy`; worker `retention`, `messages`, `account-mail`, `nudges`. Type-check of db, config, worker, web, api; lint of db, config, worker, web. 16 deliberate faults: 15 were caught, the 16th after I added a check.
     - **Browser** (chromium): `own-data` 6, `settings`, `terms`, `sign-out`, `twitch-sign-in`, `google-sign-in`, `activate`, `referral` and `account-news`, 61 tests, all green (before the merge, on `0ba18f9`). Pictures (32 passed) of `dashboard-settings`, `dashboard-delete-account`, `dashboard-close-account`, `goodbye` and `join-terms-changed`, all looked at, and the checklist for them and their neighbours (8 passed).
 
-    **Everything stands on this one**: the ledger's check, `usableCodes`, `recipientState`, the sign-in and the referral rule changed. Please run the whole suite on the merged branch.
-
-    **Meeting points in the merge**
-    - `recipientState(sql, email, now, { signupId, creatorId })` instead of a bare sign-up ID.
-    - A closed creator can have no address: `creatorMail` and `users.email` may be null.
-    - Migration 0102 in the journal between 0101 and 0110.
-    - A new table with a `creator_id` that is for an open account only belongs in `WITH_THE_ACCOUNT` or `KEPT_FROM_US` (`closing.ts`), and in the table of `docs/db.md`.
-
-    **Promises that are now built** (the whole M1b.44 row can go): Creator Terms 30.3 to 30.8 and 36.30; Privacy Policy 20.6, 23.1. Creator Terms 30.5, the last payout of a closed account, stays with M2b.6 and M2b.8.
-
-    **The money stream's rules, a line each**
+    For the money tasks:
     - M2.3: the order's snapshot takes `referrerCreatorId` from `sale_referrer(<streamer>, orders.created_at)`, not from a row of `referrals`, and the checkout takes codes through `usableCodes`.
     - M2.10: the posting asks `sale_referrer(<streamer>, orders.created_at)` again, since a void or a correction may have come in between. The ledger refuses a line that says otherwise.
     - M2.22: after a void it answers null, for every order.
@@ -1586,6 +1576,7 @@ Every BLOCKED task, grouped by what unblocks it. A task that needs several thing
 - Up to five replies a week that Claude was sure of come before a founder all the same, picked at random, so that confident mistakes show (M1b.8).
 - Replies are kept for 12 months, which the privacy draft says and M1b.47 will hold to; the plan names no period.
 - When a safety check of the Claude model declines a reply, Anthropic's API asks another Claude model and we pay for that call (M1b.5). Changing the `ai_model` setting to a newer model can change how long Anthropic keeps the text, so it is a privacy decision too.
+- A closed account's old links still open our pages, at the list price. Should buyers who come through them still get 10% off? Creator Terms 30.4 leaves that to the owners; today they do not (M1b.44).
 
 ---
 
