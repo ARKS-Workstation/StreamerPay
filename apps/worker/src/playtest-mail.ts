@@ -22,10 +22,10 @@ import {
   emailPictureUrl,
   LaunchEmail,
   launchEmail,
+  newsSlots,
   playtestInviteWords,
   playtestMovedWords,
   playtestOverWords,
-  playtestSlots,
   renderEmail,
   wordingProblems,
   type LaunchWords,
@@ -92,7 +92,7 @@ export async function runPlaytestMail(
       if (news === 'invite') {
         const approved = await approvedSequenceVariants(tx, [PLAYTEST_INVITE_STEP]);
         const wording = leastUsed(
-          usableVariants(approved, playtestSlots(PLAYTEST_INVITE_STEP))
+          usableVariants(approved, newsSlots(PLAYTEST_INVITE_STEP))
             .filter(({ needs }) => needs === 'nothing')
             .map(({ variant }) => variant),
         );

@@ -32,22 +32,3 @@ export const PLAYTEST_INVITE_DRAFT: VariantText = {
   preheader: 'Your build is in your library.',
   body: 'Your playtest build is in your library. Play it, stream it, and reply to this email when something breaks. It works until {{playtest_end}}, when the playtest ends.',
 };
-
-const SLOTS: Readonly<Record<string, readonly string[]>> = {
-  [E3_PLAYTEST_DRAFT.step]: ['game'],
-  [PLAYTEST_INVITE_DRAFT.step]: ['game', 'playtest_end'],
-};
-
-/** The slots that a step about a playtest has and no other: the game, and when the playtest ends. */
-export const playtestSlots = (step: string): readonly string[] =>
-  Object.hasOwn(SLOTS, step) ? (SLOTS[step] ?? []) : [];
-
-/**
- * The slots that the body of a step must have. We promise to tell creators when a playtest ends
- * (Game Licence 10.6), and the invitation is where we do.
- */
-export const slotsNeeded = (step: string): readonly string[] =>
-  step === PLAYTEST_INVITE_DRAFT.step ? ['playtest_end'] : [];
-
-/** Whether a wording is laid out as a Launch, with its one paragraph (design 10.2), not a Note. */
-export const isLaunchStep = (step: string): boolean => step === PLAYTEST_INVITE_DRAFT.step;

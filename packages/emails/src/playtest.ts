@@ -98,6 +98,6 @@ export function launchEmail(
     subject: fill(words.subject),
     preheader: fill(words.preheader),
     paragraph: fill(paragraph),
-    button: words.button,
+    button: { ...words.button, label: fill(words.button.label) },
   };
 }

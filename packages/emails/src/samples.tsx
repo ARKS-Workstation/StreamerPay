@@ -14,6 +14,8 @@ import {
   playtestOverWords,
   type LaunchWords,
 } from './playtest';
+import { launchWords } from './launch';
+import { E3_LAUNCH_DRAFT, LAUNCH_CODE_DRAFT, LAUNCH_DRAFT } from './launch-drafts';
 import { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
 import { fillSlots, recipientSlotValues, termSlotValues, type SlotValues } from './slots';
 import { AnswerEmail } from './templates/answer';
@@ -144,14 +146,15 @@ function linkFixSample(platform: LinkFixPlatform, title: string, origin: string)
   );
 }
 
-const samplePlaytest = { game: 'Horror', endsAt: new Date('2027-03-21T18:00:00Z') };
+const sampleGame = 'Horror';
+const samplePlaytest = { game: sampleGame, endsAt: new Date('2027-03-21T18:00:00Z') };
 const sampleMoment = (origin: string) => ({
   now: new Date('2027-03-01T09:00:00Z'),
   libraryUrl: `${origin}/library`,
 });
 
-/** An email about a playtest; a game has no picture of its own until its art is there. */
-function playtestSample(words: LaunchWords, origin: string, picture = false): ReactElement {
+/** News of a game as a Launch; a game has no picture of its own until its art is there. */
+function launchSample(words: LaunchWords, origin: string, picture = false): ReactElement {
   const keyArt = picture
     ? // Any picture of ours: a game's own is in the `assets` bucket.
       { url: `${origin}/apple-icon.png`, alt: 'Horror: a hall with one lamp' }
@@ -299,6 +302,12 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
       draft: true,
     },
     {
+      name: 'lead-e3-launch',
+      description: 'E3 for leads who had none at a playtest, at a launch (draft), as a Note.',
+      element: leadSample(E3_LAUNCH_DRAFT, origin, { game: sampleGame }),
+      draft: true,
+    },
+    {
       name: 'lead-reply',
       description: 'The answer to a lead who wants in (draft), as a Note.',
       element: leadSample(REPLY_SIGN_IN_DRAFT, origin),
@@ -352,7 +361,7 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     {
       name: 'playtest-invite',
       description: 'Launch: a playtest that a creator has the build of (draft).',
-      element: playtestSample(
+      element: launchSample(
         playtestInviteWords(PLAYTEST_INVITE_DRAFT, samplePlaytest, sampleMoment(origin)),
         origin,
       ),
@@ -361,7 +370,7 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     {
       name: 'playtest-moved',
       description: 'Launch: the end of a playtest has moved, with the game’s key art.',
-      element: playtestSample(
+      element: launchSample(
         playtestMovedWords(
           {
             game: samplePlaytest.game,
@@ -377,13 +386,35 @@ export function emailSamples(origin: string = SAMPLE_ORIGIN): EmailSample[] {
     {
       name: 'playtest-over',
       description: 'Launch: a playtest that ended sooner than its creators were told.',
-      element: playtestSample(
+      element: launchSample(
         playtestOverWords(
           { game: samplePlaytest.game, endsAt: new Date('2027-03-10T09:30:00Z') },
           sampleMoment(origin),
         ),
         origin,
       ),
+    },
+    {
+      name: 'launch-code',
+      description: 'Launch: a game is out, with the code of the streamer who brought them (draft).',
+      element: launchSample(
+        launchWords(
+          LAUNCH_CODE_DRAFT,
+          { game: sampleGame, code: 'MAYA' },
+          `${origin}/games/horror?code=MAYA`,
+        ),
+        origin,
+      ),
+      draft: true,
+    },
+    {
+      name: 'launch',
+      description: 'Launch: a game is out, for somebody whom no streamer brought (draft).',
+      element: launchSample(
+        launchWords(LAUNCH_DRAFT, { game: sampleGame, code: null }, `${origin}/games/horror`),
+        origin,
+      ),
+      draft: true,
     },
     {
       name: 'code',

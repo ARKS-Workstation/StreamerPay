@@ -148,12 +148,10 @@ export {
   type PayoutPaidEmailProps,
   type SentPayout,
 } from './templates/payout-paid';
-export {
-  E3_PLAYTEST_DRAFT,
-  isLaunchStep,
-  PLAYTEST_INVITE_DRAFT,
-  playtestSlots,
-} from './playtest-drafts';
+export { E3_PLAYTEST_DRAFT, PLAYTEST_INVITE_DRAFT } from './playtest-drafts';
+export { E3_LAUNCH_DRAFT, LAUNCH_CODE_DRAFT, LAUNCH_DRAFT } from './launch-drafts';
+export { isLaunchStep, newsSlots } from './news-drafts';
+export { launchValues, launchWords, type LaunchNews } from './launch';
 export {
   launchEmail,
   playtestInviteWords,

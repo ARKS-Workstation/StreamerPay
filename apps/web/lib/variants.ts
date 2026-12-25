@@ -1,15 +1,19 @@
 import {
   approveVariant,
   getVariant,
+  LAUNCH_STEPS,
   retireVariant,
   saveVariantDraft,
   VariantStateError,
   type Variant,
 } from '@sp/db';
-import { LIBRARY_PATH, offerText } from '@sp/domain';
+import { gamePath, LIBRARY_PATH, offerText } from '@sp/domain';
 import {
   checkVariant,
   isLaunchStep,
+  launchValues,
+  launchWords,
+  newsSlots,
   LaunchEmail,
   launchEmail,
   LeadNote,
@@ -20,13 +24,13 @@ import {
   nudgeNote,
   paragraphsOf,
   playtestInviteWords,
-  playtestSlots,
   playtestValues,
   recipientSlotValues,
   renderEmail,
   slotKeys,
   slotsIn,
   termSlotValues,
+  type LaunchNews,
   type SlotValues,
   type VariantProblem,
 } from '@sp/emails';
@@ -74,16 +78,27 @@ export function variantProblems(v: Variant): VariantProblem[] {
 export const PREVIEW_FORM_DATE = new Date('2025-11-12T00:00:00Z');
 /** The example of a stream's or a video's title. */
 export const PREVIEW_TITLE = 'Horror, part 1: the first night';
+/** The example of a game. */
+const PREVIEW_GAME = { slug: 'horror', title: 'Horror' };
 /** The example of a playtest: its year is one that shows, like the form date's. */
-const PREVIEW_PLAYTEST = { game: 'Horror', endsAt: new Date('2035-03-19T18:00:00Z') };
+const PREVIEW_PLAYTEST = { game: PREVIEW_GAME.title, endsAt: new Date('2035-03-19T18:00:00Z') };
+
+/** The example of a launch, to somebody whom a streamer brought or to somebody else. */
+const previewLaunch = (step: string): LaunchNews => ({
+  game: PREVIEW_GAME.title,
+  code: step === LAUNCH_STEPS.withCode ? 'MAYA' : null,
+});
+const isLaunchEmail = (step: string): boolean =>
+  (Object.values(LAUNCH_STEPS) as string[]).includes(step);
 
 /** What a preview fills the slots of a step with: the terms in force, and an example of the rest. */
 export function previewValues(step: string, now: Date = new Date()): SlotValues {
   const platform = linkFixPlatform(step);
   if (platform) return linkFixValues({ platform, title: PREVIEW_TITLE }, webOurHosts());
+  if (isLaunchEmail(step)) return launchValues(previewLaunch(step));
   if (isLaunchStep(step)) return playtestValues(PREVIEW_PLAYTEST, now);
   return {
-    ...(playtestSlots(step).includes('game') ? { game: PREVIEW_PLAYTEST.game } : {}),
+    ...(newsSlots(step).includes('game') ? { game: PREVIEW_GAME.title } : {}),
     ...termSlotValues(),
     ...recipientSlotValues({ formDate: PREVIEW_FORM_DATE, now }),
   };
@@ -93,8 +108,8 @@ export function previewValues(step: string, now: Date = new Date()): SlotValues 
 export const SIGNATURE = /^[A-Za-zÀ-ÖØ-öø-ž][A-Za-zÀ-ÖØ-öø-ž .'-]{0,39}$/u;
 
 /**
- * The email of a variant with the examples in it: to a lead, about a missing link (10.4), or the
- * invitation to a playtest, without a picture, since that is the game's.
+ * The email of a variant with the examples in it: to a lead, about a missing link (10.4), or news of a
+ * game, without a picture, since that is the game's.
  */
 function previewEmail(v: Variant, origin: string): ReactElement {
   const variant = { ...variantText(v), signature: v.signature ?? 'First name' };
@@ -102,11 +117,15 @@ function previewEmail(v: Variant, origin: string): ReactElement {
   const frame = { company: webCompany(), origin, unsubscribeUrl };
   const platform = linkFixPlatform(v.step);
   if (isLaunchStep(v.step)) {
-    const moment = { now: new Date(), libraryUrl: `${origin}${LIBRARY_PATH}` };
     // A draft may have paragraphs too many, which the check says. Its preview shows them as one.
-    const body = paragraphsOf(variant.body).join(' ');
-    const words = playtestInviteWords({ ...variant, body }, PREVIEW_PLAYTEST, moment);
-    const about = { game: PREVIEW_PLAYTEST.game, keyArt: null };
+    const wording = { ...variant, body: paragraphsOf(variant.body).join(' ') };
+    const moment = { now: new Date(), libraryUrl: `${origin}${LIBRARY_PATH}` };
+    const news = previewLaunch(v.step);
+    const gameUrl = `${origin}${gamePath(PREVIEW_GAME.slug, news.code ? { code: news.code } : undefined)}`;
+    const words = isLaunchEmail(v.step)
+      ? launchWords(wording, news, gameUrl)
+      : playtestInviteWords(wording, PREVIEW_PLAYTEST, moment);
+    const about = { game: PREVIEW_GAME.title, keyArt: null };
     return createElement(LaunchEmail, launchEmail(words, about, frame));
   }
   if (!platform) {
@@ -117,7 +136,7 @@ function previewEmail(v: Variant, origin: string): ReactElement {
     });
   }
   const kit = {
-    ...{ game: { slug: 'horror', title: 'Horror' }, code: 'MAYA', origin },
+    ...{ game: PREVIEW_GAME, code: 'MAYA', origin },
     ...{ preLaunch: false, cheaper: true, freeCopy: false },
   };
   const fix = { platform, title: PREVIEW_TITLE, text: offerText(kit, 'preview') };

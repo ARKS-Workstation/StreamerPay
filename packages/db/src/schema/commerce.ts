@@ -59,6 +59,9 @@ export const games = pgTable('games', {
   playtestToldAt: at('playtest_told_at'),
   /** When its notify-me list closed: as it went on sale, or left the store (0101). */
   notifyClosedAt: at('notify_closed_at'),
+  /** When a founder put it on sale, and over how many hours its launch emails are spread (0194). */
+  launchedAt: at('launched_at'),
+  launchMailHours: smallint('launch_mail_hours'),
   /** Where it runs (T6): `windows`, and `mac` for the Unity and Godot games. */
   platforms: text('platforms', { enum: ['windows', 'mac'] })
     .array()

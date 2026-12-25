@@ -110,6 +110,7 @@ export const CONSOLE_PAGES: readonly NavItem[] = [
   { href: '/console/queue/decided', label: 'Decided items', icon: 'queue' },
   { href: '/console/creators/pages', label: 'Reported pages', icon: 'creators' },
   { href: '/console/games/copies', label: 'Free copies', icon: 'games' },
+  { href: '/console/games/launches', label: 'Launches', icon: 'games' },
   { href: '/console/messages/answers', label: 'Answer bank', icon: 'messages' },
   { href: '/console/messages/terms', label: 'New Creator Terms', icon: 'messages' },
   { href: '/console/account', label: 'Your account and passkeys', icon: 'settings' },

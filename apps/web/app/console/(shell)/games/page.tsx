@@ -26,6 +26,11 @@ export default async function GamesPage() {
           Playtests and free copies
         </Link>
       </p>
+      <p className="t-body-sm">
+        <Link href="/console/games/launches" className="sp-tap">
+          Launches
+        </Link>
+      </p>
     </div>
   );
 }

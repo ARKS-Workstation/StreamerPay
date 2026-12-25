@@ -1,5 +1,7 @@
 import {
+  E3_LAUNCH_STEP,
   E3_PLAYTEST_STEP,
+  launchGameOf,
   leadFormDate,
   playtestGameOf,
   REPLY_SIGN_IN_STEP,
@@ -92,17 +94,28 @@ function leadTemplate(
 export const sequenceTemplate = (step: 1 | 2): MessageTemplate =>
   leadTemplate(`e${step}`, 'lead', step);
 
-/** E3 (plan 11.2), about the playtest that the sequence job noted with it. */
-export const playtestE3Template = leadTemplate(
-  E3_PLAYTEST_STEP,
-  'lead',
-  3,
-  async (message, sql) => {
-    const game = await playtestGameOf(sql, message.id);
-    if (!game) throw new RenderRefused('an E3 that is about no playtest');
+/** An E3 about news of one kind; the game is the one that the sequence job noted with it. */
+const e3Template = (
+  step: string,
+  gameOf: (sql: postgres.TransactionSql, messageId: string) => Promise<string | null>,
+): MessageTemplate =>
+  leadTemplate(step, 'lead', 3, async (message, sql) => {
+    const game = await gameOf(sql, message.id);
+    if (!game) throw new RenderRefused(`an ${step} that is about no game`);
     return { game };
-  },
-);
+  });
+const launchE3 = e3Template(E3_LAUNCH_STEP, launchGameOf);
+const playtestE3 = e3Template(E3_PLAYTEST_STEP, playtestGameOf);
+
+/** E3 (plan 11.2): about a launch, or about a playtest. */
+export const e3NewsTemplate: MessageTemplate = {
+  kind: 'lead',
+  render: async (message, context) =>
+    ((await launchGameOf(context.sql, message.id)) ? launchE3 : playtestE3).render(
+      message,
+      context,
+    ),
+};
 
 /** The answer to a lead who writes that they want in (plan 11.3 step 5). */
 export const signInReplyTemplate = leadTemplate(REPLY_SIGN_IN_STEP, 'lead_reply', null);

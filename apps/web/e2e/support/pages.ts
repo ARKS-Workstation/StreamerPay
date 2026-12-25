@@ -35,6 +35,7 @@ import {
   whileOnSale,
   whilePaused,
 } from './game';
+import { prepareLaunch, undoLaunch } from './launch';
 import { leadWithHistory } from './leads';
 import { withMetrics } from './metrics';
 import { signupLink } from './notify';
@@ -110,6 +111,8 @@ export interface PageState {
   releases?: boolean;
   /** With a build in the cozy game's playtest, which people can be told of, or were. */
   playtest?: 'ready' | 'told';
+  /** With the horror game ready to go on sale, or on sale for two hours. */
+  launch?: 'ready' | 'out';
   /** Shown by a script, from this width: there before the image is taken. */
   ready?: { selector: string; from: number };
   /** Once the notify-me form was sent with this address and has answered. */
@@ -467,6 +470,23 @@ export const PAGES: readonly PageState[] = [
     founder: true,
     playtest: 'told',
     only: '[data-copies="cozy"]',
+  },
+  { name: 'console-launches', path: '/console/games/launches', founder: true, launch: 'ready' },
+  {
+    name: 'console-launches-ask',
+    path: '/console/games/launches',
+    founder: true,
+    launch: 'ready',
+    opens: 'Put on sale: Horror game',
+    firstScreen: true,
+  },
+  {
+    name: 'console-launches-out',
+    path: '/console/games/launches',
+    founder: true,
+    launch: 'out',
+    only: '[data-launch="horror"]',
+    mask: '[data-when]',
   },
   {
     name: 'console-reported',
@@ -1021,6 +1041,7 @@ export async function closePage(page: Page, state: PageState): Promise<void> {
   if (state.queue) await emptyQueue();
   if (state.releases) await removeReleases();
   if (state.playtest) await untellPlaytest();
+  if (state.launch) await undoLaunch();
 }
 
 /** A build that the cozy game's playtest has, words for the invitation, and since when it is told. */
@@ -1297,6 +1318,7 @@ async function openInState(
     await addReleases(releasesInEveryState);
   }
   if (state.playtest) await tellPlaytest(state.playtest === 'told');
+  if (state.launch) await prepareLaunch(state.launch === 'out');
   const item =
     state.queue === 'support'
       ? await supportItem()

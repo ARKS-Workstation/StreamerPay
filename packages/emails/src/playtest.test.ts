@@ -10,12 +10,12 @@ import {
   fillSlots,
   LaunchEmail,
   launchEmail,
+  newsSlots,
   PLAYTEST_INVITE_DRAFT,
   playtestInviteWords,
   playtestMoment,
   playtestMovedWords,
   playtestOverWords,
-  playtestSlots,
   playtestValues,
   renderEmail,
   SIGN_IN_BUTTON,
@@ -69,7 +69,7 @@ describe('the drafts about a playtest', () => {
     // A lead gets no fourth email, so E3 cannot name a day that may move.
     expect(uses('e3_playtest', '{{playtest_end}}')).toEqual(unknown('{{playtest_end}}'));
     expect(uses('e1', '{{game}}')).toEqual(unknown('{{game}}'));
-    for (const step of ['e1', 'playtest', 'constructor']) expect(playtestSlots(step)).toEqual([]);
+    for (const step of ['e1', 'playtest', 'constructor']) expect(newsSlots(step)).toEqual([]);
     expect(checkDraft('Play {{game}}', { ourHosts: hosts })).toHaveLength(1);
   });
 

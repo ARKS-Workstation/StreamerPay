@@ -1,10 +1,14 @@
 import { terms } from '@sp/config';
 import {
+  type AddressMail,
   ANSWER_TEMPLATE_ID,
   createSessionStore,
   EMAIL_CHANGE_TEMPLATE_ID,
+  type HistoryReply,
   issueConsoleInvite,
+  LAUNCH_TEMPLATE_ID,
   LEAD_STATUSES,
+  type LeadNext,
   LINK_FIX_TEMPLATE_ID,
   MESSAGE_CANCEL_REASONS,
   migrate,
@@ -12,17 +16,14 @@ import {
   NOTIFY_CONFIRM_TEMPLATE_ID,
   PAYOUT_PAID_TEMPLATE_ID,
   PLAYTEST_TEMPLATE_IDS,
+  type RateLimiter,
   RECEIPT_TEMPLATE,
   REFUND_FAILED_TEMPLATE,
   REFUND_TEMPLATE,
   REPLY_SIGN_IN_TEMPLATE_ID,
   SEQUENCE_TEMPLATE_IDS,
-  SIGN_IN_CODE_TEMPLATE_ID,
-  type AddressMail,
-  type HistoryReply,
-  type LeadNext,
-  type RateLimiter,
   type SessionStore,
+  SIGN_IN_CODE_TEMPLATE_ID,
 } from '@sp/db';
 import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
@@ -279,6 +280,7 @@ describe('a history in words', () => {
       REFUND_TEMPLATE,
       REFUND_FAILED_TEMPLATE,
       ...Object.values(PLAYTEST_TEMPLATE_IDS),
+      LAUNCH_TEMPLATE_ID,
     ];
     for (const templateId of known) expect(emailName({ templateId })).not.toBe(templateId);
     expect(emailName({ templateId: 'lead.e1' })).toBe('E1');

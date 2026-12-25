@@ -1,6 +1,7 @@
 import {
   ANSWER_TEMPLATE_ID,
   EMAIL_CHANGE_TEMPLATE_ID,
+  LAUNCH_TEMPLATE_ID,
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
@@ -17,7 +18,8 @@ import { STORED_MESSAGE_KIND } from '@sp/domain';
 
 import { emailChangeTemplate, noticeTemplate } from './account-templates';
 import { answerTemplate } from './answer-template';
-import { playtestE3Template, sequenceTemplate, signInReplyTemplate } from './lead-templates';
+import { launchTemplate } from './launch-mail';
+import { e3NewsTemplate, sequenceTemplate, signInReplyTemplate } from './lead-templates';
 import { linkFixTemplate } from './link-fix';
 import type { MessageTemplates } from './messages';
 import { notifyConfirmTemplate } from './notify-templates';
@@ -40,13 +42,14 @@ import { supportTemplate } from './support-template';
  * notify-me confirmation with its lists (M1a.31), the email about a missing link with its re-check
  * (M1b.34), the sign-in code with signing in by email (M2.1), "Paid $X" with the payout batches
  * (M2b.8), an answer to a buyer with the support inbox (M2.28), E3 and what creators hear of a playtest
- * with telling people of one (M3a.25), the other nudges, recaps and service messages with theirs. A
- * queued message whose template is not here is cancelled as refused, and the founders are alerted.
+ * with telling people of one (M3a.25), the launch email with putting a game on sale (LG.4), the other
+ * nudges, recaps and service messages with theirs. A queued message whose template is not here is
+ * cancelled as refused, and the founders are alerted.
  */
 export const MESSAGE_TEMPLATES: MessageTemplates = {
   [SEQUENCE_TEMPLATE_IDS[1]]: sequenceTemplate(1),
   [SEQUENCE_TEMPLATE_IDS[2]]: sequenceTemplate(2),
-  [SEQUENCE_TEMPLATE_IDS[3]]: playtestE3Template,
+  [SEQUENCE_TEMPLATE_IDS[3]]: e3NewsTemplate,
   [NOTIFY_CONFIRM_TEMPLATE_ID]: notifyConfirmTemplate,
   [REPLY_SIGN_IN_TEMPLATE_ID]: signInReplyTemplate,
   [ANSWER_TEMPLATE_ID]: answerTemplate,
@@ -62,6 +65,7 @@ export const MESSAGE_TEMPLATES: MessageTemplates = {
 export const messageTemplates = (orders: OrderMailSettings): MessageTemplates => ({
   ...MESSAGE_TEMPLATES,
   ...playtestTemplates(orders.assetsOrigin),
+  [LAUNCH_TEMPLATE_ID]: launchTemplate(orders.assetsOrigin),
   [RECEIPT_TEMPLATE]: receiptTemplate(orders),
   [REFUND_TEMPLATE]: refundTemplate(orders),
   [REFUND_FAILED_TEMPLATE]: refundFailedTemplate(orders),

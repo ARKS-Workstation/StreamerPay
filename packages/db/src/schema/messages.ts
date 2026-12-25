@@ -214,6 +214,16 @@ export const playtestMails = pgTable('playtest_mails', {
   endsAt: at('ends_at'),
 });
 
+/** 0194: the game whose launch a lead's E3 was about. */
+export const launchMails = pgTable('launch_mails', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  gameId: uuid('game_id')
+    .notNull()
+    .references(() => games.id),
+});
+
 export const inboundReplies = pgTable('inbound_replies', {
   id: id(),
   sender: text('sender').notNull(),

@@ -247,6 +247,7 @@ const NO_E3: Readonly<Record<NoE3, string>> = {
   ends_soon:
     'Leads hear nothing of it, because it ends too soon: their one E3 waits for more news.',
   other_playtest: 'Leads get E3 about another playtest, which people were told of first.',
+  launch: 'Leads get E3 about a game that is on sale instead.',
 };
 
 /** Who gets an email when a founder sends the invitations. */

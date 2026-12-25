@@ -2,6 +2,7 @@ import { terms } from '@sp/config';
 import {
   ANSWER_TEMPLATE_ID,
   EMAIL_CHANGE_TEMPLATE_ID,
+  LAUNCH_TEMPLATE_ID,
   LINK_FIX_TEMPLATE_ID,
   NOTICE_TEMPLATE_ID,
   NOTIFY_CONFIRM_TEMPLATE_ID,
@@ -45,6 +46,7 @@ const EMAIL_NAMES: Readonly<Record<string, string>> = {
   [PLAYTEST_TEMPLATE_IDS.moved]: 'New end of a playtest',
   [PLAYTEST_TEMPLATE_IDS.over]: 'Playtest over sooner than told',
   [SUPPORT_TEMPLATE_ID]: 'Our answer from support',
+  [LAUNCH_TEMPLATE_ID]: 'Launch email',
 };
 
 const EVENT_NAMES: Readonly<Record<string, string>> = {

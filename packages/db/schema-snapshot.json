@@ -998,7 +998,9 @@
         "stream_names _text not null default '{}'::text[]",
         "playtest_ends_at timestamptz",
         "playtest_told_at timestamptz",
-        "notify_closed_at timestamptz"
+        "notify_closed_at timestamptz",
+        "launched_at timestamptz",
+        "launch_mail_hours int2"
       ],
       "constraints": [
         "games_content_descriptors_check: CHECK (((cardinality(content_descriptors) <= 8) AND (array_position(content_descriptors, NULL::text) IS NULL) AND (array_position(content_descriptors, ''::text) IS NULL)))",
@@ -1007,6 +1009,8 @@
         "games_genres_check: CHECK (((cardinality(genres) <= 4) AND (array_position(genres, NULL::text) IS NULL) AND (array_position(genres, ''::text) IS NULL)))",
         "games_horror_notice: CHECK (((NOT (genres @> ARRAY['Horror'::text])) OR (cardinality(content_descriptors) > 0)))",
         "games_igdb_id_check: CHECK ((igdb_id > 0))",
+        "games_launch: CHECK ((((launched_at IS NULL) = (launch_mail_hours IS NULL)) AND ((launched_at IS NULL) OR (status = ANY (ARRAY['on_sale'::text, 'retired'::text])))))",
+        "games_launch_mail_hours_check: CHECK (((launch_mail_hours >= 1) AND (launch_mail_hours <= 168)))",
         "games_list_price_cents_check: CHECK ((list_price_cents > 0))",
         "games_notify_closed: CHECK (((status = ANY (ARRAY['on_sale'::text, 'retired'::text])) = (notify_closed_at IS NOT NULL)))",
         "games_pitch_check: CHECK (((length(pitch) <= 160) AND (pitch !~ '[\\r\\n]'::text)))",
@@ -1031,6 +1035,7 @@
         "CREATE UNIQUE INDEX games_twitch_category_id ON public.games USING btree (twitch_category_id) WHERE (twitch_category_id IS NOT NULL)"
       ],
       "triggers": [
+        "CREATE TRIGGER games_launch_once BEFORE UPDATE OF launched_at, launch_mail_hours ON public.games FOR EACH ROW WHEN (((old.launched_at IS NOT NULL) AND ((new.launched_at IS DISTINCT FROM old.launched_at) OR (new.launch_mail_hours IS DISTINCT FROM old.launch_mail_hours)))) EXECUTE FUNCTION games_launch_once()",
         "CREATE TRIGGER games_notify_closed BEFORE INSERT OR UPDATE OF status ON public.games FOR EACH ROW EXECUTE FUNCTION games_notify_closed()",
         "CREATE TRIGGER games_slug_permanent BEFORE UPDATE OF slug ON public.games FOR EACH ROW EXECUTE FUNCTION games_slug_is_permanent()"
       ]
@@ -1108,6 +1113,22 @@
         "CREATE INDEX inbound_replies_sender ON public.inbound_replies USING btree (sender, received_at)",
         "CREATE INDEX inbound_replies_strangers ON public.inbound_replies USING btree (received_at) WHERE ((lead_id IS NULL) AND (creator_id IS NULL))",
         "CREATE INDEX inbound_replies_unsettled ON public.inbound_replies USING btree (lead_id) WHERE (settled_at IS NULL)"
+      ],
+      "triggers": []
+    },
+    "launch_mails": {
+      "columns": [
+        "message_id uuid not null",
+        "game_id uuid not null"
+      ],
+      "constraints": [
+        "launch_mails_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "launch_mails_message_id_fkey: FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE",
+        "launch_mails_pkey: PRIMARY KEY (message_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX launch_mails_game ON public.launch_mails USING btree (game_id)",
+        "CREATE UNIQUE INDEX launch_mails_pkey ON public.launch_mails USING btree (message_id)"
       ],
       "triggers": []
     },
@@ -3007,6 +3028,7 @@
     "founder_queue_items_audited() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=adb1025f564e3fb1b9ff4b81ab582415",
     "founder_queue_items_decided_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=a75d71af148b29d99bdbf32234228845",
     "funnel_events_append_only() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=42e3b2a5da28ba6ba41f68af8fd3abf2",
+    "games_launch_once() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=b6b6ac7ec108fae85d2d40a29b5ddd10",
     "games_notify_closed() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=2d2fbc80f7ff18a48f9ee20297114d94",
     "games_slug_is_permanent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=d66e81c671217168c358e2ec1b86c23a",
     "lead_last_written(uuid) owner=sp_migrator config=search_path=public, pg_temp acl=sp_definer=X/sp_migrator,sp_migrator=X/sp_migrator body=8217f54adb8af52d1b1a3a31df8b293a",
@@ -3151,6 +3173,7 @@
     "sp_app INSERT games",
     "sp_app INSERT hold_events",
     "sp_app INSERT inbound_replies",
+    "sp_app INSERT launch_mails",
     "sp_app INSERT lead_waves",
     "sp_app INSERT leads",
     "sp_app INSERT ledger_entries",
@@ -3278,6 +3301,7 @@
     "sp_app SELECT games",
     "sp_app SELECT hold_events",
     "sp_app SELECT inbound_replies",
+    "sp_app SELECT launch_mails",
     "sp_app SELECT lead_waves",
     "sp_app SELECT leads",
     "sp_app SELECT ledger_entries",
@@ -3408,6 +3432,8 @@
     "sp_app UPDATE founder_queue_items(status)",
     "sp_app UPDATE founders(shortcuts)",
     "sp_app UPDATE games(igdb_id)",
+    "sp_app UPDATE games(launch_mail_hours)",
+    "sp_app UPDATE games(launched_at)",
     "sp_app UPDATE games(platforms)",
     "sp_app UPDATE games(playtest_ends_at)",
     "sp_app UPDATE games(playtest_told_at)",

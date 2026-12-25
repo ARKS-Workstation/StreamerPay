@@ -183,3 +183,10 @@ export {
   OVERLAY_TICKET_MINUTES,
   OVERLAY_TICKET_RENEW_DAYS,
 } from './overlay';
+export {
+  LAUNCH_MAIL_HOURS,
+  LAUNCH_NEWS_DAYS,
+  launchMailsPerHour,
+  USUAL_LAUNCH_MAIL_HOURS,
+  type LaunchMailHours,
+} from './launch';
