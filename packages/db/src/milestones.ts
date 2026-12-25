@@ -111,18 +111,17 @@ export async function milestoneMoney(
   if (name !== 'first_sale' && name !== 'first_sale_cleared') return null;
   const first = name === 'first_sale';
   const { lines } = await lineStates(sql, creatorId, now);
+  // A sale comes to all that it brought them: the commission, its boost, and what took them back.
   const [sale] = await sql<{ cents: string; clearsAt: Date; state: LineState }[]>`
     WITH ${lines}, sales AS (
-      SELECT DISTINCT ON (order_id) order_id, state, available_at, created_at
-      FROM line_states WHERE line = 'commission' ORDER BY order_id, created_at, id
+      SELECT DISTINCT ON (order_id) order_id, state, available_at,
+        sum(amount_cents) OVER (PARTITION BY order_id) AS cents
+      FROM line_states ORDER BY order_id, line <> 'commission', created_at DESC, id DESC
     )
-    SELECT sales.state, sales.available_at AS "clearsAt", (
-      SELECT sum(own.amount_cents)::text FROM line_states own
-      WHERE own.order_id = sales.order_id AND own.state = sales.state
-        AND own.line IN ('commission', 'boost', 'reversal')
-    ) AS cents
-    FROM sales WHERE ${first} OR state = ANY (${[...THEIRS]}::text[])
-    ORDER BY ${first ? sql`created_at` : sql`available_at`}, order_id LIMIT 1
+    SELECT state, available_at AS "clearsAt", cents::text AS cents FROM sales
+    WHERE order_id IN (SELECT order_id FROM line_states WHERE line = 'commission')
+      AND (${first} OR (state = ANY (${[...THEIRS]}::text[]) AND cents > 0))
+    ORDER BY available_at, order_id LIMIT 1
   `;
   if (!sale || (first && sale.state !== 'pending')) return null;
   return { cents: BigInt(sale.cents), clearsAt: first ? sale.clearsAt : null };
