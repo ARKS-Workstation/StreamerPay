@@ -33,8 +33,10 @@ export interface JobDefinition<P> {
   expireInSeconds?: number;
   /** A cron expression (UTC) when the job runs on a schedule. */
   cron?: string;
-  /** Runs of this job at once in one worker, each taking the next every two seconds. Default 1. */
+  /** Runs of this job at once in one worker, each taking the next every `pollSeconds`. Default 1. */
   concurrency?: number;
+  /** Seconds from the start of one run to that of the next, if it is over by then. Default 2. */
+  pollSeconds?: number;
   handler: (payload: P, context: JobContext) => Promise<void>;
 }
 
@@ -68,7 +70,7 @@ export async function registerJobs(
         { tz: 'UTC' },
       );
     const work = {
-      pollingIntervalSeconds: options.pollingIntervalSeconds ?? 2,
+      pollingIntervalSeconds: options.pollingIntervalSeconds ?? job.pollSeconds ?? 2,
       localConcurrency: job.concurrency ?? 1,
     };
     await boss.work<JobEnvelope<never>>(job.name, work, async (batch) => {

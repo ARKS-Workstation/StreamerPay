@@ -213,7 +213,11 @@ describe('the requests of /activate (plan 8.2)', () => {
       ...none,
       finish: '/join/channel',
     });
-    expect(await asks((await creator('terms')).cookie)).toEqual({ ...none, finish: '/join/terms' });
+    const halfway = await creator('terms');
+    const byCode = await sessions.signIn({ userId: halfway.userId, method: 'email_code' });
+    for (const cookie of [halfway.cookie, `${SESSION_COOKIE_NAME}=${byCode.token}`]) {
+      expect(await asks(cookie)).toEqual({ ...none, finish: '/join/terms' });
+    }
     // A streamer of the limited tier has none, and hears why.
     expect(await asks((await creator('done', 'limited')).cookie)).toEqual({
       ...none,

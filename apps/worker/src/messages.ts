@@ -390,17 +390,21 @@ export async function sendQueuedMessage(
           let mailerAnswered = false;
           let result: Awaited<ReturnType<Mailer['send']>>;
           try {
-            result = await deps.mailer.send({
-              kind: template.kind,
-              to: message.recipient,
-              subject: rendered.subject,
-              html: rendered.html,
-              text: rendered.text,
-              idempotencyKey: message.idempotencyKey,
-              askedAt,
-              ...(links ? { unsubscribeUrl: links.page, oneClickUrl: links.oneClick } : {}),
-              tags: { kind: template.kind },
-            });
+            result = await deps.mailer.send(
+              {
+                kind: template.kind,
+                to: message.recipient,
+                subject: rendered.subject,
+                html: rendered.html,
+                text: rendered.text,
+                idempotencyKey: message.idempotencyKey,
+                askedAt,
+                ...(links ? { unsubscribeUrl: links.page, oneClickUrl: links.oneClick } : {}),
+                tags: { kind: template.kind },
+              },
+              // On this very connection: a send must never wait for a second one.
+              (email) => recipientState(sp, email),
+            );
             mailerAnswered = true;
           } finally {
             // Only the transport raises EmailTransportError: any other error from the mailer (its
@@ -579,11 +583,21 @@ export async function giveUpMessage(
   return result.state;
 }
 
+/**
+ * How fast mail leaves: this many at a time, each looking for its next one half a second after it
+ * began the last, so about four a second. A big streamer can bring hundreds of people to the checkout
+ * within a minute, and each of them waits for a sign-in code that is of no use after ten minutes.
+ * Resend takes ten requests a second. Every send holds a connection while Resend answers, and the
+ * worker's other jobs need one as well, which decides the size of its pool (main.ts).
+ */
+export const SEND_PACE = { concurrency: 2, pollSeconds: 0.5 } as const;
+
 /** The worker job behind `queueMessage()` (@sp/db). */
 export const messageSendJob = (deps: SendDeps) =>
   defineJob<{ messageId: string }>({
     name: MESSAGE_SEND_JOB,
     ...MESSAGE_SEND_POLICY,
+    ...SEND_PACE,
     handler: async ({ messageId }, context) => {
       let outcome: SendOutcome;
       try {

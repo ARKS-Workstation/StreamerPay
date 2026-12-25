@@ -886,6 +886,7 @@
         "CREATE UNIQUE INDEX entitlements_pkey ON public.entitlements USING btree (id)"
       ],
       "triggers": [
+        "CREATE TRIGGER entitlements_earlier_order BEFORE UPDATE OF order_id ON public.entitlements FOR EACH ROW WHEN ((new.order_id IS DISTINCT FROM old.order_id)) EXECUTE FUNCTION entitlements_earlier_order()",
         "CREATE TRIGGER entitlements_playtest_gate BEFORE INSERT OR UPDATE OF status ON public.entitlements FOR EACH ROW WHEN (((new.kind = 'playtest'::text) AND (new.status = 'active'::text))) EXECUTE FUNCTION playtest_copy_gate()"
       ]
     },
@@ -1858,7 +1859,8 @@
         "fraud_warned_at timestamptz",
         "unsettled_since timestamptz",
         "cleared_at timestamptz",
-        "streamer_live bool"
+        "streamer_live bool",
+        "given_back_at timestamptz"
       ],
       "constraints": [
         "orders_attribution_check: CHECK ((attribution = ANY (ARRAY['credited'::text, 'self_purchase'::text, 'fraud'::text, 'no_code'::text, 'free_copy'::text])))",
@@ -1881,6 +1883,7 @@
         "orders_fee_cents_check: CHECK ((fee_cents >= 0))",
         "orders_fee_exchange_rate_check: CHECK ((fee_exchange_rate > (0)::numeric))",
         "orders_game_id_fkey: FOREIGN KEY (game_id) REFERENCES games(id)",
+        "orders_given_back: CHECK (((given_back_at IS NULL) OR (paid_at IS NOT NULL)))",
         "orders_ip_country_check: CHECK ((ip_country ~ '^[A-Z]{2}$'::text))",
         "orders_ip_hashes: CHECK ((((ip_hmac IS NOT NULL) OR (ip_hmac_earlier = '{}'::text[])) AND (ip_hmac ~ '^[0-9a-f]{64}$'::text) AND (array_position(ip_hmac_earlier, NULL::text) IS NULL) AND (array_to_string(ip_hmac_earlier, ','::text) ~ '^([0-9a-f]{64}(,[0-9a-f]{64})*)?$'::text)))",
         "orders_list_price_cents_check: CHECK ((list_price_cents > 0))",
@@ -1908,7 +1911,7 @@
         "CREATE INDEX orders_live_marks ON public.orders USING btree (paid_at) WHERE (streamer_live IS NOT NULL)",
         "CREATE INDEX orders_networks_kept ON public.orders USING btree (created_at) WHERE (ip_hmac IS NOT NULL)",
         "CREATE INDEX orders_of_buyer ON public.orders USING btree (buyer_user_id)",
-        "CREATE UNIQUE INDEX orders_one_open_per_buyer_and_game ON public.orders USING btree (buyer_user_id, game_id) WHERE (status = ANY (ARRAY['created'::text, 'paid'::text, 'partially_refunded'::text, 'disputed'::text]))",
+        "CREATE UNIQUE INDEX orders_one_open_per_buyer_and_game ON public.orders USING btree (buyer_user_id, game_id) WHERE ((status = ANY (ARRAY['created'::text, 'paid'::text, 'partially_refunded'::text, 'disputed'::text])) AND (given_back_at IS NULL))",
         "CREATE INDEX orders_paid ON public.orders USING btree (paid_at) WHERE (paid_at IS NOT NULL)",
         "CREATE UNIQUE INDEX orders_pkey ON public.orders USING btree (id)",
         "CREATE UNIQUE INDEX orders_stripe_charge_id_key ON public.orders USING btree (stripe_charge_id)",
@@ -3409,6 +3412,7 @@
     "device_codes_new() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=1596f06b2f23f10f75ab36d9b2f794ef",
     "devices_end_tokens() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e7fa6f2bbe6e7d5e4787273510fa6216",
     "devices_limit() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=6d65cc6df257fea040489197ddb60782",
+    "entitlements_earlier_order() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=e7af57da657fa6f74908b9c24ade96a8",
     "forbid_update_delete() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=504766737ebf7621b842aff38bc9d8cc",
     "forget_account_cases(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=741195f4e902d5d5f3b106476ac210e2",
     "forget_closed_counts(timestamp with time zone,integer) owner=sp_definer security definer config=search_path=public, pg_temp acl=sp_app=X/sp_definer,sp_definer=X/sp_definer body=374d9ace7f83c91c23695d6a72c817e6",
@@ -3499,7 +3503,7 @@
     "sale_events_number() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=f6c71014de7088196b21171646987948",
     "sale_referrer(uuid,timestamp with time zone) owner=sp_migrator config=search_path=public, pg_temp acl=sp_app=X/sp_migrator,sp_migrator=X/sp_migrator body=7fb50edc8acf6cb7d1d275acda1f7c28",
     "sessions_revoked_final() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=7d585c6626c8a83f1fae1f7c11699ec4",
-    "sign_in_codes_spent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=8fe58ef3053edb33710ddfa995aa3a91",
+    "sign_in_codes_spent() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=9ec541f530b337fa78b9e04d447dcd23",
     "streamer_safe_when_live() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=3e528c06f15eb9b963bc7c0efeb44202",
     "suppressions_complaint_remembered() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=996c622c3ec9d087ef64173b29914acf",
     "suppressions_lifted_on_record() owner=sp_migrator config=search_path=public, pg_temp acl=sp_migrator=X/sp_migrator body=9adb7e3764ab92d74efcf7277f6a4da9",
@@ -3856,6 +3860,7 @@
     "sp_app UPDATE dispute_answers(sent_at)",
     "sp_app UPDATE disputes",
     "sp_app UPDATE email_preferences",
+    "sp_app UPDATE entitlements(order_id)",
     "sp_app UPDATE entitlements(revoked_at)",
     "sp_app UPDATE entitlements(status)",
     "sp_app UPDATE entitlements(stopped)",
@@ -3928,6 +3933,7 @@
     "sp_app UPDATE orders(fee_cents)",
     "sp_app UPDATE orders(fee_exchange_rate)",
     "sp_app UPDATE orders(fraud_warned_at)",
+    "sp_app UPDATE orders(given_back_at)",
     "sp_app UPDATE orders(ip_country)",
     "sp_app UPDATE orders(ip_hmac)",
     "sp_app UPDATE orders(ip_hmac_earlier)",

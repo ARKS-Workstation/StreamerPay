@@ -1,9 +1,11 @@
 import type { SessionStore } from '@sp/db';
+import { JOIN_PATH } from '@sp/domain';
 import type postgres from 'postgres';
 
 import { webSessionStore, webSql } from './db';
+import { JOIN_BY_CODE_PATH } from './join';
 import { webLogger } from './log';
-import { currentSession, type HeaderSource } from './session';
+import { currentSession, isStreamerSignIn, type HeaderSource } from './session';
 
 /** The signed-in creator, as the sign-up steps and the dashboard need them. */
 export interface CurrentCreator {
@@ -22,15 +24,27 @@ export type DashboardCreator = CurrentCreator & { code: string };
 export const hasDashboard = (creator: CurrentCreator): creator is DashboardCreator =>
   creator.code !== null && creator.agreedTerms.length > 0;
 
+interface CreatorDeps {
+  sql?: postgres.Sql;
+  sessions?: SessionStore;
+}
+
+/** A streamer's account that a request is signed in to, and how. */
+export interface OpenCreator {
+  creator: CurrentCreator;
+  /** With Twitch or Google. The code of an email opens the same account, but only its games. */
+  asStreamer: boolean;
+}
+
 /**
- * The creator a request is signed in as, or null for a visitor, a buyer or a closed account. A
- * database that cannot answer is an error here, unlike `currentViewer`: a page about the creator
- * has nothing to show without it.
+ * Whose streamer's account a request is signed in to, or null for a visitor, a buyer or a closed
+ * account. A database that cannot answer is an error here, unlike `currentViewer`: a page about the
+ * creator has nothing to show without it.
  */
-export async function currentCreator(
+export async function openCreator(
   headers: HeaderSource,
-  deps: { sql?: postgres.Sql; sessions?: SessionStore } = {},
-): Promise<CurrentCreator | null> {
+  deps: CreatorDeps = {},
+): Promise<OpenCreator | null> {
   const session = await currentSession(headers, deps.sessions ?? webSessionStore());
   if (!session) return null;
   const sql = deps.sql ?? webSql();
@@ -45,14 +59,46 @@ export async function currentCreator(
     WHERE c.user_id = ${session.userId} AND c.status <> 'closed'
   `;
   if (!row) return null;
-  return {
+  const creator = {
     userId: session.userId,
     creatorId: row.id,
     handle: row.handle,
     code: row.code,
     agreedTerms: row.agreed_terms,
   };
+  return { creator, asStreamer: isStreamerSignIn(session) };
 }
+
+/**
+ * The creator who signed in to a request with Twitch or Google, for all that is theirs: the
+ * dashboard, whatever it changes, and the steps of signing up. Null also for somebody who came into
+ * a streamer's account with the code of an email. More people than its owner may read a mailbox, and
+ * six digits can be guessed, so a code opens the games and nothing else (Creator Terms 4.1, Privacy
+ * Policy 21.1).
+ */
+export async function currentCreator(
+  headers: HeaderSource,
+  deps: CreatorDeps = {},
+): Promise<CurrentCreator | null> {
+  const open = await openCreator(headers, deps);
+  return open?.asStreamer ? open.creator : null;
+}
+
+/**
+ * The creator whose account a request is signed in to, however they signed in. It is for what only
+ * asks who is there: whose own visit or code this is, and whether an account has a streamer's side.
+ * Whatever shows or changes something of theirs asks `currentCreator`.
+ */
+export const creatorBehind = async (
+  headers: HeaderSource,
+  deps: CreatorDeps = {},
+): Promise<CurrentCreator | null> => (await openCreator(headers, deps))?.creator ?? null;
+
+/** Where whoever `currentCreator` does not know signs in. A streamer who came by code reads why. */
+export const streamerSignIn = async (
+  headers: HeaderSource,
+  deps: CreatorDeps = {},
+): Promise<string> => ((await openCreator(headers, deps)) ? JOIN_BY_CODE_PATH : JOIN_PATH);
 
 /**
  * The code of the creator who is reading, for a page that anyone can open. Null for everyone else,
@@ -61,10 +107,10 @@ export async function currentCreator(
  */
 export async function readersCode(
   headers: HeaderSource,
-  deps: { sql?: postgres.Sql; sessions?: SessionStore } = {},
+  deps: CreatorDeps = {},
 ): Promise<DashboardCreator | null> {
   try {
-    const creator = await currentCreator(headers, deps);
+    const creator = await creatorBehind(headers, deps);
     return creator && hasDashboard(creator) ? creator : null;
   } catch (error) {
     webLogger().error({ err: error }, 'creator unreadable; showing the page as to a visitor');

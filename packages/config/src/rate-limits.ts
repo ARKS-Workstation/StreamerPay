@@ -20,10 +20,10 @@ export const ROUTE_LIMITS = {
   // Codes to one address. Counted once the bot check has passed, so that no script uses them up and
   // keeps their owner out.
   'email_code.address': { account: { limit: 5, windowSeconds: 900 } },
-  'email_code.verify': {
-    ip: { limit: 30, windowSeconds: 900 },
-    account: { limit: 10, windowSeconds: 900 },
-  },
+  // Tries at a code, by network alone. Whoever asked for a code is the only one who can try it, it
+  // ends with the third wrong try, and an address gets five in this time: 15 guesses at most. A
+  // limit by address would let a stranger keep its owner out with wrong guesses of their own.
+  'email_code.verify': { ip: { limit: 30, windowSeconds: 900 } },
   // The notify-me form (9.5). A minute's window, as the form then says "Wait a minute" (design 7.2),
   // and room for viewers who share an address and sign up while their streamer asks them to.
   notify_me: { ip: { limit: 20, windowSeconds: 60 } },

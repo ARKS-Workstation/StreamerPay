@@ -259,7 +259,7 @@ describe('signing in with a code from an email (plan 6.1 step 2)', () => {
   it('takes a try for each wrong code, says how many are left, and ends with the last', async () => {
     const id = await sentTo('guess@example.com');
     const wrong = await wrongFor(id);
-    for (const triesLeft of [4, 3, 2, 1]) {
+    for (const triesLeft of [2, 1]) {
       expect(await answerOf(await enter({ sent: id, code: wrong }))).toEqual({
         status: 'wrong',
         triesLeft,
@@ -362,36 +362,35 @@ describe('signing in with a code from an email (plan 6.1 step 2)', () => {
     await sentTo('flooded@example.com');
   });
 
-  it('limits the tries at one address over all its codes, and those from one network', async () => {
-    const wrongTries = async (times: number, email: string) => {
-      const id = await sentTo(email);
+  it('lets the owner of an address in, however often a stranger guesses at it (M2 review)', async () => {
+    // Every code that the address gets in a quarter of an hour, but for one, and more tries than each has.
+    const said = [];
+    for (let i = 1; i < 5; i++) {
+      address = `198.51.100.${i}`;
+      const id = await sentTo('target@example.com');
       const code = await wrongFor(id);
-      const said = [];
-      for (let i = 0; i < times; i++)
+      for (let tries = 0; tries < 6; tries++) {
         said.push((await answerOf(await enter({ sent: id, code }))).status);
-      return said;
-    };
-    expect(await wrongTries(5, 'target@example.com')).toEqual([
-      'wrong',
-      'wrong',
-      'wrong',
-      'wrong',
-      'ended',
-    ]);
-    address = '198.51.100.1';
-    expect((await wrongTries(5, 'target@example.com')).at(-1)).toBe('ended');
-    // Ten tries in all: even the right code waits now.
-    address = '198.51.100.2';
+      }
+    }
+    expect(said.filter((status) => status === 'wrong')).toHaveLength(4 * 2);
+    expect(said.filter((status) => status === 'ended')).toHaveLength(4 * 4);
+
+    address = '203.0.113.77';
     const id = await sentTo('target@example.com');
+    const entered = await enter({ sent: id, code: await codeIn(id) });
+    expect(await answerOf(entered)).toEqual({ status: 'signed_in' });
+    expect(entered.headers.get('set-cookie')).toContain('__Host-sp_session=');
+  });
+
+  it('limits the tries from one network, whatever they are at', async () => {
+    const id = await sentTo('viewer@example.com');
+    for (let i = 0; i < 30; i++) await enter({ sent: uuidv7(), code: '123456' });
     const limited = await enter({ sent: id, code: await codeIn(id) });
     expect(limited.status).toBe(429);
     expect(limited.headers.get('set-cookie')).toBeNull();
     expect(await answerOf(limited)).toMatchObject({ status: 'rate_limited' });
     expect((await rows()).find((row) => row.id === id)?.tries).toBe(0);
-
-    address = '198.51.100.3';
-    for (let i = 0; i < 30; i++) await enter({ sent: uuidv7(), code: '123456' });
-    expect((await enter({ sent: uuidv7(), code: '123456' })).status).toBe(429);
   });
 
   it('takes a form that the browser sent by itself, before the script ran', async () => {

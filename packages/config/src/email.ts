@@ -7,8 +7,8 @@
 /** How long a buyer's sign-in code works (design 10.2 Code: "It expires in 10 minutes"). */
 export const SIGN_IN_CODE_SECONDS = 10 * 60;
 
-/** How many wrong tries end a code (the database holds this number too, migration 0170). */
-export const SIGN_IN_CODE_TRIES = 5;
+/** How many wrong tries end a code (the database holds this number too, migration 0255). */
+export const SIGN_IN_CODE_TRIES = 3;
 
 /** How long a link in a Confirm email works (design 10.2 Confirm: "24 hours (default)"). */
 export const CONFIRM_LINK_SECONDS = 24 * 3600;

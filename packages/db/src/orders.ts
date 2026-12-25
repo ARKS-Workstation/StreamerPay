@@ -147,15 +147,23 @@ async function place(
   if (!buyer) return no('no_account');
   // In the order in which a payment takes them (`syncPayment`), which may be under way.
   const orders = await tx<
-    { id: string; status: OrderStatus; checkoutId: string | null; snapshot: StoredOrderSnapshot }[]
+    {
+      id: string;
+      status: OrderStatus;
+      gaveWay: boolean;
+      checkoutId: string | null;
+      snapshot: StoredOrderSnapshot;
+    }[]
   >`
-    SELECT o.id, o.status, o.stripe_checkout_session_id AS "checkoutId", o.snapshot
+    SELECT o.id, o.status, o.given_back_at IS NOT NULL AS "gaveWay",
+      o.stripe_checkout_session_id AS "checkoutId", o.snapshot
     FROM orders o JOIN games g ON g.id = o.game_id
     WHERE o.buyer_user_id = ${buyerUserId} AND g.slug = ${terms.game}
     ORDER BY o.id FOR NO KEY UPDATE OF o
   `;
   if (
-    orders.some(({ status }) => BOUGHT.has(status)) ||
+    // Not one that is being refunded: the game can be bought again from the moment that is decided.
+    orders.some(({ status, gaveWay }) => BOUGHT.has(status) && !gaveWay) ||
     (await copyOf(tx, buyerUserId, terms.game)) === 'bought'
   ) {
     return no('owned');
@@ -329,7 +337,7 @@ export interface CheckoutOrder {
   checkoutId: string | null;
 }
 
-/** Their order for this game: the one that is paid, or else the latest. */
+/** Their order for this game: the one that is paid and theirs to keep, or else the latest. */
 export async function checkoutOrder(
   sql: postgres.Sql,
   buyerUserId: string,
@@ -339,7 +347,9 @@ export async function checkoutOrder(
     SELECT o.id, o.status, o.stripe_checkout_session_id AS "checkoutId"
     FROM orders o JOIN games g ON g.id = o.game_id
     WHERE o.buyer_user_id = ${buyerUserId} AND g.slug = ${slug}
-    ORDER BY o.status = ANY (${[...BOUGHT]}::text[]) DESC, o.created_at DESC, o.id DESC LIMIT 1
+    ORDER BY (o.status = ANY (${[...BOUGHT]}::text[]) AND o.given_back_at IS NULL) DESC,
+      o.created_at DESC, o.id DESC
+    LIMIT 1
   `;
   return order ? { ...order } : null;
 }

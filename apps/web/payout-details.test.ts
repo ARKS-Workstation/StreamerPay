@@ -203,7 +203,7 @@ describe('giving us bank details', () => {
     await giveFirst(by.cookie);
     now = new Date(START.getTime() + FRESH_SIGN_IN_SECONDS * 1000);
     expect(await save(by.cookie, OTHER)).toEqual([403, 'sign_in_again']);
-    expect(await save(await signIn(by, 'email_code'), OTHER)).toEqual([403, 'sign_in_again']);
+    expect(await save(await signIn(by, 'email_code'), OTHER)).toEqual([401, 'signed_out']);
     expect(await save(await signIn(by, 'google'), OTHER)).toEqual([200, 'link_sent']);
     expect(await save(null)).toEqual([401, 'signed_out']);
   });

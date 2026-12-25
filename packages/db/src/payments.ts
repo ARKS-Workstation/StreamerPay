@@ -66,6 +66,8 @@ export type PaymentChange =
   | 'failed'
   /** Money for a game that the buyer had already paid for with another order (or with this one). */
   | 'paid_twice'
+  /** The same, but this payment was made first: it stands, and the one that stood goes back. */
+  | 'took_over'
   /** A card network says that the card was probably stolen, so the money goes back (13). */
   | 'warned'
   /** The bank could not accept a refund, and the money is with us again. */
@@ -95,6 +97,8 @@ interface OrderRow {
   checkoutId: string | null;
   paymentIntentId: string | null;
   paidAt: Date | null;
+  /** All of its money goes back, so it stands in nobody's way (`orders.given_back_at`). */
+  gaveWay: boolean;
   duplicateOf: string | null;
   syncSeq: number;
 }
@@ -212,7 +216,8 @@ async function apply(
       const orders = await tx<OrderRow[]>`
         SELECT o.id, o.status, o.stripe_checkout_session_id AS "checkoutId",
                o.stripe_payment_intent_id AS "paymentIntentId", o.paid_at AS "paidAt",
-               o.duplicate_of AS "duplicateOf", o.sync_seq AS "syncSeq"
+               o.given_back_at IS NOT NULL AS "gaveWay", o.duplicate_of AS "duplicateOf",
+               o.sync_seq AS "syncSeq"
         FROM orders o JOIN orders mine ON mine.id = ${known.id}
         WHERE o.buyer_user_id = mine.buyer_user_id AND o.game_id = mine.game_id
         ORDER BY o.id FOR NO KEY UPDATE OF o
@@ -270,7 +275,8 @@ async function applyPaid(
   facts: PaymentFacts,
 ): Promise<Applied> {
   const { tx, now } = applying;
-  const { changes, pages, sale, tooLate = false } = await arrive(applying, order, others, facts);
+  const arrived = await arrive(applying, order, others, facts);
+  const { changes, pages, sale, tooLate = false } = arrived;
   const { paymentIntentId } = received(facts);
   const payment = { orderId: order.id, secondPaymentId: sale ? null : paymentIntentId };
   const back = await goBack(applying, payment, facts, tooLate);
@@ -296,7 +302,8 @@ async function applyPaid(
       UPDATE orders SET unsettled_since = coalesce(unsettled_since, ${now}) WHERE id = ${order.id}
     `;
   }
-  return { changes, pages, refund: await refundToSend(tx, payment, paymentIntentId) };
+  const refund = await refundToSend(tx, payment, paymentIntentId);
+  return { changes, pages, refund: refund ?? arrived.laterGoesBack ?? null };
 }
 
 interface Arrived extends Omit<Applied, 'refund'> {
@@ -304,6 +311,8 @@ interface Arrived extends Omit<Applied, 'refund'> {
   sale: boolean;
   /** The buyer had deleted their account by now, so there is nobody to have the game. */
   tooLate?: boolean;
+  /** The refund of a payment that stood until now, and was made after this one. */
+  laterGoesBack?: NewRefund | null;
 }
 
 /** The money of a payment is there. An order has one payment: another one is money too much. */
@@ -319,9 +328,69 @@ async function arrive(
   if (order.paidAt || order.duplicateOf) {
     return paidTwice(applying, order, order.duplicateOf ?? order.id, facts);
   }
-  const open = others.find(({ status }) => OPEN.has(status));
-  if (open && open.status !== 'created') return paidTwice(applying, order, open.id, facts);
-  return confirm(applying, order, open ?? null, facts);
+  const open = others.find(({ status, gaveWay }) => OPEN.has(status) && !gaveWay);
+  if (!open || open.status === 'created') return confirm(applying, order, open ?? null, facts);
+  return (await makesWay(applying.tx, open, facts))
+    ? takeOver(applying, order, open, facts)
+    : paidTwice(applying, order, open.id, facts);
+}
+
+/**
+ * Whether the payment that stands was made after this one, of which we only hear now. The one that was
+ * made first is the buyer's (Buyer Terms 7.10, Refund Policy 13.1), as long as nothing has come of
+ * either but the game itself: a refund, a dispute, a founder's word or a sale that has cleared is about
+ * the order that has it, and stays there.
+ */
+async function makesWay(
+  tx: postgres.TransactionSql,
+  later: OrderRow,
+  facts: PaymentFacts,
+): Promise<boolean> {
+  if (!later.paidAt || later.paidAt <= received(facts).paidAt) return false;
+  if (facts.refunds.length + facts.disputes.length + facts.warnings.length > 0) return false;
+  const [untouched] = await tx`
+    SELECT FROM orders o JOIN entitlements e ON e.order_id = o.id
+    WHERE o.id = ${later.id} AND o.status = 'paid' AND o.cleared_at IS NULL
+      AND e.status = 'active' AND e.stopped IS NULL
+      AND NOT EXISTS (SELECT FROM refunds WHERE order_id = o.id AND second_payment_id IS NULL)
+      AND NOT EXISTS (SELECT FROM disputes WHERE order_id = o.id AND second_payment_id IS NULL)
+  `;
+  return untouched !== undefined;
+}
+
+/**
+ * This payment was made first, so its order is the buyer's. The licence changes over to it, with the
+ * devices and the playtime that it has by now, and the later payment goes back by itself, as a refund
+ * of its own order: that one was a sale until now, and the ledger takes it back like any other.
+ */
+async function takeOver(
+  { tx, now }: Applying,
+  order: OrderRow,
+  later: OrderRow,
+  facts: PaymentFacts,
+): Promise<Arrived> {
+  const { paidAt, columns } = received(facts);
+  const [paid] = await tx<{ cents: string; taxCents: string }[]>`
+    UPDATE orders SET given_back_at = ${now}, unsettled_since = coalesce(unsettled_since, ${now}),
+      -- Whoever holds older news of that payment asks Stripe once more.
+      sync_seq = sync_seq + 1
+    WHERE id = ${later.id} RETURNING total_cents AS cents, tax_cents AS "taxCents"
+  `;
+  const payment = { orderId: later.id, secondPaymentId: null };
+  const left = { leftCents: BigInt(paid?.cents ?? 0), leftTaxCents: BigInt(paid?.taxCents ?? 0) };
+  await refundByItself(tx, payment, { reason: 'paid_twice', left, now });
+  await tx`
+    UPDATE orders SET ${tx(columns)}, status = 'paid', paid_at = ${paidAt} WHERE id = ${order.id}
+  `;
+  await tx`UPDATE entitlements SET order_id = ${order.id} WHERE order_id = ${later.id}`;
+  return {
+    changes: ['paid', 'took_over'],
+    sale: true,
+    pages: [order.checkoutId].filter(
+      (page): page is string => page !== null && page !== facts.checkout.id,
+    ),
+    laterGoesBack: await refundToSend(tx, payment, later.paymentIntentId ?? ''),
+  };
 }
 
 /**
