@@ -652,6 +652,13 @@
       "when": 1798091000000,
       "tag": "0191_emails_about_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1798092000000,
+      "tag": "0192_payout_batches",
+      "breakpoints": true
     }
   ]
 }

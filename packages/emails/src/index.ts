@@ -103,6 +103,8 @@ export {
   type LinkFixPlatform,
 } from './link-fix-drafts';
 export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix';
+export { INVITE_PITCH, invitePitch } from './invite';
+export { NumbersEmail, type NumbersEmailProps } from './templates/numbers';
 export {
   NO_SALE_DRAFTS,
   NO_SALE_SLOTS,

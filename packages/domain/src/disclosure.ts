@@ -1,3 +1,5 @@
+import { formatShare, type Terms } from '@sp/config';
+
 /**
  * How a streamer says what they earn (plan 9.9, 12.8; Creator Terms 19 and 36.32). The text kit,
  * the guidelines at `/disclosure` and the chat replies take their words from here, so a streamer
@@ -21,6 +23,14 @@ export interface WrittenShares {
   commission: string;
   referral: string;
 }
+
+/** The shares that these lines name, from the terms in force. */
+export const writtenShares = (
+  terms: Pick<Terms, 'creator_bps' | 'referral_bps'>,
+): WrittenShares => ({
+  commission: formatShare(terms.creator_bps),
+  referral: formatShare(terms.referral_bps),
+});
 
 /** What goes with an invite link that others can read (Creator Terms 36.32). */
 export const inviteDisclosure = ({ commission, referral }: WrittenShares): string =>

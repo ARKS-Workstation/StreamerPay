@@ -82,3 +82,20 @@ export async function inviteWorks(sql: postgres.Sql, creatorId: string): Promise
   const works = await sql`SELECT 1 FROM creators WHERE id = ${creatorId} AND ${canInvite(sql)}`;
   return works.count === 1;
 }
+
+/**
+ * The code in this streamer's invite link, for a message written at `at`: null while their link does
+ * not work, and when it was unlocked only after that, so the message says the same on every try.
+ */
+export async function inviteCode(
+  sql: postgres.Sql | postgres.TransactionSql,
+  creatorId: string,
+  at: Date,
+): Promise<string | null> {
+  const [row] = await sql<{ code: string }[]>`
+    SELECT own.code
+    FROM creators JOIN creator_codes own ON own.creator_id = creators.id AND own.is_primary
+    WHERE creators.id = ${creatorId} AND ${canInvite(sql)} AND creators.invite_unlocked_at <= ${at}
+  `;
+  return row?.code ?? null;
+}

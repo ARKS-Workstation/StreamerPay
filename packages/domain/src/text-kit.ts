@@ -1,7 +1,10 @@
+import type { Terms } from '@sp/config';
+
 import {
   disclosureLine,
   inviteDisclosure,
   SHORT_DISCLOSURE,
+  writtenShares,
   type WrittenShares,
 } from './disclosure';
 import { gamePath } from './game-links';
@@ -72,3 +75,21 @@ export const textKit = (kit: TextKitFor): TextKit => ({
 export const inviteMessage = ({ link, shares }: { link: string; shares: WrittenShares }): string =>
   'Hey, do you know StreamerPay? You play their games, and when a viewer buys one with your code you earn a commission. ' +
   `Joining is free, and this is my invite link:\n${link}\n\n${inviteDisclosure(shares)}`;
+
+/** What a creator invites another streamer with (plan 12.7). */
+export interface InviteTexts {
+  link: string;
+  /** To send with it, the link already in it. */
+  message: string;
+  /** What goes with the link wherever others can read it (Creator Terms 36.32). */
+  disclosure: string;
+}
+
+/** Those texts for one invite link, with the shares of the terms in force. */
+export function inviteTexts(
+  link: string,
+  terms: Pick<Terms, 'creator_bps' | 'referral_bps'>,
+): InviteTexts {
+  const shares = writtenShares(terms);
+  return { link, message: inviteMessage({ link, shares }), disclosure: inviteDisclosure(shares) };
+}

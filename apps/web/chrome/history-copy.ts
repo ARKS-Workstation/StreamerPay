@@ -91,6 +91,7 @@ const NOT_SENT: Readonly<Record<MessageCancelReason, string>> = {
   switched_off: 'The kill switch for agent messages was off.',
   account_not_open: 'Their account was suspended or closed.',
   maybe_sent: 'It was stopped, but an earlier try may have arrived.',
+  overtaken: 'What it said was no longer so when its turn came.',
 };
 
 /** Why an email did not go. The waves' emails are on hold where a creator pauses the others. */

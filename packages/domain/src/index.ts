@@ -220,7 +220,14 @@ export {
   type StreamReason,
   type StreamSignal,
 } from './stream-match';
-export { inviteMessage, offerText, textKit, type TextKit, type TextKitFor } from './text-kit';
+export {
+  inviteTexts,
+  offerText,
+  textKit,
+  type InviteTexts,
+  type TextKit,
+  type TextKitFor,
+} from './text-kit';
 export {
   clearCodeCookie,
   CODE_COOKIE_NAME,
@@ -367,7 +374,7 @@ export {
   type ReplyingLead,
   type ReplyToRead,
 } from './reply-import';
-export { disclosureLines, inviteDisclosure, type DisclosureLines } from './disclosure';
+export { disclosureLines, writtenShares, type DisclosureLines } from './disclosure';
 export { isAwaited } from './send-policy';
 export { videoPictureUrl } from './avatars';
 export {

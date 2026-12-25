@@ -1,9 +1,9 @@
+import type { InviteTexts } from '@sp/domain';
+import { invitePitch } from '@sp/emails';
 import { CopyButton, CopyField } from '@sp/ui/components';
 import { Lock, UserPlus } from 'lucide-react';
 
-import type { Invite } from '../lib/invites';
 import type { InvitedView } from '../lib/money';
-import { invitePitch } from '../storefront/pitch';
 import styles from './dashboard.module.css';
 import { InvitedMoney } from './invited-money';
 
@@ -16,7 +16,7 @@ export function InviteCard({
   invite,
   invited,
 }: {
-  invite: Pick<Invite, 'link' | 'message'> | null;
+  invite: Pick<InviteTexts, 'link' | 'message'> | null;
   invited: InvitedView | null;
 }) {
   const Glyph = invite ? UserPlus : Lock;

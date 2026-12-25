@@ -763,7 +763,7 @@ export {
 } from './closing';
 export { refundPlay, type RefundPlay } from './refund-play';
 export { reportHarmfulVariants } from './variant-harm';
-export { inviteWorks } from './invites';
+export { inviteCode, inviteWorks } from './invites';
 export {
   contentOfLinkEmail,
   LINK_FIX_TEMPLATE_ID,

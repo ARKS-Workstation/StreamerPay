@@ -147,6 +147,7 @@ export const MESSAGE_CANCEL_REASONS = [
   'switched_off',
   'account_not_open',
   'maybe_sent',
+  'overtaken',
 ] as const;
 export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 

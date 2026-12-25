@@ -89,7 +89,8 @@ export interface RenderedMessage {
 
 /**
  * A message template. Rendering must give the same message every time for the same row: a retry
- * after a lost answer sends the same content under the same idempotency key.
+ * after a lost answer sends the same content under the same idempotency key. Null says that what the
+ * message is about is no longer so: then it does not go.
  */
 export interface MessageTemplate {
   /** The kind of mail it renders: its switch, its sending stream and how the row records it. */
@@ -98,7 +99,7 @@ export interface MessageTemplate {
   askedAt?: (message: QueuedMessage, sql: postgres.TransactionSql) => Promise<Date | null>;
   /** For mail that helps nobody later: one that waited this long is not sent, and we hear of it. */
   staleAfterSeconds?: number;
-  render(message: QueuedMessage, context: RenderContext): Promise<RenderedMessage>;
+  render(message: QueuedMessage, context: RenderContext): Promise<RenderedMessage | null>;
 }
 
 /**
@@ -359,7 +360,9 @@ export async function sendQueuedMessage(
           const state = await recipientState(tx, message.recipient, now, { signupId, creatorId });
           const decision = sendPolicy(template.kind, state, askedAt);
           if (!decision.send) return await cancel(decision.reason);
-          rendered = await template.render(message, context);
+          const said = await template.render(message, context);
+          if (!said) return await cancel('overtaken');
+          rendered = said;
         }
       } catch (error) {
         if (error instanceof RenderRefused || error instanceof SlotError) {

@@ -1,15 +1,8 @@
-import { checkDraft } from '@sp/emails';
+import { checkDraft, INVITE_PITCH, invitePitch } from '@sp/emails';
 import { copyProblems } from '@sp/ui';
 import { describe, expect, it } from 'vitest';
 
-import {
-  INVITE_PITCH,
-  INVITED_PITCH,
-  invitedPitch,
-  invitePitch,
-  MONEY_PITCH,
-  moneyPitch,
-} from './storefront/pitch';
+import { INVITED_PITCH, invitedPitch, MONEY_PITCH, moneyPitch } from './storefront/pitch';
 
 /** The storefront's money pitch (design 9.4, T20, plan 11.5). */
 describe('the storefront pitch', () => {
