@@ -75,6 +75,11 @@ export async function followBroadcast(
     return;
   }
   const startedAt = state === 'live' ? (video.startedAt ?? at) : null;
+  const [before] = await tx<{ announced: boolean }[]>`
+    SELECT started_at IS NULL AS announced FROM youtube_broadcasts
+    WHERE platform_video_id = ${video.id}
+  `;
+  if (before?.announced && startedAt) await looksAgain(tx, { videoId: video.id, at });
   await tx`
     INSERT INTO youtube_broadcasts AS b (platform_video_id, channel_id, started_at, checked_at,
                                          next_check_at)
@@ -90,6 +95,17 @@ export async function followBroadcast(
   await writeLiveStatus(tx, { creatorId, endedAt: null, at });
 }
 
+/**
+ * A stream that was announced has begun. While nobody could see it yet, a link under it said nothing
+ * (`recordLinkLook`), so the looks at it begin anew, as after an edit.
+ */
+const looksAgain = (
+  tx: postgres.TransactionSql,
+  { videoId, at }: { videoId: string; at: Date },
+) => tx`
+  UPDATE videos SET links_due_at = ${at}, links_looks = 0 WHERE platform_video_id = ${videoId}
+`;
+
 /** A video is not, or no longer, on: nothing more is kept of it here. */
 export async function broadcastOver(
   tx: postgres.TransactionSql,
@@ -101,6 +117,8 @@ export async function broadcastOver(
     RETURNING started_at AS "startedAt"
   `;
   if (ended?.startedAt) await writeLiveStatus(tx, over);
+  // It took place, and we never saw it on.
+  else if (ended && over.endedAt) await looksAgain(tx, over);
 }
 
 /** Live since the first of the streams that are on began, on any of their channels. */

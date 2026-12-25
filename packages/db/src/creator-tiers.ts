@@ -39,6 +39,15 @@ const suspected = (sql: Sql) => sql`(${foundFraud(sql)} OR EXISTS (
   SELECT 1 FROM founder_queue_items q WHERE ${aboutThem(sql)} AND q.status = 'open'
 ))`;
 
+/**
+ * That we may ask about a channel `ch`: Twitch's owners can disconnect us there, which ends all we do
+ * with their channel (Privacy Policy 14.12).
+ */
+const connected = (sql: Sql) => sql`(ch.platform <> 'twitch' OR EXISTS (
+  SELECT FROM eventsub_subscriptions s
+  WHERE s.twitch_user_id = ch.platform_channel_id AND s.type = 'stream.online' AND s.wanted
+))`;
+
 /** The channels to ask the platform about by now, the longest due first. */
 export async function dueTiers(
   sql: Sql,
@@ -48,7 +57,7 @@ export async function dueTiers(
     SELECT ch.platform_channel_id AS "channelId"
     FROM channels ch
     JOIN creators c ON c.id = ch.creator_id AND c.tier = 'limited' AND c.status <> 'closed'
-    WHERE ch.platform = ${platform} AND ch.tier_due_at <= ${now}
+    WHERE ch.platform = ${platform} AND ch.tier_due_at <= ${now} AND ${connected(sql)}
     ORDER BY ch.tier_due_at, ch.id
     LIMIT ${limit}
   `;
@@ -141,7 +150,7 @@ export async function tiersWaiting(
     FROM channels ch
     JOIN creators c ON c.id = ch.creator_id AND c.tier = 'limited' AND c.status <> 'closed'
     WHERE ch.platform = ${platform} AND ch.tier_due_at IS NOT NULL
-      AND ch.tier_waiting_since < ${before}
+      AND ch.tier_waiting_since < ${before} AND ${connected(sql)}
   `;
   return row ?? { waiting: 0, since: null };
 }

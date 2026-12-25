@@ -297,8 +297,11 @@ async function recordStream(
     FOR UPDATE OF s
   `;
   const own = { game: seen.match.game, title: jsonbSafe(seen.title) as string, asOf: seen.at };
+  const inCategory = seen.match.reasons.some(({ by }) => by === 'category');
   // An older message handled late adds its reason, and leaves what came after it. The code alone
-  // names no game, so the one played before it stays.
+  // names no game, so the one played before it stays. But where a game has a category, a title says
+  // nothing of what is on now: many leave theirs as it was and go on to another game. The time then
+  // stays the one at which the game was last seen (`showsItsGame`).
   const [newer, older] = !row || own.asOf >= row.asOf ? [own, row] : [row, own];
   const evidence = withReasons(row?.evidence ?? {}, seen);
   const viewers = seen.viewers ?? null;
@@ -311,7 +314,9 @@ async function recordStream(
             ${newer.asOf}, ${viewers ?? 0}, ${viewers === null ? 0 : 1})
     ON CONFLICT (platform, platform_stream_id) DO UPDATE
       SET game_id = EXCLUDED.game_id, title = EXCLUDED.title, evidence = EXCLUDED.evidence,
-          refreshed_at = EXCLUDED.refreshed_at,
+          refreshed_at = CASE WHEN ${inCategory} OR NOT EXISTS (
+            SELECT FROM games g WHERE g.id = EXCLUDED.game_id AND g.twitch_category_id IS NOT NULL
+          ) THEN EXCLUDED.refreshed_at ELSE streams.refreshed_at END,
           viewers_seen = streams.viewers_seen + EXCLUDED.viewers_seen,
           viewer_looks = streams.viewer_looks + EXCLUDED.viewer_looks
   `;
@@ -488,7 +493,8 @@ const SEEN_WITHIN_MINUTES = 20;
 /**
  * SQL that is true for an open stream (a row of `streams`, under that name) that still shows the
  * game of its row. Its streamer may have gone on to another game. We drop that unread (10.6), so
- * all there is to tell by is that Twitch has not listed the stream as one of ours for a while.
+ * all there is to tell by is that Twitch has not listed the stream under this game for a while: in
+ * its category, or by its title for a game that has none yet.
  */
 export const showsItsGame = (sql: Sql) => sql`(
   streams.ended_at IS NULL

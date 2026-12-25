@@ -53,8 +53,8 @@ export async function chatCreator(sql: postgres.Sql, code: string): Promise<Chat
 
 /**
  * The game a streamer shows now, on Twitch or in a live video on YouTube, or else the one of their
- * latest stream or video that we found (plan 9.8). Null when we found none, or only one that the
- * store has retired.
+ * latest stream or video that we found (plan 9.8), and not one that is only announced. Null when we
+ * found none, or only one that the store has retired.
  */
 export async function chatGame(sql: postgres.Sql, creatorId: string): Promise<ChatGame | null> {
   const [game] = await sql<
@@ -68,11 +68,11 @@ export async function chatGame(sql: postgres.Sql, creatorId: string): Promise<Ch
       LEFT JOIN live_status l ON l.creator_id = streams.creator_id AND l.platform = 'twitch'
       WHERE streams.creator_id = ${creatorId}
       UNION ALL
-      SELECT videos.game_id, videos.published_at, b.platform_video_id IS NOT NULL
+      SELECT videos.game_id, videos.published_at, b.started_at IS NOT NULL
       FROM videos
-      LEFT JOIN youtube_broadcasts b
-        ON b.platform_video_id = videos.platform_video_id AND b.started_at IS NOT NULL
+      LEFT JOIN youtube_broadcasts b ON b.platform_video_id = videos.platform_video_id
       WHERE videos.creator_id = ${creatorId}
+        AND (b.platform_video_id IS NULL OR b.started_at IS NOT NULL)
     ) shown
     JOIN games g ON g.id = shown.game_id AND g.status <> 'retired'
     ORDER BY shown.live DESC, shown.at DESC NULLS LAST

@@ -7,7 +7,7 @@ import { localDirectoryStorage } from '@sp/integrations';
 import { DATABASE_HOOK_TIMEOUT_MS, DEFAULT_PG_BIN, useTestDatabase } from '@sp/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { dumpDatabase, restoreDrill, type DumpManifest } from './backup';
+import { dumpDatabase, restoreDrill, WITHOUT_ROWS, type DumpManifest } from './backup';
 
 describe('weekly dump and restore drill (plan 3.9, M0 exit)', () => {
   const db = useTestDatabase();
@@ -32,6 +32,19 @@ describe('weekly dump and restore drill (plan 3.9, M0 exit)', () => {
       INSERT INTO suppressions (email_normalized, reason, source)
       VALUES ('gone@example.test', 'bounce', 'resend:msg_1')
     `;
+    // And what YouTube said of a video, which a dump must not keep for longer than we may.
+    await db.sql`
+      WITH creator AS (
+        INSERT INTO creators (user_id, handle)
+        SELECT id, 'maya' FROM users WHERE email = 'fan0@example.test' RETURNING id
+      ), video AS (
+        INSERT INTO videos (creator_id, platform, platform_channel_id, platform_video_id, title,
+                            evidence)
+        SELECT id, 'youtube', ${`UC${'b'.repeat(22)}`}, 'backedup001', 'NightShift, part 1', '{}'
+        FROM creator RETURNING id, creator_id
+      )
+      INSERT INTO recaps (creator_id, video_id, made_at) SELECT creator_id, id, now() FROM video
+    `;
   }, DATABASE_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -53,6 +66,15 @@ describe('weekly dump and restore drill (plan 3.9, M0 exit)', () => {
     expect(count('users')).toBe(25);
     expect(count('suppressions')).toBe(1);
     expect(count('runtime_switches')).toBeGreaterThan(0);
+    // The drill below finds none in the restored database either.
+    expect(await db.sql`SELECT 1 FROM videos JOIN recaps ON video_id = videos.id`).toHaveLength(1);
+    expect([count('videos'), count('recaps')]).toEqual([0, 0]);
+    // A row that refers to one that is left out would stop a restore.
+    const refer = await db.sql<{ name: string }[]>`
+      SELECT DISTINCT conrelid::regclass::text AS name FROM pg_constraint
+      WHERE contype = 'f' AND confrelid::regclass::text = ANY (${[...WITHOUT_ROWS]})
+    `;
+    expect(refer.filter(({ name }) => !WITHOUT_ROWS.includes(name))).toEqual([]);
     expect(manifest.tables.some((t) => t.schema === 'pgboss')).toBe(true);
     expect((await storage.list('dumps/')).map((o) => o.key)).toEqual([
       'dumps/20271205T022300Z.dump',

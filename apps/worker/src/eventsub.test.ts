@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
   confirmEventSub,
   createAlerter,
+  forgetTwitchChannel,
   migrate,
   signInCreator,
+  watchTwitchChannel,
   type Alerter,
   type Incident,
 } from '@sp/db';
@@ -545,6 +547,36 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       expect(await kept()).toEqual(NOTHING);
     });
 
+    it('goes on watching somebody who signed in while Twitch’s list was on its way', async () => {
+      await syncEventSub(deps);
+      await confirmAll();
+      for (const one of twitch.subscriptions.values()) one.cost = 1;
+      // Somebody else’s, which costs nothing.
+      await want('stream.online');
+      await syncEventSub(deps);
+      await confirmAll();
+      pass(3 * 24 * 60);
+      await signIn(new Date(now.getTime() - 60_000));
+      expect(await reconcileEventSub(deps)).toMatchObject({ left: 0 });
+      expect(await kept()).toEqual(ALL);
+      pass(24 * 60);
+      expect(await reconcileEventSub(deps)).toMatchObject({ left: 1 });
+      expect(await kept()).toEqual(NOTHING);
+    });
+
+    it('leaves them live on another channel of theirs', async () => {
+      const other = `${streamer.userId}9`;
+      await sql.begin((tx) =>
+        watchTwitchChannel(tx, { ...streamer, twitchUserId: other, now: START }),
+      );
+      pass(3 * 24 * 60);
+      expect(await revoked(now)).toBe('no longer watched');
+      // Which of the two it was, the next look at Twitch’s list says.
+      expect(await kept()).toEqual({ live: 1, streams: 0, wanted: 3 });
+      await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId: other, now }));
+      expect(await kept()).toEqual(NOTHING);
+    });
+
     it('decides nothing while Twitch does not answer', async () => {
       pass(11);
       twitch.fail(503, /^GET/, 2);
@@ -572,7 +604,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
     it('changes nothing while both agree', async () => {
       const before = await rows();
       twitch.calls.length = 0;
-      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0 });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 0 });
       expect(twitch.calls).toEqual(['GET eventsub/subscriptions']);
       expect(await rows()).toEqual(before);
     });
@@ -582,7 +614,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       twitch.subscriptions.delete(at('user.authorization.revoke').id);
       at('stream.offline').status = 'webhook_callback_verification_failed';
       at('channel.update').version = '1';
-      expect(await reconcileEventSub(deps)).toEqual({ missing: 4, strays: 0 });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 4, strays: 0, left: 0 });
       expect((await rows()).map((row) => row.last_error)).toEqual([
         'Twitch had it, but not working: made with other settings',
         'Twitch had it, but not working: webhook_callback_verification_failed',
@@ -591,7 +623,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       ]);
       expect(await syncEventSub(deps)).toEqual({ made: 4, removed: 0, failed: 0 });
       await confirmAll();
-      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0 });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 0 });
       expect([...twitch.subscriptions.values()].map((one) => one.status)).toEqual(
         Array(4).fill('enabled'),
       );
@@ -607,7 +639,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
         condition,
         callback: 'https://staging.example/webhooks/twitch',
       });
-      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 1 });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 1, left: 0 });
       expect(twitch.subscriptions.has(stray)).toBe(false);
       expect(twitch.subscriptions.has(theirs)).toBe(true);
     });
@@ -629,7 +661,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
         settings: 'a'.repeat(16),
         now,
       });
-      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0 });
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 0 });
       expect(twitch.subscriptions.has(made)).toBe(true);
     });
 
@@ -640,8 +672,42 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       expect(await rows()).toEqual(before);
     });
 
+    it('watches nobody any longer who disconnected us without our hearing of it', async () => {
+      // The message was lost. Twitch counts what their channel costs from then on.
+      for (const type of ['stream.online', 'stream.offline', 'channel.update']) at(type).cost = 1;
+      await want('stream.online', '770000');
+      await syncEventSub(deps);
+      await confirmAll();
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 1 });
+      expect(await syncEventSub(deps)).toEqual({ made: 0, removed: 3, failed: 0 });
+      expect([...twitch.subscriptions.values()].map(({ type }) => type).sort()).toEqual([
+        ...['stream.online', 'user.authorization.revoke'],
+      ]);
+      expect(told).toEqual([]);
+    });
+
+    it('forgets nobody when Twitch says it of many at once, or of all, and tells the founders', async () => {
+      at('stream.online').cost = 1;
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 0 });
+      for (let n = 0; n < 6; n += 1) await want('stream.online', `77000${n}`);
+      await syncEventSub(deps);
+      await confirmAll();
+      pass(24 * 60);
+      const online = twitch.ofType('stream.online');
+      for (const [n, one] of online.entries()) one.cost = n === 0 ? 0 : 1;
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 0 });
+      expect(told.map(({ key, detail }) => [key, detail.channels])).toEqual([
+        ['eventsub_unauthorized', '1 of 1'],
+      ]);
+      const [first] = online;
+      for (const one of twitch.ofType('stream.online')) one.cost = one === first ? 1 : 0;
+      expect(await reconcileEventSub(deps)).toEqual({ missing: 0, strays: 0, left: 1 });
+      expect(await openAlerts()).toEqual([]);
+    });
+
     it('tells the founders when the subscriptions near Twitch’s limit', async () => {
-      at('stream.online').cost = 8_000;
+      const own = at('user.authorization.revoke');
+      own.cost = 8_000;
       await reconcileEventSub(deps);
       expect(told.map(({ key, detail }) => [key, detail.cost])).toEqual([
         ['eventsub_cost', '8000 of 10000'],
@@ -649,7 +715,7 @@ describe('keeping our EventSub subscriptions at Twitch (plan 10.1, 3.8)', () => 
       // The minute's job leaves it to the daily one.
       await syncEventSub(deps);
       expect(await openAlerts()).toEqual(['eventsub_cost']);
-      at('stream.online').cost = 0;
+      own.cost = 0;
       await reconcileEventSub(deps);
       expect(await openAlerts()).toEqual([]);
     });

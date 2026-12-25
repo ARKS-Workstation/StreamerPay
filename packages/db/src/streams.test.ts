@@ -345,6 +345,32 @@ describe('streams on Twitch', () => {
       expect(JSON.stringify(again?.evidence)).not.toContain(at(40).toISOString());
     });
 
+    it('is no longer seen in its category once they go on to another game under the same title', async () => {
+      const { creatorId, twitchUserId } = await streamer();
+      await db.sql`UPDATE games SET twitch_category_id = '900001' WHERE slug = 'horror'`;
+      const lastSeen = async () => {
+        const [row] = await db.sql<{ at: Date }[]>`
+          SELECT refreshed_at AS at FROM streams WHERE creator_id = ${creatorId}
+        `;
+        return row?.at;
+      };
+      const title = 'Tonight with chat | code X';
+      const look = (minute: number, matched: StreamMatch) =>
+        listed(twitchUserId, ['away', 0], minute, seen(minute, title, matched));
+      await look(1, match('horror', 'category', 'code'));
+      // Our code is still there, and so may be the game’s name. Neither says what is on.
+      await look(11, match(null, 'code'));
+      await look(21, match('horror', 'name', 'code'));
+      expect(await lastSeen()).toEqual(at(1));
+      expect((await streamsOf(creatorId))[0]).toMatchObject({ game: 'horror', title });
+      await look(31, match('horror', 'category', 'code'));
+      expect(await lastSeen()).toEqual(at(31));
+      // A game without a category has nothing but its title to go by.
+      await db.sql`UPDATE games SET twitch_category_id = NULL WHERE slug = 'horror'`;
+      await look(41, match('horror', 'name'));
+      expect(await lastSeen()).toEqual(at(41));
+    });
+
     it('keeps a title that PostgreSQL would refuse as it came', async () => {
       const { creatorId, twitchUserId } = await streamer();
       const odd = seen(0, 'Night\u0000 one \ud83d', match('horror', 'category'));

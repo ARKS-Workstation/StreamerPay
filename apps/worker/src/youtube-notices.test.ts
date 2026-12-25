@@ -12,7 +12,7 @@ import { DATABASE_HOOK_TIMEOUT_MS, useTestDatabase } from '@sp/testing';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { JobContext } from './jobs';
+import type { JobContext, JobDefinition } from './jobs';
 import { youTubeNoticeJob, youTubeNoticePruneJob } from './youtube-notices';
 
 const CHANNEL = FIXTURE_YOUTUBE_CHANNEL.id;
@@ -25,6 +25,7 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
   let youTube: YouTubeStandIn;
   let now: Date;
   let waits: { eventId: string; requestId: string; seconds: number }[];
+  let job: JobDefinition<{ eventId: string }>;
   const lines: string[] = [];
   const log = createLogger(
     { level: 'debug' },
@@ -64,6 +65,14 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     now = NOW;
     waits = [];
     lines.length = 0;
+    job = youTubeNoticeJob({
+      sql,
+      youTube: youTubeApi(youTube.settings),
+      clock: () => now,
+      again: async (payload, requestId, seconds) => {
+        waits.push({ ...payload, requestId, seconds });
+      },
+    });
   });
 
   const later = (minutes: number) => {
@@ -92,14 +101,6 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     return eventId;
   };
   const run = async (eventId: string) => {
-    const job = youTubeNoticeJob({
-      sql,
-      youTube: youTubeApi(youTube.settings),
-      clock: () => now,
-      again: async (payload, requestId, seconds) => {
-        waits.push({ ...payload, requestId, seconds });
-      },
-    });
     const context = { requestId: 'req-youtube-1', log } as unknown as JobContext;
     await job.handler({ eventId }, context);
   };
@@ -291,10 +292,90 @@ describe('handling YouTube’s notices (plan 10.2, 10.6)', () => {
     expect(youTube.calls).toEqual([]);
   });
 
+  it('asks about fifty videos with one call, so that a bulk edit costs nobody the quota', async () => {
+    const events: string[] = [];
+    for (let n = 0; n < 120; n += 1) {
+      const id = `bulk${String(n).padStart(7, '0')}`;
+      host({ title: 'NightShift, an old one' }, id);
+      events.push(await store(id));
+    }
+    // And one of somebody else’s, who had one new video at that moment.
+    host();
+    events.push(await store(VIDEO));
+    const left = async () => {
+      const rows = await db.sql`SELECT 1 FROM provider_events WHERE processed_at IS NULL`;
+      return rows.length;
+    };
+    for (const eventId of events.slice(0, 3)) await run(eventId);
+    expect(await left()).toBe(0);
+    for (const eventId of events.slice(3)) await run(eventId);
+    expect(youTube.calls).toHaveLength(3);
+    expect(await videos()).toHaveLength(121);
+  });
+
+  it('takes others along, and leaves what has to wait to its own job', async () => {
+    host({}, 'aaaaaaaaaa1');
+    const [own, early] = [await store('aaaaaaaaaa1'), await store(VIDEO)];
+    await run(own);
+    expect(youTube.calls).toEqual([`videos.list aaaaaaaaaa1,${VIDEO}`]);
+    expect(await eventOf(own)).toEqual(HANDLED);
+    expect(await eventOf(early)).toMatchObject({ done: false });
+    expect(waits).toEqual([]);
+    // Nobody asks about it again, or each of a thousand jobs that follow would cost a call.
+    await run(own);
+    await run(await store('aaaaaaaaaa1'));
+    expect(youTube.calls.slice(1)).toEqual(['videos.list aaaaaaaaaa1']);
+    await run(early);
+    await run(own);
+    expect(youTube.calls.slice(2)).toEqual([`videos.list ${VIDEO}`]);
+    expect(waits.map(({ eventId }) => eventId)).toEqual([early]);
+    host();
+    later(3);
+    await run(early);
+    expect(await eventOf(early)).toEqual(HANDLED);
+  });
+
+  it.each(['quotaExceeded', 503])('asks once for all when YouTube refuses: %s', async (how) => {
+    host();
+    const events = [await store(VIDEO), await store(VIDEO), await store(VIDEO)];
+    youTube.fail(how);
+    const [first = '', ...rest] = events;
+    await run(first).catch(() => undefined);
+    expect(waits.map(({ eventId }) => eventId)).toEqual(how === 503 ? [] : [first]);
+    // One whose own notice is done already asks for nobody then.
+    await run('no-such-notice');
+    expect(youTube.calls).toHaveLength(1);
+    for (const eventId of [first, ...rest]) await run(eventId);
+    for (const eventId of events) expect(await eventOf(eventId)).toEqual(HANDLED);
+  });
+
+  it('goes on with the others when one cannot be put down, and fails for its own', async () => {
+    host({}, 'aaaaaaaaaa1');
+    host();
+    await db.sql.unsafe(`
+      CREATE FUNCTION refuse_video() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.platform_video_id = '${VIDEO}' THEN RAISE EXCEPTION 'refused by the test'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_video BEFORE INSERT ON videos FOR EACH ROW EXECUTE FUNCTION refuse_video();
+    `);
+    const [broken, fine] = [await store(VIDEO), await store('aaaaaaaaaa1')];
+    await run(fine);
+    expect(await eventOf(fine)).toEqual(HANDLED);
+    expect(await eventOf(broken)).toMatchObject({ done: false });
+    await expect(run(broken)).rejects.toThrow('refused by the test');
+    await db.sql`DROP TRIGGER refuse_video ON videos`;
+    await run(broken);
+    expect(await eventOf(broken)).toEqual(HANDLED);
+    expect(lines.join('')).not.toContain(VIDEO);
+  });
+
   it('deletes notices after three days, handled or not', async () => {
-    const [old, waiting] = [await store(VIDEO), await store(VIDEO)];
+    const old = await store(VIDEO);
     host();
     await run(old);
+    const waiting = await store(VIDEO);
     later(72 * 60 + 1);
     const fresh = await store(VIDEO);
     await youTubeNoticePruneJob(sql, () => now).handler({}, { log } as unknown as JobContext);

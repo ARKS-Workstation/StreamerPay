@@ -32,6 +32,16 @@ export interface DumpManifest {
 /** The schemas whose tables are counted: ours and the job queue's. */
 const COUNTED_SCHEMAS = ['public', 'pgboss'];
 
+/**
+ * Tables of which a dump has no rows. What YouTube tells us is refreshed or deleted within 30 days
+ * (Privacy Policy 15.6), and nobody refreshes a dump, which is kept for longer. After a restore the
+ * daily looks at the channels find their latest videos again. `recaps` refers to the videos, and
+ * could not be restored without them.
+ */
+export const WITHOUT_ROWS: readonly string[] = [
+  ...['videos', 'youtube_broadcasts', 'channel_checks', 'recaps'],
+];
+
 /** A time as the names of what is stored have it: `20261224T045300Z`. */
 export const stamp = (date: Date): string =>
   date
@@ -127,6 +137,10 @@ export async function dumpDatabase(options: {
       `;
       const counted: DumpManifest['tables'] = [];
       for (const { schema, table } of names) {
+        if (schema === 'public' && WITHOUT_ROWS.includes(table)) {
+          counted.push({ schema, table, rows: 0 });
+          continue;
+        }
         const [row] = await tx<{ rows: string }[]>`
           SELECT count(*)::text AS rows FROM ${tx(schema)}.${tx(table)}
         `;
@@ -135,7 +149,10 @@ export async function dumpDatabase(options: {
       // pg_dump reads the same snapshot while this transaction holds it open.
       await runTool(
         tool(options.pgBin, 'pg_dump'),
-        ['--format=custom', '--compress=6', `--snapshot=${snapshot}`, `--file=${file}`],
+        [
+          ...['--format=custom', '--compress=6', `--snapshot=${snapshot}`, `--file=${file}`],
+          ...WITHOUT_ROWS.map((table) => `--exclude-table-data=public.${table}`),
+        ],
         options.databaseUrl,
         caFile,
       );

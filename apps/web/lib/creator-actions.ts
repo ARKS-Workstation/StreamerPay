@@ -96,7 +96,7 @@ const more = {
 
 type Profile = Pick<
   CreatorProfile,
-  'handle' | 'standing' | 'holds' | 'foundFraud' | 'closure' | 'pausedUntil'
+  'handle' | 'standing' | 'holds' | 'foundFraud' | 'closure' | 'pausedUntil' | 'channels'
 >;
 
 export interface AccountActions {
@@ -105,6 +105,8 @@ export interface AccountActions {
   /** What each of its open cases waits for, by the case's ID. */
   cases: Readonly<Record<string, ActionView[]>>;
   emails: ActionView[];
+  /** Of their channels on YouTube: those on Twitch they disconnect there themselves. */
+  watching: ActionView[];
   signIn: ActionView[];
 }
 
@@ -114,7 +116,7 @@ export function accountActions(
   cases: readonly CreatorCase[],
   { now, origin }: { now: Date; origin: string },
 ): AccountActions {
-  const { handle, standing, holds, foundFraud, closure, pausedUntil } = profile;
+  const { handle, standing, holds, foundFraud, closure, pausedUntil, channels } = profile;
   const page = `@${handle}`;
   const notices = accountNotices({ origin, now });
   const closed = standing === 'closed';
@@ -499,6 +501,22 @@ export function accountActions(
                 reason: `How they asked. ${LOGGED}`,
               }),
         ],
+    watching: closed
+      ? []
+      : channels
+          .filter(({ platform }) => platform === 'youtube')
+          .map(({ platformChannelId, displayName }) =>
+            action({
+              change: 'stop-watching',
+              body: { channelId: platformChannelId },
+              label: `Stop watching ${displayName ?? platformChannelId} on YouTube`,
+              title: `Stop watching a YouTube channel of ${page}`,
+              says: 'For somebody who wrote to us and asked. We forget the channel, and what we know of its videos. Their code, their page and their payouts go on, and they can prove the channel again.',
+              done: 'We don’t watch this channel any more.',
+              destructive: true,
+              reason: `How they asked, and how you know that it was them. ${LOGGED}`,
+            }),
+          ),
     signIn: closed
       ? []
       : [

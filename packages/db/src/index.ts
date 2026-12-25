@@ -542,6 +542,7 @@ export {
 export {
   EVENT_RETENTION_HOURS,
   finishEvent,
+  otherPendingEvents,
   pendingEvent,
   pruneEvents,
   type ChannelProvider,
@@ -595,6 +596,7 @@ export {
   dropAgedChannels,
   dropAgedVideos,
   refreshChannel,
+  stopWatchingYouTube,
   youTubeState,
   type AgedChannel,
   type AgedVideo,

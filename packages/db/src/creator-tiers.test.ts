@@ -12,6 +12,7 @@ import {
   tierUnanswered,
   type ChannelLook,
 } from './creator-tiers';
+import { forgetTwitchChannel, watchTwitchChannel } from './eventsub';
 import { decideQueueItem, openQueueItem } from './founder-queue';
 import { MIGRATIONS_DIR } from './migrate';
 import { signInCreator } from './sign-in';
@@ -63,6 +64,11 @@ describe('the tier of new streamers', () => {
                             tier_due_at)
       VALUES (${of}, ${platform}, ${id}, 'oauth', ${at}, ${at})
     `;
+    if (platform === 'twitch') {
+      await sql.begin((tx) =>
+        watchTwitchChannel(tx, { creatorId: of, twitchUserId: id, now: at }),
+      );
+    }
     return id;
   };
   const due = (now: Date, platform: ChannelLook['platform'] = 'twitch', limit = 100) =>
@@ -85,6 +91,21 @@ describe('the tier of new streamers', () => {
     `;
     return row;
   };
+
+  it('is asked about no more once they have disconnected us at Twitch, until they come back', async () => {
+    const id = await prove();
+    expect(await due(NOW)).toEqual([id]);
+    await tierUnanswered(sql, { platform: 'twitch', channelIds: [id], at: NOW });
+    const waiting = async () =>
+      (await tiersWaiting(sql, { platform: 'twitch', before: days(1) })).waiting;
+    expect(await waiting()).toBe(1);
+    await sql.begin((tx) => forgetTwitchChannel(tx, { twitchUserId: id, now: NOW }));
+    expect(await due(days(3))).toEqual([]);
+    // Nor does anybody wait for an answer about it.
+    expect(await waiting()).toBe(0);
+    await sql.begin((tx) => watchTwitchChannel(tx, { creatorId, twitchUserId: id, now: days(3) }));
+    expect(await due(days(3))).toEqual([id]);
+  });
 
   it('is limited for everyone at first, and asked about once, whoever they are', async () => {
     const id = newId();

@@ -175,12 +175,17 @@ describe('chat replies from the database (plan 9.8, T40)', () => {
         SELECT platform_video_id, ${YOUTUBE}, now(), now() FROM videos
         WHERE game_id = (SELECT id FROM games WHERE slug = 'cozy')
       `;
-      // Announced only.
+      // Announced only, and still when it is the newest of all: nobody has played it.
+      expect(await say('game')).toBe(horror('last played'));
+      await db.sql`
+        UPDATE videos SET published_at = published_at + interval '2 hours'
+        WHERE game_id = (SELECT id FROM games WHERE slug = 'cozy')
+      `;
       expect(await say('game')).toBe(horror('last played'));
       await db.sql`UPDATE youtube_broadcasts SET started_at = now()`;
       expect(await say('game')).toContain('Maya is playing Moss Garden. ');
       await db.sql`DELETE FROM youtube_broadcasts`;
-      expect(await say('game')).toBe(horror('last played'));
+      expect(await say('game')).toContain('Maya last played Moss Garden. ');
       await db.sql`DELETE FROM websub_subscriptions`;
     });
 

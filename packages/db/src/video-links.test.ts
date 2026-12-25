@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { seedCreator, useMigratedDatabase } from './test-helpers';
 import { dueLinkChecks, recordLinkLook } from './video-links';
-import { recordVideo, registerVideo, type VideoFacts } from './videos';
+import { recordVideo, registerVideo, videoGone, type VideoFacts } from './videos';
 import { forgetYouTubeChannel, watchYouTubeChannel } from './websub';
 
 const NOW = new Date('2026-12-24T18:00:00Z');
@@ -93,6 +93,56 @@ describe('the links under our videos', () => {
     expect(await rowOf(one.id)).toEqual({
       ...{ status: 'unknown', short: false, code: null, looks: 0, due: NOW },
     });
+  });
+
+  it('take turns between streamers, so that one who edits every old video holds up nobody', async () => {
+    const old = [];
+    for (let n = 0; n < 5; n += 1) {
+      const one = video();
+      await recordVideo(sql, one, minutes(n));
+      old.push(one.id);
+    }
+    const { creatorId: other } = await seedCreator(db.sql, `links_${newId(8)}`);
+    const fresh = video({ channelId: await newChannel(other) });
+    await recordVideo(sql, fresh, minutes(6));
+    expect(await due(minutes(10), 3)).toEqual([old[0], fresh.id, old[1]]);
+  });
+
+  it('make nobody active while their stream is only announced', async () => {
+    const activated = async () => {
+      const [row] = await db.sql<{ at: Date | null }[]>`
+        SELECT activated_at AS at FROM creators WHERE id = ${creatorId}
+      `;
+      return row?.at ?? null;
+    };
+    // Called off before anybody could see it.
+    const off = video({ broadcast: 'upcoming', scheduledStartAt: minutes(30), publishedAt: NOW });
+    await recordVideo(sql, off, NOW);
+    expect(await look(off.id, 'link', NOW)).toMatchObject({ status: 'ok' });
+    await videoGone(sql, { channelId, videoId: off.id, at: minutes(5) });
+    expect(await activated()).toBeNull();
+
+    // Once one begins, what is under it counts.
+    const room = video({ broadcast: 'upcoming', scheduledStartAt: minutes(60), publishedAt: NOW });
+    await recordVideo(sql, room, NOW);
+    await look(room.id, 'link', NOW);
+    expect(await due(minutes(61))).toEqual([]);
+    await recordVideo(sql, { ...room, broadcast: 'live', startedAt: minutes(60) }, minutes(61));
+    expect(await due(minutes(61))).toEqual([room.id]);
+    await look(room.id, 'link', minutes(61));
+    expect(await activated()).toEqual(minutes(61));
+  });
+
+  it('are looked at again under a stream that was over before we saw it on', async () => {
+    const room = video({ broadcast: 'upcoming', scheduledStartAt: minutes(60), publishedAt: NOW });
+    await recordVideo(sql, room, NOW);
+    await look(room.id, 'none', NOW);
+    expect(await look(room.id, 'none', minutes(5))).toMatchObject({ looks: 2 });
+    const over = { broadcast: 'none', startedAt: minutes(60), endedAt: minutes(90) } as const;
+    await recordVideo(sql, { ...room, ...over }, minutes(95));
+    expect(await due(minutes(95))).toEqual([room.id]);
+    // From the first quick look on, as after an edit.
+    expect(await look(room.id, 'none', minutes(95))).toMatchObject({ looks: 1 });
   });
 
   it('are looked at the longest due first, and only on channels we watch', async () => {

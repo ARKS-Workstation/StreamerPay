@@ -29,7 +29,11 @@ export interface DueLinkCheck {
   streamer: LinkedStreamer;
 }
 
-/** The videos on channels we watch whose descriptions are due by now, the longest due first. */
+/**
+ * The videos on channels we watch whose descriptions are due by now, the longest due first. The
+ * streamers take turns, so that whoever has edited all of their old videos at once keeps nobody
+ * else's new one waiting.
+ */
 export async function dueLinkChecks(
   sql: Sql,
   { now, limit }: { now: Date; limit: number },
@@ -41,7 +45,8 @@ export async function dueLinkChecks(
     JOIN websub_subscriptions s ON s.channel_id = v.platform_channel_id AND s.wanted
     JOIN creators c ON c.id = s.creator_id AND c.status <> 'closed'
     WHERE v.links_due_at <= ${now}
-    ORDER BY v.links_due_at, v.id
+    ORDER BY row_number() OVER (PARTITION BY c.id ORDER BY v.links_due_at, v.id),
+             v.links_due_at, v.id
     LIMIT ${limit}
   `;
   return due.map(({ videoId, channelId, codes, handle }) => ({
@@ -54,12 +59,12 @@ export async function dueLinkChecks(
 /**
  * Puts down what a look at a video's description found, as YouTube gave it at `at`, and gives what
  * is known of its links now. A video of ours with a link that sells for its streamer makes them
- * active (10.3), and one that is there again ends the nudge that waits for them; `onMissing` hears
- * of one that is still missing after the quick looks (10.4), unless the video is older than the
- * streamer's account, and so than their link. A video that only their playing speaks for, and that
- * has no link or code of theirs, goes: it may be about any game, and of those we keep nothing
- * (10.6). Null, with nothing written, when a later edit made it due again, when another look was
- * quicker, or when the video is gone.
+ * active (10.3), unless it is a stream that is only announced, which nobody has seen. One that is
+ * there again ends the nudge that waits for them; `onMissing` hears of one that is still missing
+ * after the quick looks (10.4), unless the video is older than the streamer's account, and so than
+ * their link. A video that only their playing speaks for, and that has no link or code of theirs,
+ * goes: it may be about any game, and of those we keep nothing (10.6). Null, with nothing written,
+ * when a later edit made it due again, when another look was quicker, or when the video is gone.
  */
 export function recordLinkLook(
   sql: postgres.Sql,
@@ -68,17 +73,25 @@ export function recordLinkLook(
 ): Promise<VideoLinks | null> {
   return sql.begin(async (tx) => {
     const [video] = await tx<
-      (VideoLinks & { creatorId: string; contentId: string; older: boolean })[]
+      (VideoLinks & {
+        creatorId: string;
+        contentId: string;
+        older: boolean;
+        announced: boolean;
+      })[]
     >`
       SELECT v.creator_id AS "creatorId", v.id AS "contentId", v.is_short AS "isShort",
              v.link_status AS status, v.code_in_text AS "codeInText", v.links_looks AS looks,
-             COALESCE(v.published_at < c.created_at, false) AS older
+             COALESCE(v.published_at < c.created_at, false) AS older, EXISTS (
+               SELECT FROM youtube_broadcasts b
+               WHERE b.platform_video_id = v.platform_video_id AND b.started_at IS NULL
+             ) AS announced
       FROM videos v JOIN creators c ON c.id = v.creator_id
       WHERE v.platform_video_id = ${videoId} AND v.links_due_at <= ${at}
       FOR NO KEY UPDATE OF c FOR UPDATE OF v
     `;
     if (!video) return null;
-    const { creatorId, contentId, older, ...known } = video;
+    const { creatorId, contentId, older, announced, ...known } = video;
     const { dueAt, ...after } = afterLook(known, look, at);
     const [written] = await tx<{ since: Date | null }[]>`
       UPDATE videos
@@ -92,7 +105,9 @@ export function recordLinkLook(
       const doubtful = await tx`DELETE FROM videos WHERE id = ${contentId} AND ${isDoubtful(tx)}`;
       if (doubtful.count > 0) return after;
     }
-    if (look.found === 'link') await recordActivation(tx, { creatorId, at, source: 'link_check' });
+    if (look.found === 'link' && !announced) {
+      await recordActivation(tx, { creatorId, at, source: 'link_check' });
+    }
     if (after.status === 'fixed' && known.status !== 'fixed') {
       await cancelQueuedNudge(tx, creatorId, at);
     }

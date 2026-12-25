@@ -692,7 +692,7 @@ describe('an evening on YouTube', { timeout: 60_000 }, () => {
     expect([...resources].sort()).toEqual(['channels', 'playlistItems', 'videos']);
 
     const logged = lines.join('');
-    expect(logged).toContain('handled a YouTube notice');
+    expect(logged).toContain('handled YouTube notices');
     expect(logged).toContain('looked at the links under videos');
     const titles = VIDEOS.flatMap(({ changes }) =>
       changes.flatMap((change) => ('title' in change && change.title ? [change.title] : [])),
