@@ -44,36 +44,27 @@ import {
 } from './legal-document';
 
 /**
- * The help pages (plan 14.1, design 7.3; task M2.27): each is a file in `content/help/`, read the
- * way the legal texts are. They are also all that the support assistant knows (M2.29), so what no
- * page says, nobody is told. Every number in them is a slot, filled from the settings that the code
- * runs on: a page cannot promise fourteen days while the refund button counts thirty.
+ * The help pages (plan 14.1, design 7.3; task M2.27), as `/help` lists them. Each is a file in
+ * `content/help/`, read the way the legal texts are. They are also all that the support assistant
+ * knows (M2.29), so what no page says, nobody is told. Every number in them is a slot, filled from
+ * the settings that the code runs on: a page cannot promise fourteen days while the refund button
+ * counts thirty.
  */
-export const HELP_NAMES = [
-  'downloads',
-  'activation',
-  'devices',
-  'refunds',
-  'system-requirements',
-  'game-doesnt-work',
-  'buying',
-  'creator-codes',
-  'account',
-  'streaming',
-  'streamers',
-] as const;
-
-export type HelpName = (typeof HELP_NAMES)[number];
-
-/** The pages as `/help` lists them. */
-export const HELP_GROUPS: readonly { title: string; names: readonly HelpName[] }[] = [
+export const HELP_GROUPS = [
   {
     title: 'Your games',
     names: ['downloads', 'activation', 'devices', 'system-requirements', 'game-doesnt-work'],
   },
-  { title: 'Orders and your account', names: ['refunds', 'buying', 'creator-codes', 'account'] },
+  {
+    title: 'Orders and your account',
+    names: ['refunds', 'buying', 'creator-codes', 'account', 'support'],
+  },
   { title: 'Streaming', names: ['streaming', 'streamers'] },
-];
+] as const;
+
+export type HelpName = (typeof HELP_GROUPS)[number]['names'][number];
+
+export const HELP_NAMES: readonly HelpName[] = HELP_GROUPS.flatMap((group) => group.names);
 
 export const HELP_PATH = '/help';
 
@@ -153,17 +144,18 @@ export function helpLinks(page: HelpPage): string[] {
   return links;
 }
 
-/** Throws on a link into a help page or a legal text that has no such place. */
+/** Throws on a link into a help page or a legal text that is not there. */
 function checkLinks(pages: readonly HelpPage[]): void {
   const legal = legalTexts();
   const places = new Map<string, ReadonlySet<string>>([
-    ...pages.map(
-      (page) => [helpPath(page.name), new Set(page.sections.map((s) => s.id))] as const,
-    ),
+    ...pages.map((page) => [helpPath(page.name), new Set(page.sections.map((s) => s.id))] as const),
     ...LEGAL_NAMES.map((name) => {
       const { sections } = legal[name];
       const clauses = sections.flatMap((s) => s.blocks).filter((b) => b.kind === 'clause');
-      return [LEGAL_PLACES[name].path, new Set([...sections, ...clauses].map((s) => s.id))] as const;
+      return [
+        LEGAL_PLACES[name].path,
+        new Set([...sections, ...clauses].map((s) => s.id)),
+      ] as const;
     }),
   ]);
   for (const page of pages) {
@@ -185,7 +177,6 @@ function readAll(): readonly HelpPage[] {
   const pages = HELP_NAMES.map((name) =>
     parseHelpPage(name, readFileSync(join(folder, `${name}.md`), 'utf8')),
   );
-  checkLinks(pages);
   const open = (parts: Inline[]) =>
     parts.map((part) =>
       part.kind === 'link' && NOT_THERE_YET[part.href]
@@ -324,6 +315,7 @@ export function plainLines(block: Block, values: ReadonlyMap<string, string>): s
  * somewhere, and every slot has a value.
  */
 export function checkHelpPages(pages: readonly HelpPage[] = helpPages()): void {
+  checkLinks(pages);
   const values = helpValues();
   for (const slot of pages.flatMap((page) => page.slots)) {
     if (slot !== REQUIREMENTS_SLOT) helpValue(values, slot);

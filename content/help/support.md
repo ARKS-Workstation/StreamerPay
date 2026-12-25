@@ -1,0 +1,41 @@
+---
+page: support
+title: Support and complaints
+summary: How to reach a person, how soon we answer, and what to do if you disagree.
+---
+
+## Write to a person
+
+> [SEARCH] contact, support, human, real person, agent, email address, phone, call, chat, help me, customer service, live chat
+
+[Write to us](/contact) about anything. A person reads it, and we aim to answer within {{support.answer}}. We answer by email. There's no phone line.
+
+You get an answer sooner if you say:
+
+- which game it's about, and your order ID if you have one;
+- what you did, and what happened instead;
+- the exact words you see on the screen.
+
+For a refund you don't have to write. Ask for it in [your library](/library), and you know right away. [Refunds](/help/refunds) says how.
+
+## If you're not happy with our answer
+
+> [SEARCH] complaint, complain, unfair, disagree, manager, escalate, consumer protection, lawyer, court, sue, dispute with you
+
+Write to us again and say that it's a complaint. A person looks at the whole matter once more, and answers in writing within {{support.complaint}}.
+
+You can also ask a consumer organization or a public consumer authority in your country for help, or go to court. [Section 23 of the Buyer Terms](/terms/buyer#s23) has the details.
+
+## Report something on this site
+
+> [SEARCH] report, abuse, offensive, hate, copyright, my picture, impersonation, spam, scam streamer, wrong information, security, vulnerability, bug on the website
+
+If a streamer's page shows a name, a picture or a video that shouldn't be there, [send us the link](/contact) and say what's wrong with it. Do the same if you find a mistake or a security problem on this site.
+
+## Is this message from us?
+
+> [SEARCH] fake, phishing, scam, suspicious email, spam, not sure, impersonate, legit
+
+We never ask for a sign-in code, a password or a card number, in any way. If a message does, it isn't from us, whatever it looks like. Don't answer it and don't open its links.
+
+If you're not sure, type this site's address into your browser yourself, or [ask us](/contact).

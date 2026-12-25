@@ -114,10 +114,7 @@ const RARE = 3;
  * The sections that answer `query` best, the best first. A section with all of its words comes
  * before one with some of them, and one that is far behind the best is left out.
  */
-export function searchHelp(
-  query: string,
-  pages: readonly HelpPage[] = helpPages(),
-): HelpFind[] {
+export function searchHelp(query: string, pages: readonly HelpPage[] = helpPages()): HelpFind[] {
   const typed = new Set(wordsOf(query.slice(0, HELP_SEARCH.maxLength)));
   const words = [...typed].filter((word) => !COMMON.has(word));
   if (words.length === 0) return [];

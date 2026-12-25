@@ -16,7 +16,11 @@ const asked = async (search: Search): Promise<string> => {
   return typeof q === 'string' ? q.trim().slice(0, HELP_SEARCH.maxLength) : '';
 };
 
-export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Search;
+}): Promise<Metadata> {
   const query = await asked(searchParams);
   return {
     title: `${query ? `“${query}” · ` : ''}Help · StreamerPay`,
