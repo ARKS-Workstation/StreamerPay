@@ -1,0 +1,17 @@
+import { ACTIVATE_PATH, checkoutSlugOf, creatorHandleOf, gameSlugOf } from '@sp/domain';
+
+/**
+ * Whether an address of ours is a page that may load something from elsewhere: the bot check of its
+ * form, a trailer, a player. Only the policy that the page is itself opened with allows that
+ * (proxy.ts, which opens it for no other page), so a link to it is a plain one: the router would
+ * show it under the policy of the page before.
+ */
+export function hasOwnPolicy(href: string): boolean {
+  const [path = ''] = href.split(/[?#]/, 1);
+  return (
+    path === ACTIVATE_PATH ||
+    gameSlugOf(path) !== null ||
+    creatorHandleOf(path) !== null ||
+    checkoutSlugOf(path) !== null
+  );
+}

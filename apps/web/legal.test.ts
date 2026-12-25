@@ -136,6 +136,7 @@ describe('reading a legal text (M1a.28)', () => {
     ['# Title', 'a heading is ## or ###'],
     ['1. A numbered list', 'this kind of line is not used'],
     ['> A quote', 'a question starts with > [LAWYER] or > [OWNERS]'],
+    ['## 1. One\n\n> [SEARCH] terms', 'a question starts with > [LAWYER] or > [OWNERS]'],
     ['A {{Slot}}.', 'not a slot'],
     ['An **open bold.', 'a ** is not closed'],
     ['Some `code`.', 'only bold, links and slots'],
@@ -317,6 +318,7 @@ describe('the texts in content/legal (plan 9.1, 17.2)', () => {
     blocks.flatMap((b) => {
       if (b.kind === 'heading') return [plain(b.title)];
       if (b.kind === 'list') return b.items.map((item) => plain(item.text));
+      if (b.kind === 'steps') return b.items.map(plain);
       if (b.kind === 'table') return [b.head, ...b.rows].flat().map(plain);
       return [plain(b.text)];
     });

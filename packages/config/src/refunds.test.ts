@@ -3,7 +3,14 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { REFUND_RULES, WITHDRAWAL_COUNTRIES, WITHDRAWAL_DAYS } from './refunds';
+import { REFUND_REVIEW_DAYS } from './founder-queue';
+import {
+  REFUND_BANK_DAYS,
+  REFUND_PERSON_DAYS,
+  REFUND_RULES,
+  WITHDRAWAL_COUNTRIES,
+  WITHDRAWAL_DAYS,
+} from './refunds';
 
 const legal = (name: string) =>
   readFileSync(
@@ -27,6 +34,13 @@ describe('the numbers of the refund rules (plan 6.6, P29)', () => {
     );
     expect(clause(policy, '3.4')).toContain(`stays open for ${openDays} days. Then it ends`);
     expect(clause(policy, '4.7')).toContain(`up to ${playAfterAskingMinutes / 60} more hours`);
+  });
+
+  it('are the days in which a person decides, and in which the money arrives', () => {
+    expect(clause(policy, '8.3')).toContain(`We decide within ${REFUND_REVIEW_DAYS} days`);
+    expect(clause(policy, '8.5')).toContain(`our answer within ${REFUND_PERSON_DAYS} days`);
+    const { from, to } = REFUND_BANK_DAYS;
+    expect(clause(policy, '9.5')).toContain(`Banks usually take ${from} to ${to} days`);
   });
 
   it('give the days to withdraw that the law and our wording give', () => {

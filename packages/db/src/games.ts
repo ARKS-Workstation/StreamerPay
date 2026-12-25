@@ -193,3 +193,21 @@ export async function getStoreGame(
       : null,
   };
 }
+
+/** What a game in the store needs to run, for the help page that lists them all (plan 14.1). */
+export type GameNeeds = Pick<StoreGamePage, 'slug' | 'title' | 'status' | 'requirements'>;
+
+/** The requirements of every game in the store, in the store's order. */
+export async function listGameNeeds(
+  sql: postgres.Sql | postgres.TransactionSql,
+): Promise<GameNeeds[]> {
+  const rows = await sql<GameNeeds[]>`
+    SELECT slug, title, status,
+      (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'game_id' ORDER BY r.platform DESC, r.level), '[]')
+        FROM game_requirements r WHERE r.game_id = games.id) AS requirements
+    FROM games
+    WHERE status <> 'retired'
+    ORDER BY slug
+  `;
+  return [...rows].sort(byStoreOrder);
+}
