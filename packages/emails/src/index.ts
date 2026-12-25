@@ -103,3 +103,19 @@ export {
   type LinkFixPlatform,
 } from './link-fix-drafts';
 export { linkFixValues, linkFixWords, type LinkFix } from './templates/link-fix';
+export {
+  NO_SALE_DRAFTS,
+  NO_SALE_SLOTS,
+  STALL_MONEY_SLOTS,
+  STALL_NEXT_DRAFT,
+  STALL_SLOTS,
+  STALL_SOLD_DRAFT,
+} from './nudge-drafts';
+export {
+  noSaleValues,
+  noSaleWords,
+  stallValues,
+  stallWords,
+  type LinkCheck,
+  type StallFacts,
+} from './templates/series';

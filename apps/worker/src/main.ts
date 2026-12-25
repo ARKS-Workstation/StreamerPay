@@ -47,6 +47,7 @@ import {
   signInCodePruneJob,
 } from './maintenance';
 import { HOLD_RECHECK_SECONDS, messageSendJob } from './messages';
+import { nudgeTriggerJob } from './nudge-triggers';
 import { createBoss, stopGracefully } from './queue';
 import { releaseCheckJob } from './release-check';
 import { replyActionsJob, replyClassifyJob } from './reply-classify';
@@ -202,6 +203,7 @@ await registerJobs(
     replyClassifyJob({ ...replyDeps, claude }),
     replyActionsJob(replyDeps),
     activationCheckJob({ sql, queue: mailQueue, origin }),
+    nudgeTriggerJob({ sql, queue: mailQueue, origin }),
     queueRulesJob(sql),
     urgentQueueJob({ sql, alerter, origin }),
     replyChecksJob(sql),
