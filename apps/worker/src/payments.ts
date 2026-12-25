@@ -3,6 +3,7 @@ import {
   finishStripeEvent,
   followPayment,
   overdueStripeEvents,
+  pagesOfDeleted,
   pendingStripeEvent,
   STRIPE_EVENT_JOB,
   STRIPE_EVENT_POLICY,
@@ -249,6 +250,29 @@ export async function sweepPayments(
   return sweep;
 }
 
+/**
+ * Closes the payment pages of whoever has deleted their account since they opened one (Buyer Terms
+ * 21.2). One that was paid just before gives no game, and `syncPayment` sends its money back.
+ */
+export async function closePagesOfDeleted(
+  deps: PaymentJobDeps,
+  { requestId, log, signal }: { requestId: string; log: Logger; signal?: AbortSignal },
+): Promise<{ closed: number; failed: number }> {
+  const done = { closed: 0, failed: 0 };
+  for (const { checkoutId } of await pagesOfDeleted(deps.sql, MOST)) {
+    if (signal?.aborted) break;
+    try {
+      await deps.stripe.expireCheckout(checkoutId);
+      await followPayment(deps, { checkoutId }, requestId);
+      done.closed += 1;
+    } catch (error) {
+      done.failed += 1;
+      log.error({ err: error }, 'a payment page of a deleted account could not be closed');
+    }
+  }
+  return done;
+}
+
 /** Raises an alert for as long as there is something to tell, and ends it after. */
 async function tellAbout(
   alerter: Alerter,
@@ -259,6 +283,21 @@ async function tellAbout(
   if (late.length === 0) await alerter.clear(key);
   else await alerter.raise({ key, ...alert });
 }
+
+/** Every minute, so that a page closes along with the account that opened it. */
+export const deletedPagesJob = (deps: PaymentJobDeps) =>
+  defineJob({
+    name: 'deleted-accounts-pages',
+    cron: '* * * * *',
+    retryLimit: 0,
+    retryDelaySeconds: 60,
+    expireInSeconds: 55,
+    handler: async (_payload, { requestId, log, signal }) => {
+      const { closed, failed } = await closePagesOfDeleted(deps, { requestId, log, signal });
+      if (closed > 0) log.info({ closed }, 'closed payment pages of deleted accounts');
+      if (failed > 0) throw new Error(`${failed} payment pages could not be closed`);
+    },
+  });
 
 /** Every ten minutes: a buyer whose payment we never heard of is waiting for their game. */
 export const paymentSweepJob = (deps: PaymentJobDeps) =>

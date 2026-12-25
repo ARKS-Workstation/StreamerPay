@@ -826,6 +826,7 @@ export {
   REFUND_TEMPLATE,
   syncPayment,
   syncWithFacts,
+  pagesOfDeleted,
   unpaidPages,
   unsettledPage,
   unsettledPayments,
@@ -1310,3 +1311,4 @@ export {
   type AccountNewsProblem,
   type NewsSubject,
 } from './account-news';
+export { exportBuyer, type BuyerExport } from './buyer-export';

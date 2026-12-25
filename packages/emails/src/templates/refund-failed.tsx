@@ -52,7 +52,9 @@ export function RefundFailedEmail({ company, origin, refund, libraryUrl }: Refun
         ]}
       />
       <OrderId id={id} />
-      <PrimaryButton href={libraryUrl}>Go to your library</PrimaryButton>
+      {cause === 'account_deleted' ? null : (
+        <PrimaryButton href={libraryUrl}>Go to your library</PrimaryButton>
+      )}
     </BaseLayout>
   );
 }

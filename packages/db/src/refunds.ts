@@ -28,7 +28,9 @@ export type AutomaticRefund =
   /** A card network says that the card was probably stolen (13, Refund Policy 13.3). */
   | 'fraud_warning'
   /** The buyer had paid for that game already (6.4, Refund Policy 13.1). */
-  | 'paid_twice';
+  | 'paid_twice'
+  /** They had deleted their account by the time we heard of it, so there is nobody to have the game. */
+  | 'account_deleted';
 
 /** A payment, by the order that it was made for. */
 export interface PaymentOfOrder {
@@ -279,13 +281,15 @@ export type RefundCause =
   | 'paid_twice'
   /** A card network said that the card was probably stolen. */
   | 'fraud_warning'
+  /** They had deleted their account before the payment came. */
+  | 'account_deleted'
   /** A founder made it in Stripe's own dashboard. */
   | 'other';
 
 /** Of `refunds r`: its `RefundCause`. */
 export const refundCause = (sql: postgres.Sql | postgres.TransactionSql) => sql`
   CASE
-    WHEN r.path = 'automatic' AND r.reason = 'fraud_warning' THEN 'fraud_warning'
+    WHEN r.path = 'automatic' AND r.reason IN ('fraud_warning', 'account_deleted') THEN r.reason
     WHEN r.second_payment_id IS NOT NULL THEN 'paid_twice'
     WHEN r.path IN ('self_serve', 'review', 'auto_approved') THEN 'asked'
     ELSE 'other'
